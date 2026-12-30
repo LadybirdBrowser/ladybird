@@ -241,6 +241,7 @@ pub extern "C" fn web_rust_create_agent_vm() {
         custom_elements: custom_element_registry::HOOKS,
         embedded_content: embedded_content::HOOKS,
         events: event_hooks::HOOKS,
+        fetch_a_style_sheet_import: crate::css::style_sheet_import::fetch_an_import,
         file_lists: file_input::HOOKS,
         form_submission: form_submission::HOOKS,
         highlight_registries: highlight_registry::HOOKS,

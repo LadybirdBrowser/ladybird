@@ -7,7 +7,6 @@
 //! Loading the style sheet of an `@import`, https://drafts.csswg.org/css-cascade-4/#fetch-an-import
 
 use core::cell::Cell;
-use core::ffi::c_void;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -16,41 +15,28 @@ use libjs_rust::api::{Trace, Vm};
 use liburl_rust::Url;
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::document_load_event_delayer::DocumentLoadEventDelayer;
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::fonts::ScopeSheet;
 use libweb_rust::{
-    FetchedStyleSheet, NativeRule, NativeRuleList, NativeStyleSheet, NativeStyleSheetFlag, ParsedStyleSheet,
+    FetchedStyleSheet, NativeRuleList, NativeStyleSheet, NativeStyleSheetFlag, ParsedStyleSheet, StyleSheetImport,
     StyleSheetSource,
 };
 use libwebcommon_rust::fetch::mime::extract_mime_type;
 use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
 use super::fetch::StyleResourceContext;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::promise::run_on_thread_pool;
 use crate::bindings::world::on_main_thread;
-use crate::dom::document::CppDocument;
+use crate::dom::document::{CppDocument, document_of};
 use crate::fetch::fetching::ProcessResponseConsumeBody;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::infrastructure::http::responses::BodyBytes;
 
-unsafe extern "C" {
-    /// Counts `import` as pending in its document, as its style sheet starts to load.
-    fn web_css_import_start_loading(import: *mut c_void);
-    /// Gives `import` the style sheet `sheet`, whose reference it takes over.
-    #[expect(improper_ctypes, reason = "C++ holds the NativeStyleSheet opaque, by pointer")]
-    fn web_css_import_set_style_sheet(import: *mut c_void, sheet: *const NativeStyleSheet);
-    /// Reports that `import` loaded its style sheet, or failed to if it has none.
-    fn web_css_import_finish_loading(import: *mut c_void);
-}
-
 /// An import whose style sheet is loading.
 #[derive(Clone, Trace)]
 struct ImportLoad {
-    /// The cell that holds the Web::CSS::StyleSheetImport.
-    import: CppCell,
+    import: StyleSheetImport,
     document: CppDocument,
-    #[gc(untraced)]
-    rule: Rc<NativeRule>,
     #[gc(untraced)]
     requested_url: Url,
     #[gc(untraced)]
@@ -58,9 +44,8 @@ struct ImportLoad {
 }
 
 impl ImportLoad {
-    fn finish(&self) {
-        // SAFETY: The cell is live.
-        unsafe { web_css_import_finish_loading(self.import.as_ptr()) };
+    fn finish(&self, vm: &Vm) {
+        self.import.finish_loading(on_main_thread(vm));
         // AD-HOC: Stop delaying the load event.
         self.load_event_delayer.take();
     }
@@ -82,7 +67,7 @@ impl ProcessResponseConsumeBody for ProcessImportResponse {
         // 1. If byteStream is not a byte stream, return.
         // AD-HOC: This means the fetch failed, so we should report this as a load failure.
         let Some(byte_stream) = body_bytes.byte_sequence() else {
-            load.finish();
+            load.finish(vm);
             return;
         };
 
@@ -102,7 +87,7 @@ impl ProcessResponseConsumeBody for ProcessImportResponse {
                 .as_ref()
                 .is_none_or(|mime_type| mime_type.essence().is("text/css"));
         if !is_css {
-            load.finish();
+            load.finish(vm);
             return;
         }
 
@@ -121,6 +106,10 @@ impl ProcessResponseConsumeBody for ProcessImportResponse {
             mime_type.as_ref(),
             byte_stream,
         );
+        #[cfg_attr(
+            ladybird_gc_lints,
+            expect(gc_container_on_stack, reason = "the steps of the response hold the import")
+        )]
         let captures = ParsedImport {
             load: load.clone(),
             url,
@@ -144,7 +133,14 @@ struct ParsedImport {
 }
 
 impl ParsedImport {
-    fn did_parse(_: &Vm, this: Self, parse: Arc<ParsedStyleSheet>) {
+    #[cfg_attr(
+        ladybird_gc_lints,
+        expect(
+            gc_container_on_stack,
+            reason = "the cell of the steps holds the import while they run"
+        )
+    )]
+    fn did_parse(vm: &Vm, this: Self, parse: Arc<ParsedStyleSheet>) {
         parse.report_errors();
         let load = &this.load;
         // NB: The sheet has its source as it is created, before its own imports start to load, which read it.
@@ -158,37 +154,32 @@ impl ParsedImport {
             ladybird_gc_lints,
             expect(gc_container_on_stack, reason = "a new sheet holds no nodes")
         )]
-        let imported_style_sheet =
-            NativeStyleSheet::with_source(NativeRuleList::from_parsed(parse), load.rule.media_list(), source);
+        let imported_style_sheet = NativeStyleSheet::with_source(
+            NativeRuleList::from_parsed(parse),
+            load.import.rule().media_list(),
+            source,
+        );
 
         // NB: ProcessImportResponse has steps 5 and 6.
         imported_style_sheet.set_flag(NativeStyleSheetFlag::OriginClean, this.is_origin_clean);
 
         // 7. Set rule’s styleSheet to importedStylesheet.
-        // SAFETY: The cell is live, and takes over the reference to the sheet.
-        unsafe { web_css_import_set_style_sheet(load.import.as_ptr(), Rc::into_raw(imported_style_sheet)) };
-        load.finish();
+        load.import.set_style_sheet(on_main_thread(vm), &imported_style_sheet);
+        load.finish(vm);
     }
 }
 
-/// Fetches the style sheet that `rule`, an import rule of `parent_style_sheet`, imports into `document`, for `import`.
-/// Returns whether there is one to import.
-///
-/// # Safety
-///
-/// `rule` must be a live rule.
+/// Fetches the style sheet that `import`, an import of `parent_style_sheet`, imports into `document`, and returns
+/// whether there is one to import.
 // https://drafts.csswg.org/css-cascade-4/#fetch-an-import
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_css_fetch_an_import(
-    import: &LentCppCell<cpp_class::StyleSheetImportCell>,
-    document: &LentCppCell<cpp_class::Document>,
+pub(crate) fn fetch_an_import(
+    import: &StyleSheetImport,
+    document: &NodeCell,
     parent_style_sheet: &NativeStyleSheet,
-    rule: *const NativeRule,
 ) -> bool {
-    let vm = import.vm();
-    let document = CppDocument::from_lent(document);
-    // SAFETY: Guaranteed by the caller.
-    let rule = unsafe { NativeRule::retained_from_raw(rule) };
+    let vm = Vm::of_this_thread();
+    let document = document_of(vm, document);
+    let rule = import.rule();
     // To fetch an @import, given an @import rule rule:
 
     // 1. Let parentStylesheet be rule’s parent CSS style sheet. [CSSOM]
@@ -210,14 +201,11 @@ pub unsafe extern "C" fn web_css_fetch_an_import(
         return false;
     }
 
-    let import = CppCell::from_lent(import);
-    // SAFETY: The cell is live.
-    unsafe { web_css_import_start_loading(import.as_ptr()) };
+    import.start_loading();
 
     let Some(requested_url) = requested_url else {
         // AD-HOC: An import whose URL does not parse has failed to load.
-        // SAFETY: The cell is live.
-        unsafe { web_css_import_finish_loading(import.as_ptr()) };
+        import.finish_loading(on_main_thread(vm));
         return true;
     };
 
@@ -232,9 +220,8 @@ pub unsafe extern "C" fn web_css_fetch_an_import(
     )]
     let steps = ProcessImportResponse {
         load: ImportLoad {
-            import,
+            import: import.clone(),
             document,
-            rule: rule.clone(),
             requested_url: requested_url.clone(),
             load_event_delayer: Rc::new(Cell::new(Some(load_event_delayer))),
         },

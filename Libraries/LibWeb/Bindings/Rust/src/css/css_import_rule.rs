@@ -6,31 +6,23 @@
 
 //! CSSImportRule, https://drafts.csswg.org/cssom/#the-cssimportrule-interface
 
-use core::ffi::c_void;
-use std::rc::Rc;
-
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
-use libweb_rust::NativeRule;
+use libweb_rust::{NativeStyleSheet, StyleSheetImport};
 
 use super::css_rule::{AnyCSSRule, CSSRule, RuleText, impl_rule_wrappable};
 use super::css_style_sheet::CSSStyleSheet;
 use super::media_list::MediaList;
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::interface::{Ref, allocate, cell_from_abi, inherits};
+use crate::bindings::interface::{Ref, allocate, inherits, interface_cell, interface_object_ref};
 use crate::bindings::world::BrandedCallContext;
-
-unsafe extern "C" {
-    fn web_css_import_style_sheet(import: *mut c_void) -> *mut c_void;
-}
 
 #[derive(Trace)]
 #[repr(C)]
 pub(crate) struct CSSImportRule {
     rule: CSSRule,
-    /// The cell that holds the Web::CSS::StyleSheetImport, which loads the sheet.
-    import: CppCell,
+    /// Loads the sheet.
+    import: StyleSheetImport,
     media: GcRefCell<Option<Ref<MediaList>>>,
 }
 
@@ -39,16 +31,17 @@ impl_rule_wrappable!(CSSImportRule);
 inherits!(CSSImportRule, CSSRule, rule);
 
 impl CSSImportRule {
-    /// The object of the rule that `import` loads the sheet of, in the sheet `sheet`.
-    pub(crate) fn create(
-        vm: &Vm,
-        native_rule: Rc<NativeRule>,
-        import: CppCell,
-        sheet: Option<Ref<CSSStyleSheet>>,
-    ) -> Ref<Self> {
+    /// The object of the rule that `import` loads the sheet of, which the first call creates.
+    pub(crate) fn of_import(vm: &Vm, import: &StyleSheetImport) -> Ref<Self> {
+        let object = import.cssom_rule(|| interface_object_ref(Self::create(vm, import)));
+        interface_cell(&object).object()
+    }
+
+    fn create(vm: &Vm, import: &StyleSheetImport) -> Ref<Self> {
+        let sheet = import.with_parent(|sheet| CSSStyleSheet::of_native(vm, sheet));
         let object = allocate(vm, |_| Self {
-            rule: CSSRule::new(native_rule),
-            import,
+            rule: CSSRule::new(import.rule().clone()),
+            import: import.clone(),
             media: GcRefCell::new(None),
         });
         object.rule.set_object(vm, AnyCSSRule::CSSImportRule(object));
@@ -56,12 +49,9 @@ impl CSSImportRule {
         object
     }
 
-    /// The sheet that the rule imports, once it has loaded.
-    pub(crate) fn loaded_style_sheet(&self) -> Option<Ref<CSSStyleSheet>> {
-        // SAFETY: The cell is live.
-        let sheet = unsafe { web_css_import_style_sheet(self.import.as_ptr()) };
-        // SAFETY: LibWeb returns the live cell of a CSSStyleSheet, or null.
-        (!sheet.is_null()).then(|| unsafe { cell_from_abi(sheet) })
+    /// Calls `callback` with the sheet that the rule imports, once it has loaded.
+    pub(crate) fn with_loaded_style_sheet<R>(&self, callback: impl FnOnce(&NativeStyleSheet) -> R) -> Option<R> {
+        self.import.with_style_sheet(callback)
     }
 
     /// The MediaList of the rule and of the sheet it imports, which the first call creates.
@@ -88,8 +78,8 @@ impl CSSImportRule {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssimportrule-stylesheet
-    pub(crate) fn style_sheet(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
-        Ok(self.loaded_style_sheet())
+    pub(crate) fn style_sheet(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
+        Ok(self.with_loaded_style_sheet(|sheet| CSSStyleSheet::of_native(cx.vm(), sheet)))
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssimportrule-layername

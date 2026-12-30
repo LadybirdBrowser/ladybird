@@ -11,7 +11,6 @@
 #include <LibWeb/CSS/InstalledStyle.h>
 #include <LibWeb/CSS/Keyword.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/DOM/Document.h>

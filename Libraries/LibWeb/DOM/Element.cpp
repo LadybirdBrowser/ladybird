@@ -566,15 +566,6 @@ bool RustFFI::web_dom_element_is_subject_to_content_security_policies(Node* elem
     return !element->document().relevant_settings_object().policy_container()->csp_list.policies().is_empty();
 }
 
-void RustFFI::web_dom_element_require_namespace_style_sheet(Node* node)
-{
-    auto& element = as<Element>(*node);
-    if (element.namespace_uri() == Namespace::SVG)
-        element.document().require_namespace_style_sheet(CSS::NamespaceStyleSheets::SVG);
-    else if (element.namespace_uri() == Namespace::MathML)
-        element.document().require_namespace_style_sheet(CSS::NamespaceStyleSheets::MathML);
-}
-
 void RustFFI::web_dom_element_cancel_css_animations_and_transitions(Node* element)
 {
     as<Element>(*element).cancel_css_animations_and_transitions();

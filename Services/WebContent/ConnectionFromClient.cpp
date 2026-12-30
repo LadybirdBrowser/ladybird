@@ -38,10 +38,9 @@
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
+#include <LibWeb/CSS/ProcessStyleData.h>
 #include <LibWeb/CSS/SerializationMode.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleScope.h>
-#include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/RenderClock.h>
@@ -220,8 +219,8 @@ void ConnectionFromClient::release_memory()
         return;
     is_pending = true;
 
-    Web::CSS::StyleScope::release_kept_data();
-    Web::CSS::StyleScope::release_shaped_texts();
+    Web::CSS::release_kept_style_data();
+    Web::CSS::release_shaped_texts();
     // NB: The JIT hints are shared by every thread of the process, so they go here, once, with the HTTP memory caches.
     Web::Bindings::clear_javascript_jit_hints();
 
@@ -238,7 +237,7 @@ static void clear_caches(Function<void()> on_complete = {})
 {
     Web::Fetch::Fetching::clear_http_memory_cache();
     Web::Bindings::clear_javascript_jit_hints();
-    Web::CSS::StyleScope::release_kept_data();
+    Web::CSS::release_kept_style_data();
     WebWorker::post_to_worker_threads(Web::Fetch::Fetching::clear_http_memory_cache, move(on_complete));
 }
 
@@ -1509,19 +1508,8 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
     }
 
     if (request == "dump-style-sheets") {
-        if (auto doc = page->page().local_top_level_document()) {
-            dbgln("=== In document: ===");
-            doc->style_scope().for_each_css_style_sheet([&](auto& sheet) {
-                Web::dump_sheet(sheet);
-            });
-
-            doc->for_each_shadow_root([&](auto& shadow_root) {
-                dbgln("=== In shadow root {}: ===", host_of(shadow_root)->debug_description());
-                Web::CSS::StyleScope { shadow_root }.for_each_css_and_adopted_style_sheet([&](auto& sheet) {
-                    Web::dump_sheet(sheet);
-                });
-            });
-        }
+        if (auto doc = page->page().local_top_level_document())
+            Web::dump_style_sheets(*doc);
         return;
     }
 

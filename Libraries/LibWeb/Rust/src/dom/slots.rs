@@ -143,7 +143,7 @@ impl NodeListField {
     /// The compressed pointers of the nodes, read for as long as the list is borrowed, during which nothing may call
     /// into C++.
     #[inline(always)]
-    fn pointers(&self) -> &[NodeMember] {
+    pub(crate) fn pointers(&self) -> &[NodeMember] {
         // SAFETY: Nothing grows or frees the buffer while the list is borrowed.
         unsafe { self.0.as_slice() }
     }

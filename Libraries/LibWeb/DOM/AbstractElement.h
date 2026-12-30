@@ -77,8 +77,6 @@ public:
     Utf16String debug_description() const;
     bool operator==(AbstractElement const&) const = default;
 
-    CSS::StyleScope style_scope() const;
-
     void visit_edges(GC::Cell::Visitor&) const;
 
 private:

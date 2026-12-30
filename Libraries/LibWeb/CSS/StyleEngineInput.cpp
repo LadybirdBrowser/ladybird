@@ -5,21 +5,23 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibFetch/Loader/LoaderConfig.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/FontComputer.h>
+#include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/CSS/StyleScope.h>
-#include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Namespace.h>
+#include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWebCommon/CSS/SizeWithAspectRatio.h>
@@ -64,19 +66,9 @@ Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Eleme
     return style_engine ? style_engine->host() : nullptr;
 }
 
-static Parser::ValueParserFFI::NativeStyleSheet const* native_of(StyleSheetState const* sheet)
-{
-    return sheet ? sheet->native_sheet().handle() : nullptr;
-}
-
 static DOM::Document& document_of(DOM::Node const* document)
 {
     return const_cast<DOM::Document&>(as<DOM::Document>(*document));
-}
-
-static StyleSheetState& state_of(void const* companion)
-{
-    return const_cast<StyleSheetState&>(*static_cast<StyleSheetState const*>(companion));
 }
 
 void StyleEngineFFI::web_css_font_computer_step(DOM::Node const* document, FontComputerStep step)
@@ -129,29 +121,27 @@ bool StyleEngineFFI::web_css_streams_rule_writes(DOM::Node const* document_node)
     return document.navigable() && !document.has_completed_style_update();
 }
 
-void StyleEngineFFI::web_css_sheet_recalculate_rule_caches(void const* companion)
+void StyleEngineFFI::web_css_for_each_user_style_source(DOM::Node const* document_node, void* context, void (*callback)(void*, FfiUserStyleSource, size_t))
 {
-    state_of(companion).recalculate_rule_caches();
+    auto& document = document_of(document_node);
+    if (auto user_style = document.page().user_style(); user_style.has_value())
+        callback(context, FfiUserStyleSource::UserStyleSheet, Utf16String { *user_style }.into_raw());
+    callback(context, FfiUserStyleSource::ContentBlockerStyleSheet, Utf16String { document.content_blocker_style_sheet() }.into_raw());
+    if (document.is_decoded_svg())
+        return;
+    auto const& origin = document.origin();
+    auto top_level_origin = document.relevant_settings_object().top_level_origin().value_or(origin);
+    for (auto const& selector : current_loader_config()->config.site_compatibility->data.selectors_to_hide(top_level_origin, origin))
+        callback(context, FfiUserStyleSource::SelectorToHide, Utf16String::from_utf8(selector).into_raw());
 }
 
-void StyleEngineFFI::web_css_sheet_state_create(Parser::ValueParserFFI::NativeStyleSheet const* sheet, DOM::Node const* document)
+void const* StyleEngineFFI::web_css_layout_node_arena_host(DOM::Node const* document_node, bool create)
 {
-    (void)StyleSheetState::create(sheet, document ? &document_of(document) : nullptr).leak_ref();
-}
-
-void StyleEngineFFI::web_css_sheet_state_ref(void const* companion)
-{
-    state_of(companion).ref();
-}
-
-void StyleEngineFFI::web_css_sheet_state_unref(void const* companion)
-{
-    state_of(companion).unref();
-}
-
-void StyleEngineFFI::web_css_sheet_state_visit_edges(void const* companion, void* visitor)
-{
-    state_of(companion).visit_edges(*static_cast<GC::Cell::Visitor*>(visitor));
+    auto& document = document_of(document_node);
+    if (create)
+        return document.layout_node_arena().host();
+    auto* arena = document.layout_node_arena_if_created();
+    return arena ? arena->host() : nullptr;
 }
 
 static DOM::AbstractElement abstract_element_from_rust(DOM::Node const* element, u8 pseudo_element)
@@ -247,78 +237,6 @@ void StyleEngineFFI::web_css_apply_document_style_invalidation(DOM::Node const* 
         document.set_needs_to_record_display_list();
     else
         document.set_needs_to_record_display_list_keeping_hit_test_items_on_screen();
-}
-
-// The sheet is named rather than asked for, because removing a rule from its list detaches it: by
-// the time this runs the rule no longer knows where it was.
-// The key the document's user-agent and user sheets are collected under: its mode, whether it holds MathML or SVG, its
-// kind, and its user sheet, which is rebuilt rather than edited.
-static StyleEngineFFI::FfiNonAuthorSheetsKey non_author_style_sheets_key(DOM::Document& document)
-{
-    auto style_scope = document.style_scope();
-    style_scope.build_user_style_sheet_if_needed();
-    return {
-        .in_quirks_mode = document.in_quirks_mode(),
-        .namespace_style_sheets = to_underlying(document.namespace_style_sheets()),
-        .is_html_document = document.document_type() == DOM::Document::Type::HTML,
-        .user_style_sheet = style_scope.user_style_sheet() ? style_scope.user_style_sheet()->native_sheet().identity() : 0,
-        .content_blocker_sheet = style_scope.content_blocker_sheet() ? style_scope.content_blocker_sheet()->native_sheet().identity() : 0,
-        .site_compatibility_sheet = style_scope.site_compatibility_sheet() ? style_scope.site_compatibility_sheet()->native_sheet().identity() : 0,
-        .injected_user_style_sheets_version = style_scope.injected_user_style_sheets_version(),
-    };
-}
-
-// Whether the user-agent and user sheets the document's scope holds are the ones recorded with the style engine, in
-// order.
-bool non_author_stylesheets_are_recorded(DOM::Document const& document)
-{
-    auto& mutable_document = const_cast<DOM::Document&>(document);
-    auto key = non_author_style_sheets_key(mutable_document);
-    return StyleEngineFFI::style_engine_non_author_sheets_are_recorded(mutable_document.style_computer().style_engine().host(), &key);
-}
-
-void record_non_author_stylesheets(DOM::Document& document)
-{
-    // OPTIMIZATION: The sheets follow from the key, so an unchanged key leaves nothing to collect or compare.
-    auto key = non_author_style_sheets_key(document);
-    if (StyleEngineFFI::style_engine_non_author_sheets_are_recorded(document.style_computer().style_engine().host(), &key))
-        return;
-
-    Vector<NonnullRefPtr<StyleSheetState>> sheets;
-    Vector<Parser::ValueParserFFI::NativeStyleSheet const*> native_sheets;
-    Vector<StyleEngineFFI::FfiCascadeOrigin> origins;
-    for (auto origin : { CascadeOrigin::UserAgent, CascadeOrigin::User }) {
-        document.style_scope().for_each_stylesheet(origin, [&](StyleSheetState& sheet) {
-            sheets.append(sheet);
-            native_sheets.append(native_of(&sheet));
-            origins.append(origin == CascadeOrigin::UserAgent ? StyleEngineFFI::FfiCascadeOrigin::UserAgent : StyleEngineFFI::FfiCascadeOrigin::User);
-        });
-    }
-    StyleEngineFFI::rust_sheet_record_non_author_sheets(&document, &key, native_sheets.span(), origins.span(), &document, [](void* opaque) -> u32 {
-        auto& document = *static_cast<DOM::Document*>(opaque);
-        document.flush_deferred_style_change_event();
-        u32 sheet_id = 0;
-        document.style_scope().for_each_css_style_sheet([&](StyleSheetState& sheet) {
-            if (sheet_id == 0)
-                sheet_id = sheet.style_engine_sheet_id().value();
-        });
-        return sheet_id;
-    });
-}
-
-// OPTIMIZATION: A document records its user-agent and user sheets once it knows its mode, which decides which user-agent
-//               sheets it takes and how their selectors compile, rather than in its first style update. The render
-//               owner takes their rules in beside the parser, compiling the selectors of the user agent rules the
-//               process has not compiled yet, so the first style update does not wait on it.
-// NB: Called by Rust/src/html/parser.rs.
-extern "C" void web_html_parser_prepare_non_author_stylesheets(DOM::Document&);
-void web_html_parser_prepare_non_author_stylesheets(DOM::Document& document)
-{
-    // NB: A document nothing renders, as DOMParser makes, never styles anything.
-    if (!document.navigable())
-        return;
-    record_non_author_stylesheets(document);
-    StyleEngineFFI::style_engine_stream_rule_writes(document.style_computer().style_engine().host());
 }
 
 }

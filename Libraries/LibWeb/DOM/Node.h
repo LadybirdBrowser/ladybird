@@ -38,7 +38,6 @@ class Document;
 
 namespace Web::CSS {
 
-class StyleScope;
 enum class UserSelect : u8;
 
 }
@@ -288,8 +287,6 @@ public:
     // could change what it sees, and this count answers "there is none in here" for a whole subtree
     // at once, so a read far away from the page's animations never looks at an animation.
     [[nodiscard]] u32 associated_animation_count_in_subtree() const { return m_associated_animation_count_in_subtree; }
-
-    CSS::StyleScope style_scope() const;
 
     // Whether the node is of class T, or of a class that descends from it, which its class id tells. See
     // DOM/NodeClassId.h.

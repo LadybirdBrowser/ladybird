@@ -325,17 +325,6 @@ GC::Ptr<HTML::LocalNavigable> Node::navigable() const
     return document().navigable();
 }
 
-CSS::StyleScope Node::style_scope() const
-{
-    auto& root = this->root();
-    if (auto* shadow_root = as_if<ShadowRoot>(root)) {
-        if (shadow_root_core(*shadow_root).flags & RustFFI::SHADOW_ROOT_USES_DOCUMENT_STYLE_SHEETS)
-            return document().style_scope();
-        return CSS::StyleScope { const_cast<ShadowRoot&>(*shadow_root) };
-    }
-    return document().style_scope();
-}
-
 // https://dom.spec.whatwg.org/#concept-shadow-including-root
 Node& Node::shadow_including_root()
 {

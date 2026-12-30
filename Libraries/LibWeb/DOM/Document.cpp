@@ -44,13 +44,12 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
+#include <LibWeb/CSS/ProcessStyleData.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleSheetIdentifier.h>
-#include <LibWeb/CSS/StyleSheetImport.h>
-#include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
@@ -521,7 +520,7 @@ void Document::drop_shared_element_data_cache()
 void Document::create_style_computer()
 {
     m_style_computer = GC::Heap::the().allocate<CSS::StyleComputer>(*this);
-    CSS::StyleScope::prepare_user_agent_rules(*this);
+    CSS::prepare_user_agent_rules(*this);
     // NB: A quirks mode set before the style computer existed told no engine about it.
     if (in_quirks_mode())
         CSS::StyleEngineFFI::style_engine_set_fold_id_and_class_name_case(m_style_computer->style_engine().host(), true);
@@ -616,8 +615,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_web_extension_contexts);
     for (auto& frame : m_pending_marquee_frames)
         visitor.visit(frame.marquee);
-    for (auto const& import : m_pending_css_import_rules)
-        import->visit_edges(visitor);
     visitor.visit(m_page);
     visitor.visit(m_relevant_global_event_target);
     visitor.visit(m_inspected_node);
@@ -889,15 +886,6 @@ void Document::set_origin(URL::Origin const& origin)
     });
 }
 
-void RustFFI::web_dom_document_origin_changed(Node* node)
-{
-    auto& document = as<Document>(*node);
-    if (!document.style_computer_if_created())
-        return;
-    document.style_scope().invalidate_user_style_sheet();
-    CSS::record_non_author_stylesheets(document);
-}
-
 Node* RustFFI::web_dom_document_create(Node* node, NodeClassId class_id, URL::FFI::RustUrl const* rust_url)
 {
     auto& associated_document = as<Document>(*node);
@@ -1132,11 +1120,11 @@ void RustFFI::web_dom_document_url_changed(Node* document, URL::FFI::RustUrl con
     if (ContentBlocker::the().has_cosmetic_rules() && previous.host() != current.host()) {
         target.invalidate_content_blocker_style_sheet();
         if (target.style_computer_if_created()) {
-            target.style_scope().invalidate_user_style_sheet();
+            CSS::StyleEngineFFI::rust_css_invalidate_user_style_sheets(&target);
             // NB: A document gets its URL before its window is associated with it. The media queries of the sheets can't
             //     be evaluated until then, so the first style update records the sheets of such a document.
             if (auto window = target.window(); !window || window->associated_document_if_any().ptr() == &target)
-                CSS::record_non_author_stylesheets(target);
+                CSS::StyleEngineFFI::rust_css_record_non_author_style_sheets(&target);
         }
     }
 }
@@ -1301,11 +1289,6 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
     case RustFFI::DocumentLayoutStep::EvaluateMediaRules:
         evaluate_media_rules();
         return false;
-    case RustFFI::DocumentLayoutStep::RecordNonAuthorStyleSheets:
-        CSS::record_non_author_stylesheets(*this);
-        return false;
-    case RustFFI::DocumentLayoutStep::NonAuthorStyleSheetsAreRecorded:
-        return CSS::non_author_stylesheets_are_recorded(*this);
     case RustFFI::DocumentLayoutStep::DidDrainStyleUpdateBesideRenderingUpdate:
         HTML::main_thread_event_loop().did_drain_style_update_beside_rendering_update(*this);
         return false;
@@ -1391,25 +1374,8 @@ void Document::set_quirks_mode(QuirksMode mode)
     // agent stylesheet with it, so no scope's rule cache and no element's style survives it either.
     if (auto* style_computer = style_computer_if_created())
         CSS::StyleEngineFFI::style_engine_set_fold_id_and_class_name_case(style_computer->style_engine().host(), in_quirks_mode());
-    style_scope().invalidate_style_cache();
-    for_each_shadow_root([](auto& shadow_root) {
-        CSS::StyleScope { shadow_root }.invalidate_style_cache();
-    });
+    CSS::StyleEngineFFI::rust_css_invalidate_style_caches(this);
     record_style_environment_change(StyleEnvironmentChange::Everything);
-}
-
-void Document::require_namespace_style_sheet(CSS::NamespaceStyleSheets sheet)
-{
-    if (has_flag(m_namespace_style_sheets, sheet))
-        return;
-    m_namespace_style_sheets |= sheet;
-
-    // The first element that can match these rules is still arriving, so nothing
-    // already styled needs marking.
-    style_scope().invalidate_style_cache();
-    for_each_shadow_root([](auto& shadow_root) {
-        CSS::StyleScope { shadow_root }.invalidate_style_cache();
-    });
 }
 
 void Document::record_style_environment_change(StyleEnvironmentChange changes)
@@ -2343,8 +2309,7 @@ static GC::Ptr<HTML::HTMLLinkElement> select_favicon(Document& document)
         auto favicon = HTML::Favicon::of_link_element(link);
         if (!favicon)
             return TraversalDecision::Continue;
-        auto media = link.get_attribute_value(HTML::AttributeNames::media);
-        if (!media.is_empty() && !CSS::RustMediaList::parse(media).evaluate(document))
+        if (!RustFFI::rust_html_link_element_media_matches(&link))
             return TraversalDecision::Continue;
         if (!selected || favicon->bitmap().size().area() >= HTML::Favicon::of_link_element(*selected)->bitmap().size().area())
             selected = link;
@@ -4148,24 +4113,6 @@ Utf16View to_string(InvalidateLayoutTreeReason reason)
 #undef ENUMERATE_INVALIDATE_LAYOUT_TREE_REASON
     }
     VERIFY_NOT_REACHED();
-}
-
-void Document::add_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport> rule)
-{
-    m_pending_css_import_rules.set(rule);
-    set_rendering_pending(*this, RenderingPendingReason::StyleSheetLoads, number_of_pending_style_sheets());
-}
-
-void Document::remove_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport> rule)
-{
-    m_pending_css_import_rules.remove(rule);
-    set_rendering_pending(*this, RenderingPendingReason::StyleSheetLoads, number_of_pending_style_sheets());
-    if (m_pending_css_import_rules.is_empty()) {
-        set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-        page().client().request_frame_for(*this);
-    }
-    if (!has_pending_style_sheet_requests())
-        CSS::web_css_font_computer_did_change_environment(font_computer());
 }
 
 }

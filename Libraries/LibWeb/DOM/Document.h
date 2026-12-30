@@ -35,7 +35,6 @@
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibUnicode/Forward.h>
-#include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/Export.h>
@@ -491,9 +490,6 @@ public:
     bool decoded_svg_holds_foreign_content() const { return m_decoded_svg_holds_foreign_content; }
     void set_decoded_svg_holds_foreign_content(bool holds_foreign_content) { m_decoded_svg_holds_foreign_content = holds_foreign_content; }
 
-    CSS::NamespaceStyleSheets namespace_style_sheets() const { return m_namespace_style_sheets; }
-    void require_namespace_style_sheet(CSS::NamespaceStyleSheets);
-
     // https://dom.spec.whatwg.org/#concept-document-type
     Type document_type() const { return (m_document_core.flags & RustFFI::DOCUMENT_IS_HTML_DOCUMENT) ? Type::HTML : Type::XML; }
     void set_document_type(Type type)
@@ -596,10 +592,8 @@ public:
     void schedule_html_parser_end_check();
     bool has_html_parser_end_state() const { return m_document_core.parser_end_state != nullptr; }
 
-    void add_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport>);
-    void remove_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport>);
-    bool has_pending_style_sheet_requests() const { return m_document_core.number_of_pending_style_sheet_requests > 0 || !m_pending_css_import_rules.is_empty(); }
-    size_t number_of_pending_style_sheets() const { return m_document_core.number_of_pending_style_sheet_requests + m_pending_css_import_rules.size(); }
+    bool has_pending_style_sheet_requests() const { return m_document_core.number_of_pending_style_sheet_requests > 0; }
+    size_t number_of_pending_style_sheets() const { return m_document_core.number_of_pending_style_sheet_requests; }
 
     bool page_showing() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::PageShowing); }
     void set_page_showing(bool);
@@ -1001,8 +995,6 @@ public:
     void capture_view_transition_image(Element&, bool is_document_element, void* image);
     Optional<Painting::ElementSnapshot> snapshot_element(Element&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
 
-    CSS::StyleScope style_scope() const { return CSS::StyleScope { const_cast<Document&>(*this) }; }
-
     bool content_blocking_enabled() const;
     Utf16String const& content_blocker_style_sheet();
     void invalidate_content_blocker_style_sheet();
@@ -1063,7 +1055,6 @@ private:
     // layer work are the layout update's to do first.
     Layout::RustFFI::FfiLayoutUpdateInputs first_layout_round_inputs() const;
 
-    friend class CSS::StyleScope;
     friend struct CompositorAnimationUpdatePass;
 
     void service_compositor_animation_wakeup(double timestamp);
@@ -1194,16 +1185,10 @@ private:
     Optional<CSS::PreferredColorScheme> m_svg_image_color_scheme;
     bool m_decoded_svg_holds_foreign_content { false };
 
-    // Attach each namespace's user-agent sheet when its first element connects. Keep it
-    // even if the element leaves, as changing the set invalidates every scope's rule cache.
-    CSS::NamespaceStyleSheets m_namespace_style_sheets { CSS::NamespaceStyleSheets::None };
-
     GC::Ptr<Element> m_accessibility_focus_target;
     GC::Ptr<Document> m_associated_inert_template_document;
 
     bool m_browsing_context_group_has_remote_contexts { false };
-
-    HashTable<NonnullRefPtr<CSS::StyleSheetImport>> m_pending_css_import_rules;
 
     // The viewport sizes over which what was evaluated last answers the same. Evaluating in the environments lent to
     // libweb_rust narrows them, and nothing is evaluated yet where they hold no size.

@@ -66,6 +66,7 @@
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/WebDriver/JSON.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Bindings/CSS.h>
@@ -2006,9 +2007,9 @@ void Page::invalidate_user_style(RefreshRemovalRules refresh_removal_rules)
         document.invalidate_content_blocker_style_sheet();
         if (refresh_removal_rules == RefreshRemovalRules::Yes)
             document.refresh_content_blocker_removals();
-        document.style_scope().invalidate_user_style_sheet();
+        CSS::StyleEngineFFI::rust_css_invalidate_user_style_sheets(&document);
         if (document.style_computer_if_created())
-            CSS::record_non_author_stylesheets(document);
+            CSS::StyleEngineFFI::rust_css_record_non_author_style_sheets(&document);
     };
 
     // Each page invalidates the documents it hosts.

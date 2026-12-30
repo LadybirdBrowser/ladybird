@@ -1457,7 +1457,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "GRID_NO_INDEX".to_string(),
         "ComputedGridTrackEntryKind".to_string(),
         "ComputedGridPlacementKind".to_string(),
-        "CascadeOrigin".to_string(),
         "TransformValues".to_string(),
         "EffectsValues".to_string(),
         "ComputedColorOrAuto".to_string(),
@@ -1732,15 +1731,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .export
         .rename
         .insert("CompositorAnimationEffectState".to_string(), "void".to_string());
-    // The view of a `@keyframes` rule a keyframe set is made from is the value parser header's.
-    animations_config.export.rename.insert(
-        "NativeRuleView".to_string(),
-        "Web::CSS::Parser::ValueParserFFI::NativeRuleView".to_string(),
-    );
-    animations_config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::Parser::ValueParserFFI { struct NativeRuleView; }");
     // The host defines what the timeline records ask of documents, which the tests stub.
     animations_config
         .export

@@ -1,0 +1,6 @@
+first arrival compiles: true
+arrival after a detachment compiles: false
+arrival after many other detachments compiles: true
+arrival after an edit of the first sheet compiles: false
+arrival once all are gone compiles: true
+second anonymous layer compiles: true

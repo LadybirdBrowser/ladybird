@@ -16,6 +16,7 @@
 use crate::animations::animated_style_updates::flush_throttled_animation_style_update;
 use crate::animations::animated_style_updates::flush_throttled_animation_style_update_for_node;
 use crate::animations::animated_style_updates::needs_animated_style_update;
+use crate::css::style::non_author_sheets::document_origin_changed;
 use crate::dom::entry_node::EntryNode;
 use crate::html::offset_parent::flat_tree_parent_element;
 use core::ffi::c_void;
@@ -147,8 +148,6 @@ use crate::svg::svg_element;
 unsafe extern "C" {
     /// Has the cookie version of `document` follow its URL, which changed from `old_url` to `new_url`.
     fn web_dom_document_url_changed(document: RawNodeRef, old_url: &RustUrl, new_url: &RustUrl);
-    /// Has the style of `document` follow its origin, which changed.
-    fn web_dom_document_origin_changed(document: RawNodeRef);
     fn web_dom_document_create(
         associated_document: RawNodeRef,
         class_id: NodeClassId,
@@ -589,8 +588,7 @@ pub(crate) fn create_document(
 /// https://dom.spec.whatwg.org/#concept-document-origin
 pub(crate) fn set_document_origin(_: &mut MainThread<'_>, document: NodeRef, origin: Rc<Origin>) {
     document.document_core().origin.set(origin);
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_origin_changed(document) };
+    document_origin_changed(document);
 }
 
 /// https://dom.spec.whatwg.org/#concept-document-origin
@@ -1597,10 +1595,6 @@ pub enum DocumentLayoutStep {
     EnsureStyleEngineTracksTree,
     PrepareElementsForStyleComputation,
     EvaluateMediaRules,
-    /// Records the user-agent and user sheets of the document with its style engine.
-    RecordNonAuthorStyleSheets,
-    /// Answers whether they are the ones recorded, in order.
-    NonAuthorStyleSheetsAreRecorded,
     DidDrainStyleUpdateBesideRenderingUpdate,
     /// Answers whether a read of an element's style wanted any, which may be there by now.
     RequestFontFacesWantedByStyleRead,

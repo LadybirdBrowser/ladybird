@@ -43,7 +43,6 @@ class AnimatedProperties;
 
 class ComputedStyleRecordView;
 class StyleComputer;
-class StyleScope;
 
 class InitialValues {
 public:

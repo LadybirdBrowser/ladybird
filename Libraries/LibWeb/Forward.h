@@ -179,13 +179,10 @@ class ComputedValues;
 class ComputedStyleRecordView;
 class CSSStyleProperties;
 class RustDeclarationBlock;
-class StyleSheetState;
 class CursorStyleValue;
 class Display;
 class PropertyNameAndID;
 class StyleComputer;
-class StyleScope;
-class StyleSheetImport;
 
 enum class PropertyID : u16;
 

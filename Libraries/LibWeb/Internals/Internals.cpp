@@ -35,7 +35,6 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/CompositorRustFFI.h>
@@ -464,11 +463,6 @@ static WebIDL::ExceptionOr<bool> has_cookie_for_url(HTML::Window& window, Utf16S
 
     auto partition_key = Fetch::Fetching::determine_the_network_partition_key(window.associated_document().relevant_settings_object());
     return partition_key.has_value() && has_cookie(HTTP::Cookie::PartitionContext { partition_key->top_level_site, partition_key->has_cross_site_ancestor });
-}
-
-static CSS::CascadeOrigin cascade_origin_from_internals(Bindings::InternalsCSSOrigin origin)
-{
-    return origin == Bindings::InternalsCSSOrigin::User ? CSS::CascadeOrigin::User : CSS::CascadeOrigin::Author;
 }
 
 static WebIDL::ExceptionOr<void> send_bad_ipc_message_for_testing(HTML::Window& window, Utf16String const& kind)
@@ -1239,7 +1233,6 @@ void web_internals_set_listen_for_dom_mutations(HTML::Window&);
 void web_internals_clear_storage_for_testing(HTML::Window&, FlatPtr type);
 WebIDL::Promise* web_internals_delete_all_cookies(HTML::Window&);
 bool web_internals_set_http_memory_cache_enabled(bool enabled);
-bool web_internals_remove_css_by_handle(HTML::Window&, WebIDL::UnsignedLongLong handle);
 bool web_internals_compiled_script_cache_contains(HTML::Window&, FlatPtr url);
 bool web_internals_set_disk_cache_enabled_for_navigations(HTML::Window&, bool enabled);
 void web_internals_simulate_request_server_connection_loss(HTML::Window&);
@@ -1360,8 +1353,6 @@ void web_internals_permission_cache_origins(void* strings, void (*append)(void*,
 FlatPtr web_internals_decoded_image_frame_size(GC::Cell& image);
 bool web_internals_dispatch_user_activated_event(DOM::RustFFI::HookException*, GC::Cell& target, DOM::Event& event, bool& dispatch_result);
 GC::Cell* web_internals_active_favicon(HTML::Window&);
-u64 web_internals_insert_css(HTML::Window&, FlatPtr css, Bindings::InternalsCSSOrigin origin);
-bool web_internals_remove_css(HTML::Window&, FlatPtr css, Bindings::InternalsCSSOrigin origin);
 FlatPtr web_internals_dump_display_list(HTML::Window&, bool owners, bool text, bool fonts, bool record_ids, bool chunks, bool raw_node_indices, bool jsonl);
 FlatPtr web_internals_dump_display_list_for_changes(HTML::Window&, bool raw_node_indices, i64& document_id);
 void web_internals_set_highlighted_node(HTML::Window&, GC::Cell* node);
@@ -1557,11 +1548,6 @@ bool web_internals_set_http_memory_cache_enabled(bool enabled)
     auto was_enabled = Web::Fetch::Fetching::http_memory_cache_enabled();
     Web::Fetch::Fetching::set_http_memory_cache_enabled(enabled);
     return was_enabled;
-}
-
-bool web_internals_remove_css_by_handle(HTML::Window& window, WebIDL::UnsignedLongLong handle)
-{
-    return window.associated_document().style_scope().remove_injected_style_sheet(handle);
 }
 
 bool web_internals_compiled_script_cache_contains(HTML::Window& window, FlatPtr url)
@@ -2380,16 +2366,6 @@ bool web_internals_dispatch_user_activated_event(DOM::RustFFI::HookException* ex
 GC::Cell* web_internals_active_favicon(HTML::Window& window)
 {
     return window.associated_document().active_favicon().ptr();
-}
-
-u64 web_internals_insert_css(HTML::Window& window, FlatPtr css, Bindings::InternalsCSSOrigin origin)
-{
-    return window.associated_document().style_scope().add_injected_style_sheet(Utf16String::from_raw(css), cascade_origin_from_internals(origin));
-}
-
-bool web_internals_remove_css(HTML::Window& window, FlatPtr css, Bindings::InternalsCSSOrigin origin)
-{
-    return window.associated_document().style_scope().remove_injected_style_sheets(Utf16String::from_raw(css), cascade_origin_from_internals(origin));
 }
 
 FlatPtr web_internals_dump_display_list(HTML::Window& window, bool owners, bool text, bool fonts, bool record_ids, bool chunks, bool raw_node_indices, bool jsonl)

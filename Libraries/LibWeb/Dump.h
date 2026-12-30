@@ -19,7 +19,7 @@ void dump_tree(StringBuilder&, DOM::Node const&);
 WEB_API void dump_tree(DOM::Node const&);
 WEB_API void dump_tree(StringBuilder&, Layout::Node const&, bool interactive = false);
 WEB_API void dump_tree(Layout::Node const&);
-WEB_API void dump_sheet(CSS::StyleSheetState const&);
+WEB_API void dump_style_sheets(DOM::Document const&);
 WEB_API void dump_css_errors();
 
 }

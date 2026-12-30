@@ -7,9 +7,10 @@
 //! Evaluating the media queries of every style sheet of a document.
 
 use crate::animations::rendering_trace::note_rendering_trace_event;
+use crate::css::style::non_author_sheets::{NonAuthorOrigin, non_author_sheets};
 use crate::css::style::scope_sheets::{
-    FfiNonAuthorSheets, FfiScopeSheets, for_each_sheet, has_counter_style_rules, invalidate_counter_style_cache,
-    invalidate_style_cache, non_author_sheets, publish_cascade_layer_order, scope_sheet_changed,
+    FfiScopeSheets, for_each_sheet, has_counter_style_rules, invalidate_counter_style_cache, invalidate_style_cache,
+    publish_cascade_layer_order, scope_sheet_changed,
 };
 use crate::css::style::shared_sheets::evaluate_shared_compiled_media;
 use crate::css::style::sheet_input::{
@@ -112,10 +113,10 @@ fn evaluate_author_sheet(document: NodeRef, sheet: &NativeStyleSheet, changed: &
 /// Evaluates the user agent and user sheets, and answers whether the layer order of the user sheets changed.
 fn evaluate_non_author_sheets(document: NodeRef) -> bool {
     let mut user_layer_order_changed = false;
-    for origin in [FfiNonAuthorSheets::UserAgent, FfiNonAuthorSheets::User] {
+    for origin in [NonAuthorOrigin::UserAgent, NonAuthorOrigin::User] {
         non_author_sheets(document, origin, &mut |sheet| {
             let result = evaluate_media_queries(sheet, document);
-            user_layer_order_changed |= origin == FfiNonAuthorSheets::User && result.layer_order_inputs_changed;
+            user_layer_order_changed |= origin == NonAuthorOrigin::User && result.layer_order_inputs_changed;
             record_stylesheet_rule_conditions(sheet, document, true);
             if result.any_changed {
                 invalidate_style_cache(document);

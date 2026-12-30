@@ -16,7 +16,6 @@
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/EventTiming/EventTiming.h>
@@ -47,6 +46,7 @@
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWebCommon/Page/QueuedInputEvent.h>
 
 namespace Web::HTML {
@@ -2401,7 +2401,7 @@ void EventLoop::add_stats(JsonObject& values) const
             ++destroyed_documents;
         available_images += DOM::RustFFI::rust_html_available_images_count(document.ptr().ptr());
         shared_image_requests += web_rust_shared_resource_requests_count(*document);
-        document->style_scope().for_each_css_style_sheet([&](auto&) { ++style_sheets; });
+        style_sheets += CSS::StyleEngineFFI::rust_css_number_of_style_sheets(document.ptr().ptr());
         font_faces += CSS::web_css_font_computer_font_face_count(document->font_computer());
     }
     values.set("dom.documents"sv, m_documents.size());

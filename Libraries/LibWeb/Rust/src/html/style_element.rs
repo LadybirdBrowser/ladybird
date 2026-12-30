@@ -11,10 +11,8 @@
 //! instances, see svg/use_element.rs.
 
 use crate::bindings_hooks::{script_hooks, security_hooks};
-use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::InlineType;
 use core::cell::Cell;
-use core::ffi::c_void;
 
 use libgc_api::Trace;
 use std::rc::Rc;
@@ -22,6 +20,7 @@ use std::rc::Rc;
 use crate::css::media_list::MediaList;
 use crate::css::style::scope_sheets;
 use crate::css::style::scope_sheets::ScopeSheet;
+use crate::css::style::sheet_imports;
 use crate::css::style::sheet_input;
 use crate::css::style::sheet_parsing::parse_the_rules_of_a_style_sheet;
 use crate::css::style_sheet::NativeStyleSheet;
@@ -62,16 +61,6 @@ use crate::stage::MainThread;
 use crate::svg::use_element::ensure_svg_style_state;
 use crate::svg::use_element::svg_style_state;
 
-unsafe extern "C" {
-    /// The CSS::StyleSheetState::LoadingState of the critical subresources of the state `companion`.
-    fn web_html_style_element_sheet_loading_state(companion: *const c_void) -> u8;
-}
-
-/// The CSS::StyleSheetState::LoadingState values that the steps tell apart.
-pub(super) const LOADING_STATE_LOADING: u8 = 1;
-pub(super) const LOADING_STATE_LOADED: u8 = 2;
-pub(super) const LOADING_STATE_ERROR: u8 = 3;
-
 /// The state of a style element.
 #[derive(Default)]
 pub(crate) struct StyleCore {
@@ -101,7 +90,7 @@ const STYLE_SHEET_IS_BLOCKING_SCRIPTS: u8 = 1 << 4;
 /// Whether the element is on the stack of open elements of a parser.
 const STYLE_IS_ON_PARSER_STACK_OF_OPEN_ELEMENTS: u8 = 1 << 5;
 
-// SAFETY: Visits the state of the sheet the element holds. The other fields hold no cells, as the parser document is
+// SAFETY: Visits the sheet the element holds. The other fields hold no cells, as the parser document is
 //         held weakly, and the delayer holds its document weakly.
 unsafe impl Trace for StyleCore {
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
@@ -191,11 +180,6 @@ impl StyleCore {
             false,
         );
     }
-}
-
-pub(super) fn loading_state(sheet: &NativeStyleSheet) -> u8 {
-    // SAFETY: The element holds the state of its sheet.
-    unsafe { web_html_style_element_sheet_loading_state(sheet.companion()) }
 }
 
 /// Sets the document whose parser created `element`, a style element, which is now on the parser's stack of open
@@ -357,7 +341,7 @@ fn create_the_associated_css_style_sheet(
             STYLE_SHEET_LOAD_IS_PENDING_FOR_SCRIPT_BLOCKING,
             enabled
                 && core.has(STYLE_SHEET_MEDIA_MATCHES_ENVIRONMENT)
-                && loading_state(&sheet_ref) == LOADING_STATE_LOADING,
+                && sheet_imports::loading_state(&sheet_ref) == sheet_imports::LoadingState::Loading,
         );
     }
 
@@ -380,20 +364,24 @@ fn create_the_associated_css_style_sheet(
     }
 
     // AD-HOC: Check if we have already loaded the sheet's resources.
-    let loading_state = loading_state(&sheet_ref);
-    if loading_state == LOADING_STATE_LOADED || loading_state == LOADING_STATE_ERROR {
-        finished_loading_critical_subresources(main_thread, element, core, loading_state == LOADING_STATE_ERROR);
+    let loading_state = sheet_imports::loading_state(&sheet_ref);
+    if loading_state.is_over() {
+        finished_loading_critical_subresources(
+            main_thread,
+            element,
+            loading_state == sheet_imports::LoadingState::Error,
+        );
     }
     keep_render_blocking
 }
 
 // https://html.spec.whatwg.org/multipage/semantics.html#the-style-element:critical-subresources
-fn finished_loading_critical_subresources(
+pub(crate) fn finished_loading_critical_subresources(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    core: &StyleCore,
     any_failed: bool,
 ) {
+    let core = style_core(main_thread, element);
     // 1. Let element be the style element associated with the style sheet in question.
     let style_sheet_update_generation = core.style_sheet_update_generation.get();
 
@@ -609,11 +597,14 @@ pub(crate) fn associated_sheet(element: NodeRef) -> Option<Rc<NativeStyleSheet>>
     existing_style_core(element).and_then(|core| core.associated_css_style_sheet.get())
 }
 
-/// The state of the associated CSS style sheet of `element`, a style element, or null.
-pub fn associated_css_style_sheet(cx: impl OnMainThread, element: &NodeCell) -> *const c_void {
-    existing_style_core(node(cx, element))
-        .and_then(|core| core.associated_css_style_sheet.get())
-        .map_or(core::ptr::null(), |sheet| sheet.companion())
+/// Calls `callback` with the associated CSS style sheet of `element`, a style element.
+/// https://www.w3.org/TR/cssom/#associated-css-style-sheet
+pub fn with_associated_css_style_sheet<R>(
+    cx: impl OnMainThread,
+    element: &NodeCell,
+    callback: impl FnOnce(&NativeStyleSheet) -> R,
+) -> Option<R> {
+    associated_sheet(node(cx, element)).map(|sheet| callback(&sheet))
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-style-disabled
@@ -640,18 +631,6 @@ pub fn set_disabled(cx: impl OnMainThread, element: &NodeCell, value: bool) {
     // 2. If the given value is true, set this's associated CSS style sheet's disabled flag. Otherwise, unset this's
     //    associated CSS style sheet's disabled flag.
     sheet_input::set_disabled(cx, &sheet, value);
-}
-
-/// Runs the steps for the critical subresources of the associated CSS style sheet of `element`, a style element,
-/// having finished loading, where `any_failed` says whether any failed.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_style_element_finished_loading_critical_subresources(
-    element: EntryNode<'_>,
-    any_failed: bool,
-) {
-    let (mut main_thread, element) = element.enter();
-    let core = style_core(&mut main_thread, element);
-    finished_loading_critical_subresources(&mut main_thread, element, core, any_failed);
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#the-style-element

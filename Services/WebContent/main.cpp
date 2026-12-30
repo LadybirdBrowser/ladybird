@@ -36,7 +36,7 @@
 #include <LibURL/Parser.h>
 #include <LibUnicode/TimeZone.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/CSS/StyleScope.h>
+#include <LibWeb/CSS/ProcessStyleData.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -330,7 +330,7 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
     // What follows belongs to one renderer.
 #if defined(AK_OS_LINUX)
     auto started_from = Core::Zygote::serve_if_started_as_zygote([] {
-        Web::CSS::StyleScope::prepare_user_agent_rules_before_any_document();
+        Web::CSS::prepare_user_agent_rules_before_any_document();
     });
     if (started_from == Core::Zygote::StartedFrom::Zygote)
         install_crash_report_handler();

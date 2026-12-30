@@ -125,6 +125,7 @@ pub(crate) mod rule_writes;
 pub mod scope_sheets;
 pub(crate) mod shared_sheets;
 pub mod sheet_fonts;
+pub mod sheet_imports;
 pub mod sheet_input;
 pub(crate) mod sheet_owners;
 pub mod sheet_parsing;

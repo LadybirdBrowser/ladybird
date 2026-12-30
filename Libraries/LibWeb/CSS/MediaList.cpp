@@ -84,10 +84,4 @@ MediaEnvironmentSnapshot MediaEnvironmentSnapshot::of_a_page_with_scripting()
     return snapshot;
 }
 
-bool RustMediaList::evaluate(DOM::Document const& document) const
-{
-    MediaEnvironmentSnapshot environment { document };
-    return Parser::ValueParserFFI::rust_media_list_evaluate(m_list, environment.ffi_environment(&document.steady_viewport_for_media_query_lists()));
-}
-
 }

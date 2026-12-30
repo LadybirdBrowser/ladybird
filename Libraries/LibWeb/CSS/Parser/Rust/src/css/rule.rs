@@ -10,7 +10,6 @@ use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::descriptor_block::FfiDescriptorBlock;
-use crate::css::ffi_support::OwnedRc;
 use crate::css::font_feature_values::FontFeatureValuesRule;
 use crate::css::font_palette_values::FfiFontPaletteValues;
 use crate::css::function_signature::FunctionSignature;
@@ -896,11 +895,6 @@ fn reserve_rule_identities(count: u64) -> u64 {
         .expect("rule identity overflow")
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_release(rule: OwnedRc<NativeRule>) {
-    drop(rule);
-}
-
 /// The function rule `rule` is, or is inside, or null.
 pub fn containing_function(rule: &NativeRule) -> *const NativeRule {
     if rule.rule_type == NativeRuleType::Function {
@@ -957,11 +951,6 @@ fn rule_external_memory_size(rule: &NativeRule) -> usize {
     };
     // Backing data is accounted for by the typed payload consumers.
     size_of::<NativeRule>().saturating_add(payload_size)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_release(list: OwnedRc<NativeRuleList>) {
-    drop(list);
 }
 
 pub fn rule_list_identity_at(list: &NativeRuleList, index: usize) -> u64 {

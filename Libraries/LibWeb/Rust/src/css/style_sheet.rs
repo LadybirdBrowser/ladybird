@@ -5,24 +5,25 @@
  */
 
 use crate::css::container_conditions::ContainerConditionsData;
-use crate::css::ffi_support::OwnedRc;
 use crate::css::media_list::MediaList;
 use crate::css::parser::query_parser::{FfiMediaEnvironment, MediaEnvironment};
-use crate::css::parser::syntax_parser::preparsed_user_agent_rules;
 use crate::css::rule::read::RuleRef;
 use crate::css::rule::{FfiRuleTraversalOrder, NativeRule, NativeRuleList, NativeRuleType};
 use crate::css::static_data::UserAgentStyleSheetKind;
+use crate::css::style::non_author_sheets::user_agent_sheet;
 use crate::css::style::scope_sheets::ScopeSheet;
 use crate::css::style::shared_sheets::SharedCompiledSheet;
+use crate::css::style::sheet_imports::{CssomObject, ImportState, StyleSheetImport};
 use crate::css::style::sheet_owners::SheetEngineState;
+use crate::dom::trace::InterfaceObjectRef;
 use crate::fast_hash::FastMap;
+use crate::heap_size::map_bytes;
 use ak::Utf16String;
 use liburl_rust::Url;
 use liburl_rust::url::ExcludeFragment;
 use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::c_void;
 use std::ops::ControlFlow;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -112,8 +113,6 @@ impl std::ops::Deref for RuleSheet<'_> {
 
 // Document-local state. The rule and media owners retain their immutable parsed data separately,
 // so CSSOM edits detach that data without changing another sheet or the worker's parsed result.
-// C++ reads the engine state in place at the start of the sheet.
-#[repr(C)]
 pub struct NativeStyleSheet {
     pub(crate) engine: SheetEngineState,
     identity: u64,
@@ -124,8 +123,12 @@ pub struct NativeStyleSheet {
     shared_compiled: Cell<Option<Rc<SharedCompiledSheet>>>,
     /// The position of each owner in the list of them, by its compressed pointer, once the sheet has many owners.
     pub(crate) owner_positions: Cell<Option<Box<FastMap<u32, u32>>>>,
-    /// The CSS::StyleSheetState of the sheet, or null for a sheet C++ does not know or once the state died.
-    companion: Cell<*const c_void>,
+    /// How many ScopeSheets hold the sheet. Once the last of them let go of it, it forgets its documents.
+    holders: Cell<u32>,
+    pub(crate) imports_by_rule: RefCell<FastMap<u64, StyleSheetImport>>,
+    /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-owner-css-rule
+    pub(crate) owner_import: Cell<Weak<ImportState>>,
+    pub(crate) cssom_sheet: CssomObject,
     /// The sheet whose loaded import rule imports this one.
     parent: Cell<Weak<NativeStyleSheet>>,
     flags: Cell<u8>,
@@ -134,8 +137,6 @@ pub struct NativeStyleSheet {
     /// of the document's sheet inputs.
     document_media_states: Cell<Vec<(Weak<()>, NativeMediaEvaluationState)>>,
 }
-
-const _: () = assert!(std::mem::offset_of!(NativeStyleSheet, engine) == 0);
 
 impl NativeStyleSheet {
     /// The sheet that the pointer points to, which keeps its reference.
@@ -223,11 +224,11 @@ impl NativeStyleSheet {
         }
     }
 
-    /// The sheet that imports this one, while its state lives.
-    pub(crate) fn parent(&self) -> Option<Rc<Self>> {
+    /// The sheet that imports this one, while something holds it.
+    pub fn parent(&self) -> Option<Rc<Self>> {
         let parent = self.parent.take();
         self.parent.set(parent.clone());
-        parent.upgrade().filter(|parent| !parent.companion().is_null())
+        parent.upgrade().filter(|parent| parent.is_held())
     }
 
     /// Whether this sheet, or one that imports it, came from `url`, which its fragment does not tell apart.
@@ -248,8 +249,37 @@ impl NativeStyleSheet {
         self.identity
     }
 
-    pub fn companion(&self) -> *const c_void {
-        self.companion.get()
+    /// Calls `callback` with the sheet that imports this one, while something holds it.
+    pub fn with_parent<R>(&self, callback: impl FnOnce(&NativeStyleSheet) -> R) -> Option<R> {
+        self.parent().map(|parent| callback(&parent))
+    }
+
+    pub(crate) fn is_held(&self) -> bool {
+        self.holders.get() > 0
+    }
+
+    pub(crate) fn hold(&self) {
+        self.holders.set(self.holders.get() + 1);
+    }
+
+    pub(crate) fn let_go(&self) {
+        let holders = self.holders.get() - 1;
+        self.holders.set(holders);
+        if holders == 0 {
+            self.owner_positions.take();
+            self.engine.release();
+            drop(self.imports_by_rule.take());
+        }
+    }
+
+    /// The CSSStyleSheet of the sheet, which `create` makes the first time.
+    pub fn cssom_sheet(&self, create: impl FnOnce() -> InterfaceObjectRef) -> InterfaceObjectRef {
+        self.cssom_sheet.get_or_create(create)
+    }
+
+    /// The bytes that the sheet takes on the heap, without its rules and the sheets it imports.
+    pub fn external_memory_size(&self) -> usize {
+        size_of::<Self>() + map_bytes(&self.imports_by_rule.borrow()) + self.owners_heap_bytes()
     }
 
     pub(crate) fn media(&self) -> &MediaList {
@@ -283,35 +313,38 @@ impl NativeStyleSheet {
         self.media.clone()
     }
 
-    /// The active @import rules, each by its index in the list of the rules and its identity.
-    pub(crate) fn active_import_rules(&self) -> Vec<(usize, u64)> {
+    /// Calls `visit` with each @import rule of the sheet and its index in the list of the rules.
+    pub(crate) fn visit_import_rules(&self, visit: &mut dyn FnMut(usize, RuleRef<'_>)) {
         // "Any @import rules must precede all other valid at-rules and style rules in a style sheet (ignoring @charset
         // and @layer statement rules) and must not have any other valid at-rules or style rules between it and
         // previous @import rules, or else the @import rule is invalid."
         // https://drafts.csswg.org/css-cascade-5/#at-import
-        let mut imports = Vec::new();
-        let mut seen_namespace = false;
+        // NB: The parser drops the invalid ones, and CSSOM inserts none.
         let mut index = 0;
         let _ = self.rules().visit_rules(&mut |rule| {
             match rule.rule_type() {
-                NativeRuleType::Import if !seen_namespace => imports.push((index, rule.identity())),
-                NativeRuleType::Import => {}
-                NativeRuleType::Namespace => seen_namespace = true,
+                NativeRuleType::Import => visit(index, rule),
                 NativeRuleType::LayerStatement => {}
                 _ => return ControlFlow::Break(()),
             }
             index += 1;
             ControlFlow::Continue(())
         });
+    }
+
+    /// The @import rules of the sheet, each by its index in the list of the rules and its identity.
+    pub(crate) fn import_rules(&self) -> Vec<(usize, u64)> {
+        let mut imports = Vec::new();
+        self.visit_import_rules(&mut |index, rule| imports.push((index, rule.identity())));
         imports
     }
 
-    /// Visit loaded sheets in the order of their active @import rules.
+    /// Visit loaded sheets in the order of their @import rules.
     pub fn for_each_loaded_import(&self, mut callback: impl FnMut(&NativeStyleSheet)) {
         if self.imports.borrow().is_empty() {
             return;
         }
-        for (_, identity) in self.active_import_rules() {
+        for (_, identity) in self.import_rules() {
             if let Some(imported) = self.imported_sheet(identity) {
                 callback(&imported);
             }
@@ -688,7 +721,10 @@ impl NativeStyleSheet {
             shared_compiled: Cell::new(None),
             engine: SheetEngineState::new(identity),
             owner_positions: Cell::new(None),
-            companion: Cell::new(std::ptr::null()),
+            holders: Cell::new(0),
+            imports_by_rule: RefCell::default(),
+            owner_import: Cell::new(Weak::new()),
+            cssom_sheet: CssomObject::default(),
             parent: Cell::new(Weak::new()),
             document_media_states: Cell::new(Vec::new()),
         })
@@ -719,11 +755,6 @@ impl NativeStyleSheet {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_identity(sheet: &NativeStyleSheet) -> u64 {
-    sheet.identity()
-}
-
 impl Drop for NativeStyleSheet {
     fn drop(&mut self) {
         // Import depth is independent of parser nesting limits. Release the graph iteratively
@@ -735,61 +766,6 @@ impl Drop for NativeStyleSheet {
             }
         }
     }
-}
-
-/// The native sheet of one of the user agent style sheets.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_user_agent_style_sheet_create(kind: UserAgentStyleSheetKind) -> *const NativeStyleSheet {
-    Rc::into_raw(NativeStyleSheet::new(
-        preparsed_user_agent_rules(kind),
-        MediaList::default(),
-    ))
-}
-
-/// Sets the CSS::StyleSheetState of the sheet.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_set_companion(sheet: &NativeStyleSheet, companion: *const c_void) {
-    sheet.companion.set(companion);
-}
-
-/// Lets go of the sheet as its CSS::StyleSheetState dies.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_release(sheet: OwnedRc<NativeStyleSheet>) {
-    if let Some(sheet) = sheet.get() {
-        sheet.companion.set(std::ptr::null());
-        sheet.owner_positions.take();
-        sheet.engine.release();
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_rules(sheet: &NativeStyleSheet) -> *const NativeRuleList {
-    Rc::as_ptr(&sheet.rules)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_media(sheet: &NativeStyleSheet) -> *const MediaList {
-    &raw const sheet.media
-}
-
-/// Attach a loaded sheet to its import rule, or remove the edge when the rule is detached.
-///
-/// # Safety
-/// A non-null imported sheet must be live and must not transitively import this sheet.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_sheet_set_import(
-    sheet: &NativeStyleSheet,
-    rule_identity: u64,
-    imported: *const NativeStyleSheet,
-) {
-    let imported = (!imported.is_null()).then(|| {
-        // SAFETY: Guaranteed by the caller.
-        unsafe {
-            Rc::increment_strong_count(imported);
-            Rc::from_raw(imported)
-        }
-    });
-    sheet.set_import(rule_identity, imported);
 }
 
 #[cfg(test)]
@@ -893,15 +869,15 @@ pub enum UserAgentIndexThread {
     Calling,
 }
 
-/// Have the process keep the rules of `sheet`, a user agent sheet, where it does not yet, and build the user agent
-/// index of the documents deciding with `sheet` alone, as `environment` says its conditions, ahead of the document
+/// Have the process keep the rules of the default user agent sheet, where it does not yet, and build the user agent
+/// index of the documents deciding with that sheet alone, as `environment` says its conditions, ahead of the document
 /// that would otherwise build it as it first needs it.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_user_agent_style_sheet_prepare(
-    sheet: &NativeStyleSheet,
     environment: FfiMediaEnvironment<'_>,
     index_on: UserAgentIndexThread,
 ) {
+    let sheet = &*user_agent_sheet(UserAgentStyleSheetKind::Default);
     crate::css::rule::compilation::user_agent_style_sheet_publish(sheet, environment);
     let mut failing = Vec::new();
     sheet.visit_conditions(environment.borrow(), true, &mut |identity, holds| {
@@ -1612,7 +1588,7 @@ mod tests {
             "@layer a; @import 'first.css'; @layer b; @import 'second.css'; .c {}",
         ));
         let children = [sheet(&parse(".first {}")), sheet(&parse(".second {}"))];
-        let imports = root.active_import_rules();
+        let imports = root.import_rules();
         assert_eq!(imports.iter().map(|import| import.0).collect::<Vec<_>>(), [1, 3]);
         for ((_, identity), child) in imports.iter().zip(&children) {
             root.set_import(*identity, Some(child.clone()));
