@@ -49,6 +49,9 @@ impl UnframedRecordingInputs {
     }
 }
 
+/// The images of nested frames, by the compositor context of the frame.
+pub(crate) type ShownFrames = hashbrown::HashMap<u64, libgfx_rust::image_frame::ImageFrameHandle>;
+
 /// The inputs of one recording, which own what they read, so that the recording may outlive the
 /// call that started it. Recording results retain their own resources and never borrow these inputs.
 #[derive(Clone)]
@@ -75,6 +78,12 @@ pub(crate) struct RecordingInputs {
     pub records_whole_document: bool,
     /// The box that a recording records alone, with what it contains.
     pub isolated_subtree: Option<NodeSlotId>,
+    /// Records the document element as a view transition captures it: with the canvas and the top layer, but without the
+    /// ::view-transition.
+    pub captures_document_element: bool,
+    /// Has the nested frames show images instead of what their compositor contexts show, which only a frame of the
+    /// compositor draws.
+    pub shown_frames: Option<std::sync::Arc<ShownFrames>>,
     /// Notes beside the records which box and phase recorded each and the text each glyph run draws, for the display
     /// list dump.
     pub notes_record_origins: bool,

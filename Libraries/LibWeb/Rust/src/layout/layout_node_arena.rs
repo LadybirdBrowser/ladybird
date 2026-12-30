@@ -5890,6 +5890,10 @@ impl LayoutNodeArena {
             }
             Arc::make_mut(&mut self.replaced_paint_facts).insert(row, facts.clone());
             self.paint_fact_writes += 1;
+            if matches!(&facts, ReplacedPaintFacts::Image(image) if matches!(image.content, crate::painting::image_content::ImageContent::Captured(_)))
+            {
+                self.request_ink_overflow_recalculation(row);
+            }
             self.note_paint_change_for_repaint(row, paint_change);
         }
     }
@@ -5945,13 +5949,41 @@ impl LayoutNodeArena {
         let mut cursor = Some(id);
         while let Some(row) = cursor {
             cursor = self.next_row_sharing_dom_node_with(id, row);
-            if self.data(row).dom_paint_facts.get() == facts {
+            let changed_facts = self.data(row).dom_paint_facts.get() ^ facts;
+            if changed_facts == 0 {
                 continue;
             }
             self.write_shape(row).set_dom_paint_facts(facts);
             any_changed = true;
             use crate::painting::record::change_ticks::RowPaintChange;
             self.note_paint_change_for_repaint(row, RowPaintChange::HIT_TESTING | RowPaintChange::SCROLL_METADATA);
+            if changed_facts & DomPaintFact::CapturedInAViewTransition as u8 != 0 {
+                let mut captured_with_row = vec![row];
+                // The top layer is captured with the document element, so its boxes come and go with it. They are beside
+                // it, or beside the anonymous wrapper it is in.
+                if crate::painting::style_queries::is_document_element(self, row) {
+                    let mut beside = row;
+                    while let Some(parent) = self.node_parent_if_live(beside) {
+                        if self.node_kind_if_live(parent) == Some(NodeKind::Viewport) {
+                            captured_with_row.extend(PaintRead::children(self, parent).filter(|&child| child != row));
+                            break;
+                        }
+                        beside = parent;
+                    }
+                }
+                // NB: A captured element is a stacking context and a backdrop root, and flattens what is in it.
+                self.note_visual_context_box_dirty(
+                    row,
+                    crate::painting::visual_context::dirty::VisualContextBoxDirtyKind::StyleStructuralChange,
+                );
+                // NB: Whether a recording leaves out a stacking context is part of its plan, as its paint order is.
+                for captured in captured_with_row {
+                    self.note_paint_change_for_repaint(
+                        captured,
+                        RowPaintChange::ORDER | RowPaintChange::EVERYTHING_IT_PAINTS,
+                    );
+                }
+            }
         }
         any_changed
     }

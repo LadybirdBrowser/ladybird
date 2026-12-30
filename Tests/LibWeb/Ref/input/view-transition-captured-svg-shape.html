@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/view-transition-captured-svg-shape-ref.html">
+<style>
+    @keyframes hold { from, to { transform: translate(200px, 100px); } }
+    body { margin: 0; }
+    svg { display: block; }
+    rect { view-transition-name: shape; }
+    ::view-transition-group(shape) { animation: hold 1000s; }
+    ::view-transition-old(*) { display: none; }
+    ::view-transition-new(*) { animation: none; }
+</style>
+<svg width="300" height="200">
+    <rect x="10" y="10" width="50" height="50" fill="green"></rect>
+    <circle cx="100" cy="35" r="20" fill="blue"></circle>
+</svg>
+<script>
+    // The page leaves out a shape that is captured, which only its moved image shows.
+    onload = async () => {
+        await document.startViewTransition().ready;
+        requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+    };
+</script>
+</html>

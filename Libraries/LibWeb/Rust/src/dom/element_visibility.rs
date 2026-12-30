@@ -514,9 +514,11 @@ pub(crate) fn nodes_touched_by_range(start: (NodeRef, u32), end: (NodeRef, u32))
 
 /// https://drafts.csswg.org/css-view-transitions-1/#captured-in-a-view-transition
 pub fn set_captured_in_a_view_transition(cx: impl OnMainThread, element: &NodeCell, value: bool) {
-    let (_, element) = main_thread_and_node(cx, element);
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
     if let Some(core) = element.element_core() {
         core.set_state_flag(ELEMENT_STATE_CAPTURED_IN_A_VIEW_TRANSITION, value);
+        // NB: The page paints and hit tests the element depending on it.
+        crate::dom::layout_invalidation::publish_dom_paint_facts(&mut main_thread, element);
     }
 }
 

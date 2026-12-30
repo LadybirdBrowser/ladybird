@@ -8,10 +8,12 @@ use super::world_transforms::MINIMUM_PROJECTION_W;
 use super::{
     ClipData, ClipMode, ClipNode, ClipNodeData, ClipNodeIndex, ContextRef, EffectNodeData, EffectNodeIndex,
     IncludeVisualViewportTransform, SpatialData, SpatialNode, SpatialNodeIndex, SpatialNodeTransforms, StickyData,
-    TransformDataRole, VISUAL_VIEWPORT_NODE_INDEX, VisualContextNodeSink, VisualContextTree, WorldTransforms,
-    device_offset_for_index,
+    TransformData, TransformDataRole, VISUAL_VIEWPORT_NODE_INDEX, VisualContextNodeSink, VisualContextTree,
+    WorldTransforms, device_offset_for_index,
 };
-use libgfx_rust::{CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, FloatRect, IntPoint, IntRect};
+use libgfx_rust::{
+    CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize, IntPoint, IntRect, IntSize,
+};
 use smallvec::SmallVec;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +133,109 @@ impl VisualContextTree {
             scratch.effect_culls_everything[index] =
                 (node.data.culls_everything() && !effect_is_left_out(EffectNodeIndex(index as u32))) || parent_culls;
         });
+    }
+
+    /// The tree with which a display list recorded against this one draws what lies inside `context` as if nothing were
+    /// around it: `origin`, in the coordinates of the context's spatial node, lands at the top left of what the list
+    /// is drawn into, which has the size `size` and is drawn `scale` times as large, and the clips and effects of the context and those around
+    /// them do nothing. None where the context's space cannot be mapped back, as where a transform around it flattens it.
+    pub fn without_surroundings_of(
+        &self,
+        context: ContextRef,
+        scroll_offsets: &[FloatPoint],
+        origin: FloatPoint,
+        scale: FloatSize,
+        size: IntSize,
+    ) -> Option<Self> {
+        // All that the list is drawn into and as much around it, in the space of the context.
+        let (width, height) = (size.width as f32 / scale.width, size.height as f32 / scale.height);
+        let everywhere = FloatRect {
+            x: origin.x - width,
+            y: origin.y - height,
+            width: 3.0 * width,
+            height: 3.0 * height,
+        };
+        // NB: Flattened, what is put before every transform keeps to the plane, so that a node which flattens what it
+        //     inherits leaves it as it is.
+        let from_context = WorldTransforms::new(self, scroll_offsets, None)
+            .to_viewport_matrix(context.spatial, IncludeVisualViewportTransform::No)
+            .flattened();
+        let to_raster = libgfx_rust::scale_matrix(scale.width, scale.height, 1.0)
+            .multiplied(libgfx_rust::translation_matrix(-origin.x, -origin.y, 0.0))
+            .multiplied(from_context.inverse()?);
+        let mut spatial_nodes = self.spatial_nodes.clone();
+        spatial_nodes[VISUAL_VIEWPORT_NODE_INDEX.0 as usize].data = SpatialData::Transform(TransformData {
+            matrix: to_raster,
+            ..TransformData::default()
+        });
+        let mut clip_nodes = self.clip_nodes.clone();
+        for clip in self.clip_chain_from(context.clip) {
+            let parent = clip_nodes[clip.0 as usize].parent;
+            clip_nodes[clip.0 as usize] = ClipNode::new(ClipNodeData::rect_clip(everywhere), parent, context.spatial);
+        }
+        let mut effect_nodes = self.effect_nodes.clone();
+        for effect in self.effect_chain_from(context.effect) {
+            effect_nodes[effect.0 as usize].data =
+                EffectNodeData::layer_blending_with(CompositingAndBlendingOperator::Normal);
+        }
+        Some(Self::from_nodes(
+            spatial_nodes,
+            clip_nodes,
+            effect_nodes,
+            self.root_isolation_effect,
+            self.structural_epoch,
+        ))
+    }
+
+    /// Whether every node that places, clips or composites what is drawn in `contexts` is the same in `other`.
+    pub fn draws_contexts_as(&self, other: &Self, contexts: impl IntoIterator<Item = ContextRef>) -> bool {
+        if self.root_isolation_effect != other.root_isolation_effect {
+            return false;
+        }
+        let mut spatial_seen = vec![false; self.spatial_nodes.len()];
+        let mut clip_seen = vec![false; self.clip_nodes.len()];
+        let mut effect_seen = vec![false; self.effect_nodes.len()];
+        for context in contexts {
+            let mut spatial_nodes = SmallVec::<[SpatialNodeIndex; 8]>::from_slice(&[context.spatial]);
+            let mut clips = SmallVec::<[ClipNodeIndex; 8]>::from_slice(&[context.clip]);
+            // NB: A node that was seen is the same in both, and so are those above it.
+            for effect in self.effect_chain_from(context.effect) {
+                let index = effect.0 as usize;
+                if std::mem::replace(&mut effect_seen[index], true) {
+                    break;
+                }
+                let node = &self.effect_nodes[index];
+                if other.effect_nodes.get(index) != Some(node) {
+                    return false;
+                }
+                spatial_nodes.push(node.spatial);
+                clips.push(node.output_clip);
+            }
+            for clip in clips.into_iter().flat_map(|clip| self.clip_chain_from(clip)) {
+                let index = clip.0 as usize;
+                if std::mem::replace(&mut clip_seen[index], true) {
+                    continue;
+                }
+                let node = &self.clip_nodes[index];
+                if other.clip_nodes.get(index) != Some(node) {
+                    return false;
+                }
+                spatial_nodes.push(node.spatial);
+            }
+            for spatial in spatial_nodes
+                .into_iter()
+                .flat_map(|spatial| self.ancestor_chain(spatial))
+            {
+                let index = spatial.0 as usize;
+                if std::mem::replace(&mut spatial_seen[index], true) {
+                    continue;
+                }
+                if other.spatial_nodes.get(index) != Some(&self.spatial_nodes[index]) {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// Per clip node, whether it is `clip` or above it.

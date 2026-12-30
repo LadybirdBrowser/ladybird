@@ -1602,6 +1602,8 @@ pub(crate) fn element_box_kind(main_thread: &mut MainThread<'_>, element: NodeRe
                 .as_element()
                 .expect("only an element asks for a box"),
         ),
+        // NB: A ::view-transition-old() or a ::view-transition-new() is a replaced element showing its captured image.
+        None if super::view_transition_tree::shows_captured_image(element) => ElementBoxKind::Image,
         None => ElementBoxKind::FromDisplay,
     }
 }

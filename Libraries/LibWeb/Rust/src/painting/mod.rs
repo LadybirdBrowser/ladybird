@@ -59,6 +59,7 @@ pub(crate) mod svg_paint_resources;
 pub mod text_fragment;
 pub(crate) mod vector_image_cache;
 pub(crate) mod vector_image_records;
+pub mod view_transition_image;
 pub mod viewport_mapping;
 pub mod visual_animation_builder;
 pub mod visual_context;

@@ -542,7 +542,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
             if self.paints_any_of(child) {
                 if self.has_stacking_context(child) {
                     self.record_stacking_context_at_its_place_in_svg_content(child);
-                } else {
+                } else if !self.leaves_out_captured_scope(child) {
                     self.paint_svg_box(child);
                 }
             }

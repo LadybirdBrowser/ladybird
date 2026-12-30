@@ -13,7 +13,7 @@
 use super::items::{HitTestFacts, HitTestItemSink, hit_test_facts, hit_test_items_of_phase};
 use super::query::{DepthSortingState, item_contains_point};
 use super::*;
-use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
+use crate::layout::node_data::{DomPaintFact, NodeFlag, NodeKind, NodeSlotId};
 use crate::painting::display_list::commands::ContextRef;
 use crate::painting::host::FfiHitTestQueryCallbacks;
 use crate::painting::ink_overflow::HitTestBoundOfLine;
@@ -41,6 +41,34 @@ pub(crate) fn stacking_context_paints(rows: &impl PaintRead, owner: NodeSlotId) 
         .paintable_data(owner)
         .has_flag(PaintableFlag::HasNonInvertibleCssTransform)
         && rows.node_flags_if_live(owner) & NodeFlag::HasAnimatedOpacityOrTransform as u32 == 0)
+}
+
+/// Whether the page leaves the stacking context or SVG box `owner` out because it is captured in a view transition, or is in the
+/// top layer of a document whose document element is: Capturing the document element captures the top layer with it, up
+/// to the ::view-transition, which shows the captured images.
+/// https://drafts.csswg.org/css-view-transitions-1/#captured-in-a-view-transition
+pub(crate) fn is_captured_in_a_view_transition(rows: &impl PaintRead, owner: NodeSlotId) -> bool {
+    let is_captured = |row| rows.node_has_dom_paint_fact(row, DomPaintFact::CapturedInAViewTransition);
+    is_captured(owner)
+        || is_beside_document_element(rows, owner)
+            && !is_view_transition_layer(rows, owner)
+            && document_element_row(rows, owner).is_some_and(is_captured)
+}
+
+pub(crate) fn is_view_transition_layer(rows: &impl PaintRead, row: NodeSlotId) -> bool {
+    rows.node_has_dom_paint_fact(row, DomPaintFact::ViewTransitionLayer)
+}
+
+/// Whether `row` is a child of the viewport, as the document element and the boxes in the top layer are.
+fn is_beside_document_element(rows: &impl PaintRead, row: NodeSlotId) -> bool {
+    rows.node_parent_if_live(row)
+        .is_some_and(|parent| rows.node_kind_if_live(parent) == Some(NodeKind::Viewport))
+}
+
+/// The row of the document element that `sibling`, a child of the viewport, is beside.
+fn document_element_row(rows: &impl PaintRead, sibling: NodeSlotId) -> Option<NodeSlotId> {
+    let viewport = rows.node_parent_if_live(sibling)?;
+    crate::painting::style_queries::document_element_box_under(rows, viewport)
 }
 
 fn svg_children_in_paint_order(rows: &impl PaintRead, svg_box: NodeSlotId) -> SmallVec<[NodeSlotId; 8]> {
@@ -398,7 +426,9 @@ impl<R: PaintRead> PointWalk<'_, R> {
             PaintScopePlan::build(rows, scope, self.paint_overlay)
         };
         if plan.establishes_stacking_context
-            && (!stacking_context_paints(rows, scope.owner) || self.point_misses_svg_clip(scope.owner))
+            && (!stacking_context_paints(rows, scope.owner)
+                || is_captured_in_a_view_transition(rows, scope.owner)
+                || self.point_misses_svg_clip(scope.owner))
         {
             return Flow::Continue;
         }
@@ -466,7 +496,7 @@ impl<R: PaintRead> PointWalk<'_, R> {
             let flow = if self.rows.paintable_data(child).establishes_stacking_context() {
                 let child_origin = paintable_geometry::page_rect(self.rows, child).location();
                 self.scope(PaintScope::stacking_context(child), child_origin)
-            } else if self.point_misses_svg_clip(child) {
+            } else if is_captured_in_a_view_transition(self.rows, child) || self.point_misses_svg_clip(child) {
                 continue;
             } else {
                 self.svg_box(child)

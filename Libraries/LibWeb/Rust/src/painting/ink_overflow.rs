@@ -12,6 +12,7 @@ use crate::painting::border_radii::BorderRadii;
 use crate::painting::corner_shape::CornerShapes;
 use crate::painting::first_line::{LineStyles, first_line_background_box};
 use crate::painting::fragment_ownership;
+use crate::painting::image_content::ImageContent;
 use crate::painting::paint_order;
 use crate::painting::paint_order_plan::{PaintScope, PaintScopeKind};
 use crate::painting::paint_read::{GeometryRead, PaintRead};
@@ -20,6 +21,7 @@ use crate::painting::record::paint::text_emphasis::EmphasisMarkRun;
 use crate::painting::record::paint::{
     border_image, column_rule, gap_decorations, outline, shadow, table_borders, text, text_decoration,
 };
+use crate::painting::replaced_paint_facts::{ImagePaintFacts, ReplacedPaintFacts};
 use crate::painting::space::{PageRect, Space};
 use crate::painting::visual_context::node_values::{OverflowClipRanges, overflow_clip_ranges};
 use crate::painting::{border_shape, chrome_geometry, node_painting, paintable_geometry, style_queries, text_fragment};
@@ -163,6 +165,15 @@ pub(crate) fn own_ink_overflow(
     ink.unbounded |=
         paintable_geometry::committed_svg_path(source, owner).is_some_and(|path| !path.marker_placements.is_empty());
     ink.unbounded |= style_queries::node_is_root_element(source, owner);
+    // A captured image draws what its element drew around its border box outside of the box that shows it.
+    ink.unbounded |= source.node_kind_if_live(owner) == Some(NodeKind::ImageBox)
+        && matches!(
+            source.replaced_paint_facts(owner),
+            Some(ReplacedPaintFacts::Image(ImagePaintFacts {
+                content: ImageContent::Captured(_),
+                ..
+            }))
+        );
     if source.node_kind_if_live(owner) == Some(NodeKind::SVGSVGBox) {
         ink.unbounded |= owner_style
             .is_some_and(|style| style.overflow_x() == overflow::VISIBLE || style.overflow_y() == overflow::VISIBLE);

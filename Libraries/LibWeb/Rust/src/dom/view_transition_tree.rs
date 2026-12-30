@@ -14,7 +14,7 @@
 //! the pseudo-element the element stands for. Each element keeps that pseudo-element, with its view transition name and
 //! its originating element, after it has left the tree.
 
-use core::cell::{Cell, OnceCell};
+use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -41,6 +41,8 @@ use crate::animations::timeline_host::document_animations;
 use crate::animations::timing::AnimationPlayState;
 use crate::css::selector::PseudoElementType;
 use crate::css::style::{arrival_walk, departure_walk};
+use crate::painting::replaced_paint_facts::ImagePaintFacts;
+pub use crate::painting::view_transition_image::{ViewTransitionCapture, ViewTransitionImage};
 use crate::stage::MainThread;
 
 /// A view transition pseudo-element.
@@ -91,6 +93,8 @@ struct ViewTransitionExtras {
     /// The natural width and height in CSS pixels of the replaced content of a ::view-transition-old() or a
     /// ::view-transition-new(), which is that of its captured image, once it has one.
     natural_size: Cell<Option<(f64, f64)>>,
+    /// The captured image, unless the element it was captured of drew nothing.
+    image: RefCell<Option<ViewTransitionImage>>,
 }
 
 /// The field of the rarer extras of a document or an element that holds its ViewTransitionExtras.
@@ -120,6 +124,26 @@ fn view_transition_extras<'a>(node: NodeRef) -> Option<&'a ViewTransitionExtras>
         .0
         .get()
         .map(|extras| &**extras)
+}
+
+fn ensure_document_view_transition_extras<'a>(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+) -> &'a ViewTransitionExtras {
+    ensure_rare_extras(main_thread, document)
+        .ensure_rarer()
+        .view_transition
+        .0
+        .get_or_init(|| {
+            Box::new(ViewTransitionExtras {
+                tree_root: NodeMember::null(),
+                originating_element: NodeMember::null(),
+                pseudo_element: None,
+                name: None,
+                natural_size: Cell::new(None),
+                image: RefCell::new(None),
+            })
+        })
 }
 
 /// The root of the view transition tree of `document`, if it has one.
@@ -156,6 +180,7 @@ pub struct ViewTransitionGroupEntry<'a> {
     pub name: &'a Utf16FlyString,
     /// The natural width and height in CSS pixels of the old image, where there is one.
     pub old_image_natural_size: Option<(f64, f64)>,
+    pub old_image: Option<ViewTransitionImage>,
     pub has_new: bool,
 }
 
@@ -177,35 +202,37 @@ pub fn set_up_view_transition_tree(
         .expect("a shadow root is a DocumentFragment")
         .set_host(Some(host.pointer()));
     root.core().set_is_connected(host.is_connected());
-    let extras = ensure_rare_extras(&mut main_thread, document)
-        .ensure_rarer()
-        .view_transition
-        .0
-        .get_or_init(|| {
-            Box::new(ViewTransitionExtras {
-                tree_root: NodeMember::null(),
-                originating_element: NodeMember::null(),
-                pseudo_element: None,
-                name: None,
-                natural_size: Cell::new(None),
-            })
-        });
+    let extras = ensure_document_view_transition_extras(&mut main_thread, document);
     extras.tree_root.set(Some(root.pointer()));
     arrival_walk::record_view_transition_tree_connected(root);
 
-    let mut append = |parent, pseudo_element, name, natural_size| {
-        append_element(&mut main_thread, parent, host, pseudo_element, name, natural_size)
+    let mut append = |parent, pseudo_element, name, natural_size, image| {
+        append_element(
+            &mut main_thread,
+            parent,
+            host,
+            pseudo_element,
+            name,
+            natural_size,
+            image,
+        )
     };
-    let view_transition = append(root, ViewTransitionPseudoElement::ViewTransition, None, None);
+    let view_transition = append(root, ViewTransitionPseudoElement::ViewTransition, None, None, None);
     for group_entry in groups {
         let name = Some(group_entry.name);
-        let group = append(view_transition, ViewTransitionPseudoElement::Group, name, None);
-        let image_pair = append(group, ViewTransitionPseudoElement::ImagePair, name, None);
+        let group = append(view_transition, ViewTransitionPseudoElement::Group, name, None, None);
+        let image_pair = append(group, ViewTransitionPseudoElement::ImagePair, name, None, None);
         if let Some(natural_size) = group_entry.old_image_natural_size {
-            append(image_pair, ViewTransitionPseudoElement::Old, name, Some(natural_size));
+            append(
+                image_pair,
+                ViewTransitionPseudoElement::Old,
+                name,
+                Some(natural_size),
+                group_entry.old_image.clone(),
+            );
         }
         if group_entry.has_new {
-            append(image_pair, ViewTransitionPseudoElement::New, name, None);
+            append(image_pair, ViewTransitionPseudoElement::New, name, None, None);
         }
     }
     // NB: The ::view-transition renders in the top layer, after its other elements.
@@ -213,7 +240,7 @@ pub fn set_up_view_transition_tree(
 }
 
 /// Appends a new element standing for `pseudo_element` of `originating_element`, with the view transition name `name`
-/// and the natural size of the replaced content `natural_size`, to `parent`, and returns it.
+/// and the natural size `natural_size` and the captured image `image` of its replaced content, to `parent`, and returns it.
 fn append_element(
     main_thread: &mut MainThread<'_>,
     parent: NodeRef,
@@ -221,6 +248,7 @@ fn append_element(
     pseudo_element: ViewTransitionPseudoElement,
     name: Option<&Utf16FlyString>,
     natural_size: Option<(f64, f64)>,
+    image: Option<ViewTransitionImage>,
 ) -> NodeRef {
     let element = create_html_element(main_thread, parent.document(), CreatedElementName::Div);
     let created = ensure_rare_extras(main_thread, element)
@@ -233,6 +261,7 @@ fn append_element(
             pseudo_element: Some(pseudo_element),
             name: name.cloned(),
             natural_size: Cell::new(natural_size),
+            image: RefCell::new(image),
         }));
     debug_assert!(created.is_ok(), "a new element stands for no pseudo-element yet");
     if pseudo_element == ViewTransitionPseudoElement::ViewTransition {
@@ -280,6 +309,17 @@ pub(crate) fn view_transition_layer_element(document: NodeRef) -> Option<NodeRef
     view_transition_tree_root(document)?.first_child()
 }
 
+/// Whether `element` stands for a ::view-transition-old() or a ::view-transition-new().
+#[must_use]
+pub(crate) fn shows_captured_image(element: NodeRef) -> bool {
+    view_transition_extras(element).is_some_and(|extras| {
+        matches!(
+            extras.pseudo_element,
+            Some(ViewTransitionPseudoElement::Old | ViewTransitionPseudoElement::New)
+        )
+    })
+}
+
 /// The natural width and height in CSS pixels of the replaced content of `element`, where it stands for a
 /// ::view-transition-old() or a ::view-transition-new() that has a captured image.
 #[must_use]
@@ -287,36 +327,69 @@ pub(crate) fn view_transition_image_natural_size(element: NodeRef) -> Option<(f6
     view_transition_extras(element)?.natural_size.get()
 }
 
-/// Sets the natural width and height in CSS pixels of the replaced content of the ::view-transition-new() of each view
-/// transition name of `natural_sizes` in the view transition tree of `document`.
-pub fn set_view_transition_new_natural_sizes(
+/// What the box of `element` paints, where it stands for a ::view-transition-old() or a ::view-transition-new() that has
+/// a captured image.
+#[must_use]
+pub(crate) fn view_transition_image_paint_facts(element: NodeRef) -> Option<ImagePaintFacts> {
+    let extras = view_transition_extras(element)?;
+    let natural_size = extras.natural_size.get()?;
+    Some(extras.image.borrow().as_ref()?.paint_facts(natural_size))
+}
+
+/// The captured image of the new element of a view transition name.
+pub struct ViewTransitionNewImage {
+    pub name: Utf16FlyString,
+    /// The natural width and height in CSS pixels.
+    pub natural_size: (f64, f64),
+    /// None for an element that draws nothing.
+    pub image: Option<ViewTransitionImage>,
+}
+
+/// Sets the replaced content of the ::view-transition-new() of each view transition name of `new_images` in the view
+/// transition tree of `document`.
+pub fn set_view_transition_new_images(
     cx: impl OnMainThread,
     document: &NodeCell,
-    natural_sizes: &[(Utf16FlyString, (f64, f64))],
+    new_images: Vec<ViewTransitionNewImage>,
 ) {
     let document = super::bindings::node(cx, document);
     let Some(view_transition) = view_transition_layer_element(document) else {
         return;
     };
-    let natural_sizes: HashMap<usize, (f64, f64)> = natural_sizes
-        .iter()
-        .map(|(name, natural_size)| (name.raw_identity(), *natural_size))
+    let mut new_images: HashMap<usize, ViewTransitionNewImage> = new_images
+        .into_iter()
+        .map(|new_image| (new_image.name.raw_identity(), new_image))
         .collect();
     for group in core::iter::successors(view_transition.first_child(), |group| group.next_sibling()) {
-        let Some(&natural_size) = view_transition_name(group).and_then(|name| natural_sizes.get(&name.raw_identity()))
-        else {
-            continue;
-        };
         let images = core::iter::successors(group.first_child().and_then(|pair| pair.first_child()), |image| {
             image.next_sibling()
         });
-        for image in images {
+        for element in images {
             let extras =
-                view_transition_extras(image).expect("the element stands for a view transition pseudo-element");
-            if extras.pseudo_element == Some(ViewTransitionPseudoElement::New)
-                && extras.natural_size.replace(Some(natural_size)) != Some(natural_size)
+                view_transition_extras(element).expect("the element stands for a view transition pseudo-element");
+            if extras.pseudo_element != Some(ViewTransitionPseudoElement::New) {
+                continue;
+            }
+            let Some(new_image) = extras
+                .name
+                .as_ref()
+                .and_then(|name| new_images.remove(&name.raw_identity()))
+            else {
+                continue;
+            };
+            let natural_size = new_image.natural_size;
+            if extras.natural_size.get() == Some(natural_size) && *extras.image.borrow() == new_image.image {
+                continue;
+            }
+            extras.image.replace(new_image.image);
+            if extras.natural_size.replace(Some(natural_size)) != Some(natural_size) {
+                arrival_walk::record_view_transition_image_natural_size_changed(element, natural_size);
+            }
+            if let (Some(host), Some(style_node)) =
+                (element.document_core().style_engine_host(), element.style_node_id())
             {
-                arrival_walk::record_view_transition_image_natural_size_changed(image, natural_size);
+                let facts = view_transition_image_paint_facts(element).unwrap_or_default();
+                crate::painting::paint_changes::set_element_image_paint_facts(host, style_node, facts);
             }
         }
     }

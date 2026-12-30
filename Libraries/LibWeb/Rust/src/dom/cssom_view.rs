@@ -1295,6 +1295,14 @@ pub fn border_box_transform_to_viewport(cx: impl OnMainThread, element: &NodeCel
     )
 }
 
+/// The size of the border box of the principal box of `element`, before its transforms.
+pub fn border_box_size(cx: impl OnMainThread, element: &NodeCell) -> CssPixelSize {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    query_client_rects(&mut main_thread, element, true, |rows, slot, _, _| {
+        paintable_geometry::page_border_box_rect(rows, slot).on_page().size()
+    })
+}
+
 /// The rects that getClientRects() answers for `element`.
 /// https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
 pub fn element_client_rects(cx: impl OnMainThread, element: &NodeCell) -> Vec<CssPixelRect> {

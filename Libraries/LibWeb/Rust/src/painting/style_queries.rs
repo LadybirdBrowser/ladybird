@@ -146,10 +146,11 @@ pub(crate) fn may_isolate_ancestors(style: ComputedValuesView<'_>) -> bool {
 
 // https://drafts.fxtf.org/filter-effects-2/#BackdropRoot
 // Whether the element is a Backdrop Root, which the backdrop of a backdrop-filter below it does not read past.
-pub(crate) fn is_backdrop_root(style: ComputedValuesView<'_>) -> bool {
+pub(crate) fn is_backdrop_root(arena: &impl PaintRead, node: NodeSlotId, style: ComputedValuesView<'_>) -> bool {
     let effects = style.effects();
     let mask = style.mask();
-    filter_has_filters(&effects.filter)
+    is_view_transition_participant(arena, node, style)
+        || filter_has_filters(&effects.filter)
         || effects.opacity < 1.0
         || mask_layers_reference_url(mask)
         || has_css_mask_image(mask)
@@ -239,6 +240,14 @@ fn view_transition_name_has_value(style: ComputedValuesView<'_>) -> bool {
         StyleValueData::Keyword { keyword } => *keyword != crate::css::css_enums::keyword::NONE,
         _ => true,
     })
+}
+
+/// Whether the element has a view transition name or is captured in a view transition, either of which makes it form a
+/// stacking context and a backdrop root, and flattens it in 3D transforms.
+/// https://drafts.csswg.org/css-view-transitions-1/#named-and-transitioning
+fn is_view_transition_participant(arena: &impl PaintRead, node: NodeSlotId, style: ComputedValuesView<'_>) -> bool {
+    view_transition_name_has_value(style)
+        || arena.node_has_dom_paint_fact(node, crate::layout::node_data::DomPaintFact::CapturedInAViewTransition)
 }
 
 fn containment_applies_to_display(arena: &impl PaintRead, node: NodeSlotId, style: ComputedValuesView<'_>) -> bool {
@@ -348,6 +357,11 @@ pub(crate) fn node_is_root_element(arena: &impl PaintRead, node: NodeSlotId) -> 
     flags & NodeFlag::Anonymous as u32 == 0
         && flags & NodeFlag::IsHtmlHtmlElement as u32 != 0
         && flags & NodeFlag::IsDocumentElement as u32 != 0
+}
+
+/// Whether `node` is a box of the document element, whatever element that is.
+pub(crate) fn is_document_element(arena: &impl PaintRead, node: NodeSlotId) -> bool {
+    arena.node_flags_if_live(node) & NodeFlag::IsDocumentElement as u32 != 0
 }
 
 /// Whether `node` is the box of an svg element that is the document element, as of a standalone SVG document.
@@ -614,7 +628,8 @@ fn used_transform_style_is_preserve_3d(arena: &impl PaintRead, node: NodeSlotId)
         || mask_layers_reference_url(mask_values)
         || has_css_mask_image(mask_values)
         || effects.mix_blend_mode != mix_blend_mode::NORMAL
-        || filter_has_filters(&effects.backdrop_filter);
+        || filter_has_filters(&effects.backdrop_filter)
+        || is_view_transition_participant(arena, node, style);
     if has_transform_style_grouping_property {
         return false;
     }
@@ -1005,7 +1020,7 @@ pub(crate) fn establishes_stacking_context(arena: &impl PaintRead, node: NodeSlo
         return true;
     }
 
-    if view_transition_name_has_value(style) || will_change(b"view-transition-name") {
+    if is_view_transition_participant(arena, node, style) || will_change(b"view-transition-name") {
         return true;
     }
 

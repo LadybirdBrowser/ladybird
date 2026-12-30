@@ -15,7 +15,7 @@ use super::trace::{Action, Observer, Operation};
 use super::window::InkBound;
 use super::{PaintPhase, PaintRecorder};
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
-use crate::layout::node_data::NodeSlotId;
+use crate::layout::node_data::{DomPaintFact, NodeSlotId};
 use crate::painting::display_list::commands::ContextRef;
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::paint_order_plan::{
@@ -29,7 +29,7 @@ use crate::painting::record::paint::background_resolution::{
 use crate::painting::record::paint::table_backgrounds;
 use crate::painting::record::svg_resources::MaskLayerSet;
 use crate::painting::space::Space;
-use crate::painting::{node_painting, paintable_geometry};
+use crate::painting::{node_painting, paintable_geometry, style_queries};
 use libgfx_rust::Color;
 use smallvec::SmallVec;
 use std::sync::Arc;
@@ -108,6 +108,15 @@ impl<O: Observer> PaintRecorder<'_, O> {
                 root_group_color = canvas_color;
             }
             let root = inputs.uncaptured.root_background_source.root_layout_node;
+            // The captured image of the document element shows the background of the canvas.
+            if !inputs.captures_document_element
+                && style_queries::is_document_element(this.source, root)
+                && this
+                    .source
+                    .node_has_dom_paint_fact(root, DomPaintFact::CapturedInAViewTransition)
+            {
+                return;
+            }
             if root_clip_path_clips_root_background(this.source, root) {
                 return;
             }
@@ -186,6 +195,25 @@ impl<O: Observer> PaintRecorder<'_, O> {
                 && self.leaves_out_own_painting_of(self.node_painted_by(owner, kind)))
     }
 
+    /// Whether the recording leaves the stacking context or SVG box `owner` out as one captured in a view transition, which the page
+    /// does, and so does the captured image of an element around it: It has a captured image of its own.
+    /// https://drafts.csswg.org/css-view-transitions-1/#capture-the-image
+    pub(super) fn leaves_out_captured_scope(&self, owner: NodeSlotId) -> bool {
+        use crate::painting::hit_test::walk::{is_captured_in_a_view_transition, is_view_transition_layer};
+        if self.inputs.captures_document_element {
+            return is_view_transition_layer(self.source, owner)
+                || !style_queries::is_document_element(self.source, owner)
+                    && self
+                        .source
+                        .node_has_dom_paint_fact(owner, DomPaintFact::CapturedInAViewTransition);
+        }
+        is_captured_in_a_view_transition(self.source, owner)
+            && self
+                .inputs
+                .isolated_subtree
+                .is_none_or(|subtree| !self.source.is_inclusive_ancestor_of(owner, subtree))
+    }
+
     fn node_painted_by(&self, owner: NodeSlotId, kind: ProducerKind) -> NodeSlotId {
         let (ProducerKind::InlinePiece(index) | ProducerKind::TextFragment(index)) = kind else {
             return owner;
@@ -252,7 +280,8 @@ impl<O: Observer> AssemblyHost for PaintRecorder<'_, O> {
             None => PaintScopePlan::build(self.source, scope, self.inputs.should_paint_overlay),
         };
         let active = !plan.establishes_stacking_context
-            || crate::painting::hit_test::walk::stacking_context_paints(self.source, scope.owner);
+            || crate::painting::hit_test::walk::stacking_context_paints(self.source, scope.owner)
+                && !self.leaves_out_captured_scope(scope.owner);
         ScopePlan {
             active,
             items: if active { plan.items } else { SmallVec::new() },

@@ -15,9 +15,10 @@ use libweb_rust::computed_style_read::computed_style_map::serialized_computed_va
 use libweb_rust::dom::bindings::{self as dom_bindings, TreeLink};
 use libweb_rust::dom::cssom_view::border_box_transform_to_viewport;
 use libweb_rust::dom::node_class::node_classes;
+use libweb_rust::dom::view_transition_tree::ViewTransitionImage;
 use libweb_rust::dom::view_transition_tree::{
-    self, ViewTransitionGroupEntry, clear_view_transition_tree, set_up_view_transition_tree,
-    set_view_transition_new_natural_sizes, view_transition_tree_has_active_animations,
+    self, ViewTransitionGroupEntry, ViewTransitionNewImage, clear_view_transition_tree, set_up_view_transition_tree,
+    set_view_transition_new_images, view_transition_tree_has_active_animations,
 };
 use libweb_rust::property_id;
 use libweb_rust::scope_sheets::replace_view_transition_sheet_rules;
@@ -40,18 +41,27 @@ use crate::dom::document::CppDocument;
 use crate::dom::element::CppElement;
 use crate::dom::node::node_of;
 
-/// A captured image, of which only its natural size is kept so far.
-#[derive(Clone, Copy)]
+/// A captured image, with the natural size to show it in.
+#[derive(Clone)]
 struct CapturedImage {
     natural_size: Size,
+    /// None for an element that draws nothing.
+    image: Option<ViewTransitionImage>,
 }
 
 // https://drafts.csswg.org/css-view-transitions-1/#capture-the-image
 // NB: `natural_size` is the size of the snapshot containing block for the document element, and of the element's border
-//     box otherwise.
-fn capture_the_image(_element: &CppElement, natural_size: Size) -> CapturedImage {
-    // FIXME: Actually render the element.
-    CapturedImage { natural_size }
+//     box otherwise. `previous_image` is the image captured of the element before, if there is one.
+fn capture_the_image(
+    vm: &Vm,
+    element: &CppElement,
+    natural_size: Size,
+    previous_image: Option<ViewTransitionImage>,
+) -> CapturedImage {
+    CapturedImage {
+        natural_size,
+        image: element.capture_view_transition_image(is_document_element(vm, element), previous_image),
+    }
 }
 
 // https://drafts.csswg.org/css-view-transitions-2/#vt-class-algorithms
@@ -161,6 +171,9 @@ struct CapturedElement {
     #[gc(untraced)]
     old: GroupValues,
     new_element: Option<CppElement>,
+    /// The image captured of the new element last.
+    #[gc(untraced)]
+    new_image: Option<ViewTransitionImage>,
     #[gc(untraced)]
     class_list: Vec<Utf16FlyString>,
 
@@ -511,6 +524,9 @@ impl ViewTransition {
             capture_elements.push(element.clone());
         }
 
+        // NB: The image of an element leaves out the captured elements inside it, which the layout learns of here.
+        document.update_layout_for_view_transition_capture();
+
         // 8. For each element in captureElements:
         for element in capture_elements.values().iter() {
             // 1. Let capture be a new captured element struct.
@@ -526,7 +542,7 @@ impl ViewTransition {
             };
 
             // 2. Set capture’s old image to the result of capturing the image of element.
-            capture.old_image = Some(capture_the_image(element, original_rect));
+            capture.old_image = Some(capture_the_image(vm, element, original_rect, None));
 
             // 4. Set capture’s old width to originalRect’s width.
             // 5. Set capture’s old height to originalRect’s height.
@@ -674,7 +690,12 @@ impl ViewTransition {
                 name: transition_name,
                 old_image_natural_size: captured_element
                     .old_image
+                    .as_ref()
                     .map(|old_image| (old_image.natural_size.width, old_image.natural_size.height)),
+                old_image: captured_element
+                    .old_image
+                    .as_ref()
+                    .and_then(|old_image| old_image.image.clone()),
                 has_new: captured_element.new_element.is_some(),
             });
 
@@ -1123,18 +1144,22 @@ impl ViewTransition {
                 //    element.
                 // NB: The image is set once every captured element has been read, as setting it has the layout read
                 //     here lay out again.
-                new_images.push((transition_name.clone(), capture_the_image(new_element, natural_size)));
+                let captured_image =
+                    capture_the_image(vm, new_element, natural_size, captured_element.new_image.take());
+                captured_element.new_image = captured_image.image.clone();
+                new_images.push((transition_name.clone(), captured_image));
             }
         }
 
-        let natural_sizes: Vec<_> = new_images
+        let new_images = new_images
             .into_iter()
-            .map(|(transition_name, new_image)| {
-                let Size { width, height } = new_image.natural_size;
-                (transition_name, (width, height))
+            .map(|(name, CapturedImage { natural_size, image })| ViewTransitionNewImage {
+                name,
+                natural_size: (natural_size.width, natural_size.height),
+                image,
             })
             .collect();
-        set_view_transition_new_natural_sizes(on_main_thread(vm), self.document.cell(), &natural_sizes);
+        set_view_transition_new_images(on_main_thread(vm), self.document.cell(), new_images);
 
         if !self.dynamic_style_sheet_is_current.replace(true) {
             self.write_the_dynamic_style_sheet(vm);
@@ -1181,6 +1206,9 @@ impl ViewTransition {
 
         // 5. Set document’s active view transition to null.
         document.set_active_view_transition(vm, None);
+
+        // OPTIMIZATION: Script may hold on to the transition, which has no more use for the images it captured.
+        this.named_elements.borrow_mut(vm).clear();
     }
 
     /// Has the selectors of the named view transition pseudo-elements match their classes against the class lists of

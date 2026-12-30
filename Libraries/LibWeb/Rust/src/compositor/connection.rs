@@ -8,10 +8,13 @@
 
 use super::Poster;
 use super::ffi::FfiCompositorConnectionHost;
-use super::registered_resources::{register_fonts_and_image_frames, start_registering, stop_registering};
+use super::registered_resources::{
+    register_encoded_image, register_fonts_and_image_frames, start_registering, stop_registering,
+};
 use super::scroll_updates::ScrollUpdates;
 use crate::image_decoder;
 use crate::paint_stage;
+use crate::painting::drawn_image::EncodedImageHandle;
 use ak::Span;
 use ak::time::MonotonicTime;
 use libcompositing_rust::ipc_types::compositor_web_content_client::{self, messages::*};
@@ -187,6 +190,29 @@ impl CompositorConnection {
         if let Err(unsent) = connection.call_local(message, |response| on_response(response.ok())) {
             unsent.fail();
         }
+    }
+
+    /// Has the compositor decode the image, at the reduction unless a display list draws it, and answers whether it could.
+    pub(crate) fn decode_still_image(
+        &self,
+        image: &EncodedImageHandle,
+        reduction_denominator: u8,
+        on_answer: impl FnOnce(bool) + 'static,
+    ) {
+        // NB: A compositor that is lost says nothing of the image, which the next one decodes once it is drawn.
+        if !self
+            .poster()
+            .is_some_and(|poster| register_encoded_image(&poster, image))
+        {
+            return on_answer(true);
+        }
+        let request = requests::DecodeStillImage {
+            image_id: image.resource_id(),
+            reduction_denominator,
+        };
+        self.call(request, |response| {
+            on_answer(response.is_none_or(|response| response.is_decoded));
+        });
     }
 
     /// Closes the connection to a compositor that cannot be reached any more, once.
