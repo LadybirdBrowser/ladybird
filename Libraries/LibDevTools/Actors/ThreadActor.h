@@ -41,6 +41,7 @@ public:
     void did_resume();
     void release_pause_actor(Actor&);
     void resume(WebView::DebuggerResumeMode);
+    bool is_paused() const { return m_is_paused; }
     bool is_paused_in_source(Web::HTML::ScriptRegistryIdentifier source_id) const { return m_paused_source_id == source_id; }
 
 private:

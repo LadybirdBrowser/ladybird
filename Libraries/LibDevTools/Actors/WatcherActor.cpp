@@ -214,7 +214,8 @@ void WatcherActor::handle_message(Message const& message)
                 m_is_watching_frame_targets = true;
             }
 
-            auto& target = create_frame_target();
+            auto current_target = m_target.strong_ref();
+            auto& target = current_target ? *current_target : create_frame_target();
 
             send_response(message, move(response));
 
@@ -484,20 +485,19 @@ void WatcherActor::attach_debugger_if_possible()
         return;
 
     m_debugger_is_attached = true;
+    auto attached_thread = [watcher = make_weak_ptr<WatcherActor>(), thread = m_thread]() -> RefPtr<ThreadActor> {
+        if (!watcher || watcher->m_thread.ptr() != thread.ptr())
+            return {};
+        return thread.strong_ref();
+    };
     devtools().delegate().attach_debugger(
         tab->description(),
-        [weak_this = make_weak_ptr<WatcherActor>()](auto pause) mutable {
-            auto self = weak_this.strong_ref();
-            if (!self)
-                return;
-            if (auto thread = self->m_thread.strong_ref())
+        [attached_thread](auto pause) {
+            if (auto thread = attached_thread())
                 thread->did_pause(move(pause));
         },
-        [weak_this = make_weak_ptr<WatcherActor>()] {
-            auto self = weak_this.strong_ref();
-            if (!self)
-                return;
-            if (auto thread = self->m_thread.strong_ref())
+        [attached_thread] {
+            if (auto thread = attached_thread())
                 thread->did_resume();
         });
 }
