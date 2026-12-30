@@ -2396,7 +2396,7 @@ void EventLoop::add_stats(JsonObject& values) const
         // NB: Unless script still holds its objects, a destroyed document that survives a collection is leaked.
         if (document->has_been_destroyed())
             ++destroyed_documents;
-        available_images += DOM::RustFFI::rust_html_available_images_count(&document->list_of_available_images());
+        available_images += DOM::RustFFI::rust_html_available_images_count(document.ptr().ptr());
         shared_image_requests += document->shared_resource_requests().size();
         document->style_scope().for_each_css_style_sheet([&](auto&) { ++style_sheets; });
         font_faces += CSS::web_css_font_computer_font_face_count(document->font_computer());

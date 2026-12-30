@@ -831,6 +831,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("DocumentStyleField", "void*"),
         // NB: The anchor names of a document or shadow root, which only Rust reads.
         ("AnchorNameMapField", "void*"),
+        // NB: The list of available images of a document, which only Rust reads.
+        ("AvailableImagesField", "void*"),
     ] {
         dom_config.export.exclude.push(rust_name.to_string());
         dom_config

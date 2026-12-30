@@ -879,8 +879,6 @@ pub(crate) fn image_step(
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageRequestStep {
-    /// The list of available images of the document, which it owns.
-    AvailableImagesOfDocument,
     /// The origin of the document, as a string whose reference passes to the caller, which is the same for two origins
     /// exactly where they are same origin.
     OriginOfDocument,

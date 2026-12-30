@@ -805,9 +805,6 @@ public:
     bool cancel_navigation_fetch();
     bool cancel_other_fetches();
 
-    // https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
-    DOM::RustFFI::AvailableImages const& list_of_available_images() const { return *m_list_of_available_images; }
-
     bool has_intersection_observation_targets() const;
     // Whether a target or a root of an intersection observation of the document is in the subtree of `node`.
     bool observes_intersections_within(Node const& node) const;
@@ -1284,10 +1281,6 @@ private:
     // https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
 
     // https://w3c.github.io/selection-api/#dfn-selection
-
-    // https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
-    // NB: libweb_rust keeps the list, which the document owns.
-    DOM::RustFFI::AvailableImages* m_list_of_available_images { nullptr };
 
     // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-load-intersection-observer
     // Each Document has a lazy load intersection observer, initially set to null but can be set to an IntersectionObserver instance.

@@ -164,13 +164,10 @@ GC::Function<void()>* web_html_image_element_create_deferred_fetch(HTMLImageElem
     }).ptr();
 }
 
-size_t run_image_request_step(DOM::Node* node, DOM::RustFFI::ImageRequestStep step, void* shared_resource_request, DOM::Node* document)
+size_t run_image_request_step(DOM::Node*, DOM::RustFFI::ImageRequestStep step, void* shared_resource_request, DOM::Node* document)
 {
     using enum DOM::RustFFI::ImageRequestStep;
-    auto& image = as<HTMLImageElement>(*node);
     switch (step) {
-    case AvailableImagesOfDocument:
-        return bit_cast<FlatPtr>(&as<DOM::Document>(*document).list_of_available_images());
     case OriginOfDocument: {
         // NB: Two origins serialize the same exactly where they are same origin, but for opaque origins, which are told
         //     apart by their nonce.
