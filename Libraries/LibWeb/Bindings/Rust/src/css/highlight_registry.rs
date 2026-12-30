@@ -14,9 +14,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, Map, MarkedVec, RecordedCell, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{InterfaceObjectRef, OnMainThreadByContract, RangeCell};
 use libweb_rust::dom::cssom_view::range_client_rects_contain_point;
-use libweb_rust::dom::document_highlights::{
-    self, CustomHighlight, HighlightRegistryOps, register_highlight_registry_ops,
-};
+use libweb_rust::dom::document_highlights::{self, CustomHighlight, HighlightRegistryOps};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::range::{AbstractRangeRef, range_is_invalid_static_range};
 use libweb_rust::html::mouse_selection::point_is_in_viewport_outside_other_shadow_trees;
@@ -71,13 +69,11 @@ pub(crate) struct HighlightRegistry {
 
 impl Wrappable for HighlightRegistry {}
 
-/// Registers how the highlights of a document read its registry, which each agent does as it starts.
-pub(crate) fn register() {
-    register_highlight_registry_ops(HighlightRegistryOps {
-        contains_range,
-        for_each_highlight_in_stacking_order,
-    });
-}
+/// How the highlights of a document read its registry.
+pub(crate) const HOOKS: HighlightRegistryOps = HighlightRegistryOps {
+    contains_range,
+    for_each_highlight_in_stacking_order,
+};
 
 fn contains_range(registry: InterfaceObjectRef, range: NonNull<RangeCell>) -> bool {
     interface_cell(&registry)

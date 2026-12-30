@@ -6,7 +6,7 @@
 
 //! The steps of dispatching an event that the bindings have, which the dispatch in libweb_rust calls.
 
-use libweb_rust::dom::bindings::{EventHooks, register_event_hooks};
+use libweb_rust::dom::bindings::EventHooks;
 
 use crate::css::content_visibility_auto_state_change_event::create_content_visibility_auto_state_change_event;
 use crate::dom::event::create_trusted_event;
@@ -28,31 +28,28 @@ use crate::ui_events::pointer_event::{is_mouse_pointer_event, set_target_of_coal
 use crate::ui_events::text_event::create_text_input_event;
 use crate::ui_events::touch_event::retarget_touch_lists;
 
-/// Registers the steps, which each agent does as it starts.
-pub(crate) fn register() {
-    register_event_hooks(EventHooks {
-        run_listener,
-        listener_is_of_world_of_event,
-        is_mouse_pointer_event,
-        retarget_touch_lists,
-        set_target_of_coalesced_events,
-        initialize_event_timing: initialize_event_timing_of_dispatch,
-        finalize_event_timing: finalize_event_timing_of_dispatch,
-        create_keyboard_event,
-        create_text_input_event,
-        create_composition_event,
-        create_beforeinput_event,
-        create_input_event,
-        create_event: create_trusted_event,
-        create_focus_event,
-        create_command_event,
-        create_formdata_event,
-        create_submit_event,
-        create_toggle_event,
-        create_page_transition_event,
-        create_content_visibility_auto_state_change_event,
-        add_event_handler_listener,
-        connect_storage_for_storage_event_listener,
-        notify_page_that_window_listens_for_gamepad_events,
-    });
-}
+pub(crate) const HOOKS: EventHooks = EventHooks {
+    run_listener,
+    listener_is_of_world_of_event,
+    is_mouse_pointer_event,
+    retarget_touch_lists,
+    set_target_of_coalesced_events,
+    initialize_event_timing: initialize_event_timing_of_dispatch,
+    finalize_event_timing: finalize_event_timing_of_dispatch,
+    create_keyboard_event,
+    create_text_input_event,
+    create_composition_event,
+    create_beforeinput_event,
+    create_input_event,
+    create_event: create_trusted_event,
+    create_focus_event,
+    create_command_event,
+    create_formdata_event,
+    create_submit_event,
+    create_toggle_event,
+    create_page_transition_event,
+    create_content_visibility_auto_state_change_event,
+    add_event_handler_listener,
+    connect_storage_for_storage_event_listener,
+    notify_page_that_window_listens_for_gamepad_events,
+};

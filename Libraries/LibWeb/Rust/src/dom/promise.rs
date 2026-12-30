@@ -8,11 +8,11 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::sync::OnceLock;
 
 use libgc_api::{ForeignCellRoot, Trace};
 
 use super::trace::WrappableMember;
+use crate::bindings_hooks::bindings_hooks;
 
 /// A live promise, held on the stack, which keeps it alive.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,18 +40,8 @@ pub struct PromiseHooks {
     pub reject: fn(&[PromiseRef], name: &str, message: &str),
 }
 
-static HOOKS: OnceLock<PromiseHooks> = OnceLock::new();
-
 pub(crate) fn hooks() -> &'static PromiseHooks {
-    HOOKS
-        .get()
-        .expect("the bindings register the promise hooks before any promise exists")
-}
-
-/// Registers how the bindings settle promises, which each agent does as it starts. All of them register the same hooks,
-/// of which the first stay.
-pub fn register_promise_hooks(hooks: PromiseHooks) {
-    HOOKS.get_or_init(|| hooks);
+    &bindings_hooks().promises
 }
 
 /// A promise that a node keeps until it settles it.

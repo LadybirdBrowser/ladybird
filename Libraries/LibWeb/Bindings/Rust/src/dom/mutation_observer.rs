@@ -21,8 +21,7 @@ use libweb_rust::dom::mutation_observers::{
     InterestedObserver, MutationObserverCell, MutationObserverHooks, MutationRecordType, NewMutationRecord,
     OBSERVE_ATTRIBUTE_OLD_VALUE, OBSERVE_ATTRIBUTES, OBSERVE_CHARACTER_DATA, OBSERVE_CHARACTER_DATA_OLD_VALUE,
     OBSERVE_CHILD_LIST, OBSERVE_HAS_ATTRIBUTE_FILTER, OBSERVE_SUBTREE, RegisteredObserversToRemove,
-    has_registered_observer_of, register_mutation_observer_hooks, remove_registered_observers_of,
-    set_registered_observer,
+    has_registered_observer_of, remove_registered_observers_of, set_registered_observer,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -409,14 +408,12 @@ impl MutationObserver {
     }
 }
 
-/// Registers what mutation observers do for the DOM algorithms, which each agent does as it starts.
-pub(crate) fn register() {
-    register_mutation_observer_hooks(MutationObserverHooks {
-        enqueue_mutation_records,
-        transient_registered_observer_added,
-        signal_a_slot_change,
-    });
-}
+/// What mutation observers do for the DOM algorithms.
+pub(crate) const HOOKS: MutationObserverHooks = MutationObserverHooks {
+    enqueue_mutation_records,
+    transient_registered_observer_added,
+    signal_a_slot_change,
+};
 
 /// Steps 5 and 6 of queuing a mutation record, for the interested observers, of which there is one at least.
 /// https://dom.spec.whatwg.org/#queue-a-mutation-record

@@ -22,7 +22,7 @@ use libweb_rust::html::image::{
     wait_for_lazy_load,
 };
 use libweb_rust::html::image_hooks::{
-    IMAGE_CONTINUATION_DELAYS_LOAD_EVENT, ImageContinuation, ImageContinuationState, ImageHooks, register_image_hooks,
+    IMAGE_CONTINUATION_DELAYS_LOAD_EVENT, ImageContinuation, ImageContinuationState, ImageHooks,
 };
 
 use crate::bindings::conversions::UsvString;
@@ -94,22 +94,20 @@ unsafe extern "C" {
     ) -> NonNull<c_void>;
 }
 
-/// Registers what the algorithms of img elements ask of the bindings, which each agent does as it starts.
-pub(crate) fn register() {
-    register_image_hooks(ImageHooks {
-        queue_continuation,
-        remove_fetch_callbacks: shared_resource_request::remove_callbacks,
-        invoke_lazy_load_resumption_steps,
-        settle_decode,
-        restart_the_animation: decoded_image_data::restart_the_animation,
-        vector_image_natural_size: decoded_image_data::vector_image_natural_size,
-        render_vector_image: decoded_image_data::render_vector_image,
-        process_an_image_that_finished_loading: paint_timing::process_an_image_that_finished_loading,
-        issue_speculative_fetch: speculative_html_parser::issue_speculative_fetch_for,
-        create_image_client_set: image_resources::create_client_set,
-        drop_image_client_set: image_resources::drop_client_set,
-    });
-}
+/// What the algorithms of img elements ask of the bindings.
+pub(crate) const HOOKS: ImageHooks = ImageHooks {
+    queue_continuation,
+    remove_fetch_callbacks: shared_resource_request::remove_callbacks,
+    invoke_lazy_load_resumption_steps,
+    settle_decode,
+    restart_the_animation: decoded_image_data::restart_the_animation,
+    vector_image_natural_size: decoded_image_data::vector_image_natural_size,
+    render_vector_image: decoded_image_data::render_vector_image,
+    process_an_image_that_finished_loading: paint_timing::process_an_image_that_finished_loading,
+    issue_speculative_fetch: speculative_html_parser::issue_speculative_fetch_for,
+    create_image_client_set: image_resources::create_client_set,
+    drop_image_client_set: image_resources::drop_client_set,
+};
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-image
 pub(crate) fn image(cx: &BrandedCallContext<'_>, width: Option<u32>, height: Option<u32>) -> WebIdlResult<DomNode> {

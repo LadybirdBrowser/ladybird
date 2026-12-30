@@ -9,22 +9,20 @@
 
 use ak::Utf16String;
 use libjs_rust::api::Vm;
-use libweb_rust::dom::bindings::{FileListOps, InterfaceObjectRef, register_file_list_ops};
+use libweb_rust::dom::bindings::{FileListOps, InterfaceObjectRef};
 
 use crate::bindings::interface::{allocate, interface_cell, interface_object_ref};
 use crate::file_api::file::File;
 use crate::file_api::file_list::FileList;
 
-/// Registers what these bindings do with FileList objects, which each agent does as it starts.
-pub(crate) fn register() {
-    register_file_list_ops(FileListOps {
-        create,
-        file_count,
-        file,
-        add_file,
-        file_name,
-    });
-}
+/// What libweb_rust does with FileList objects.
+pub(crate) const HOOKS: FileListOps = FileListOps {
+    create,
+    file_count,
+    file,
+    add_file,
+    file_name,
+};
 
 fn create() -> InterfaceObjectRef {
     interface_object_ref(allocate(Vm::of_this_thread(), |defer_gc| FileList::new(defer_gc, &[])))

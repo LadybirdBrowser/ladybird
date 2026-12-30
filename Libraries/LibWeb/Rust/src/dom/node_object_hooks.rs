@@ -5,15 +5,15 @@
  */
 
 //! What the Rust bindings, which make the objects that script has of nodes, do with these objects for the algorithms in
-//! this crate. The bindings depend on this crate, and so register it.
+//! this crate.
 
 use core::ptr::NonNull;
-use std::sync::OnceLock;
 
 use super::collection::{CollectionCell, CollectionRecipe};
 use super::node::NodeCell;
 use super::node_ref::NodeRef;
 use super::trace::InterfaceObjectRef;
+use crate::bindings_hooks::bindings_hooks;
 use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
 use crate::html::html_track_element::TrackElementAttribute;
 use crate::html::reflected_token_lists::TokenListAttribute;
@@ -64,18 +64,8 @@ pub struct NodeObjectHooks {
     pub with_temporary_execution_context: fn(&NodeCell, steps: &mut dyn FnMut()),
 }
 
-static HOOKS: OnceLock<NodeObjectHooks> = OnceLock::new();
-
 pub(crate) fn hooks() -> &'static NodeObjectHooks {
-    HOOKS
-        .get()
-        .expect("the bindings register the node object hooks before any node exists")
-}
-
-/// Registers what the bindings do with the objects of nodes, which each agent does as it starts. All of them register
-/// the same hooks, of which the first stay.
-pub fn register_node_object_hooks(hooks: NodeObjectHooks) {
-    HOOKS.get_or_init(|| hooks);
+    &bindings_hooks().node_objects
 }
 
 /// Runs `steps` with a temporary execution context of the relevant realm of the node document of `node`.

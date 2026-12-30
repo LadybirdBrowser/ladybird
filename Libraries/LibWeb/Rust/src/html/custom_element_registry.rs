@@ -15,12 +15,12 @@
 //! Looking up custom element registries and custom element definitions, which the Rust bindings define, see
 //! Bindings/Rust/src/html/custom_element_registry.rs, and the steps of a registry that walk the elements of a tree.
 
+use crate::bindings_hooks::bindings_hooks;
 use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::sync::OnceLock;
 
 use libgc_api::Trace;
 
@@ -62,8 +62,7 @@ pub enum LifecycleCallback {
     FormStateRestoreCallback = 8,
 }
 
-/// What the Rust bindings, which define the custom element registries and definitions, do for custom elements. They
-/// register it with [`register_custom_element_hooks`].
+/// What the Rust bindings, which define the custom element registries and definitions, do for custom elements.
 pub struct CustomElementHooks {
     /// https://html.spec.whatwg.org/multipage/custom-elements.html#is-scoped
     pub registry_is_scoped: fn(CustomElementRegistry) -> bool,
@@ -98,18 +97,8 @@ pub type ConstructAutonomousCustomElement = fn(
     CustomElementDefinition,
 ) -> Option<NodeRef>;
 
-static HOOKS: OnceLock<CustomElementHooks> = OnceLock::new();
-
 pub(crate) fn hooks() -> &'static CustomElementHooks {
-    HOOKS
-        .get()
-        .expect("the bindings register the custom element hooks before any registry exists")
-}
-
-/// Registers what the bindings do for custom elements, which each agent does as it starts. All of them register the
-/// same hooks, of which the first stay.
-pub fn register_custom_element_hooks(hooks: CustomElementHooks) {
-    HOOKS.get_or_init(|| hooks);
+    &bindings_hooks().custom_elements
 }
 
 /// A live HTML::CustomElementRegistry.

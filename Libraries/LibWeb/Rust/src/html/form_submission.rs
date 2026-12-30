@@ -15,10 +15,10 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::sync::OnceLock;
 
 use ak::Utf16String;
 
+use crate::bindings_hooks::bindings_hooks;
 use crate::dom::dispatch::fire_formdata_event;
 use crate::dom::element::as_element;
 use crate::dom::element_core::FORM_CONSTRUCTING_ENTRY_LIST;
@@ -122,7 +122,7 @@ pub trait EntryList {
     fn into_raw(self: Box<Self>) -> NonNull<c_void>;
 }
 
-/// What the Rust bindings do for form submission, which register it with [`register_entry_list_ops`].
+/// What the Rust bindings do for form submission.
 pub struct EntryListOps {
     /// A new empty entry list, for the construction of an entry list for the form.
     pub create: fn(form: &NodeCell) -> Box<dyn EntryList>,
@@ -133,17 +133,8 @@ pub struct EntryListOps {
     pub get_an_encoding: fn(label: &Utf16String, output: bool) -> Option<Utf16String>,
 }
 
-static OPS: OnceLock<EntryListOps> = OnceLock::new();
-
 fn ops() -> &'static EntryListOps {
-    OPS.get()
-        .expect("the bindings register the entry list operations before any form exists")
-}
-
-/// Registers what the Rust bindings do for form submission, which each agent does as it starts, before any form exists
-/// in it. All of them register the same operations, of which the first stay.
-pub fn register_entry_list_ops(ops: EntryListOps) {
-    OPS.get_or_init(|| ops);
+    &bindings_hooks().form_submission
 }
 
 /// The type attribute state of `element`, if it is an input element.

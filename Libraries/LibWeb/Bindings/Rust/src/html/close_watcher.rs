@@ -18,7 +18,6 @@ use core::ptr::NonNull;
 use libjs_rust::api::{Gc, GcWeak, Realm, Trace, Vm};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, CloseWatcherException, CloseWatcherId, CloseWatcherScriptOps, InterfaceObjectRef,
-    register_close_watcher_script_ops,
 };
 
 use crate::bindings::Exception;
@@ -58,14 +57,11 @@ impl Wrappable for CloseWatcher {
     }
 }
 
-/// Registers how libweb_rust fires the cancel and close events at a CloseWatcher object, which each agent does as it
-/// starts.
-pub(crate) fn register() {
-    register_close_watcher_script_ops(CloseWatcherScriptOps {
-        fire_cancel_event,
-        fire_close_event,
-    });
-}
+/// How libweb_rust fires the cancel and close events at a CloseWatcher object.
+pub(crate) const HOOKS: CloseWatcherScriptOps = CloseWatcherScriptOps {
+    fire_cancel_event,
+    fire_close_event,
+};
 
 /// Fires an event named cancel at `object`, a CloseWatcher object, with the cancelable attribute initialized to
 /// `cancelable`, and answers the result.

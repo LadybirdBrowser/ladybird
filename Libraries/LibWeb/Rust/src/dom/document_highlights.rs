@@ -13,11 +13,11 @@
 //! find the elements and boxes again. The core allocates a DocumentHighlights for the rest once a document has
 //! find-in-page matches or a highlight registry, which most never do.
 
+use crate::bindings_hooks::bindings_hooks;
 use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::sync::OnceLock;
 
 use ak::Utf16String;
 use libgc_api::{ForeignCellRoot, Trace, Visitor};
@@ -61,7 +61,7 @@ pub struct CustomHighlight<'a> {
 /// What a HighlightRegistry lends its custom highlights to.
 pub type CustomHighlightCallback<'a> = &'a mut dyn FnMut(CustomHighlight<'_>);
 
-/// What the Rust bindings do with a HighlightRegistry, which register it with [`register_highlight_registry_ops`].
+/// What the Rust bindings do with a HighlightRegistry.
 pub struct HighlightRegistryOps {
     /// Whether a custom highlight registered in the registry has the range.
     pub contains_range: fn(registry: InterfaceObjectRef, range: NonNull<RangeCell>) -> bool,
@@ -70,18 +70,8 @@ pub struct HighlightRegistryOps {
     pub for_each_highlight_in_stacking_order: fn(registry: InterfaceObjectRef, callback: CustomHighlightCallback<'_>),
 }
 
-static REGISTRY_OPS: OnceLock<HighlightRegistryOps> = OnceLock::new();
-
 fn registry_ops() -> &'static HighlightRegistryOps {
-    REGISTRY_OPS
-        .get()
-        .expect("the bindings register the highlight registry operations before any document exists")
-}
-
-/// Registers what the Rust bindings do with a HighlightRegistry, which each agent does as it starts, before any document
-/// exists in it. All of them register the same operations, of which the first stay.
-pub fn register_highlight_registry_ops(ops: HighlightRegistryOps) {
-    REGISTRY_OPS.get_or_init(|| ops);
+    &bindings_hooks().highlight_registries
 }
 
 /// A find-in-page match, and the text it matched, which the match stops being one of once its range no longer has it.

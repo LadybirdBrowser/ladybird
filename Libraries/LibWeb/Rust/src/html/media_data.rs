@@ -15,6 +15,7 @@
 //! The Rust bindings make the request for the fetch, read its response, and keep the tracks and the playback of a
 //! MediaStream, see [`MediaElementOps`].
 
+use crate::bindings_hooks::bindings_hooks;
 use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::RefCell;
@@ -22,7 +23,6 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::rc::Rc;
 use std::rc::Weak;
-use std::sync::OnceLock;
 
 use ak::Utf16String;
 use ak::Utf16StringUnits;
@@ -191,7 +191,7 @@ pub enum TimeMarchesOnReason {
     Other,
 }
 
-/// What the Rust bindings do for media elements, which register it with [`register_media_element_ops`].
+/// What the Rust bindings do for media elements.
 pub struct MediaElementOps {
     /// Fetches the media resource of the element from a byte offset on, for the fetch that a generation names, and
     /// returns the fetch controller.
@@ -222,16 +222,8 @@ pub struct MediaElementOps {
     pub invoke_video_frame_request_callbacks: fn(video: &NodeCell, now: f64, metadata: &VideoFrameCallbackMetadata),
 }
 
-static OPS: OnceLock<MediaElementOps> = OnceLock::new();
-
 pub(crate) fn ops() -> &'static MediaElementOps {
-    OPS.get()
-        .expect("the bindings register the media element operations before any element exists")
-}
-
-/// Registers what the Rust bindings do for media elements. Only the first call has an effect.
-pub fn register_media_element_ops(ops: MediaElementOps) {
-    OPS.get_or_init(|| ops);
+    &bindings_hooks().media_elements
 }
 
 unsafe extern "C" {

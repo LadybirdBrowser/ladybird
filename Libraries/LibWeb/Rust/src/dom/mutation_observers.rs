@@ -24,11 +24,11 @@
 //! are the bindings crate's, which changes the lists through the functions here: queuing a mutation record works out
 //! the interested observers here, and calls into the bindings, see [`MutationObserverHooks`], only when there are some.
 
+use crate::bindings_hooks::bindings_hooks;
 use crate::dom::entry_node::EntryNode;
 use crate::html::document_accessibility;
 use crate::stage::OnMainThread;
 use core::cell::Cell;
-use std::sync::OnceLock;
 
 use libgc_api::Trace;
 use libgc_api::member::store_member;
@@ -121,8 +121,8 @@ pub struct InterestedObserver<'a> {
     pub mapped_old_value: bool,
 }
 
-/// What the Rust bindings, which keep the state of the observers and of the agent, do for mutation observers. They
-/// register it with [`register_mutation_observer_hooks`]. None of the functions runs script or changes the tree.
+/// What the Rust bindings, which keep the state of the observers and of the agent, do for mutation observers. None
+/// of the functions runs script or changes the tree.
 pub struct MutationObserverHooks {
     /// Steps 5 and 6 of queuing a mutation record, for the interested observers, of which there is one at least.
     /// https://dom.spec.whatwg.org/#queue-a-mutation-record
@@ -135,18 +135,8 @@ pub struct MutationObserverHooks {
     pub signal_a_slot_change: fn(slot: &NodeCell),
 }
 
-static HOOKS: OnceLock<MutationObserverHooks> = OnceLock::new();
-
 pub(super) fn hooks() -> &'static MutationObserverHooks {
-    HOOKS
-        .get()
-        .expect("the bindings register the mutation observer hooks before any node exists")
-}
-
-/// Registers what the bindings do for mutation observers, which each agent does as it starts. All of them register the
-/// same hooks, of which the first stay.
-pub fn register_mutation_observer_hooks(hooks: MutationObserverHooks) {
-    HOOKS.get_or_init(|| hooks);
+    &bindings_hooks().mutation_observers
 }
 
 /// An opaque MutationObserver, a cell of the bindings crate.

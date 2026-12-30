@@ -21,10 +21,10 @@
 //! The state of the window itself and the cancel event of dialogs are C++'s, which the algorithms here reach through
 //! hooks.
 
+use crate::bindings_hooks::bindings_hooks;
 use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::cell::UnsafeCell;
-use std::sync::OnceLock;
 
 use libgc_api::Trace;
 
@@ -208,8 +208,7 @@ fn associated_document_is_fully_active(window: EventTargetRef) -> bool {
         .is_some_and(is_fully_active)
 }
 
-/// What the Rust bindings do for the internal close watchers of CloseWatcher objects, which register it with
-/// [`register_close_watcher_script_ops`].
+/// What the Rust bindings do for the internal close watchers of CloseWatcher objects.
 pub struct CloseWatcherScriptOps {
     /// Fires an event named cancel at `object`, a CloseWatcher object, with the cancelable attribute initialized to
     /// `cancelable`, and answers the result.
@@ -218,18 +217,8 @@ pub struct CloseWatcherScriptOps {
     pub fire_close_event: fn(object: InterfaceObjectRef),
 }
 
-static SCRIPT_OPS: OnceLock<CloseWatcherScriptOps> = OnceLock::new();
-
 fn script_ops() -> &'static CloseWatcherScriptOps {
-    SCRIPT_OPS
-        .get()
-        .expect("the bindings register the close watcher operations before any close watcher exists")
-}
-
-/// Registers what the Rust bindings do for the internal close watchers of CloseWatcher objects, which each agent does as
-/// it starts, before any close watcher exists in it. All of them register the same operations, of which the first stay.
-pub fn register_close_watcher_script_ops(ops: CloseWatcherScriptOps) {
-    SCRIPT_OPS.get_or_init(|| ops);
+    &bindings_hooks().close_watchers
 }
 
 /// Runs the cancel action of a close watcher that does `action`, given `can_prevent_close`.

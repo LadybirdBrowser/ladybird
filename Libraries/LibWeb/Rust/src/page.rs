@@ -4,13 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What the page, which the Rust bindings implement, does for its documents and their nodes. The bindings depend on
-//! this crate, and so register it.
-
-use std::sync::OnceLock;
+//! What the page, which the Rust bindings implement, does for its documents and their nodes.
 
 use ak::Utf16String;
 
+use crate::bindings_hooks::bindings_hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 
@@ -84,18 +82,8 @@ pub struct PageHooks {
     pub schedule_translation_rescan: fn(document: &NodeCell),
 }
 
-static HOOKS: OnceLock<PageHooks> = OnceLock::new();
-
 pub(crate) fn hooks() -> &'static PageHooks {
-    HOOKS
-        .get()
-        .expect("the bindings register the page hooks before any node exists")
-}
-
-/// Registers what the page does, which each agent does as it starts. All of them register the same hooks, of which the
-/// first stay.
-pub fn register_page_hooks(hooks: PageHooks) {
-    HOOKS.get_or_init(|| hooks);
+    &bindings_hooks().page
 }
 
 /// Queues the global tasks (see EDITING_TASK_*) that the spellchecker and the writing suggestions of the document want.

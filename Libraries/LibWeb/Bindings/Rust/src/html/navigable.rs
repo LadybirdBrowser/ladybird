@@ -29,7 +29,7 @@ use libweb_rust::html::navigable::{
     SourceSnapshotParams, UserNavigationInvolvement, WindowType, allowed_by_sandboxing_to_navigate,
     urls_equal_excluding_fragments,
 };
-use libweb_rust::html::navigation_hooks::{NavigationHooks, register_navigation_hooks};
+use libweb_rust::html::navigation_hooks::NavigationHooks;
 use libweb_rust::html::session_history_entry::SessionHistoryEntry;
 use libweb_rust::html::web_view_hints::WebViewHints;
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
@@ -211,40 +211,38 @@ pub(crate) unsafe extern "C" fn append_navigable(navigables: *mut c_void, naviga
     unsafe { (*navigables.cast::<MarkedVec<'_, CppNavigable>>()).push(CppNavigable::from_raw(navigable)) };
 }
 
-/// Registers what the bindings do for the navigables of libweb_rust, which each agent does as it starts.
-pub(crate) fn register() {
-    register_navigation_hooks(NavigationHooks {
-        create_a_new_browsing_context_and_document: create_the_browsing_context_and_document_of_a_container,
-        inform_the_navigation_api_about_aborting_navigation: |navigable| {
-            CppNavigable::from(navigable).inform_the_navigation_api_about_aborting_navigation(Vm::of_this_thread());
-        },
-        perform_url_and_history_update_steps_of_creation: |document, url| {
-            let vm = Vm::of_this_thread();
-            perform_url_and_history_update_steps(
-                vm,
-                &document_of(vm, document),
-                url.clone(),
-                None,
-                HistoryHandlingBehavior::Replace,
-                SameDocumentNavigationKind::UrlAndHistoryUpdateOfCreation,
-            );
-        },
-        reload: |navigable| {
-            CppNavigable::from(navigable).reload(Vm::of_this_thread(), None, UserNavigationInvolvement::None, None);
-        },
-        active_window_has_transient_activation: |navigable| {
-            CppNavigable::from(navigable)
-                .active_window()
-                .is_some_and(|window| window.has_transient_activation())
-        },
-        consume_user_activation_of_active_window: |navigable| {
-            CppNavigable::from(navigable)
-                .active_window()
-                .expect("the navigable has an active window")
-                .consume_user_activation();
-        },
-    });
-}
+/// What the bindings do for the navigables of libweb_rust.
+pub(crate) const HOOKS: NavigationHooks = NavigationHooks {
+    create_a_new_browsing_context_and_document: create_the_browsing_context_and_document_of_a_container,
+    inform_the_navigation_api_about_aborting_navigation: |navigable| {
+        CppNavigable::from(navigable).inform_the_navigation_api_about_aborting_navigation(Vm::of_this_thread());
+    },
+    perform_url_and_history_update_steps_of_creation: |document, url| {
+        let vm = Vm::of_this_thread();
+        perform_url_and_history_update_steps(
+            vm,
+            &document_of(vm, document),
+            url.clone(),
+            None,
+            HistoryHandlingBehavior::Replace,
+            SameDocumentNavigationKind::UrlAndHistoryUpdateOfCreation,
+        );
+    },
+    reload: |navigable| {
+        CppNavigable::from(navigable).reload(Vm::of_this_thread(), None, UserNavigationInvolvement::None, None);
+    },
+    active_window_has_transient_activation: |navigable| {
+        CppNavigable::from(navigable)
+            .active_window()
+            .is_some_and(|window| window.has_transient_activation())
+    },
+    consume_user_activation_of_active_window: |navigable| {
+        CppNavigable::from(navigable)
+            .active_window()
+            .expect("the navigable has an active window")
+            .consume_user_activation();
+    },
+};
 
 impl From<LocalNavigableRef> for CppNavigable {
     fn from(navigable: LocalNavigableRef) -> Self {
