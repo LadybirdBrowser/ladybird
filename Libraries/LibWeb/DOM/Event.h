@@ -34,11 +34,7 @@ public:
 
     GC::Ptr<EventTarget> target() const { return core().target; }
 
-    void set_related_target(GC::Ptr<EventTarget> related_target) { core().related_target = related_target; }
-
     GC::Ptr<EventTarget> current_target() const { return core().current_target; }
-
-    void set_in_passive_listener(bool in_passive_listener) { core().in_passive_listener = in_passive_listener; }
 
     bool is_trusted() const { return core().is_trusted; }
     void set_is_trusted(bool is_trusted) { core().is_trusted = is_trusted; }

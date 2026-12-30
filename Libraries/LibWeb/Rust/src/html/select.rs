@@ -53,7 +53,7 @@ pub(crate) const SELECT_PICKER_UPDATE_QUEUED: u8 = 1 << 4;
 /// An index into the options of a list box that names none.
 pub(crate) const NO_LIST_BOX_INDEX: u32 = u32::MAX;
 
-/// The state of a select element, which C++ reads in place, see HTML/HTMLSelectElementInlines.h.
+/// The state of a select element.
 #[derive(Trace)]
 #[repr(C)]
 pub struct SelectCore {

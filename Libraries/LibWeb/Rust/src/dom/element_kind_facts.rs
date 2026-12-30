@@ -423,34 +423,34 @@ pub(crate) const BOX_TYPE_ADJUSTMENT_FACTS: u32 = adjustment::IS_BR
     | adjustment::IS_TH;
 
 // The categories of HTML elements that the class of an element puts it in, a bit each in the class's entry of
-// ladybird_html_element_categories, which C++ reads through HTML::HTMLElement. A form-associated custom element is
-// in the categories its custom element definition puts it in, which C++ adds; its class has none of these bits.
+// HTML_ELEMENT_CATEGORIES. A form-associated custom element is in the categories its custom element definition puts it
+// in; its class has none of these bits.
 // https://html.spec.whatwg.org/multipage/forms.html#categories
 
 /// Whether the class is form-associated.
 /// https://html.spec.whatwg.org/multipage/forms.html#form-associated-element
-pub const HTML_ELEMENT_IS_FORM_ASSOCIATED: u8 = 1 << 0;
+pub(crate) const HTML_ELEMENT_IS_FORM_ASSOCIATED: u8 = 1 << 0;
 /// Whether the class is listed.
 /// https://html.spec.whatwg.org/multipage/forms.html#category-listed
-pub const HTML_ELEMENT_IS_LISTED: u8 = 1 << 1;
+pub(crate) const HTML_ELEMENT_IS_LISTED: u8 = 1 << 1;
 /// Whether the class is submittable.
 /// https://html.spec.whatwg.org/multipage/forms.html#category-submit
-pub const HTML_ELEMENT_IS_SUBMITTABLE: u8 = 1 << 2;
+pub(crate) const HTML_ELEMENT_IS_SUBMITTABLE: u8 = 1 << 2;
 /// Whether the class is resettable.
 /// https://html.spec.whatwg.org/multipage/forms.html#category-reset
-pub const HTML_ELEMENT_IS_RESETTABLE: u8 = 1 << 3;
+pub(crate) const HTML_ELEMENT_IS_RESETTABLE: u8 = 1 << 3;
 /// Whether the class is autocapitalize-and-autocorrect inheriting.
 /// https://html.spec.whatwg.org/multipage/forms.html#category-autocapitalize
-pub const HTML_ELEMENT_IS_AUTOCAPITALIZE_AND_AUTOCORRECT_INHERITING: u8 = 1 << 4;
+pub(crate) const HTML_ELEMENT_IS_AUTOCAPITALIZE_AND_AUTOCORRECT_INHERITING: u8 = 1 << 4;
 /// Whether the class is labelable.
 /// https://html.spec.whatwg.org/multipage/forms.html#category-label
-pub const HTML_ELEMENT_IS_LABELABLE: u8 = 1 << 5;
+pub(crate) const HTML_ELEMENT_IS_LABELABLE: u8 = 1 << 5;
 /// Whether the class is a devolvable widget.
 /// https://drafts.csswg.org/css-ui/#devolvable
-pub const HTML_ELEMENT_IS_DEVOLVABLE_WIDGET: u8 = 1 << 6;
+pub(crate) const HTML_ELEMENT_IS_DEVOLVABLE_WIDGET: u8 = 1 << 6;
 /// Whether the class is that of input elements, whose type attribute decides whether they are labelable and devolvable
-/// widgets, which C++ works out from it.
-pub const HTML_ELEMENT_CATEGORIES_DEPEND_ON_INPUT_TYPE: u8 = 1 << 7;
+/// widgets.
+pub(crate) const HTML_ELEMENT_CATEGORIES_DEPEND_ON_INPUT_TYPE: u8 = 1 << 7;
 
 const FORM_ASSOCIATED: u8 = HTML_ELEMENT_IS_FORM_ASSOCIATED;
 const LISTED: u8 = FORM_ASSOCIATED | HTML_ELEMENT_IS_LISTED;
@@ -504,8 +504,7 @@ const CATEGORIZED_CLASSES: &[(NodeClassId, u8)] = &[
 
 /// The categories of HTML elements that each class of nodes puts its elements in, by class id, see
 /// HTML_ELEMENT_IS_FORM_ASSOCIATED and the bits after it.
-#[unsafe(no_mangle)]
-pub static ladybird_html_element_categories: [u8; NODE_CLASS_ID_COUNT] = {
+pub(crate) static HTML_ELEMENT_CATEGORIES: [u8; NODE_CLASS_ID_COUNT] = {
     let mut table = [0; NODE_CLASS_ID_COUNT];
     let mut listed = 0;
     while listed < CATEGORIZED_CLASSES.len() {

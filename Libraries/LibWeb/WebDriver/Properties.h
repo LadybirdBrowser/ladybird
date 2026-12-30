@@ -77,33 +77,4 @@ static ErrorOr<PropertyType, WebDriver::Error> get_property(JsonValue const& pay
     return get_property<PropertyType>(payload.as_object(), key);
 }
 
-template<typename PropertyType = String>
-static ErrorOr<Optional<PropertyType>, WebDriver::Error> get_optional_property(JsonObject const& object, StringView key)
-{
-    if (!object.has(key))
-        return OptionalNone {};
-    return get_property<PropertyType>(object, key);
-}
-
-template<Arithmetic PropertyType>
-static ErrorOr<PropertyType, WebDriver::Error> get_property_with_limits(JsonObject const& object, StringView key, Optional<PropertyType> min, Optional<PropertyType> max)
-{
-    auto value = TRY(get_property<PropertyType>(object, key));
-
-    if (min.has_value() && value < *min)
-        return WebDriver::Error::from_code(WebDriver::ErrorCode::InvalidArgument, MUST(String::formatted("Property '{}' must not be less than {}", key, *min)));
-    if (max.has_value() && value > *max)
-        return WebDriver::Error::from_code(WebDriver::ErrorCode::InvalidArgument, MUST(String::formatted("Property '{}' must not be greater than {}", key, *max)));
-
-    return value;
-}
-
-template<Arithmetic PropertyType>
-static ErrorOr<Optional<PropertyType>, WebDriver::Error> get_optional_property_with_limits(JsonObject const& object, StringView key, Optional<PropertyType> min, Optional<PropertyType> max)
-{
-    if (!object.has(key))
-        return OptionalNone {};
-    return get_property_with_limits<PropertyType>(object, key, min, max);
-}
-
 }

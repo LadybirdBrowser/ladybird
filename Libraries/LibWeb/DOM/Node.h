@@ -137,7 +137,6 @@ public:
 
     bool is_svg_element() const { return fast_is<SVG::SVGElement>(); }
     bool is_svg_style_element() const { return fast_is<SVG::SVGStyleElement>(); }
-    bool is_svg_geometry_element() const { return fast_is<SVG::SVGGeometryElement>(); }
     bool is_mathml_anchor_element() const { return fast_is<MathML::MathMLAnchorElement>(); }
 
     // NOTE: This is intended for the JS bindings.
@@ -149,7 +148,6 @@ public:
 
     bool in_editable_subtree() const { return m_core.flags & RustFFI::NODE_IN_EDITABLE_SUBTREE; }
 
-    bool is_html_element() const { return fast_is<HTML::HTMLElement>(); }
     bool is_html_html_element() const { return fast_is<HTML::HTMLHtmlElement>(); }
     bool is_html_anchor_element() const { return fast_is<HTML::HTMLAnchorElement>(); }
     bool is_html_area_element() const { return fast_is<HTML::HTMLAreaElement>(); }

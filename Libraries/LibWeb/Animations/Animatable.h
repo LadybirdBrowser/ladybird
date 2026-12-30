@@ -69,8 +69,6 @@ public:
     ElementAnimationList associated_animations_in_composite_order();
     ElementAnimationList associated_animations_unordered() const;
     bool has_associated_animations() const;
-    // The element's lists of its animations, where it holds any.
-    RustFFI::ElementAnimations const* element_animations_if_created() const { return m_animations; }
     // The element's lists of its animations, created where it holds none yet, which also follow what the element
     // published of the effects that target it to the style engine.
     RustFFI::ElementAnimations& ensure_animations();

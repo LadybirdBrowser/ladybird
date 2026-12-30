@@ -11,26 +11,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/RustFFI.h>
 
-namespace Web::HTML {
-
-// NB: libweb_rust keeps the state of a slot in the payload of the element, a SlotCore right after its HTMLElement base,
-//     see Rust/src/dom/slots.rs.
-inline DOM::RustFFI::SlotCore const& slot_core(HTMLSlotElement const& slot)
-{
-    static_assert(sizeof(HTMLSlotElement) == sizeof(DOM::RustFFI::HTMLElementPrefix));
-    return *reinterpret_cast<DOM::RustFFI::SlotCore const*>(reinterpret_cast<u8 const*>(&slot) + sizeof(DOM::RustFFI::HTMLElementPrefix));
-}
-
-// https://dom.spec.whatwg.org/#slot-assigned-nodes, which libweb_rust keeps in the slot's core. NB: The list is current
-// only once libweb_rust has brought it up to date, see assign_slottables_of_slot_if_needed() in slots.rs.
-inline ReadonlySpan<GC::Member<DOM::Node>> assigned_nodes_internal(HTMLSlotElement const& slot)
-{
-    auto const& core = slot_core(slot);
-    return { core.assigned_nodes.items, core.assigned_nodes.size };
-}
-
-}
-
 namespace Web::DOM {
 
 // NB: Only a slot is ever assigned to a slottable.

@@ -263,8 +263,6 @@ public:
 
     bool is_property_important(PropertyID) const;
 
-    bool depends_on_viewport_metrics() const { return m_depends_on_viewport_metrics; }
-    bool font_metrics_depend_on_viewport_metrics() const { return m_font_metrics_depend_on_viewport_metrics; }
     bool in_display_none_subtree() const { return m_in_display_none_subtree; }
 
     ~ComputedValues();
@@ -513,8 +511,6 @@ private:
     RefPtr<ComputedValues const> m_base_values;
     ComputedValues const* m_borrowed_base_values { nullptr };
     RefPtr<AnimatedProperties const> m_animated_properties;
-    bool m_depends_on_viewport_metrics { false };
-    bool m_font_metrics_depend_on_viewport_metrics { false };
     bool m_in_display_none_subtree { false };
 };
 

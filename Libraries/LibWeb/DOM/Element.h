@@ -226,8 +226,6 @@ public:
 
     bool is_focused() const;
 
-    bool is_being_activated() const { return has_element_state_flag(RustFFI::ELEMENT_STATE_BEING_ACTIVATED); }
-
     bool is_document_element() const;
 
     bool is_shadow_host() const;
@@ -255,8 +253,6 @@ public:
     bool style_depends_on_viewport_metrics() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_VIEWPORT_METRICS); }
     bool style_depends_on_size_container_query() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY); }
     bool is_size_query_container() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER); }
-
-    bool child_style_uses_tree_counting_function() const { return has_element_core_flag(RustFFI::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION); }
 
     HTML::TaskID queue_an_element_task(HTML::Task::Source, GC::Ref<GC::Function<void()>>, GC::Ptr<GC::Function<void()>> discard_steps = {});
 
@@ -304,18 +300,6 @@ public:
     Optional<Utf16FlyString> const& id() const { return m_element_core.data.id(); }
     Optional<Utf16FlyString> name() const;
 
-    // https://drafts.csswg.org/css-position-4/#in-the-top-layer
-    // An element el is in the top layer if el is contained in its node document’s top layer
-    // but not contained in its node document’s pending top layer removals.
-    // NB: libweb_rust keeps this, see Rust/src/dom/top_layer.rs.
-    bool in_top_layer() const { return m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_IN_TOP_LAYER; }
-
-    // https://drafts.csswg.org/css-position-4/#render-in-the-top-layer
-    // An element el is rendered in the top layer if el is contained in its node document’s top layer,
-    // FIXME: and el has overlay: auto.
-    // NB: libweb_rust keeps this, see Rust/src/dom/top_layer.rs.
-    bool rendered_in_top_layer() const { return m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER; }
-
     // https://drafts.csswg.org/css-images-4/#element-not-rendered
     bool not_rendered(Layout::BegunRead const& read) const;
 
@@ -324,9 +308,6 @@ public:
 
     virtual void initialize_element() { }
 
-    // Whether the element holds a style node whose initial features the style engine has not been told yet.
-    bool initial_style_features_pending() const { return has_element_core_flag(RustFFI::ELEMENT_INITIAL_STYLE_FEATURES_PENDING); }
-
     // The state the element's class keeps in its core, which libweb_rust reads and writes, see
     // Rust/src/dom/element_core.rs.
     u8 class_state() const { return m_element_core.class_state; }
@@ -334,16 +315,12 @@ public:
     // The RustFFI::HTML_ELEMENT_STATE_* bits of an HTML element.
     u8 html_element_state() const { return m_element_core.html_element_state; }
 
-    bool has_element_core_flag(u8 flag) const { return m_element_core.flags & flag; }
     bool has_element_style_flag(u16 flag) const { return m_element_core.style_flags & flag; }
 
 protected:
     explicit Element(VtableProbe);
     explicit Element(RustMadePrefix);
     GC_ALLOW_CELL_DESTRUCTOR virtual ~Element() override;
-
-    bool has_element_state_flag(u8 flag) const { return m_element_core.state_flags & flag; }
-    void set_element_state_flag(u8 flag, bool value) { m_element_core.state_flags = static_cast<u8>(value ? (m_element_core.state_flags | flag) : (m_element_core.state_flags & ~flag)); }
 
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;

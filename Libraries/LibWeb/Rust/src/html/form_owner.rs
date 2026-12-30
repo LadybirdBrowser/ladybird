@@ -32,9 +32,9 @@ use smallvec::SmallVec;
 use crate::dom::collection::CollectionAttributeType;
 use crate::dom::collection::collection_state_changed;
 use crate::dom::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
+use crate::dom::element_kind_facts::HTML_ELEMENT_CATEGORIES;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_FORM_ASSOCIATED;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_LISTED;
-use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -179,7 +179,7 @@ impl FormListsField {
 /// https://html.spec.whatwg.org/multipage/forms.html#form-associated-element
 #[inline(always)]
 pub(crate) fn is_form_associated_element(element: NodeRef) -> bool {
-    if ladybird_html_element_categories[element.class_id().index()] & HTML_ELEMENT_IS_FORM_ASSOCIATED != 0 {
+    if HTML_ELEMENT_CATEGORIES[element.class_id().index()] & HTML_ELEMENT_IS_FORM_ASSOCIATED != 0 {
         return true;
     }
     element.class_id().is_a(NodeClassId::HTMLElement)
@@ -386,7 +386,7 @@ pub(crate) fn submit_button_state_changed(main_thread: &mut MainThread<'_>, elem
 /// https://html.spec.whatwg.org/multipage/forms.html#category-listed
 #[inline(always)]
 pub(crate) fn is_listed(element: NodeRef) -> bool {
-    ladybird_html_element_categories[element.class_id().index()] & HTML_ELEMENT_IS_LISTED != 0
+    HTML_ELEMENT_CATEGORIES[element.class_id().index()] & HTML_ELEMENT_IS_LISTED != 0
         || is_form_associated_custom_element(element)
 }
 
