@@ -9,6 +9,7 @@
 #include <AK/JsonValue.h>
 #include <AK/Time.h>
 #include <LibURL/ExtensionScheme.h>
+#include <LibURL/Origin.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
 #include <LibWebView/Application.h>
@@ -170,6 +171,18 @@ Vector<String> ExtensionRegistry::take_forgotten_origins()
 {
     Vector<String> origins;
     FFI::web_extensions_registry_take_forgotten_origins(m_registry, &origins, append_string);
+    return origins;
+}
+
+ErrorOr<Vector<String>> ExtensionRegistry::origins_for_cache_clear() const
+{
+    Vector<String> origins;
+    if (!FFI::web_extensions_registry_origins_for_cache_clear(m_registry, &origins, append_string))
+        return Error::from_string_literal("Cannot determine which caches belong to extensions");
+
+    // A loaded extension may have lost its binding in another browser of the same profile.
+    for (auto const& extension : m_extensions)
+        origins.append(extension->base_url().origin().serialize());
     return origins;
 }
 
