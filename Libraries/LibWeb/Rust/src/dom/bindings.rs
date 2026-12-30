@@ -72,7 +72,7 @@ pub use super::dispatch::UserInputEventType;
 use super::dispatch::event_composed_path as dispatch_event_composed_path;
 use super::dispatch::retarget;
 use super::dispatch::retarget_node;
-pub use super::dispatch::{EventHooks, MouseEventFacts};
+pub use super::dispatch::{EventHooks, ListenerSteps, MouseEventFacts};
 use super::document as document_steps;
 pub use super::document::CreateElementError;
 pub use super::document::ImportNodeError;

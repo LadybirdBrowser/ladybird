@@ -11,7 +11,6 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
-#include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
@@ -21,8 +20,6 @@
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/UIEvents/EventNames.h>
-#include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWebCommon/HTML/CORSSettingAttribute.h>
 
 namespace Web::HTML {
@@ -140,16 +137,6 @@ namespace Web::DOM::RustFFI {
 void* web_html_image_element_create_document_observer(Node* image)
 {
     return DocumentObserver::create(image->document()).ptr();
-}
-
-void web_html_image_element_listen_for_image_document_click(Node* image)
-{
-    auto callback = WebIDL::create_native_callback(HTML::relevant_settings_object(*image), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *image }), [](auto& image, Event* event) {
-        if (!event)
-            return;
-        rust_html_image_document_was_clicked(image.ptr(), event);
-    }));
-    image->add_event_listener(UIEvents::EventNames::click, callback, {});
 }
 
 }

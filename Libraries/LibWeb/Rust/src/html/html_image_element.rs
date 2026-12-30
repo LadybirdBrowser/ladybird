@@ -12,8 +12,8 @@
 //! of an image document fits its viewport, and a click shows it at its natural size. Its image requests are in image.rs.
 
 use crate::css::style::presentational_hints::republish_presentational_hints;
-use crate::dom::dispatch::mouse_event_facts;
-use crate::dom::event::{EventCell, EventRef};
+use crate::dom::dispatch::{ListenerSteps, listen_for_events, mouse_event_facts};
+use crate::dom::event::EventRef;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
 use crate::dom::shadow_root::remove_shadow_root;
 use core::cell::RefCell;
@@ -73,8 +73,6 @@ use crate::stage::MainThread;
 use crate::stage::OnMainThread;
 
 unsafe extern "C" {
-    /// Has the img element of an image document hand each click event at it to rust_html_image_document_was_clicked().
-    fn web_html_image_element_listen_for_image_document_click(img: RawNodeRef);
     /// Returns a new DOM::DocumentObserver of the node document of the img element.
     fn web_html_image_element_create_document_observer(img: RawNodeRef) -> NonNull<c_void>;
 }
@@ -411,11 +409,7 @@ fn image_document_zoom_factor(main_thread: &mut MainThread<'_>, img: NodeRef) ->
 
 /// Has `img`, the img element of an image document, fit the viewport, or shows it at its natural size, whichever it did
 /// not do before the click `event` at it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_image_document_was_clicked(img: EntryNode<'_>, event: &EventCell) {
-    let (mut main_thread, img) = img.enter();
-    let main_thread = &mut main_thread;
-    let event = EventRef::from_cell(event, main_thread);
+fn image_document_was_clicked(main_thread: &mut MainThread<'_>, img: NodeRef, event: EventRef) {
     let Some(click) = mouse_event_facts(main_thread, event) else {
         return;
     };
@@ -487,8 +481,13 @@ pub fn set_resource_from_navigation_response(
     let (mut main_thread, img) = main_thread_and_node(cx, img);
     image_core(&img).resource_from_navigation_response.set(resource);
     update_image_document_zoom(&mut main_thread, img);
-    // SAFETY: The element is live.
-    unsafe { web_html_image_element_listen_for_image_document_click(img) };
+    listen_for_events(
+        &mut main_thread,
+        img,
+        ak::fly_string!("click"),
+        img,
+        ListenerSteps(image_document_was_clicked),
+    );
 }
 
 #[unsafe(no_mangle)]

@@ -372,20 +372,6 @@ pub(crate) fn focus_update_steps_commit_changes(main_thread: &mut MainThread<'_>
     }
 }
 
-/// See [`commit_pending_changes`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_commit_pending_changes(input: EntryNode<'_>) {
-    let (mut main_thread, input) = input.enter();
-    commit_pending_changes(&mut main_thread, input);
-}
-
-/// See [`step_for_user_interaction`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_step_for_user_interaction(input: EntryNode<'_>, is_down: bool, commit_change: bool) {
-    let (mut main_thread, input) = input.enter();
-    step_for_user_interaction(&mut main_thread, input, is_down, commit_change);
-}
-
 /// See [`set_slider_value_from_user`], which commits the change, for C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_input_set_slider_value_from_user(input: EntryNode<'_>, number: f64) {

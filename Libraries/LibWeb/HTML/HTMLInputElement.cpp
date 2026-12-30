@@ -19,20 +19,11 @@
 #include <LibUnicode/DateTimeFormat.h>
 #include <LibUnicode/Locale.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/Node.h>
-#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/FileAPI/FileList.h>
-#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
-#include <LibWeb/StyleEngineRustFFI.h>
-#include <LibWeb/UIEvents/EventNames.h>
-#include <LibWeb/WebIDL/CallbackType.h>
-#include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 
 namespace Web::HTML {
@@ -109,44 +100,6 @@ static FileFilter accepted_file_types(HTMLInputElement const& input)
         VERIFY_NOT_REACHED();
     });
     return accepted_file_types;
-}
-
-bool run_input_step(HTMLInputElement& input, DOM::RustFFI::InputStep step, bool flag, DOM::Node* other)
-{
-    switch (step) {
-    case DOM::RustFFI::InputStep::ListenForDateTimeFieldsMousedown: {
-        // NB: libweb_rust keeps the fields, see Rust/src/html/date_time_fields.rs.
-        auto mousedown_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(input), GC::create_function(GC::Heap::the(), GC::captures(input), [](HTMLInputElement& self, DOM::Event* event) {
-            if (event)
-                DOM::RustFFI::rust_html_input_date_time_fields_mousedown(&self, as_if<DOM::Node>(event->target().ptr()));
-        }));
-        other->add_event_listener(UIEvents::EventNames::mousedown, mousedown_callback, {});
-        return false;
-    }
-    case DOM::RustFFI::InputStep::ListenForStepperButtonEvents: {
-        auto& settings_object = HTML::relevant_settings_object(input);
-        auto mouseup_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(input), [](auto& self, DOM::Event*) {
-            DOM::RustFFI::rust_html_input_commit_pending_changes(&self);
-        }));
-        auto step_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(input, flag), [](auto& self, auto& step_down, DOM::Event*) {
-            DOM::RustFFI::rust_html_input_step_for_user_interaction(&self, step_down, false);
-        }));
-        other->add_event_listener(UIEvents::EventNames::mousedown, step_callback, {});
-        other->add_event_listener(UIEvents::EventNames::mouseup, mouseup_callback, {});
-        return false;
-    }
-    case DOM::RustFFI::InputStep::ListenForPickerIndicatorClick: {
-        auto open_picker_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(input), GC::create_function(GC::Heap::the(), GC::captures(input), [](auto& self, DOM::Event*) {
-            DOM::RustFFI::rust_html_input_show_the_picker_if_applicable(&self);
-        }));
-        other->add_event_listener(UIEvents::EventNames::click, open_picker_callback, {});
-        return false;
-    }
-    case DOM::RustFFI::InputStep::InputMethodContextChanged:
-        input.document().page().client().page_did_change_input_method_context();
-        return false;
-    }
-    VERIFY_NOT_REACHED();
 }
 
 extern "C" void web_page_client_request_file_picker(HTMLInputElement&);

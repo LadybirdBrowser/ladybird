@@ -68,7 +68,6 @@ enum class MultipleHandling {
 WEB_API void input_did_select_files(HTMLInputElement&, Span<SelectedFile>, MultipleHandling = MultipleHandling::Replace);
 
 // NB: libweb_rust calls these, see Rust/src/dom/hooks.rs.
-bool run_input_step(HTMLInputElement&, DOM::RustFFI::InputStep, bool flag, DOM::Node* other);
 void format_date_time_parts(u8 pattern, double const* epoch_milliseconds, size_t sample_count, void* context, void (*on_part)(void*, size_t, DOM::RustFFI::DateTimePartKind, size_t));
 
 }
