@@ -104,6 +104,7 @@ ChromeColors const& chrome();
 // inside a window marked as private takes its colors from a palette marked as private.
 void mark_private_window(QWidget& window);
 bool set_extension_colors(QWidget& window, StringView colors_json);
+void refresh_extension_colors();
 void clear_extension_colors(QWidget& window);
 QPalette base_chrome_palette(QWidget const&);
 QPalette chrome_palette(QWidget const&);

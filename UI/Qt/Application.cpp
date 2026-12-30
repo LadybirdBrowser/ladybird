@@ -423,6 +423,11 @@ public:
         auto const event_type = event->type();
 
         switch (event_type) {
+        case QEvent::ApplicationPaletteChange:
+            // Qt can change the palette without reporting a new color scheme. Recompute the
+            // colors a theme left to us before the widgets pick them up.
+            Theme::refresh_extension_colors();
+            break;
         case QEvent::FileOpen: {
             if (!application.on_open_file)
                 break;

@@ -1710,7 +1710,27 @@ TEST_CASE(extension_toolbar_button_shows_its_svg_icon)
     EXPECT(shows(QColor(0xff, 0xaa, 0xbb)));
     appearance.apply_interface_theme(WebView::ThemePreference::Light);
     EXPECT(shows(QColor(0x11, 0x22, 0x44)));
+
+    // The toolbar still follows the interface theme when an extension only changes the frame.
+    VERIFY(Theme::set_extension_colors(window, R"({"frame":[20,40,60,255]})"sv));
+    SystemAppearance::notify_widgets_of_palette_change(&window);
+    appearance.apply_interface_theme(WebView::ThemePreference::Dark);
+    EXPECT(shows(QColor(0xff, 0xaa, 0xbb)));
+    if (!Theme::has_increased_contrast())
+        EXPECT_EQ(Theme::chrome(window).strip, QColor(20, 40, 60));
     appearance.apply_interface_theme(WebView::ThemePreference::System);
+
+    // Simulate the appearance changing with only a native palette event, leaving Qt's color scheme alone.
+    auto preference = Theme::desktop_prefers_dark();
+    auto change_palette = [](Optional<bool> dark) {
+        Theme::set_desktop_prefers_dark(dark);
+        QEvent event(QEvent::ApplicationPaletteChange);
+        QCoreApplication::sendEvent(qApp, &event);
+    };
+    change_palette(!Theme::is_dark());
+    EXPECT_EQ(Theme::is_dark(window), Theme::is_dark());
+    EXPECT_EQ(Theme::chrome(window).toolbar, Theme::chrome().toolbar);
+    change_palette(preference);
 }
 
 static ExtensionPopover* extension_popover(BrowserWindow& window)

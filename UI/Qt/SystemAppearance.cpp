@@ -14,6 +14,7 @@
 #include <QAccessibilityHints>
 #include <QApplication>
 #include <QFont>
+#include <QPointer>
 #include <QStyleHints>
 #include <QWidget>
 
@@ -55,8 +56,14 @@ static void notify_application_palette_change()
 
 void SystemAppearance::notify_widgets_of_palette_change(QWidget* window)
 {
+    // Restyling a widget can rebuild its children before they get their own events.
+    QList<QPointer<QWidget>> widgets;
     for (auto* widget : QApplication::allWidgets()) {
-        if (window && widget->window() != window)
+        if (!window || widget->window() == window)
+            widgets.append(widget);
+    }
+    for (auto const& widget : widgets) {
+        if (!widget)
             continue;
         QEvent event(QEvent::PaletteChange);
         QCoreApplication::sendEvent(widget, &event);
