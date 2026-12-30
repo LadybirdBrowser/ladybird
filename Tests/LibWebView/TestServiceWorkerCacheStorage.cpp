@@ -452,10 +452,27 @@ TEST_CASE(a_stored_cache_that_lost_its_name_is_not_taken_up_again)
         EXPECT_EQ(TRY_OR_FAIL(store->load_items(cache)).size(), 2u);
     }
 
+    // Deleting an unnamed cache at startup can fail even if reading the name to cache maps succeeds.
+    TRY_OR_FAIL(database->execute_raw("CREATE TRIGGER refuse_cleanup BEFORE DELETE ON ServiceWorkerCacheItems BEGIN SELECT RAISE(ABORT, 'busy'); END;"sv));
     ServiceWorkerCacheStorage storage;
     storage.load_stored_caches(*store);
     EXPECT(names(storage, example).is_empty());
+    EXPECT(storage.remove_caches_written_since(UnixDateTime::earliest()).is_error());
+    EXPECT_EQ(TRY_OR_FAIL(store->load_items(cache)).size(), 2u);
+
+    // An unnamed cache still held by this session must survive the startup retry.
+    auto other = partition("https://other.example"sv);
+    auto live = open(storage, other, "live"_utf16);
+    (void)put(storage, other, live, request("https://other.example/live"sv), response("live"sv));
+    (void)storage.perform(other, client(), { CacheStorageNameRequest { .operation = CacheStorageNameOperation::Delete, .cache_name = "live"_utf16 } });
+    TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::latest()));
+    TRY_OR_FAIL(database->execute_raw("DROP TRIGGER refuse_cleanup;"sv));
+    TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::earliest(), [](auto const&) { return false; }));
+    EXPECT_EQ(TRY_OR_FAIL(store->load_items(cache)).size(), 2u);
+    TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::earliest(), [&](auto const& origin) { return origin == example.storage_key.origin; }));
     EXPECT(TRY_OR_FAIL(store->load_items(cache)).is_empty());
+    EXPECT_EQ(TRY_OR_FAIL(store->load_items(live)).size(), 1u);
+    EXPECT_EQ(match_all(storage, other, live).size(), 1u);
 
     auto new_cache = open(storage, example, "cache"_utf16);
     EXPECT(match_all(storage, example, new_cache).is_empty());
@@ -480,6 +497,28 @@ TEST_CASE(a_stored_cache_without_a_name_goes_with_the_clients_that_opened_it)
 
     storage.client_was_discarded(client());
     EXPECT(TRY_OR_FAIL(store->load_items(cache)).is_empty());
+
+    // Refuse the last release, with and without also refusing the deletion of the name.
+    for (bool refuse_name_deletion : { false, true }) {
+        cache = open(storage, example, "second"_utf16);
+        (void)put(storage, example, cache, request("https://example.com/b"sv), response("two"sv));
+        if (refuse_name_deletion)
+            TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = ON;"));
+        (void)storage.perform(example, client(), { CacheStorageNameRequest { .operation = CacheStorageNameOperation::Delete, .cache_name = "second"_utf16 } });
+        TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = ON;"));
+        TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::latest()));
+        EXPECT(names(storage, example).is_empty());
+        EXPECT_EQ(match_all(storage, example, cache).size(), 1u);
+        storage.client_was_discarded(client());
+        EXPECT(storage.remove_caches_written_since(UnixDateTime::earliest()).is_error());
+        TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = OFF;"));
+        TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::latest()));
+        TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::earliest(), [](auto const&) { return false; }));
+        EXPECT_EQ(TRY_OR_FAIL(store->load_items(cache)).size(), 1u);
+        TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::earliest(), [&](auto const& origin) { return origin == example.storage_key.origin; }));
+        EXPECT(TRY_OR_FAIL(store->load_items(cache)).is_empty());
+        EXPECT(TRY_OR_FAIL(store->load_caches()).caches.is_empty());
+    }
 }
 
 TEST_CASE(removed_caches_leave_the_store)

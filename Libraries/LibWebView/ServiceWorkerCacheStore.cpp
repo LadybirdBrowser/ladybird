@@ -34,14 +34,26 @@ ErrorOr<NonnullOwnPtr<ServiceWorkerCacheStore>> ServiceWorkerCacheStore::create(
     statements.select_items_with_bodies = TRY(database.prepare_statement("SELECT id FROM ServiceWorkerCacheItems WHERE response_body_size IS NOT NULL;"sv));
     statements.select_item_with_body = TRY(database.prepare_statement("SELECT id FROM ServiceWorkerCacheItems WHERE id = ? AND cache_id = ? AND response_body_size IS NOT NULL;"sv));
     statements.select_items_with_bodies_of_cache = TRY(database.prepare_statement("SELECT id FROM ServiceWorkerCacheItems WHERE cache_id = ? AND response_body_size IS NOT NULL;"sv));
-    statements.select_items_with_bodies_of_no_cache = TRY(database.prepare_statement("SELECT id FROM ServiceWorkerCacheItems WHERE cache_id NOT IN (SELECT id FROM ServiceWorkerCaches) AND response_body_size IS NOT NULL;"sv));
+    // Older builds left no storage key when deleting a cache name. Their abandoned lists
+    // can still be cleaned up at startup, but cannot be attributed to a particular site.
+    statements.select_cache_metadata = TRY(database.prepare_statement(R"#(
+        SELECT id, storage_key, last_write FROM ServiceWorkerCaches WHERE ?
+        UNION ALL
+        SELECT id, storage_key, last_write FROM ServiceWorkerUnnamedCaches
+            WHERE id NOT IN (SELECT id FROM ServiceWorkerCaches)
+        UNION ALL
+        SELECT DISTINCT cache_id, '', 0 FROM ServiceWorkerCacheItems
+            WHERE cache_id NOT IN (SELECT id FROM ServiceWorkerCaches)
+              AND cache_id NOT IN (SELECT id FROM ServiceWorkerUnnamedCaches);
+    )#"sv));
     statements.put_cache = TRY(database.prepare_statement("INSERT OR REPLACE INTO ServiceWorkerCaches (id, storage_key, top_level_site, has_cross_site_ancestor, name, last_write) VALUES (?, ?, ?, ?, ?, ?);"sv));
     statements.set_last_write = TRY(database.prepare_statement("UPDATE ServiceWorkerCaches SET last_write = ? WHERE id = ?;"sv));
+    statements.set_unnamed_last_write = TRY(database.prepare_statement("UPDATE ServiceWorkerUnnamedCaches SET last_write = ? WHERE id = ?;"sv));
     statements.put_item = TRY(database.prepare_statement(TRY(String::formatted("INSERT INTO ServiceWorkerCacheItems ({}, response_body_size, charged_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);", ITEM_COLUMNS))));
     statements.delete_item = TRY(database.prepare_statement("DELETE FROM ServiceWorkerCacheItems WHERE id = ? AND cache_id = ?;"sv));
     statements.delete_cache = TRY(database.prepare_statement("DELETE FROM ServiceWorkerCaches WHERE id = ?;"sv));
     statements.delete_items_of_cache = TRY(database.prepare_statement("DELETE FROM ServiceWorkerCacheItems WHERE cache_id = ?;"sv));
-    statements.delete_items_of_no_cache = TRY(database.prepare_statement("DELETE FROM ServiceWorkerCacheItems WHERE cache_id NOT IN (SELECT id FROM ServiceWorkerCaches);"sv));
+    statements.delete_unnamed_cache = TRY(database.prepare_statement("DELETE FROM ServiceWorkerUnnamedCaches WHERE id = ?;"sv));
     statements.estimate_size_written_since = TRY(database.prepare_statement(R"#(
         SELECT
             (SELECT COALESCE(SUM(OCTET_LENGTH(storage_key) + OCTET_LENGTH(top_level_site) + OCTET_LENGTH(name)), 0) FROM ServiceWorkerCaches WHERE last_write >= ?)
@@ -449,11 +461,11 @@ ErrorOr<u64> ServiceWorkerCacheStore::charged_size_of_cache(CacheId cache_id)
     return charged_size;
 }
 
-Database::Database::OnResult ServiceWorkerCacheStore::collect_items_into(Vector<ItemId>& items)
+Database::Database::OnResult ServiceWorkerCacheStore::queue_body_removals(CacheMetadata const& cache, Vector<i64>* files_to_remove)
 {
-    return [this, &items](auto statement_id) -> ErrorOr<void> {
-        items.append(static_cast<u64>(m_database->result_column<i64>(statement_id, 0)));
-        return {};
+    return [this, &cache, files_to_remove](auto statement_id) -> ErrorOr<void> {
+        auto id = m_database->result_column<i64>(statement_id, 0);
+        return m_statements.pending_file_removals.add(*m_database, id, cache.storage_key, cache.last_write, files_to_remove);
     };
 }
 
@@ -495,31 +507,28 @@ ErrorOr<void> ServiceWorkerCacheStore::delete_cache(CacheId cache_id)
     return m_database->try_execute_statement(m_statements.delete_cache, {}, row_id(cache_id));
 }
 
-ErrorOr<void> ServiceWorkerCacheStore::delete_items_of_cache(CacheId cache_id)
+ErrorOr<void> ServiceWorkerCacheStore::delete_items_in_transaction(CacheId cache_id, CacheMetadata const& cache, Vector<i64>* files_to_remove)
 {
-    Vector<ItemId> files_to_remove;
-    TRY(m_database->transaction([&]() -> ErrorOr<void> {
-        TRY(m_database->try_execute_statement(m_statements.select_items_with_bodies_of_cache, collect_items_into(files_to_remove), row_id(cache_id)));
-        return m_database->try_execute_statement(m_statements.delete_items_of_cache, {}, row_id(cache_id));
-    }));
-    for (auto file : files_to_remove)
-        m_body_files->remove(file);
+    TRY(m_database->try_execute_statement(m_statements.select_items_with_bodies_of_cache, queue_body_removals(cache, files_to_remove), row_id(cache_id)));
+    TRY(m_database->try_execute_statement(m_statements.delete_items_of_cache, {}, row_id(cache_id)));
+    return m_database->try_execute_statement(m_statements.delete_unnamed_cache, {}, row_id(cache_id));
+}
+
+ErrorOr<void> ServiceWorkerCacheStore::delete_items_of_cache(CacheId cache_id, CacheMetadata const& cache)
+{
+    Vector<i64> files_to_remove;
+    TRY(m_database->transaction([&] { return delete_items_in_transaction(cache_id, cache, &files_to_remove); }));
+    m_body_files->remove_files_after_commit(*m_database, m_statements.pending_file_removals, move(files_to_remove));
     return {};
 }
 
-ErrorOr<void> ServiceWorkerCacheStore::delete_caches_and_items(HashMap<CacheId, CacheToRemove> const& caches)
+ErrorOr<void> ServiceWorkerCacheStore::delete_caches_and_items(HashMap<CacheId, CacheMetadata> const& caches)
 {
     return m_database->transaction([&]() -> ErrorOr<void> {
         for (auto const& [cache_id, cache] : caches) {
-            TRY(m_database->try_execute_statement(
-                m_statements.select_items_with_bodies_of_cache,
-                [&](auto statement_id) -> ErrorOr<void> {
-                    auto id = m_database->result_column<i64>(statement_id, 0);
-                    return m_statements.pending_file_removals.add(*m_database, id, cache.storage_key, cache.last_write);
-                },
-                row_id(cache_id)));
-            TRY(m_database->try_execute_statement(m_statements.delete_items_of_cache, {}, row_id(cache_id)));
+            // Remove the name first so the items and their saved ownership go away together.
             TRY(delete_cache(cache_id));
+            TRY(delete_items_in_transaction(cache_id, cache));
         }
         return {};
     });
@@ -530,23 +539,40 @@ ErrorOr<void> ServiceWorkerCacheStore::remove_pending_files(UnixDateTime since, 
     return m_body_files->remove_pending_files(*m_database, m_statements.pending_file_removals, since, matches);
 }
 
+ErrorOr<HashMap<CacheId, ServiceWorkerCacheStore::CacheMetadata>> ServiceWorkerCacheStore::load_cache_metadata(IncludeNamedCaches include_named)
+{
+    HashMap<CacheId, CacheMetadata> caches;
+    TRY(m_database->try_execute_statement(
+        m_statements.select_cache_metadata,
+        [&](auto statement_id) -> ErrorOr<void> {
+            auto id = static_cast<CacheId>(m_database->result_column<i64>(statement_id, 0));
+            caches.set(id, { m_database->result_column<String>(statement_id, 1), m_database->result_column<UnixDateTime>(statement_id, 2) });
+            return {};
+        },
+        include_named == IncludeNamedCaches::Yes));
+    return caches;
+}
+
 ErrorOr<void> ServiceWorkerCacheStore::delete_items_of_no_cache()
 {
-    Vector<ItemId> files_to_remove;
+    auto unnamed = TRY(load_cache_metadata(IncludeNamedCaches::No));
+    if (unnamed.is_empty())
+        return {};
+
+    Vector<i64> files_to_remove;
     TRY(m_database->transaction([&]() -> ErrorOr<void> {
-        TRY(m_database->try_execute_statement(m_statements.select_items_with_bodies_of_no_cache, collect_items_into(files_to_remove)));
-        TRY(m_database->try_execute_statement(m_statements.delete_items_of_no_cache, {}));
+        for (auto const& [id, cache] : unnamed)
+            TRY(delete_items_in_transaction(id, cache, &files_to_remove));
         return {};
     }));
-    for (auto file : files_to_remove)
-        m_body_files->remove(file);
+    m_body_files->remove_files_after_commit(*m_database, m_statements.pending_file_removals, move(files_to_remove));
     return {};
 }
 
-ErrorOr<void> ServiceWorkerCacheStore::change_items(CacheId cache_id, ReadonlySpan<ItemId> removed_items, ReadonlySpan<NewItem> new_items, UnixDateTime last_write)
+ErrorOr<void> ServiceWorkerCacheStore::change_items(CacheId cache_id, ReadonlySpan<ItemId> removed_items, ReadonlySpan<NewItem> new_items, CacheMetadata const& cache)
 {
     Vector<ItemId> written_files;
-    Vector<ItemId> files_to_remove;
+    Vector<i64> files_to_remove;
 
     auto write_files_and_rows = [&]() -> ErrorOr<void> {
         for (auto const& item : new_items) {
@@ -562,7 +588,7 @@ ErrorOr<void> ServiceWorkerCacheStore::change_items(CacheId cache_id, ReadonlySp
 
         return m_database->transaction([&]() -> ErrorOr<void> {
             for (auto item_id : removed_items) {
-                TRY(m_database->try_execute_statement(m_statements.select_item_with_body, collect_items_into(files_to_remove), row_id(item_id), row_id(cache_id)));
+                TRY(m_database->try_execute_statement(m_statements.select_item_with_body, queue_body_removals(cache, &files_to_remove), row_id(item_id), row_id(cache_id)));
                 TRY(m_database->try_execute_statement(m_statements.delete_item, {}, row_id(item_id), row_id(cache_id)));
             }
 
@@ -608,19 +634,22 @@ ErrorOr<void> ServiceWorkerCacheStore::change_items(CacheId cache_id, ReadonlySp
                     static_cast<i64>(item.charged_size)));
             }
 
-            TRY(m_database->try_execute_statement(m_statements.set_last_write, {}, last_write, row_id(cache_id)));
+            TRY(m_database->try_execute_statement(m_statements.set_last_write, {}, cache.last_write, row_id(cache_id)));
+            TRY(m_database->try_execute_statement(m_statements.set_unnamed_last_write, {}, cache.last_write, row_id(cache_id)));
             return {};
         });
     };
 
-    auto result = write_files_and_rows();
-    if (!result.is_error()) {
-        for (auto const& item : new_items)
-            m_greatest_item_id = max(m_greatest_item_id, item.id);
+    if (auto result = write_files_and_rows(); result.is_error()) {
+        for (auto file : written_files)
+            m_body_files->remove(file);
+        return result;
     }
-    for (auto file : result.is_error() ? written_files : files_to_remove)
-        m_body_files->remove(file);
-    return result;
+
+    for (auto const& item : new_items)
+        m_greatest_item_id = max(m_greatest_item_id, item.id);
+    m_body_files->remove_files_after_commit(*m_database, m_statements.pending_file_removals, move(files_to_remove));
+    return {};
 }
 
 Requests::CacheSizes ServiceWorkerCacheStore::estimate_size_written_since(UnixDateTime since) const

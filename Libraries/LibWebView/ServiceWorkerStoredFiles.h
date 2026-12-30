@@ -39,6 +39,7 @@ public:
     ErrorOr<void> write(FileId, ReadonlyBytes);
     ErrorOr<ByteBuffer> read(FileId) const;
     void remove(FileId);
+    void remove_files_after_commit(Database::Database&, PendingFileRemovals const&, Vector<i64>);
     ErrorOr<void> remove_pending_files(Database::Database&, PendingFileRemovals const&, UnixDateTime since, Function<bool(URL::Origin const&)> const& matches = {});
 
     // Returns the greatest number that any file had.
