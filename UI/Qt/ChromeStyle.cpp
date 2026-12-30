@@ -2466,18 +2466,16 @@ Optional<ControlFrameColors> control_frame_colors(QAbstractButton const& button,
         return {};
     }
 
-    auto const& palette = button.window()->palette();
-    auto background = chrome_active_tab_surface(palette);
-    auto border = chrome_control_surface_hover(palette);
-    if (hovered) {
-        background = chrome_control_surface_hover(palette);
-        border = chrome_control_border(palette);
+    auto palette = Theme::chrome_palette(button);
+    auto const& chrome = Theme::chrome(palette);
+    auto background = chrome.selected_tab_background();
+    if (!pressed && !hovered)
+        return ControlFrameColors { background, chrome.separator };
+    if (chrome.tab_text.isValid()) {
+        // The badge uses the selected tab's glyph even on hover and press.
+        return ControlFrameColors { mix(background, chrome.tab_text, pressed ? 0.10 : 0.06), chrome.separator };
     }
-    if (pressed) {
-        background = chrome_control_surface_pressed(palette);
-        border = chrome_control_border(palette);
-    }
-    return ControlFrameColors { background, border };
+    return ControlFrameColors { pressed ? chrome_control_surface_pressed(palette) : chrome_control_surface_hover(palette), chrome_control_border(palette) };
 }
 
 // Keyboard focus is ringed with a fine line of the focus edge color right outside the control, in a wider, fainter halo.
@@ -2499,13 +2497,10 @@ void paint_control_frame(QPainter& painter, QAbstractButton const& button, Contr
     if (!colors.has_value())
         return;
 
-    // Buttons on the chrome are rounded squares. The small buttons that sit over a collapsed sidebar's tabs are circles.
+    // Buttons on the chrome are rounded squares. The badges over a favicon are circles.
     if (frame_style == ControlFrameStyle::ActiveTabOverlay) {
         // NB: The badge sits on a favicon, so it is ringed with a hairline to keep it apart from what it covers.
-        auto ring = colors->border;
-        if (!button.isDown() && !button.isChecked() && !(button.underMouse() && button.rect().contains(button.mapFromGlobal(QCursor::pos()))))
-            ring = Theme::chrome(button.window()->palette()).separator;
-        paint_circular_control_frame(painter, button.rect(), button.devicePixelRatioF(), colors->background, ring);
+        paint_circular_control_frame(painter, button.rect(), button.devicePixelRatioF(), colors->background, colors->border);
         return;
     }
 
@@ -2519,7 +2514,7 @@ void paint_control_frame(QPainter& painter, QAbstractButton const& button, Contr
 
 void paint_tab_badge_frame(QPainter& painter, QWidget const& badge)
 {
-    auto const& palette = badge.window()->palette();
+    auto palette = Theme::chrome_palette(badge);
     paint_circular_control_frame(painter, badge.rect(), badge.devicePixelRatioF(), chrome_active_tab_surface(palette), Theme::chrome(palette).separator);
 }
 

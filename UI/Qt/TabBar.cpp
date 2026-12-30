@@ -1452,6 +1452,7 @@ void TabBar::paintEvent(QPaintEvent*)
             //     that size to be about as large as a favicon.
             auto overhang = (CHROME_ICON_CANVAS_SIZE - TAB_ICON_SIZE) / 2;
             auto const& shown_icon = icon.isNull() ? m_fallback_tab_icon : icon;
+            auto mode = icon.isNull() && is_selected && chrome.tab_text.isValid() ? QIcon::Selected : QIcon::Normal;
             auto shown_rect = icon.isNull() ? icon_rect.adjusted(-overhang, -overhang, overhang, overhang) : icon_rect;
             painter.save();
             painter.setOpacity(favicon_opacity);
@@ -1460,7 +1461,7 @@ void TabBar::paintEvent(QPaintEvent*)
             if (favicon_shrink > 0) {
                 // While the tab loads, the favicon shrinks to fit inside the ring, so a square favicon never touches it.
                 auto scale = 1 - ((1 - (static_cast<qreal>(LOADING_FAVICON_SIZE) / TAB_ICON_SIZE)) * favicon_shrink);
-                auto pixmap = shown_icon.pixmap(shown_rect.size(), devicePixelRatioF());
+                auto pixmap = shown_icon.pixmap(shown_rect.size(), devicePixelRatioF(), mode);
                 QRectF target { QPointF(), QSizeF(shown_rect.size()) * scale };
                 target.moveCenter(QRectF(shown_rect).center());
                 painter.save();
@@ -1468,7 +1469,7 @@ void TabBar::paintEvent(QPaintEvent*)
                 painter.drawPixmap(target, pixmap, QRectF(pixmap.rect()));
                 painter.restore();
             } else {
-                shown_icon.paint(&painter, shown_rect);
+                shown_icon.paint(&painter, shown_rect, Qt::AlignCenter, mode);
             }
             painter.restore();
 
@@ -6191,7 +6192,7 @@ bool TabBarButton::event(QEvent* event)
 
 static bool uses_selected_tab_surface(QWidget const& button, TabBarButton::Placement placement)
 {
-    // The badges in the collapsed sidebar have their own active-tab-colored background.
+    // Badges over the favicon use the selected tab's background even on an inactive tab.
     if (placement == TabBarButton::Placement::RailBadge)
         return true;
     auto* bar = qobject_cast<TabBar const*>(button.parentWidget());
@@ -6203,8 +6204,7 @@ void TabBarButton::paintEvent(QPaintEvent*)
     QStyleOptionButton option;
     initStyleOption(&option);
 
-    // The speaker in the sidebar and both badges in the collapsed sidebar take the icon color, rather than the tabs'
-    // quieter one.
+    // The speaker in the sidebar and badges over a favicon take the icon color.
     auto takes_icon_color = m_placement == Placement::RailBadge || (m_placement == Placement::SidebarRow && m_role == Role::Audio);
     auto icon_mode = isEnabled() ? QIcon::Normal : QIcon::Disabled;
     if (takes_icon_color && isEnabled() && ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Active)

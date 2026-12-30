@@ -106,6 +106,8 @@ WindowControlButton::WindowControlButton(ControlButton type, QString const& tool
     setToolTip(tool_tip);
     setIconSize(icon_size);
     set_button_size(button_size);
+    // QToolButton requests the active icon on hover only for auto-raise buttons.
+    setAutoRaise(true);
     setFocusPolicy(Qt::NoFocus);
     // NB: The window follows the pointer across a button to show its resize cursor over the edge of the window.
     setMouseTracking(true);
