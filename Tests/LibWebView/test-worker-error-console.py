@@ -66,9 +66,8 @@ def main():
                                 errors.extend(resource["pageError"] for resource in resources)
                     return packet
 
-                # Keep error resources even if they arrive while evaluation is retried after a target change.
                 client.receive = receive_and_record_errors
-                client.evaluate("window.worker = new Worker('/worker.js'); undefined")
+                client.submit("window.worker = new Worker('/worker.js'); undefined")
                 if not errors:
                     client.receive_matching(lambda packet: bool(errors))
                 preview = errors[0]["exception"]["preview"]

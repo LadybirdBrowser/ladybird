@@ -61,7 +61,7 @@ def main():
                 devtools["wait_until"]("the page has logged", lambda: client.evaluate("window.loaded === true"))
                 calls = client.evaluate("window.getterCalls")
                 assert calls == 0, f"Logging invoked getters {calls} times"
-                client.evaluate("""(() => {
+                client.submit("""(() => {
                     const worker = new Worker('/worker.js');
                     worker.onmessage = event => { window.workerCalls = event.data; worker.terminate(); };
                     worker.onerror = () => { window.workerCalls = 'error'; };

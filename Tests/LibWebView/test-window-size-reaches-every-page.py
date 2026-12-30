@@ -58,7 +58,7 @@ def test_window_size_reaches_every_page(ladybird_binary, profile, server):
 
         # A cross-site navigation moves the tab into a page of another process, which is told the window size the
         # tab's view last got, like every page the tab comes to be hosted by.
-        client.evaluate(f"setTimeout(() => location.href = {json.dumps(target_url)}, 0)")
+        client.submit(f"setTimeout(() => location.href = {json.dumps(target_url)}, 0)")
         wait_for_page(client, target_url, "/target")
         geometry = window_geometry(client)
         assert geometry == [outer_width, outer_height, inner_width, inner_height], geometry
