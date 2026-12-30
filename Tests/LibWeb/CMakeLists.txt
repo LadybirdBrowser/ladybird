@@ -17,7 +17,6 @@ ladybird_test_suite(LibWeb)
 set(TEST_SOURCES
     TestAgentThreads.cpp
     TestBlobBytes.cpp
-    TestCSSDecodeBytes.cpp
     TestCSSIDSpeed.cpp
     TestCSSPropertyList.cpp
     TestEventLoop.cpp

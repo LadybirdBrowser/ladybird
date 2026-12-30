@@ -6,8 +6,8 @@ SPDX-License-Identifier: BSD-2-Clause
 
 # Rust stylesheet ownership
 
-Downloaded link and import sheets use
-`Parser::parse_stylesheet_off_thread`. CSSOM parsing borrows native text synchronously.
+Downloaded link and import sheets are parsed on the thread pool, as
+`FetchedStyleSheet`. CSSOM parsing borrows native text synchronously.
 Workers receive owned parsing context, never document or interner access.
 
 `ParsedStyleSheet` is immutable and thread-shareable. Its weak parse cache is

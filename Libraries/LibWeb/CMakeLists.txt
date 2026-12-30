@@ -52,7 +52,6 @@ set(SOURCES
     DOM/CommitMessages.cpp
     DOM/Document.cpp
     DOM/DocumentBindingsExports.cpp
-    DOM/DocumentLoadEventDelayer.cpp
     DOM/DocumentLoading.cpp
     DOM/DocumentObserver.cpp
     DOM/DOMTokenList.cpp
@@ -259,7 +258,6 @@ set(SOURCES
     Platform/EventLoopPlugin.cpp
     Platform/FontPlugin.cpp
     Platform/ImageDecoder.cpp
-    Platform/ThreadPoolWork.cpp
     Platform/Timer.cpp
     RequestIdleCallback/IdleDeadline.cpp
     ResizeObserver/ResizeObserver.cpp

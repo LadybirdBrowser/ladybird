@@ -62,7 +62,6 @@ pub(crate) mod stage;
 pub(crate) mod stage_thread;
 pub(crate) mod style_layout_pool;
 pub(crate) mod svg;
-#[cfg(not(test))]
 pub mod thread_pool;
 pub mod translation;
 mod unicode;
@@ -78,6 +77,7 @@ pub use css::declaration_block::{
 pub use css::descriptor_metadata::at_rule_id;
 pub use css::font_feature_values::FontFeatureValuesRuleKind;
 pub use css::media_list::{MediaList as NativeMediaList, MediaListDeleteResult, MediaQueries as NativeMediaQueries};
+pub use css::parser::syntax_parser::ParsedStyleSheet;
 pub use css::parser::syntax_parser::is_accepted_position_try_property;
 pub use css::parser::value_parser::{
     IntersectionObserverMargin, parse_an_intersection_observer_margin, serialize_intersection_observer_margins,
@@ -104,6 +104,7 @@ pub use css::style::applied_rules;
 pub use css::style::computed_style_read;
 pub use css::style::scope_sheets;
 pub use css::style::sheet_input;
+pub use css::style::sheet_parsing::FetchedStyleSheet;
 pub use css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 
 pub use layout::bidi::BidiLine;

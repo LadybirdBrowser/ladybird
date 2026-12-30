@@ -41,6 +41,9 @@ public:
     StyleSheetState::LoadingState loading_state() const { return m_loading_state; }
     void set_loading_state(StyleSheetState::LoadingState);
 
+    void did_parse_style_sheet(StyleSheetState const& parent_style_sheet, RustRuleList, ::URL::URL, ReferrerPolicy::ReferrerPolicy, bool is_cors_same_origin);
+    void finish_loading();
+
 private:
     StyleSheetImport(u64 identity, RustImportRule, RustMediaList, GC::Ptr<DOM::Document>);
     void fetch();
@@ -59,25 +62,30 @@ private:
     mutable GC::Weak<Bindings::RustInterfaceCell> m_cssom_rule;
 };
 
-// What the CSSImportRule of an import holds it by, as the object is a cell that keeps it alive and traces its edges.
+// What the CSSImportRule of an import and its fetch hold it by, as they are cells that keep it alive and trace its
+// edges.
 class StyleSheetImportCell final : public GC::Cell {
     GC_CELL(StyleSheetImportCell, GC::Cell);
     GC_DECLARE_ALLOCATOR(StyleSheetImportCell);
 
 public:
-    [[nodiscard]] static GC::Ref<StyleSheetImportCell> create(NonnullRefPtr<StyleSheetImport>);
+    [[nodiscard]] static GC::Ref<StyleSheetImportCell> create(NonnullRefPtr<StyleSheetImport>, RefPtr<StyleSheetState> loading_parent_style_sheet = {});
 
     StyleSheetImport& import() const { return *m_import; }
+    StyleSheetState const* loading_parent_style_sheet() const { return m_loading_parent_style_sheet; }
 
 private:
-    explicit StyleSheetImportCell(NonnullRefPtr<StyleSheetImport> import)
+    StyleSheetImportCell(NonnullRefPtr<StyleSheetImport> import, RefPtr<StyleSheetState> loading_parent_style_sheet)
         : m_import(move(import))
+        , m_loading_parent_style_sheet(move(loading_parent_style_sheet))
     {
     }
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
     NonnullRefPtr<StyleSheetImport> m_import;
+    // The style sheet that held the import as its fetch began, for the fetch only. The import may leave it meanwhile.
+    RefPtr<StyleSheetState> m_loading_parent_style_sheet;
 };
 
 }

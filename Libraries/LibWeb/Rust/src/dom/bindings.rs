@@ -3625,6 +3625,11 @@ pub fn create_document_for_fragment_parsing(cx: impl OnMainThread, associated_do
     parser::create_document_for_fragment_parsing(&mut main_thread, associated_document)
 }
 
+/// Whether the mode of the document is "quirks".
+pub fn is_in_quirks_mode(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    node(cx, document).document_core().in_quirks_mode()
+}
+
 /// Sets the mode of the document to "no-quirks".
 pub fn set_document_to_no_quirks_mode(cx: impl OnMainThread, document: &NodeCell) {
     let (mut main_thread, document) = main_thread_and_node(cx, document);

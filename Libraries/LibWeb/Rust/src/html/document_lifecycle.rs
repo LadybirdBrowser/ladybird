@@ -193,13 +193,13 @@ fn clear_salvageable(document: NodeRef) {
         .set_lifecycle_flag(DocumentLifecycleFlag::IsUnsalvageable, true);
 }
 
-pub(super) fn root_document(document: NodeRef) -> ForeignCellRoot {
-    // SAFETY: The document is live, and tasks are dropped before the heap is destroyed.
-    unsafe { ForeignCellRoot::new(NonNull::from(document.cell()).cast()) }
+pub(super) fn root_node(node: NodeRef) -> ForeignCellRoot {
+    // SAFETY: The node is live, and tasks are dropped before the heap is destroyed.
+    unsafe { ForeignCellRoot::new(NonNull::from(node.cell()).cast()) }
 }
 
-pub(super) fn rooted_document(root: &ForeignCellRoot) -> NodeRef {
-    // SAFETY: The root was made from a document, and keeps it alive.
+pub(super) fn rooted_node(root: &ForeignCellRoot) -> NodeRef {
+    // SAFETY: The root was made from a node, and keeps it alive.
     unsafe { NodeRef::from_cell_unchecked(root.cell().cast::<NodeCell>()) }
 }
 
@@ -702,7 +702,7 @@ impl Destruction {
         let after_all_destruction = self.after_all_destruction.take();
         queue_a_task_without_a_document(
             main_thread,
-            rooted_document(&self.document),
+            rooted_node(&self.document),
             TaskSource::NavigationAndTraversal,
             |main_thread, document| finish_destroying(main_thread, document, after_all_destruction),
         );
@@ -765,7 +765,7 @@ fn destroy_a_document_and_its_descendants(
 
     // 3. Let numberDestroyed be 0.
     let destruction = Rc::new(Destruction {
-        document: root_document(document),
+        document: root_node(document),
         remaining_child_navigables: Cell::new(child_navigables.len()),
         after_all_destruction: Cell::new(after_all_destruction),
         // SAFETY: C++ returns a live timer, which is dropped before the heap is destroyed.
@@ -954,7 +954,7 @@ pub(super) fn abort_a_document_and_its_descendants(main_thread: &mut MainThread<
         let active_document = local_navigable
             .active_document()
             .expect("a descendant navigable has an active document");
-        let document = root_document(document);
+        let document = root_node(document);
         queue_a_global_task(
             main_thread,
             active_document,
@@ -976,7 +976,7 @@ pub(super) fn abort_a_document_and_its_descendants(main_thread: &mut MainThread<
 
                 // 2. If descendantNavigable's active document's salvageable is false, then set document's salvageable to false.
                 if !is_salvageable(active_document) {
-                    clear_salvageable(rooted_document(&document));
+                    clear_salvageable(rooted_node(&document));
                 }
             },
         );

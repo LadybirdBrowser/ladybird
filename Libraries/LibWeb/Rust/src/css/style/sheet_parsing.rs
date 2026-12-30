@@ -9,38 +9,85 @@
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::ffi_support::FfiUtf16View;
 use crate::css::media_features::FfiViewportSize;
-use crate::css::parser::syntax_parser::{only_rule, parse_shared_rule, parse_shared_stylesheet};
+use crate::css::parser::syntax_parser::{ParsedStyleSheet, only_rule, parse_shared_rule, parse_shared_stylesheet};
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
 use crate::css::rule::{NativeRule, NativeRuleList, RuleInsertionResult};
 use crate::css::style::sheet_input::rule_inserted;
 use crate::css::style_sheet::NativeStyleSheet;
-use crate::dom::bindings::{OnMainThread, OnMainThreadByContract};
+use crate::dom::bindings::{OnMainThread, OnMainThreadByContract, node};
 use crate::dom::cssom_view::viewport_rect;
+use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::encoding_detection::css_decode_bytes;
+use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 use std::rc::Rc;
+use std::sync::Arc;
 
-/// Calls `parse` with the context that a sheet of `document`, or of no document, is parsed in.
-fn with_parse_context<R>(document: Option<NodeRef>, parse: impl FnOnce(ParseContext<'_>) -> R) -> R {
-    let random_function_index = RandomFunctionIndex::default();
-    let context = ParseContext {
-        random_function_index: Some(&random_function_index),
-        ..ParseContext::default()
-    };
-    let Some(document) = document else {
-        return parse(context);
-    };
-    let url = document.document_core().url.get();
-    let viewport = viewport_rect(document);
-    let viewport_size = FfiViewportSize {
-        width: viewport.width.to_double(),
-        height: viewport.height.to_double(),
-    };
-    parse(ParseContext {
-        in_quirks_mode: document.document_core().in_quirks_mode(),
-        document_url: ak::Span::new(url.as_str().as_bytes()),
-        viewport_size: Some(&viewport_size),
-        ..context
-    })
+/// What a document gives the parse of its style sheets, for any thread.
+#[derive(Default)]
+struct DocumentContext {
+    in_quirks_mode: bool,
+    url: String,
+    viewport_size: Option<FfiViewportSize>,
+}
+
+impl DocumentContext {
+    fn of(document: NodeRef) -> Self {
+        let viewport = viewport_rect(document);
+        Self {
+            in_quirks_mode: document.document_core().in_quirks_mode(),
+            url: document.document_core().url.get().as_str().to_owned(),
+            viewport_size: Some(FfiViewportSize {
+                width: viewport.width.to_double(),
+                height: viewport.height.to_double(),
+            }),
+        }
+    }
+
+    fn parse<R>(&self, parse: impl FnOnce(ParseContext<'_>) -> R) -> R {
+        parse(ParseContext {
+            in_quirks_mode: self.in_quirks_mode,
+            document_url: ak::Span::new(self.url.as_bytes()),
+            viewport_size: self.viewport_size.as_ref(),
+            random_function_index: Some(&RandomFunctionIndex::default()),
+            ..ParseContext::default()
+        })
+    }
+}
+
+/// The bytes of a style sheet that was fetched for a document, which any thread may decode and parse.
+pub struct FetchedStyleSheet {
+    document: DocumentContext,
+    environment_encoding: Option<&'static str>,
+    mime_type_charset: Option<String>,
+    bytes: Vec<u8>,
+}
+
+impl FetchedStyleSheet {
+    pub fn new(
+        cx: impl OnMainThread,
+        document: &NodeCell,
+        environment_encoding: Option<&'static str>,
+        mime_type: Option<&MimeType>,
+        bytes: &[u8],
+    ) -> Self {
+        let mut parameters = mime_type.into_iter().flat_map(MimeType::parameters);
+        Self {
+            document: DocumentContext::of(node(cx, document)),
+            environment_encoding,
+            mime_type_charset: parameters
+                .find(|(name, _)| *name == "charset")
+                .map(|(_, charset)| charset.to_owned()),
+            bytes: bytes.to_vec(),
+        }
+    }
+
+    pub fn parse(self) -> Arc<ParsedStyleSheet> {
+        let charset = self.mime_type_charset.as_ref().map(String::as_bytes);
+        let text = css_decode_bytes(self.environment_encoding, charset, &self.bytes);
+        self.document
+            .parse(|context| parse_shared_stylesheet(text.as_units().into(), Some(&context)))
+    }
 }
 
 impl NativeStyleSheet {
@@ -56,7 +103,8 @@ impl NativeStyleSheet {
 
     fn with_parse_context<R>(&self, parse: impl FnOnce(&ParseContext<'_>) -> R) -> R {
         let namespaces = self.rules().namespace_context();
-        with_parse_context(self.document_for_parsing(), |context| {
+        let document = self.document_for_parsing().map(DocumentContext::of).unwrap_or_default();
+        document.parse(|context| {
             parse(&ParseContext {
                 declared_namespaces: namespaces.as_deref(),
                 ..context

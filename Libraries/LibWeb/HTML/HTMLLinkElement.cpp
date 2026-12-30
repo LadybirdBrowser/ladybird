@@ -11,7 +11,6 @@
 #include <LibGC/Weak.h>
 #include <LibURL/URL.h>
 #include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CSS/Parser/RustSyntaxParsing.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
@@ -52,68 +51,19 @@ void web_html_link_element_decode_icon(Node* node, ReadonlyBytes bytes, URL::FFI
         }));
 }
 
-namespace {
-
-class OwnedParsedStyleSheetSteps {
-    AK_MAKE_NONCOPYABLE(OwnedParsedStyleSheetSteps);
-
-public:
-    explicit OwnedParsedStyleSheetSteps(void* steps)
-        : m_steps(steps)
-    {
-    }
-
-    OwnedParsedStyleSheetSteps(OwnedParsedStyleSheetSteps&& other)
-        : m_steps(exchange(other.m_steps, nullptr))
-    {
-    }
-
-    ~OwnedParsedStyleSheetSteps()
-    {
-        if (m_steps)
-            rust_html_link_element_drop_parsed_style_sheet_steps(m_steps);
-    }
-
-    void* leak() { return exchange(m_steps, nullptr); }
-
-private:
-    void* m_steps { nullptr };
-};
-
-}
-
-bool web_html_link_element_parse_style_sheet(Node* link, ReadonlyBytes bytes, ReadonlyBytes environment_encoding, ReadonlyBytes mime_type_charset, void* raw_steps)
-{
-    OwnedParsedStyleSheetSteps steps { raw_steps };
-    auto encoding_or_none = [](ReadonlyBytes encoding) {
-        return encoding.is_empty() ? Optional<StringView> {} : StringView { encoding };
-    };
-    auto source = css_decode_bytes(encoding_or_none(environment_encoding), encoding_or_none(mime_type_charset), bytes);
-    if (source.is_error())
-        return false;
-
-    auto& document = link->document();
-    CSS::Parser::Parser::parse_stylesheet_off_thread(CSS::Parser::ParsingParams { document }, source.release_value(),
-        [link = GC::make_root(*link), document = GC::make_root(document), steps = move(steps)](CSS::Parser::RustStyleSheetParse parse) mutable {
-            rust_html_link_element_style_sheet_parsed(link.ptr(), document.ptr(), parse.leak_handle(), steps.leak());
-        });
-    return true;
-}
-
 static void* leak_native_sheet(NonnullRefPtr<CSS::StyleSheetState> sheet)
 {
     return const_cast<CSS::Parser::ValueParserFFI::NativeStyleSheet*>(sheet.leak_ref().native_sheet().handle());
 }
 
-void* web_html_link_element_create_style_sheet(Node* document, void const* parse, URL::FFI::RustUrl const* rust_location, URL::FFI::RustUrl const* rust_base_url, u8 referrer_policy)
+void* web_html_link_element_create_style_sheet(Node* document, void const* rules, URL::FFI::RustUrl const* rust_location, URL::FFI::RustUrl const* rust_base_url, u8 referrer_policy)
 {
-    CSS::Parser::RustStyleSheetParse parsed { static_cast<CSS::Parser::ValueParserFFI::ParsedStyleSheet const*>(parse) };
     URL::URL location;
     location.set_from_rust(*rust_location);
     URL::URL base_url;
     base_url.set_from_rust(*rust_base_url);
 
-    auto sheet = CSS::StyleSheetState::create(parsed.native_rules(), &as<Document>(*document), {}, location, static_cast<ReferrerPolicy::ReferrerPolicy>(referrer_policy));
+    auto sheet = CSS::StyleSheetState::create(CSS::RustRuleList { static_cast<CSS::Parser::ValueParserFFI::NativeRuleList const*>(rules) }, &as<Document>(*document), {}, location, static_cast<ReferrerPolicy::ReferrerPolicy>(referrer_policy));
     if (base_url != location)
         sheet->set_base_url(move(base_url));
     return leak_native_sheet(move(sheet));

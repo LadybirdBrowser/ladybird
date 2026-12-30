@@ -290,7 +290,6 @@ class Comment;
 class CommitMessages;
 class Document;
 class DocumentFragment;
-class DocumentLoadEventDelayer;
 class DocumentObserver;
 class DocumentType;
 class DOMTokenList;
