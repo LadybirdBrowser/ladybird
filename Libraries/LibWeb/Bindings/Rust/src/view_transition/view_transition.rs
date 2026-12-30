@@ -30,6 +30,7 @@ use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::PromiseCallbackFunction;
 use crate::bindings::dom_node::DomNode;
+use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::interface::{
     Ref, Wrappable, allocate, with_temporary_execution_context, with_temporary_execution_context_and_callbacks,
 };
@@ -41,6 +42,7 @@ use crate::css::css_rule::RuleText;
 use crate::dom::document::CppDocument;
 use crate::dom::element::CppElement;
 use crate::dom::node::node_of;
+use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
 
 /// https://drafts.csswg.org/css-view-transitions-2/#dictdef-startviewtransitionoptions
 pub(crate) struct StartViewTransitionOptions {
@@ -933,7 +935,41 @@ impl ViewTransition {
             // 8. React to callbackPromise with fulfillSteps and rejectSteps.
             callback_promise.react(vm, *this, Some(fulfill_steps), Some(reject_steps));
 
-            // FIXME: 9. To skip a transition after a timeout, the user agent may perform the following steps in parallel:
+            // 9. To skip a transition after a timeout, the user agent may perform the following steps in parallel:
+            //    1. Wait for an implementation-defined duration.
+            // INTEROP: Other engines wait for four seconds.
+            const UPDATE_CALLBACK_TIMEOUT_IN_MILLISECONDS: u64 = 4000;
+            let settings = relevant_settings_object(realm.global_object());
+            CppWindowOrWorkerGlobalScope(settings).run_steps_after_a_timeout(
+                vm,
+                UPDATE_CALLBACK_TIMEOUT_IN_MILLISECONDS,
+                *this,
+                |vm, transition| {
+                    // 2. Queue a global task on the DOM manipulation task source, given transition’s relevant global
+                    //    object, to perform the following steps:
+                    queue_a_global_task(
+                        vm,
+                        transition.relevant_realm().global_object(),
+                        TaskSource::DOMManipulation,
+                        transition,
+                        |vm, transition| {
+                            // 1. If transition’s phase is "done", then return.
+                            // NOTE: This happens if transition was skipped before this point.
+                            // AD-HOC: A transition whose update callback is done in time goes on.
+                            if transition.phase() != Phase::UpdateCallbackCalled {
+                                return;
+                            }
+
+                            // 2. Skip transition with a "TimeoutError" DOMException.
+                            Self::skip_the_view_transition(
+                                &transition,
+                                vm,
+                                SkipReason::DOMException("TimeoutError", "The update callback took too long"),
+                            );
+                        },
+                    );
+                },
+            );
         });
     }
 
