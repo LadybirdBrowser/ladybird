@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style>
+    div { width: 10px; height: 10px; }
+</style>
+<div id="host"><div id="slotted"></div></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        // A name that a shadow tree declares is not one for the transition of the document.
+        host.attachShadow({ mode: "open" }).innerHTML = `
+            <style>::slotted(div) { view-transition-name: item; }</style>
+            <slot></slot>`;
+        const root = document.documentElement;
+        const isCaptured = name => getComputedStyle(root, `::view-transition-group(${name})`).width !== "auto";
+
+        let transition = document.startViewTransition();
+        await transition.ready;
+        println(`declared by ::slotted(): ${isCaptured("item")}`);
+
+        transition.skipTransition();
+
+        slotted.style.viewTransitionName = "item";
+        transition = document.startViewTransition();
+        await transition.ready;
+        println(`declared by the document: ${isCaptured("item")}`);
+        transition.skipTransition();
+        done();
+    });
+</script>

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<style>
+    div, custom-element { display: block; width: 10px; height: 10px; }
+    #reverting { view-transition-name: revert-layer; }
+    svg { display: block; }
+    rect { view-transition-name: shape; }
+    :active-view-transition-type(type) { color: green; }
+</style>
+<div id="reverting"></div>
+<div id="adopting"></div>
+<div id="slotting"><div style="view-transition-name: inherit"></div></div>
+<custom-element id="custom"></custom-element>
+<svg width="100" height="100"><rect width="10" height="10" transform="translate(30 0) scale(2)"></rect></svg>
+<div id="wrapping"><div><div style="view-transition-name: inherit"></div></div></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        reverting.attachShadow({ mode: "open" }).innerHTML = "<style>:host { view-transition-name: reverted-to; }</style>";
+
+        const sheet = new CSSStyleSheet;
+        sheet.replaceSync("#adopting, :host { view-transition-name: adopted !important; }");
+        document.adoptedStyleSheets = [sheet];
+        document.body.offsetWidth;
+        adopting.attachShadow({ mode: "open" }).adoptedStyleSheets = [sheet];
+
+        slotting.attachShadow({ mode: "open" }).innerHTML = "<style>slot { view-transition-name: inherited; }</style><slot></slot>";
+
+        wrapping.attachShadow({ mode: "open" }).innerHTML = "<style>::slotted(div) { view-transition-name: slotted; }</style><slot></slot>";
+
+        customElements.define("custom-element", class extends HTMLElement {
+            states = this.attachInternals().states;
+        });
+        for (const prefix of ["-libweb-active-view-transition-type ", "\0active-view-transition-type "])
+            custom.states.add(`${prefix}type`);
+
+        const root = document.documentElement;
+        const group = name => getComputedStyle(root, `::view-transition-group(${name})`);
+        const transition = document.startViewTransition({ types: ["type"] });
+        await transition.ready;
+        println(`name that revert-layer rolls back to in a shadow tree: ${group("reverted-to").width}`);
+        println(`name of a style sheet that a shadow tree adopts too: ${group("adopted").width}`);
+        println(`name inherited from a slot: ${group("inherited").width}`);
+        println(`name inherited from a slotted element: ${group("slotted").width}`);
+        println(`transform of an SVG shape: ${group("shape").transform}`);
+        println(`type matches the root: ${root.matches(":active-view-transition-type(type)")}`);
+        println(`type matches an element with a custom state: ${custom.matches(":active-view-transition-type(type)")}`);
+        println(`type is a custom state: ${root.matches(":state(-libweb-active-view-transition-type\\ type)")}`);
+        transition.skipTransition();
+        done();
+    });
+</script>

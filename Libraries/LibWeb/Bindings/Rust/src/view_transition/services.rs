@@ -9,7 +9,8 @@ use core::ffi::c_void;
 use ak::Utf16FlyString;
 use libweb_rust::dom::cssom_view::border_box_size;
 use libweb_rust::dom::element_visibility;
-use libweb_rust::dom::view_transition_tree::{ViewTransitionCapture, ViewTransitionImage};
+use libweb_rust::dom::view_transition_tree::{self, ViewTransitionCapture, ViewTransitionImage};
+use libweb_rust::property_id;
 
 use crate::dom::document::CppDocument;
 use crate::dom::element::CppElement;
@@ -148,9 +149,15 @@ impl CppElement {
             web_view_transition_element_document_scoped_view_transition_name(self.as_ptr(), &raw mut name)
                 .then(|| Utf16FlyString::from_raw_owned(name))
         }
+        .filter(|_| self.tree_scoped_value_is_of_the_document(property_id::VIEW_TRANSITION_NAME))
     }
 
-    /// The identifier strings of the computed value of view-transition-class for the element.
+    fn tree_scoped_value_is_of_the_document(&self, property: u16) -> bool {
+        view_transition_tree::tree_scoped_value_is_of_the_document(self.on_main_thread(), self.cell(), property)
+    }
+
+    /// The identifier strings of the computed value of view-transition-class for the element, where it is associated with
+    /// the document of the element.
     pub(super) fn view_transition_classes(&self) -> Vec<Utf16FlyString> {
         unsafe extern "C" fn append(classes: *mut c_void, class: usize) {
             // SAFETY: The context is the list below, and LibWeb hands over the class.
@@ -160,6 +167,9 @@ impl CppElement {
         // SAFETY: The element is live, and LibWeb calls back with the list for the call alone.
         unsafe {
             web_view_transition_element_view_transition_classes(self.as_ptr(), (&raw mut classes).cast(), append);
+        }
+        if !classes.is_empty() && !self.tree_scoped_value_is_of_the_document(property_id::VIEW_TRANSITION_CLASS) {
+            classes.clear();
         }
         classes
     }

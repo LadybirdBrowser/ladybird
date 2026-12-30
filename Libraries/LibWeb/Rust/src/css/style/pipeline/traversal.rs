@@ -3784,6 +3784,37 @@ pub(super) fn style_element_alone(
     computed.ok().map(|(record, _)| Ok(record))
 }
 
+/// The tree scope the declaration that wins the cascade of `property` for `node` was written in, which is the document's
+/// for a declaration of another origin, or that the value is inherited, or none where nothing declares the property or the
+/// engine declines to match the element.
+pub(super) fn winning_declaration_scope(
+    context: &PassContext<'_>,
+    node: StyleNodeID,
+    property: u16,
+) -> Option<super::cascade::ScopeOfValue> {
+    let state = context.state;
+    let mut scratch = Scratch::new(context);
+    let facts = state.projection.facts(node)?;
+    scratch
+        .ancestors
+        .enter_parent(&state.projection, state.projection.parent(node));
+    scratch
+        .matcher
+        .match_element(node, facts, &scratch.ancestors.filter, &mut scratch.matches)
+        .ok()?;
+    scratch.apply_container_gates(context, node, false);
+    if !scratch.cascade_element(
+        context,
+        node,
+        state.backed_host_pseudo_element(node, state.projection.host_facts(node)),
+    ) {
+        return None;
+    }
+    scratch
+        .cascade
+        .scope_of_value(state, &context.index.entries, node, property)
+}
+
 /// What a read of the style of one pseudo-element finds.
 pub(super) enum DemandedPseudoElement {
     Styled(std::sync::Arc<Record>),

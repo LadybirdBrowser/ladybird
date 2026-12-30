@@ -685,6 +685,35 @@ impl Cascade {
         }
     }
 
+    /// The tree scope that the declaration which gives `property` its value was written in, past those that roll back:
+    /// that of its style sheet, that of `node` for a declaration of the element itself, or the document's for one of
+    /// another origin. None where nothing declares the property, and `ScopeOfValue::Inherited` where it is inherited.
+    pub(super) fn scope_of_value(
+        &self,
+        state: &RetainedState,
+        entries: &super::rules::IndexEntries,
+        node: StyleNodeID,
+        property: u16,
+    ) -> Option<ScopeOfValue> {
+        let (priority, winner) = self.longhand_below(state, node, property, None, &mut SmallVec::new())?;
+        let declarations = block_declarations(state, self.declared_only.as_deref(), node, winner.source);
+        if declarations[winner.index].operator() == CascadeOperator::Inherit {
+            return Some(ScopeOfValue::Inherited);
+        }
+        if matches!(winner.source, WinnerSource::Element(_)) {
+            return Some(ScopeOfValue::Scope(state.projection.tree_scope(node)));
+        }
+        // NB: A style sheet that two tree scopes adopt has the same rule in a block of each, which the priority tells
+        //     apart.
+        let &(_, _, _, entry, scope, _) = self
+            .blocks
+            .iter()
+            .find(|block| block.0 == priority && block.1 == winner.source && block.2 == winner.important)
+            .expect("a winner's block is in its cascade");
+        let scope = style_sheet_scope(entries, entry, scope).unwrap_or(TreeScopeID::DOCUMENT);
+        Some(ScopeOfValue::Scope(scope))
+    }
+
     /// What [`Self::longhand_below`] says for the custom property `name`.
     fn custom_property_below(
         &self,
@@ -795,6 +824,13 @@ pub(super) fn style_sheet_scope(
 ) -> Option<TreeScopeID> {
     let view = entries.try_view(entry as usize)?;
     (entries.placement_of(view).origin == CascadeOrigin::Author).then_some(scope)
+}
+
+/// The tree scope that the value of a property of an element was written in.
+pub(super) enum ScopeOfValue {
+    Scope(TreeScopeID),
+    /// That of the value of what the element inherits from.
+    Inherited,
 }
 
 /// The last cascade of one element, which a winner of `revert` or `revert-layer`, declared or
