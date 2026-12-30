@@ -126,30 +126,6 @@ ErrorOr<GC::Ref<HTML::PendingDocument>> load_pdf_viewer(GC::Ref<HTML::Navigation
         pdf_response);
 }
 
-bool can_load_document_with_type(MimeSniff::MimeType const& type)
-{
-    if (type.is_html())
-        return true;
-    if (type.is_xml())
-        return HTML::is_xml_type_rendered_in_a_navigable(type);
-    if (type.is_javascript()
-        || type.is_json()
-        || type.essence() == "text/css"_string
-        || type.essence() == "text/plain"_string
-        || type.essence() == "text/vtt"_string) {
-        return true;
-    }
-    if (type.essence() == "multipart/x-mixed-replace"_string)
-        return true;
-    if (type.is_image() || type.is_audio_or_video())
-        return true;
-    if (type.essence() == "application/pdf"_string || type.essence() == "text/pdf"_string)
-        return true;
-    if (type.essence() == "text/markdown"sv)
-        return true;
-    return false;
-}
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#loading-a-document
 // NB: Returns the pending document and the loading steps that run at activation.
 GC::Ref<HTML::PendingDocument> load_document(GC::Ref<HTML::NavigationParams> navigation_params, HTML::DocumentLoadingAlgorithm algorithm, MimeSniff::MimeType const& type)

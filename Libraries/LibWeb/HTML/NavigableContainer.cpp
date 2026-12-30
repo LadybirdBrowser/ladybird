@@ -502,9 +502,4 @@ void web_html_element_retarget_document_observer(Node* element, void* observer)
     static_cast<DocumentObserver*>(observer)->retarget_for_adoption(element->document());
 }
 
-bool web_html_can_load_document_with_essence(ReadonlyBytes essence)
-{
-    return can_load_document_with_type(*MimeSniff::MimeType::parse(StringView { essence }));
-}
-
 }

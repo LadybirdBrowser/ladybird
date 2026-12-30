@@ -28,7 +28,7 @@ Optional<MimeSniff::MimeType> computed_type_of_a_navigation_response(HTTP::Heade
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#domparsersupportedtype
-bool is_xml_type_rendered_in_a_navigable(MimeSniff::MimeType const& type)
+static bool is_xml_type_rendered_in_a_navigable(MimeSniff::MimeType const& type)
 {
     // NB: Which XML MIME types are rendered is up to the user agent. These are the ones that DOMParser supports.
     return type.essence().is_one_of(
