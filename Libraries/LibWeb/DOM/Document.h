@@ -1048,7 +1048,6 @@ public:
     void invalidate_content_blocker_style_sheet();
     void refresh_content_blocker_removals();
     void queue_content_blocker_removals();
-    bool observes_content_blocker_removals() const { return m_document_core.observes_removals; }
     bool content_blocker_style_sheet_may_need_refresh_for_class_or_id(Utf16FlyString const* id, ReadonlySpan<Utf16FlyString> class_names);
 
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;

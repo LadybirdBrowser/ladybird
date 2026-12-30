@@ -610,14 +610,6 @@ pub(crate) fn initialize(
     Ok(())
 }
 
-/// Whether `element` is a custom element whose definition observes the style attribute, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_custom_element_observes_style_attribute(element: EntryNode<'_>) -> bool {
-    let (_, element) = element.enter();
-    custom_element_definition(element)
-        .is_some_and(|definition| definition.observes_attribute(BorrowedString::constant("style")))
-}
-
 /// The is value of `element`, as the raw word of an interned string that the element lends, or 0 for null, for C++.
 /// https://dom.spec.whatwg.org/#concept-element-is-value
 #[unsafe(no_mangle)]

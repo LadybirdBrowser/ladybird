@@ -1096,6 +1096,29 @@ fn engine_atom_reuse_replaces_custom_property_names() {
     );
 }
 
+#[test]
+fn a_sweep_keeps_the_names_of_inline_custom_properties() {
+    let (mut engine, nodes) = linear_document();
+    let block = native_rules("* { --retained-inline-property: auto; }")
+        .rule_at(0)
+        .cascade_declarations()
+        .unwrap();
+    super::bridge::register_element_custom_properties(&mut engine, nodes[0], block.custom_properties());
+    let name = engine
+        .atoms
+        .intern(&ak::Utf16FlyString::from_utf8("--retained-inline-property"));
+    discard_transaction(&mut engine);
+    for raw in 0x2000..0x2100 {
+        engine.atoms.intern_test_token(raw);
+    }
+
+    engine.sweep_style_atoms();
+
+    let reclaimed = &engine.host.reclaimed_style_atoms;
+    assert!(!reclaimed.is_empty());
+    assert!(!reclaimed.iter().any(|reclaimed| reclaimed.atom == name));
+}
+
 fn style_row(style_node: u32, pseudo_kind: u8, record: u64) -> bridge::FfiStyleDelta {
     bridge::FfiStyleDelta {
         style_node,

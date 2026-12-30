@@ -448,11 +448,7 @@ pub(super) fn row_holds_attribute(host: &DocumentHost, node: StyleNodeID, name: 
 }
 
 /// Keeps the element declaration delta `delta` for the host's next barrier.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_stage_element_declaration_delta(
-    host: &DocumentHost,
-    delta: &FfiElementDeclarationDelta,
-) {
+pub(crate) fn stage_element_declaration_delta(host: &DocumentHost, delta: &FfiElementDeclarationDelta) {
     let mut unpublished = host.engine_memo().unpublished.borrow_mut();
     if let Some(last) = unpublished.declarations.last()
         && last.node == delta.node

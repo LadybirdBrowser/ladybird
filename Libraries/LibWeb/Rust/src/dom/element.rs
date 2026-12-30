@@ -789,6 +789,25 @@ pub(super) fn attribute_style_map(main_thread: &mut MainThread<'_>, element: Nod
     map
 }
 
+/// Calls `callback` with the block of the declarations of the style attribute of `element`, or none where it has none,
+/// as it is, which [`inline_style_declarations`] would freeze.
+pub(crate) fn with_inline_style_block(
+    _: &MainThread<'_>,
+    element: NodeRef,
+    mut callback: impl FnMut(Option<&DeclarationBlock>),
+) {
+    let data = element_prefix(&element).core.data();
+    if let Some(style) = element_prefix(&element).core.inline_style().get() {
+        (node_object_hooks::hooks().with_css_style_properties_block)(style, &mut |block| callback(Some(block)));
+        return;
+    }
+    // SAFETY: The block is the live block of the element, which nothing changes during this call.
+    callback(
+        data.inline_declarations()
+            .map(|declarations| unsafe { declarations.as_ref() }),
+    );
+}
+
 /// The declarations of the style attribute of `element`, or none where it has none.
 pub(crate) fn inline_style_declarations(_: &MainThread<'_>, element: NodeRef) -> Option<SharedDeclarationBlock> {
     let core = &element_prefix(&element).core;

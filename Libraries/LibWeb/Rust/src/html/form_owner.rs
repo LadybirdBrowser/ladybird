@@ -456,8 +456,7 @@ fn nearest_form_ancestor(element: NodeRef, subtree_insertion: Option<SubtreeInse
 fn form_attribute_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<Utf16StringUnits<'a>> {
     let element = element.read(main_thread).as_element()?;
     // OPTIMIZATION: The subtree name filter of the element holds the bit of the local name of each of its attributes,
-    //               as DOM::Element's name_filter_bit() works it out, which rules out a form attribute on most elements
-    //               without a walk of the attribute list.
+    //               which rules out a form attribute on most elements without a walk of the attribute list.
     const FORM_FILTER_BIT: u64 = literal_name_filter_bit("form");
     if element.subtree_name_filter() & FORM_FILTER_BIT == 0 {
         return None;

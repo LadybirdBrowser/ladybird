@@ -67,7 +67,7 @@ public:
         ~Impl() = delete;
 
         u32 reference_count;
-        // The index of the bit of the subtree name filters for the local name, see Element::name_filter_bit().
+        // The index of the bit of the subtree name filters for the local name.
         u8 local_name_filter_bit_index;
         u8 padding;
         // What the steps that act on an attribute by its name need to know of the name, which libweb_rust works out.

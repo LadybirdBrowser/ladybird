@@ -41,8 +41,7 @@ crate::stage::main_thread_ffi_entries!(without_host);
 #[repr(C)]
 pub struct QualifiedNameImpl {
     reference_count: UnsafeCell<u32>,
-    /// The index of the bit of the subtree name filters for the local name, as DOM::Element's name_filter_bit() works
-    /// it out.
+    /// The index of the bit of the subtree name filters for the local name.
     local_name_filter_bit_index: u8,
     _padding: u8,
     /// The LOCAL_NAME_* facts of the name, which the steps that act on an attribute by its name read.
@@ -161,7 +160,7 @@ impl QualifiedNameImpl {
         &self.local_name
     }
 
-    /// The bit of the subtree name filters for the local name, as DOM::Element's name_filter_bit() works it out.
+    /// The bit of the subtree name filters for the local name.
     #[inline(always)]
     pub fn local_name_filter_bit(&self) -> u64 {
         1 << self.local_name_filter_bit_index

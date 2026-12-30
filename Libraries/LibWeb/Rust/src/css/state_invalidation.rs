@@ -26,7 +26,7 @@ use crate::css::style::presentational_hints::presentational_hint_attribute_chang
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION;
 use crate::dom::element_steps::attribute_is_presentational_hint;
-use crate::dom::node::NodeCell;
+use crate::dom::inline_style::record_inline_style_changed;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::pseudo_element::associated_shadow_host_pseudo_element;
@@ -44,11 +44,6 @@ use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-unsafe extern "C" {
-    /// Has the style engine hear that the inline style of `element` changed.
-    fn web_css_record_element_inline_style_changed(element: &NodeCell, had_declarations: bool, has_declarations: bool);
-}
 
 /// Has the style engine hear the validity states `element` now has: `:valid`, `:invalid`, their user-interacted
 /// counterparts, and for an input element, `:in-range` and `:out-of-range`.
@@ -503,8 +498,7 @@ pub(crate) fn invalidate_style_after_attribute_change(
     // An attribute that sources declarations changes what wins on this element. That is a
     // declaration input, not a selector one, and StyleEngine reaches the element from it directly.
     if name == ak::fly_string_raw!("style") {
-        // SAFETY: The element is live.
-        unsafe { web_css_record_element_inline_style_changed(element.cell(), had_old_value, has_value) };
+        record_inline_style_changed(main_thread, element, had_old_value, has_value);
     } else {
         let core = element.element_core().expect("only an element has attributes");
         if core.style_flags() & ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION != 0 {

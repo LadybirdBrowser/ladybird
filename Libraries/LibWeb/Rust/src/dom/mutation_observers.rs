@@ -25,7 +25,6 @@
 //! the interested observers here, and calls into the bindings, see [`MutationObserverHooks`], only when there are some.
 
 use crate::bindings_hooks::bindings_hooks;
-use crate::dom::entry_node::EntryNode;
 use crate::html::document_accessibility;
 use crate::stage::OnMainThread;
 use core::cell::Cell;
@@ -48,6 +47,7 @@ use super::node_ref::NodeRef;
 use super::rare_extras::RARE_DATA_EXTRAS_OFFSET;
 use super::rare_extras::RareExtrasField;
 use super::raw_buffer::RawBuffer;
+use super::strings::BorrowedString;
 use super::trace::member_cell_address;
 use crate::stage::MainThread;
 
@@ -831,23 +831,14 @@ pub(crate) fn add_transient_registered_observers(main_thread: &mut MainThread<'_
     }
 }
 
-/// Whether queuing an "attributes" record for `element` with the attribute local name whose raw word is `local_name`
-/// and a null namespace would reach a registered observer.
-///
-/// # Safety
-///
-/// The element and the name must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_attribute_mutation_reaches_an_observer(
-    element: EntryNode<'_>,
-    local_name: usize,
-) -> bool {
-    let (_, target) = element.enter();
+/// Whether queuing an "attributes" record for `target` with the attribute local name `local_name` and a null namespace
+/// would reach a registered observer.
+pub(super) fn attribute_mutation_reaches_an_observer(target: NodeRef, local_name: BorrowedString<'_>) -> bool {
     if !record_may_reach_an_observer(target, MutationRecordType::Attributes) {
         return false;
     }
     let facts = MutationRecordFacts {
-        name: local_name,
+        name: local_name.raw(),
         namespace_uri: 0,
         old_value: 0,
         record_type: MutationRecordType::Attributes,
@@ -865,24 +856,6 @@ pub unsafe extern "C" fn rust_dom_attribute_mutation_reaches_an_observer(
         current = node.parent();
     }
     false
-}
-
-/// Queues a mutation record of "attributes" for `element` with the attribute local name, namespace and old value
-/// whose raw words `facts` holds, « », « », null, and null, for the style attribute, whose value C++ brings up to date
-/// later.
-/// https://dom.spec.whatwg.org/#queue-a-mutation-record
-///
-/// # Safety
-///
-/// The element and the strings of the facts must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_queue_an_attribute_mutation_record(
-    element: EntryNode<'_>,
-    facts: &MutationRecordFacts,
-) {
-    let (mut main_thread, target) = element.enter();
-    debug_assert!(facts.record_type == MutationRecordType::Attributes);
-    queue_a_mutation_record(&mut main_thread, target, facts, &[], &[], None, None);
 }
 
 /// Which registered observers remove_registered_observers_of() removes.

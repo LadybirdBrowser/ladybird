@@ -1777,13 +1777,6 @@ pub extern "C" fn rust_editing_history_selection_changed(document: EntryNode<'_>
     selection_changed(&mut main_thread, document);
 }
 
-/// Tells the editing history of `document` that the DOM changed, see EditingHistory::notify_dom_mutation().
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_history_notify_dom_mutation(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
-    notify_dom_mutation(document);
-}
-
 /// Whether the editing history of `document` has a step to undo, or to redo.
 pub(crate) fn has_step(document: NodeRef, action: HistoryAction) -> bool {
     history_of(&document).is_some_and(|history| history.state.borrow_mut().next_step(action).is_some())

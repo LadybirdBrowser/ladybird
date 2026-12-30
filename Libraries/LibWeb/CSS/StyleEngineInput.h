@@ -57,8 +57,4 @@ WEB_API bool non_author_stylesheets_are_recorded(DOM::Document const&);
 // has the render owner take their rules in beside the caller.
 WEB_API void prepare_non_author_stylesheets(DOM::Document&);
 
-// Called when the inline style of the element has changed. What that changes is which declaration wins on this element,
-// never which elements match, so it reaches the element and nothing else.
-WEB_API void record_element_inline_style_changed(DOM::Element&, bool had_declarations, bool has_declarations);
-
 }

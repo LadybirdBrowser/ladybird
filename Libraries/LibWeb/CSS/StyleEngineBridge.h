@@ -82,11 +82,6 @@ public:
     StyleNodeID mint_style_node();
     Vector<StyleNodeID> take_elements_awaiting_preparation_for_style_computation();
 
-    // Which longhand properties one of an element's own declarations covers, their canonical
-    // specified values and their authored aliases, and whether the inventory has complete
-    // continuation semantics.
-    void set_element_inline_style_properties(StyleNodeID node, Parser::ValueParserFFI::DeclarationBlock const*);
-
     // Interns one selector-mentioned name and returns its process-global atom, retained by this
     // document.
     //
@@ -102,14 +97,8 @@ public:
     [[nodiscard]] bool has_starting_style_rules();
     [[nodiscard]] bool has_size_dependent_starting_style();
 
-    // A name both a selector and the DOM produce as text, with no interned identity on either side:
-    // a language subtag and a `:dir()` keyword. Matched ASCII case-insensitively.
-
     // Requests a frame for the first input libweb_rust staged since the last barrier, unless an arrival does.
     void note_staged_first_input();
-    // The hover moves to `target`, or off the document for none, as the events of a mouse move hover it, once the rest
-    // of the recorded input is in place.
-    void record_element_declaration_delta(StyleEngineFFI::FfiElementDeclarationDelta const&);
     enum StyleReaction : u8 {
         PublishedStyle = 1 << 0,
         RecomputeStyle = 1 << 1,

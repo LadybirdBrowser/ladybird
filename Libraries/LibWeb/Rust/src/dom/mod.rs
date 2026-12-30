@@ -52,6 +52,7 @@ pub mod highlight_styles;
 pub mod hooks;
 pub mod html_serialization;
 pub mod id_map;
+pub mod inline_style;
 pub mod insert;
 pub mod intersection_observation;
 pub mod language;

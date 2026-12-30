@@ -19,6 +19,9 @@ use crate::html::html_track_element::TrackElementAttribute;
 use crate::html::reflected_token_lists::TokenListAttribute;
 use crate::stage::MainThread;
 
+/// What is called with the declarations of a CSSStyleProperties.
+pub type DeclarationBlockCallback<'a> = &'a mut dyn FnMut(&DeclarationBlock);
+
 pub struct NodeObjectHooks {
     /// Preserves the wrapper of the node in the main world, so that the node keeps the realm it was created in.
     /// https://dom.spec.whatwg.org/#create-a-node
@@ -35,6 +38,7 @@ pub struct NodeObjectHooks {
     /// A new CSSStyleProperties of the declarations of the style attribute of the element.
     pub create_css_style_properties: fn(element: &NodeCell, DeclarationBlock) -> InterfaceObjectRef,
     pub css_style_properties_declarations: fn(properties: InterfaceObjectRef) -> SharedDeclarationBlock,
+    pub with_css_style_properties_block: fn(properties: InterfaceObjectRef, DeclarationBlockCallback<'_>),
     /// https://drafts.csswg.org/cssom/#cssstyledeclaration-updating-flag
     pub css_style_properties_is_updating: fn(properties: InterfaceObjectRef) -> bool,
     /// A new StylePropertyMap of the declarations of the CSSStyleProperties.
