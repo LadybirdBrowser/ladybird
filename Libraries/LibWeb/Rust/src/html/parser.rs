@@ -132,6 +132,7 @@ use crate::html::sanitizer_configuration::SanitizerConfiguration;
 use crate::html::sanitizer_configuration::sanitizer_action_for_element_name;
 use crate::html::sanitizer_configuration::sanitizer_config_allows_attribute;
 use crate::html::sanitizer_configuration::sanitizer_config_allows_comments;
+use crate::html::sanitizer_configuration::sanitizer_config_allows_processing_instruction_target;
 use crate::html::script;
 use crate::html::script::with_parser_changing_children;
 use crate::html::speculative_html_parser::SpeculativeHtmlParser;
@@ -750,6 +751,16 @@ fn create_comment(host: &mut HostParser<'_>, data: Utf16View<'_>) -> TreeNode {
     ))
 }
 
+fn create_processing_instruction(host: &mut HostParser<'_>, target: Utf16View<'_>, data: Utf16View<'_>) -> TreeNode {
+    let (parser, main_thread) = ParserRun::of_mut(host);
+    tree_node(node_objects::create_processing_instruction(
+        main_thread,
+        parser.document(),
+        data.into(),
+        fly_string_from_view(target),
+    ))
+}
+
 fn append_child(host: &mut HostParser<'_>, parent: TreeNode, child: TreeNode) {
     let (_, main_thread) = ParserRun::of_mut(host);
     insert_node_for_parser(main_thread, node_of(parent), node_of(child), None);
@@ -1043,6 +1054,17 @@ fn sanitizer_action(host: &HostParser<'_>, element: TreeNode) -> TreeSanitizerAc
     }
 }
 
+// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitizer-config-allows-processing-instruction-target
+// NB: This is for the parser's parser sanitizer configuration, which must not be null.
+fn sanitizer_allows_processing_instruction_target(host: &HostParser<'_>, target: Utf16View<'_>) -> bool {
+    let sanitizer_config = ParserRun::of(host)
+        .parser
+        .sanitizer_configuration
+        .get()
+        .expect("a parser sanitizer configuration");
+    sanitizer_config_allows_processing_instruction_target(&target.into(), sanitizer_config)
+}
+
 fn set_script_source_line(host: &mut HostParser<'_>, element: TreeNode, source_line_number: usize) {
     let element = node_of(element);
     if script::is_script_element_class(element.class_id()) {
@@ -1096,6 +1118,7 @@ static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     parse_errors_enabled,
     create_document_type,
     create_comment,
+    create_processing_instruction,
     insert_text,
     add_missing_attribute,
     remove_node,
@@ -1115,6 +1138,7 @@ static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     set_template_content,
     is_shadow_host,
     sanitizer_action,
+    sanitizer_allows_processing_instruction_target,
     child_at_index,
     declarative_shadow_root_attributes,
     set_script_text_from_parser,

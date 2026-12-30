@@ -231,7 +231,9 @@ fn highlight_markup(tokenizer: &mut HtmlTokenizer, base_url: &Url) -> Spans {
                     });
                 }
             }
-            TokenPayload::Comment(_) => spans.push(range_between(token.start_offset, token.end_offset), "comment"),
+            TokenPayload::Comment(_) | TokenPayload::ProcessingInstruction { .. } => {
+                spans.push(range_between(token.start_offset, token.end_offset), "comment");
+            }
             TokenPayload::None if token.token_type == TokenType::EndOfFile => break,
             // FIXME: Give the doctype a style.
             TokenPayload::Doctype(_) | TokenPayload::None => {}

@@ -1,8 +1,8 @@
 Harness status: OK
 
-Found 24 tests
+Found 30 tests
 
-24 Pass
+30 Pass
 Pass	<div<div>
 Pass	<div foo<bar=''>
 Pass	<div foo=`bar`>
@@ -16,6 +16,12 @@ Pass	&Kopf;
 Pass	&notinva;
 Pass	<?import namespace="foo" implementation="#bar">
 Pass	<!--foo--bar-->
+Pass	<svg><title><![CDATA[x]]>
+Pass	<svg><foreignobject><![CDATA[x]]>
+Pass	<svg><foreignobject><p><![CDATA[x]]>
+Pass	<math><![CDATA[x]]>
+Pass	<math><mtext><![CDATA[x]]>
+Pass	<math><mtext><i><![CDATA[x]]>
 Pass	<![CDATA[x]]>
 Pass	<textarea><!--</textarea>--></textarea>
 Pass	<textarea><!--</textarea>-->

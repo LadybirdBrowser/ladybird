@@ -486,6 +486,7 @@ pub enum TokenType {
     Comment = 4,
     Character = 5,
     EndOfFile = 6,
+    ProcessingInstruction = 7,
 }
 
 /// Type-specific data for an HTML token.
@@ -504,6 +505,10 @@ pub enum TokenPayload {
     },
     Comment(CodeUnits),
     Doctype(Box<DoctypeData>),
+    ProcessingInstruction {
+        target: CodeUnits,
+        data: CodeUnits,
+    },
 }
 
 /// An HTML token produced by the tokenizer.
@@ -621,6 +626,20 @@ impl Token {
         match &mut self.payload {
             TokenPayload::Comment(s) => *s = data,
             _ => panic!("set_comment_data called on non-comment token"),
+        }
+    }
+
+    pub fn set_processing_instruction_target(&mut self, value: CodeUnits) {
+        match &mut self.payload {
+            TokenPayload::ProcessingInstruction { target, .. } => *target = value,
+            _ => panic!("set_processing_instruction_target called on non-processing-instruction token"),
+        }
+    }
+
+    pub fn set_processing_instruction_data(&mut self, value: CodeUnits) {
+        match &mut self.payload {
+            TokenPayload::ProcessingInstruction { data, .. } => *data = value,
+            _ => panic!("set_processing_instruction_data called on non-processing-instruction token"),
         }
     }
 

@@ -33,6 +33,7 @@ pub(super) enum FakeNodeKind {
     Element(RustFfiHtmlNamespace),
     Text(String),
     Comment,
+    ProcessingInstruction,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -233,6 +234,7 @@ pub(super) static TEST_HOST: TreeHost = TreeHost {
     parse_errors_enabled: TestHost::parse_errors_enabled,
     create_document_type: TestHost::create_document_type,
     create_comment: TestHost::create_comment,
+    create_processing_instruction: TestHost::create_processing_instruction,
     insert_text: TestHost::insert_text,
     add_missing_attribute: TestHost::add_missing_attribute,
     remove_node: TestHost::remove_node,
@@ -252,6 +254,7 @@ pub(super) static TEST_HOST: TreeHost = TreeHost {
     set_template_content: TestHost::set_template_content,
     is_shadow_host: TestHost::is_shadow_host,
     sanitizer_action: TestHost::sanitizer_action,
+    sanitizer_allows_processing_instruction_target: |_, _| true,
     child_at_index: TestHost::child_at_index,
     declarative_shadow_root_attributes: TestHost::declarative_shadow_root_attributes,
     set_script_text_from_parser: TestHost::set_script_text_from_parser,
@@ -314,6 +317,12 @@ impl TestHost {
 
     fn create_comment(_: &mut HostParser<'_>, _data: Utf16View<'_>) -> TreeNode {
         handle(with_fake_dom(|dom| dom.create_node(FakeNodeKind::Comment)))
+    }
+
+    fn create_processing_instruction(_: &mut HostParser<'_>, _target: Utf16View<'_>, _data: Utf16View<'_>) -> TreeNode {
+        handle(with_fake_dom(|dom| {
+            dom.create_node(FakeNodeKind::ProcessingInstruction)
+        }))
     }
 
     fn insert_text(_: &mut HostParser<'_>, location: AdjustedInsertionLocation, text: TreeText<'_>) {
