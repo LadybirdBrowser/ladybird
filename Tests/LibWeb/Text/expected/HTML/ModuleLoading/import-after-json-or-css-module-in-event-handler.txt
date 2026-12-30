@@ -1,0 +1,3 @@
+JSON module, onerror: document
+CSS module, onerror: document
+JSON module in another directory, onerror: document
