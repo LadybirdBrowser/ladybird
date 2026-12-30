@@ -33,7 +33,7 @@ public:
     // https://www.rfc-editor.org/rfc/rfc6797#section-8.2
     bool is_known_hsts_host(StringView domain);
 
-    void remove_policies_observed_since(UnixDateTime since);
+    ErrorOr<void> remove_policies_observed_since(UnixDateTime since);
 
 private:
     struct StoredPolicy {
@@ -44,21 +44,24 @@ private:
 
     struct Statements {
         Database::StatementID insert_policy { 0 };
+        Database::StatementID delete_policy { 0 };
         Database::StatementID delete_expired { 0 };
+        Database::StatementID delete_observed_since { 0 };
         Database::StatementID select_all_policies { 0 };
     };
 
+    struct WEBVIEW_API PersistedStorage;
     class WEBVIEW_API TransientStorage {
     public:
         using Policies = HashMap<String, StoredPolicy>;
 
         void set_policies(Policies);
-        void set_policy(String const& domain, StoredPolicy const& policy);
+        void set_policy(String const& domain, StoredPolicy);
         Optional<StoredPolicy const&> get_policy(StringView domain) const;
         void update_last_observed_time(StringView domain);
 
         UnixDateTime purge_expired_policies();
-        void remove_policies_observed_since(UnixDateTime since);
+        ErrorOr<void> remove_policies_observed_since(UnixDateTime since, PersistedStorage*);
 
         auto take_dirty_policies() { return move(m_dirty_policies); }
         void restore_dirty_policy(String const& domain, StoredPolicy const& policy);
