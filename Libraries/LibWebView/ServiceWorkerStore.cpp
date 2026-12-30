@@ -575,18 +575,25 @@ ErrorOr<void> ServiceWorkerStore::put_registration(Registration const& registrat
 
 ErrorOr<void> ServiceWorkerStore::delete_registration(ServiceWorkerRegistrationId registration_id)
 {
+    return delete_registrations({ &registration_id, 1 });
+}
+
+ErrorOr<void> ServiceWorkerStore::delete_registrations(ReadonlySpan<ServiceWorkerRegistrationId> registration_ids)
+{
     Vector<ServiceWorkerStoredFiles::FileId> files_to_remove;
     TRY(m_database->transaction([&]() -> ErrorOr<void> {
-        TRY(m_database->try_execute_statement(
-            m_statements.select_script_files_of_registration,
-            [&](auto statement_id) -> ErrorOr<void> {
-                files_to_remove.append(static_cast<u64>(m_database->result_column<i64>(statement_id, 0)));
-                return {};
-            },
-            row_id(registration_id)));
-        TRY(m_database->try_execute_statement(m_statements.delete_script_resources_of_registration, {}, row_id(registration_id)));
-        TRY(m_database->try_execute_statement(m_statements.delete_workers_of_registration, {}, row_id(registration_id)));
-        TRY(m_database->try_execute_statement(m_statements.delete_registration, {}, row_id(registration_id)));
+        for (auto registration_id : registration_ids) {
+            TRY(m_database->try_execute_statement(
+                m_statements.select_script_files_of_registration,
+                [&](auto statement_id) -> ErrorOr<void> {
+                    files_to_remove.append(static_cast<u64>(m_database->result_column<i64>(statement_id, 0)));
+                    return {};
+                },
+                row_id(registration_id)));
+            TRY(m_database->try_execute_statement(m_statements.delete_script_resources_of_registration, {}, row_id(registration_id)));
+            TRY(m_database->try_execute_statement(m_statements.delete_workers_of_registration, {}, row_id(registration_id)));
+            TRY(m_database->try_execute_statement(m_statements.delete_registration, {}, row_id(registration_id)));
+        }
         return {};
     }));
     for (auto file : files_to_remove)
