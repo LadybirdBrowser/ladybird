@@ -444,20 +444,10 @@ static QColor readable(QColor ink, QColor const& background, float ratio = 4.5f)
     return adjusted;
 }
 
-bool set_extension_colors(QWidget& window, StringView colors_json)
+static void update_palette(QWidget const& window, ExtensionTheme& theme, JsonObject const& values)
 {
-    if (window.property(PRIVATE_WINDOW_PROPERTY).toBool())
-        return false;
-    auto old = s_extension_themes.constFind(&window);
-    if (old != s_extension_themes.cend() && old->json == colors_json)
-        return false;
-
-    auto parsed = JsonValue::from_string(colors_json);
-    if (parsed.is_error() || !parsed.value().is_object() || parsed.value().as_object().is_empty())
-        return s_extension_themes.remove(&window);
-
     auto color = [&](StringView name, QColor fallback) {
-        auto parts = parsed.value().as_object().get_array(name);
+        auto parts = values.get_array(name);
         if (!parts.has_value() || parts->size() != 4)
             return fallback;
         for (auto const& part : parts->values()) {
@@ -467,7 +457,7 @@ bool set_extension_colors(QWidget& window, StringView colors_json)
         return QColor(parts->at(0).as_integer<u8>(), parts->at(1).as_integer<u8>(), parts->at(2).as_integer<u8>(), parts->at(3).as_integer<u8>());
     };
     // The address and the browser controls must remain legible on arbitrary extension colors.
-    auto scheme = parsed.value().as_object().get_string("color_scheme"sv).value_or({});
+    auto scheme = values.get_string("color_scheme"sv).value_or({});
     auto dark = scheme == "dark"sv || (scheme != "light"sv && is_dark());
     auto colors = dark ? s_dark_chrome : s_light_chrome;
     colors.strip = ChromeStyle::over(color("frame"sv, colors.strip), colors.strip);
@@ -513,8 +503,36 @@ bool set_extension_colors(QWidget& window, StringView colors_json)
     palette.setColor(QPalette::ButtonText, colors.toolbar_text);
     palette.setColor(QPalette::Base, colors.field);
     palette.setColor(QPalette::Text, colors.text);
-    s_extension_themes.insert(&window, ExtensionTheme { palette, colors, MUST(String::from_utf8(colors_json)), dark });
+    theme.palette = move(palette);
+    theme.colors = move(colors);
+    theme.dark = dark;
+}
+
+bool set_extension_colors(QWidget& window, StringView colors_json)
+{
+    if (window.property(PRIVATE_WINDOW_PROPERTY).toBool())
+        return false;
+    auto old = s_extension_themes.constFind(&window);
+    if (old != s_extension_themes.cend() && old->json == colors_json)
+        return false;
+
+    auto parsed = JsonValue::from_string(colors_json);
+    if (parsed.is_error() || !parsed.value().is_object() || parsed.value().as_object().is_empty())
+        return s_extension_themes.remove(&window);
+
+    auto& theme = s_extension_themes[&window];
+    theme.json = MUST(String::from_utf8(colors_json));
+    update_palette(window, theme, parsed.value().as_object());
     return true;
+}
+
+void refresh_extension_colors()
+{
+    // An extension can leave any of the colors up to the browser. Reapply its choices on top of the new palette.
+    for (auto it = s_extension_themes.begin(); it != s_extension_themes.end(); ++it) {
+        auto parsed = MUST(JsonValue::from_string(it->json));
+        update_palette(*it.key(), it.value(), parsed.as_object());
+    }
 }
 
 // NB: A palette is marked as private by its color for visited links, which nothing in the chrome uses.

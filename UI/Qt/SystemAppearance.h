@@ -17,6 +17,8 @@ class QDBusPendingCallWatcher;
 class QDBusVariant;
 #endif
 
+class QWidget;
+
 namespace Ladybird {
 
 // The light or dark appearance chosen in the system's settings. The interface theme setting overrides the appearance
