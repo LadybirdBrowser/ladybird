@@ -100,6 +100,32 @@
             println(`background changes: ${JSON.stringify(backgroundChanges)}`);
             changedFrame.remove();
 
+            println(`restart for cancelled input: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
+            println(`input before cancellation: ${(await input("input", "books stopping")) === id}`);
+            println(`cancel before background start: ${(await input("cancel", "books ")) === id}`);
+            println(`loaded cancelled input: "${await internals.extensionBackgroundPageLoaded(id)}"`);
+            const cancelledFrame = document.createElement("iframe");
+            cancelledFrame.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(cancelledFrame);
+            await nextMessage(m => m.initialTitle);
+            cancelledFrame.contentWindow.postMessage("read background changes", "*");
+            const { backgroundChanges: cancelledChanges } = await nextMessage(m => m.backgroundChanges);
+            println(`cancelled background changes: ${JSON.stringify(cancelledChanges)}`);
+            cancelledFrame.remove();
+
+            println(`restart for accepted input: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
+            println(`input before acceptance: ${(await input("input", "books accepted")) === id}`);
+            println(`accept before background start: ${(await input("currentTab", "books accepted")) === id}`);
+            println(`loaded accepted input: "${await internals.extensionBackgroundPageLoaded(id)}"`);
+            const acceptedFrame = document.createElement("iframe");
+            acceptedFrame.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(acceptedFrame);
+            await nextMessage(m => m.initialTitle);
+            acceptedFrame.contentWindow.postMessage("read background changes", "*");
+            const { backgroundChanges: acceptedChanges } = await nextMessage(m => m.backgroundChanges);
+            println(`accepted background changes: ${JSON.stringify(acceptedChanges)}`);
+            acceptedFrame.remove();
+
             println(`restart for redirect: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
             const fallbackFrame = document.createElement("iframe");
             fallbackFrame.src = `moz-extension://${uuid}/page.html`;

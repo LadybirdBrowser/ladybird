@@ -40,6 +40,16 @@ restart for changed input: ""
 changed before background start: true
 loaded changed input: ""
 background changes: ["start","queued"]
+restart for cancelled input: ""
+input before cancellation: true
+cancel before background start: true
+loaded cancelled input: ""
+cancelled background changes: ["start","stopping","cancelled"]
+restart for accepted input: ""
+input before acceptance: true
+accept before background start: true
+loaded accepted input: ""
+accepted background changes: ["start","accepted","entered:accepted"]
 restart for redirect: ""
 queued before redirect: true
 redirected background: "The background page left the extension origin"
