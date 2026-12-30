@@ -15,14 +15,13 @@
 
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use libgc_api::Trace;
 use liburl_rust::RustUrl;
 
 use super::event_loop::task::{TaskSource, queue_an_element_task};
 use super::image::{Dimensions, default_size_of_image, determine_the_dimensions};
-use super::image_provider::{ElementImage, shown_image_of};
+use super::image_provider::{ElementImage, SharedResourceRequestRef, shown_image_of};
 use super::input_extras::{ensure_input_extras, input_extras};
 use super::input_shadow_tree::update_image_button_alt_text_shadow_tree;
 use super::input_state::type_state;
@@ -42,9 +41,9 @@ use crate::svg::svg_image_element::ImageElementFetchEnd;
 
 unsafe extern "C" {
     /// Returns the HTML::SharedResourceRequest that `input` shows for `url`, a URL::FFI::RustUrl.
-    fn web_html_input_element_image_request(input: RawNodeRef, url: *const c_void) -> NonNull<c_void>;
+    fn web_html_input_element_image_request(input: RawNodeRef, url: *const c_void) -> SharedResourceRequestRef;
     /// Fetches `image_request` if nothing has yet, and calls rust_html_input_image_fetch_ended() once the fetch ends.
-    fn web_html_input_element_fetch_image(input: RawNodeRef, image_request: NonNull<c_void>);
+    fn web_html_input_element_fetch_image(input: RawNodeRef, image_request: SharedResourceRequestRef);
 }
 
 /// The state that an input element keeps once it was in the Image Button state.
@@ -69,7 +68,7 @@ fn image_button_state<'a>(input: NodeRef) -> Option<&'a ImageButtonState> {
 }
 
 /// The C++ HTML::SharedResourceRequest of the image that `input` shows, if it has one.
-pub(crate) fn resource_request(input: NodeRef) -> Option<NonNull<c_void>> {
+pub(crate) fn resource_request(input: NodeRef) -> Option<SharedResourceRequestRef> {
     image_button_state(input)?.image.resource_request()
 }
 

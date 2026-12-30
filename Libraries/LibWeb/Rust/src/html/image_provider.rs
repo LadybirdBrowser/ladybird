@@ -46,18 +46,79 @@ unsafe extern "C" {
         document: RawNodeRef,
         url: *const c_void,
         cors_setting: u8,
-    ) -> NonNull<c_void>;
+    ) -> SharedResourceRequestRef;
     /// Registers `element` as a client of `image_data`, if it is not null, and remembers that in `registered`.
     fn web_html_register_image_client(element: RawNodeRef, registered: *mut usize, image_data: *mut c_void);
     /// Unregisters `element` from what `registered` remembers.
     fn web_html_unregister_image_client(element: RawNodeRef, registered: *mut usize);
 }
 
+/// A live HTML::SharedResourceRequest. The stack keeps it alive, and so does what traces the reference.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct SharedResourceRequestRef(NonNull<c_void>);
+
+impl SharedResourceRequestRef {
+    /// The start of the cell of the live request.
+    pub fn cell(self) -> NonNull<c_void> {
+        self.0
+    }
+
+    /// The decoded image data of the request, if it has loaded.
+    pub(crate) fn image_data(self) -> Option<NonNull<c_void>> {
+        // SAFETY: The facts of a shared resource request start with its image data.
+        NonNull::new(unsafe {
+            self.0
+                .cast::<u8>()
+                .add(SHARED_RESOURCE_REQUEST_FACTS_OFFSET)
+                .cast::<*mut c_void>()
+                .read()
+        })
+    }
+
+    fn state(self) -> u8 {
+        // SAFETY: The facts of a shared resource request hold its state at the offset.
+        unsafe {
+            self.0
+                .cast::<u8>()
+                .add(SHARED_RESOURCE_REQUEST_FACTS_OFFSET + SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET)
+                .read()
+        }
+    }
+
+    pub(crate) fn is_fetching(self) -> bool {
+        self.state() == SHARED_RESOURCE_REQUEST_STATE_FETCHING
+    }
+}
+
+/// A field that holds a shared resource request, or null, laid out as C++'s GC::Member.
+#[derive(Default, Trace)]
+#[repr(transparent)]
+pub(crate) struct SharedResourceRequestMember(WrappableMember);
+
+impl SharedResourceRequestMember {
+    pub(crate) const fn null() -> Self {
+        Self(WrappableMember::null())
+    }
+
+    pub(crate) fn get(&self) -> Option<SharedResourceRequestRef> {
+        self.0.get().map(SharedResourceRequestRef)
+    }
+
+    pub(crate) fn set(&self, request: SharedResourceRequestRef) {
+        self.0.set(request.0);
+    }
+
+    pub(crate) fn clear(&self) {
+        self.0.clear();
+    }
+}
+
 /// The image that an element which keeps its state in Rust shows: that of a shared resource request.
 #[derive(Default)]
 pub(crate) struct ElementImage {
-    /// The C++ HTML::SharedResourceRequest whose image the element shows, or null.
-    resource_request: WrappableMember,
+    /// The request whose image the element shows, or null.
+    resource_request: SharedResourceRequestMember,
     /// The raw GC::WeakImpl of the decoded image data that the element registered with as a client, or 0.
     registered_image_data: Cell<usize>,
 }
@@ -71,19 +132,17 @@ unsafe impl Trace for ElementImage {
 }
 
 impl ElementImage {
-    /// The C++ HTML::SharedResourceRequest, if there is one.
-    pub(crate) fn resource_request(&self) -> Option<NonNull<c_void>> {
+    pub(crate) fn resource_request(&self) -> Option<SharedResourceRequestRef> {
         self.resource_request.get()
     }
 
     /// The C++ HTML::DecodedImageData of the resource request, if it has loaded.
     pub(crate) fn image_data(&self) -> Option<NonNull<c_void>> {
-        // SAFETY: The member keeps the resource request alive.
-        unsafe { image_data_of_shared_resource_request(self.resource_request.get()?) }
+        self.resource_request()?.image_data()
     }
 
     /// Replaces the resource request of `element`, whose image this is.
-    pub(crate) fn set_resource_request(&self, element: NodeRef, resource_request: Option<NonNull<c_void>>) {
+    pub(crate) fn set_resource_request(&self, element: NodeRef, resource_request: Option<SharedResourceRequestRef>) {
         self.unregister_client(element);
         match resource_request {
             Some(resource_request) => self.resource_request.set(resource_request),
@@ -127,7 +186,7 @@ pub(super) fn unregister_image_client(element: NodeRef, registered: &Cell<usize>
 
 /// Whether `element` shows the image of a shared resource request in its image box, and the C++
 /// HTML::SharedResourceRequest if it has one.
-fn shown_resource_request(element: NodeRef) -> Option<Option<NonNull<c_void>>> {
+fn shown_resource_request(element: NodeRef) -> Option<Option<SharedResourceRequestRef>> {
     match element.class_id() {
         NodeClassId::SVGImageElement => Some(svg_image_element::resource_request(element)),
         NodeClassId::HTMLEmbedElement => Some(embed::resource_request(element)),
@@ -137,53 +196,16 @@ fn shown_resource_request(element: NodeRef) -> Option<Option<NonNull<c_void>>> {
     }
 }
 
-/// The decoded image data of the C++ HTML::SharedResourceRequest at `request`, or none.
-///
-/// # Safety
-///
-/// `request` must be a live shared resource request.
-pub(crate) unsafe fn image_data_of_shared_resource_request(request: NonNull<c_void>) -> Option<NonNull<c_void>> {
-    // SAFETY: Guaranteed by the caller. The facts of a shared resource request start with its image data.
-    NonNull::new(unsafe {
-        request
-            .cast::<u8>()
-            .add(SHARED_RESOURCE_REQUEST_FACTS_OFFSET)
-            .cast::<*mut c_void>()
-            .read()
-    })
-}
-
 /// The C++ HTML::SharedResourceRequest of `document` for `url` with the crossorigin state `cors_setting`, which is
 /// created if the document has none.
-pub(crate) fn shared_resource_request_for_url(document: NodeRef, url: &Url, cors_setting: u8) -> NonNull<c_void> {
+pub(crate) fn shared_resource_request_for_url(
+    document: NodeRef,
+    url: &Url,
+    cors_setting: u8,
+) -> SharedResourceRequestRef {
     let url = RustUrl::from_url(url);
     // SAFETY: The document is live, and the URL lives for the call.
     unsafe { web_html_shared_resource_request_for_url(document, (&raw const url).cast(), cors_setting) }
-}
-
-/// The state of the C++ HTML::SharedResourceRequest at `request`.
-///
-/// # Safety
-///
-/// `request` must be a live shared resource request.
-unsafe fn state_of_shared_resource_request(request: NonNull<c_void>) -> u8 {
-    // SAFETY: Guaranteed by the caller. The facts of a shared resource request hold its state at the offset.
-    unsafe {
-        request
-            .cast::<u8>()
-            .add(SHARED_RESOURCE_REQUEST_FACTS_OFFSET + SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET)
-            .read()
-    }
-}
-
-/// Whether the C++ HTML::SharedResourceRequest at `request` is fetching.
-///
-/// # Safety
-///
-/// `request` must be a live shared resource request.
-pub(crate) unsafe fn shared_resource_request_is_fetching(request: NonNull<c_void>) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { state_of_shared_resource_request(request) == SHARED_RESOURCE_REQUEST_STATE_FETCHING }
 }
 
 /// The decoded image data that `element` shows in its image box, or none, and the pixel density it shows the image at:
@@ -193,9 +215,7 @@ pub(crate) fn shown_image_data(element: NodeRef) -> Option<(Option<NonNull<c_voi
     if element.class_id() == NodeClassId::HTMLImageElement {
         return Some(crate::html::image::current_image_data(element));
     }
-    let image_data = shown_resource_request(element)?
-        // SAFETY: The element keeps its shared resource request alive.
-        .and_then(|request| unsafe { image_data_of_shared_resource_request(request) });
+    let image_data = shown_resource_request(element)?.and_then(SharedResourceRequestRef::image_data);
     Some((image_data, 1.0))
 }
 
@@ -224,10 +244,8 @@ pub(crate) fn shared_resource_request_is_pending(element: NodeRef) -> bool {
     let Some(request) = shown_resource_request(element).flatten() else {
         return false;
     };
-    // SAFETY: The element traces its shared resource request.
-    let state = unsafe { state_of_shared_resource_request(request) };
     matches!(
-        state,
+        request.state(),
         SHARED_RESOURCE_REQUEST_STATE_NEW | SHARED_RESOURCE_REQUEST_STATE_FETCHING
     )
 }

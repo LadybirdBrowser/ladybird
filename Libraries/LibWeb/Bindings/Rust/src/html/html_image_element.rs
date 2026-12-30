@@ -9,21 +9,20 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute};
 use libweb_rust::dom::cssom_view::LayoutMetric;
-use libweb_rust::dom::hooks::{
-    IMAGE_CONTINUATION_DELAYS_LOAD_EVENT, IMAGE_REQUEST_STATE_BROKEN, IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE,
-    ImageContinuation, ImageContinuationState,
-};
+use libweb_rust::dom::hooks::{IMAGE_REQUEST_STATE_BROKEN, IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::bitmap_image::bitmap_image_of;
 use libweb_rust::html::image::{
     ImageDecodeFacts, continue_image, image_decode_facts, image_document_observer, set_lazy_load_resumption_steps,
     wait_for_lazy_load,
+};
+use libweb_rust::html::image_hooks::{
+    IMAGE_CONTINUATION_DELAYS_LOAD_EVENT, ImageContinuation, ImageContinuationState, ImageHooks, register_image_hooks,
 };
 
 use crate::bindings::conversions::UsvString;
@@ -43,7 +42,8 @@ use crate::bindings::world::on_main_thread;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::long_layout_metric;
 use crate::dom::node::node_of;
-use crate::html::shared_resource_request::{PixelUse, RequestRef, add_callbacks, request_from_cell};
+use crate::html::shared_resource_request::{PixelUse, RequestRef, add_callbacks, request_from_ref};
+use crate::html::speculative_html_parser;
 use crate::streams::cpp::CppSteps;
 
 unsafe extern "C" {
@@ -89,6 +89,16 @@ unsafe extern "C" {
         selected_source: usize,
         flags: u8,
     ) -> NonNull<c_void>;
+}
+
+/// Registers what the algorithms of img elements ask of the bindings, which each agent does as it starts.
+pub(crate) fn register() {
+    register_image_hooks(ImageHooks {
+        queue_continuation,
+        invoke_lazy_load_resumption_steps,
+        settle_decode,
+        issue_speculative_fetch: speculative_html_parser::issue_speculative_fetch_for,
+    });
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-image
@@ -296,7 +306,7 @@ pub(crate) fn decode(this: &DomNode, _: &BrandedCallContext<'_>, promise: Stored
         //     image's request is still unavailable.
         if facts.has_lazy_load_resumption_steps {
             let waiter = DECODE_WAITER_CLASS.allocate(vm, |_| waiter);
-            // SAFETY: The waiter is a live cell, which web_rust_html_image_element_settle_decode() settles.
+            // SAFETY: The waiter is a live cell, which settle_decode() settles.
             unsafe { wait_for_lazy_load(on_main_thread(vm), image.cell(), waiter.as_non_null().cast()) };
             return;
         }
@@ -320,8 +330,6 @@ fn wait_for_fetch(vm: &Vm, waiter: DecodeWaiter) {
     else {
         return waiter.queue_reject_task(vm, DecodeError::CurrentRequestChanged);
     };
-    // SAFETY: The img element keeps the shared resource request of its current request alive.
-    let shared_resource_request = unsafe { request_from_cell(shared_resource_request) };
 
     // AD-HOC: The fetch finishing queues a task to preserve ordering relative to update_the_image_data's step 16,
     //         which is queued the same way. Otherwise decode() can resolve before the current request transitions to
@@ -351,7 +359,7 @@ fn wait_for_fetch(vm: &Vm, waiter: DecodeWaiter) {
     });
     add_callbacks(
         vm,
-        shared_resource_request,
+        request_from_ref(shared_resource_request),
         Some(on_finish),
         Some(on_fail),
         None,
@@ -366,8 +374,7 @@ fn wait_for_fetch(vm: &Vm, waiter: DecodeWaiter) {
 /// # Safety
 ///
 /// `waiter` must be a live cell that wait_for_lazy_load() was given.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_html_image_element_settle_decode(waiter: NonNull<c_void>, resumed: bool) {
+unsafe fn settle_decode(waiter: NonNull<c_void>, resumed: bool) {
     let vm = Vm::of_this_thread();
     // SAFETY: Guaranteed by the caller.
     let waiter = unsafe { Gc::<EmbedderCell<DecodeWaiter>>::from_non_null(waiter.cast()) };
@@ -378,63 +385,16 @@ pub unsafe extern "C" fn web_rust_html_image_element_settle_decode(waiter: NonNu
     wait_for_fetch(vm, waiter);
 }
 
-/// What an algorithm of an img element continues with at an ImageContinuation, which keeps the img element, the shared
-/// resource request and the document of the continuation alive until it runs.
+/// What an algorithm of an img element continues with at an ImageContinuation.
 #[derive(Clone, Trace)]
 struct ImageContinuationCaptures {
     image: DomNode,
     #[gc(untraced = "a continuation holds no cells")]
     continuation: ImageContinuation,
-    #[gc(untraced = "a serial holds no cells")]
-    image_request: u32,
-    shared_resource_request: Option<RequestRef>,
-    document: Option<DomNode>,
-    #[gc(untraced = "a string holds no cells")]
-    url: Utf16String,
-    #[gc(untraced = "a string holds no cells")]
-    previous_url: Utf16String,
-    #[gc(untraced = "a string holds no cells")]
-    selected_source: Utf16String,
-    #[gc(untraced = "a count holds no cells")]
-    update_the_image_data_count: u64,
-    #[gc(untraced = "flags hold no cells")]
-    flags: u8,
-    #[gc(untraced = "a state holds no cells")]
-    cors_setting: u8,
-}
-
-/// The string of a raw word of an ImageContinuationState, which is live or 0 for the empty string.
-fn state_string(raw: usize) -> Utf16String {
-    if raw == 0 {
-        return Utf16String::default();
-    }
-    // SAFETY: libweb_rust passes the raw word of a live string, whose reference this takes one of its own of.
-    unsafe { Utf16String::from_raw_borrowed(raw) }
+    state: ImageContinuationState,
 }
 
 impl ImageContinuationCaptures {
-    /// # Safety
-    ///
-    /// The cells and the strings of the state must be live.
-    unsafe fn new(image: &NodeCell, continuation: ImageContinuation, state: &ImageContinuationState) -> Self {
-        Self {
-            image: DomNode::from(image),
-            continuation,
-            image_request: state.image_request,
-            // SAFETY: Guaranteed by the caller.
-            shared_resource_request: NonNull::new(state.shared_resource_request)
-                .map(|request| unsafe { request_from_cell(request) }),
-            // SAFETY: Guaranteed by the caller.
-            document: unsafe { DomNode::from_ptr(state.document) },
-            url: state_string(state.url),
-            previous_url: state_string(state.previous_url),
-            selected_source: state_string(state.selected_source),
-            update_the_image_data_count: state.update_the_image_data_count,
-            flags: state.flags,
-            cors_setting: state.cors_setting,
-        }
-    }
-
     /// The same captures, to continue at another continuation.
     fn at(&self, continuation: ImageContinuation) -> Self {
         Self {
@@ -443,41 +403,17 @@ impl ImageContinuationCaptures {
         }
     }
 
-    fn state(&self) -> ImageContinuationState {
-        ImageContinuationState {
-            image_request: self.image_request,
-            shared_resource_request: self
-                .shared_resource_request
-                .map_or(core::ptr::null_mut(), |request| request.as_ptr().cast()),
-            document: self
-                .document
-                .map_or(core::ptr::null_mut(), |document| document.as_ptr()),
-            url: self.url.raw_identity(),
-            previous_url: self.previous_url.raw_identity(),
-            selected_source: self.selected_source.raw_identity(),
-            update_the_image_data_count: self.update_the_image_data_count,
-            flags: self.flags,
-            cors_setting: self.cors_setting,
-        }
-    }
-
     fn shared_resource_request(&self) -> RequestRef {
-        self.shared_resource_request
+        self.state
+            .shared_resource_request
+            .map(request_from_ref)
             .expect("a continuation that fetches has its shared resource request")
     }
 
-    /// Continues the algorithm, and answers what continue_image(cx) answers.
+    /// Continues the algorithm, and answers what continue_image() answers.
     fn run(&self) -> bool {
-        // SAFETY: The captures keep the cells and the strings of the state alive, and the bindings run on the main
-        //         thread.
-        unsafe {
-            continue_image(
-                OnMainThreadByContract::new(),
-                self.image.cell(),
-                self.continuation,
-                &self.state(),
-            )
-        }
+        let cx = on_main_thread(Vm::of_this_thread());
+        continue_image(cx, self.image.cell(), self.continuation, &self.state)
     }
 
     /// A cell of steps that continue the algorithm once.
@@ -512,10 +448,8 @@ impl EmbedderValue for LazyLoadResumptionSteps {
 ///
 /// # Safety
 ///
-/// `steps` must be the live cell of the lazy load resumption steps of an img element, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_html_image_invoke_lazy_load_resumption_steps(steps: NonNull<c_void>) -> bool {
+/// `steps` must be the live cell of the lazy load resumption steps of an img element.
+unsafe fn invoke_lazy_load_resumption_steps(steps: NonNull<c_void>) -> bool {
     // SAFETY: Guaranteed by the caller.
     let steps = unsafe { Gc::<EmbedderCell<LazyLoadResumptionSteps>>::from_non_null(steps.cast()) };
     let resumes = steps.captures.run();
@@ -554,20 +488,14 @@ fn queue_image_task(vm: &Vm, captures: ImageContinuationCaptures) {
 /// Queues `continuation` of an algorithm of `img`, with `state`, for libweb_rust. Answers, for a continuation that adds
 /// removable callbacks for the fetch of the image, the id that removes them from the shared resource request, and 0
 /// otherwise.
-///
-/// # Safety
-///
-/// The img element, the cells and the strings of the state must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_html_image_queue_continuation(
-    img: &NodeCell,
-    continuation: ImageContinuation,
-    state: &ImageContinuationState,
-) -> u64 {
+fn queue_continuation(img: &NodeCell, continuation: ImageContinuation, state: ImageContinuationState) -> u64 {
     let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let captures = unsafe { ImageContinuationCaptures::new(img, continuation, state) };
-    let image = captures.image;
+    let image = DomNode::from(img);
+    let captures = ImageContinuationCaptures {
+        image,
+        continuation,
+        state,
+    };
     match continuation {
         ImageContinuation::UpdateTheImageDataWhenFullyActive => {
             unsafe extern "C" fn queue(cell: *mut c_void) {
@@ -618,8 +546,8 @@ pub unsafe extern "C" fn web_rust_html_image_queue_continuation(
                 web_html_image_element_fetch(
                     image.as_ptr(),
                     captures.shared_resource_request().as_non_null().cast(),
-                    captures.selected_source.raw_identity(),
-                    captures.flags,
+                    captures.state.selected_source.raw_identity(),
+                    captures.state.flags,
                     false,
                 );
             }
@@ -631,18 +559,17 @@ pub unsafe extern "C" fn web_rust_html_image_queue_continuation(
                 CppSteps::from_raw(web_html_image_element_create_deferred_fetch(
                     image.as_ptr(),
                     captures.shared_resource_request().as_non_null().cast(),
-                    captures.selected_source.raw_identity(),
-                    captures.flags,
+                    captures.state.selected_source.raw_identity(),
+                    captures.state.flags,
                 ))
             };
+            let mut captures = captures.at(ImageContinuation::LazyLoadResumption);
+            captures.state.selected_source = Utf16String::default();
             let steps = LAZY_LOAD_RESUMPTION_STEPS_CLASS.allocate(vm, |_| LazyLoadResumptionSteps {
-                captures: ImageContinuationCaptures {
-                    selected_source: Utf16String::default(),
-                    ..captures.at(ImageContinuation::LazyLoadResumption)
-                },
+                captures,
                 fetch_the_image,
             });
-            // SAFETY: The steps are a live cell, which web_rust_html_image_invoke_lazy_load_resumption_steps() runs.
+            // SAFETY: The steps are a live cell, which invoke_lazy_load_resumption_steps() runs.
             unsafe { set_lazy_load_resumption_steps(on_main_thread(vm), image.cell(), steps.as_non_null().cast()) };
             0
         }
@@ -672,8 +599,8 @@ pub unsafe extern "C" fn web_rust_html_image_queue_continuation(
                 web_html_image_element_fetch(
                     image.as_ptr(),
                     captures.shared_resource_request().as_non_null().cast(),
-                    captures.selected_source.raw_identity(),
-                    captures.flags,
+                    captures.state.selected_source.raw_identity(),
+                    captures.state.flags,
                     true,
                 );
             }
@@ -700,7 +627,7 @@ fn await_the_fetch(vm: &Vm, captures: &ImageContinuationCaptures) -> u64 {
         Some(captures.at(ImageContinuation::FetchFailed).once(vm)),
         Some(captures.at(ImageContinuation::FetchStopped).once(vm)),
         PixelUse::ReadUnlessConnected(captures.image),
-        captures.flags & IMAGE_CONTINUATION_DELAYS_LOAD_EVENT != 0,
+        captures.state.flags & IMAGE_CONTINUATION_DELAYS_LOAD_EVENT != 0,
     )
 }
 

@@ -20,7 +20,7 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::box_kinds;
 use super::event_loop::task::{TaskSource, queue_an_element_task, queue_an_element_task_with_discard_steps};
-use super::image_provider::{ElementImage, absent_natural_size};
+use super::image_provider::{ElementImage, SharedResourceRequestRef, absent_natural_size};
 use super::link::code_points;
 use super::navigable::{NavigateParams, NavigationHistoryBehavior, inclusive_ancestor_navigables_with_url};
 use super::navigable_container::{
@@ -54,10 +54,17 @@ unsafe extern "C" {
     fn web_html_embed_element_cross_origin_resource_policy_allows(embed: RawNodeRef, response: NonNull<c_void>)
     -> bool;
     /// Returns a HTML::SharedResourceRequest that decodes the image from the body of `response`.
-    fn web_html_embed_element_create_image_request(embed: RawNodeRef, response: NonNull<c_void>) -> NonNull<c_void>;
+    fn web_html_embed_element_create_image_request(
+        embed: RawNodeRef,
+        response: NonNull<c_void>,
+    ) -> SharedResourceRequestRef;
     /// Calls rust_html_embed_element_image_request_ended() once `image_request` has ended.
-    fn web_html_embed_element_observe_image_request(embed: RawNodeRef, image_request: NonNull<c_void>, generation: u64);
-    fn web_html_embed_element_end_image_request(image_request: NonNull<c_void>);
+    fn web_html_embed_element_observe_image_request(
+        embed: RawNodeRef,
+        image_request: SharedResourceRequestRef,
+        generation: u64,
+    );
+    fn web_html_embed_element_end_image_request(image_request: SharedResourceRequestRef);
     fn web_html_embed_element_update_layout(embed: RawNodeRef);
     /// Tells style and layout that `embed` represents something else.
     fn web_html_embed_element_representation_changed(embed: RawNodeRef);
@@ -126,7 +133,7 @@ fn embed_core(embed: &NodeRef) -> &EmbedCore {
 }
 
 /// The C++ HTML::SharedResourceRequest of the image that `embed` shows, if it has one.
-pub(crate) fn resource_request(embed: NodeRef) -> Option<NonNull<c_void>> {
+pub(crate) fn resource_request(embed: NodeRef) -> Option<SharedResourceRequestRef> {
     embed_core(&embed).image.resource_request()
 }
 

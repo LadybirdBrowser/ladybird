@@ -12,7 +12,6 @@
 use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
-use core::ptr::NonNull;
 use std::collections::HashSet;
 
 use libgc_api::Trace;
@@ -24,7 +23,9 @@ use super::box_kinds;
 use super::embed;
 use super::event_loop::task::{TaskSource, queue_an_element_task, queue_an_element_task_with_discard_steps};
 use super::image::CORS_SETTING_NO_CORS;
-use super::image_provider::{ElementImage, absent_natural_size, shared_resource_request_for_url};
+use super::image_provider::{
+    ElementImage, SharedResourceRequestRef, absent_natural_size, shared_resource_request_for_url,
+};
 use super::link::code_points;
 use super::navigable::{NavigateParams, NavigationHistoryBehavior, inclusive_ancestor_navigables_with_url};
 use super::navigable_container::{
@@ -57,7 +58,7 @@ unsafe extern "C" {
     fn web_html_object_element_fetch(object: RawNodeRef, url: *const c_void, fetch_id: u64);
     /// Fetches `image_request`, the new HTML::SharedResourceRequest of `object`, if nothing has yet, and calls
     /// rust_html_object_element_image_fetch_ended() once the fetch ends.
-    fn web_html_object_element_fetch_image(object: RawNodeRef, image_request: NonNull<c_void>);
+    fn web_html_object_element_fetch_image(object: RawNodeRef, image_request: SharedResourceRequestRef);
     /// Tells style and layout that `object` represents something else.
     fn web_html_object_element_representation_changed(object: RawNodeRef);
 }
@@ -128,7 +129,7 @@ fn object_core(object: &NodeRef) -> &ObjectCore {
 }
 
 /// The C++ HTML::SharedResourceRequest of the image that `object` shows, if it has one.
-pub(crate) fn resource_request(object: NodeRef) -> Option<NonNull<c_void>> {
+pub(crate) fn resource_request(object: NodeRef) -> Option<SharedResourceRequestRef> {
     object_core(&object).image.resource_request()
 }
 

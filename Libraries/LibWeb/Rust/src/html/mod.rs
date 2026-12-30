@@ -80,6 +80,7 @@ pub(crate) mod hyperlink;
 pub(crate) mod iframe;
 pub mod image;
 pub(crate) mod image_button;
+pub mod image_hooks;
 pub mod image_provider;
 pub(crate) mod inertness;
 pub(crate) mod inner_text;

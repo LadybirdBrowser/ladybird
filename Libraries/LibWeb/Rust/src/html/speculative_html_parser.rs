@@ -24,11 +24,11 @@ use libweb_html_tokenizer::preload_scanner::PreloadScannerDestination;
 use libweb_html_tokenizer::preload_scanner::PreloadScannerEntry;
 use libweb_html_tokenizer::tokenizer::HtmlTokenizer;
 
-use crate::dom::hooks;
-use crate::dom::hooks::SpeculativeFetch;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::ensure_rare_extras;
+use crate::html::image_hooks;
+use crate::html::image_hooks::SpeculativeFetch;
 use crate::html::link::RequestDestination;
 use crate::html::link::type_matches_destination;
 use crate::html::source_set::SourceElementAttributes;
@@ -171,7 +171,7 @@ fn speculative_fetch(
     match entry.action {
         PreloadScannerAction::Base => unreachable!("a base element has no speculative fetch"),
         PreloadScannerAction::Preconnect | PreloadScannerAction::DnsPrefetch => {
-            hooks::issue_speculative_fetch(main_thread, document, &fetch);
+            (image_hooks::hooks(main_thread).issue_speculative_fetch)(document.cell(), &fetch);
             return;
         }
         PreloadScannerAction::Fetch
@@ -197,7 +197,7 @@ fn speculative_fetch(
     // 4. Otherwise, fetch url as if the element was processed normally, and add url to the list of speculative fetch
     //    URLs.
     speculative_fetch_urls.borrow_mut().insert(url.clone());
-    hooks::issue_speculative_fetch(main_thread, document, &fetch);
+    (image_hooks::hooks(main_thread).issue_speculative_fetch)(document.cell(), &fetch);
 }
 
 /// The source that the img element or the image preload link that `entry` describes selects, if any.
