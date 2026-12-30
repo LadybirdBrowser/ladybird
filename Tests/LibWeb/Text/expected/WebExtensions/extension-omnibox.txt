@@ -21,4 +21,8 @@ redirected background: "The background page left the extension origin"
 delivered after redirect: ["fallback","currentTab"]
 second input after redirect: true
 delivered after failed load: ["later","currentTab"]
+restart for unload: ""
+queued before unload: true
+unload: ""
+pending input after unload: 0
 Unclaimed after unload: true
