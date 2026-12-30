@@ -71,6 +71,27 @@ describe("sparse arrays and holes", () => {
         expect(1 in arr).toBeTrue();
     });
 
+    test("growing past a hole preserves it until it is filled", () => {
+        const array = new Array(1024).fill(1);
+        delete array[1022];
+        for (let i = 0; i < 2048; ++i) {
+            array.push(i);
+            array[array.length] = i;
+        }
+        expect(array.length).toBe(5120);
+        expect(array[1021]).toBe(1);
+        expect(1022 in array).toBeFalse();
+        expect(array[1023]).toBe(1);
+        expect(array[1024]).toBe(0);
+        expect(array[5119]).toBe(2047);
+
+        array.length = 1023;
+        array[1022] = undefined;
+        expect(1022 in array).toBeTrue();
+        expect(array.pop()).toBeUndefined();
+        expect(array.pop()).toBe(1);
+    });
+
     test("deleting creates holes", () => {
         const arr = [1, 2, 3];
         delete arr[1];
