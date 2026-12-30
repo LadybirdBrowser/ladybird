@@ -29,13 +29,15 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, Trace, Visitor, Vm};
+use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_core::DocumentCell;
 use libweb_rust::html::decoded_image::DecodedImageDataRef;
 use libweb_rust::html::image_hooks::{ImageClient, ImageUpdate, StyleValueData};
 use libweb_rust::image_resource_key::{ImageResourceKey, ImageResourceSource, ResolvedImage, image_resource_key};
 
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::promise::OnceSteps;
-use crate::dom::document::CppDocument;
+use crate::dom::document::{CppDocument, document_of};
 use crate::html::decoded_image_data::{DecodedImageData, data_from_ref, register_client, unregister_client};
 use crate::html::shared_resource_request::{PixelUse, RequestRef, add_callbacks, request_from_cell};
 
@@ -156,7 +158,7 @@ unsafe impl Trace for Slot {
 
 /// The CSS image resources of a document, which the document holds.
 pub(crate) struct CssImageResources {
-    document: CppCell,
+    document: CppDocument,
     slots: GcRefCell<Vec<Slot>>,
     free_slots: RefCell<Vec<u32>>,
     /// All live resources, including those waiting to be removed as unused.
@@ -183,6 +185,31 @@ impl EmbedderValue for CssImageResources {
 }
 
 type ResourcesRef = Gc<EmbedderCell<CssImageResources>>;
+
+/// The resources of the document, unless it never showed a CSS image.
+fn resources_of(document: &CppDocument) -> Option<ResourcesRef> {
+    // SAFETY: The cell is of the class.
+    unsafe { document.embedder_cell(DocumentCell::CssImageResources) }
+}
+
+/// The resources of the document, which are made the first time it shows a CSS image.
+fn ensure_resources_of(vm: &Vm, document: &CppDocument) -> ResourcesRef {
+    resources_of(document).unwrap_or_else(|| {
+        let resources = CSS_IMAGE_RESOURCES_CLASS.allocate(vm, |_| CssImageResources {
+            document: document.clone(),
+            slots: GcRefCell::new(Vec::new()),
+            free_slots: RefCell::new(Vec::new()),
+            by_key: RefCell::new(HashMap::new()),
+            last_image: RefCell::new(None),
+            unused: RefCell::new(Vec::new()),
+            client_sets: RefCell::new(Vec::new()),
+            free_client_sets: RefCell::new(Vec::new()),
+        });
+        // SAFETY: The cell is of the class.
+        unsafe { document.set_embedder_cell(DocumentCell::CssImageResources, resources) };
+        resources
+    })
+}
 
 /// What a resource tells its clients with once its image loads.
 #[derive(Clone, Copy, Trace)]
@@ -472,9 +499,8 @@ impl CssImageResources {
         if let Some(id) = cached.and_then(|id| this.for_new_user(vm, id)) {
             return Some(id);
         }
-        // SAFETY: The resources hold their document, which is live.
-        let document = unsafe { CppDocument::from_raw(this.document.as_ptr()) };
-        let ResolvedImage { key, source } = image_resource_key(image, || document.url(), || document.base_url())?;
+        let ResolvedImage { key, source } =
+            image_resource_key(image, || this.document.url(), || this.document.base_url())?;
         if let Some(id) = this.find(&key).and_then(|id| this.for_new_user(vm, id)) {
             *this.last_image.borrow_mut() = source.map(|source| (source, id));
             return Some(id);
@@ -511,36 +537,13 @@ impl CssImageResources {
     }
 }
 
-/// The resources that C++ lends for the length of a call, and the VM whose heap they live in.
-fn lent(resources: &EmbedderCell<CssImageResources>) -> (&Vm, ResourcesRef) {
-    // SAFETY: The reference is to a live cell, which lives in the heap of its VM.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(core::ptr::from_ref(resources).cast()) };
-    (vm, Gc::from_ref(resources))
-}
-
-/// New CSS image resources for the document, which the document holds.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_css_image_resources_create(document: &LentCppCell<cpp_class::Document>) -> NonNull<c_void> {
-    let resources = CSS_IMAGE_RESOURCES_CLASS.allocate(document.vm(), |_| CssImageResources {
-        document: CppCell::from_lent(document),
-        slots: GcRefCell::new(Vec::new()),
-        free_slots: RefCell::new(Vec::new()),
-        by_key: RefCell::new(HashMap::new()),
-        last_image: RefCell::new(None),
-        unused: RefCell::new(Vec::new()),
-        client_sets: RefCell::new(Vec::new()),
-        free_client_sets: RefCell::new(Vec::new()),
-    });
-    NonNull::new(resources.as_ptr().cast()).expect("a cell is not null")
-}
-
 /// See CreateImageClientSet.
 ///
 /// # Safety
 ///
 /// As for CreateImageClientSet.
 pub(crate) unsafe fn create_client_set(
-    resources: NonNull<c_void>,
+    document: &NodeCell,
     client: NonNull<dyn ImageClient>,
     previous: Option<u64>,
     images: &[Option<&StyleValueData>],
@@ -548,8 +551,7 @@ pub(crate) unsafe fn create_client_set(
     image_data: &mut [Option<DecodedImageDataRef>],
 ) -> u64 {
     let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let resources: ResourcesRef = unsafe { Gc::from_non_null(resources.cast()) };
+    let resources = ensure_resources_of(vm, &document_of(vm, document));
     let set_index = resources.free_client_sets.borrow_mut().pop().unwrap_or_else(|| {
         let mut sets = resources.client_sets.borrow_mut();
         sets.push(ClientSetSlot {
@@ -618,15 +620,12 @@ pub(crate) unsafe fn create_client_set(
     (u64::from(generation) << 32) | u64::from(set_index)
 }
 
-/// Drops the client set that `id` names, which unregisters its entries from their resources.
-///
-/// # Safety
-///
-/// `resources` must be live CSS image resources.
-pub(crate) unsafe fn drop_client_set(resources: NonNull<c_void>, id: u64) {
+/// Drops the client set of the document that `id` names, which unregisters its entries from their resources.
+pub(crate) fn drop_client_set(document: &NodeCell, id: u64) {
     let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let resources: ResourcesRef = unsafe { Gc::from_non_null(resources.cast()) };
+    let Some(resources) = resources_of(&document_of(vm, document)) else {
+        return;
+    };
     let Some(index) = resources.live_client_set(id) else {
         return;
     };
@@ -640,24 +639,27 @@ pub(crate) unsafe fn drop_client_set(resources: NonNull<c_void>, id: u64) {
     }
 }
 
-/// Removes the resources whose last client left since the rendering was last updated, and that took no new client
-/// since.
+/// Removes the resources of the document whose last client left since the rendering was last updated, and that took no
+/// new client since.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_css_image_resources_remove_unused(resources: &EmbedderCell<CssImageResources>) {
-    let (vm, resources) = lent(resources);
-    resources.remove_unused(vm);
+pub extern "C" fn web_rust_css_image_resources_remove_unused(document: &LentCppCell<cpp_class::Document>) {
+    if let Some(resources) = resources_of(&CppDocument::from_lent(document)) {
+        resources.remove_unused(document.vm());
+    }
 }
 
 /// The image data that the resources show, which keeps the requests that hold it from being pruned. A prune of the
 /// image cache collects it once, and asks it about each request it may prune.
 pub struct ShownImageData(std::collections::HashSet<NonNull<c_void>>);
 
-/// The image data that the resources show, whose ownership passes to the caller, or null where they show none.
+/// The image data that the resources of the document show, whose ownership passes to the caller, or null where they show none.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_css_image_resources_shown_image_data(
-    resources: &EmbedderCell<CssImageResources>,
+    document: &LentCppCell<cpp_class::Document>,
 ) -> *mut ShownImageData {
-    let (_, resources) = lent(resources);
+    let Some(resources) = resources_of(&CppDocument::from_lent(document)) else {
+        return core::ptr::null_mut();
+    };
     let slots = resources.slots.borrow();
     let mut shown = std::collections::HashSet::new();
     for id in resources.by_key.borrow().values() {

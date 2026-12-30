@@ -166,7 +166,7 @@ pub trait ImageClient {
     fn image_did_update(&self, update: ImageUpdate<'_>);
 }
 
-/// Makes a client set of the CSS image resources `resources`, with one entry for each of `images`, which takes the
+/// Makes a client set of the CSS image resources of `document`, with one entry for each of `images`, which takes the
 /// resource of a url() image, or none. The set tells `client` when their image data changes, and tells it once the
 /// images of the first `paint_timing_count` entries are available to report to paint timing, but not of those that
 /// the set `previous` told of. Answers what names the set, and writes the image data each entry has so far to
@@ -174,10 +174,9 @@ pub trait ImageClient {
 ///
 /// # Safety
 ///
-/// `resources` must be the live CSS image resources of a live document, and `client` must stay live until the set
-/// is dropped.
+/// `client` must stay live until the set is dropped.
 pub type CreateImageClientSet = unsafe fn(
-    resources: NonNull<c_void>,
+    document: &NodeCell,
     client: NonNull<dyn ImageClient>,
     previous: Option<u64>,
     images: &[Option<&StyleValueData>],
@@ -236,12 +235,8 @@ pub struct ImageHooks {
     /// The element must be the one that registered as `registered` remembers.
     pub unregister_client: unsafe fn(client: &NodeCell, registered: &Cell<usize>),
     pub create_image_client_set: CreateImageClientSet,
-    /// Drops the client set that `id` names, which unregisters its entries.
-    ///
-    /// # Safety
-    ///
-    /// `resources` must be live CSS image resources.
-    pub drop_image_client_set: unsafe fn(resources: NonNull<c_void>, id: u64),
+    /// Drops the client set of `document` that `id` names, which unregisters its entries.
+    pub drop_image_client_set: fn(document: &NodeCell, id: u64),
 }
 
 /// What the bindings do for images. Some of the hooks can run script, so nothing borrowed from the tree may be held

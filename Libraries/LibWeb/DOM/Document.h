@@ -834,9 +834,6 @@ public:
     HashMap<URL::URL, GC::Ref<SVG::SVGResourceDocument>>& svg_resource_documents() { return m_svg_resource_documents; }
     GC::Ptr<Document> svg_resource_document_owner() const { return m_svg_resource_document_owner; }
     void set_svg_resource_document_owner(GC::Ref<Document> owner) { m_svg_resource_document_owner = owner; }
-    // The CSS image resources of the document, see Bindings/Rust/src/css/image_resources.rs.
-    GC::ForeignCell& css_image_resources();
-    void remove_unused_css_image_resources();
     void prune_image_resource_caches();
 
     // https://www.w3.org/TR/web-animations-1/#dom-document-timeline
@@ -1302,7 +1299,6 @@ private:
 
     // For a document that a use element's reference loaded, the document whose resource documents it shares.
     GC::Ptr<Document> m_svg_resource_document_owner;
-    GC::Ptr<GC::ForeignCell> m_css_image_resources;
 
     // The animations associated with the document's elements, and those associated with it during the current style
     // stabilization epoch, none of which the document keeps alive.

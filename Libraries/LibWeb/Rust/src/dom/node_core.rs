@@ -944,6 +944,7 @@ pub enum DocumentCell {
     IntersectionObservers,
     ResizeObservers,
     ViewTransitions,
+    CssImageResources,
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#document-load-timing-info
@@ -1122,6 +1123,8 @@ pub struct DocumentCore {
     resize_observers: ForeignCellMember,
     /// https://drafts.csswg.org/css-view-transitions-1/#additions-to-document
     view_transitions: ForeignCellMember,
+    /// See Bindings/Rust/src/css/image_resources.rs.
+    css_image_resources: ForeignCellMember,
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
     browsing_context: BrowsingContextMember,
     deferred_parser_start: ParserStartMember,
@@ -1345,6 +1348,7 @@ impl DocumentCore {
             intersection_observers: ForeignCellMember::null(),
             resize_observers: ForeignCellMember::null(),
             view_transitions: ForeignCellMember::null(),
+            css_image_resources: ForeignCellMember::null(),
             browsing_context: BrowsingContextMember::null(),
             deferred_parser_start: ParserStartMember(WrappableMember::null()),
             parser_start_hold_cap: TimerMember::null(),
@@ -1657,6 +1661,7 @@ impl DocumentCore {
             DocumentCell::IntersectionObservers => self.intersection_observers.get(),
             DocumentCell::ResizeObservers => self.resize_observers.get(),
             DocumentCell::ViewTransitions => self.view_transitions.get(),
+            DocumentCell::CssImageResources => self.css_image_resources.get(),
         }
     }
 
@@ -1672,6 +1677,7 @@ impl DocumentCore {
             DocumentCell::IntersectionObservers => self.intersection_observers.set(cell),
             DocumentCell::ResizeObservers => self.resize_observers.set(cell),
             DocumentCell::ViewTransitions => self.view_transitions.set(cell),
+            DocumentCell::CssImageResources => self.css_image_resources.set(cell),
         }
     }
 

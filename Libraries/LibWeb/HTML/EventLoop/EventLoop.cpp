@@ -65,6 +65,8 @@ void web_html_restore_the_javascript_execution_context_stack();
 bool web_html_javascript_execution_context_stack_is_empty();
 // Defined in Bindings/Rust/src/paint_timing/paint_timing.rs.
 void web_rust_paint_timing_mark_paint_timing(DOM::Document&);
+// Defined in Bindings/Rust/src/css/image_resources.rs.
+void web_rust_css_image_resources_remove_unused(DOM::Document&);
 // Defined in Bindings/Rust/src/request_idle_callback/idle_callbacks.rs.
 bool web_html_window_has_idle_callbacks(Window&);
 void web_html_window_start_an_idle_period(Window&);
@@ -1707,9 +1709,9 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
     }
 
     // AD-HOC: The CSS image resources whose last user left before this update, and that the update gave no new user,
-    //         go now. See Document::note_css_image_resource_unused().
+    //         go now. See CssImageResources::note_unused() in Bindings/Rust/src/css/image_resources.rs.
     for (auto& document : docs)
-        document->remove_unused_css_image_resources();
+        web_rust_css_image_resources_remove_unused(*document);
 
     // NB: Where the update's layout flew, this runs once the docs no longer read as that layout left them: a FontFaceSet
     //     that stops being pending on the environment resolves its ready promise, whose reactions run script that may
