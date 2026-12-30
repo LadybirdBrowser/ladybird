@@ -17,7 +17,10 @@
             if (event.data?.id === id) steps.get(event.data.step)?.(event.data.value);
         });
 
-        const reportUrl = await server.createEcho("POST", `/reload-pending-injection-report-${id}`, { status: 200 });
+        const reportUrl = await server.createEcho("POST", `/reload-pending-injection-report-${id}`, {
+            status: 200,
+            headers: { "Access-Control-Allow-Origin": "*" },
+        });
         const token = `reload-pending-injection-${id}`;
         const scriptUrl = new URL(
             await server.createEcho("GET", `/reload-pending-injection-script-${id}`, {
@@ -28,7 +31,6 @@
             })
         );
         scriptUrl.hostname = "page.unload.localhost";
-        scriptUrl.searchParams.set("listen", id);
         const pageUrl = new URL(
             await server.createEcho("GET", `/reload-pending-injection-page-${id}`, {
                 status: 200,
