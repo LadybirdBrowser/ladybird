@@ -14,17 +14,12 @@ let TAB_SETTINGS = {};
 const updateVerticalTabsDependentSettings = () => {
     const verticalTabsEnabled = !!TAB_SETTINGS.verticalTabsEnabled && !tabLayoutGroup.classList.contains("hidden");
     horizontalTabMinWidthPreset.parentElement.classList.toggle("hidden", verticalTabsEnabled);
-    verticalTabsExpandOnHover.parentElement.classList.toggle("hidden", !verticalTabsEnabled);
     showSidebarButtonGroup.classList.toggle("hidden", !verticalTabsEnabled);
-    // With everything in the sidebar, the sidebar is always on the left.
-    verticalTabsPosition.parentElement.classList.toggle(
-        "hidden",
-        !verticalTabsEnabled || !!TAB_SETTINGS.everythingInSidebar
-    );
-    showBookmarksBar.parentElement.classList.toggle(
-        "hidden",
-        verticalTabsEnabled && !!TAB_SETTINGS.everythingInSidebar
-    );
+    // With everything in the sidebar, the sidebar is always on the left, and always shows on hover when collapsed.
+    const everythingInSidebar = verticalTabsEnabled && !!TAB_SETTINGS.everythingInSidebar;
+    verticalTabsExpandOnHover.parentElement.classList.toggle("hidden", !verticalTabsEnabled || everythingInSidebar);
+    verticalTabsPosition.parentElement.classList.toggle("hidden", !verticalTabsEnabled || everythingInSidebar);
+    showBookmarksBar.parentElement.classList.toggle("hidden", everythingInSidebar);
 };
 
 const loadFeatures = features => {
