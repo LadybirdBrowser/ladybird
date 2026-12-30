@@ -44,15 +44,16 @@ impl Default for ValueAndAttributes {
 /// The indexed properties of an object in dictionary mode, which the object owns and traces. The order of the entries
 /// is never observable: every caller that enumerates indices sorts them.
 ///
-/// The entries are an open-addressing hash table in value storage, two values per entry: the index and attributes of
-/// the element as a number, then its value. So the dictionary owns nothing outside the heap, and needs no destructor.
+/// The entries are an open-addressing hash table in value storage, two values per entry: the bits of the index and
+/// attributes, then the value. So the dictionary owns nothing outside the heap, and needs no destructor.
 #[repr(C)]
 #[derive(Trace)]
 pub struct IndexedDictionary {
     pub header: CellHeader,
-    array_size: Cell<usize>,
     /// How many entries hold an element.
     count: Cell<u32>,
+    /// Elements that cannot be represented in packed or holey storage.
+    non_default_count: Cell<u32>,
     /// How many entries hold an element or a tombstone, which lookups probe past.
     used: Cell<u32>,
     /// How many entries the table has, a power of two, or 0 while it has none.
@@ -71,13 +72,14 @@ const FREE: Value = Value::EMPTY;
 /// The index word of an entry whose element was removed, which lookups probe past.
 const TOMBSTONE: Value = Value::NULL;
 
-/// An element's index and attributes as one number, which the collector does not take for a cell.
+/// Only the low 40 bits are used. The result is a finite double as far as the collector is
+/// concerned and cannot be either sentinel. No floating-point conversion is needed to probe it.
 fn encode_index(index: u32, attributes: PropertyAttributes) -> Value {
-    Value::from_f64(((u64::from(attributes.bits()) << 32) | u64::from(index)) as f64)
+    Value::from_bits((u64::from(attributes.bits()) << 32) | u64::from(index))
 }
 
 fn decode_index(word: Value) -> (u32, PropertyAttributes) {
-    let bits = word.as_f64() as u64;
+    let bits = word.to_raw();
     (bits as u32, PropertyAttributes::new((bits >> 32) as u8))
 }
 
@@ -86,15 +88,19 @@ fn is_element(word: Value) -> bool {
 }
 
 impl IndexedDictionary {
-    pub fn create(vm: &Vm) -> Gc<IndexedDictionary> {
-        vm.heap().allocate(|_| IndexedDictionary {
+    /// Allocate once for the elements the dictionary will hold after the pending store.
+    pub fn create(vm: &Vm, size: usize) -> Gc<IndexedDictionary> {
+        debug_assert!(size > 0);
+        let dictionary = vm.heap().allocate(|_| IndexedDictionary {
             header: CellHeader::for_class(Self::CLASS),
-            array_size: Cell::new(0),
             count: Cell::new(0),
+            non_default_count: Cell::new(0),
             used: Cell::new(0),
             capacity: Cell::new(0),
             table: ValueStorageSlot::null(),
-        })
+        });
+        dictionary.reserve(vm, size);
+        dictionary
     }
 
     fn index_word(&self, entry: u32) -> Value {
@@ -108,6 +114,14 @@ impl IndexedDictionary {
     }
 
     fn set_entry(&self, entry: u32, index_word: Value, value: Value) {
+        let old_word = self.index_word(entry);
+        if is_element(old_word) && decode_index(old_word).1 != DEFAULT_ATTRIBUTES {
+            self.non_default_count.set(self.non_default_count.get() - 1);
+        }
+        if is_element(index_word) && decode_index(index_word).1 != DEFAULT_ATTRIBUTES {
+            self.non_default_count.set(self.non_default_count.get() + 1);
+        }
+
         // SAFETY: As above.
         unsafe {
             let words = self.table.get().add(entry as usize * VALUES_PER_ENTRY);
@@ -126,9 +140,6 @@ impl IndexedDictionary {
     /// The entry that holds `index`, if any.
     fn find(&self, index: u32) -> Option<u32> {
         let capacity = self.capacity.get();
-        if capacity == 0 {
-            return None;
-        }
         let mut entry = self.home_entry(index);
         for _ in 0..capacity {
             let word = self.index_word(entry);
@@ -143,19 +154,20 @@ impl IndexedDictionary {
         None
     }
 
-    /// Makes the table big enough for one more element, rebuilding it without tombstones if it gets too full.
-    fn reserve_one(&self, vm: &Vm) {
-        let capacity = self.capacity.get();
-        // NB: The table stays at most three quarters full, counting tombstones, so every probe ends at a free entry.
-        if capacity != 0 && (self.used.get() + 1) * 4 <= capacity * 3 {
+    /// Keep a quarter of the entries free, counting tombstones as used so that probes always terminate.
+    fn reserve(&self, vm: &Vm, additional: usize) {
+        let capacity = self.capacity.get() as usize;
+        if self.used.get() as usize + additional <= capacity * 3 / 4 {
             return;
         }
-        // NB: The table never shrinks, so clearing tombstones can rebuild it in place.
-        let mut new_capacity = capacity.max(MIN_CAPACITY);
-        while (self.count.get() + 1) * 2 > new_capacity {
-            new_capacity *= 2;
-        }
-        self.rebuild(vm, new_capacity, Some);
+        let count = self.size() + additional;
+        let needed = (count + count.div_ceil(3)).next_power_of_two();
+        let new_capacity = capacity.max(needed).max(MIN_CAPACITY as usize);
+        self.rebuild(
+            vm,
+            u32::try_from(new_capacity).expect("a dictionary capacity fits in u32"),
+            Some,
+        );
     }
 
     /// Moves every element into a new table with `new_capacity` entries, under the index `map_index` gives it, leaving
@@ -194,6 +206,7 @@ impl IndexedDictionary {
         self.table.allocate(vm.heap(), words, FREE);
         self.capacity.set(new_capacity);
         self.count.set(0);
+        self.non_default_count.set(0);
         self.used.set(0);
         for entry in 0..old_capacity {
             // SAFETY: The entry is below the old capacity, so its words are within the old table.
@@ -214,7 +227,7 @@ impl IndexedDictionary {
     }
 
     /// Adds an element for `index`, which the table does not hold and has room for.
-    fn insert_new(&self, index: u32, value: Value, attributes: PropertyAttributes) {
+    pub(super) fn insert_new(&self, index: u32, value: Value, attributes: PropertyAttributes) {
         let capacity = self.capacity.get();
         let mut entry = self.home_entry(index);
         while is_element(self.index_word(entry)) {
@@ -245,10 +258,7 @@ impl IndexedDictionary {
 
     /// Whether every element has the default attributes.
     pub fn all_have_default_attributes(&self) -> bool {
-        (0..self.capacity.get()).all(|entry| {
-            let word = self.index_word(entry);
-            !is_element(word) || decode_index(word).1 == DEFAULT_ATTRIBUTES
-        })
+        self.non_default_count.get() == 0
     }
 
     pub fn has_index(&self, index: u32) -> bool {
@@ -256,18 +266,12 @@ impl IndexedDictionary {
     }
 
     pub fn get(&self, index: u32) -> Option<ValueAndAttributes> {
-        if index as usize >= self.array_size.get() {
-            return None;
-        }
         let entry = self.find(index)?;
         let (_, attributes) = decode_index(self.index_word(entry));
         Some(ValueAndAttributes::new(self.value_word(entry), attributes))
     }
 
     pub fn put(&self, vm: &Vm, index: u32, value: Value, attributes: PropertyAttributes) {
-        if index as usize >= self.array_size.get() {
-            self.array_size.set(index as usize + 1);
-        }
         let existing = self.find(index);
         if value.is_empty() {
             if let Some(entry) = existing {
@@ -279,87 +283,42 @@ impl IndexedDictionary {
             self.set_entry(entry, encode_index(index, attributes), value);
             return;
         }
-        self.reserve_one(vm);
+        self.reserve(vm, 1);
         self.insert_new(index, value, attributes);
     }
 
     pub fn remove(&self, index: u32) {
-        assert!((index as usize) < self.array_size.get());
         if let Some(entry) = self.find(index) {
             self.remove_entry(entry);
         }
     }
 
     pub fn take_first(&self, vm: &Vm) -> ValueAndAttributes {
-        assert!(self.array_size.get() > 0);
-        self.array_size.set(self.array_size.get() - 1);
-
-        let first = self.get_ignoring_size(0).unwrap_or_default();
-        let capacity = self.capacity.get();
-        if capacity != 0 {
-            self.rebuild(vm, capacity, |index| index.checked_sub(1));
-        }
+        let first = self.get(0).unwrap_or_default();
+        self.rebuild(vm, self.capacity.get(), |index| index.checked_sub(1));
         first
-    }
-
-    pub fn take_last(&self) -> ValueAndAttributes {
-        assert!(self.array_size.get() > 0);
-        self.array_size.set(self.array_size.get() - 1);
-
-        let Ok(last_index) = u32::try_from(self.array_size.get()) else {
-            return ValueAndAttributes::default();
-        };
-        let Some(entry) = self.find(last_index) else {
-            return ValueAndAttributes::default();
-        };
-        let (_, attributes) = decode_index(self.index_word(entry));
-        let last = ValueAndAttributes::new(self.value_word(entry), attributes);
-        self.remove_entry(entry);
-        last
-    }
-
-    fn get_ignoring_size(&self, index: u32) -> Option<ValueAndAttributes> {
-        let entry = self.find(index)?;
-        let (_, attributes) = decode_index(self.index_word(entry));
-        Some(ValueAndAttributes::new(self.value_word(entry), attributes))
     }
 
     pub fn size(&self) -> usize {
         self.count.get() as usize
     }
 
-    pub fn array_like_size(&self) -> usize {
-        self.array_size.get()
-    }
-
-    pub fn set_array_like_size(&self, new_size: usize) -> bool {
-        if new_size >= self.array_size.get() {
-            self.array_size.set(new_size);
-            return true;
+    /// Removing indices in descending order stops at the highest non-configurable element.
+    /// Return the length that leaves, which can be greater than the requested length.
+    pub fn truncate(&self, mut length: u32) -> u32 {
+        if !self.all_have_default_attributes() {
+            self.for_each(|index, element| {
+                if index >= length && !element.attributes.is_configurable() {
+                    length = index + 1;
+                }
+            });
         }
-
-        let mut highest_non_configurable_index = None;
-        self.for_each(|index, element| {
-            if index as usize >= new_size && !element.attributes.is_configurable() {
-                highest_non_configurable_index = highest_non_configurable_index.max(Some(index));
-            }
-        });
-
-        let failed = highest_non_configurable_index.is_some();
-        let truncation_boundary = highest_non_configurable_index.map_or(new_size, |index| index as usize + 1);
-
         for entry in 0..self.capacity.get() {
             let word = self.index_word(entry);
-            if !is_element(word) {
-                continue;
-            }
-            let (index, attributes) = decode_index(word);
-            if index as usize >= truncation_boundary && attributes.is_configurable() {
+            if is_element(word) && decode_index(word).0 >= length {
                 self.remove_entry(entry);
             }
         }
-
-        self.array_size.set(truncation_boundary);
-        !failed
+        length
     }
 }

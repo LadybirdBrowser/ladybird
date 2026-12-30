@@ -5242,9 +5242,10 @@ impl Object {
         unsafe { value_storage::release(heap, old_elements) };
     }
 
-    fn transition_to_dictionary(&self) {
+    fn transition_to_dictionary(&self, index: u32) {
         DeferGc::scope(self.vm(), |_| {
-            let dictionary = IndexedDictionary::create(self.vm());
+            let size = self.indexed_real_size() + usize::from(!self.indexed_has(index));
+            let dictionary = IndexedDictionary::create(self.vm(), size);
 
             let kind = self.indexed_storage_kind();
             if kind == IndexedStorageKind::Packed || kind == IndexedStorageKind::Holey {
@@ -5253,14 +5254,11 @@ impl Object {
                 for index in 0..count {
                     let value = self.indexed_element(index);
                     if !value.is_empty() {
-                        dictionary.put(self.vm(), index, value, DEFAULT_ATTRIBUTES);
+                        dictionary.insert_new(index, value, DEFAULT_ATTRIBUTES);
                     }
                 }
                 self.drop_indexed_storage();
             }
-
-            // Set the array_like_size on the dictionary
-            dictionary.set_array_like_size(self.indexed_array_like_size() as usize);
 
             self.set_indexed_dictionary(dictionary);
             self.indexed_storage_kind.set(IndexedStorageKind::Dictionary);
@@ -5295,26 +5293,17 @@ impl Object {
 
     #[inline(always)]
     pub fn indexed_get(&self, index: u32) -> Option<ValueAndAttributes> {
+        if index >= self.indexed_array_like_size() {
+            return None;
+        }
         match self.indexed_storage_kind() {
             IndexedStorageKind::None => None,
-            IndexedStorageKind::Packed => {
-                if index >= self.indexed_packed_element_count() {
-                    return None;
-                }
-                Some(ValueAndAttributes::new(self.indexed_element(index), DEFAULT_ATTRIBUTES))
-            }
-            IndexedStorageKind::Holey => {
-                if index >= self.indexed_array_like_size() {
-                    return None;
-                }
+            IndexedStorageKind::Packed | IndexedStorageKind::Holey => {
                 if index >= self.indexed_elements_capacity() {
                     return None;
                 }
                 let value = self.indexed_element(index);
-                if value.is_empty() {
-                    return None;
-                }
-                Some(ValueAndAttributes::new(value, DEFAULT_ATTRIBUTES))
+                (!value.is_empty()).then_some(ValueAndAttributes::new(value, DEFAULT_ATTRIBUTES))
             }
             IndexedStorageKind::Dictionary => self.indexed_dictionary().get(index),
         }
@@ -5322,33 +5311,27 @@ impl Object {
 
     #[cold]
     fn indexed_put_into_dictionary(&self, index: u32, value: Value, attributes: PropertyAttributes) {
-        let promote = {
-            let dictionary = self.indexed_dictionary();
-            let old_size = dictionary.size();
-            dictionary.put(self.vm(), index, value, attributes);
-            let length = dictionary.array_like_size();
-            self.set_indexed_array_like_size_field(length as u32);
-            // NB: Promote once the elements are dense enough. Only scan
-            //     attributes when crossing this threshold or filling the last
-            //     hole, so sparse writes do not repeatedly scan a dictionary
-            //     that has non-default attributes.
-            let becoming_dense = !are_dense_enough(old_size, length) && are_dense_enough(dictionary.size(), length);
-            let becoming_packed = old_size < length && dictionary.size() == length;
-            if !self.is_ecmascript_function_object()
-                && (becoming_dense || becoming_packed)
-                && dictionary.all_have_default_attributes()
-            {
-                Some(if dictionary.size() == length {
-                    IndexedStorageKind::Packed
-                } else {
-                    IndexedStorageKind::Holey
-                })
+        let dictionary = self.indexed_dictionary();
+        let old_size = dictionary.size();
+        dictionary.put(self.vm(), index, value, attributes);
+        if index >= self.indexed_array_like_size() {
+            self.set_indexed_array_like_size_field(index.checked_add(1).expect("an array index is below u32::MAX"));
+        }
+
+        // Only adding an element can increase the density. A dictionary with any non-default
+        // attributes cannot become dense, even when every slot is filled.
+        let length = self.indexed_array_like_size() as usize;
+        let size = dictionary.size();
+        if size > old_size
+            && dictionary.all_have_default_attributes()
+            && are_dense_enough(size, length)
+            && !self.is_ecmascript_function_object()
+        {
+            self.transition_to_dense(if size == length {
+                IndexedStorageKind::Packed
             } else {
-                None
-            }
-        };
-        if let Some(kind) = promote {
-            self.transition_to_dense(kind);
+                IndexedStorageKind::Holey
+            });
         }
     }
 
@@ -5368,12 +5351,6 @@ impl Object {
         length - filled > SPARSE_ARRAY_HOLE_THRESHOLD as usize && filled < length / SPARSE_ARRAY_DENSITY_RATIO
     }
 
-    fn indexed_put_dictionary_and_update_size(&self, index: u32, value: Value, attributes: PropertyAttributes) {
-        let dictionary = self.indexed_dictionary();
-        dictionary.put(self.vm(), index, value, attributes);
-        self.set_indexed_array_like_size_field(dictionary.array_like_size() as u32);
-    }
-
     pub fn indexed_put(&self, index: u32, value: Value, attributes: PropertyAttributes) {
         let kind = self.indexed_storage_kind();
         if kind == IndexedStorageKind::Dictionary {
@@ -5387,8 +5364,8 @@ impl Object {
             || self.is_ecmascript_function_object()
             || (needs_storage && self.should_grow_as_dictionary(index))
         {
-            self.transition_to_dictionary();
-            self.indexed_put_dictionary_and_update_size(index, value, attributes);
+            self.transition_to_dictionary(index);
+            self.indexed_put_into_dictionary(index, value, attributes);
             return;
         }
 
@@ -5454,40 +5431,25 @@ impl Object {
     }
 
     pub fn set_indexed_array_like_size(&self, new_size: usize) -> bool {
-        if new_size == self.indexed_array_like_size() as usize {
-            return true;
-        }
-
-        if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
-            let dictionary = self.indexed_dictionary();
-            let result = dictionary.set_array_like_size(new_size);
-            self.set_indexed_array_like_size_field(dictionary.array_like_size() as u32);
-            return result;
-        }
-
         let old_size = self.indexed_array_like_size();
         let new_size = u32::try_from(new_size).expect("an array-like size fits in u32");
-
-        if self.indexed_storage_kind() == IndexedStorageKind::None {
-            assert!(!self.is_ecmascript_function_object());
-            if new_size == 0 {
-                return true;
-            }
-            self.make_room_for_indexed_storage();
-            self.indexed_storage_kind.set(IndexedStorageKind::Holey);
-            self.set_indexed_array_like_size_field(new_size);
-            return true;
-        }
-
         if new_size > old_size {
-            if self.indexed_storage_kind() == IndexedStorageKind::Packed {
+            if self.indexed_storage_kind() == IndexedStorageKind::None {
+                assert!(!self.is_ecmascript_function_object());
+                self.make_room_for_indexed_storage();
+            }
+            if self.indexed_storage_kind() != IndexedStorageKind::Dictionary {
                 self.indexed_storage_kind.set(IndexedStorageKind::Holey);
             }
             self.set_indexed_array_like_size_field(new_size);
-            return true;
+        } else if new_size < old_size {
+            if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
+                let length = self.indexed_dictionary().truncate(new_size);
+                self.set_indexed_array_like_size_field(length);
+                return length == new_size;
+            }
+            self.truncate_indexed_elements(new_size);
         }
-
-        self.truncate_indexed_elements(new_size);
         true
     }
 
@@ -5582,14 +5544,14 @@ impl Object {
     }
 
     pub fn indexed_take_first(&self) -> ValueAndAttributes {
+        let length = self.indexed_array_like_size();
+        assert!(length > 0);
         if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
-            let dictionary = self.indexed_dictionary();
-            let result = dictionary.take_first(self.vm());
-            self.set_indexed_array_like_size_field(dictionary.array_like_size() as u32);
+            let result = self.indexed_dictionary().take_first(self.vm());
+            self.set_indexed_array_like_size_field(length - 1);
             return result;
         }
 
-        assert!(self.indexed_array_like_size() > 0);
         if self.indexed_storage_kind() == IndexedStorageKind::None {
             self.set_indexed_array_like_size_field(self.indexed_array_like_size() - 1);
             return ValueAndAttributes::default();
@@ -5622,17 +5584,15 @@ impl Object {
     }
 
     pub fn indexed_take_last(&self) -> ValueAndAttributes {
-        if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
-            let dictionary = self.indexed_dictionary();
-            let result = dictionary.take_last();
-            self.set_indexed_array_like_size_field(dictionary.array_like_size() as u32);
-            return result;
-        }
-
         assert!(self.indexed_array_like_size() > 0);
         let new_size = self.indexed_array_like_size() - 1;
         let last = self.indexed_get(new_size).unwrap_or_default();
-        self.truncate_indexed_elements(new_size);
+        if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
+            self.indexed_dictionary().remove(new_size);
+            self.set_indexed_array_like_size_field(new_size);
+        } else {
+            self.truncate_indexed_elements(new_size);
+        }
         last
     }
 
