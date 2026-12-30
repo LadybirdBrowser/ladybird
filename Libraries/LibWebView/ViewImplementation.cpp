@@ -1160,6 +1160,8 @@ void ViewImplementation::request_discard(DiscardReason reason)
         // the snapshot. A hidden page can still scroll itself while the UI decides.
         if (supports_discarding())
             return did_request_discard(m_discard_generation);
+        if (Application::web_content_options().is_test_mode == IsTestMode::Yes && ExtensionTabs::request_discard_for_testing(*this, m_discard_generation))
+            return;
     }
     save_history_for_discard();
 }
