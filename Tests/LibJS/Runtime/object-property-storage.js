@@ -84,6 +84,50 @@ test("holey arrays and arrays that go through dictionary storage", () => {
     expect(object[1]).toBe("b");
 });
 
+test("sparse indices and attributes survive growth, deletion and collection", () => {
+    const array = Array.from({ length: 1024 }, (_, i) => ({ i }));
+    delete array[1];
+    Object.defineProperty(array, 0, { value: "zero", writable: false, enumerable: false, configurable: false });
+    for (let i = 0; i < 2048; ++i) array[4096 * (i + 1)] = { i };
+    for (let i = 0; i < 2048; i += 2) delete array[4096 * (i + 1)];
+    array[4294967294] = "last";
+    array[4294967295] = "named";
+    gc();
+
+    expect(array.length).toBe(4294967295);
+    expect(array[0]).toBe("zero");
+    expect(1 in array).toBeFalse();
+    expect(array[1023].i).toBe(1023);
+    expect(4096 in array).toBeFalse();
+    expect(array[8192].i).toBe(1);
+    expect(array[4294967294]).toBe("last");
+    expect(Object.keys(array)).not.toContain("0");
+    expect(Reflect.set(array, "length", 0)).toBeFalse();
+    expect(array.length).toBe(1);
+    expect(array[0]).toBe("zero");
+    expect(4294967294 in array).toBeFalse();
+    expect(array[4294967295]).toBe("named");
+});
+
+test("growing and truncating past elements with different attributes", () => {
+    const array = [];
+    Object.defineProperty(array, 7, { value: 7, configurable: false, enumerable: true });
+    Object.defineProperty(array, 3, { value: 3, configurable: false });
+    Object.defineProperty(array, 9, { get: () => 99, configurable: true });
+    for (let i = 0; i < 2048; ++i) {
+        if (!(i in array)) array[i] = i;
+    }
+    expect(array[9]).toBe(99);
+    expect(Reflect.set(array, "7", 8)).toBeFalse();
+    expect(Reflect.set(array, "length", 2)).toBeFalse();
+    expect(array.length).toBe(8);
+    expect(9 in array).toBeFalse();
+    expect(Object.keys(array)).toEqual(["0", "1", "2", "4", "5", "6", "7"]);
+    array.push(8);
+    expect(array.pop()).toBe(8);
+    expect(Reflect.deleteProperty(array, "3")).toBeFalse();
+});
+
 test("array storage replaced by array operations", () => {
     const array = Array.from({ length: 2000 }, (_, i) => ({ i }));
     gc();
