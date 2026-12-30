@@ -78,6 +78,7 @@ use crate::dom::character_data::replace_data;
 use crate::dom::element_core::ELEMENT_STATE_OPEN_IN_PARSER;
 use crate::dom::element_factory::ElementRegistry;
 use crate::dom::element_factory::create_an_element;
+use crate::dom::element_factory::create_body_element;
 use crate::dom::element_factory::with_qualified_name;
 use crate::dom::hooks;
 use crate::dom::insert::insert;
@@ -2630,6 +2631,34 @@ pub unsafe extern "C" fn rust_html_parse_html_fragment(
         None,
     );
     NonNull::from(fragment.cell())
+}
+
+/// Steps 3 to 6 of the createContextualFragment() method steps, given `node`: the element that is the context of the
+/// fragment.
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-range-createcontextualfragment
+pub(crate) fn context_element_of_contextual_fragment(main_thread: &mut MainThread<'_>, node: NodeRef) -> NodeRef {
+    // 3. Let element be null.
+    // 4. If node implements Element, set element to node.
+    // 5. Otherwise, if node implements Text or Comment, set element to node's parent element.
+    let element = if node.is_element() {
+        Some(node)
+    } else if node.class_id().is_a(NodeClassId::Text) || node.class_id().is_a(NodeClassId::Comment) {
+        node.parent().filter(|parent| parent.is_element())
+    } else {
+        None
+    };
+
+    // 6. If element is null or all of the following are true:
+    //    - element's node document is an HTML document;
+    //    - element's local name is "html"; and
+    //    - element's namespace is the HTML namespace,
+    //    then set element to the result of creating an element given node's node document, "body", and the HTML
+    //    namespace.
+    element
+        .filter(|element| {
+            element.class_id() != NodeClassId::HTMLHtmlElement || !element.document_core().is_html_document()
+        })
+        .unwrap_or_else(|| create_body_element(main_thread, node.document(), None))
 }
 
 /// Runs the parser until it runs out of input or pauses.

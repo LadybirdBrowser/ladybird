@@ -18,6 +18,7 @@ use crate::dom::character_data::word_segmenter;
 use crate::dom::cssom_view::{self, LayoutMetric, ScrollBox, host_of};
 use crate::dom::dispatch;
 use crate::dom::document::{UpdateLayoutReason, update_layout_if_needed_for_node};
+use crate::dom::element_factory::create_element_in_html_namespace;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::hooks::TextControlStep;
@@ -25,6 +26,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::queries::descendant_text_content;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
 use crate::editing::command_table::EditingCommand;
@@ -41,6 +43,7 @@ use crate::html::html_text_area_element;
 use crate::html::input::has_newline;
 use crate::html::input_shadow_tree;
 use crate::html::key_input::{InputEventsTarget, InputEventsTargetMovement};
+use crate::html::parser::{ParserScriptingMode, parse_html_fragment};
 use crate::html::text_control::INPUT_HAS_UNCOMMITTED_CHANGES;
 use crate::html::text_control::SELECTION_DIRECTION_BACKWARD;
 use crate::html::text_control::SELECTION_DIRECTION_FORWARD;
@@ -499,7 +502,17 @@ pub(crate) fn edit_text_control(
         EditingCommand::InsertHTML => {
             // NB: A text control can only contain text, so insert the text of the HTML. Parse it with a div as the
             //     context element, since a textarea as the context element would parse it as text.
-            let text = hooks::text_content_of_html_fragment(main_thread, control.document(), value);
+            let context = create_element_in_html_namespace(main_thread, control.document(), &ak::fly_string!("div"));
+            let fragment = parse_html_fragment(
+                main_thread,
+                context,
+                value.as_units().into(),
+                false,
+                ParserScriptingMode::Inert,
+                true,
+                None,
+            );
+            let text = descendant_text_content(main_thread, fragment);
             handle_insert(main_thread, control, &ak::fly_string!("insertText"), &text);
         }
         EditingCommand::InsertLineBreak => handle_insert(
