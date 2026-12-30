@@ -8,20 +8,18 @@
 
 //! StaticRange, https://dom.spec.whatwg.org/#interface-staticrange
 
-use core::ffi::c_void;
 use core::mem::offset_of;
 
 use libjs_rust::api::{Trace, Vm, wrappable_of};
-use libweb_rust::dom::bindings::{self as dom_bindings, OnMainThread, OnMainThreadByContract};
+use libweb_rust::dom::bindings::{self as dom_bindings, OnMainThread};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::range::{RangeCore, new_static_range_core};
 
 use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::abstract_range::AbstractRange;
 
@@ -115,29 +113,4 @@ impl StaticRange {
             (end_container.cell(), init.end_offset),
         ))
     }
-}
-
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_dom_static_range_create(
-    start_container: &NodeCell,
-    start_offset: u32,
-    end_container: &NodeCell,
-    end_offset: u32,
-) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, cx) = unsafe {
-        (
-            vm_of_cell(core::ptr::from_ref(start_container).cast()),
-            OnMainThreadByContract::new(),
-        )
-    };
-    cell_into_abi(StaticRange::create(
-        vm,
-        cx,
-        (start_container, start_offset),
-        (end_container, end_offset),
-    ))
 }

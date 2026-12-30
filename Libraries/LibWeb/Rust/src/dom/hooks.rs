@@ -421,8 +421,6 @@ pub(crate) fn input_step_with(
 pub enum TextControlStep {
     /// Lays out the document of the target, and scrolls the cursor of the target into view in the target only.
     ScrollCursorIntoView,
-    /// Scrolls the cursor of the target into view in the scrolling boxes around the target, which has a text node.
-    ScrollCursorIntoViewInScrollingBoxes,
     /// Answers whether the cursor of the target scrolls into view as the user changes its selection, which it doesn't
     /// while the user selects with the mouse.
     UserSelectionScrollsCursorIntoView,

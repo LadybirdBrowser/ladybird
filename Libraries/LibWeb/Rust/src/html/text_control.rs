@@ -14,6 +14,7 @@
 
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::entry_node::EntryNode;
+use crate::dom::scroll_hooks;
 use core::cell::Cell;
 use core::ptr::NonNull;
 
@@ -402,14 +403,16 @@ fn scroll_cursor_into_view(main_thread: &mut MainThread<'_>, text_control: NodeR
 //          edits it, as near as it takes and respecting their scroll padding.
 fn reveal_cursor_in_scrolling_boxes(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
     // NB: A control that lost focus during the edit leaves the scrolling boxes to the control that took it.
-    if !is_focused(text_control) || !text_node(&text_control).is_some_and(|text_node| text_node.is_connected()) {
+    if !is_focused(text_control) {
         return;
     }
-    hooks::text_control_step(
-        main_thread,
-        text_control,
-        TextControlStep::ScrollCursorIntoViewInScrollingBoxes,
-    );
+    let Some(text_node) = text_node(&text_control).filter(|text_node| text_node.is_connected()) else {
+        return;
+    };
+    let offset = text_control_core(&text_control).selection_end.get();
+    let length = text_node.read(main_thread).length();
+    let offset = offset.min(u32::try_from(length).unwrap_or(u32::MAX));
+    (scroll_hooks::hooks().scroll_caret_into_view)(text_node.cell(), offset);
 }
 
 /// Reveals the cursor of `text_control` after the user edited its value.

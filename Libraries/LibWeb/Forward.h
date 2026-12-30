@@ -310,7 +310,6 @@ class Position;
 class ProcessingInstruction;
 class Range;
 class ShadowRoot;
-class StaticRange;
 class Text;
 class XMLDocument;
 

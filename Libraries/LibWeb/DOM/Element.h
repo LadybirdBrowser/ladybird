@@ -49,14 +49,9 @@ enum class ScrollLogicalPosition : u8;
 
 namespace Web::DOM {
 
-enum class ScrollIntoViewMode : u8 {
-    Always,
-    IfNeeded,
-};
-
-// Scrolls the element into view as scrollIntoView() does, or where it is null, scrolls the target range into view, see
+// Scrolls the element into view as scrollIntoView() does, see
 // Bindings/Rust/src/html/navigable_scrolling/scroll_into_view.rs.
-extern "C" void web_dom_scroll_into_view(Node*, AbstractRange const*, Bindings::ScrollBehavior, Bindings::ScrollLogicalPosition block, Bindings::ScrollLogicalPosition inline_, ScrollIntoViewMode = ScrollIntoViewMode::Always);
+extern "C" void web_dom_scroll_into_view(Node&, Bindings::ScrollBehavior, Bindings::ScrollLogicalPosition block, Bindings::ScrollLogicalPosition inline_);
 
 // NB: For callers outside LibWeb, which cannot link against an export of the Rust crates directly.
 WEB_API void scroll_element_into_view(Element&, Bindings::ScrollBehavior, Bindings::ScrollLogicalPosition block, Bindings::ScrollLogicalPosition inline_);

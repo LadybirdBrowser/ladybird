@@ -1578,25 +1578,6 @@ pub fn range_get_bounding_client_rect(cx: impl OnMainThread, range: &RangeCell) 
     range_bounding_client_rect(&mut main_thread, range)
 }
 
-/// The rects that getClientRects() answers for `range`, handed to `push_rect` in order, for C++.
-///
-/// # Safety
-///
-/// The range must be live, the call must be made on the main thread, and the callback must be sound to call with
-/// `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_client_rects(
-    range: &RangeCell,
-    context: *mut core::ffi::c_void,
-    push_rect: unsafe extern "C" fn(*mut core::ffi::c_void, ClientRect),
-) {
-    // SAFETY: Guaranteed by the caller.
-    for rect in unsafe { range_get_client_rects(crate::dom::bindings::OnMainThreadByContract::new(), range) } {
-        // SAFETY: Guaranteed by the caller; the consumer copies the plain-data rect synchronously.
-        unsafe { push_rect(context, rect) };
-    }
-}
-
 /// Whether one of the rects that getClientRects() answers for `range`, a live range or a StaticRange, contains the point
 /// (`x`, `y`), in the coordinates of the viewport.
 pub fn range_client_rects_contain_point(cx: impl OnMainThread, range: &RangeCell, x: f64, y: f64) -> bool {

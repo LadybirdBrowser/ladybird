@@ -270,7 +270,7 @@ bool show_validation_message(HTMLElement& element)
     // A focus handler can hide the anchor. Keep the focus decision, and omit the prompt for the hidden field.
     if (!DOM::RustFFI::rust_dom_check_visibility(&anchor))
         return true;
-    DOM::web_dom_scroll_into_view(&anchor, nullptr, Bindings::ScrollBehavior::Instant, Bindings::ScrollLogicalPosition::Nearest, Bindings::ScrollLogicalPosition::Nearest);
+    DOM::web_dom_scroll_into_view(anchor, Bindings::ScrollBehavior::Instant, Bindings::ScrollLogicalPosition::Nearest, Bindings::ScrollLogicalPosition::Nearest);
 
     auto& document = anchor.document();
     auto navigable = document.navigable();

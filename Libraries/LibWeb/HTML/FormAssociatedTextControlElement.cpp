@@ -9,7 +9,6 @@
 
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Position.h>
-#include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -111,31 +110,12 @@ static void scroll_cursor_into_view(FormAssociatedTextControlElement& text_contr
     Painting::scroll_text_offset_into_view(read, *text_node, core.selection_end, static_cast<TextAffinity>(core.selection_end_affinity), scroll_block_direction);
 }
 
-static void scroll_cursor_into_view_in_scrolling_boxes(DOM::Text& text_node, WebIDL::UnsignedLong selection_end)
-{
-    auto offset = min<WebIDL::UnsignedLong>(selection_end, text_node.length());
-    // OPTIMIZATION: A live range would stay registered with the document until it is garbage collected, and every change
-    //               to the DOM would have to adjust it until then.
-    auto cursor = DOM::StaticRange::create(text_node, offset, text_node, offset);
-    // NB: A cursor on an empty line has no client rect to bring into view, and the text control already shows it.
-    bool cursor_has_rect = false;
-    DOM::RustFFI::rust_dom_range_client_rects(cursor.ptr(), &cursor_has_rect, [](void* has_rect, DOM::RustFFI::ClientRect) {
-        *static_cast<bool*>(has_rect) = true;
-    });
-    if (!cursor_has_rect)
-        return;
-    DOM::web_dom_scroll_into_view(nullptr, cursor.ptr(), Bindings::ScrollBehavior::Instant, Bindings::ScrollLogicalPosition::Nearest, Bindings::ScrollLogicalPosition::Nearest);
-}
-
 bool run_text_control_step(FormAssociatedTextControlElement& text_control, DOM::RustFFI::TextControlStep step)
 {
     auto& document = text_control.document();
     switch (step) {
     case DOM::RustFFI::TextControlStep::ScrollCursorIntoView:
         scroll_cursor_into_view(text_control);
-        return false;
-    case DOM::RustFFI::TextControlStep::ScrollCursorIntoViewInScrollingBoxes:
-        scroll_cursor_into_view_in_scrolling_boxes(*text_control_text_node(text_control), text_control_core(text_control).selection_end);
         return false;
     case DOM::RustFFI::TextControlStep::UserSelectionScrollsCursorIntoView: {
         auto navigable = text_control.navigable();
