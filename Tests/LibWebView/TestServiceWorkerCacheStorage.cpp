@@ -587,8 +587,15 @@ TEST_CASE(a_deletion_that_removes_nothing_is_not_a_write)
         EXPECT(delete_(storage, example, open(storage, example, "changed"_utf16), request("https://example.com/a"sv)).get<bool>());
     }
 
+    // A failed startup read must not look like an empty store or allow reuse of a cache ID.
     ServiceWorkerCacheStorage storage;
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE ServiceWorkerCaches RENAME COLUMN last_write TO unavailable;"sv));
     storage.load_stored_caches(*store);
+    EXPECT(storage.remove_caches_written_since(after_the_writes).is_error());
+    auto result = storage.perform(example, client(), { CacheStorageNameRequest { .operation = CacheStorageNameOperation::Open, .cache_name = "new"_utf16 } });
+    EXPECT(result.has<CacheStorageError>() && result.get<CacheStorageError>() == CacheStorageError::InvalidStateError);
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE ServiceWorkerCaches RENAME COLUMN unavailable TO last_write;"sv));
+
     TRY_OR_FAIL(storage.remove_caches_written_since(after_the_writes));
     EXPECT(names(storage, example) == (Vector { "unchanged"_utf16 }));
     EXPECT(TRY_OR_FAIL(store->load_caches()).caches.size() == 1);

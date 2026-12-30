@@ -782,6 +782,12 @@ void ServiceWorkerRegistry::schedule_job(ServiceWorkerClientEnvironment const& c
         return;
     }
 
+    // Do not assign new IDs until we know which registrations and workers are on disk.
+    if (!ensure_stored_registrations_loaded()) {
+        reply(ServiceWorkerJobError::TypeError);
+        return;
+    }
+
     // https://w3c.github.io/ServiceWorker/#create-job-algorithm
     // 1. Let job be a new job.
     // 2. Set job's job type to jobType.
@@ -2047,12 +2053,7 @@ void ServiceWorkerRegistry::activate(Registration& registration)
     //    3. If readyPromise is pending, resolve readyPromise with the result of getting the service worker registration
     //       object that represents registration in readyPromise's relevant settings object.
     // NB: The clients whose ready promises are pending have asked for the registration to resolve them with.
-    m_ready_requests.remove_all_matching([&](ReadyRequest const& ready_request) {
-        if (match_service_worker_registration(ready_request.partition, ready_request.creation_url) != &registration)
-            return false;
-        ready_request.reply(snapshot_of(registration));
-        return true;
-    });
+    resolve_ready_requests();
 
     // 8. For each service worker client client who is using registration:
     auto active_worker_descriptor = *descriptor_of(active_worker.id);
@@ -3549,6 +3550,17 @@ void ServiceWorkerRegistry::get_registrations(ServiceWorkerClientEnvironment con
     reply(snapshots);
 }
 
+void ServiceWorkerRegistry::resolve_ready_requests()
+{
+    m_ready_requests.remove_all_matching([&](ReadyRequest const& request) {
+        auto const* registration = match_service_worker_registration(request.partition, request.creation_url);
+        if (!registration || !registration->active_worker.has_value())
+            return false;
+        request.reply(snapshot_of(*registration));
+        return true;
+    });
+}
+
 // https://w3c.github.io/ServiceWorker/#navigator-service-worker-ready
 void ServiceWorkerRegistry::get_ready_registration(ServiceWorkerClientEnvironment const& client, URL::URL creation_url, IPC::Reply<Web::ServiceWorker::ServiceWorkerRegistrationSnapshot> reply)
 {
@@ -3660,6 +3672,9 @@ ErrorOr<void> ServiceWorkerRegistry::delete_pending_registrations_for(Registrati
 
 ErrorOr<void> ServiceWorkerRegistry::clear_registrations_matching(Function<bool(Partition const&, UnixDateTime)> const& matches)
 {
+    if (!ensure_stored_registrations_loaded())
+        return Error::from_string_literal("Could not load stored service worker registrations");
+
     Vector<NonnullOwnPtr<Registration>> registrations_to_clear;
     auto take_matching = [&](NonnullOwnPtr<Registration>& registration) {
         if (!matches(registration->key.partition, registration->last_write))
@@ -3870,6 +3885,13 @@ void ServiceWorkerRegistry::load_stored_caches()
         m_cache_storage.load_stored_caches(*store);
 }
 
+bool ServiceWorkerRegistry::ensure_stored_registrations_loaded()
+{
+    if (m_registration_load_failed)
+        load_stored_registrations();
+    return !m_registration_load_failed;
+}
+
 void ServiceWorkerRegistry::load_stored_registrations()
 {
     load_stored_registrations([](Partition const&) { return true; });
@@ -3881,6 +3903,7 @@ void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition co
     if (!store)
         return;
     auto stored = store->load_registrations();
+    m_registration_load_failed = stored.is_error();
     if (stored.is_error()) {
         warnln("Unable to load the stored service worker registrations: {}", stored.error());
         return;
@@ -3993,6 +4016,10 @@ void ServiceWorkerRegistry::continue_activation_of_loaded_registrations(Vector<S
         if (registration->waiting_worker.has_value())
             activate(*registration);
     }
+
+    // A client may have asked for ready while the store was unavailable. A worker that was
+    // already active on disk won't go through activate() again when the load succeeds.
+    resolve_ready_requests();
 }
 
 void ServiceWorkerRegistry::discard_service_worker(ServiceWorkerId worker_id)
@@ -4011,6 +4038,8 @@ void ServiceWorkerRegistry::discard_service_worker(ServiceWorkerId worker_id)
 
 void ServiceWorkerRegistry::reload_stored_registrations_for_testing(URL::Origin const& top_level_origin)
 {
+    if (!ensure_stored_registrations_loaded())
+        return;
     auto is_of_test = is_partition_of_test(top_level_origin);
     store_changed_registrations();
 

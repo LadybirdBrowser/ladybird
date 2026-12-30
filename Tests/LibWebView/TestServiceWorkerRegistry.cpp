@@ -95,7 +95,13 @@ TEST_CASE(clearing_site_data_clears_the_registrations_that_changed_since_a_time)
 
     auto& session = WebView::Application::default_session();
     session.service_worker_store = move(owned_store);
+
+    // A clear must report the startup read failure and retry the read once the store is available.
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE ServiceWorkerRegistrations RENAME COLUMN last_write TO unavailable;"sv));
     session.service_worker_registry->load_stored_registrations();
+    EXPECT(session.service_worker_registry->clear_registrations_since(UnixDateTime::epoch()).is_error());
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE ServiceWorkerRegistrations RENAME COLUMN unavailable TO last_write;"sv));
+    TRY_OR_FAIL(session.service_worker_registry->clear_registrations_since(UnixDateTime::latest()));
     Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
 
     // If the deletion of one scope fails, the other scopes should still be removed.
@@ -142,7 +148,7 @@ function claim() {
 constexpr auto plain_page = R"html(<!DOCTYPE html><script>
 window.marker = 0;
 let looks = 0;
-setInterval(() => {
+window.titleTimer = setInterval(() => {
     document.title = `${navigator.serviceWorker.controller ? "controlled" : "uncontrolled"} ${window.marker} ${++looks}`;
 }, 5);
 </script>)html"sv;
@@ -353,7 +359,7 @@ static void worker_of_a_restarted_private_session_claims_only_clients_of_its_ses
     TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = OFF;"sv));
 
     // Registering again now removes the old row and stores its replacement.
-    since = UnixDateTime::now();
+    since = UnixDateTime::from_milliseconds_since_epoch(UnixDateTime::now().milliseconds_since_epoch());
     registering_tab->reload();
     VERIFY(Test::spin_until([&] { return registering_tab->title() == "ready"sv; }));
     registering_tab->run_javascript("claim();"_string);
@@ -375,12 +381,31 @@ static void worker_of_a_restarted_private_session_claims_only_clients_of_its_ses
     EXPECT_EQ(stored_scopes(store).size(), 1u);
     TRY_OR_FAIL(database->execute_raw("DROP TRIGGER refuse_clear;"sv));
 
-    // The replacement already has the right timestamp on disk. A retry
-    // after shutdown needs no information from the first registry.
     registry = make<WebView::ServiceWorkerRegistry>(*session);
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE ServiceWorkerRegistrations RENAME COLUMN last_write TO unavailable;"sv));
     registry->load_stored_registrations();
-    EXPECT(registry->clear_site_data_since(UnixDateTime::now() + AK::Duration::from_seconds(60)));
-    EXPECT_EQ(stored_scopes(store).size(), 1u);
+
+    // Ask for ready before the registry can read the stored worker. Each getRegistration() makes a
+    // round trip to the registry so we can check the result without waiting on a promise that may hang.
+    tab_of_the_same_session->run_javascript(R"js(
+        clearInterval(window.titleTimer);
+        navigator.serviceWorker.ready.then(registration => window.readyRegistration = registration);
+        navigator.serviceWorker.getRegistration().then(registration => document.title = registration ? "found" : "waiting");
+    )js"_string);
+    VERIFY(Test::spin_until([&] { return tab_of_the_same_session->title().is_one_of("found"sv, "waiting"sv); }));
+    EXPECT_EQ(tab_of_the_same_session->title(), "waiting"sv);
+
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE ServiceWorkerRegistrations RENAME COLUMN unavailable TO last_write;"sv));
+    EXPECT(registry->clear_site_data_since(since + AK::Duration::from_seconds(120)));
+    Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+    tab_of_the_same_session->run_javascript(R"js(
+        navigator.serviceWorker.getRegistration().then(registration => {
+            document.title = registration?.active && registration === window.readyRegistration ? "ready" : "failed";
+        });
+    )js"_string);
+    VERIFY(Test::spin_until([&] { return tab_of_the_same_session->title().is_one_of("ready"sv, "failed"sv); }));
+    EXPECT_EQ(tab_of_the_same_session->title(), "ready"sv);
+
     EXPECT(registry->clear_site_data_since(since));
     EXPECT(stored_scopes(store).is_empty());
 
