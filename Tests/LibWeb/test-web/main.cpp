@@ -1681,7 +1681,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     auto const& browser_options = TestWeb::Application::browser_options();
     Web::DevicePixelSize window_size { browser_options.window_width, browser_options.window_height };
 
-    app->test_root_path = LexicalPath::absolute_path(TRY(FileSystem::current_working_directory()), app->test_root_path);
+    app->test_root_path = TRY(FileSystem::real_path(app->test_root_path));
 
     app->results_directory = LexicalPath::absolute_path(TRY(FileSystem::current_working_directory()), app->results_directory);
     TRY(Core::Directory::create(app->results_directory, Core::Directory::CreateDirectories::Yes));
