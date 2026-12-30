@@ -74,6 +74,8 @@ pub enum Timer {
     RemoteLayerAwaitsFrame(u64),
     CanvasesComeToRest,
     CanvasFrameIsDueForCapture,
+    /// WebGL contexts that were used lately are checked for errors that the GPU met after their last calls.
+    CheckOfWebGLContexts,
     UnpaintedVideoSinksAreDueForUpdate,
     /// A still image is decoded that waited to be, or lets go of its pixels.
     StillImagesAreDue,

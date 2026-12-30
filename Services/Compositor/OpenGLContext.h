@@ -13,6 +13,7 @@
 #include <AK/RefPtr.h>
 #include <AK/StringView.h>
 #include <AK/Vector.h>
+#include <Compositor/CompositorCoreRustFFI.h>
 #include <Compositor/PaintingSurface.h>
 #include <Compositor/PresentableSurface.h>
 #include <LibCompositing/WebGL/Types.h>
@@ -62,6 +63,10 @@ public:
     ~OpenGLContext();
 
     void make_current();
+    // Whether ANGLE lost the context, which has to be the one that was made current last.
+    bool is_lost();
+    RustFFI::ContextLoss loss();
+    RustFFI::ContextLoss loss_while_idle();
 
     // Makes everything drawn so far visible to readers of the drawing buffer's surface.
     void flush_drawing_buffer();
@@ -100,6 +105,7 @@ private:
     WebGLVersion m_webgl_version;
     [[maybe_unused]] DrawingBufferOptions m_drawing_buffer_options;
 
+    bool make_current_unless_lost();
     void free_surface_resources();
     void free_color_buffer(ColorBuffer&);
     void wait_for_copy_out_of_upload_color_buffer();

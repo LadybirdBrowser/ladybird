@@ -24,6 +24,7 @@ use libgfx_rust::{IntRect, IntSize};
 use libweb_rust::compositor::connection::CompositorConnection;
 use std::rc::Rc;
 
+use super::context_loss::lose_context_of_canvas;
 use super::proxy::transport::{ReadPixelsResult, SharedMemory, Transport};
 use super::state::MAX_WEBGL_DRAWING_BUFFER_DIMENSION;
 use crate::compositor_connection::SharedBuffer;
@@ -180,13 +181,13 @@ impl Transport for RemoteContext {
         }
     }
 
-    fn set_shared_command_buffer(&self, buffer: &SharedBuffer) {
-        if let Some(canvas_id) = self.canvas_id.get() {
+    fn set_shared_command_buffer(&self, buffer: &SharedBuffer) -> bool {
+        self.canvas_id.get().is_some_and(|canvas_id| {
             self.connection.post_or_lose_compositor(WebglSetCommandBuffer {
                 canvas_id,
                 command_buffer: buffer.for_message(),
-            });
-        }
+            })
+        })
     }
 
     fn send_commands_from_shared_buffer(
@@ -257,6 +258,11 @@ impl Transport for RemoteContext {
             canvas_id,
             request: request.to_vec(),
         }) {
+            // NB: Only a context that GL has lost gets an empty reply. The message that says so waits its turn, but the
+            //     page can ask for the error of the context right after this call.
+            if response.reply.is_empty() {
+                lose_context_of_canvas(canvas_id.0);
+            }
             reply.extend_from_slice(&response.reply);
         }
     }

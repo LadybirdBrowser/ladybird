@@ -53,6 +53,7 @@ pub struct FfiCompositorConnectionHost {
         extern "C" fn(node_id: i64, node_kind: u8, pseudo_element_type: u8, vertical: bool, hidden: bool),
     /// Paints the contexts, and hands over their frames before it returns.
     pub paint_contexts_for_screenshot: extern "C" fn(context_ids: Span<'_, u64>),
+    pub did_lose_webgl_context: extern "C" fn(canvas_id: u64),
     pub placeholder_canvas_committed: extern "C" fn(canvas_id: u64, size: IntSize, origin_clean: bool),
 }
 

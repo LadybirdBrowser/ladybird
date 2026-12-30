@@ -19,8 +19,8 @@ pub(crate) struct ReadPixelsResult {
     pub(crate) rows: i32,
 }
 
-/// A call can find the replayer gone. The host then marks every context lost before the call returns, the one that
-/// made the call included. That is all a call does to the recorder that made it: it neither records, nor flushes,
+/// A call can find the replayer gone, or the context lost in it. The host then marks every context lost before the call
+/// returns, or that context. That is all a call does to the recorder that made it: it neither records, nor flushes,
 /// nor runs script.
 pub(crate) trait Transport {
     type SharedMemory: SharedMemory;
@@ -40,8 +40,8 @@ pub(crate) trait Transport {
     fn destroy_context(&self);
 
     /// Makes the memory the shared command buffer of the context: a `u64` that the replayer stores the sequence
-    /// number of the last flush that it executed in, and a region of records.
-    fn set_shared_command_buffer(&self, buffer: &Self::SharedMemory);
+    /// number of the last flush that it executed in, and a region of records. False if the replayer won't get it.
+    fn set_shared_command_buffer(&self, buffer: &Self::SharedMemory) -> bool;
     /// `offset` is into the region of records.
     fn send_commands_from_shared_buffer(
         &self,

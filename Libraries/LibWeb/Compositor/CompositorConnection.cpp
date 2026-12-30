@@ -23,6 +23,11 @@
 // Defined in Bindings/Rust/src/html/html_canvas_element.rs.
 extern "C" void web_html_placeholder_canvas_frame_committed(u64 canvas_id, Gfx::IntSize, bool origin_clean);
 
+extern "C" {
+
+void web_webgl_lose_context_of_canvas(u64 canvas_id);
+}
+
 namespace Web::Compositor {
 
 static CompositorConnectionClient& client_of(void* client)
@@ -118,6 +123,7 @@ ErrorOr<NonnullRefPtr<CompositorConnection>> CompositorConnection::create(IPC::C
         .animated_content_moved_under_pointer = animated_content_moved_under_pointer,
         .overlay_scrollbar_visibility_changed = overlay_scrollbar_visibility_changed,
         .paint_contexts_for_screenshot = paint_contexts_for_screenshot,
+        .did_lose_webgl_context = web_webgl_lose_context_of_canvas,
         .placeholder_canvas_committed = web_html_placeholder_canvas_frame_committed,
     };
     CompositorConnection const* connection = nullptr;

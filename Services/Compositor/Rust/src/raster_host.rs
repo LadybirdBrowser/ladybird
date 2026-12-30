@@ -18,8 +18,8 @@ use crate::resources::{ContextResources, DecodedImageFrame, DrawnResources, Imag
 use crate::surfaces::painting_surface::{PaintingSurface, PixelRange, TargetState};
 use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfacePool};
 use crate::webgl::host::{
-    ContextOptions, DefaultBuffers, ImageConversion, ImageConversionOutcome, ImageCopy, MappedMemory, PresentOutcome,
-    WebGLHost,
+    ContextLoss, ContextOptions, DefaultBuffers, ImageConversion, ImageConversionOutcome, ImageCopy, MappedMemory,
+    PresentOutcome, WebGLHost,
 };
 use crate::window_server::{VideoFrameForWindowServer, frame_has_surface};
 use ak::time::{Duration, MonotonicTime};
@@ -353,6 +353,8 @@ pub struct FfiRasterHost {
     pub destroy_webgl_context: unsafe extern "C" fn(*mut c_void, u64, CanvasId),
     /// Makes the GL context of the client's canvas current, and writes its default framebuffer and renderbuffer.
     pub make_webgl_context_current: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut DefaultBuffers),
+    pub webgl_context_loss: unsafe extern "C" fn(*mut c_void, u64, CanvasId) -> ContextLoss,
+    pub idle_webgl_context_loss: unsafe extern "C" fn(*mut c_void, u64, CanvasId) -> ContextLoss,
     pub resolve_webgl_drawing_buffer: unsafe extern "C" fn(*mut c_void, u64, CanvasId),
     pub set_webgl_drawing_buffer_size: unsafe extern "C" fn(*mut c_void, u64, CanvasId, IntSize),
     pub webgl_drawing_buffer_size: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut IntSize) -> bool,
@@ -475,6 +477,8 @@ impl FfiRasterHost {
             create_webgl_context: entry_point_never_called(),
             destroy_webgl_context: entry_point_never_called(),
             make_webgl_context_current: entry_point_never_called(),
+            webgl_context_loss: entry_point_never_called(),
+            idle_webgl_context_loss: entry_point_never_called(),
             resolve_webgl_drawing_buffer: entry_point_never_called(),
             set_webgl_drawing_buffer_size: entry_point_never_called(),
             webgl_drawing_buffer_size: entry_point_never_called(),
@@ -1296,6 +1300,16 @@ impl WebGLHost for RasterHost {
             )
         }
         .then_some(size)
+    }
+
+    fn webgl_context_loss(&self, client: WebContentClientId, canvas_id: CanvasId) -> ContextLoss {
+        // SAFETY: The host outlives this.
+        unsafe { (self.0.webgl_context_loss)(self.host(), client.0, canvas_id) }
+    }
+
+    fn idle_webgl_context_loss(&self, client: WebContentClientId, canvas_id: CanvasId) -> ContextLoss {
+        // SAFETY: The host outlives this.
+        unsafe { (self.0.idle_webgl_context_loss)(self.host(), client.0, canvas_id) }
     }
 
     fn webgl_can_copy_images_into_textures(&self, client: WebContentClientId, canvas_id: CanvasId) -> bool {
