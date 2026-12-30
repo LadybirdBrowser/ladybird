@@ -249,6 +249,7 @@ mod entry {
         let guess_mime_type = ffi_options.guess_mime_type;
         let options = Options {
             stats_log,
+            disk_cache_initialization_failed: disk_cache_mode.is_some() && disk_cache.is_none(),
             disk_cache,
             certificate_path: (!certificate_path.is_empty())
                 .then(|| CString::new(certificate_path).ok())
