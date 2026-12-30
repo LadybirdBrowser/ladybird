@@ -95,15 +95,18 @@ fn objects_of<'a>(object: &'a Map<String, Value>, key: &str) -> impl Iterator<It
     values.into_iter().flatten().filter_map(Value::as_object)
 }
 
-/// A system without a version_id, such as Arch Linux, is a rolling release that installs the package on any version.
+/// A native package is matched by the release of the distribution that built it, which also covers the distributions
+/// derived from that release. A package that does not name that release is matched by the system it runs on. A system
+/// without a version_id, such as Arch Linux, is a rolling release that installs the package on any version.
 fn repository_installs_on(repository: &Map<String, Value>, system: &SystemDescription, architecture: &str) -> bool {
-    let Some(system_id) = system.os_release.id.as_deref() else {
+    let built_for = system.package_target.as_ref().unwrap_or(&system.os_release);
+    let Some(system_id) = built_for.id.as_deref() else {
         return false;
     };
     objects_of(repository, "systems").any(|entry| {
         string_member(entry, "id") == Some(system_id)
             && string_member(entry, "version_id")
-                .is_none_or(|version_id| system.os_release.version_id.as_deref() == Some(version_id))
+                .is_none_or(|version_id| built_for.version_id.as_deref() == Some(version_id))
             && contains_string(entry.get("architectures"), architecture)
     })
 }
