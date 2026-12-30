@@ -29,13 +29,10 @@ GC::ForeignCell* web_html_window_create(Window&);
 void web_html_window_set_associated_document(Window&, DOM::Document&);
 void web_html_set_internals_object_exposed(bool);
 MediaCapture::MediaDevices* web_html_window_media_devices_if_created(GC::ForeignCell&);
-DOM::RustFFI::CloseWatcherManager* web_html_window_close_watcher_manager(GC::ForeignCell&);
 Navigation* web_html_window_navigation(GC::ForeignCell&);
 bool web_html_window_has_sticky_activation(GC::ForeignCell&);
 bool web_html_window_has_transient_activation(GC::ForeignCell&);
-bool web_html_window_has_history_action_activation(GC::ForeignCell&);
 void web_html_consume_user_activation_of_windows_hosted_by(Page&, UserActivationConsumption);
-void web_html_window_consume_history_action_user_activation(GC::ForeignCell&);
 void web_html_window_notify_about_user_activation(GC::ForeignCell&);
 void web_html_run_activation_notification_steps(DOM::Document&, Window::NotifyPageClient);
 void web_html_window_consume_user_activation(GC::ForeignCell&);
@@ -127,19 +124,9 @@ bool Window::has_transient_activation() const
     return web_html_window_has_transient_activation(state());
 }
 
-bool Window::has_history_action_activation() const
-{
-    return web_html_window_has_history_action_activation(state());
-}
-
 void Window::consume_user_activation_of_windows_hosted_by(Page& page, UserActivationConsumption consumption)
 {
     web_html_consume_user_activation_of_windows_hosted_by(page, consumption);
-}
-
-void Window::consume_history_action_user_activation()
-{
-    web_html_window_consume_history_action_user_activation(state());
 }
 
 void Window::notify_about_user_activation()
@@ -224,11 +211,6 @@ GC::Ref<WindowProxy> Window::window() const
 GC::Ptr<MediaCapture::MediaDevices> Window::media_devices_if_created() const
 {
     return web_html_window_media_devices_if_created(state());
-}
-
-DOM::RustFFI::CloseWatcherManager& Window::close_watcher_manager() const
-{
-    return *web_html_window_close_watcher_manager(state());
 }
 
 extern "C" {

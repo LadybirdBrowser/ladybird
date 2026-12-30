@@ -28,11 +28,6 @@ pub struct NavigationHooks {
     /// Can run script.
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#reload
     pub reload: fn(LocalNavigableRef),
-    /// Whether the navigable has an active window, and that has transient activation.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
-    pub active_window_has_transient_activation: fn(LocalNavigableRef) -> bool,
-    /// https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
-    pub consume_user_activation_of_active_window: fn(LocalNavigableRef),
 }
 
 /// What the bindings do for navigables. Some of the hooks can run script, so nothing borrowed from the tree may be held

@@ -65,11 +65,6 @@ fn fire_a_clipboard_event(target: &NodeCell, event_name: &str, store: &Rc<DragDa
 }
 
 pub(crate) const HOOKS: ClipboardHooks = ClipboardHooks {
-    script_may_access_clipboard: |document| {
-        document_of(Vm::of_this_thread(), document)
-            .window()
-            .is_some_and(|window| window.has_transient_activation())
-    },
     fire_copy_or_cut_event,
     write_selected_contents,
 };

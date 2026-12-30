@@ -707,7 +707,7 @@ pub(super) fn add_event_handler_listener(
 /// The Window of `document` that `which` asks for, if any, which C++ keeps.
 ///
 /// Runs no script, and leaves the tree as it is.
-pub(super) fn window_of_document(
+pub(crate) fn window_of_document(
     _main_thread: &mut MainThread<'_>,
     document: NodeRef,
     which: WindowOfDocument,

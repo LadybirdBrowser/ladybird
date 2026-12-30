@@ -1,0 +1,73 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! What this crate asks of a Window that the bindings keep, such as whether the user has activated it.
+
+use core::ptr::NonNull;
+
+use super::close_watcher::CloseWatcherManager;
+use super::environments::EnvironmentSettingsObjectCore;
+use super::window::WindowCore;
+use crate::bindings_hooks::bindings_hooks;
+use crate::dom::dispatch::relevant_window;
+use crate::dom::event_target::{EventTargetCell, EventTargetRef};
+use crate::dom::node_ref::NodeRef;
+use crate::stage::MainThread;
+
+/// The event targets are Windows. None of these runs script.
+pub struct WindowHooks {
+    /// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
+    pub has_transient_activation: fn(&EventTargetCell) -> bool,
+    /// https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
+    pub consume_user_activation: fn(&EventTargetCell),
+    /// https://html.spec.whatwg.org/multipage/interaction.html#history-action-activation
+    pub has_history_action_activation: fn(&EventTargetCell) -> bool,
+    /// https://html.spec.whatwg.org/multipage/interaction.html#consume-history-action-user-activation
+    pub consume_history_action_user_activation: fn(&EventTargetCell),
+    /// The Window owns the manager.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager
+    pub close_watcher_manager: fn(&EventTargetCell) -> NonNull<CloseWatcherManager>,
+}
+
+pub(crate) fn hooks(_main_thread: &mut MainThread<'_>) -> &'static WindowHooks {
+    &bindings_hooks().windows
+}
+
+/// Whether the relevant global object of `node` has transient activation.
+/// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
+pub(crate) fn has_transient_activation(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+    relevant_window(main_thread, node.into())
+        .is_some_and(|window| (hooks(main_thread).has_transient_activation)(window.cell()))
+}
+
+/// Consumes user activation given the relevant global object of `node`, a Window.
+/// https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
+pub(crate) fn consume_user_activation(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    let window = relevant_window_of(main_thread, node);
+    (hooks(main_thread).consume_user_activation)(window.cell());
+}
+
+/// Whether the origin of the relevant settings object of `node`, that of a Window, is same origin with its top-level
+/// origin.
+pub(crate) fn is_same_origin_with_top_level_origin(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+    let window = relevant_window_of(main_thread, node);
+    let window = WindowCore::of_event_target(&window);
+    // NB: The origin of the settings object of a Window is that of its associated Document.
+    let document = window
+        .associated_document()
+        .expect("a Window that has nodes has an associated Document");
+    // SAFETY: The window keeps its settings object alive.
+    let settings = unsafe { EnvironmentSettingsObjectCore::of(window.relevant_settings_object()) };
+    let top_level_origin = settings.top_level_origin();
+    let top_level_origin = top_level_origin
+        .as_ref()
+        .expect("the settings object of a Window has a top-level origin");
+    document.document_core().origin.get().is_same_origin(top_level_origin)
+}
+
+fn relevant_window_of(main_thread: &mut MainThread<'_>, node: NodeRef) -> EventTargetRef {
+    relevant_window(main_thread, node.into()).expect("the relevant global object of the node is a Window")
+}

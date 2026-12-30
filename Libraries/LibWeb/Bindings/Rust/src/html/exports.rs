@@ -53,6 +53,7 @@ use crate::html::structured_serialize::cpp::SerializedTransferRecord;
 use crate::html::structured_serialize::message_record::MessageRecord;
 use crate::html::structured_serialize::transfer_data_holder::{TransferDataHolder, TransferPayload};
 use crate::html::structured_serialize::transfer_record::TransferRecord;
+use crate::html::window;
 use crate::html::{
     close_watcher, custom_element_registry, file_input, form_submission, html_image_element, html_media_element,
 };
@@ -255,6 +256,7 @@ pub extern "C" fn web_rust_create_agent_vm() {
             inline_behavior_is_blocked,
             trusted_type_compliant_script_text,
         },
+        windows: window::HOOKS,
     });
     // SAFETY: The caller's thread has no VM.
     unsafe { js_embedder_create_vm() };

@@ -42,11 +42,13 @@ use super::navigable_container::{node_navigable, url_matches_about_blank, url_ma
 use super::navigation_hooks;
 use super::session_history_entry::{SessionHistoryEntry, SessionHistoryEntryField};
 use super::web_view_hints::WebViewHints;
+use super::window_hooks;
 use super::window_proxy::WindowProxyCore;
 use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::document::{inclusive_ancestor_navigables, inclusive_descendant_navigables, is_fully_active};
 use crate::dom::document_load_event_delayer::{DocumentLoadEventDelayer, anything_is_delaying_the_load_event};
+use crate::dom::event_target::EventTargetRef;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DocumentLifecycleFlag, DocumentLoadingFlag, DocumentMember, NodeMember};
@@ -882,6 +884,14 @@ impl LocalNavigableRef {
         unsafe { WindowProxyCore::of(window_proxy) }.window()
     }
 
+    /// The active window, as the event target that it is.
+    fn active_window_target(self, main_thread: &MainThread<'_>) -> Option<EventTargetRef> {
+        self.active_window().map(|window| {
+            // SAFETY: The window is live, and its cell starts where its EventTarget does.
+            EventTargetRef::from_cell(unsafe { window.cast().as_ref() }, main_thread)
+        })
+    }
+
     fn request_a_new_web_view(
         self,
         name: &Utf16String,
@@ -955,8 +965,9 @@ impl LocalNavigableRef {
         if chosen.is_none() {
             // --> If currentNavigable's active window does not have transient activation and the user agent has been
             //     configured to not show popups (i.e., the user agent has a "popup blocker" enabled)
-            if self.active_window().is_some()
-                && !(navigation_hooks::hooks(main_thread).active_window_has_transient_activation)(self)
+            if self
+                .active_window_target(main_thread)
+                .is_some_and(|window| !(window_hooks::hooks(main_thread).has_transient_activation)(window.cell()))
                 // SAFETY: The navigable is live.
                 && unsafe { web_html_local_navigable_should_block_pop_ups(self) }
             {
@@ -977,7 +988,10 @@ impl LocalNavigableRef {
             }) = self.request_a_new_web_view(name, no_opener, activate_tab, hints)
             {
                 // 1. Consume user activation of currentNavigable's active window.
-                (navigation_hooks::hooks(main_thread).consume_user_activation_of_active_window)(self);
+                let active_window = self
+                    .active_window_target(main_thread)
+                    .expect("the navigable has an active window");
+                (window_hooks::hooks(main_thread).consume_user_activation)(active_window.cell());
 
                 // 2. Set windowType to "new and unrestricted".
                 // NB: The Hub process runs steps 2 to 4, as it creates the traversable with or without an opener, and
