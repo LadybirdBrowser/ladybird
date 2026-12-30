@@ -382,6 +382,7 @@ private:
     void install(ServiceWorkerRecord&);
     void finish_install(ServiceWorkerRecord&, bool install_failed);
     void activate(Registration&);
+    void resolve_ready_requests();
     void dispatch_activate_event(ServiceWorkerRecord&);
     void finish_activate(ServiceWorkerRecord&);
     void try_activate(Registration&);
@@ -414,6 +415,7 @@ private:
         Yes,
     };
 
+    bool ensure_stored_registrations_loaded();
     void load_stored_registrations(Function<bool(Partition const&)> const& is_wanted);
     void continue_activation_of_loaded_registrations(Vector<Web::ServiceWorker::ServiceWorkerRegistrationId> const&);
     void schedule_storing(Registration&);
@@ -445,6 +447,7 @@ private:
 
     HashMap<RegistrationKey, NonnullOwnPtr<Registration>, RegistrationKeyTraits> m_registration_map;
     Vector<NonnullOwnPtr<Registration>> m_unregistered_registrations;
+    bool m_registration_load_failed { false };
 
     struct PendingRegistrationDeletion {
         RegistrationKey key;

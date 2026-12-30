@@ -212,16 +212,24 @@ void ServiceWorkerCacheStorage::load_stored_caches(ServiceWorkerCacheStore& stor
 
 void ServiceWorkerCacheStorage::reload_stored_caches_for_testing(Function<bool(ServiceWorkerPartition const&)> const& matches)
 {
-    if (!m_store)
+    if (!m_store || !ensure_stored_caches_loaded())
         return;
     m_name_to_cache_maps.remove_all_matching([&](auto const& caches) { return matches(caches->partition); });
     m_caches.remove_all_matching([&](auto const&, auto const& cache) { return matches(cache->partition); });
     take_up_stored_caches(matches);
 }
 
+bool ServiceWorkerCacheStorage::ensure_stored_caches_loaded()
+{
+    if (m_cache_load_failed)
+        take_up_stored_caches([](ServiceWorkerPartition const&) { return true; });
+    return !m_cache_load_failed;
+}
+
 void ServiceWorkerCacheStorage::take_up_stored_caches(Function<bool(ServiceWorkerPartition const&)> const& is_wanted)
 {
     auto stored = m_store->load_caches();
+    m_cache_load_failed = stored.is_error();
     if (stored.is_error()) {
         warnln("Unable to load the stored caches of the Cache API: {}", stored.error());
         return;
@@ -249,6 +257,9 @@ void ServiceWorkerCacheStorage::take_up_stored_caches(Function<bool(ServiceWorke
 
 CacheStorageResult ServiceWorkerCacheStorage::perform(ServiceWorkerPartition const& partition, Web::HTML::EnvironmentId const& client, CacheStorageRequest const& request)
 {
+    // The store also tells us which cache and item IDs are already in use.
+    if (!ensure_stored_caches_loaded())
+        return CacheStorageError::InvalidStateError;
     return request.operation.visit(
         [&](CacheStorageNameRequest const& request) { return perform_name_operation(partition, client, request); },
         [&](CacheStorageMatchRequest const& request) { return match(partition, request); },
@@ -801,6 +812,8 @@ void ServiceWorkerCacheStorage::client_was_discarded(Web::HTML::EnvironmentId co
 
 void ServiceWorkerCacheStorage::remove_caches_of_partitions_matching(Function<bool(ServiceWorkerPartition const&)> const& matches)
 {
+    if (!ensure_stored_caches_loaded())
+        return;
     Vector<CacheId> removed_caches;
     for (auto const& [cache_id, cache] : m_caches) {
         if (matches(cache->partition))
@@ -813,6 +826,9 @@ void ServiceWorkerCacheStorage::remove_caches_of_partitions_matching(Function<bo
 
 ErrorOr<void> ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
 {
+    if (!ensure_stored_caches_loaded())
+        return Error::from_string_literal("Could not load stored caches");
+
     Vector<CacheId> removed_caches;
     for (auto const& [cache_id, cache] : m_caches) {
         if (cache->last_write >= since && (!matches || matches(cache->partition.storage_key.origin)))
