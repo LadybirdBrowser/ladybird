@@ -131,7 +131,6 @@ set(SOURCES
     HTML/DocumentState.cpp
     HTML/DragDataStore.cpp
     HTML/DragEvent.cpp
-    HTML/ErrorEvent.cpp
     HTML/EventLoop/ClockPlan.cpp
     HTML/EventLoop/EventLoop.cpp
     HTML/EventLoop/FrameCompletion.cpp
@@ -307,7 +306,6 @@ set(SOURCES
     WebAuthentication/Ceremony.cpp
     WebAudio/AnalyserNode.cpp
     WebAudio/AudioWorkletGlobalScope.cpp
-    WebAudio/AudioWorkletNode.cpp
     WebAudio/AudioContext.cpp
     WebAudio/AudioServerConnection.cpp
     WebAudio/BaseAudioContext.cpp

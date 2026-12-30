@@ -8,16 +8,13 @@
 
 //! ErrorEvent, https://html.spec.whatwg.org/multipage/webappapis.html#errorevent
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 
 use libjs_rust::api::{Gc, Realm, RecordedCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
@@ -119,23 +116,4 @@ impl ErrorEvent {
     pub(crate) fn error<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         Ok(self.error.load(cx))
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_error_event_create(
-    r#type: LentUtf16FlyString<'_>,
-    message: LentUtf16String<'_>,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let event_init = ErrorEventInit {
-        parent: EventInit::default(),
-        message: message.to_utf16_string(),
-        filename: UsvString::from_utf16_string(&Utf16String::default()),
-        lineno: 0,
-        colno: 0,
-        error: None,
-    };
-    let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    let event = ErrorEvent::create(vm, &r#type, event_init);
-    cell_into_abi(event)
 }
