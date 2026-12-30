@@ -37,6 +37,7 @@ use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::html::document_activation::completely_finish_loading;
+use crate::html::document_lifecycle::run_the_printing_steps;
 use crate::html::fragment_scrolling::{
     IndicatedPart, clear_pending_text_directives, determine_the_indicated_part, has_pending_text_directives,
     has_text_fragment_ranges, pending_text_directive_scroll_is_allowed,
@@ -96,7 +97,6 @@ enum Operation {
     SetLoadEventEndTime,
     SetPageShowing,
     QueueNavigationTimingEntry,
-    RunThePrintingSteps,
 }
 
 /// The tasks the steps queue, see web_html_the_end_queue_task().
@@ -789,7 +789,7 @@ impl EndState {
         // 10. If the Document's print when loaded flag is set, then run the printing steps.
         // NB: This runs inside the task queued above, like step 11; see there.
         if has_loading_flag(document, DocumentLoadingFlag::PrintWhenLoaded) {
-            run(document, Operation::RunThePrintingSteps);
+            run_the_printing_steps(&mut main_thread, document_ref);
         }
     }
 }

@@ -151,7 +151,6 @@ unsafe extern "C" {
         original_host: *const FfiUrlHost,
     ) -> bool;
     fn web_bindings_document_page(document: *mut c_void) -> *mut c_void;
-    fn web_bindings_document_run_the_printing_steps(document: *mut c_void);
     fn web_bindings_document_set_print_when_loaded(document: *mut c_void);
     fn web_html_document_allow_focus(document: *mut c_void) -> bool;
     fn web_bindings_document_window(document: *mut c_void) -> *mut c_void;
@@ -491,8 +490,7 @@ impl CppDocument {
 
     /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#printing-steps
     pub(crate) fn run_the_printing_steps(&self) {
-        // SAFETY: The Document is live.
-        unsafe { web_bindings_document_run_the_printing_steps(self.0.as_ptr()) };
+        dom_bindings::document_run_the_printing_steps(on_main_thread(Vm::of_this_thread()), self.cell());
     }
 
     /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#print-when-loaded
