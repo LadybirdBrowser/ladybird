@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script>
+    const cases = [
+        "JSON module, onerror",
+        "CSS module, onerror",
+        "JSON module in another directory, onerror",
+    ];
+    const results = new Map();
+    let finish;
+    const finished = new Promise(resolve => (finish = resolve));
+
+    function report(name) {
+        const record = text => {
+            results.set(name, text);
+            if (results.size === cases.length)
+                finish();
+        };
+        return [module => record(module.which), error => record(error.name)];
+    }
+
+    asyncTest(async done => {
+        await finished;
+        for (const name of cases)
+            println(`${name}: ${results.get(name)}`);
+        done();
+    });
+</script>
+<img src="missing.png" onerror="import('data:application/json,{}', { with: { type: 'json' } }).then(() => import('./referrer-target-json.js')).then(...report('JSON module, onerror'))">
+<img src="missing.png" onerror="import('data:text/css,', { with: { type: 'css' } }).then(() => import('./referrer-target-css.js')).then(...report('CSS module, onerror'))">
+<img src="missing.png" onerror="import('./referrer-of-reaction/first.json', { with: { type: 'json' } }).then(() => import('./referrer-target-json-file.js')).then(...report('JSON module in another directory, onerror'))">

@@ -1,0 +1,4 @@
+JavaScript module in another directory, onerror: document
+JavaScript module in another directory, script: document
+JavaScript module in another directory, onclick from click(): document
+JavaScript module in another directory, string timer: document
