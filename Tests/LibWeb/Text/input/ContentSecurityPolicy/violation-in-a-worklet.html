@@ -53,7 +53,7 @@
         const events = nextMessage();
         frame.contentWindow.postMessage("", "*");
         println(await events);
-        for (const key of ["document-uri", "referrer", "blocked-uri", "effective-directive", "disposition", "script-sample"])
+        for (const key of ["document-uri", "referrer", "blocked-uri", "effective-directive", "disposition", "status-code", "script-sample"])
             println(`${key}: ${JSON.stringify(body[key])}`);
         frame.remove();
     });

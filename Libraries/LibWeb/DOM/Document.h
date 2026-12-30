@@ -793,6 +793,8 @@ public:
     bool is_initial_about_blank() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::IsInitialAboutBlank); }
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-navigation-id
+    u16 http_status() const { return m_document_core.http_status; }
+
     Optional<Utf16String> const& during_loading_navigation_id_for_webdriver_bidi() const { return m_document_core.navigation_id; }
     void set_during_loading_navigation_id_for_webdriver_bidi(Optional<Utf16String> navigation_id) { m_document_core.navigation_id = move(navigation_id); }
     void set_is_initial_about_blank(bool b) { set_loading_flag(RustFFI::DocumentLoadingFlag::IsInitialAboutBlank, b); }

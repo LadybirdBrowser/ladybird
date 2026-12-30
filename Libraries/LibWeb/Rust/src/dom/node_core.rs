@@ -1112,6 +1112,7 @@ pub struct DocumentCore {
     deferred_parser_start: ParserStartMember,
     parser_start_hold_cap: TimerMember,
     active_refresh_timer: TimerMember,
+    pub(crate) http_status: Cell<u16>,
     /// https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
     #[gc(untraced = "the times hold no cells")]
     load_timing_info: Cell<DocumentLoadTimingInfo>,
@@ -1321,6 +1322,7 @@ impl DocumentCore {
             deferred_parser_start: ParserStartMember(WrappableMember::null()),
             parser_start_hold_cap: TimerMember::null(),
             active_refresh_timer: TimerMember::null(),
+            http_status: Cell::new(0),
             load_timing_info: Cell::default(),
             previous_document_unload_timing: Cell::default(),
             style_sheet_set_generation: Cell::new(0),
