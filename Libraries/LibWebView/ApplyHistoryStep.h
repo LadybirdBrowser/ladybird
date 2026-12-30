@@ -175,6 +175,7 @@ private:
     void return_result(Web::HTML::HistoryStepResult);
 
     CanonicalTraversable& m_traversable;
+    WeakPtr<CanonicalTraversable> m_weak_traversable;
     TraversableSessionHistory& m_session_history;
     SessionHistoryTraversalQueue& m_session_history_traversal_queue;
     TraversableApplyHistoryStepState& m_traversable_state;
