@@ -451,32 +451,54 @@ pub fn contains_non_whitespace<T: CodeUnit>(code_units: &[T]) -> bool {
         .any(|&code_unit| !matches!(code_unit.into(), 0x09 | 0x0A | 0x0C | 0x0D | 0x20))
 }
 
-/// The number of U+000A LF and of U+000D CR code units.
-fn count_line_feeds_and_carriage_returns<T: CodeUnit>(code_units: &[T]) -> (usize, usize) {
-    let mut line_feeds = 0;
-    let mut carriage_returns = 0;
-    let (chunks, remainder) = code_units.as_chunks::<CHUNK_SIZE>();
-    for chunk in chunks {
-        // NB: A chunk has fewer than 256 code units, so the narrow counters the vector loop wants can't overflow.
-        let mut line_feeds_in_chunk = 0u8;
-        let mut carriage_returns_in_chunk = 0u8;
-        for &code_unit in chunk {
-            line_feeds_in_chunk += u8::from(code_unit == T::from(b'\n'));
-            carriage_returns_in_chunk += u8::from(code_unit == T::from(b'\r'));
-        }
-        line_feeds += usize::from(line_feeds_in_chunk);
-        carriage_returns += usize::from(carriage_returns_in_chunk);
-    }
-    for &code_unit in remainder {
-        line_feeds += usize::from(code_unit == T::from(b'\n'));
-        carriage_returns += usize::from(code_unit == T::from(b'\r'));
-    }
-    (line_feeds, carriage_returns)
-}
-
 #[inline(always)]
 fn is_surrogate_pair(high: u16, low: u16) -> bool {
     (0xD800..=0xDBFF).contains(&high) && (0xDC00..=0xDFFF).contains(&low)
+}
+
+/// The offset of the last CR or LF, if any.
+fn last_line_end<T: CodeUnit>(code_units: &[T]) -> Option<usize> {
+    let (head, blocks) = code_units.as_rchunks::<BLOCK_SIZE>();
+    for (index, block) in blocks.iter().enumerate().rev() {
+        // SAFETY: Each block has exactly `BLOCK_SIZE` readable code units.
+        let bytes = unsafe { T::load_block(block.as_ptr()) };
+        let ends = block::positions(block::either(
+            block::equal_to(bytes, b'\n'),
+            block::equal_to(bytes, b'\r'),
+        ));
+        if ends != 0 {
+            let last = ends.ilog2() / block::POSITION_STRIDE;
+            return Some(head.len() + index * BLOCK_SIZE + last as usize);
+        }
+    }
+    head.iter()
+        .rposition(|&unit| unit == T::from(b'\n') || unit == T::from(b'\r'))
+}
+
+/// Counts line endings in a nonempty prefix ending in CR or LF.
+fn count_line_ends<T: CodeUnit>(lines: &[T]) -> usize {
+    // NB: The last code unit ends a line. Count every earlier LF and every CR not followed by LF.
+    //     Use non-short-circuiting operators so the compiler can count a whole block at once.
+    let ends_line =
+        |first: T, second: T| (first == T::from(b'\n')) | ((first == T::from(b'\r')) & (second != T::from(b'\n')));
+
+    // OPTIMIZATION: Look at the same input a code unit apart. This puts the two halves of each pair in the same
+    //               lane of two blocks, even when the pair straddles a block boundary.
+    let (first, first_tail) = lines[..lines.len() - 1].as_chunks::<CHUNK_SIZE>();
+    let (second, second_tail) = lines[1..].as_chunks::<CHUNK_SIZE>();
+    let mut count = 1;
+    for (first, second) in first.iter().zip(second) {
+        // NB: A chunk has fewer than 256 pairs, so the narrow counter the vector loop wants can't overflow.
+        let mut in_chunk = 0u8;
+        for i in 0..CHUNK_SIZE {
+            in_chunk += u8::from(ends_line(first[i], second[i]));
+        }
+        count += usize::from(in_chunk);
+    }
+    for (&first, &second) in first_tail.iter().zip(second_tail) {
+        count += usize::from(ends_line(first, second));
+    }
+    count
 }
 
 /// The source position the tokenizer is at after it consumes `code_units` from `position`.
@@ -484,37 +506,16 @@ fn is_surrogate_pair(high: u16, low: u16) -> bool {
 /// A line ends at a U+000A LF, a U+000D CR, or the two together, and a column is a code point. `code_units` must
 /// start and end between code points, and not between a CR and the LF it belongs with.
 pub fn position_after<T: CodeUnit>(position: Position, code_units: &[T]) -> Position {
-    let is_line_end = |code_unit: T| code_unit == T::from(b'\n') || code_unit == T::from(b'\r');
-    let Some(last_line_end) = code_units.iter().rposition(|&code_unit| is_line_end(code_unit)) else {
+    let Some(last) = last_line_end(code_units) else {
         return Position {
             line: position.line,
-            column: position.column + code_point_count(code_units) as u64,
+            column: position.column + T::view(code_units).length_in_code_points() as u64,
         };
     };
-    let lines = &code_units[..=last_line_end];
-    let (line_feeds, carriage_returns) = count_line_feeds_and_carriage_returns(lines);
-    let line_ends = if carriage_returns == 0 {
-        line_feeds
-    } else {
-        // NB: A CR that is followed by an LF ends the same line the LF does.
-        let pairs = lines
-            .windows(2)
-            .filter(|pair| pair[0] == T::from(b'\r') && pair[1] == T::from(b'\n'))
-            .count();
-        line_feeds + carriage_returns - pairs
-    };
     Position {
-        line: position.line + line_ends as u64,
-        column: code_point_count(&code_units[last_line_end + 1..]) as u64,
+        line: position.line + count_line_ends(&code_units[..=last]) as u64,
+        column: T::view(&code_units[last + 1..]).length_in_code_points() as u64,
     }
-}
-
-fn code_point_count<T: CodeUnit>(code_units: &[T]) -> usize {
-    let surrogate_pairs = code_units
-        .windows(2)
-        .filter(|pair| is_surrogate_pair(pair[0].into(), pair[1].into()))
-        .count();
-    code_units.len() - surrogate_pairs
 }
 
 #[cfg(test)]
@@ -692,5 +693,24 @@ mod tests {
         assert_eq!(position_after_all(&code_units("\u{1f600}\na\u{1f600}\u{e9}")), (4, 3));
         let long = vec![b'\n'; CHUNK_SIZE * 9 + 5];
         assert_eq!(position_after_all(&long), (3 + (CHUNK_SIZE * 9 + 5) as u64, 0));
+    }
+
+    #[test]
+    fn line_endings_and_surrogate_pairs_across_blocks() {
+        let length = CHUNK_SIZE * 3 + 5;
+        for offset in 0..length - 4 {
+            let mut input = vec![b'x'; length];
+            input[offset..offset + 4].copy_from_slice(b"\r\n\n\r");
+            let expected = (6, (length - offset - 4) as u64);
+            assert_eq!(position_after_all(&input), expected);
+
+            // NB: U+010A and U+010D are not line endings even though their low bytes match.
+            let mut wide = vec![0x010au16; length];
+            wide[offset..offset + 4].copy_from_slice(&[0x0d, 0x0a, 0x0a, 0x0d]);
+            wide[length - 1] = 0x010d;
+            assert_eq!(position_after_all(&wide), expected);
+            wide[offset..offset + 4].copy_from_slice(&[0xd83d, 0xde00, 0xd83d, 0xde00]);
+            assert_eq!(position_after_all(&wide), (3, 5 + length as u64 - 2));
+        }
     }
 }
