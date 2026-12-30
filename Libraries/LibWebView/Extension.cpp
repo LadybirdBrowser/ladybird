@@ -288,12 +288,12 @@ bool Extension::narrow_access_after_redirect(StringView url_path, URL::URL const
     return may_load_resource(url_path, access, redirecting_requester);
 }
 
-void Extension::read_resource_in_background(StringView url_path, ExtensionResourceAccess access, ExtensionResourceRequester const& requester, Function<void(Optional<ExtensionResource>)> on_complete) const
+void Extension::read_resource_in_background(StringView url_path, ExtensionResourceAccess access, ExtensionResourceRequester const& requester, Function<void(Optional<ExtensionResource>)> on_complete, size_t size_limit) const
 {
     auto located = locate_resource(m_extension, m_content_security_policy, url_path, access, requester);
     if (!located.has_value() || !located->file_reader.has_value()) {
         Optional<ExtensionResource> resource;
-        if (located.has_value())
+        if (located.has_value() && located->contents.size() <= size_limit)
             resource = resource_with_contents(move(located->response_headers), move(located->contents));
         Core::deferred_invoke([resource = move(resource), on_complete = move(on_complete)] mutable {
             on_complete(move(resource));
@@ -302,8 +302,8 @@ void Extension::read_resource_in_background(StringView url_path, ExtensionResour
     }
 
     // NB: The Hub reads the file off its main thread, and answers on the loop that asked.
-    Threading::ThreadPool::the().submit([file_reader = located->file_reader.release_value(), response_headers = move(located->response_headers), event_loop = Core::EventLoop::current_weak(), on_complete = move(on_complete)] mutable {
-        auto contents = file_reader.read(maximum_resource_size);
+    Threading::ThreadPool::the().submit([size_limit, file_reader = located->file_reader.release_value(), response_headers = move(located->response_headers), event_loop = Core::EventLoop::current_weak(), on_complete = move(on_complete)] mutable {
+        auto contents = file_reader.read(min(size_limit, maximum_resource_size));
         event_loop->deferred_invoke([contents = move(contents), response_headers = move(response_headers), on_complete = move(on_complete)] mutable {
             if (!contents.has_value()) {
                 on_complete({});
