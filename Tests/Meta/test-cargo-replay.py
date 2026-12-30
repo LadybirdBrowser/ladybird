@@ -22,6 +22,7 @@ RUSTC = os.environ["RUST_RUSTC"]
 sys.path.insert(0, str(SCRIPTS.parent))
 
 from CargoReplay.record import built_file  # noqa: E402
+from CargoReplay.units import unit_key  # noqa: E402
 
 FILES = {
     "Cargo.toml": '[workspace]\nmembers = ["archive", "generated", "tool"]\nresolver = "3"\n',
@@ -90,11 +91,8 @@ class TestCargoReplay(unittest.TestCase):
         ):
             result = subprocess.run(command, env={**os.environ, **environment}, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-        return {
-            Path(copy): Path(built)
-            for line in records.read_text().splitlines()
-            for built, copy in json.loads(line).get("uplifts") or []
-        }
+        self.records = [json.loads(line) for line in records.read_text().splitlines()]
+        return {Path(copy): Path(built) for r in self.records for built, copy in r.get("uplifts") or []}
 
     def check(self, environment):
         made = self.replay(environment)
@@ -105,6 +103,25 @@ class TestCargoReplay(unittest.TestCase):
 
     def test_makes_every_output(self):
         self.check({})
+
+    def test_records_a_unit_once_for_the_first_invocation_that_needs_it(self):
+        self.replay({})
+        keys = [unit_key(r) for r in self.records]
+        self.assertEqual(len(keys), len(set(keys)))
+        # The first two invocations both need the library of "generated", and can run at once.
+        invocations = [
+            r["invocation"]
+            for r in self.records
+            if r["kind"] == "rustc" and "link:lib" in r["outputs"] and r["env"]["CARGO_PKG_NAME"] == "generated"
+        ]
+        self.assertEqual(invocations, [0])
+        for r in self.records:
+            for output in r.get("outputs", {}).values():
+                self.assertTrue(Path(output).is_relative_to(self.target_directory), output)
+
+    def test_reports_an_invocation_that_fails(self):
+        with self.assertRaisesRegex(AssertionError, "error: recording `.*` failed"):
+            self.replay({"CARGO_BUILD_JOBS": "not a number"})
 
     def test_makes_every_output_with_a_directory_for_each_unit(self):
         # The layout of the build directory that cargo has from 1.100 on, and as an unstable option before that.
