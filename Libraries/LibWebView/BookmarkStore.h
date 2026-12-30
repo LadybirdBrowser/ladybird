@@ -104,7 +104,7 @@ public:
     void import_items(JsonArray const& items_array);
 
     Optional<String> add_bookmark(URL::URL url, Optional<String> title, Optional<String> favicon_hash, Optional<String const&> target_folder_id = {}, bool favicon_is_site_fallback = false, Optional<size_t> index = {});
-    Optional<String> add_folder(Optional<String> title, Optional<String const&> target_folder_id = {}, Optional<size_t> index = {});
+    Optional<String> add_folder(Optional<String> title, Optional<String const&> target_folder_id = {}, Optional<size_t> index = {}, Vector<BookmarkItem::Bookmark> bookmarks = {});
     Optional<String> try_insert_item(BookmarkItem, Optional<String const&> target_folder_id, Optional<size_t> index, size_t maximum_serialized_bytes, bool* limit_exceeded = nullptr);
     bool can_replace_item(BookmarkItem const&, size_t maximum_serialized_bytes) const;
 
@@ -150,6 +150,7 @@ private:
     bool commit_edit(Vector<BookmarkItem>, BookmarkItem const&, EditedFields, BookmarkPosition const&, FolderChange const&);
     bool commit_move(Vector<BookmarkItem>, ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index, EditedFields, Optional<size_t> maximum_serialized_bytes = {});
     void notify_edit(BookmarkItem const&, EditedFields);
+    BookmarkItem create_bookmark(BookmarkItem::Bookmark, UnixDateTime);
     Optional<String> insert_item(BookmarkItem, Optional<String const&> target_folder_id, Optional<size_t> index);
     void notify_change(BookmarkChange const&);
     void notify_observers();

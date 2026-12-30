@@ -77,7 +77,7 @@ void for_each_bookmark_change(BookmarkChange const& change, Function<void(String
 {
     report(bookmark_change_json(change));
 
-    // An import creates the folder and all of its descendants. Removing a folder reports only the folder.
+    // Import and Bookmark All Tabs create whole folders. Removing a folder reports only the folder.
     auto const& item = change.item;
     if (change.kind != BookmarkChange::Kind::Created || !item.is_folder())
         return;

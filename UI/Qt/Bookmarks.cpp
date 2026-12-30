@@ -26,6 +26,8 @@
 
 namespace Ladybird {
 
+static void load_cached_favicon(WebView::BookmarkItem::Bookmark&);
+
 Bookmarks::Bookmarks(WebView::BookmarkStore& store)
     : WebView::BookmarkStoreObserver(store)
     , WebView::SettingsObserver(Application::settings())
@@ -131,12 +133,10 @@ void Bookmarks::create_actions()
         auto default_title = MUST(UnixDateTime::now().to_string("Saved Tabs %Y-%m-%d"sv));
         Application::the().display_add_bookmark_folder_dialog(default_title)->when_resolved([this, bookmarks = move(bookmarks)](Application::BookmarkDialogResult result) mutable {
             auto& folder = result.data.get<WebView::BookmarkItem::Folder>();
-            auto folder_id = m_store.add_folder(move(folder.title), result.target_folder_id);
-            if (!folder_id.has_value())
-                return;
-
             for (auto& bookmark : bookmarks)
-                add_bookmark(move(bookmark), *folder_id);
+                load_cached_favicon(bookmark);
+            if (!m_store.add_folder(move(folder.title), result.target_folder_id, {}, move(bookmarks)).has_value())
+                Application::the().display_error_dialog("Could not save the tabs to a bookmark folder."sv);
         });
     });
     m_bookmark_all_tabs_action->setShortcut(bookmark_all_tabs_shortcut);

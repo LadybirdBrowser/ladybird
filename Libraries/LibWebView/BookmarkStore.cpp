@@ -398,35 +398,45 @@ Optional<String> BookmarkStore::insert_item(BookmarkItem item, Optional<String c
     return id;
 }
 
-Optional<String> BookmarkStore::add_bookmark(URL::URL url, Optional<String> title, Optional<String> favicon_hash, Optional<String const&> target_folder_id, bool favicon_is_site_fallback, Optional<size_t> index)
+BookmarkItem BookmarkStore::create_bookmark(BookmarkItem::Bookmark bookmark, UnixDateTime now)
 {
-    if (favicon_hash.has_value())
-        cache_favicon(*favicon_hash);
+    if (bookmark.favicon_hash.has_value())
+        cache_favicon(*bookmark.favicon_hash);
 
-    BookmarkItem item {
+    return {
         .id = generate_random_uuid(),
-        .date_added = UnixDateTime::now(),
-        .last_modified = UnixDateTime::now(),
-        .data = BookmarkItem::Bookmark {
-            .url = move(url),
-            .title = move(title),
-            .favicon_hash = move(favicon_hash),
-            .favicon_is_site_fallback = favicon_is_site_fallback,
-        },
+        .date_added = now,
+        .last_modified = now,
+        .data = move(bookmark),
     };
-
-    return insert_item(move(item), target_folder_id, index);
 }
 
-Optional<String> BookmarkStore::add_folder(Optional<String> title, Optional<String const&> target_folder_id, Optional<size_t> index)
+Optional<String> BookmarkStore::add_bookmark(URL::URL url, Optional<String> title, Optional<String> favicon_hash, Optional<String const&> target_folder_id, bool favicon_is_site_fallback, Optional<size_t> index)
 {
+    BookmarkItem::Bookmark bookmark {
+        .url = move(url),
+        .title = move(title),
+        .favicon_hash = move(favicon_hash),
+        .favicon_is_site_fallback = favicon_is_site_fallback,
+    };
+    return insert_item(create_bookmark(move(bookmark), UnixDateTime::now()), target_folder_id, index);
+}
+
+Optional<String> BookmarkStore::add_folder(Optional<String> title, Optional<String const&> target_folder_id, Optional<size_t> index, Vector<BookmarkItem::Bookmark> bookmarks)
+{
+    auto now = UnixDateTime::now();
+    Vector<BookmarkItem> children;
+    children.ensure_capacity(bookmarks.size());
+    for (auto& bookmark : bookmarks)
+        children.unchecked_append(create_bookmark(move(bookmark), now));
+
     BookmarkItem item {
         .id = generate_random_uuid(),
-        .date_added = UnixDateTime::now(),
-        .last_modified = UnixDateTime::now(),
+        .date_added = now,
+        .last_modified = now,
         .data = BookmarkItem::Folder {
             .title = move(title),
-            .children = {},
+            .children = move(children),
         },
     };
 

@@ -27,6 +27,16 @@ static Optional<String> bookmark_favicon(WebView::BookmarkStore const& bookmarks
     return bookmarks.find_bookmark_by_url(url).value().bookmark().favicon_hash;
 }
 
+class ChangeCounter final : public WebView::BookmarkStoreObserver {
+public:
+    using BookmarkStoreObserver::BookmarkStoreObserver;
+
+    size_t count { 0 };
+
+private:
+    virtual void bookmarks_changed() override { ++count; }
+};
+
 TEST_CASE(loaded_and_imported_items_get_ids_of_their_own)
 {
     QTemporaryDir directory;
@@ -69,6 +79,24 @@ TEST_CASE(loaded_and_imported_items_get_ids_of_their_own)
     EXPECT(!ids.contains(String {}));
     for (auto const& id : ids_before_import)
         EXPECT(ids.contains(id));
+
+    // Bookmark All Tabs creates the folder and all of the tabs in one edit, even for repeated URLs.
+    Vector<WebView::BookmarkItem::Bookmark> tabs {
+        { .url = parse_url("https://one.example/"sv), .title = "First"_string, .favicon_hash = {} },
+        { .url = parse_url("https://one.example/"sv), .title = "Second"_string, .favicon_hash = {} },
+    };
+    ChangeCounter changes { bookmarks };
+    auto folder_id = bookmarks.add_folder("Saved Tabs"_string, "a"_string, {}, move(tabs)).release_value();
+    EXPECT_EQ(changes.count, 1u);
+    auto reloaded = WebView::BookmarkStore::create(path, *favicons);
+    ids.clear();
+    collect_ids(collect_ids, reloaded.root_items());
+    EXPECT_EQ(ids.size(), 14u);
+    EXPECT_EQ(reloaded.find_item_by_id("a"sv)->folder().children.last().id, folder_id);
+    auto const& children = reloaded.find_item_by_id(folder_id)->folder().children;
+    VERIFY(children.size() == 2);
+    EXPECT_EQ(children[0].bookmark().title, "First"_string);
+    EXPECT_EQ(children[1].bookmark().title, "Second"_string);
 
     auto serialized_size = bookmarks.serialize_items().serialized().byte_count();
     WebView::BookmarkItem candidate {
@@ -231,16 +259,6 @@ static String describe(ReadonlySpan<WebView::BookmarkItem> items)
     return MUST(String::join(' ', descriptions));
 }
 
-class ChangeCounter final : public WebView::BookmarkStoreObserver {
-public:
-    using BookmarkStoreObserver::BookmarkStoreObserver;
-
-    size_t count { 0 };
-
-private:
-    virtual void bookmarks_changed() override { ++count; }
-};
-
 TEST_CASE(moving_several_items_keeps_the_given_order_and_notifies_once)
 {
     QTemporaryDir directory;
@@ -265,6 +283,11 @@ TEST_CASE(moving_several_items_keeps_the_given_order_and_notifies_once)
     auto path = directory.filePath("Bookmarks.json");
     VERIFY(QFile::remove(path));
     VERIFY(QDir().mkdir(path));
+    Vector<WebView::BookmarkItem::Bookmark> tabs {
+        { .url = parse_url("https://one.example/"sv), .title = {}, .favicon_hash = {} },
+        { .url = parse_url("https://two.example/"sv), .title = {}, .favicon_hash = {} },
+    };
+    EXPECT(!bookmarks.add_folder("Saved Tabs"_string, "outer"_string, {}, move(tabs)).has_value());
     EXPECT(!bookmarks.add_folder("Unsaved"_string).has_value());
     EXPECT(!bookmarks.edit_bookmark("a"sv, parse_url("https://changed.example/"sv), "Unsaved"_string, {}));
     EXPECT(!bookmarks.move_item("a"_string, {}, 0));
