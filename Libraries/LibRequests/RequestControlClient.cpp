@@ -205,6 +205,12 @@ NonnullRefPtr<Core::Promise<Vector<CacheAccessBucket>>> RequestControlClient::re
     return promise;
 }
 
+void RequestControlClient::needs_system_certificates()
+{
+    if (on_needs_system_certificates)
+        on_needs_system_certificates();
+}
+
 void RequestControlClient::disk_cache_size_changed(u64 size)
 {
     if (on_disk_cache_size_changed)

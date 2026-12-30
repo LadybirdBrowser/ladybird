@@ -571,6 +571,7 @@ impl Client {
         self.keep_lookup_web_request(websocket_id, pending.web_request.take());
         let (this, server) = (self.this.clone(), server.clone());
         tokio::task::spawn_local(async move {
+            server.wait_for_newest_system_certificates().await;
             let proxy_result = server.resolve_proxy_host(proxy.as_ref()).await;
             // NB: A client that went away told the UI process that the WebSocket stopped.
             let Some(client) = this.upgrade() else {
