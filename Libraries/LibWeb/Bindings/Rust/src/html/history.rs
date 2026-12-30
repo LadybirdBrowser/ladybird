@@ -14,6 +14,8 @@ use std::rc::Rc;
 
 use ak::Utf16String;
 use libjs_rust::api::{RecordedCell, Trace, Value, Vm};
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::html::navigable::NavigateParams;
 use libweb_rust::html::session_history_entry::{ScrollRestorationMode, SessionHistoryEntry};
 use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 
@@ -24,14 +26,16 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::world::{self, BrandedCallContext, StoredValue};
+use crate::bindings::world::{self, BrandedCallContext, StoredValue, on_main_thread};
 use crate::dom::document::CppDocument;
 use crate::html::navigable::{SameDocumentNavigationKind, perform_url_and_history_update_steps};
 use crate::html::navigation::{
-    UserNavigationInvolvement, can_have_its_url_rewritten, navigation_of_window,
+    NavigationHistoryBehavior, UserNavigationInvolvement, can_have_its_url_rewritten, navigation_of_window,
     structured_serialize_session_history_state,
 };
 use crate::html::navigation_type::NavigationType;
+use crate::html::scripts::about_blank;
+use crate::webidl::callback_type::add_native_event_listener;
 
 unsafe extern "C" {
     fn web_html_history_document_window(document: *mut c_void) -> *mut c_void;
@@ -433,4 +437,46 @@ pub extern "C" fn web_rust_history_length(history: &InterfaceCell) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_history_set_length(history: &InterfaceCell, length: u64) {
     history.implementation::<History>().set_length(length);
+}
+
+/// Has the go-back button of a network error page, if it has one, go back, or open about:blank where nothing is behind
+/// the page.
+// NB: Script cannot tell which of the two to do: history.length includes forward entries, and the error page's opaque
+//     origin disables the Navigation API.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_listen_for_go_back(document: &LentCppCell<cpp_class::Document>) {
+    let vm = document.vm();
+    let document = CppDocument::from_lent(document);
+    let button_id = Utf16String::from_ascii(b"go-back");
+    let Some(button) = dom_bindings::get_element_by_id(on_main_thread(vm), document.cell(), &button_id) else {
+        return;
+    };
+    add_native_event_listener(
+        vm,
+        button.cell(),
+        ak::fly_string!("click"),
+        document,
+        |_, document, _| {
+            let is_active_document = |active: CppDocument| active.as_ptr() == document.as_ptr();
+            let Some(navigable) = document
+                .navigable()
+                .filter(|navigable| navigable.active_document().is_some_and(is_active_document))
+            else {
+                return;
+            };
+            if document.history().index() > 0 {
+                // SAFETY: The Document is live.
+                unsafe { web_html_history_traverse_the_history_by_delta(document.as_ptr(), -1) };
+                return;
+            }
+            let params = NavigateParams {
+                history_handling: NavigationHistoryBehavior::Replace,
+                user_involvement: UserNavigationInvolvement::Activation,
+                ..Default::default()
+            };
+            navigable
+                .navigate(&about_blank(), document, &params)
+                .unwrap_or_else(|_| panic!("a document may navigate its own navigable"));
+        },
+    );
 }

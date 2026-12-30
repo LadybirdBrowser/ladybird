@@ -17,7 +17,6 @@
 //! track of gives a miss rather than a freed pointer. Elements leave the map as they leave the tree, so no entry is
 //! meant to outlive its element.
 
-use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ptr::NonNull;
 
@@ -26,7 +25,6 @@ use hashbrown::HashTable;
 use libgc_api::WeakImpl;
 use smallvec::SmallVec;
 
-use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::rooted_nodes::RootedNodes;
@@ -390,19 +388,6 @@ pub(crate) fn get_an_element_by_id(node: NodeRef, element_id: Utf16StringUnits<'
     };
     entry.first.set(index as u32);
     Some(element)
-}
-
-/// Gets an element by ID given `node` and the ID whose raw word is `id`, for C++.
-///
-/// # Safety
-///
-/// `id` must be the raw word of a live string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_get_element_by_id(node: EntryNode<'_>, id: usize) -> *const NodeCell {
-    let (_, node) = node.enter();
-    // SAFETY: Guaranteed by the caller.
-    let id = unsafe { BorrowedString::from_raw(id) };
-    get_an_element_by_id(node, id.units()).map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
 }
 
 /// Appends the elements of the connected tree whose root is `root` whose ID is `id` to `result`, in no particular order.

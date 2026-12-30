@@ -19,14 +19,12 @@
 #include <LibWeb/EventTiming/EventTiming.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
-#include <LibWeb/WebIDL/CallbackType.h>
 
 namespace Web::DOM {
 
 extern "C" {
 
 // Defined in Bindings/Rust/src/dom/event_target.rs.
-void web_dom_event_target_add_event_listener(EventTarget*, FlatPtr type, WebIDL::CallbackType*, bool capture, bool once);
 bool web_dom_event_target_dispatch_event(EventTarget*, Event*);
 }
 
@@ -80,24 +78,6 @@ void EventTarget::visit_edges(Cell::Visitor& visitor)
 size_t EventTarget::external_memory_size() const
 {
     return JS::saturating_add_external_memory_size(Base::external_memory_size(), RustFFI::rust_dom_event_target_data_external_memory_size(m_data.ptr()));
-}
-
-// https://dom.spec.whatwg.org/#dom-eventtarget-addeventlistener
-void EventTarget::add_event_listener(Utf16FlyString const& type, GC::Ref<WebIDL::CallbackType> callback, AddEventListenerOptions const& options)
-{
-    web_dom_event_target_add_event_listener(this, type.raw_identity(), callback.ptr(), options.capture, options.once);
-}
-
-// https://dom.spec.whatwg.org/#dom-eventtarget-removeeventlistener
-void EventTarget::remove_event_listener(Utf16FlyString const& type, GC::Ptr<WebIDL::CallbackType> callback, EventListenerOptions const& options)
-{
-    // 1. Let capture be the result of flattening options.
-    bool capture = options.capture;
-
-    // 2. If this’s event listener list contains an event listener whose type is type, callback is callback, and capture is capture,
-    //    then remove an event listener with this and that event listener.
-    // NB: libweb_rust looks for the listener and removes it, see Rust/src/dom/event_listeners.rs.
-    RustFFI::rust_dom_remove_matching_event_listener(this, type.raw_identity(), callback.ptr(), capture);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#erase-all-event-listeners-and-handlers

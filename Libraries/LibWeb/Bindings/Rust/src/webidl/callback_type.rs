@@ -7,26 +7,19 @@
 //! The callbacks of the event listeners and the observers that LibWeb creates for itself, whose objects are built-in
 //! functions.
 
-use core::ffi::c_void;
-
 use ak::Utf16FlyString;
 use libjs_rust::api::{NativeFunction, PropertyKey, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, ListenerSteps};
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::callback::CallbackInterface;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
+use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::realm_of_node_document;
 use crate::bindings::world::on_main_thread;
 use crate::dom::event::AnyEvent;
 use crate::dom::event_target::{FlattenedOptions, add_an_event_listener};
-
-unsafe extern "C" {
-    /// Runs the WebIDL::NativeCallbackSteps with the DOM::Event, or with null.
-    fn web_webidl_run_native_callback_steps(steps: *mut c_void, event: *mut c_void);
-}
 
 /// A callback whose object is CreateBuiltinFunction(behaviour, 0, "", « », realm) in the realm of the settings object,
 /// which is its callback context. The behaviour runs the steps with the captures and the event that its first argument
@@ -51,25 +44,6 @@ fn create_native_callback<C: Trace + 'static>(
         None,
     );
     CallbackInterface::create(vm, function.upcast(), settings_object)
-}
-
-/// See create_native_callback(), for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_create_native_callback(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    steps: &LentCppCell<cpp_class::NativeCallbackSteps>,
-) -> *mut c_void {
-    create_native_callback(
-        settings_object.vm(),
-        &CppEnvironmentSettingsObject::from_lent(settings_object),
-        CppCell::from_lent(steps),
-        |_, steps, event| {
-            let event = event.map_or(core::ptr::null_mut(), |event| event.as_ptr());
-            // SAFETY: The function keeps the steps alive, and its argument keeps the event alive.
-            unsafe { web_webidl_run_native_callback_steps(steps.as_ptr(), event) };
-        },
-    )
-    .as_ptr()
 }
 
 /// Runs `steps` with the captures and each event of the type `event_type` at `target`.

@@ -44,18 +44,6 @@ public:
         return (event_target.embedder_flags() & RustFFI::WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE) && (event_target.m_event_target_core.flags & flag);
     }
 
-    struct EventListenerOptions {
-        bool capture { false };
-    };
-
-    struct AddEventListenerOptions {
-        bool capture { false };
-        bool once { false };
-    };
-
-    void add_event_listener(Utf16FlyString const& type, GC::Ref<WebIDL::CallbackType> callback, AddEventListenerOptions const& options);
-    void remove_event_listener(Utf16FlyString const& type, GC::Ptr<WebIDL::CallbackType> callback, EventListenerOptions const& options);
-
     bool dispatch_event(Event&);
 
     void erase_all_event_listeners_and_handlers();

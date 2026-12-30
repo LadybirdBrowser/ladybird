@@ -68,8 +68,6 @@ pub(crate) mod cpp_class {
     pub(crate) enum FailureSteps {}
     /// A Fetch::Infrastructure::FetchController.
     pub(crate) enum FetchController {}
-    /// A WebIDL::NativeCallbackSteps, a GC::Function<void(DOM::Event*)>.
-    pub(crate) enum NativeCallbackSteps {}
     /// An HTML::NavigationParams.
     pub(crate) enum NavigationParams {}
     /// A Page.
