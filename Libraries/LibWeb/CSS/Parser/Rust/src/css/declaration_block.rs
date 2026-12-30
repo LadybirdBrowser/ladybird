@@ -1693,9 +1693,7 @@ pub enum CssomDeclarationContext {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::css::parser::syntax_parser::{
-        Nested, RuleContext, parse_shared_block, parse_shared_stylesheet, rust_css_syntax_parse_declaration_block,
-    };
+    use crate::css::parser::syntax_parser::{Nested, RuleContext, parse_shared_block, parse_shared_stylesheet};
     use crate::css::parser::value_parser::ParseContext;
     use crate::css::property_metadata::property_id;
     use crate::css::serialize::serialize_style_value_to_utf16;
@@ -1870,15 +1868,14 @@ mod tests {
 
     fn block_of(source: &str) -> SharedDeclarationBlock {
         let units: Vec<_> = source.encode_utf16().collect();
-        let parsed = parse_shared_block(
+        parse_shared_block(
             crate::css::css_tokenizer::TokenizerInput::Utf16(&units),
             vec![RuleContext::Style],
             Nested::No,
             Some(&ParseContext::default()),
             false,
-        );
-        // SAFETY: The call hands over the block.
-        unsafe { Box::from_raw(rust_css_syntax_parse_declaration_block(&parsed)) }.data()
+        )
+        .block_declarations()
     }
 
     /// The property, its importance and its value for each declaration of the block, and the name and value of each

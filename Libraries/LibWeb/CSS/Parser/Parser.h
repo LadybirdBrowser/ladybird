@@ -70,8 +70,6 @@ public:
     NonnullRefPtr<CSS::StyleSheetState> parse_as_css_stylesheet(Utf16View, Optional<::URL::URL> location, RustMediaList = {});
     NonnullRefPtr<StyleSheetState> create_css_stylesheet(RustStyleSheetParse const&, Optional<::URL::URL> location, RustMediaList = {});
 
-    // NB: When given, `parsed_cleanly` is set to whether the parse reported no diagnostics or rejected declarations.
-    RustDeclarationBlock parse_as_property_declaration_block(Utf16View, bool* parsed_cleanly = nullptr);
     Optional<RustRule> parse_as_css_rule(Utf16View);
     RustRuleList parse_as_stylesheet_contents(Utf16View);
 
@@ -131,7 +129,6 @@ namespace Web {
 
 NonnullRefPtr<CSS::StyleSheetState> parse_css_stylesheet(CSS::Parser::ParsingParams const&, StringView, Optional<::URL::URL> location = {}, CSS::RustMediaList media_list = {});
 NonnullRefPtr<CSS::StyleSheetState> parse_css_stylesheet(CSS::Parser::ParsingParams const&, Utf16View, Optional<::URL::URL> location = {}, CSS::RustMediaList media_list = {});
-CSS::RustDeclarationBlock parse_css_property_declaration_block(CSS::Parser::ParsingParams const&, Utf16View, bool* parsed_cleanly = nullptr);
 WEB_API CSS::RustStyleValueHandle parse_css_value(CSS::Parser::ParsingParams const&, StringView, CSS::PropertyID);
 CSS::RustStyleValueHandle parse_css_value(CSS::Parser::ParsingParams const&, Utf16View, CSS::PropertyID);
 CSS::RustStyleValueHandle parse_css_descriptor(CSS::Parser::ParsingParams const&, CSS::AtRuleID, CSS::DescriptorID, Utf16View);

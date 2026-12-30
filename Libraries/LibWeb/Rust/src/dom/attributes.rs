@@ -75,7 +75,6 @@ use super::strings::units_equal_ascii;
 use super::strings::units_equal_ascii_lowercased;
 use super::strings::{is_short_raw, is_unique_raw};
 use super::tree_version::bump_dom_tree_version;
-use crate::css::declaration_block::DeclarationBlock;
 use crate::css::serialize::{serialize_a_css_declaration_block, sink_into_string};
 use crate::css::style::dom_inputs;
 use crate::css::style::dom_inputs::record_element_attribute_changed;
@@ -1972,50 +1971,6 @@ fn units_key_hash(units: Utf16StringUnits<'_>) -> u64 {
             mix_into_key(hash, rest)
         }
     }
-}
-
-/// Makes `declarations`, a block whose ownership passes to the call, or null, the declarations of `element`'s style
-/// attribute, which its data keeps, and drops those it had. `are_shareable` says whether every element of the
-/// element's node document whose style attribute has the value the element's has gets the same block from it.
-///
-/// # Safety
-///
-/// The element must be live, `declarations` null or a block that nothing else owns, nothing may borrow the declarations
-/// the element had, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_set_inline_declarations(
-    element: EntryNode<'_>,
-    declarations: *mut DeclarationBlock,
-    are_shareable: bool,
-) {
-    let (_, element) = element.enter();
-    let data = element
-        .element_core()
-        .expect("only an element has a style attribute")
-        .data();
-    // SAFETY: Guaranteed by the caller.
-    unsafe { data.set_inline_declarations(declarations, are_shareable) };
-}
-
-/// Replaces what the declarations of `element`'s style attribute hold with what `source` holds, where the element has
-/// declarations. Elements that share the element's data keep theirs.
-///
-/// # Safety
-///
-/// The element must be live, nothing may borrow its declarations, `source` must be a live block that is not the
-/// element's, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_replace_inline_declarations(
-    element: EntryNode<'_>,
-    source: &DeclarationBlock,
-) {
-    let (_, element) = element.enter();
-    let data = element
-        .element_core()
-        .expect("only an element has a style attribute")
-        .data();
-    // SAFETY: Guaranteed by the caller.
-    unsafe { data.replace_inline_declarations(source) };
 }
 
 // NB: The functions below are entry points for libweb_bindings_rust, which links libweb_rust and calls them as Rust

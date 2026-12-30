@@ -2423,12 +2423,6 @@ pub extern "C" fn rust_css_syntax_visit_diagnostics(
     }
 }
 
-/// Whether the parse reported nothing: no diagnostics and no rejected declarations.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_syntax_parse_is_clean(parse: &ParsedStyleSheet) -> bool {
-    parse.diagnostics.is_empty() && parse.declaration_errors.is_empty()
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_css_syntax_visit_declaration_errors(
     parse: &ParsedStyleSheet,
@@ -2454,6 +2448,19 @@ pub struct AuthoredDeclaration<'a> {
 }
 
 impl ParsedStyleSheet {
+    /// Whether the parse reported nothing: no diagnostics and no rejected declarations.
+    pub fn is_clean(&self) -> bool {
+        self.diagnostics.is_empty() && self.declaration_errors.is_empty()
+    }
+
+    /// The declarations of parsed block contents, ignoring rules.
+    pub fn block_declarations(&self) -> SharedDeclarationBlock {
+        declaration_block_from_blocks(self.items.iter().filter_map(|item| match item {
+            ParsedRuleChild::Declarations(list) => list.declaration_block.as_ref(),
+            ParsedRuleChild::Rule(_) => None,
+        }))
+    }
+
     /// The declarations that are not in any rule, of a parse that preserved the source text of their values.
     pub fn authored_root_declarations(&self) -> impl Iterator<Item = AuthoredDeclaration<'_>> {
         self.root_declarations.iter().map(|&index| {
@@ -4255,11 +4262,7 @@ pub(crate) fn parse_declaration_block_contents(
     contexts: Vec<RuleContext>,
     parse_context: &ParseContext<'_>,
 ) -> SharedDeclarationBlock {
-    let parsed = parse_shared_block(source, contexts, Nested::No, Some(parse_context), false);
-    declaration_block_from_blocks(parsed.items.iter().filter_map(|item| match item {
-        ParsedRuleChild::Declarations(list) => list.declaration_block.as_ref(),
-        ParsedRuleChild::Rule(_) => None,
-    }))
+    parse_shared_block(source, contexts, Nested::No, Some(parse_context), false).block_declarations()
 }
 
 pub(crate) fn parse_keyframe_selector_list(source: TokenizerInput<'_>) -> Option<Vec<KeyframeSelector>> {
@@ -4290,20 +4293,6 @@ pub(crate) fn serialized_page_selectors(list: &PageSelectorList) -> ak::Utf16Str
     text.into_utf16_string()
 }
 
-/// Retains a normalized declaration block from parsed block contents, ignoring rules.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_syntax_parse_declaration_block(
-    parse: &ParsedStyleSheet,
-) -> *mut crate::css::declaration_block::DeclarationBlock {
-    use crate::css::declaration_block::DeclarationBlock;
-    let parsed = parse;
-    let declarations = declaration_block_from_blocks(parsed.items.iter().filter_map(|item| match item {
-        ParsedRuleChild::Declarations(list) => list.declaration_block.as_ref(),
-        ParsedRuleChild::Rule(_) => None,
-    }));
-    Box::into_raw(Box::new(DeclarationBlock::new(declarations)))
-}
-
 /// The descriptors that the text parses to as the block of an at-rule, in an empty context.
 pub(crate) fn parse_descriptor_block_text(at_rule: u8, text: &[u16]) -> StaticArc<DescriptorBlockData> {
     let context = match at_rule {
@@ -4323,29 +4312,6 @@ pub(crate) fn parse_descriptor_block_text(at_rule: u8, text: &[u16]) -> StaticAr
     // NB: Collect the parsed declarations just as for the original rule, including duplicates
     //     on either side of a nested rule.
     SyntaxParseBuilder::merged_descriptors(&parsed.items).unwrap_or_default()
-}
-
-/// Parses block contents into a Rust-owned arena.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_css_block_syntax(
-    source: FfiUtf16View,
-    contexts: ak::Span<'_, u8>,
-    parse_context: Option<&ParseContext<'_>>,
-    preserve_property_source_text: bool,
-) -> *const ParsedStyleSheet {
-    let Some(source) = source.units() else {
-        return std::ptr::null_mut();
-    };
-    let Some(contexts) = rule_contexts(contexts.as_slice()) else {
-        return std::ptr::null_mut();
-    };
-    Arc::into_raw(parse_shared_block(
-        source,
-        contexts,
-        Nested::No,
-        parse_context,
-        preserve_property_source_text,
-    ))
 }
 
 pub fn parse_shared_block(

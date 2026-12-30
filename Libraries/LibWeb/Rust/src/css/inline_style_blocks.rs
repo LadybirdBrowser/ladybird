@@ -8,8 +8,8 @@
 //! write the same text hold one block.
 
 use crate::css::css_tokenizer::TokenizerInput;
-use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
-use crate::css::ffi_support::{FfiUtf16View, OwnedBox, ascii_lowercase};
+use crate::css::declaration_block::SharedDeclarationBlock;
+use crate::css::ffi_support::ascii_lowercase;
 use crate::css::style_value::RetainedString;
 use std::collections::HashMap;
 use std::hash::BuildHasher;
@@ -125,47 +125,10 @@ impl InlineStyleBlocks {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_inline_style_blocks_create() -> *mut InlineStyleBlocks {
-    Box::into_raw(Box::new(InlineStyleBlocks::new()))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_inline_style_blocks_destroy(blocks: OwnedBox<InlineStyleBlocks>) {
-    drop(blocks);
-}
-
-/// A new declaration block holding the block of `text`, or null when no element wrote it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_inline_style_blocks_find(
-    blocks: &InlineStyleBlocks,
-    text: FfiUtf16View,
-    quirks: bool,
-) -> *mut DeclarationBlock {
-    let Some(text) = text.units() else {
-        return std::ptr::null_mut();
-    };
-    blocks.find(text, quirks).map_or(std::ptr::null_mut(), |block| {
-        Box::into_raw(Box::new(DeclarationBlock::new(block)))
-    })
-}
-
-/// Keeps the block of an element that wrote `text`, and answers whether every element that writes the text gets the
-/// block from it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_inline_style_blocks_insert(
-    blocks: &mut InlineStyleBlocks,
-    text: FfiUtf16View,
-    quirks: bool,
-    block: &DeclarationBlock,
-) -> bool {
-    text.units()
-        .is_some_and(|text| blocks.insert(text, quirks, &block.data()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::css::declaration_block::DeclarationBlock;
     use crate::css::parser::syntax_parser::{Nested, RuleContext, parse_shared_block};
     use crate::css::parser::value_parser::ParseContext;
     use libweb_test_allocations::count_live_bytes;
@@ -180,10 +143,7 @@ mod tests {
             Some(&context),
             false,
         );
-        let block = unsafe {
-            Box::from_raw(crate::css::parser::syntax_parser::rust_css_syntax_parse_declaration_block(&parse))
-        };
-        block.data()
+        parse.block_declarations()
     }
 
     fn ascii(text: &str) -> TokenizerInput<'_> {

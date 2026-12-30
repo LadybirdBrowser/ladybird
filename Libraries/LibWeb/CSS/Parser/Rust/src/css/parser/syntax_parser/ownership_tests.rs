@@ -24,16 +24,14 @@ use std::sync::Arc;
 
 fn declarations(source: &str) -> crate::css::declaration_block::DeclarationBlock {
     let source = utf16(source);
-    let contexts = [super::RuleContext::Style as u8];
-    unsafe {
-        let parse = std::sync::Arc::from_raw(super::rust_parse_css_block_syntax(
-            view(&source),
-            ak::Span::new(&contexts),
-            Some(&super::tests::parse_context()),
-            false,
-        ));
-        *Box::from_raw(super::rust_css_syntax_parse_declaration_block(&*parse))
-    }
+    let parse = super::parse_shared_block(
+        source[..].into(),
+        vec![super::RuleContext::Style],
+        super::Nested::No,
+        Some(&super::tests::parse_context()),
+        false,
+    );
+    crate::css::declaration_block::DeclarationBlock::new(parse.block_declarations())
 }
 
 fn first_rule_block(sheet: &ParsedStyleSheet) -> &crate::css::declaration_block::SharedDeclarationBlock {
