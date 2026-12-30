@@ -3255,8 +3255,8 @@ void Application::show_update_popover(BrowserWindow& window)
     auto text = qformatted("You're on {}.", current_version);
     MessagePopover::Action primary { "Download", open_url(URL::Parser::basic_parse(download_page_url)) };
     if (WebView::updates_from_repository(offer.install_method)) {
-        text = qformatted("You're on {}. Your system's software updater installs it.", current_version);
-        primary = release_notes.release_value();
+        text = qformatted("You're on {}. Your system's software updater can install it, or you can get it from the downloads page.", current_version);
+        primary = go_to_downloads_action();
     }
     if (first_is_one_of(offer.install_method, WebView::InstallMethod::AppImage, WebView::InstallMethod::Installer) && offer.has_artifact)
         primary = { "Install update", [] { Application::the().download_update(); } };
