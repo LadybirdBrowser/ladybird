@@ -5,9 +5,18 @@
 
 include_guard(GLOBAL)
 
-function(_ladybird_program_is_missing result_var variable)
+function(_ladybird_get_program_path result_var variable)
     # A compiler launcher can have arguments after its path.
     string(REGEX REPLACE ";.*" "" path "$CACHE{${variable}}")
+    # find_program() only takes a name for a path if it has a forward slash.
+    if (IS_ABSOLUTE "${path}")
+        cmake_path(SET path "${path}")
+    endif()
+    set(${result_var} "${path}" PARENT_SCOPE)
+endfunction()
+
+function(_ladybird_program_is_missing result_var variable)
+    _ladybird_get_program_path(path ${variable})
     set(is_missing FALSE)
     if (IS_ABSOLUTE "${path}")
         set(CMAKE_FIND_REQUIRED OFF)
@@ -36,7 +45,7 @@ function(ladybird_check_program variable)
         message(FATAL_ERROR "${variable} is set to $CACHE{${variable}}, which is not a program. Set it to "
             "another program, or have CMake look for one with -U${variable}.")
     endif()
-    string(REGEX REPLACE ";.*" "" path "$CACHE{${variable}}")
+    _ladybird_get_program_path(path ${variable})
     if (IS_ABSOLUTE "${path}")
         set_property(DIRECTORY "${CMAKE_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
     endif()
