@@ -161,9 +161,16 @@ TEST_CASE(clearing_site_data_finds_and_deletes_the_storage_keys_written_since)
     write_database(*store, "https://example.com"sv, "db"sv);
     write_database(*store, "https://other.example"sv, "db"sv);
 
-    auto storage_keys = store->storage_keys_written_since(before);
+    auto storage_keys = TRY_OR_FAIL(store->storage_keys_written_since(before));
     EXPECT_EQ(storage_keys.size(), 2u);
-    EXPECT(store->storage_keys_written_since(UnixDateTime::now() + AK::Duration::from_seconds(60)).is_empty());
+    auto later = UnixDateTime::now() + AK::Duration::from_seconds(60);
+    EXPECT(TRY_OR_FAIL(store->storage_keys_written_since(later)).is_empty());
+
+    // Updating the metadata after a clock rollback must preserve the newer write time.
+    auto update = TRY_OR_FAIL(database->prepare_statement("UPDATE IndexedDBDatabases SET last_write = ? WHERE storage_key = ?;"sv));
+    database->execute_statement(update, {}, later.milliseconds_since_epoch(), "https://example.com"_string);
+    write_database(*store, "https://example.com"sv, "db"sv);
+    EXPECT_EQ(TRY_OR_FAIL(store->storage_keys_written_since(later)), Vector<String> { "https://example.com"_string });
 
     auto sizes = store->estimate_size_written_since(before);
     EXPECT(sizes.total > 0);
@@ -173,7 +180,7 @@ TEST_CASE(clearing_site_data_finds_and_deletes_the_storage_keys_written_since)
     EXPECT_EQ(load(*store, "https://example.com"sv).database_names.size(), 0u);
     EXPECT_EQ(load(*store, "https://example.com"sv).records.size(), 0u);
     EXPECT_EQ(load(*store, "https://other.example"sv).records.size(), 3u);
-    EXPECT_EQ(store->storage_keys_written_since(before), Vector<String> { "https://other.example"_string });
+    EXPECT_EQ(TRY_OR_FAIL(store->storage_keys_written_since(before)), Vector<String> { "https://other.example"_string });
     EXPECT(store->estimate_size_written_since(before).total < sizes.total);
 }
 

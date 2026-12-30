@@ -112,6 +112,8 @@ pub struct IndexedDbPersistenceCallbacks {
     pub delete_database: unsafe extern "C" fn(context: *mut c_void),
     /// Applies the changes since `begin_write`, all or none, and returns whether it did.
     pub end_write: unsafe extern "C" fn(context: *mut c_void, durable: bool) -> bool,
+    /// Deletes every database of the key, or none if the deletion fails.
+    pub delete_storage_key: unsafe extern "C" fn(context: *mut c_void, storage_key: *const u8, length: usize) -> bool,
 }
 
 struct CallbackPersistence(IndexedDbPersistenceCallbacks);
@@ -217,6 +219,11 @@ impl Persistence for CallbackPersistence {
             )
         };
         was_read.then_some(value)
+    }
+
+    fn delete_storage_key(&mut self, storage_key: &str) -> bool {
+        // SAFETY: The context is the caller's, and the storage key is live for the call.
+        unsafe { (self.0.delete_storage_key)(self.0.context, storage_key.as_ptr(), storage_key.len()) }
     }
 
     fn write(&mut self, storage_key: &str, database: &[u8], writes: Vec<Write>, durable: bool) -> bool {

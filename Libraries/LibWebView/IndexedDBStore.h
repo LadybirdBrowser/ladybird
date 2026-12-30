@@ -43,11 +43,10 @@ public:
     virtual void delete_store(u64 store) override;
     virtual void delete_database() override;
     virtual bool end_write(bool durable) override;
+    virtual bool delete_storage_key(StringView storage_key) override;
 
-    Vector<String> storage_keys_written_since(UnixDateTime) const;
+    ErrorOr<Vector<String>> storage_keys_written_since(UnixDateTime) const;
     Vector<String> storage_keys_in_range(String const& first, String const& end) const;
-
-    bool delete_storage_key(StringView storage_key);
 
     // The bytes that the rows take, of every storage key, and of those whose databases changed at or after the time.
     Requests::CacheSizes estimate_size_written_since(UnixDateTime) const;
