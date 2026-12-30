@@ -666,7 +666,8 @@ white). The tab is titled "New Tab", and the address field never shows "about:ne
 - Layout is three picture cards: Tabs on top, Tabs on the side, Everything in the sidebar.
   Update the previews with the theme, accent, sidebar position and website color
   scheme. With Tabs on the side, show "Sidebar position" below the cards.
-  Everything in the sidebar stays on the left. Welcome uses the same previews.
+  Everything in the sidebar stays on the left and always shows on hover when collapsed, so
+  "Expand vertical tabs on hover" is hidden with it too. Welcome uses the same previews.
 - Website languages is under Startup and browsing. Memory holds the tab
   unloading and process settings.
 - Permissions: one row per permission (camera, microphone, location, notifications, …),
