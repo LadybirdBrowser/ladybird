@@ -624,6 +624,11 @@ impl Backend {
         self.limits = limits;
     }
 
+    fn mark_written(&mut self, storage_key: &str) {
+        let last_write = self.written.entry(storage_key.to_owned()).or_default();
+        *last_write = (*last_write).max(now());
+    }
+
     /// The storage keys whose databases changed in this run at or after the time, in milliseconds since the epoch.
     pub fn storage_keys_written_since(&self, since: u64) -> Vec<String> {
         self.written
@@ -658,38 +663,25 @@ impl Backend {
         self.abort_transactions_of_storage_key(storage_key);
         self.fail_started_opens_of_storage_key(storage_key);
 
-        let names: Vec<Name> = self
-            .databases
-            .get(storage_key)
-            .map(|databases| databases.iter().map(|database| database.name.clone()).collect())
-            .unwrap_or_default();
-        let mut deleted_all = true;
-        for name in names {
-            if self.persist_deletion(storage_key, &name) {
-                self.forget_database(storage_key, &name);
-            } else {
-                deleted_all = false;
+        // A time range selects a whole storage key through its most recent database.
+        // Deleting that one alone could leave the others out of a retry.
+        let deleted_all = self
+            .persistence
+            .as_ref()
+            .is_none_or(|persistence| persistence.borrow_mut().delete_storage_key(storage_key));
+        if deleted_all {
+            self.databases.remove(storage_key);
+            self.unreadable.retain(|(key, _)| key != storage_key);
+            // A client whose first load failed can now write to this empty key. A later
+            // usage query must not load a second copy of what the client writes.
+            if let Some(key) = self.unavailable.take(storage_key) {
+                self.loaded.insert(key);
             }
-        }
-        let unreadable: Vec<Name> = self
-            .unreadable
-            .iter()
-            .filter(|(key, _)| key == storage_key)
-            .map(|(_, name)| name.clone())
-            .collect();
-        for name in unreadable {
-            if self.persist_deletion(storage_key, &name) {
-                self.unreadable.remove(&(storage_key.to_owned(), name));
-            } else {
-                deleted_all = false;
-            }
+            self.written.remove(storage_key);
         }
 
         for (connection, _) in connections {
             self.close_connection(connection);
-        }
-        if deleted_all {
-            self.written.remove(storage_key);
         }
 
         self.clearing = None;
@@ -983,7 +975,7 @@ impl Backend {
         if !self.persist_deletion(storage_key, name) {
             return false;
         }
-        self.written.insert(storage_key.to_owned(), now());
+        self.mark_written(storage_key);
         self.forget_database(storage_key, name);
         true
     }
@@ -1777,7 +1769,7 @@ impl Backend {
             return;
         }
         if transaction.snapshot.is_some() || !transaction.undo.is_empty() {
-            self.written.insert(transaction.storage_key.clone(), now());
+            self.mark_written(&transaction.storage_key);
         }
         // NB: The agent queues and runs the completion task in step 2.5.
         self.events
