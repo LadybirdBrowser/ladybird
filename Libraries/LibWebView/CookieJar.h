@@ -87,7 +87,7 @@ public:
     void expire_cookies_with_time_offset(AK::Duration);
     void delete_all_cookies(URL::URL const&);
     ErrorOr<void> remove_cookies_created_since(UnixDateTime since, Optional<HashTable<String>> const& domains);
-    void expire_cookies_accessed_since(UnixDateTime since);
+    ErrorOr<void> expire_cookies_accessed_since(UnixDateTime since);
     Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 
     void set_lax_allowing_unsafe(HTTP::Cookie::LaxAllowingUnsafe lax_allowing_unsafe) { m_lax_allowing_unsafe = lax_allowing_unsafe; }
@@ -99,9 +99,15 @@ private:
     struct Statements {
         Database::StatementID insert_cookie { 0 };
         Database::StatementID delete_cookies_created_since { 0 };
+        Database::StatementID delete_cookies_accessed_since { 0 };
         Database::StatementID delete_cookie { 0 };
         Database::StatementID expire_cookie { 0 };
         Database::StatementID select_cookies { 0 };
+    };
+
+    enum class CookieTime {
+        Creation,
+        LastAccess,
     };
 
     struct WEBVIEW_API PersistedStorage;
@@ -117,8 +123,7 @@ private:
         size_t size() const { return m_cookies.size(); }
 
         UnixDateTime purge_expired_cookies(Optional<AK::Duration> offset = {});
-        ErrorOr<void> remove_cookies_created_since(UnixDateTime since, Optional<HashTable<String>> const& domains, PersistedStorage*);
-        void expire_and_purge_cookies_accessed_since(UnixDateTime since);
+        ErrorOr<void> remove_cookies_since(CookieTime, UnixDateTime since, Optional<HashTable<String>> const& domains, PersistedStorage*);
 
         Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 

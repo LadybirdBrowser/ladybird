@@ -485,7 +485,14 @@ TEST_CASE(expire_cookies_accessed_since_expires_every_cookie)
             auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
             EXPECT_EQ(jar->get_all_cookies().size(), cookie_count);
 
-            jar->expire_cookies_accessed_since(UnixDateTime::earliest());
+            TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = ON;"));
+            EXPECT(jar->expire_cookies_accessed_since(UnixDateTime::earliest()).is_error());
+            EXPECT_EQ(jar->get_all_cookies().size(), cookie_count);
+
+            TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = OFF;"));
+            TRY_OR_FAIL(jar->expire_cookies_accessed_since(UnixDateTime::earliest()));
+            auto reopened = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+            EXPECT(reopened->get_all_cookies().is_empty());
             EXPECT(jar->get_all_cookies().is_empty());
         }
 

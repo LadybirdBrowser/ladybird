@@ -495,9 +495,10 @@ TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
     size_t new_removals = 0;
     old_view->listen_for_host_cookie_changes([&](auto cookies) { old_removals += cookies.size(); });
     new_view->listen_for_host_cookie_changes([&](auto cookies) { new_removals += cookies.size(); });
-    new_view->session().cookie_jar->expire_cookies_accessed_since(UnixDateTime::earliest());
+    auto removal = new_view->session().cookie_jar->expire_cookies_accessed_since(UnixDateTime::earliest());
     old_view->stop_listening_for_host_cookie_changes();
     new_view->stop_listening_for_host_cookie_changes();
+    TRY_OR_FAIL(move(removal));
     EXPECT_EQ(old_removals, 0u);
     EXPECT_EQ(new_removals, 1u);
 

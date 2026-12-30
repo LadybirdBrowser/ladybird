@@ -360,11 +360,57 @@ def run_test(webdriver_binary):
                     items = db.execute("SELECT bottle_key, bottle_value FROM WebStorage").fetchall()
                     assert items == [("new", "earlier")], items
 
+            def check_saved_cookies(url):
+                # Start with saved cookies and a policy. Settings must wait for these deletes
+                # even though updates normally reach the database on a timer.
+                nonlocal session
+                status, _, raw = helpers["request"](port, "DELETE", f"/session/{session}")
+                assert status == 200, raw
+                session = None
+                database = Path(directory) / "data" / "Ladybird.db"
+                later = time.time_ns() // 1_000_000 + 7_200_000
+                times = {"now": later, "expiry": later + 3_600_000}
+                with contextlib.closing(sqlite3.connect(database)) as db, db:
+                    db.execute(
+                        "INSERT INTO Cookies (name, value, same_site, creation_time, last_access_time, expiry_time, "
+                        "domain, path, secure, http_only, host_only, persistent) "
+                        "VALUES ('stored', '1', 0, :now, :now, :expiry, '127.0.0.1', '/', 0, 0, 1, 1), "
+                        "('reused', '1', 0, :now, :now, :expiry, '127.0.0.1', '/', 0, 0, 1, 1)",
+                        times,
+                    )
+                    db.execute(
+                        "INSERT INTO HSTSPolicies (domain, expiry_time, include_sub_domains, last_observed_time) "
+                        "VALUES ('example.test', :expiry, 0, :now)",
+                        times,
+                    )
+                session = helpers["create_session"](port)
+                open_settings()
+                with contextlib.closing(sqlite3.connect(database)) as db:
+                    fail_site_clear(db, "Cookies")
+                    assert db.execute("SELECT COUNT(*) FROM Cookies").fetchone()[0] == 2
+                    # A blocked cookie deletion must not prevent clearing the other stores.
+                    assert db.execute("SELECT COUNT(*) FROM HSTSPolicies").fetchone()[0] == 0
+                    with site_tab(url):
+                        assert script("return document.cookie.split('; ').sort()") == ["reused=1", "stored=1"]
+                        assert script("""
+                            document.cookie = 'stored=2; Max-Age=3600; Path=/';
+                            document.cookie = 'reused=; Max-Age=0; Path=/';
+                            document.cookie = 'reused=2; Max-Age=3600; Path=/';
+                            return document.cookie.split('; ').sort();
+                        """) == ["reused=2", "stored=2"]
+                    assert clear_data("site-data", "cached-files") == success
+                    # The cookie created after explicit deletion is new. It may still await a sync.
+                    items = db.execute("SELECT name, value FROM Cookies").fetchall()
+                    assert items in ([], [("reused", "2")]), items
+                command("url", {"url": url})
+                assert script("return document.cookie") == "reused=2"
+
             with helpers["LocalHTTPServer"](("127.0.0.1", 0), Handler) as server:
                 threading.Thread(target=server.serve_forever, daemon=True).start()
                 try:
                     url = f"http://127.0.0.1:{server.server_port}/"
                     check_web_storage(url)
+                    check_saved_cookies(url)
                 finally:
                     server.shutdown()
 

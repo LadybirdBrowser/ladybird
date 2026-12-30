@@ -4526,10 +4526,16 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
     if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes) {
         // A failure in one store shouldn't prevent clearing the others.
         auto clear_site_data = [&](BrowsingSession& session) {
-            session.cookie_jar->expire_cookies_accessed_since(options.since);
+            if (auto result = session.cookie_jar->expire_cookies_accessed_since(options.since); result.is_error()) {
+                dbgln("Unable to clear cookies: {}", result.error());
+                failed = true;
+            }
             if (!session.storage_jar->remove_items_accessed_since(options.since))
                 failed = true;
-            session.hsts_store->remove_policies_observed_since(options.since);
+            if (auto result = session.hsts_store->remove_policies_observed_since(options.since); result.is_error()) {
+                dbgln("Unable to clear HSTS policies: {}", result.error());
+                failed = true;
+            }
             session.authentication_store.remove_entries_created_since(options.since);
             if (auto& store = session.file_system_store)
                 store->remove_storage_keys_modified_since(options.since);
