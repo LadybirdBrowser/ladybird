@@ -6,6 +6,7 @@
 
 use super::syntax_parser::ParsedStyleSheet;
 use super::value_parser::{FfiValueParsingContext, ParseContext, RandomFunctionIndex};
+use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::ffi_support::FfiUtf16View;
 use crate::css::style::kept_past_release::KeptPastRelease;
@@ -27,7 +28,7 @@ struct ValueContextKey {
 struct ParsingInputs {
     flags: [bool; 6],
     value_contexts: Vec<ValueContextKey>,
-    declared_namespaces: Vec<Box<[u16]>>,
+    declared_namespaces: Vec<(CssString, CssString)>,
     random_function_index: Option<usize>,
 }
 
@@ -114,8 +115,7 @@ impl ContextKey {
         }
         let declared_namespaces = declared_namespaces
             .into_iter()
-            .flat_map(|namespaces| namespaces.prefixes.iter())
-            .map(|namespace| namespace.units().into())
+            .flat_map(|namespaces| namespaces.prefixes.iter().cloned().zip(namespaces.uris.iter().cloned()))
             .collect();
         Some(Self {
             inputs: ParsingInputs {
@@ -450,6 +450,24 @@ mod tests {
             ..Default::default()
         };
         crate::css::parser::syntax_parser::parse_shared_stylesheet(TokenizerInput::Utf16(&units), Some(&context))
+    }
+
+    #[test]
+    fn a_prefix_bound_to_another_uri_needs_a_different_parse() {
+        let parse = |uri: &str| {
+            let namespaces = crate::css::rule::NativeNamespaceContext {
+                prefixes: Box::new([CssString::from(vec![u16::from(b'p')])]),
+                uris: Box::new([CssString::from(uri.encode_utf16().collect::<Vec<_>>())]),
+            };
+            let context = ParseContext {
+                declared_namespaces: Some(&namespaces),
+                ..Default::default()
+            };
+            let source: Vec<_> = "p|item { color: red }".encode_utf16().collect();
+            crate::css::parser::syntax_parser::parse_shared_stylesheet(TokenizerInput::Utf16(&source), Some(&context))
+        };
+        let first = parse("urn:first");
+        assert!(!Arc::ptr_eq(&first, &parse("urn:second")));
     }
 
     #[test]

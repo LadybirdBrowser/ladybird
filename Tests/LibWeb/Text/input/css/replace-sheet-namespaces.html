@@ -1,0 +1,27 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        for (const layers of ["", "@layer a;"]) {
+            const sheet = new CSSStyleSheet();
+            document.adoptedStyleSheets = [sheet];
+            for (const method of ["replaceSync", "replace"]) {
+                sheet.replaceSync(layers + '@namespace p "urn:old";');
+                await sheet[method]("p|div { color: red }");
+                println(sheet.cssRules.length);
+                sheet.replaceSync(layers + '@namespace "urn:old";');
+                await sheet[method]("body { --result: matched }");
+                println(getComputedStyle(document.body).getPropertyValue("--result"));
+                await sheet[method]('@namespace p "urn:old"; @namespace p "urn:new"; p|x { --result: new }');
+                const node = document.body.appendChild(document.createElementNS("urn:new", "x"));
+                println(getComputedStyle(node).getPropertyValue("--result"));
+                node.remove();
+            }
+            const style = document.head.appendChild(document.createElement("style"));
+            style.textContent = layers + '@namespace p "urn:old";';
+            style.textContent = "p|div { color: red }";
+            println(style.sheet.cssRules.length);
+            style.remove();
+        }
+    });
+</script>

@@ -100,27 +100,29 @@ impl NativeStyleSheet {
             .is_some_and(|document| document.document_core().in_quirks_mode())
     }
 
-    fn with_parse_context<R>(&self, parse: impl FnOnce(&ParseContext<'_>) -> R) -> R {
-        let namespaces = self.rules().namespace_context();
-        let document = self.document_for_parsing().map(DocumentContext::of).unwrap_or_default();
-        document.parse(|context| {
-            parse(&ParseContext {
-                declared_namespaces: namespaces.as_deref(),
-                ..context
-            })
-        })
+    fn document_context(&self) -> DocumentContext {
+        self.document_for_parsing().map(DocumentContext::of).unwrap_or_default()
     }
 
     /// https://drafts.csswg.org/cssom/#parse-a-css-rule
     pub fn parse_rule(&self, _: impl OnMainThread, text: TokenizerInput<'_>) -> Option<Rc<NativeRule>> {
-        let parse = self.with_parse_context(|context| parse_shared_rule(text, Vec::new(), false, Some(context)));
+        let namespaces = self.rules().namespace_context();
+        let parse = self.document_context().parse(|context| {
+            let context = ParseContext {
+                declared_namespaces: namespaces.as_deref(),
+                ..context
+            };
+            parse_shared_rule(text, Vec::new(), false, Some(&context))
+        });
         parse.report_errors();
         only_rule(parse)
     }
 
     /// The rules that the text of a whole style sheet parses to.
     pub fn parse_rules(&self, _: impl OnMainThread, text: TokenizerInput<'_>) -> Rc<NativeRuleList> {
-        let parse = self.with_parse_context(|context| parse_shared_stylesheet(text, Some(context)));
+        let parse = self
+            .document_context()
+            .parse(|context| parse_shared_stylesheet(text, Some(&context)));
         parse.report_errors();
         NativeRuleList::from_parsed(parse)
     }
