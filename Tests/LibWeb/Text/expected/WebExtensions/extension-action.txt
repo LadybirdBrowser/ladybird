@@ -62,6 +62,8 @@ unchanged: Keep, 123, popup ""
 invalid icon: true
 extra tab to disable: true
 extra tab to enable: true
+setTitle extra argument before callback: true
+setIcon extra argument before callback: true
 getTitle rejected typo: true, extra argument: true, missing details: true
 getPopup rejected typo: true, extra argument: true, missing details: true
 getBadgeText rejected typo: true, extra argument: true, missing details: true
@@ -69,6 +71,8 @@ getBadgeBackgroundColor rejected typo: true, extra argument: true, missing detai
 getBadgeTextColor rejected typo: true, extra argument: true, missing details: true
 invalid target: true
 target for user settings: true
+getTitle extra argument before callback: true
+getUserSettings extra argument before callback: true
 chrome.action: undefined, chrome.browserAction: undefined
 badge: undefined
 shown: false

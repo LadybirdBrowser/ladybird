@@ -74,6 +74,12 @@ const commands = {
         lines.push(`invalid icon: ${await rejected(() => action.setIcon([]))}`);
         lines.push(`extra tab to disable: ${await rejected(() => action.disable(tabId, tabId))}`);
         lines.push(`extra tab to enable: ${await rejected(() => chrome.action.enable(tabId, tabId))}`);
+        lines.push(
+            `setTitle extra argument before callback: ${await rejected(() => chrome.action.setTitle({ title: "Wrong" }, null, () => {}))}`
+        );
+        lines.push(
+            `setIcon extra argument before callback: ${await rejected(() => chrome.action.setIcon({ path: "icon.png" }, null, () => {}))}`
+        );
         return lines;
     },
     async "invalid queries"(tabId) {
@@ -87,6 +93,12 @@ const commands = {
         }
         lines.push(`invalid target: ${await rejected(() => action.isEnabled({ tabID: tabId }))}`);
         lines.push(`target for user settings: ${await rejected(() => chrome.action.getUserSettings({ tabId }))}`);
+        lines.push(
+            `getTitle extra argument before callback: ${await rejected(() => chrome.action.getTitle({}, null, () => {}))}`
+        );
+        lines.push(
+            `getUserSettings extra argument before callback: ${await rejected(() => chrome.action.getUserSettings(null, () => {}))}`
+        );
         return lines;
     },
     async enable(tabId) {

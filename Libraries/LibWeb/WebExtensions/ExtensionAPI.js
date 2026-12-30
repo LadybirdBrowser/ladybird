@@ -4733,21 +4733,44 @@
     // The API of the extension's toolbar button, whose state the Hub keeps.
     function buildAction(namespaceName, isChrome) {
         const hubFunction = hubFunctions(namespaceName);
+        // Check before promiseFunction removes the callback; a null slot before it is still an extra argument.
+        const checkedCall =
+            (name, count, takesCallback, invoke) =>
+            (...args) => {
+                if (args.length > count + (takesCallback ? 1 : 0))
+                    throw new TypeErrorConstructor(`Incorrect argument types for ${namespaceName}.${name}.`);
+                return invoke(...args);
+            };
         const getter = (name, takesCallback = true) =>
-            hubFunction(
+            checkedCall(
                 name,
-                actionDetails(namespaceName, name, [], firstArgument, takesCallback),
-                null,
-                takesCallback
+                1,
+                takesCallback,
+                hubFunction(
+                    name,
+                    actionDetails(namespaceName, name, [], firstArgument, takesCallback),
+                    null,
+                    takesCallback
+                )
             );
         const setter = name =>
-            hubFunction(name, atMostArguments(`${namespaceName}.${name}`, 1, firstArgument), nothing);
-        const propertySetter = (name, key, normalize, takesCallback = true) =>
-            hubFunction(
+            checkedCall(
                 name,
-                actionDetails(namespaceName, name, [key], normalize, takesCallback),
-                nothing,
-                takesCallback
+                1,
+                true,
+                hubFunction(name, atMostArguments(`${namespaceName}.${name}`, 1, firstArgument), nothing)
+            );
+        const propertySetter = (name, key, normalize, takesCallback = true) =>
+            checkedCall(
+                name,
+                1,
+                takesCallback,
+                hubFunction(
+                    name,
+                    actionDetails(namespaceName, name, [key], normalize, takesCallback),
+                    nothing,
+                    takesCallback
+                )
             );
         const iconArguments = actionDetails(namespaceName, "setIcon", ["path", "imageData"]);
         const action = {
@@ -4755,13 +4778,18 @@
             setTitle: propertySetter("setTitle", "title", firstArgument, isChrome || namespaceName !== "pageAction"),
             getPopup: getter("getPopup"),
             setPopup: propertySetter("setPopup", "popup", firstArgument, isChrome || namespaceName !== "pageAction"),
-            setIcon: promiseFunction(takesCallbacks, args =>
-                call(
-                    PromisePrototypeThen,
-                    call(PromisePrototypeThen, setIconDetailsForHub(iconArguments(args)[0]), details =>
-                        request(namespaceName, "setIcon", [details])
-                    ),
-                    nothing
+            setIcon: checkedCall(
+                "setIcon",
+                1,
+                takesCallbacks,
+                promiseFunction(takesCallbacks, args =>
+                    call(
+                        PromisePrototypeThen,
+                        call(PromisePrototypeThen, setIconDetailsForHub(iconArguments(args)[0]), details =>
+                            request(namespaceName, "setIcon", [details])
+                        ),
+                        nothing
+                    )
                 )
             ),
             openPopup: hubFunction("openPopup", args => [args[0] ?? null], nothing),
@@ -4793,8 +4821,18 @@
             },
             isChrome
         );
-        action.isEnabled = hubFunction("isEnabled", enabledArguments, null, isChrome);
-        action.getUserSettings = hubFunction("getUserSettings", atMostArguments(`${namespaceName}.getUserSettings`, 0));
+        action.isEnabled = checkedCall(
+            "isEnabled",
+            1,
+            isChrome,
+            hubFunction("isEnabled", enabledArguments, null, isChrome)
+        );
+        action.getUserSettings = checkedCall(
+            "getUserSettings",
+            0,
+            true,
+            hubFunction("getUserSettings", atMostArguments(`${namespaceName}.getUserSettings`, 0))
+        );
         // FIXME: Fire onUserSettingsChanged as the user puts the button in the toolbar or takes it out.
         if (namespaceName === "action") action.onUserSettingsChanged = makeEvent().event;
         return action;
