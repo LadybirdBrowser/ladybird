@@ -206,6 +206,28 @@ describe("species", () => {
         expect(destination).toEqual([]);
     });
 
+    test("holes leave existing species properties alone", () => {
+        const source = [1, , 3];
+        const destination = [4, 5, 6, 7];
+        source.constructor = {
+            [Symbol.species]: function () {
+                return destination;
+            },
+        };
+        expect(source.slice()).toBe(destination);
+        expect(destination).toEqual([1, 5, 3]);
+    });
+
+    test("a slice can end or start past the allocated elements", () => {
+        const array = [1, , 3];
+        array.length = 10000;
+        const result = array.slice(1);
+        expect(result).toHaveLength(9999);
+        expect(Object.keys(result)).toEqual(["1"]);
+        expect(result[1]).toBe(3);
+        expect(array.slice(5000)).toHaveLength(5000);
+    });
+
     test("a species constructor that returns the array itself", () => {
         const array = [1, 2, 3, 4];
         array.constructor = {

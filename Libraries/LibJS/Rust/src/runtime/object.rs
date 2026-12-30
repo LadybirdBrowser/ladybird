@@ -2377,20 +2377,24 @@ impl Object {
 
         // OPTIMIZATION: The properties of an ordinary source are read from its shape and its storage.
         if excluded_values.is_empty()
-            && matches!(
-                from.indexed_storage_kind(),
-                IndexedStorageKind::None | IndexedStorageKind::Packed
-            )
+            && from.indexed_storage_kind() != IndexedStorageKind::Dictionary
             && from.own_named_properties_are_those_of_its_shape()
         {
-            let available_elements = from.indexed_packed_element_count();
-            for index in 0..available_elements {
-                let property_key = PropertyKey::from(index);
-                if excluded_keys.contains(&property_key) {
-                    continue;
-                }
-                self.create_data_property_or_throw(vm, &property_key, from.indexed_element(index))
-                    .must();
+            // NB: With no previous indices or exclusions the target gets exactly the source's
+            //     dense elements. Creating data properties does not consult the prototype.
+            if excluded_keys.is_empty()
+                && self.indexed_storage_kind() == IndexedStorageKind::None
+                && core::ptr::eq(self.methods(), &raw const ORDINARY_OBJECT_METHODS)
+                && self.extensible()
+            {
+                self.set_dense_slice(&from, 0, from.indexed_packed_element_count());
+            } else {
+                from.for_each_indexed_property(|index, element| {
+                    let key = PropertyKey::from(index);
+                    if !excluded_keys.contains(&key) {
+                        self.create_data_property_or_throw(vm, &key, element.value).must();
+                    }
+                });
             }
             return self.copy_named_properties_of(vm, &from, CopyPropertiesWith::CreateDataProperty, |property_key| {
                 excluded_keys.contains(property_key)
@@ -5535,11 +5539,25 @@ impl Object {
         self.append_packed_range(source, 0, source.indexed_packed_elements_span_size());
     }
 
-    /// Replace the elements of a distinct result object with a slice of packed storage.
-    pub(crate) fn set_packed_slice(&self, source: &Object, start: u32, count: u32) {
+    /// Replace the elements of a distinct result object with a slice of dense storage.
+    pub(crate) fn set_dense_slice(&self, source: &Object, start: u32, count: u32) {
         assert!(!core::ptr::eq(self, source));
         self.free_indexed_elements();
-        self.append_packed_range(source, start, count);
+        if source.indexed_storage_kind() == IndexedStorageKind::Packed {
+            self.append_packed_range(source, start, count);
+            return;
+        }
+
+        // Deletions can leave a mostly empty buffer. Let the usual growth rules pick the
+        // representation of the copy, and skip any holes beyond the allocated elements.
+        let end = start.checked_add(count).expect("a slice fits in the source array");
+        for index in start..end.min(source.indexed_packed_element_count()) {
+            let value = source.indexed_element(index);
+            if !value.is_empty() {
+                self.indexed_put(index - start, value, DEFAULT_ATTRIBUTES);
+            }
+        }
+        self.set_indexed_array_like_size(count as usize);
     }
 
     fn append_packed_range(&self, source: &Object, start: u32, values_size: u32) {
