@@ -2184,7 +2184,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     }
                 }
             }
-            Op::CheckBounds => self.emit_check_bounds(node_id),
+            Op::CheckBounds => self.emit_check_bounds(node_id, Condition::AboveOrEqual, Condition::BelowOrEqual),
+            Op::CheckLoopLimit => self.emit_check_bounds(node_id, Condition::Above, Condition::Below),
             Op::CheckBothBounds => self.emit_check_both_bounds(node_id),
             Op::LoadElementAt { kind } => self.emit_load_element_at(node_id, *kind),
             Op::StoreElementAt { kind } => self.emit_store_element_at(node_id, *kind),

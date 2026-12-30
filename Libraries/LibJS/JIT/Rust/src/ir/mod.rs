@@ -447,6 +447,15 @@ impl BinaryOp {
     }
 }
 
+/// A branch on an int32 comparison before branch fusion.
+pub struct Int32Branch {
+    pub comparison: Comparison,
+    pub lhs: NodeId,
+    pub rhs: NodeId,
+    pub if_true: BlockId,
+    pub if_false: BlockId,
+}
+
 /// A comparison of two operands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Comparison {
@@ -942,6 +951,8 @@ define_ops! {
         /// `Repr::Int32` count input 1 (as an unsigned number) from here on.
         /// Exits with `ExitKind::OutOfBounds` where it is not.
         CheckBounds,
+        /// Exits unless the unsigned limit (input 0) is at most the unsigned count (input 1).
+        CheckLoopLimit,
         /// Like `CheckBounds`, with two counts, the `Repr::Int32` inputs 1 and
         /// 2, which the index must both be below.
         CheckBothBounds,
@@ -2691,6 +2702,30 @@ impl<'z> Graph<'z> {
             (Op::Constant(bits), Some(Repr::Int32)) => Some((*bits as u32).cast_signed()),
             _ => None,
         }
+    }
+
+    /// The comparison a block branches on and its unrefined operands.
+    pub fn int32_branch(&self, block: BlockId) -> Option<Int32Branch> {
+        let control = self.control(block);
+        let Op::Branch {
+            condition: BranchCondition::Bool,
+            if_true,
+            if_false,
+        } = control.op
+        else {
+            return None;
+        };
+        let compare = self.node(self.unrefined(control.inputs[0]));
+        let Op::Int32Compare { comparison } = compare.op else {
+            return None;
+        };
+        Some(Int32Branch {
+            comparison,
+            lhs: self.unrefined(compare.inputs[0]),
+            rhs: self.unrefined(compare.inputs[1]),
+            if_true,
+            if_false,
+        })
     }
 
     /// By how much `next` changes the phi `phi`, if that is a constant, and

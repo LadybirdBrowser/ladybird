@@ -192,8 +192,8 @@ jit.compile(holey);
 // CHECK: LoadElementAt Holey
 // CHECK-NEXT: CheckNotHole
 
-// Two accesses of the same array share its kind check and element counts, which move out of the loop with the bound
-// of indices, the smaller of the two, and every load stays below the check it relies on.
+// Both accesses share the same kind check and element count. The loop guard
+// covers a[i], but a[i + 1] still needs its own bounds check.
 
 function pairs(a, n) {
     let s = 0;
@@ -213,9 +213,11 @@ jit.compile(pairs);
 // CHECK-NEXT: [[LENGTH:v[0-9]+]]:int32 = LoadElementsLength ([[ADDRESS]])
 // CHECK-NEXT: [[CAPACITY:v[0-9]+]]:int32 = LoadElementsCapacity ([[ADDRESS]])
 // CHECK-NEXT: [[BOUND:v[0-9]+]]:int32 = Uint32Min ([[LENGTH]], [[CAPACITY]])
+// CHECK: CheckLoopLimit ({{v[0-9]+}}, [[BOUND]])
 // CHECK: loop:
-// CHECK: [[INDEX:v[0-9]+]]:int32 = CheckBounds ({{v[0-9]+}}, [[BOUND]])
-// CHECK-NEXT: LoadElementAt Packed ([[ADDRESS]], [[INDEX]])
+// CHECK: Int32LessThan ([[INDEX:v[0-9]+]],
+// CHECK-NOT: CheckBounds
+// CHECK: LoadElementAt Packed ([[ADDRESS]], [[INDEX]])
 // CHECK-NOT: CheckElements
 // CHECK-NOT: LoadElementsLength
 // CHECK: [[NEXT:v[0-9]+]]:int32 = CheckBounds ({{v[0-9]+}}, [[BOUND]])
