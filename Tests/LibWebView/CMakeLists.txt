@@ -202,6 +202,7 @@ if (NOT WIN32)
         TestCrashOverlay.cpp
         TestCrashReportSubmission.cpp
         TestExtensionCommands.cpp
+        TestExtensionDiscard.cpp
         TestExtensionIdentity.cpp
         TestExtensionMessagesAtStart.cpp
         TestExtensionToolbarIcons.cpp
