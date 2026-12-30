@@ -70,10 +70,10 @@ void ExtensionsUI::commands_changed(Extension const& extension)
     }
 }
 
-void ExtensionsUI::focus_shortcuts()
+void ExtensionsUI::focus_shortcuts(String const& url)
 {
     if (has_client())
-        async_send_message("focusShortcuts"sv, JsonValue {});
+        async_send_message("focusShortcuts"sv, url);
 }
 
 void ExtensionsUI::register_interfaces()
@@ -153,7 +153,8 @@ void ExtensionsUI::register_interfaces()
         }
         auto name = data.as_object().get_string("name"sv);
         auto shortcut = data.as_object().get_string("shortcut"sv);
-        if (!name.has_value() || !shortcut.has_value())
+        auto request_id = data.as_object().get_u64("requestId"sv);
+        if (!name.has_value() || !shortcut.has_value() || !request_id.has_value())
             return;
         JsonObject details;
         details.set("name"sv, *name);
@@ -161,16 +162,17 @@ void ExtensionsUI::register_interfaces()
         JsonArray arguments;
         arguments.must_append(move(details));
         auto answer = registry.command_request(*id, "update"sv, arguments.serialized(), ExtensionRegistry::CommandSource::Settings);
-        if (answer.is_error()) {
-            JsonObject failure;
-            failure.set("loadSerial"sv, extension->load_serial());
-            failure.set("name"sv, *name);
-            failure.set("shortcut"sv, *shortcut);
-            failure.set("message"sv, answer.release_error());
-            async_send_message("shortcutError"sv, move(failure));
-            return;
-        }
-        ExtensionActions::commands_changed(*extension, answer.value().change);
+        JsonObject result;
+        result.set("loadSerial"sv, extension->load_serial());
+        result.set("name"sv, *name);
+        result.set("requestId"sv, *request_id);
+        if (answer.is_error())
+            result.set("error"sv, answer.release_error());
+        else
+            ExtensionActions::commands_changed(*extension, answer.value().change);
+        // A successful save broadcasts the new bindings to every page first. Only the page
+        // that made the request should consider one of its pending saves complete.
+        async_send_message("shortcutResult"sv, move(result));
     });
     register_interface("installFromFile"sv, [](auto const&) {
         Application::the().choose_extension_to_install();

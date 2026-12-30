@@ -64,8 +64,8 @@ def check_shortcuts(driver, profile):
                     // must neither overwrite the next edit nor hide the second command's error.
                     const replies = [];
                     document.addEventListener("WebUIMessage", function changed({ detail }) {
-                        if (detail.name !== "commandsChanged" && detail.name !== "shortcutError") return;
-                        replies.push(detail.name);
+                        if (detail.name !== "shortcutResult") return;
+                        replies.push([detail.data.name, !!detail.data.error]);
                         if (replies.length !== 2) return;
                         document.removeEventListener("WebUIMessage", changed);
                         done([replies, state(first), state(second),
@@ -83,7 +83,7 @@ def check_shortcuts(driver, profile):
             args=[],
         )
         assert result == [
-            ["commandsChanged", "shortcutError"],
+            [["first", False], ["second", True]],
             ["Alt+Shift+K", "Alt+Shift+Y", False, None, False],
             ["Alt+Shift+Y", "", False, "true", True],
             True,
@@ -100,12 +100,18 @@ def check_shortcuts(driver, profile):
                 // navigating away, even when the fragment hasn't changed.
                 let calls = 0;
                 document.addEventListener("WebUIMessage", function focused({ detail }) {
-                    if (detail.name !== "focusShortcuts") return;
+                    if (detail.name !== "focusShortcuts" || detail.data !== location.href) return;
                     if (++calls < 3) return;
                     document.removeEventListener("WebUIMessage", focused);
                     done([document.activeElement === input, input.value, input.defaultValue]);
                 });
-                document.querySelector("#install").focus();
+                const install = document.querySelector("#install");
+                install.focus();
+                const stale = new CustomEvent("WebUIMessage", {
+                    detail: { name: "focusShortcuts", data: "about:extensions#shortcuts/other" },
+                });
+                document.dispatchEvent(stale);
+                if (document.activeElement !== install) return done("Stale focus request");
                 document.querySelector(".extension-options").click();
             """,
             args=[],
@@ -124,7 +130,7 @@ def check_shortcuts(driver, profile):
                 input.value = "";
                 input.dispatchEvent(new Event("input"));
                 document.addEventListener("WebUIMessage", function changed({ detail }) {
-                    if (detail.name !== "commandsChanged") return;
+                    if (detail.name !== "shortcutResult") return;
                     document.removeEventListener("WebUIMessage", changed);
                     done([unchanged, input.value, input.defaultValue, save.disabled]);
                 });
@@ -133,6 +139,46 @@ def check_shortcuts(driver, profile):
             args=[],
         )
         assert result == [True, "", "", True], result
+
+        result = command(
+            "execute/async",
+            script=r"""
+                const done = arguments[0];
+                const first = document.querySelector('form[data-name="first"] input');
+                const second = document.querySelector('form[data-name="second"] input');
+                function submit(input, shortcut) {
+                    input.value = shortcut;
+                    input.dispatchEvent(new Event("input"));
+                    input.form.requestSubmit();
+                }
+                const replies = [];
+                document.addEventListener("WebUIMessage", function changed({ detail }) {
+                    if (detail.name !== "shortcutResult") return;
+                    replies.push(!!detail.data.error);
+                    if (replies.length !== 4) return;
+                    document.removeEventListener("WebUIMessage", changed);
+                    done([replies, first.value, first.defaultValue, first.getAttribute("aria-invalid"),
+                          first.form.querySelector("button").disabled, !!first.form.querySelector(".shortcut-error").textContent,
+                          second.value]);
+                });
+                // The first and last saves have identical text. Only the last one
+                // conflicts, since the second command has taken the binding by then.
+                submit(first, "Alt+Shift+Y");
+                submit(first, "Alt+Shift+K");
+                submit(second, "Alt+\u0085Shift+Y");
+                submit(first, "Alt+Shift+Y");
+            """,
+            args=[],
+        )
+        assert result == [
+            [False, False, False, True],
+            "Alt+Shift+Y",
+            "Alt+Shift+K",
+            "true",
+            False,
+            True,
+            "Alt+Shift+Y",
+        ], result
 
 
 if __name__ == "__main__":

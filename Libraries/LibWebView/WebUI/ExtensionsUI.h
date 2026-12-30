@@ -20,7 +20,7 @@ public:
     // Tells every open page to list the installed extensions anew.
     static void installed_extensions_changed();
     static void commands_changed(Extension const&);
-    void focus_shortcuts();
+    void focus_shortcuts(String const& url);
 
 private:
     virtual void register_interfaces() override;
