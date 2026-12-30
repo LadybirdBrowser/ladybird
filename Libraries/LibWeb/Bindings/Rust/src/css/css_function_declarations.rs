@@ -14,11 +14,8 @@ use crate::bindings::interface::{Ref, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
-use libweb_rust::NativeRule;
+use libweb_rust::{NativeRule, at_rule_id};
 use std::rc::Rc;
-
-/// AtRuleID::Function.
-const FUNCTION_AT_RULE: u8 = 4;
 
 #[derive(Trace)]
 #[repr(C)]
@@ -40,7 +37,7 @@ impl CSSFunctionDeclarations {
     // https://drafts.csswg.org/css-mixins-1/#dom-cssfunctiondeclarations-style
     pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSFunctionDescriptors>> {
         Ok(self.declarations_object(cx.vm(), |vm, rule| {
-            CSSFunctionDescriptors::create(vm, rule, FUNCTION_AT_RULE)
+            CSSFunctionDescriptors::create(vm, rule, at_rule_id::FUNCTION)
         }))
     }
 

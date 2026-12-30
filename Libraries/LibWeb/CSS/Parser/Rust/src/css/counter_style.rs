@@ -9,7 +9,7 @@ use crate::css::css_enums::{
 };
 use crate::css::css_string::CssString;
 use crate::css::descriptor_block::{DescriptorBlockData, FfiDescriptorBlock};
-use crate::css::descriptor_metadata::descriptor_metadata;
+use crate::css::descriptor_metadata::{at_rule_id, descriptor_metadata};
 use crate::css::ffi_support::{FfiUtf16View, ascii_lowercase};
 use crate::css::parser::descriptor_parser::parse_counter_style_name_text;
 use crate::css::parser::value_parser::equals_ascii_case_insensitive;
@@ -28,9 +28,6 @@ const _: () = {
     const fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<CounterStyleData>();
 };
-
-/// The id of @counter-style among the at-rules with descriptors, AtRuleID::CounterStyle.
-const COUNTER_STYLE_AT_RULE: u8 = 3;
 
 pub struct FfiCounterStyle {
     name: RefCell<CssString>,
@@ -61,7 +58,7 @@ impl FfiCounterStyle {
     /// The value of the `system` descriptor, if the rule has one.
     fn system(&self) -> Option<StyleValueArc> {
         let data = self.descriptors.data();
-        let id = descriptor_metadata(COUNTER_STYLE_AT_RULE, &"system".encode_utf16().collect::<Vec<_>>())?.id;
+        let id = descriptor_metadata(at_rule_id::COUNTER_STYLE, &"system".encode_utf16().collect::<Vec<_>>())?.id;
         data.descriptors
             .iter()
             .find(|descriptor| descriptor.id == id)
@@ -88,7 +85,7 @@ impl FfiCounterStyle {
     }
 
     pub fn set_descriptor(&self, name: &[u16], value: StyleValueArc) {
-        let id = descriptor_metadata(COUNTER_STYLE_AT_RULE, name)
+        let id = descriptor_metadata(at_rule_id::COUNTER_STYLE, name)
             .expect("the descriptor exists")
             .id;
         self.descriptors.set_value(id, name, value);

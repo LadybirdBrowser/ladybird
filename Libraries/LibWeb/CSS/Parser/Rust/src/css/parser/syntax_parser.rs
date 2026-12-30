@@ -17,11 +17,11 @@ use crate::css::declaration_block::{
     DeclarationBlock, DeclarationBlockBuilder, DeclaredProperty, SharedDeclarationBlock,
 };
 use crate::css::descriptor_block::{DescriptorBlockData, DescriptorData, FfiDescriptorBlock};
-use crate::css::descriptor_metadata::CUSTOM_DESCRIPTOR_ID;
+use crate::css::descriptor_metadata::{CUSTOM_DESCRIPTOR_ID, at_rule_id};
 use crate::css::ffi_support::{ArcRef, FfiUtf16View, OwnedArc};
 pub use crate::css::font_feature_values::FontFeatureValuesRuleKind;
 use crate::css::font_feature_values::{FontFeatureValuesData, FontFeatureValuesRule};
-use crate::css::font_palette_values::{FONT_PALETTE_VALUES_AT_RULE, FfiFontPaletteValues, FontPaletteValuesData};
+use crate::css::font_palette_values::{FfiFontPaletteValues, FontPaletteValuesData};
 use crate::css::function_signature::{FunctionParameterData, FunctionSignature};
 use crate::css::import_rule::ImportRuleData;
 use crate::css::keyframes::{FfiKeyframe, KeyframeData, KeyframeSelector};
@@ -2514,12 +2514,12 @@ fn component_list_source(values: &[ComponentValue]) -> Cow<'_, [u16]> {
 
 fn descriptor_at_rule(rule_context: RuleContext) -> Option<u8> {
     match rule_context {
-        RuleContext::AtFontFace => Some(0),
-        RuleContext::AtPage => Some(1),
-        RuleContext::AtProperty => Some(2),
-        RuleContext::AtCounterStyle => Some(3),
-        RuleContext::AtFunction => Some(4),
-        RuleContext::AtFontPaletteValues => Some(FONT_PALETTE_VALUES_AT_RULE),
+        RuleContext::AtFontFace => Some(at_rule_id::FONT_FACE),
+        RuleContext::AtPage => Some(at_rule_id::PAGE),
+        RuleContext::AtProperty => Some(at_rule_id::PROPERTY),
+        RuleContext::AtCounterStyle => Some(at_rule_id::COUNTER_STYLE),
+        RuleContext::AtFunction => Some(at_rule_id::FUNCTION),
+        RuleContext::AtFontPaletteValues => Some(at_rule_id::FONT_PALETTE_VALUES),
         _ => None,
     }
 }
@@ -4756,13 +4756,13 @@ mod tests {
 
     #[test]
     fn expands_and_deduplicates_descriptors_in_last_valid_order() {
-        use crate::css::descriptor_metadata::descriptor_metadata;
+        use crate::css::descriptor_metadata::{at_rule_id, descriptor_metadata};
 
         let sheet = parse_test_stylesheet(
             b"@page { margin: 1px 2px 3px 4px; @top-left { content: 'page'; } margin-right: 5px; size: a4; size: invalid; }",
         );
         let descriptors = &sheet.root(0).descriptor_block().unwrap().descriptors;
-        let id = |name: &str| descriptor_metadata(1, &utf16(name)).unwrap().id;
+        let id = |name: &str| descriptor_metadata(at_rule_id::PAGE, &utf16(name)).unwrap().id;
         assert_eq!(
             descriptors.iter().map(|descriptor| descriptor.id).collect::<Vec<_>>(),
             [

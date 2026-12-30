@@ -10,6 +10,7 @@ use crate::css::absolutize::{Absolutized, absolutize_with_element_facts};
 use crate::css::calc::resolve_calculated_percentage_without_context;
 use crate::css::css_enums::{font_style_keyword, keyword};
 use crate::css::descriptor_block::DescriptorBlockData;
+use crate::css::descriptor_metadata::at_rule_id;
 use crate::css::parser::descriptor_parser::parse_descriptor_text;
 use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
 use crate::css::style_compute::{
@@ -18,9 +19,6 @@ use crate::css::style_compute::{
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use ak::{Utf16FlyString, Utf16String};
 use libgfx_rust::font::FfiFontMetricsOverrides;
-
-/// AtRuleID::FontFace.
-pub const FONT_FACE_AT_RULE: u8 = 0;
 
 /// The descriptors that the attributes of a FontFace reflect.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -203,14 +201,14 @@ impl FontFaceValues {
     /// it does not have.
     pub fn apply_rule_descriptors(&mut self, descriptors: &DescriptorBlockData, length: &FfiLengthResolutionContext) {
         for descriptor in FontFaceDescriptor::ALL {
-            if let Some(specified) = descriptors.value(FONT_FACE_AT_RULE, descriptor.name()) {
+            if let Some(specified) = descriptors.value(at_rule_id::FONT_FACE, descriptor.name()) {
                 self.apply(descriptor, &RetainedStyleValueData::from_arc(specified.clone()), length);
                 continue;
             }
             let name: Vec<u16> = descriptor.name().encode_utf16().collect();
             let initial_value: Vec<u16> = descriptor.initial_value().encode_utf16().collect();
             let initial_value =
-                parse_descriptor_text(FONT_FACE_AT_RULE, &name, &initial_value).expect("the initial value parses");
+                parse_descriptor_text(at_rule_id::FONT_FACE, &name, &initial_value).expect("the initial value parses");
             self.apply(descriptor, &RetainedStyleValueData::from_arc(initial_value), length);
 
             // AD-HOC: Font matching uses the descriptor's initial value, but FontFace exposes its dictionary default.
