@@ -295,6 +295,11 @@ impl SelectionCore {
         });
     }
 
+    /// The range that holds what the user selected, where its start and end are in different trees.
+    pub(crate) fn composed_range(&self) -> Option<&RangeCell> {
+        range_of_member(&self.composed_range)
+    }
+
     /// Has the selection be what its range holds.
     pub(crate) fn forget_composed_range(&self) {
         if let Some(range) = range_of_member(&self.composed_range) {
