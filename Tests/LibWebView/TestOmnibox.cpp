@@ -1388,6 +1388,30 @@ TEST_CASE(rows_held_while_suspended_show_on_resuming)
     EXPECT(harness.omnibox.is_popup_visible());
 }
 
+TEST_CASE(extension_rows_are_refreshed_after_suspension)
+{
+    Harness harness;
+    harness.begin_editing();
+    harness.press_key('b');
+
+    auto typed = row(AutocompleteSuggestionSource::Extension, "b"sv);
+    typed.extension_load_serial = 42;
+    auto old = row(AutocompleteSuggestionSource::Extension, "b old"sv);
+    old.extension_suggestion_id = 1;
+    harness.provider->deliver({ typed, old });
+
+    harness.omnibox.set_suspended(true);
+    auto queries_before_resuming = harness.provider->queries.size();
+    harness.omnibox.set_suspended(false);
+    EXPECT_EQ(harness.provider->queries.size(), queries_before_resuming + 1);
+
+    auto fresh = row(AutocompleteSuggestionSource::Extension, "b fresh"sv);
+    fresh.extension_suggestion_id = 2;
+    harness.provider->deliver({ typed, fresh });
+    EXPECT_EQ(harness.omnibox.suggestions().size(), 2u);
+    EXPECT_EQ(harness.omnibox.suggestions()[1].extension_suggestion_id, 2u);
+}
+
 TEST_CASE(refreshed_rows_held_while_suspended_keep_the_chosen_row)
 {
     Harness harness;
