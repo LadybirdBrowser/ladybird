@@ -17,7 +17,7 @@ namespace Ladybird {
 #if defined(AK_OS_LINUX)
 void initialize_external_url_handler(Core::EventLoop&);
 void resolve_external_url_handler(URL::URL const&, String ladybird_desktop_id, WebView::ExternalURLHandlerCallback);
-#elif defined(AK_OS_MACOS)
+#elif defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
 void resolve_external_url_handler(URL::URL const&, WebView::ExternalURLHandlerCallback);
 #endif
 

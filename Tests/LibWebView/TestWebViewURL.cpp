@@ -16,6 +16,7 @@
 #include <LibWebCommon/WebView/HostDisplay.h>
 #include <LibWebView/Autocomplete.h>
 #include <LibWebView/AutocompleteMuxer.h>
+#include <LibWebView/ExternalURLHandler.h>
 #include <LibWebView/SearchEngine.h>
 #include <LibWebView/URL.h>
 
@@ -510,6 +511,20 @@ TEST_CASE(classify_user_input)
     expect_user_input_classification("hello"sv, Search);
     expect_user_input_classification("hello world"sv, Search);
     expect_user_input_classification("javascript:alert(1)"sv, Search);
+}
+
+TEST_CASE(host_named_like_a_denied_scheme)
+{
+    for (auto name : { "applescript"sv, "htp"sv, "htps"sv, "iehistory"sv, "ierss"sv, "ile"sv, "le"sv, "moz-icon"sv, "ms-cxh"sv, "ms-cxh-full"sv, "ms-msdt"sv, "ps"sv, "search"sv, "search-ms"sv, "tps"sv, "ttp"sv, "ttps"sv }) {
+        EXPECT(WebView::ExternalURLRequestPolicy::is_denied_scheme(name));
+        auto input = WebView::classify_user_input(ByteString::formatted("{}:8080/path", name));
+        EXPECT_EQ(input.classification, WebView::UserInputClassification::InternalURL);
+        EXPECT_EQ(input.url->serialized_host(), name);
+        EXPECT_EQ(input.url->port(), 8080);
+
+        EXPECT_EQ(WebView::classify_user_input(ByteString::formatted("{}:path", name)).classification, WebView::UserInputClassification::Search);
+        EXPECT_EQ(WebView::classify_user_input(ByteString::formatted("{}:65536", name)).classification, WebView::UserInputClassification::Search);
+    }
 }
 
 TEST_CASE(only_command_line_arguments_name_files_in_the_working_directory)

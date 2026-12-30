@@ -17,19 +17,36 @@ TEST_CASE(denied_schemes)
 {
     constexpr Array denied_schemes {
         "afp"sv,
+        "applescript"sv,
         "data"sv,
         "disk"sv,
         "disks"sv,
         "file"sv,
         "hcp"sv,
+        "htp"sv,
+        "htps"sv,
         "ie.http"sv,
+        "iehistory"sv,
+        "ierss"sv,
+        "ile"sv,
         "javascript"sv,
+        "le"sv,
         "mk"sv,
         "moz-extension"sv,
+        "moz-icon"sv,
+        "ms-cxh"sv,
+        "ms-cxh-full"sv,
         "ms-help"sv,
+        "ms-msdt"sv,
         "nntp"sv,
+        "ps"sv,
         "res"sv,
+        "search"sv,
+        "search-ms"sv,
         "shell"sv,
+        "tps"sv,
+        "ttp"sv,
+        "ttps"sv,
         "vbscript"sv,
         "view-source"sv,
         "vnd.ms.radio"sv,
@@ -41,6 +58,21 @@ TEST_CASE(denied_schemes)
     EXPECT(WebView::ExternalURLRequestPolicy::is_denied_scheme("c"sv));
     EXPECT(!WebView::ExternalURLRequestPolicy::is_denied_scheme("mailto"sv));
     EXPECT(!WebView::ExternalURLRequestPolicy::is_denied_scheme("web+test"sv));
+}
+
+TEST_CASE(url_for_external_command_stays_one_argument)
+{
+    auto escape = [](StringView url) { return WebView::escape_url_for_external_command(parse_url(url)).value(); };
+
+    EXPECT_EQ(escape("mailto:a@example.com?subject=Hi%20there&body=x"sv), "mailto:a@example.com?subject=Hi%20there&body=x"sv);
+    EXPECT_EQ(escape("ms-windows-store://pdp/?productid=9NBLGGH4NNS1"sv), "ms-windows-store://pdp/?productid=9NBLGGH4NNS1"sv);
+    EXPECT_EQ(escape("ladybird-test:a\" --flag \"b"sv), "ladybird-test:a%22%20--flag%20%22b"sv);
+    EXPECT_EQ(escape("ladybird-test:a\\"sv), "ladybird-test:a%5C"sv);
+    EXPECT_EQ(escape("ladybird-test:<a>^`{|}"sv), "ladybird-test:%3Ca%3E%5E%60%7B%7C%7D"sv);
+    EXPECT_EQ(escape("ladybird-test:%PATH%"sv), "ladybird-test:%25PATH%25"sv);
+    EXPECT_EQ(escape("ladybird-test:100%"sv), "ladybird-test:100%25"sv);
+    EXPECT_EQ(escape("ladybird-test:\xc3\xa9"sv), "ladybird-test:%C3%A9"sv);
+    EXPECT(!WebView::escape_url_for_external_command(parse_url("ladybird-test:a%00b"sv)).has_value());
 }
 
 TEST_CASE(mailto_with_activation_launches)

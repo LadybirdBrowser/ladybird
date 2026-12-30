@@ -26,6 +26,19 @@ ladybird_test("TestFullscreenDebounce.cpp" UI/Qt
     LIBS LibThreading ladybird_impl
 )
 
+if (WIN32)
+    add_executable(ExternalURLHandlerHelper ExternalURLHandlerHelper.cpp)
+    target_link_libraries(ExternalURLHandlerHelper PRIVATE Qt::Core)
+    ladybird_windows_bin(ExternalURLHandlerHelper CONSOLE)
+
+    ladybird_test("TestExternalURLHandlerWindows.cpp" UI/Qt
+        CUSTOM_MAIN "$<TARGET_OBJECTS:QtEventLoopTestMain>"
+        LIBS LibURL LibWebView ladybird_impl advapi32 ole32 shell32 shlwapi
+    )
+    target_compile_definitions(TestExternalURLHandlerWindows PRIVATE URL_HANDLER_HELPER="$<TARGET_FILE:ExternalURLHandlerHelper>")
+    add_dependencies(TestExternalURLHandlerWindows ExternalURLHandlerHelper)
+endif()
+
 set(TEST_SOURCES
     TestBackingStoreRelease.cpp
     TestBookmarkStore.cpp

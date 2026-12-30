@@ -41,6 +41,10 @@ private:
 
 using ExternalURLHandlerCallback = Function<void(RefPtr<ExternalURLHandler>)>;
 
+// Serializes a URL for a system that puts it into the command line that an application registered: Percent-encodes
+// what could end the argument there, such as quotes and spaces. Empty if no application should get the URL at all.
+WEBVIEW_API Optional<ByteString> escape_url_for_external_command(URL::URL const&);
+
 enum class ExternalURLAction : u8 {
     Block,
     Launch,
