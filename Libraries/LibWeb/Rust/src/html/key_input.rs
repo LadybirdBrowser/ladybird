@@ -3168,7 +3168,7 @@ pub(crate) fn body_or_root(document: NodeRef) -> NodeRef {
 
 /// The container document of `document`: the node document of the container of its node navigable, if that is in this
 /// process. https://html.spec.whatwg.org/multipage/document-sequences.html#doc-container-document
-fn container_document(document: NodeRef) -> Option<NodeRef> {
+pub(crate) fn container_document(document: NodeRef) -> Option<NodeRef> {
     container_of_node_navigable(document).map(NodeRef::document)
 }
 

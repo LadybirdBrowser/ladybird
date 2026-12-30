@@ -64,19 +64,6 @@ pub(crate) fn get_an_encoding(label: Utf16StringUnits<'_>) -> Option<&'static st
     }
 }
 
-pub(crate) fn write_encoding_name(
-    name: Option<&'static str>,
-    out_encoding_name: &mut *const u8,
-    out_encoding_name_len: &mut usize,
-) -> bool {
-    let Some(name) = name else {
-        return false;
-    };
-    *out_encoding_name = name.as_ptr();
-    *out_encoding_name_len = name.len();
-    true
-}
-
 fn is_ascii_whitespace(byte: u8) -> bool {
     matches!(byte, b'\t' | b'\n' | b'\x0C' | b'\r' | b' ')
 }
@@ -285,17 +272,4 @@ pub fn run_bom_sniff(input: &[u8]) -> Option<&'static str> {
         return Some("UTF-16LE");
     }
     None
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_run_prescan_byte_stream_algorithm(
-    input: ak::Span<'_, u8>,
-    out_encoding_name: &mut *const u8,
-    out_encoding_name_len: &mut usize,
-) -> bool {
-    write_encoding_name(
-        run_prescan_byte_stream_algorithm(input.as_slice()),
-        out_encoding_name,
-        out_encoding_name_len,
-    )
 }
