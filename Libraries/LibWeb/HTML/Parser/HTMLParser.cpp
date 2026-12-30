@@ -319,27 +319,6 @@ GC::Ref<HTMLParser> HTMLParser::create_with_uncertain_encoding(DOM::Document& do
     return *Parser::rust_html_parser_create_with_uncertain_encoding(document, input);
 }
 
-template<typename Callback>
-static decltype(auto) with_view_code_units(Utf16View string, Callback callback)
-{
-    if (string.has_latin1_storage())
-        return callback(string.latin1_span().data(), nullptr, string.length_in_code_units());
-    return callback(nullptr, reinterpret_cast<u16 const*>(string.utf16_span().data()), string.length_in_code_units());
-}
-
-// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-a-legacy-colour-value
-// NB: libweb_rust runs the algorithm, see Rust/src/html/microsyntaxes.rs.
-Optional<Color> parse_legacy_color_value(Utf16View string)
-{
-    u32 argb = 0;
-    auto parsed = with_view_code_units(string, [&](u8 const* latin1, u16 const* utf16, size_t length) {
-        return DOM::RustFFI::rust_html_parse_legacy_color_value(latin1, utf16, length, &argb);
-    });
-    if (!parsed)
-        return {};
-    return Color::from_bgra(argb);
-}
-
 // Called by Rust/src/html/parser.rs.
 extern "C" {
 void web_html_parser_set_document_source(DOM::Document&, FlatPtr source);

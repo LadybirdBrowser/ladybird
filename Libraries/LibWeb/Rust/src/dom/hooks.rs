@@ -174,9 +174,6 @@ pub struct KeyInputHooks {
 pub struct EditingHooks {
     pub editing_history_state_changed: extern "C" fn(document: RawNodeRef, can_undo: bool, can_redo: bool),
     pub set_inline_style_property: unsafe extern "C" fn(element: RawNodeRef, property: u16, value: usize),
-    pub parse_a_css_color:
-        unsafe extern "C" fn(value: usize, context: RawNullableNodeRef, rgba: &mut u32, flags: &mut u8) -> bool,
-    pub materialized_legacy_font_color: unsafe extern "C" fn(font: RawNodeRef, color: &mut usize) -> bool,
     pub did_make_user_edit: extern "C" fn(document: RawNodeRef),
     /// See [`finish_editing_command`].
     pub scroll_selection_focus_into_view: extern "C" fn(document: RawNodeRef),
@@ -1344,67 +1341,6 @@ pub(crate) fn set_inline_style_property(
     let value = value.map_or(0, ak::Utf16String::raw_identity);
     // SAFETY: The callback is called on the main thread with a live element, and reads the value during the call.
     unsafe { (hooks(main_thread).editing.set_inline_style_property)(element, property, value) }
-}
-
-/// Set by the parse_a_css_color hook where the value is currentColor.
-pub const CSS_COLOR_IS_CURRENT_COLOR: u8 = 1 << 0;
-/// Set by the parse_a_css_color hook where the color the value resolves to depends on where it applies: on the
-/// element's currentcolor or its color scheme.
-pub const CSS_COLOR_DEPENDS_ON_CONTEXT: u8 = 1 << 1;
-
-/// What parse_a_css_color() answers about a value.
-#[derive(Clone, Copy)]
-pub(crate) struct ParsedCssColor {
-    /// The sRGB color the value resolves to, packed as 0xAARRGGBB, or none where it is not a valid CSS color.
-    pub rgba: Option<u32>,
-    /// Whether the value is currentColor.
-    pub is_current_color: bool,
-    /// Whether the color the value resolves to depends on context: a system color, currentColor, light-dark(), or a
-    /// color-mix() over one.
-    pub depends_on_context: bool,
-}
-
-/// https://drafts.csswg.org/css-color/#parse-a-css-color-value
-///
-/// Parses `value` with the CSS parser and resolves it to an sRGB color at `context`, if given: a system color or
-/// currentColor resolves to its value there.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn parse_a_css_color(
-    main_thread: &mut MainThread<'_>,
-    value: &ak::Utf16String,
-    context: Option<NodeRef>,
-) -> ParsedCssColor {
-    let mut rgba = 0;
-    let mut flags = 0;
-    // SAFETY: The callback is called on the main thread with a live context node, if any, and reads the value during
-    //         the call.
-    let is_color = unsafe {
-        (hooks(main_thread).editing.parse_a_css_color)(value.raw_identity(), context.into(), &mut rgba, &mut flags)
-    };
-    ParsedCssColor {
-        rgba: is_color.then_some(rgba),
-        is_current_color: flags & CSS_COLOR_IS_CURRENT_COLOR != 0,
-        depends_on_context: flags & CSS_COLOR_DEPENDS_ON_CONTEXT != 0,
-    }
-}
-
-/// The color with which the color attribute of the font element `font` is materialized as inline style when editing
-/// moves its run, if it has one that does.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn materialized_legacy_font_color(
-    main_thread: &mut MainThread<'_>,
-    font: NodeRef,
-) -> Option<ak::Utf16String> {
-    let mut color = 0;
-    // SAFETY: The callback is called on the main thread with a live element, and passes the reference of the string it
-    //         writes to the caller.
-    let materializes = unsafe { (hooks(main_thread).editing.materialized_legacy_font_color)(font, &mut color) };
-    // SAFETY: The callback wrote a string whose reference passes to the caller.
-    materializes.then(|| unsafe { ak::Utf16String::from_raw_owned(color) })
 }
 
 /// What handles the input events of the navigable whose active document is `document`, or null if none has it. Runs no

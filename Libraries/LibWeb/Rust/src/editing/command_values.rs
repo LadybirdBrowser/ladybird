@@ -8,11 +8,15 @@
 //! style attribute they inspect.
 //! https://w3c.github.io/editing/docs/execCommand/#inline-formatting-commands
 
-use crate::css::color_resolution::{EMPTY_INPUT, to_color};
+use crate::css::color_resolution::{EMPTY_INPUT, Rgba, to_color};
+use crate::css::computed_color::for_style;
 use crate::css::css_enums::keyword;
 use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::property_metadata::property_id;
 use crate::css::serialize::{serialize_resolved_style_value_to_utf16, serialize_style_value_to_utf16};
+use crate::css::style_compute::color_depends_on_context;
+use crate::css::style_value::StyleValueData;
+use crate::css::typed_om::parse_value_for_property;
 use crate::dom::element::{as_element, inline_style_declarations};
 use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
@@ -71,6 +75,47 @@ impl Command {
             Self::Underline => Some((keyword::UNDERLINE, "underline")),
             _ => None,
         }
+    }
+}
+
+/// What [`parse_a_css_color`] answers about a value.
+#[derive(Clone, Copy)]
+pub(crate) struct ParsedCssColor {
+    /// The sRGB color the value resolves to, or none where it is not a valid CSS color.
+    pub rgba: Option<Rgba>,
+    /// Whether the value is currentColor.
+    pub is_current_color: bool,
+    /// Whether the color the value resolves to depends on context: a system color, currentColor, light-dark(), or a
+    /// color-mix() over one.
+    pub depends_on_context: bool,
+}
+
+/// https://drafts.csswg.org/css-color/#parse-a-css-color-value
+///
+/// Parses `value` with the CSS parser and resolves it to an sRGB color at `context`, if given: a system color or
+/// currentColor resolves to its value there.
+pub(crate) fn parse_a_css_color(
+    main_thread: &MainThread<'_>,
+    value: &ak::Utf16String,
+    context: Option<NodeRef>,
+) -> ParsedCssColor {
+    let Some(color) = parse_value_for_property(property_id::COLOR, value) else {
+        return ParsedCssColor {
+            rgba: None,
+            is_current_color: false,
+            depends_on_context: false,
+        };
+    };
+    let style = context
+        .and_then(|node| node.is_element().then_some(node).or_else(|| node.parent()))
+        .filter(|node| node.is_element())
+        .and_then(|element| as_element(main_thread, element).installed_style());
+    let input = style.map_or(EMPTY_INPUT, |style| for_style(style.computed_values()));
+    ParsedCssColor {
+        // NB: A parsed color property value that is no color is a CSS-wide keyword, or holds var().
+        rgba: to_color(color.data(), &input),
+        is_current_color: matches!(color.data(), StyleValueData::Keyword { keyword } if *keyword == keyword::CURRENTCOLOR),
+        depends_on_context: color_depends_on_context(color.data()),
     }
 }
 
