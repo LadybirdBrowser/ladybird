@@ -5888,10 +5888,6 @@ pub fn track_element_text_track(cx: impl OnMainThread, this: &NodeCell) -> Inter
     html_track_element::text_track(node(cx, this))
 }
 
-pub fn track_element_parent_is_media_element(cx: impl OnMainThread, this: &NodeCell) -> bool {
-    html_track_element::parent_is_media_element(node(cx, this))
-}
-
 pub fn track_element_fire_load_or_error_event(cx: impl OnMainThread, this: &NodeCell, loaded: bool) {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     html_track_element::fire_load_or_error_event(&mut main_thread, element, loaded);
