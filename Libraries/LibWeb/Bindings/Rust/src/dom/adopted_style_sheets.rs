@@ -200,10 +200,13 @@ impl ObservableArrayType for AdoptedStyleSheets {
     }
 }
 
-/// Removes every sheet from the adopted style sheets, running the algorithms of the observable array, for libweb_rust.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_clear_adopted_style_sheets(adopted_style_sheets: NonNull<c_void>) {
-    clear::<AdoptedStyleSheets>(Vm::of_this_thread(), array_from_cell(adopted_style_sheets));
+/// Removes every sheet from the adopted style sheets of the shadow root, running the algorithms of the observable
+/// array.
+pub(crate) fn clear_adopted_style_sheets(shadow_root: &NodeCell) {
+    let vm = Vm::of_this_thread();
+    if let Some(array) = scope_sheets::adopted_style_sheets(on_main_thread(vm), shadow_root) {
+        clear::<AdoptedStyleSheets>(vm, array_from_cell(array));
+    }
 }
 
 fn array_from_cell(cell: NonNull<c_void>) -> Gc<HostArray> {

@@ -108,6 +108,7 @@ pub mod mouse_selection;
 pub(crate) mod named_properties;
 pub mod navigable;
 pub mod navigable_container;
+pub mod navigation_hooks;
 pub(crate) mod object;
 pub(crate) mod offset_parent;
 pub(crate) mod option;
