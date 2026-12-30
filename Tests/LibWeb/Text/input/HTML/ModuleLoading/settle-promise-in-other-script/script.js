@@ -1,0 +1,1 @@
+setTimeout(() => settle.script());

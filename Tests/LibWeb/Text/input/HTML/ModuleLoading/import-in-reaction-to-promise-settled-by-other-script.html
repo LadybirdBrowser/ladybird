@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script>
+    const cases = [
+        "module with top-level await",
+        "promise settled by a script",
+        "promise settled by a module",
+        "await in an async function",
+        "await in an async generator",
+        "await in an async function, onclick from click()",
+    ];
+    const results = new Map();
+    let finish;
+    const finished = new Promise(resolve => (finish = resolve));
+
+    function report(name) {
+        const record = text => {
+            results.set(name, text);
+            if (results.size === cases.length)
+                finish();
+        };
+        return [module => record(module.which), error => record(error.name)];
+    }
+
+    const promises = {};
+    const settle = {};
+    for (const name of ["script", "module", "function", "generator", "click"])
+        promises[name] = new Promise(resolve => (settle[name] = resolve));
+
+    asyncTest(async done => {
+        await finished;
+        for (const name of cases)
+            println(`${name}: ${results.get(name)}`);
+        done();
+    });
+</script>
+<img src="missing.png" onerror="import('./settle-promise-in-other-script/top-level-await.js').then(() => import('./referrer-target-settled-await.js')).then(...report('module with top-level await'))">
+<img src="missing.png" onerror="promises.script.then(() => import('./referrer-target-settled-script.js')).then(...report('promise settled by a script'))">
+<img src="missing.png" onerror="promises.module.then(() => import('./referrer-target-settled-module.js')).then(...report('promise settled by a module'))">
+<img src="missing.png" onerror="(async () => { await promises.function; return import('./referrer-target-settled-function.js'); })().then(...report('await in an async function'))">
+<img src="missing.png" onerror="(async function* () { await promises.generator; yield import('./referrer-target-settled-generator.js'); })().next().then(result => result.value).then(...report('await in an async generator'))">
+<button id="button" onclick="(async () => { await promises.click; return import('./referrer-target-settled-click.js'); })().then(...report('await in an async function, onclick from click()'))"></button>
+<script>
+    document.getElementById("button").click();
+</script>
+<script>
+    addEventListener("load", () => {
+        const script = document.createElement("script");
+        script.src = "settle-promise-in-other-script/script.js";
+        const module = document.createElement("script");
+        module.type = "module";
+        module.src = "settle-promise-in-other-script/module.js";
+        document.body.append(script, module);
+    });
+</script>
