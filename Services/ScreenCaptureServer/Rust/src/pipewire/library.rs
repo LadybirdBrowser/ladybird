@@ -396,6 +396,19 @@ impl PipeWire {
         with_dictionary(entries, |dictionary| unsafe { (self.properties_new_dict)(dictionary) })
     }
 
+    /// # Safety
+    /// The loop must be alive, must not run yet, and must outlive the context.
+    pub unsafe fn create_context(&self, main_loop: *mut PwLoop) -> *mut PwContext {
+        // Locked memory and real-time priority are of no use here, and the sandbox allows neither. And the module for
+        // real-time priority starts a thread.
+        let properties = self.properties(&[(c"mem.allow-mlock", c"false"), (c"module.rt", c"false")]);
+        if properties.is_null() {
+            return null_mut();
+        }
+        // SAFETY: The caller gave a live loop, and the context takes the properties.
+        unsafe { (self.context_new)(main_loop, properties, 0) }
+    }
+
     /// Sets the library up, and loads the modules of PipeWire and the plugins of SPA that streams of video need, which
     /// it would otherwise load once a stream connects. Called on the main thread before the sandbox applies, as the
     /// sandbox must be on before a second thread exists, and refuses loading afterwards. No thread starts here: the
@@ -409,7 +422,7 @@ impl PipeWire {
             let context = if main_loop.is_null() {
                 null_mut()
             } else {
-                (self.context_new)((self.main_loop_get_loop)(main_loop), null_mut(), 0)
+                self.create_context((self.main_loop_get_loop)(main_loop))
             };
             if context.is_null() {
                 ak::warnln!(
@@ -466,6 +479,45 @@ fn keep_loaded_libraries() {
 mod tests {
     use super::*;
     use std::mem::offset_of;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn preload_never_falls_back_to_the_default_context_properties() {
+        thread_local! {
+            static PROPERTIES: std::cell::RefCell<Vec<(String, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+            static CREATED_CONTEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        }
+
+        unsafe extern "C" fn record_properties(dictionary: *const SpaDict) -> *mut PwProperties {
+            // SAFETY: with_dictionary keeps the items and their C strings alive for this call.
+            unsafe {
+                for item in std::slice::from_raw_parts((*dictionary).items, (*dictionary).n_items as usize) {
+                    let key = CStr::from_ptr(item.key).to_string_lossy().into_owned();
+                    let value = CStr::from_ptr(item.value).to_string_lossy().into_owned();
+                    PROPERTIES.with_borrow_mut(|entries| entries.push((key, value)));
+                }
+            }
+            null_mut()
+        }
+
+        unsafe extern "C" fn record_context(_: *mut PwLoop, _: *mut PwProperties, _: usize) -> *mut PwContext {
+            CREATED_CONTEXT.set(true);
+            null_mut()
+        }
+
+        let pipewire = PipeWire {
+            properties_new_dict: record_properties,
+            context_new: record_context,
+            ..*PipeWire::load().unwrap()
+        };
+        pipewire.preload();
+        assert!(!CREATED_CONTEXT.get());
+        PROPERTIES.with_borrow(|entries| {
+            for (key, value) in [("module.rt", "false"), ("mem.allow-mlock", "false")] {
+                assert!(entries.contains(&(key.to_owned(), value.to_owned())));
+            }
+        });
+    }
 
     // The sizes and offsets of PipeWire 1.6.8's headers on 64-bit Linux, as a C program printed them.
     #[test]
