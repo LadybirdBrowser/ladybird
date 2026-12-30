@@ -639,7 +639,11 @@ impl Shape {
         let shape = Self::new(defer_gc, previous_shape.realm());
         shape.flags.set(previous_shape.flags.get() & shape_flag::INHERITED);
         shape.prototype.set(previous_shape.prototype());
-        shape.previous.set(Some(previous_shape.as_gc()));
+        // NB: Nothing goes back to the shape of a prototype, which belongs to that object alone. Keeping it would keep
+        //     every shape the object ever had alive.
+        if !previous_shape.is_prototype_shape() {
+            shape.previous.set(Some(previous_shape.as_gc()));
+        }
         let mut property_count = previous_shape.property_count();
         match property_count_change {
             PropertyCountChange::Preserve => {}
