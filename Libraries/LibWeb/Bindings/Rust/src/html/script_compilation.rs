@@ -238,6 +238,12 @@ impl CompiledScriptCache {
     }
 }
 
+/// What the work of a compilation makes of its source text.
+pub(crate) struct CompiledSource {
+    program: EmbedderProgram,
+    fingerprint: Option<Fingerprint>,
+}
+
 /// The compilation of the source text of a fetched script.
 pub(crate) struct ScriptCompilation {
     source_filename: Utf16String,
@@ -308,29 +314,37 @@ impl ScriptCompilation {
         self.program.is_none()
     }
 
-    pub(crate) fn compile(&mut self) {
+    /// The work that parses the source text, compiles it if it has no syntax errors, and fingerprints it if the
+    /// compilation has a cache key. Any thread may do it. set_compiled() takes its result.
+    pub(crate) fn work(&self) -> impl FnOnce() -> CompiledSource + Send + 'static {
         assert!(self.needs_compiling(), "a compilation compiles once");
-        let partition_and_fingerprint = self.cache_key.as_ref().map(|key| {
-            let partition: Vec<u8> = key.partition.iter().flat_map(|unit| unit.to_le_bytes()).collect();
-            (partition, Fingerprint::of(&self.source_text))
-        });
-        // NB: What the engine learned about a program outlives its entry in the cache, however large it is.
-        let hint_source = partition_and_fingerprint
+        let partition: Option<Vec<u8>> = self
+            .cache_key
             .as_ref()
-            .map(|(partition, fingerprint)| HintSource {
-                partition,
-                content_fingerprint: &fingerprint.sha256_digest,
-            });
-        let program = EmbedderProgram::parse_and_compile(
-            &self.source_text,
-            self.program_type,
-            self.line_number_offset,
-            hint_source,
-        );
-        if program.compiled().is_some() {
-            self.fingerprint = partition_and_fingerprint.map(|(_, fingerprint)| fingerprint);
+            .map(|key| key.partition.iter().flat_map(|unit| unit.to_le_bytes()).collect());
+        let source_text = self.source_text.clone();
+        let (program_type, line_number_offset) = (self.program_type, self.line_number_offset);
+        move || {
+            let partition_and_fingerprint = partition.map(|partition| (partition, Fingerprint::of(&source_text)));
+            // NB: What the engine learned about a program outlives its entry in the cache, however large it is.
+            let hint_source = partition_and_fingerprint
+                .as_ref()
+                .map(|(partition, fingerprint)| HintSource {
+                    partition,
+                    content_fingerprint: &fingerprint.sha256_digest,
+                });
+            let program =
+                EmbedderProgram::parse_and_compile(&source_text, program_type, line_number_offset, hint_source);
+            let fingerprint = partition_and_fingerprint
+                .filter(|_| program.compiled().is_some())
+                .map(|(_, fingerprint)| fingerprint);
+            CompiledSource { program, fingerprint }
         }
-        self.program = Some(program);
+    }
+
+    pub(crate) fn set_compiled(&mut self, compiled: CompiledSource) {
+        self.program = Some(compiled.program);
+        self.fingerprint = compiled.fingerprint;
     }
 
     /// Finishes a compilation that compiled, storing its program in the cache of compiled scripts if it has a cache
@@ -388,32 +402,6 @@ impl ScriptCompilation {
             self.program.expect("a finished compilation has a program"),
             self.source_code.expect("a finished compilation has source code"),
         )
-    }
-}
-
-/// Parses the source text of a compilation that needs compiling, compiles it if it has no syntax errors, and
-/// fingerprints it if the compilation has a cache key. Any thread may call this.
-///
-/// # Safety
-///
-/// `compilation` must be a live compilation that needs compiling, which no other thread uses during the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_script_compilation_compile(compilation: *mut ScriptCompilation) {
-    assert!(!compilation.is_null(), "C++ passes a compilation");
-    // SAFETY: The caller passes a live compilation.
-    unsafe { &mut *compilation }.compile();
-}
-
-/// Destroys a compilation that the caller owns, on the main thread, or on any thread if it did not finish.
-///
-/// # Safety
-///
-/// `compilation` must be null or a live compilation, which the caller gives up.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_script_compilation_destroy(compilation: *mut ScriptCompilation) {
-    if !compilation.is_null() {
-        // SAFETY: The caller gives up a live compilation, which is boxed.
-        drop(unsafe { Box::from_raw(compilation) });
     }
 }
 

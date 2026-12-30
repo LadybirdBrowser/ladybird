@@ -36,7 +36,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, current_settings_object, on_url};
 use crate::bindings::global_object::{global_object_is_window, realm_window_associated_document};
-use crate::bindings::promise::{TaskSource, queue_a_global_task, queue_an_element_task};
+use crate::bindings::promise::{TaskSource, queue_a_global_task, queue_an_element_task, run_on_thread_pool};
 use crate::bindings::realm_data::realm_data;
 use crate::dom::document::CppDocument;
 use crate::fetch::fetching::{
@@ -109,10 +109,6 @@ unsafe extern "C" {
         response: *mut c_void,
         partition: *mut usize,
     ) -> bool;
-
-    /// Compiles the script on the thread pool, and runs web_html_script_compiled() with it and the cell, that of an
-    /// OffThreadCompilation, on this thread.
-    fn web_html_compile_script_on_thread_pool(compilation: *mut c_void, off_thread_compilation: *mut c_void);
 
     /// Calls `on_url` with the base URL of the HTML::Script, if it has one.
     fn web_html_script_base_url(
@@ -365,9 +361,9 @@ struct OffThreadCompilation {
     /// The script that is created once this compiled. A speculative compilation has none until a fetch asks for it.
     script: GcRefCell<Option<Gc<EmbedderCell<CompiledScript>>>>,
 
-    /// The compilation, if it compiled before it had a script.
+    /// The compilation, until the script takes it.
     #[gc(untraced)]
-    compiled: RefCell<Option<Box<ScriptCompilation>>>,
+    compilation: RefCell<Option<Box<ScriptCompilation>>>,
 }
 
 static OFF_THREAD_COMPILATION_CLASS: EmbedderClass<OffThreadCompilation> =
@@ -383,23 +379,29 @@ impl OffThreadCompilation {
         compilation: Box<ScriptCompilation>,
         script: Option<Gc<EmbedderCell<CompiledScript>>>,
     ) -> Gc<EmbedderCell<Self>> {
+        let work = compilation.work();
         let off_thread_compilation = OFF_THREAD_COMPILATION_CLASS.allocate(vm, |_| Self {
             script: GcRefCell::new(script),
-            compiled: RefCell::new(None),
+            compilation: RefCell::new(Some(compilation)),
         });
-        // SAFETY: LibWeb takes the compilation, and keeps the cell alive until it is compiled.
-        unsafe {
-            web_html_compile_script_on_thread_pool(
-                Box::into_raw(compilation).cast(),
-                off_thread_compilation.as_ptr().cast(),
-            );
-        }
+        run_on_thread_pool(vm, work, off_thread_compilation, |vm, this, compiled| {
+            if let Some(compilation) = &mut *this.compilation.borrow_mut() {
+                compilation.set_compiled(compiled);
+            }
+            if let Some(script) = this.script.replace(None) {
+                this.create_script(vm, script);
+            }
+        });
         off_thread_compilation
     }
 
-    /// Creates the script from this, which has none yet, once it compiled.
+    /// Creates the script from this, which has none, now or once it compiled.
     fn create_script(&self, vm: &Vm, script: Gc<EmbedderCell<CompiledScript>>) {
-        match self.compiled.take() {
+        let compiled = self
+            .compilation
+            .borrow_mut()
+            .take_if(|compilation| !compilation.needs_compiling());
+        match compiled {
             Some(compilation) => on_compiled(vm, compilation, script),
             None => {
                 self.script.replace(Some(script));
@@ -501,31 +503,6 @@ fn on_compiled(vm: &Vm, mut compilation: Box<ScriptCompilation>, script: Gc<Embe
         script,
         create_compiled_script,
     );
-}
-
-/// Runs once a compilation compiled on the thread pool, for C++, which gives up the compilation.
-///
-/// # Safety
-///
-/// `compilation` must be the compilation that OffThreadCompilation::start() handed over with `off_thread_compilation`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_script_compiled(
-    off_thread_compilation: NonNull<c_void>,
-    compilation: *mut ScriptCompilation,
-) {
-    // SAFETY: Guaranteed by the caller, which keeps the cell alive.
-    let (compilation, off_thread_compilation) = unsafe {
-        (
-            Box::from_raw(compilation),
-            Gc::<EmbedderCell<OffThreadCompilation>>::from_non_null(off_thread_compilation.cast()),
-        )
-    };
-    match off_thread_compilation.script.replace(None) {
-        Some(script) => on_compiled(Vm::of_this_thread(), compilation, script),
-        None => {
-            off_thread_compilation.compiled.replace(Some(compilation));
-        }
-    }
 }
 
 fn create_compiled_script(vm: &Vm, script: Gc<EmbedderCell<CompiledScript>>) {

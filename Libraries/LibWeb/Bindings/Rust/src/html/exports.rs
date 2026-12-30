@@ -290,6 +290,13 @@ pub extern "C" fn web_rust_set_log_all_javascript_exceptions(enabled: bool) {
     libjs_rust::api::set_log_all_exceptions(enabled, Some(write_exception_log_line));
 }
 
+/// Forgets what waits for work on the thread pool, for an agent that goes away. It does this before it handles the
+/// events that are still queued, so that no work completes in between.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_discard_thread_pool_completions() {
+    libweb_rust::thread_pool::discard_completions();
+}
+
 /// Releases what the thread's agent keeps outside its heap, for an agent that goes away.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_shut_down_agent() {

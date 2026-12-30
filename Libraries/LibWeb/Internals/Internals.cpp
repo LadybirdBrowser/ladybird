@@ -65,7 +65,6 @@
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/ScriptCompilation.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
 #include <LibWeb/HTML/Window.h>
@@ -758,6 +757,9 @@ static GC::Ref<WebIDL::Promise> flush_session_history_traversal_queue(HTML::Wind
 }
 
 extern "C" {
+// Implemented in Bindings/Rust/src/html/script_compilation.rs.
+bool web_html_compiled_script_cache_contains(FlatPtr partition, FlatPtr url_without_fragment, bool is_module, size_t line_number_offset);
+
 // Implemented in Bindings/Rust/src/internals/internal_gamepad.rs.
 GC::ForeignCell* web_internal_gamepad_create(PageClient&, Gamepad::GamepadHandle, ReadonlySpan<i32> buttons, ReadonlySpan<i32> axes, ReadonlySpan<i32> triggers);
 }
@@ -1573,11 +1575,8 @@ bool web_internals_compiled_script_cache_contains(HTML::Window& window, FlatPtr 
     if (!partition.has_value())
         return false;
 
-    HTML::ScriptCompilation::CacheKey cache_key {
-        .partition = partition.release_value(),
-        .url_without_fragment = Utf16String::from_utf8(HTTP::serialize_url_for_cache_storage(*parsed_url)),
-    };
-    return HTML::ScriptCompilation::cache_contains(cache_key, HTML::ScriptCompilation::Type::ClassicScript, 1);
+    auto url_without_fragment = Utf16String::from_utf8(HTTP::serialize_url_for_cache_storage(*parsed_url));
+    return web_html_compiled_script_cache_contains(partition->raw_identity(), url_without_fragment.raw_identity(), false, 1);
 }
 
 bool web_internals_set_disk_cache_enabled_for_navigations(HTML::Window& window, bool enabled)

@@ -100,24 +100,13 @@ thread_local! {
     static UNFINISHED_HANDED: RefCell<UnfinishedJobCounts> = RefCell::new(SmallVec::new());
 }
 
-static THREAD_SETUP: OnceLock<extern "C" fn()> = OnceLock::new();
-
-/// Gives the calling thread the class of a stage thread, and runs the setup `stage_thread_set_thread_setup` installed.
-/// For stage threads and those that serve the same purpose.
+/// Gives the calling thread the class of a stage thread, and makes it an error for it to reach the heap, as it only
+/// reads what the main thread lends it. For stage threads and those that serve the same purpose.
 pub(crate) fn run_thread_setup() {
     // NB: The main thread waits for these threads to produce a frame, so they run at its own class. Below it, any busy
     //     thread of another process could keep it waiting. They still work at a lower one.
     let _ = set_current_thread_qos(ThreadQoS::UserInteractive, -1);
-    if let Some(setup) = THREAD_SETUP.get() {
-        setup();
-    }
-}
-
-/// Makes each stage thread run `setup` first thing once it starts. Call it before any is handed a job; the first setup
-/// installed stays.
-#[unsafe(no_mangle)]
-pub extern "C" fn stage_thread_set_thread_setup(setup: extern "C" fn()) {
-    let _ = THREAD_SETUP.set(setup);
+    libgc_api::forbid_heap_access_on_this_thread();
 }
 
 static FLIGHT_FINISHED: OnceLock<extern "C" fn()> = OnceLock::new();

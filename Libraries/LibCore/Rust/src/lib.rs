@@ -30,5 +30,6 @@ mod process_priority_ffi;
 pub mod system;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
+pub mod thread_pool;
 #[cfg(feature = "ffi")]
 mod thread_qos_ffi;

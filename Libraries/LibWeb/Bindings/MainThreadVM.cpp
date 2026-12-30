@@ -179,6 +179,7 @@ void initialize_agent(HTML::AgentType type)
     }
 }
 
+extern "C" void web_rust_discard_thread_pool_completions();
 extern "C" void web_rust_shut_down_agent();
 
 void shut_down_agent()
@@ -192,6 +193,7 @@ void shut_down_agent()
 
     // What the agent keeps outside its heap refers to cells in it, so that goes while the heap is alive.
     Platform::discard_thread_pool_completions();
+    web_rust_discard_thread_pool_completions();
     Fetch::Fetching::disarm_all_body_stream_wakes();
     FileAPI::forget_blob_url_store_of_this_agent();
     Fetch::Fetching::clear_http_memory_cache();

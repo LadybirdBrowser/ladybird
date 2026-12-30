@@ -12,7 +12,6 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/ThreadEventQueue.h>
 #include <LibGC/Heap.h>
-#include <LibGC/HeapAccess.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/FontComputer.h>
@@ -93,10 +92,6 @@ EventLoop::EventLoop(Type type)
     : m_type(type)
 {
     if (m_type == Type::Window) {
-        // The threads a window's rendering runs on only read what the host lends them and never touch the heap
-        // themselves. This makes that a debug assertion (and a collection there a verification failure) for whatever
-        // C++ code they call.
-        Layout::RustFFI::stage_thread_set_thread_setup([] { GC::forbid_heap_access_on_this_thread(); });
     }
     m_task_queue = GC::Heap::the().allocate<TaskQueue>(*this);
     m_microtask_checkpoint_state.flushes_rendering_stats = Core::StatsLog::the();

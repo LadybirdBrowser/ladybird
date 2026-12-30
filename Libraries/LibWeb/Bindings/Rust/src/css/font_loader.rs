@@ -9,7 +9,7 @@
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
-use core::ptr::{NonNull, null, null_mut};
+use core::ptr::{NonNull, null};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -22,13 +22,14 @@ use libweb_rust::fonts::LoadableFontSource;
 
 use super::font_computer::FontComputer;
 use super::font_face::{CssConnectionRef, FontFace};
-use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::interface::Ref;
+use crate::bindings::promise::run_on_thread_pool;
 use crate::dom::document::CppDocument;
 use crate::fetch::fetching::{ProcessResponseConsumeBody, ProcessResponseConsumeBodySteps};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::infrastructure::http::responses::BodyBytes;
+use crate::html::microtask_queue::run_in_decoded_svg_document;
 
 unsafe extern "C" {
     /// Fetches the URL of `source`, the style value of a font source, for a rule of the style sheet whose
@@ -40,9 +41,6 @@ unsafe extern "C" {
         source: *const c_void,
         steps: *mut c_void,
     ) -> *mut c_void;
-    /// Runs web_css_font_unpacking_run() on the thread pool, and then web_css_font_unpacking_finish() with `cell` on this
-    /// thread, with `document` as the one that its Window shows. Keeps both alive for that long.
-    fn web_css_unpack_font_on_thread_pool(unpacking: *mut c_void, document: *mut c_void, cell: *mut c_void);
 }
 
 // OPTIMIZATION: Decompressing a WOFF2 font of up to 128 KiB takes about a millisecond. That is less than the main
@@ -55,75 +53,41 @@ pub(crate) trait WaitsForFont: Sized + 'static {
     fn did_load_font(this: Gc<EmbedderCell<Self>>, vm: &Vm, typeface: Result<Arc<Typeface>, &str>);
 }
 
-/// A font file that is unpacked on the thread pool.
-pub struct FontUnpacking {
-    file: Vec<u8>,
-    font_data: Result<FontData, &'static str>,
-    did_load_font: unsafe fn(*mut c_void, Result<Arc<Typeface>, &'static str>),
-}
-
 /// https://drafts.csswg.org/css-fonts-4/#fetch-a-font
 /// 2. ISSUE: Load a font from stream according to its type.
 /// Loads a font from `data` for `waiting`, which hears of it before this returns, or later where the font is unpacked on
 /// the thread pool.
 // NB: The type is the one the data has, whatever the response's Content-Type says.
-pub(crate) fn load_font<T: WaitsForFont>(data: &[u8], document: Option<&CppDocument>, waiting: Gc<EmbedderCell<T>>) {
-    /// # Safety
-    /// `cell` must be a live cell of this type.
-    unsafe fn did_load_font<T: WaitsForFont>(cell: *mut c_void, typeface: Result<Arc<Typeface>, &'static str>) {
-        // SAFETY: Guaranteed by the caller.
-        let (vm, waiting) = unsafe { (vm_of_cell(cell), Gc::from_non_null(NonNull::new_unchecked(cell.cast()))) };
-        T::did_load_font(waiting, vm, typeface);
-    }
-
-    let cell = waiting.as_ptr().cast();
+pub(crate) fn load_font<T: WaitsForFont>(
+    vm: &Vm,
+    data: &[u8],
+    document: Option<&CppDocument>,
+    waiting: Gc<EmbedderCell<T>>,
+) {
     if !data.starts_with(b"wOF2") || data.len() <= MAXIMUM_SIZE_OF_WOFF2_FONT_TO_DECOMPRESS_ON_MAIN_THREAD {
-        let typeface = FontData::unpack(data).and_then(|font_data| font_data.typeface(0, None));
-        // SAFETY: The caller passes the live cell that waits.
-        unsafe { did_load_font::<T>(cell, typeface) };
+        T::did_load_font(
+            waiting,
+            vm,
+            FontData::unpack(data).and_then(|font_data| font_data.typeface(0, None)),
+        );
         return;
     }
 
-    let unpacking = Box::new(FontUnpacking {
-        file: data.to_vec(),
-        font_data: Err("The font is not unpacked yet"),
-        did_load_font: did_load_font::<T>,
-    });
-    let document = document.map_or(null_mut(), CppDocument::as_ptr);
-    // SAFETY: The document and the cell are live, and LibWeb takes the unpacking over.
-    unsafe { web_css_unpack_font_on_thread_pool(Box::into_raw(unpacking).cast(), document, cell) };
-}
-
-/// Unpacks the font file, on a thread of the thread pool.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_font_unpacking_run(unpacking: &mut FontUnpacking) {
-    unpacking.font_data = FontData::unpack(&unpacking.file);
-}
-
-/// Loads the font that was unpacked, and tells the cell that waits for it.
-///
-/// # Safety
-/// `unpacking` must be the unpacking that load_font() handed over with `cell`, which the caller gives up, and the cell
-/// must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_css_font_unpacking_finish(unpacking: *mut FontUnpacking, cell: *mut c_void) {
-    // SAFETY: Guaranteed by the caller.
-    let unpacking = unsafe { Box::from_raw(unpacking) };
-    let typeface = unpacking.font_data.and_then(|font_data| font_data.typeface(0, None));
-    // SAFETY: The unpacking comes with the function for the type of the cell.
-    unsafe { (unpacking.did_load_font)(cell, typeface) };
-}
-
-/// Destroys an unpacking that nothing waits for any more, on any thread.
-///
-/// # Safety
-/// `unpacking` must be null or a live unpacking, which the caller gives up.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_css_font_unpacking_destroy(unpacking: *mut FontUnpacking) {
-    if !unpacking.is_null() {
-        // SAFETY: Guaranteed by the caller.
-        drop(unsafe { Box::from_raw(unpacking) });
-    }
+    let file = data.to_vec();
+    run_on_thread_pool(
+        vm,
+        move || FontData::unpack(&file),
+        (document.cloned(), waiting),
+        |vm, (document, waiting), font_data| {
+            // NB: The data comes back outside any task, so an SVG image's document isn't the one its shared window
+            //     is associated with anymore. Restore it, so the font load updates and repaints that document.
+            let decoded_svg_document = document.as_ref().filter(|document| document.is_decoded_svg());
+            run_in_decoded_svg_document(decoded_svg_document.map(CppDocument::as_cell), || {
+                let typeface = font_data.and_then(|font_data| font_data.typeface(0, None));
+                T::did_load_font(waiting, vm, typeface);
+            });
+        },
+    );
 }
 
 #[derive(Trace)]
@@ -334,6 +298,6 @@ impl ProcessResponseConsumeBody for ProcessFontResponse {
             return;
         };
         loader.has_received_font_data.set(true);
-        load_font(data, loader.font_computer.document(), loader);
+        load_font(vm, data, loader.font_computer.document(), loader);
     }
 }

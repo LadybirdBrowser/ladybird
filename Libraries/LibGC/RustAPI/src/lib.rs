@@ -24,6 +24,8 @@ pub mod root;
 pub mod visitor;
 pub mod weak;
 
+/// Makes it an error for this thread to reach the heap, for one that runs beside the thread of a heap.
+pub use capi::gc_forbid_heap_access_on_this_thread as forbid_heap_access_on_this_thread;
 pub use libgc_api_macros::Trace;
 pub use root::ForeignCellRoot;
 pub use visitor::{CellPointer, MemberSlot, NanBoxedValue, Trace, Visitor};
