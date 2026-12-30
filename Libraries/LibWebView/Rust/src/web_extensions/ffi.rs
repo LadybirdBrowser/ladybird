@@ -3921,18 +3921,19 @@ pub extern "C" fn web_extensions_window_model_next_deadline(model: &WindowModel)
 }
 
 /// # Safety
-/// Both URLs must lend their bytes for the call.
+/// The URLs and title must lend their bytes for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_window_model_keep_closed_tab(
     model: &mut WindowModel,
     source: u64,
     page_url: FfiBytes,
+    title: FfiBytes,
     icon_url: FfiBytes,
 ) {
     abort_on_panic(|| {
-        // SAFETY: The caller lends both strings for the call.
-        let (page, icon) = unsafe { (page_url.as_slice(), icon_url.as_slice()) };
-        model.keep_closed_tab(source, page, icon);
+        // SAFETY: The caller lends all three strings for the call.
+        let (page, title, icon) = unsafe { (page_url.as_slice(), title.as_slice(), icon_url.as_slice()) };
+        model.keep_closed_tab(source, page, title, icon);
     });
 }
 
