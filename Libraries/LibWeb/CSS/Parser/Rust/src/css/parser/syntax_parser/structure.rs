@@ -15,8 +15,8 @@
 //! https://drafts.csswg.org/css-syntax-3/#parsing
 
 use super::{
-    AtRule, Declaration, FfiSyntaxDiagnostic, FfiSyntaxDiagnosticCode, Nested, OuterRuleName, QualifiedRule,
-    QualifiedRuleResult, Rule, RuleContext, context_for_at_rule, equals_ascii_case_insensitive,
+    AtRule, Declaration, Nested, OuterRuleName, QualifiedRule, QualifiedRuleResult, Rule, RuleContext,
+    SyntaxDiagnostic, SyntaxDiagnosticCode, context_for_at_rule, equals_ascii_case_insensitive,
     is_accepted_position_try_property, is_font_feature_value_rule_name, is_margin_rule_name, starts_with_ascii,
 };
 use crate::css::css_tokenizer::{
@@ -1085,7 +1085,7 @@ impl<'a, U: Unit> Core<'a, U> {
     }
 
     /// A diagnostic for each bad string and bad URL token that the parser has read, in the order of the source.
-    fn token_diagnostics(&self) -> Vec<FfiSyntaxDiagnostic> {
+    fn token_diagnostics(&self) -> Vec<SyntaxDiagnostic> {
         let mut lines = LineCursor::default();
         self.stream
             .bad_tokens
@@ -1093,11 +1093,11 @@ impl<'a, U: Unit> Core<'a, U> {
             .map(|&(start, end, is_url)| {
                 let start = lines.position(self.stream.units, start as usize);
                 let end = lines.position(self.stream.units, end as usize);
-                FfiSyntaxDiagnostic {
+                SyntaxDiagnostic {
                     code: if is_url {
-                        FfiSyntaxDiagnosticCode::BadUrl
+                        SyntaxDiagnosticCode::BadUrl
                     } else {
-                        FfiSyntaxDiagnosticCode::BadString
+                        SyntaxDiagnosticCode::BadString
                     },
                     start_line: start.line as usize,
                     start_column: start.column as usize,
@@ -1161,7 +1161,7 @@ impl<'a> Parser<'a> {
     }
 
     /// A diagnostic for each bad string and bad URL token that the parser has read, in the order of the source.
-    pub(super) fn token_diagnostics(&self) -> Vec<FfiSyntaxDiagnostic> {
+    pub(super) fn token_diagnostics(&self) -> Vec<SyntaxDiagnostic> {
         each_width!(self, core => core.token_diagnostics())
     }
 }

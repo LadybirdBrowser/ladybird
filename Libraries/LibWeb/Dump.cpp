@@ -135,4 +135,9 @@ void dump_sheet(CSS::StyleSheetState const& sheet)
     dbgln("{}", Utf16String::adopt_raw(web_css_style_sheet_dump(&sheet.cssom_sheet())));
 }
 
+void dump_css_errors()
+{
+    CSS::Parser::ValueParserFFI::rust_css_dump_parse_errors();
+}
+
 }
