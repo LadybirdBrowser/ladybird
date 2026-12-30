@@ -26,6 +26,7 @@
     "/lib/cmake",
     "/lib/pkgconfig",
     "/lib/debug/rust",
+    "/lib/debug/source",
     "/include",
     "/share/aclocal",
     "/share/cmake",
@@ -525,6 +526,10 @@
         "LICENSES/blessing.txt",
         "LICENSES/libpng-2.0.txt"
       ],
+      "build-options": {
+        "cflags": "-g1",
+        "cxxflags": "-g1"
+      },
       "config-opts": [
         "-DCMAKE_BUILD_TYPE=Release",
         "-DCMAKE_PREFIX_PATH=/app",
@@ -605,6 +610,10 @@
         "LICENSES/LGPL-3.0-only.txt",
         "LICENSES/LicenseRef-Qt-Commercial.txt"
       ],
+      "build-options": {
+        "cflags": "-g1",
+        "cxxflags": "-g1"
+      },
       "config-opts": [
         "-DCMAKE_BUILD_TYPE=Release",
         "-DCMAKE_PREFIX_PATH=/app",
@@ -641,6 +650,10 @@
         "LICENSES/MIT.txt",
         "LICENSES/OFL-1.1.txt"
       ],
+      "build-options": {
+        "cflags": "-g1",
+        "cxxflags": "-g1"
+      },
       "config-opts": [
         "-DCMAKE_BUILD_TYPE=Release",
         "-DCMAKE_PREFIX_PATH=/app",
