@@ -8,6 +8,7 @@
 #include <AK/NeverDestroyed.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionOmnibox.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
@@ -46,6 +47,17 @@ static RefPtr<Extension> target(ViewImplementation& tab, StringView query)
     return {};
 }
 
+static bool deliver_input(Extension& extension, String const& json)
+{
+    bool delivered = false;
+    auto click = make_ref_counted<WebContentPage::ExtensionClick>(Extension::allocate_event_token());
+    WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
+        delivered = true;
+        page.note_extension_click(document_id, click);
+        page.async_deliver_extension_event(document_id, {}, click->token, "omnibox.onInputEntered"_string, json); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+    return delivered;
+}
+
 bool enter(ViewImplementation& tab, u64 load_serial, StringView query, StringView disposition)
 {
     if (!disposition.is_one_of("currentTab"sv, "newForegroundTab"sv, "newBackgroundTab"sv))
@@ -58,11 +70,21 @@ bool enter(ViewImplementation& tab, u64 load_serial, StringView query, StringVie
     arguments.must_append(query.substring_view(extension->omnibox_keyword().bytes().size() + 1));
     arguments.must_append(disposition);
     auto json = arguments.serialized();
+    if (deliver_input(*extension, json)) {
+        extension->grant_active_tab(tab);
+        return true;
+    }
+
+    auto* background_page = extension->background_page();
+    if (!background_page || background_page->has_finished_loading())
+        return false;
+    // The background page belongs to the extension, so it remains alive while this callback is held by that page.
+    background_page->when_loaded([extension = extension.ptr(), json = move(json)](Optional<String> error) {
+        if (!error.has_value())
+            deliver_input(*extension, json);
+    });
+    background_page->start();
     extension->grant_active_tab(tab);
-    auto click = make_ref_counted<WebContentPage::ExtensionClick>(Extension::allocate_event_token());
-    WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
-        page.note_extension_click(document_id, click);
-        page.async_deliver_extension_event(document_id, {}, click->token, "omnibox.onInputEntered"_string, json); }, WebContentPage::IncludeDocumentsToCommit::Yes);
     return true;
 }
 

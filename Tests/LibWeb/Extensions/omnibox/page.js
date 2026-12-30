@@ -10,3 +10,7 @@ chrome.omnibox.onInputEntered.addListener((text, disposition) => {
     parent.postMessage({ chrome: [text, disposition] }, "*");
 });
 title().then(initialTitle => parent.postMessage({ initialTitle }, "*"));
+addEventListener("message", async event => {
+    if (event.data === "read background input")
+        parent.postMessage({ backgroundInput: await browser.runtime.sendMessage("entered") }, "*");
+});

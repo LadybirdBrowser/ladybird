@@ -96,7 +96,7 @@ void ExtensionBackgroundPage::browser_system_theme_did_change()
         m_view->update_system_theme(m_view->system_theme());
 }
 
-void ExtensionBackgroundPage::when_loaded_for_testing(Function<void(Optional<String>)> callback)
+void ExtensionBackgroundPage::when_loaded(Function<void(Optional<String>)> callback)
 {
     // NB: A page that loaded and then stopped for good is not loaded any more.
     if (m_stopped_for_good_because.has_value()) {
@@ -107,13 +107,13 @@ void ExtensionBackgroundPage::when_loaded_for_testing(Function<void(Optional<Str
         callback({});
         return;
     }
-    m_on_load_for_testing.append(move(callback));
+    m_on_load.append(move(callback));
 }
 
 void ExtensionBackgroundPage::did_stop_for_good(String reason)
 {
     m_stopped_for_good_because = move(reason);
-    for (auto& callback : exchange(m_on_load_for_testing, {}))
+    for (auto& callback : exchange(m_on_load, {}))
         callback(m_stopped_for_good_because);
 }
 
@@ -164,7 +164,7 @@ void ExtensionBackgroundPage::start()
         // NB: A page that starts again after a crash is in the same session of the browser, so it is not told again.
         if (m_fires_startup && deliver_event("runtime.onStartup"_string, "[]"_string))
             m_fires_startup = false;
-        for (auto& callback : exchange(m_on_load_for_testing, {}))
+        for (auto& callback : exchange(m_on_load, {}))
             callback({});
     };
     // NB: Placement gives the page the extension's process as it loads, since the page's origin is the extension's.

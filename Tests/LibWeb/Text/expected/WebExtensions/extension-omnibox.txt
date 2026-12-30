@@ -9,4 +9,8 @@ Updated row: Last search: A Study in Scarlet
 ["A Study in Scarlet","currentTab"] in Library tab, same in chrome: true
 [" two spaces","newForegroundTab"] in Library tab, same in chrome: true
 ["","newBackgroundTab"] in Library tab, same in chrome: true
+restart: ""
+queued before background start: true
+start: ""
+background input: [["startup","currentTab"]]
 Unclaimed after unload: true
