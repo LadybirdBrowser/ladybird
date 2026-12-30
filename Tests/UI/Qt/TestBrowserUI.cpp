@@ -766,6 +766,18 @@ TEST_CASE(horizontal_tab_toolbar_and_address_field_have_flat_fills)
     };
     check_suggestions(R"({"color_scheme":"light","toolbar_field":[29,29,31,255],"toolbar_field_text":[255,255,255,255]})"sv, Qt::white, true);
     check_suggestions(R"({"color_scheme":"dark","toolbar_field":[255,255,255,255],"toolbar_field_text":[0,0,0,255]})"sv, Qt::black, false);
+
+    // The title and icons switch as soon as the current tab changes. With opposite
+    // foreground colors, the selected fill has to switch in the same frame.
+    auto dark_tab = R"({"frame":[255,255,255,255],"toolbar":[255,255,255,255],"tab_background_text":[0,0,0,255],"tab_selected":[0,0,0,255],"tab_text":[255,255,255,255]})"sv;
+    VERIFY(Theme::set_extension_colors(window, dark_tab));
+    SystemAppearance::notify_widgets_of_palette_change(&window);
+    window.create_new_tab(Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::end());
+    auto fill = [&](int index) { return render(bar).pixelColor(bar.tabRect(index).center().x(), bar.height() - 3); };
+    VERIFY(QTest::qWaitFor([&] { return bar.currentIndex() == 1 && fill(1) == Qt::black && fill(0) != Qt::black; }));
+    window.activate_tab(0);
+    EXPECT_EQ(fill(0), QColor(Qt::black));
+    EXPECT_NE(fill(1), QColor(Qt::black));
 }
 
 TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)

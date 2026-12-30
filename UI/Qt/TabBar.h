@@ -188,7 +188,6 @@ private:
     qreal current_strip_growth() const;
     qreal current_pinned_region_growth() const;
     QRect shifted_tab_rect(int index) const;
-    qreal selection_of(int index) const;
     bool is_growing_horizontal_tab(int index, QRect const& tab_rect) const;
     QRectF horizontal_tab_contents_rect(int index, QRect const& tab_rect) const;
     QRect tab_drag_card_rect(int index) const;
