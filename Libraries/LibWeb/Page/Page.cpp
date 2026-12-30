@@ -751,8 +751,9 @@ Optional<WebView::DictionaryLookup> Page::dictionary_lookup(Optional<DevicePixel
 
     auto const* layout_node = range ? layout_node_for_dictionary_lookup(range->start_container()) : nullptr;
     if (!layout_node) {
-        if (auto document = navigable->active_document(); document && document->active_element())
-            layout_node = layout_node_for_dictionary_lookup(*document->active_element());
+        auto document = navigable->active_document();
+        if (auto* active_element = document ? DOM::RustFFI::rust_html_active_element(document.ptr()) : nullptr)
+            layout_node = layout_node_for_dictionary_lookup(*active_element);
     }
 
     WebView::DictionaryLookup lookup;

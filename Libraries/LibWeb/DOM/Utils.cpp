@@ -6,7 +6,6 @@
  */
 
 #include <LibWeb/DOM/CharacterData.h>
-#include <LibWeb/DOM/Utils.h>
 
 namespace Web::DOM {
 

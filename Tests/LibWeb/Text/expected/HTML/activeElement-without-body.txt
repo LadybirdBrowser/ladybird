@@ -1,0 +1,8 @@
+created document, nothing focused: body#first
+created document, after focus(): body#first
+created document, body removed: null
+created document, new body: body#second
+document in a frame, nothing focused: body#first
+document in a frame, after focus(): input#input
+document in a frame, body removed: null
+document in a frame, new body: body#second

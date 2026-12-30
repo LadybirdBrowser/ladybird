@@ -63,14 +63,12 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/DocumentObserver.h>
-#include <LibWeb/DOM/DocumentOrShadowRoot.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/DOM/Utils.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/Dump.h>
 #include <LibWeb/Editing/EditingHistory.h>
@@ -635,7 +633,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
         visitor.visit(grid_highlight.node);
     visitor.visit(m_active_favicon);
     visitor.visit(m_fallback_svg_favicon);
-    visitor.visit(m_active_element);
     visitor.visit(m_accessibility_focus_target);
     visitor.visit(m_associated_inert_template_document);
     visitor.visit(m_style_computer);
@@ -1768,11 +1765,6 @@ void RustFFI::web_dom_document_request_rendering_update(Node* node)
     document.page().client().request_frame_for(document);
 }
 
-void Document::update_active_element()
-{
-    set_active_element(calculate_active_element(*this));
-}
-
 // NB: What setting the focused area asks of C++, see Rust/src/html/focus.rs.
 void Document::will_change_focused_area()
 {
@@ -1798,11 +1790,7 @@ void Document::did_change_focused_area()
 
     set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
-    // The active element stays a shadow host while the focus moves within its shadow tree, so report that move here.
-    auto old_active_element = m_active_element;
-    update_active_element();
-    if (m_active_element == old_active_element)
-        report_accessibility_focus();
+    report_accessibility_focus();
 
     // NB: The spellchecker hears of focus only in a document with a navigable, and the writing suggestion only drops
     //     what shows or is on its way.
@@ -1815,23 +1803,6 @@ void Document::did_change_focused_area()
 
     if (navigable())
         page().client().page_did_change_input_method_context();
-}
-
-Element const* Document::active_element() const
-{
-    return m_active_element ? m_active_element.ptr() : body();
-}
-
-void Document::set_active_element(GC::Ptr<Element> element)
-{
-    if (m_active_element == element)
-        return;
-
-    m_active_element = element;
-
-    set_needs_repaint(InvalidateDisplayList::PaintCommands);
-
-    report_accessibility_focus();
 }
 
 void Document::report_accessibility_focus()

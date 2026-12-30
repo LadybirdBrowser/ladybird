@@ -26,7 +26,7 @@ use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::cssom_view::{document_element, host_of, layout_node};
 use crate::dom::dispatch::relevant_window;
-use crate::dom::dispatch::{self, FocusEventAt, FocusEventType};
+use crate::dom::dispatch::{self, FocusEventAt, FocusEventType, retarget_node};
 use crate::dom::document::{UpdateLayoutReason, is_fully_active, update_layout_if_needed_for_node};
 use crate::dom::editability;
 use crate::dom::element::as_element;
@@ -54,6 +54,7 @@ use crate::dom::node_core::NodeMember;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
+use crate::dom::node_ref::RawNullableNodeRef;
 use crate::dom::queries::containing_shadow_root;
 use crate::dom::queries::flat_tree_parent;
 use crate::dom::queries::is_before;
@@ -65,6 +66,7 @@ use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::slots;
 use crate::dom::slots::NodeListField;
 use crate::dom::top_layer;
+use crate::html::body::body_element;
 use crate::html::date_time_fields;
 use crate::html::dialog;
 use crate::html::form_controls::is_actually_disabled;
@@ -1366,6 +1368,48 @@ pub(crate) fn is_in_sequential_focus_navigation_order(main_thread: &mut MainThre
 #[inline(always)]
 pub(crate) fn focused_area(document: NodeRef) -> Option<NodeRef> {
     document.document_core().focused_area()
+}
+
+/// The active element of `document_or_shadow_root`.
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-documentorshadowroot-activeelement
+pub(crate) fn active_element(document_or_shadow_root: NodeRef) -> Option<NodeRef> {
+    let document = document_or_shadow_root.document();
+
+    // 1. Let candidate be this's node document's focused area's DOM anchor.
+    // AD-HOC: null focused_area indicates "viewport focus".
+    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+    // If the focusable area is the viewport of a Document that has a non-null browsing context and is not inert then
+    // the DOM anchor is the document for which the viewport was created.
+    // AD-HOC: The document stays the candidate where it has no browsing context or is inert, so that its activeElement
+    //         is its body element then as well.
+    let candidate = focused_area(document).unwrap_or(document);
+
+    // 2. Set candidate to the result of retargeting candidate against this.
+    let candidate = retarget_node(candidate, document_or_shadow_root);
+
+    // 3. If candidate's root is not this, then return null.
+    if candidate.root() != document_or_shadow_root {
+        return None;
+    }
+
+    // 4. If candidate is not a Document object, then return candidate.
+    if candidate.node_type() != NodeType::DOCUMENT_NODE {
+        return Some(candidate);
+    }
+
+    // 5. If candidate has a body element, then return that body element.
+    // 6. If candidate's document element is non-null, then return that document element.
+    // 7. Return null.
+    // INTEROP: Other browsers return null for an HTML document without a body element, rather than its document
+    //          element, and most of them do so for every other document too.
+    body_element(candidate)
+}
+
+/// The active element of `document`, for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_active_element(document: EntryNode<'_>) -> RawNullableNodeRef {
+    let (_, document) = document.enter();
+    active_element(document).into()
 }
 
 /// What a document keeps of focus besides its focused area.
