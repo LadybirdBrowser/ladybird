@@ -740,19 +740,30 @@ TEST_CASE(closing_a_window_demotes_all_member_tabs)
     auto third = TRY_OR_FAIL(store->tab_opened({ .window_id = window, .initial_url = parse_url("about:blank"sv), .insertion_index = {}, .is_active = SessionStore::IsActive::No }));
     store->update_tab_state({ .tab_id = first, .history = make_snapshot({ "https://a.example/"sv }), .url = parse_url("https://a.example/"sv) });
     store->update_tab_state({ .tab_id = third, .history = make_snapshot({ "https://c.example/"sv }), .url = parse_url("https://c.example/"sv) });
-    (void)blank;
-
     TRY_OR_FAIL(store->window_closing({ .window_id = window, .active_tab_index = 2, .closed_at = UnixDateTime::now() }));
 
     EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM Sessions WHERE kind = 2;"_string), 1);
 
-    auto unit = TRY_OR_FAIL(store->take_most_recently_closed());
+    // Fail on the second tab. The first must still belong to the closed window, and the same ID must work on retry.
+    auto destination = TRY_OR_FAIL(store->window_opened());
+    SessionStore::WindowRestore restore { destination, 3 };
+    TRY_OR_FAIL(database->execute_raw("CREATE TRIGGER FailRestore BEFORE UPDATE OF session_id ON SessionTabs WHEN OLD.tab_ordinal = 1 BEGIN SELECT RAISE(ABORT, 'injected'); END;"sv));
+    EXPECT(store->take_closed_unit(window, restore).is_error());
+    EXPECT(store->has_closed_units());
+    EXPECT_EQ(select_i64(*database, MUST(String::formatted("SELECT COUNT(*) FROM SessionTabs WHERE session_id = {};", window))), 3);
+    TRY_OR_FAIL(database->execute_raw("DROP TRIGGER FailRestore;"sv));
+
+    auto unit = TRY_OR_FAIL(store->take_closed_unit(window, restore));
     EXPECT(unit.has_value());
+    EXPECT(!store->has_closed_units());
+    EXPECT_EQ(select_i64(*database, MUST(String::formatted("SELECT COUNT(*) FROM SessionTabs WHERE session_id = {};", destination))), 3);
+    EXPECT_EQ(select_i64(*database, "SELECT active_tab_index FROM Sessions WHERE kind = 0;"_string), 2);
     EXPECT(unit->was_window);
     EXPECT_EQ(unit->tabs.size(), 3uz);
     EXPECT_EQ(unit->active_tab_index, 2);
     EXPECT_EQ(unit->tabs[0].active_url.serialize(), "https://a.example/"sv);
     EXPECT_EQ(unit->tabs[1].active_url.serialize(), "about:blank"sv);
+    EXPECT_EQ(unit->tabs[1].tab_id, blank);
     EXPECT(!unit->tabs[1].history.has_value());
     EXPECT(unit->tabs[2].history.has_value());
 }
@@ -978,9 +989,27 @@ TEST_CASE(any_recently_closed_unit_can_be_reopened)
     EXPECT_EQ(closed[0].closed_at, UnixDateTime::from_seconds_since_epoch(102));
     EXPECT_EQ(store->recently_closed_units(2).size(), 2u);
 
-    auto middle = TRY_OR_FAIL(store->take_closed_unit(closed[1].id));
+    // A prepared tab goes between two open tabs. If moving the row fails, the same
+    // closed ID must still work without disturbing the destination window.
+    auto first = open_tab(*store, window, "https://first.example/"sv);
+    auto last = open_tab(*store, window, "https://last.example/"sv);
+    SessionStore::WindowRestore restore { window, 1, 1 };
+    TRY_OR_FAIL(database->execute_raw("CREATE TRIGGER FailRestore BEFORE UPDATE OF session_id ON SessionTabs WHEN NEW.session_id != OLD.session_id BEGIN SELECT RAISE(ABORT, 'injected'); END;"sv));
+    EXPECT(store->take_closed_unit(closed[1].id, restore).is_error());
+    EXPECT_EQ(store->recently_closed_units(10).size(), 3u);
+    EXPECT_EQ(select_i64(*database, MUST(String::formatted("SELECT COUNT(*) FROM SessionTabs WHERE session_id = {};", window))), 2);
+    TRY_OR_FAIL(database->execute_raw("DROP TRIGGER FailRestore;"sv));
+
+    auto middle = TRY_OR_FAIL(store->take_closed_unit(closed[1].id, restore));
     EXPECT(middle.has_value());
     EXPECT_EQ(middle->tabs[0].active_url.serialize(), "https://b.example/"sv);
+    auto tab_at = [&](int index) {
+        return select_i64(*database, MUST(String::formatted("SELECT id FROM SessionTabs WHERE session_id = {} AND tab_ordinal = {};", window, index)));
+    };
+    EXPECT_EQ(tab_at(0), first);
+    EXPECT_EQ(tab_at(1), middle->tabs[0].tab_id);
+    EXPECT_EQ(tab_at(2), last);
+    EXPECT_EQ(select_i64(*database, MUST(String::formatted("SELECT active_tab_index FROM Sessions WHERE id = {};", window))), 1);
     EXPECT(!TRY_OR_FAIL(store->take_closed_unit(closed[1].id)).has_value());
 
     auto newest = TRY_OR_FAIL(store->take_most_recently_closed());
