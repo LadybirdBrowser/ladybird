@@ -50,7 +50,6 @@
 #include <QFont>
 #include <QFontMetrics>
 #include <QFrame>
-#include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QKeyEvent>
@@ -1708,6 +1707,11 @@ void WindowToolbar::raise_field_panel()
 #endif
 }
 
+bool WindowToolbar::field_panel_holds(QWidget const& widget) const
+{
+    return m_field_panel && (m_field_panel == &widget || m_field_panel->isAncestorOf(&widget));
+}
+
 void WindowToolbar::update_field_panel()
 {
     if (!m_field_panel)
@@ -1742,16 +1746,6 @@ void WindowToolbar::update_field_panel()
     position.ry() -= overlap;
     QSize size = m_field_slot->size();
     size.rheight() += overlap;
-    // NB: While the sidebar opens or closes, the slot reaches past its edge. The panel ends there, as the sidebar does
-    //     not clip a native view that lies over it.
-    QRect visible_rect(QPoint(), size);
-    for (QWidget* widget = m_field_slot; widget->parentWidget() && widget->parentWidget() != &window; widget = widget->parentWidget())
-        visible_rect = visible_rect.translated(widget->pos()) & QRect(QPoint(), widget->parentWidget()->size());
-    size.setWidth(max(0, min(size.width(), visible_rect.width())));
-    if (m_field_clip.has_value() && !expanded) {
-        auto clipped = QRect(position, size) & *m_field_clip;
-        size.setHeight(max(0, clipped.bottom() + 1 - position.y()));
-    }
     if (expanded) {
         auto field_rect = QRect(position, m_field_slot->size() + QSize(0, overlap)).marginsRemoved(margins_at_rest);
         position = field_rect.topLeft();
@@ -1844,67 +1838,12 @@ void WindowToolbar::set_arrangement(ToolbarArrangement arrangement, bool window_
         m_location_edit->set_suggestions_host(m_suggestions_area);
     }
     update_field_panel();
-    apply_contents_opacity();
 
     setProperty("inSidebar", arrangement == ToolbarArrangement::Sidebar);
     style()->unpolish(this);
     style()->polish(this);
     updateGeometry();
     update();
-}
-
-int WindowToolbar::height_in_row() const
-{
-    return toolbar_height(m_window_controls_visible) + TOOLBAR_BOTTOM_LINE_HEIGHT;
-}
-
-// NB: This is known before the toolbar is laid out in the sidebar, so the sidebar can make room for it as it opens.
-int WindowToolbar::height_in_sidebar() const
-{
-    auto field_margins = m_location_edit_layout->contentsMargins();
-    auto field_height = m_location_edit_container->sizeHint().height() - field_margins.top() - field_margins.bottom();
-    return field_height + SIDEBAR_FIELD_BOTTOM_MARGIN;
-}
-
-void WindowToolbar::set_contents_opacity(qreal opacity)
-{
-    if (m_contents_opacity == opacity)
-        return;
-    m_contents_opacity = opacity;
-    apply_contents_opacity();
-}
-
-void WindowToolbar::apply_contents_opacity()
-{
-    // NB: The effect draws the widget off screen, so it is only there while the contents fade.
-    auto fade = [](QWidget& widget, qreal opacity) {
-        auto* effect = qobject_cast<QGraphicsOpacityEffect*>(widget.graphicsEffect());
-        if (opacity >= 1) {
-            if (effect)
-                widget.setGraphicsEffect(nullptr);
-            return;
-        }
-        if (!effect) {
-            effect = new QGraphicsOpacityEffect(&widget);
-            widget.setGraphicsEffect(effect);
-        }
-        effect->setOpacity(opacity);
-    };
-    fade(*m_toolbar, m_contents_opacity);
-    fade(*m_sidebar_footer, m_contents_opacity);
-    // NB: In the sidebar, the navigation buttons are in its top row rather than in the toolbar.
-    fade(*m_navigation_buttons, m_arrangement == ToolbarArrangement::Sidebar ? m_contents_opacity : 1);
-    // NB: The field is in its panel rather than in the toolbar. The panel at rest looks like the toolbar under it, so only
-    //     the field fades.
-    fade(*m_location_edit_container, m_contents_opacity);
-}
-
-void WindowToolbar::set_field_clip(Optional<QRect> clip)
-{
-    if (m_field_clip == clip)
-        return;
-    m_field_clip = clip;
-    update_field_panel();
 }
 
 int WindowToolbar::toolbar_height(bool)

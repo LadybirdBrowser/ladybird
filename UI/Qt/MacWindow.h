@@ -55,6 +55,8 @@ void offset_appkit_window_controls(QWidget&, int x_offset, int y_offset);
 // AppKit puts the window controls back in their default place when the window title changes; this moves them back
 // to their offset right away, before the next frame is drawn.
 void reapply_appkit_window_control_offsets(QWidget&);
+// Moves the window controls along with a sidebar that slides past the window's left edge, from where their offset puts them.
+void slide_appkit_window_controls(QWidget&, int x_offset);
 void install_appkit_event_capture();
 // A window in the background that the pointer was let into stops reacting to it once the setting keeps it out.
 void appkit_background_window_pointer_setting_changed();

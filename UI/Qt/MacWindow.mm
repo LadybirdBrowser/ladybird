@@ -48,6 +48,7 @@
 {
     int m_x_offset;
     int m_y_offset;
+    int m_slide_offset;
     NSButton* m_buttons[3];
     NSPoint m_target_origins[3];
     bool m_update_scheduled;
@@ -56,6 +57,7 @@
 
 - (instancetype)initWithWindow:(NSWindow*)window xOffset:(int)x_offset yOffset:(int)y_offset;
 - (void)applyWindowControlOffsets;
+- (void)setSlideOffset:(int)slide_offset;
 - (void)updateTargetOriginForButton:(NSButton*)button;
 - (void)scheduleWindowControlOffsetUpdate:(NSButton*)button;
 - (void)windowControlFrameDidChange:(NSNotification*)notification;
@@ -105,10 +107,18 @@
 {
     m_is_applying_offset = true;
     for (size_t i = 0; i < std::size(m_buttons); ++i)
-        [m_buttons[i] setFrameOrigin:m_target_origins[i]];
+        [m_buttons[i] setFrameOrigin:NSMakePoint(m_target_origins[i].x + m_slide_offset, m_target_origins[i].y)];
     [m_buttons[0].superview updateTrackingAreas];
     m_is_applying_offset = false;
     m_update_scheduled = false;
+}
+
+- (void)setSlideOffset:(int)slide_offset
+{
+    if (m_slide_offset == slide_offset)
+        return;
+    m_slide_offset = slide_offset;
+    [self applyWindowControlOffsets];
 }
 
 - (void)updateTargetOriginForButton:(NSButton*)button
@@ -1019,6 +1029,16 @@ void reapply_appkit_window_control_offsets(QWidget& widget)
 
     LadybirdWindowControlOffsetObserver* observer = objc_getAssociatedObject(window, &s_window_control_offset_observer_key);
     [observer applyWindowControlOffsets];
+}
+
+void slide_appkit_window_controls(QWidget& widget, int x_offset)
+{
+    auto* window = appkit_window_for(widget);
+    if (!window)
+        return;
+
+    LadybirdWindowControlOffsetObserver* observer = objc_getAssociatedObject(window, &s_window_control_offset_observer_key);
+    [observer setSlideOffset:x_offset];
 }
 
 bool start_appkit_window_drag(QWidget& widget)

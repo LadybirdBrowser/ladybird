@@ -10,6 +10,7 @@
 #include <AK/StdLibExtras.h>
 #include <AK/TemporaryChange.h>
 #include <AK/TypeCasts.h>
+#include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/Motion.h>
 #include <UI/Qt/Popover.h>
@@ -877,6 +878,12 @@ void PastePopover::keyPressEvent(QKeyEvent* event)
     Popover::keyPressEvent(event);
 }
 
+void bring_anchor_into_view(QWidget const& anchor)
+{
+    if (auto* window = qobject_cast<BrowserWindow*>(anchor.window()))
+        window->tab_widget().reveal_hidden_sidebar_for(anchor);
+}
+
 static int popover_anchor_gap(Popover const& popover)
 {
     return popover.shows_arrow() ? POPOVER_ARROW_HEIGHT + POPOVER_ARROW_ANCHOR_GAP : POPOVER_ANCHOR_GAP;
@@ -936,6 +943,7 @@ static int popover_card_x(Popover const& popover, PopoverAlignment alignment, QR
 // above the anchor when there is no room below it. Only the shadow around the card may reach past the edge of the screen.
 void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alignment, Optional<QRect> anchor_rect)
 {
+    bring_anchor_into_view(anchor);
     auto rect = anchor_rect.value_or(anchor.rect());
     auto card_size = popover.size().shrunkBy(popover.layout()->contentsMargins());
     auto anchor_on_screen = anchor_rect_on_screen(anchor, rect);
@@ -969,6 +977,7 @@ void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alig
 
 void move_popover_above(Popover& popover, QWidget& anchor, PopoverAlignment alignment, Optional<QRect> anchor_rect)
 {
+    bring_anchor_into_view(anchor);
     auto rect = anchor_rect.value_or(anchor.rect());
     auto card_size = popover.size().shrunkBy(popover.layout()->contentsMargins());
     auto anchor_on_screen = anchor_rect_on_screen(anchor, rect);

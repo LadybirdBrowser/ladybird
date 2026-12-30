@@ -24,6 +24,7 @@
 #include <UI/Qt/NotificationBar.h>
 #include <UI/Qt/PageHost.h>
 #include <UI/Qt/PlainText.h>
+#include <UI/Qt/SidebarReveal.h>
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/WindowToolbar.h>
 
@@ -392,8 +393,14 @@ public:
     QWidget& page_column() const { return *m_page_column; }
     ExtensionSidePanel* extension_side_panel() const { return m_extension_side_panel; }
     void set_extension_side_panel(ExtensionSidePanel*);
+    // The collapsed sidebar narrows to its tabs' icons. With everything in the sidebar, it hides past the window's edge
+    // instead, where it keeps its open layout, and shows over the page while it is in use.
     void set_vertical_tabs_expanded(bool);
     void set_vertical_tabs_expand_on_hover(bool);
+    bool sidebar_is_sliding() const;
+    // Shows the hidden sidebar at once if the widget is in it, or has it in its place if it is still on its way there.
+    void reveal_hidden_sidebar_for(QWidget const&);
+    void place_native_window_controls();
     Function<void()> on_vertical_tabs_toggle_requested;
     // How strongly the vertical tabs' titles show, which they don't for long once the sidebar starts to collapse.
     qreal vertical_tab_title_opacity() const;
@@ -446,9 +453,9 @@ private:
 
     void rebuild_layout();
     void rebuild_layout_for_horizontal_tabs();
-    bool sidebar_toggle_stays_in_corner() const;
-    int sidebar_footer_reserved_height() const;
-    bool bookmarks_are_in_sidebar() const;
+    void apply_sidebar_layout();
+    void set_sidebar_narrowed(bool, SidebarReveal::Animate);
+    void set_sidebar_hidden(bool, SidebarReveal::Animate);
     void place_all_tabs_and_sidebar_toggle();
     void place_sidebar_toggle_in_corner();
     void place_window_controls_in_sidebar();
@@ -457,10 +464,10 @@ private:
     void float_sidebar_buttons_while_toggling();
     bool slides_page_with_toggling_sidebar() const;
     void slide_page_with_toggling_sidebar();
-    bool toggle_moves_toolbar() const;
-    int sidebar_opening_time() const;
-    int toolbar_row_height_while_toggling() const;
-    void move_toolbar_with_toggling_sidebar();
+    bool is_in_sidebar(QWidget const&) const;
+    void slide_sidebar(SidebarReveal::Animate);
+    void place_sliding_sidebar();
+    int sidebar_x() const;
     QWidget* m_floating_buttons_strip { nullptr };
     QLabel* m_floating_window_controls { nullptr };
     QLabel* m_floating_ladybird_button { nullptr };
@@ -557,13 +564,14 @@ private:
     QBoxLayout* m_vertical_tab_bar_column_layout { nullptr };
     QBoxLayout* m_vertical_tabs_content_layout { nullptr };
     QSpacerItem* m_vertical_tabs_header_spacer { nullptr };
-    QSpacerItem* m_vertical_tabs_footer_spacer { nullptr };
     bool m_tab_bar_visible { true };
     bool m_window_controls_visible { true };
     bool m_vertical_tabs_enabled { false };
     bool m_everything_in_sidebar { false };
+    // Whether the user has the sidebar open, which it can still be on its way to.
+    bool m_sidebar_open { true };
+    // Whether the sidebar has its open layout, which it keeps while it narrows, and while it is hidden.
     bool m_vertical_tabs_expanded { true };
-    bool m_vertical_tabs_toggle_shows_expanded { true };
     bool m_vertical_tabs_expand_on_hover { false };
     WebView::VerticalTabsPosition m_vertical_tabs_position { WebView::VerticalTabsPosition::Left };
     bool m_vertical_tabs_hover_expanded { false };
@@ -577,10 +585,19 @@ private:
     int m_vertical_tabs_toggle_layout_width { 0 };
     bool m_vertical_tabs_toggling { false };
     bool m_vertical_tabs_collapse_pending { false };
-    // With everything in the sidebar, the toolbar is in its row or in the sidebar while the sidebar toggles, and an
-    // empty stand-in for the row shrinks once the toolbar has left it.
-    bool m_toggling_toolbar_in_sidebar { false };
-    QWidget* m_toolbar_row_backdrop { nullptr };
+    // Hiding the sidebar, or showing it again, slides it past the window's edge, and the page takes the room it leaves.
+    // While the sidebar only shows over the page, the page stays as it is.
+    struct SidebarSlide {
+        // How much of the sidebar is in the window, and how much of its width the page leaves it, both from 0 to 1.
+        qreal sidebar { 1 };
+        qreal page { 1 };
+    };
+    SidebarReveal* m_sidebar_reveal { nullptr };
+    bool m_sidebar_hidden { false };
+    SidebarSlide m_sidebar_slide;
+    SidebarSlide m_sidebar_slide_start;
+    SidebarSlide m_sidebar_slide_end;
+    QVariantAnimation* m_sidebar_slide_animation { nullptr };
     bool m_is_resizing_vertical_tabs { false };
     bool m_is_updating_chrome_style { false };
     bool m_tab_updates_deferred { false };
