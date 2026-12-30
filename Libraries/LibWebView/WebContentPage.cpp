@@ -3168,6 +3168,7 @@ void WebContentPage::did_change_theme_color(Gfx::Color color)
 
 void WebContentPage::did_change_background_color(Gfx::Color color)
 {
+    m_background_color = color;
     if (displays_tab())
         view().did_change_background_color({}, color);
 }

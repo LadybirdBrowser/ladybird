@@ -5544,6 +5544,10 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
     if (auto backing_stores = page.take_presented_backing_stores(); backing_stores.has_value())
         install_backing_stores(move(backing_stores->bitmap_ids), move(backing_stores->backing_stores));
 
+    // NB: The page reports its color only when that changes, which can be before the tab displays it.
+    if (auto color = page.background_color(); color.has_value())
+        set_page_background_color(*color);
+
     auto compositor_context_id = page.compositor_context_id();
     Application::the().update_compositor_context_scales_frames_to_fit(compositor_context_id, m_scales_frames_to_fit);
     if (m_page_host)
