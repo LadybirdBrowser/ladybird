@@ -1,0 +1,37 @@
+no declaration: in-flight, false, false
+animation shorthand: in-flight, false, false
+animation shorthand with var(): in-flight, false, false
+auto: in-flight, false, false
+none, auto: in-flight, false, false
+in @keyframes: in-flight, false, false
+name: in-flight, true, true
+name, beside a transition: in-flight, true, true
+name, beside a resize observer: in-flight, true, true
+auto, name: in-flight, true, true
+scroll(): in-flight, true, true
+view(): in-flight, true, true
+var(): in-flight, true, true
+container-type: size: in-flight, false, false
+container shorthand: in-flight, false, false
+container-type: scroll-state: in-flight, true, true
+container-type: size scroll-state: in-flight, true, true
+container shorthand with scroll-state: in-flight, true, true
+container shorthand with var(): in-flight, true, true
+nested rule: in-flight, true, true
+in @media that doesn't apply: in-flight, true, true
+imported sheet: in-flight, true, true
+linked sheet: in-flight, true, true
+constructed sheet: in-flight, true, true
+sheet in a shadow root: in-flight, true, true
+constructed sheet in a shadow root: in-flight, true, true
+style attribute: in-flight, true, true
+parsed style attribute: in-flight, true, true
+style attribute in a shadow root: in-flight, true, true
+style attribute in a hidden subtree that is shown: in-flight, true, true
+style attribute set in a hidden subtree that is shown: in-flight, true, true
+style object set in a hidden subtree that is shown: in-flight, true, true
+style object: in-flight, true, true
+style object with the shorthand: in-flight, false, false
+style object with container-type: in-flight, true, true
+insertRule(): in-flight, true, true
+style of a rule: in-flight, true, true

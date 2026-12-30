@@ -2528,12 +2528,14 @@ pub(crate) unsafe fn create_css_style_properties(
 /// Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn css_style_properties_declarations(
-    main_thread: &mut MainThread<'_>,
+    _main_thread: &MainThread<'_>,
     properties: NonNull<c_void>,
 ) -> SharedDeclarationBlock {
+    // SAFETY: Nothing writes the table after the first node exists, see RegisteredHooks.
+    let hooks = unsafe { *HOOKS.0.get() }.expect("the DOM hooks are registered before any node exists");
     // SAFETY: The callback is called on the main thread with a live CSSStyleProperties, whose live block nothing
     //         changes during this call.
-    unsafe { (hooks(main_thread).element_steps.css_style_properties_declarations)(properties).as_ref() }.data()
+    unsafe { (hooks.element_steps.css_style_properties_declarations)(properties).as_ref() }.data()
 }
 
 /// Whether the updating flag of the CSSStyleProperties whose cell starts at `properties` is set.

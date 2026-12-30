@@ -1,0 +1,8 @@
+stays: in-flight, holds tasks: true, then idle
+removed: in-flight, holds tasks: true, then idle
+display: none: in-flight, holds tasks: true, then idle
+visibility: hidden: in-flight, holds tasks: true, then idle
+inside a container that is hidden: in-flight, holds tasks: true, then idle
+navigated: in-flight, holds tasks: true, then idle
+document opened: in-flight, holds tasks: true, then idle
+moved: in-flight, holds tasks: true, then idle

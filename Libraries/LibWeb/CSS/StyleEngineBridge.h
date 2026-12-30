@@ -195,6 +195,7 @@ public:
     void defer_pending_transaction_for_geometry_read(Layout::BegunRead const& read);
     [[nodiscard]] bool begin_deferred_geometry_transaction_flush(Layout::BegunRead const& read);
     [[nodiscard]] bool css_transitions_may_observe_style_changes() const { return StyleEngineFFI::style_engine_css_transitions_may_observe_style_changes(host()); }
+    [[nodiscard]] bool style_may_follow_scrolling() const { return StyleEngineFFI::style_engine_style_may_follow_scrolling(host()); }
 
     // Submits everything recorded since the last flush as one transaction and normalizes it.
     void flush();

@@ -535,8 +535,11 @@ void record_element_declarations_changed(DOM::Element& element, ElementDeclarati
 {
     element.document().flush_deferred_style_change_event();
     auto* style_engine = style_engine_for_published(element);
-    if (!style_engine)
+    if (!style_engine) {
+        if (kind == ElementDeclarationKind::InlineStyle)
+            StyleEngineFFI::style_engine_note_unpublished_inline_style_that_may_follow_scrolling(&element);
         return;
+    }
     if (!had_declarations && !has_declarations)
         return;
 

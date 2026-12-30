@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<script src="first-style-flight.js"></script>
+<body>
+<div>box</div>
+<script>
+    // Where a task ran beside the first style update of a document, and nothing keeps the document's layout in step, the
+    // rendering update ends as that style lands. The next one lays the document out and paints it.
+    const result = besideFirstStyleUpdate(async (settle, frame) => {
+        const log = [`${internals.frameSchedulerState()}, holds tasks: ${internals.renderingUpdateHoldsTasksOf(document)}`];
+        const painted = () => performance.getEntriesByType("paint").length > 0;
+        await settle();
+        log.push(`painted by the first update: ${painted()}`);
+        await frame();
+        log.push(`painted by the next update: ${painted()}`);
+        return log;
+    });
+    promiseTest(async () => (await result).forEach(line => println(line)));
+</script>

@@ -25,6 +25,9 @@ pub(crate) fn native_rule_declarations_changed(
     let transitions = declarations
         .as_ref()
         .is_some_and(|declarations| declares_transitions(declarations.properties()));
+    if let Some(declarations) = &declarations {
+        host.engine_memo().note_style_that_may_follow_scrolling(declarations);
+    }
     host.write_rules(RuleWrite::RuleDeclarations { identity, declarations });
     transitions
 }

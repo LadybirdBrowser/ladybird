@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<body>
+<div id="other"></div>
+<script>
+    // The style update of an iframe whose style may follow scrolling holds the tasks of every document. They go on once
+    // that update is over, whatever becomes of the iframe meanwhile.
+    const cases = {
+        "stays": () => {},
+        "removed": iframe => iframe.remove(),
+        "display: none": iframe => (iframe.style.display = "none"),
+        "visibility: hidden": iframe => (iframe.style.visibility = "hidden"),
+        "inside a container that is hidden": iframe => (iframe.parentNode.style.display = "none"),
+        "navigated": iframe => {
+            iframe.srcdoc = "<!DOCTYPE html>another";
+            return new Promise(resolve => (iframe.onload = resolve));
+        },
+        "document opened": iframe => {
+            iframe.contentDocument.open();
+            iframe.contentDocument.write("<!DOCTYPE html>another");
+            iframe.contentDocument.close();
+        },
+        "moved": iframe => other.append(iframe),
+    };
+    promiseTest(async () => {
+        for (const [name, change] of Object.entries(cases)) {
+            const container = document.createElement("div");
+            const iframe = document.createElement("iframe");
+            iframe.srcdoc = `<!DOCTYPE html><style>.unused { animation-timeline: --timeline; }</style><div id="box">box</div>`;
+            const loaded = new Promise(resolve => (iframe.onload = resolve));
+            container.append(iframe);
+            document.body.append(container);
+            await loaded;
+            const inner = iframe.contentDocument;
+            let changed;
+            const holds = await whileRecordingInFlight(
+                () => (inner.getElementById("box").style.color = "green"),
+                state => {
+                    const holds = `${state}, holds tasks: ${internals.renderingUpdateHoldsTasksOf(document)}`;
+                    changed = change(iframe);
+                    return holds;
+                }, "style");
+            await changed;
+            await new Promise(resolve => setTimeout(resolve, 0));
+            await twoFramesLanded();
+            println(`${name}: ${holds}, then ${internals.frameSchedulerState()}`);
+            container.remove();
+            iframe.remove();
+        }
+    });
+</script>

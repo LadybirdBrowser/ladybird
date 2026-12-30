@@ -248,6 +248,9 @@ impl<'a> Publisher<'a> {
             // NB: The value of a style() container query computes against the container, whose attributes an attr()
             //     in it reads.
             if matches!(kind, CompiledRuleKind::Style { .. }) {
+                if let Some(declarations) = &declarations {
+                    host.engine_memo().note_style_that_may_follow_scrolling(declarations);
+                }
                 for &container in &context.containers {
                     // SAFETY: The rule the traversal borrows holds the container conditions, as an Arc.
                     super::super::function::note_attr_names_read(unsafe { &*container }, host);
