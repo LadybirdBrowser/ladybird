@@ -2,6 +2,8 @@
     "manifest_version": 2,
     "name": "Private windows test extension",
     "version": "1.0",
+    "browser_action": {},
+    "sidebar_action": { "default_panel": "page.html", "open_at_install": false },
     "permissions": ["tabs", "cookies", "downloads", "webRequest", "<all_urls>"],
     "content_scripts": [{ "matches": ["*://*/*private-windows-target*"], "js": ["content.js"] }],
     "options_ui": { "page": "options.html" },

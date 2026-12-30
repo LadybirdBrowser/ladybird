@@ -38,6 +38,18 @@ const calls = {
         return [window.title, window.tabs.find(tab => tab.active).title];
     },
     windowOf: async tabId => (await browser.tabs.get(tabId)).windowId,
+    actions: async windowId => {
+        const changeTitle = async action => {
+            await action.setTitle({ windowId, title: "Private" });
+            return action.getTitle({ windowId });
+        };
+        const describe = error => error.message.replace(String(windowId), "<window>");
+        return [
+            await changeTitle(browser.browserAction).catch(describe),
+            await changeTitle(browser.sidebarAction).catch(describe),
+            await browser.sidebarAction.isOpen({ windowId }).catch(describe),
+        ];
+    },
     move: async ({ tabId, windowId }) => (await browser.tabs.move(tabId, { windowId, index: 0 })).length,
     download: async options => {
         const id = await browser.downloads.download({ url: "data:,test", ...options });
