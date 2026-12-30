@@ -105,35 +105,44 @@ ErrorOr<IPC::File> open_local_file_for_renderer(ByteString const& path)
 #endif
 }
 
-ErrorOr<ByteString> existing_downloads_directory()
+static ErrorOr<ByteString> existing_downloads_directory(ByteString const& downloads_directory)
 {
-    auto downloads_directory = Core::StandardPaths::downloads_directory();
     // NB: A relative path would name another directory depending on where the browser was started.
-    if (!LexicalPath { downloads_directory }.is_absolute())
+    if (!LexicalPath::is_absolute_path(downloads_directory))
         return Error::from_errno(EINVAL);
-    if (!FileSystem::exists(downloads_directory))
-        return Error::from_errno(ENOENT);
-    if (!FileSystem::is_directory(downloads_directory))
+    auto metadata = TRY(Core::File::stat(downloads_directory));
+    if (!S_ISDIR(metadata.st_mode))
         return Error::from_errno(ENOTDIR);
     return downloads_directory;
 }
 
+ErrorOr<ByteString> existing_downloads_directory()
+{
+    return existing_downloads_directory(Core::StandardPaths::downloads_directory());
+}
+
 ErrorOr<ByteString> ensure_downloads_directory()
 {
-    auto create_if_missing = []() -> ErrorOr<ByteString> {
-        auto existing_directory = existing_downloads_directory();
-        if (!existing_directory.is_error() || existing_directory.error().code() != ENOENT)
+    auto directory = Core::StandardPaths::downloads_directory();
+    auto create_if_missing = [&]() -> ErrorOr<ByteString> {
+        auto existing_directory = existing_downloads_directory(directory);
+        if (!existing_directory.is_error() || !existing_directory.error().is_errno() || existing_directory.error().code() != ENOENT)
             return existing_directory;
 
         // NB: This fails if the directory that it is in is missing. Something else may have created it by now.
-        if (auto result = Core::System::mkdir(Core::StandardPaths::downloads_directory(), 0755); result.is_error() && result.error().code() != EEXIST)
+        if (auto result = Core::System::mkdir(directory, 0755); result.is_error() && result.error().code() != EEXIST)
             return result.release_error();
-        return existing_downloads_directory();
+        return existing_downloads_directory(directory);
     };
 
     auto downloads_directory = create_if_missing();
-    if (downloads_directory.is_error())
-        dbgln("Unable to use the downloads directory {}: {}. Use the XDG_DOWNLOAD_DIR environment variable to set a new downloads directory", Core::StandardPaths::downloads_directory(), downloads_directory.error());
+    if (downloads_directory.is_error()) {
+#if defined(AK_OS_WINDOWS)
+        dbgln("Unable to use the downloads directory {}: {}", directory, downloads_directory.error());
+#else
+        dbgln("Unable to use the downloads directory {}: {}. Use the XDG_DOWNLOAD_DIR environment variable to set a new downloads directory", directory, downloads_directory.error());
+#endif
+    }
     return downloads_directory;
 }
 

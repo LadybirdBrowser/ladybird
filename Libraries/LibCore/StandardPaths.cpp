@@ -17,7 +17,16 @@
 #include <LibCore/System.h>
 #include <stdlib.h>
 
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+#    include <AK/ScopeGuard.h>
+#    include <AK/Utf16View.h>
+#    include <wchar.h>
+
+#    include <AK/Windows.h>
+#    include <knownfolders.h>
+#    include <objbase.h>
+#    include <shlobj.h>
+#else
 #    include <pwd.h>
 #    include <unistd.h>
 #endif
@@ -32,7 +41,22 @@ static Optional<StringView> get_environment_if_not_empty(StringView name)
     return maybe_value;
 }
 
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+static Optional<ByteString> known_folder_path(REFKNOWNFOLDERID id)
+{
+    // Verifying the folder can block on a network share and would hide the configured path if the drive is offline.
+    PWSTR path = nullptr;
+    auto result = SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, nullptr, &path);
+    ScopeGuard free_path = [&] { CoTaskMemFree(path); };
+    if (FAILED(result) || !path || !*path)
+        return {};
+
+    auto utf8 = Utf16View { reinterpret_cast<char16_t const*>(path), wcslen(path) }.to_byte_string(AllowLonelySurrogates::No);
+    if (utf8.is_error())
+        return {};
+    return LexicalPath::canonicalized_path(utf8.release_value());
+}
+#else
 // https://www.freedesktop.org/wiki/Software/xdg-user-dirs/
 // Desktop environments keep the user's directories in the user-dirs.dirs file, under names in the user's language, as
 // shell assignments like XDG_DOWNLOAD_DIR="$HOME/Downloads": Each path is absolute, or relative to $HOME.
@@ -114,7 +138,10 @@ ByteString StandardPaths::home_directory()
 
 ByteString StandardPaths::desktop_directory()
 {
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+    if (auto path = known_folder_path(FOLDERID_Desktop); path.has_value())
+        return path.release_value();
+#else
     if (auto desktop_directory = get_environment_if_not_empty("XDG_DESKTOP_DIR"sv); desktop_directory.has_value())
         return LexicalPath::canonicalized_path(*desktop_directory);
     if (auto desktop_directory = user_directory_from_user_dirs_file("XDG_DESKTOP_DIR"sv); desktop_directory.has_value())
@@ -129,7 +156,10 @@ ByteString StandardPaths::desktop_directory()
 
 ByteString StandardPaths::documents_directory()
 {
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+    if (auto path = known_folder_path(FOLDERID_Documents); path.has_value())
+        return path.release_value();
+#else
     if (auto documents_directory = get_environment_if_not_empty("XDG_DOCUMENTS_DIR"sv); documents_directory.has_value())
         return LexicalPath::canonicalized_path(*documents_directory);
     if (auto documents_directory = user_directory_from_user_dirs_file("XDG_DOCUMENTS_DIR"sv); documents_directory.has_value())
@@ -144,7 +174,10 @@ ByteString StandardPaths::documents_directory()
 
 ByteString StandardPaths::downloads_directory()
 {
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+    if (auto path = known_folder_path(FOLDERID_Downloads); path.has_value())
+        return path.release_value();
+#else
     if (auto downloads_directory = get_environment_if_not_empty("XDG_DOWNLOAD_DIR"sv); downloads_directory.has_value())
         return LexicalPath::canonicalized_path(*downloads_directory);
     if (auto downloads_directory = user_directory_from_user_dirs_file("XDG_DOWNLOAD_DIR"sv); downloads_directory.has_value())
@@ -159,7 +192,10 @@ ByteString StandardPaths::downloads_directory()
 
 ByteString StandardPaths::music_directory()
 {
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+    if (auto path = known_folder_path(FOLDERID_Music); path.has_value())
+        return path.release_value();
+#else
     if (auto music_directory = get_environment_if_not_empty("XDG_MUSIC_DIR"sv); music_directory.has_value())
         return LexicalPath::canonicalized_path(*music_directory);
     if (auto music_directory = user_directory_from_user_dirs_file("XDG_MUSIC_DIR"sv); music_directory.has_value())
@@ -174,7 +210,10 @@ ByteString StandardPaths::music_directory()
 
 ByteString StandardPaths::pictures_directory()
 {
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+    if (auto path = known_folder_path(FOLDERID_Pictures); path.has_value())
+        return path.release_value();
+#else
     if (auto pictures_directory = get_environment_if_not_empty("XDG_PICTURES_DIR"sv); pictures_directory.has_value())
         return LexicalPath::canonicalized_path(*pictures_directory);
     if (auto pictures_directory = user_directory_from_user_dirs_file("XDG_PICTURES_DIR"sv); pictures_directory.has_value())
@@ -189,7 +228,10 @@ ByteString StandardPaths::pictures_directory()
 
 ByteString StandardPaths::videos_directory()
 {
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+    if (auto path = known_folder_path(FOLDERID_Videos); path.has_value())
+        return path.release_value();
+#else
     if (auto videos_directory = get_environment_if_not_empty("XDG_VIDEOS_DIR"sv); videos_directory.has_value())
         return LexicalPath::canonicalized_path(*videos_directory);
     if (auto videos_directory = user_directory_from_user_dirs_file("XDG_VIDEOS_DIR"sv); videos_directory.has_value())

@@ -487,6 +487,19 @@ TEST_CASE(abbreviated_ipv4_user_input)
     expect_url_equals_sanitized_url("http://0x7f.example/"sv, "0x7f.example"sv);
 }
 
+TEST_CASE(text_naming_a_network_share_is_not_a_file)
+{
+    for (auto text : { R"(\\server\share)"sv, R"(\\server\share\file.html)"sv }) {
+        EXPECT(!URL::create_with_file_scheme(text).has_value());
+        EXPECT(!URL::create_with_url_or_path(text).has_value());
+        auto url = WebView::classify_user_input(text).url;
+        EXPECT(!url.has_value() || url->scheme() != "file"sv);
+    }
+#if defined(AK_OS_WINDOWS)
+    EXPECT(!URL::create_with_url_or_path("//server/share/file.html"sv).has_value());
+#endif
+}
+
 TEST_CASE(classify_user_input)
 {
     using enum WebView::UserInputClassification;
