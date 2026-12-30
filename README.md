@@ -34,11 +34,11 @@ At the moment, many core library support components are inherited from SerenityO
 
 ## How do I run this?
 
-Download the alpha release for Linux or macOS from [ladybird.org](https://ladybird.org/download/).
+Download the alpha release for Linux, macOS or Windows from [ladybird.org](https://ladybird.org/download/).
 
 To build it yourself, see the [build instructions](Documentation/BuildInstructionsLadybird.md).
 
-Ladybird runs on Linux, macOS, Windows (with WSL2), and many other \*Nixes.
+Ladybird runs on Linux, macOS, many other \*Nixes, and Windows.
 
 ## How do I read the documentation?
 

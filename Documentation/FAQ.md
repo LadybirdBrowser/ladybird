@@ -1,12 +1,5 @@
 # Frequently Asked Questions about Ladybird
 
-## When can I download Ladybird for Windows?
-
-Supporting Windows properly takes a bit more effort, but we're getting there. Downloads are not yet available, but
-keep an eye out for our release announcements in the coming months.
-
-In the meantime, Windows developers can use other tools such as WSL2 to work on Ladybird.
-
 ## Can I use Ladybird as my daily driver, or for sensitive sites like online banking?
 
 You can, but it's at your own risk. Ladybird is alpha software and may have undiscovered security vulnerabilities and
@@ -36,13 +29,13 @@ not already exist!
 
 ## How do I run Ladybird?
 
-Download the alpha release for Linux or macOS from [ladybird.org](https://ladybird.org/download/).
+Download the alpha release for Linux, macOS or Windows from [ladybird.org](https://ladybird.org/download/).
 Or, to build it yourself, refer to the [build instructions](BuildInstructionsLadybird.md).
 
 ## Is there a release roadmap?
 
-- 2026: alpha release (daily driver for developers and early adopters) for Linux and macOS.
-- 2027: beta release for Linux and macOS.
+- 2026: alpha release (daily driver for developers and early adopters) for Linux, macOS and Windows.
+- 2027: beta release for Linux, macOS and Windows.
 - 2028: stable release for general use
     ![Release roadmap](Images/release_roadmap.png)
 
