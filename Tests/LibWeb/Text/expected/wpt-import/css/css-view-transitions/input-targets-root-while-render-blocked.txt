@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Input in render-blocked document targets root
+Pass	Input in render-blocked subframe targets subframe root
