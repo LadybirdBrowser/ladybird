@@ -4,6 +4,7 @@
 test(() => {
     const samples = [
         '', ' \n\t\f', 'plain text\n\t', '\n  leading whitespace<div>x</div>\n  ',
+        '&#32;&#9;<div>after whitespace</div>', ' \n&NewLine;text', '<DIV title=one&amp;two>&#32;x</div>',
         '<li class="" data-id="item" data-priority="1"><div class="view"><input class="toggle" type="checkbox" checked><label>Todo 1</label><button class="destroy"></button></div><input class="edit" value="Todo 1"></li>\n',
         '\n    <li data-id="1"><label>日本語のテキスト 😀</label><input class="edit" value="Купить молоко"></li>\n    ',
         '<span><strong>42</strong> items left</span><ul><li><a class="selected" href="#/all">All</a></li></ul>',
