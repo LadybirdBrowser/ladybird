@@ -66,7 +66,7 @@ pub(super) fn update_child_list(
         }
         lays_out_children_another_way = arena.layout_children_were_built_for(root) != layout_before;
         if lays_out_children_another_way {
-            take_fresh_box_kind(arena, root, element);
+            take_fresh_box_kind(host_calls, arena, root, element);
         }
         // NB: What the box derives from where it is follows its style too: an absolutely positioned box is no flex item.
         let parent = arena.data(root).parent.get();
@@ -174,7 +174,7 @@ pub(super) fn update_child_list(
 
 /// Gives `root`, the box of `element` that the list it is an entry of kept, the kind a fresh build gives it: a box that
 /// came to lay out its children another way may be of another kind.
-fn take_fresh_box_kind(arena: &mut LayoutNodeArena, root: LayoutNode, element: StyleNodeID) {
+fn take_fresh_box_kind(host_calls: HostCalls<'_>, arena: &mut LayoutNodeArena, root: LayoutNode, element: StyleNodeID) {
     let kind = arena.data(root).kind.get();
     if !matches!(kind, NodeKind::BlockContainer | NodeKind::Box) {
         return;
@@ -190,6 +190,7 @@ fn take_fresh_box_kind(arena: &mut LayoutNodeArena, root: LayoutNode, element: S
             "a kept box becomes one of another kind only where just the layout of its children differs"
         );
         arena.write_shape(root).set_kind(fresh_kind);
+        arena.notify_shell_of_style_change(host_calls, root, false);
     }
 }
 

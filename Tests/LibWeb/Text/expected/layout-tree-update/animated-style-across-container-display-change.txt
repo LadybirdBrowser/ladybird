@@ -1,0 +1,9 @@
+animation that starts with the change: shows the current style
+animation that runs at the change: shows the current style
+color animation: shows the current style
+transition that starts with the change: shows the current style
+transition that runs at the change: shows the current style
+script animation: shows the current style
+pseudo-element, animated: 80
+pseudo-element, after the animation: 60
+boxes that show the new background image: 1
