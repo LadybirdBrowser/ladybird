@@ -17,6 +17,7 @@
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/IndexedDBRegistry.h>
+#include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/StorageJar.h>
 #include <LibWebView/ViewImplementation.h>
 
@@ -60,6 +61,16 @@ static ErrorOr<void> clear_site_data(BrowsingSession& session, JsonObject const&
         });
     }
 
+    // https://developer.chrome.com/docs/extensions/reference/api/browsingData#method-removeServiceWorkers
+    // https://developer.chrome.com/docs/extensions/reference/api/browsingData#method-removeCacheStorage
+    Function<bool(URL::Origin const&)> matches_worker_origin = [&](URL::Origin const& origin) {
+        return matches(origin.serialize(), IncludePort::No);
+    };
+    if (options.get_bool("serviceWorkers"sv).value())
+        TRY(session.service_worker_registry->clear_registrations_since(since, matches_worker_origin));
+    if (options.get_bool("cacheStorage"sv).value())
+        TRY(session.service_worker_registry->clear_caches_since(since, matches_worker_origin));
+
     if (options.get_bool("cookies"sv).value())
         TRY(session.cookie_jar->remove_cookies_created_since(since, hosts));
     return {};
@@ -88,7 +99,8 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
     auto removal = MUST(JsonValue::from_string(options_json));
     auto const& options = removal.as_object();
     bool history = options.get_bool("history"sv).value();
-    bool site_data = options.get_bool("cookies"sv).value() || options.get_bool("localStorage"sv).value() || options.get_bool("indexedDB"sv).value();
+    bool site_data = options.get_bool("cookies"sv).value() || options.get_bool("localStorage"sv).value() || options.get_bool("indexedDB"sv).value()
+        || options.get_bool("serviceWorkers"sv).value() || options.get_bool("cacheStorage"sv).value();
     if (!options.get_bool("downloads"sv).value() && !site_data) {
         if (history)
             return ExtensionPlaces::clear_history(extension, move(reply));
