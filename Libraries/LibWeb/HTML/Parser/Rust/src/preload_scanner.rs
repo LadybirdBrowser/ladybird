@@ -171,7 +171,16 @@ impl PreloadScanner {
     /// Scans the input the scanner has for resources the speculative HTML parser can fetch, stopping at the end of it or
     /// once `callback` returns false.
     pub fn scan(&mut self, callback: &mut impl FnMut(&PreloadScannerEntry<'_>) -> bool) {
-        while let Some(token) = self.tokenizer.next_token(false, false) {
+        let mut token = Token::default();
+        loop {
+            // OPTIMIZATION: The scanner ignores character tokens. Skip the same runs of text that the tree builder
+            //               would insert in one go, leaving the tokenizer to handle state changes and partial input.
+            if self.tokenizer.try_fast_data_run().is_some() || self.tokenizer.try_fast_element_text_run().is_some() {
+                continue;
+            }
+            if !self.tokenizer.next_token_into(&mut token, false, false) {
+                break;
+            }
             let should_continue = match token.token_type {
                 TokenType::StartTag => {
                     let should_continue = process_start_tag(
@@ -1381,6 +1390,24 @@ mod tests {
             r#"ap.png">';</script><img src="./c.png">"#,
         )));
         assert_eq!(scan_urls(&mut scanner), vec!["./c.png"]);
+    }
+
+    #[test]
+    fn text_runs_leave_the_same_resources_at_every_input_split() {
+        let input = code_units(
+            "ordinary text &amp; more text\r\n<img src=a>\
+             <title>水 &lt; <img src=b></title>\
+             <style>longer text with <img src=c></style>\
+             <script>let s = '😀 <img src=d>';</script><img src=e>",
+        );
+        for split in 0..=input.len() {
+            let mut scanner = PreloadScanner::new(true);
+            scanner.append_input(Utf16View::Utf16(&input[..split]));
+            let mut urls = scan_urls(&mut scanner);
+            scanner.append_input(Utf16View::Utf16(&input[split..]));
+            urls.extend(scan_urls(&mut scanner));
+            assert_eq!(urls, ["a", "e"], "split at {split}");
+        }
     }
 
     #[test]
