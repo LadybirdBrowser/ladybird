@@ -1534,9 +1534,8 @@ fn declaration_changes_reuse_matches_and_still_follow_selector_changes() {
     let set_opacity = |engine: &mut StyleEngine, value, old_block| {
         let rules = super::test_support::parse_rules(&format!("div {{ opacity: {value}; }}"));
         let declarations = rules[0].declarations.properties().iter();
-        engine.set_element_declared_properties(
+        engine.set_presentational_hints(
             node,
-            ElementDeclarationKind::SvgPresentationAttribute,
             super::super::specified_value::element_declared_properties(declarations),
         );
         engine.record_element_declaration_deltas(&[FfiElementDeclarationDelta {

@@ -37,19 +37,13 @@ pub(super) enum TransactionFactSide {
 pub enum ElementDeclarationKind {
     /// The `style` attribute.
     InlineStyle,
-    /// An HTML presentational-hint attribute.
+    /// The presentational hints of an HTML element, or the presentation attributes of an SVG element.
     PresentationalHint,
-    /// An SVG presentation attribute such as `fill` or `stroke`.
-    SvgPresentationAttribute,
 }
 
 impl ElementDeclarationKind {
-    pub const COUNT: usize = Self::SvgPresentationAttribute as usize + 1;
-    pub const ALL: [Self; Self::COUNT] = [
-        Self::InlineStyle,
-        Self::PresentationalHint,
-        Self::SvgPresentationAttribute,
-    ];
+    pub const COUNT: usize = Self::PresentationalHint as usize + 1;
+    pub const ALL: [Self; Self::COUNT] = [Self::InlineStyle, Self::PresentationalHint];
 
     #[must_use]
     pub const fn index(self) -> usize {

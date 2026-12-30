@@ -30,7 +30,6 @@ use super::style_nodes::node_for_style_node;
 use super::tree::{StyleNodeID, TextArrival, TreeScopeID};
 use super::{HashMap, StyleAtomID};
 use crate::css::custom_properties::CustomPropertyStore;
-use crate::css::style::input_types::ElementDeclarationKind;
 use crate::css::transition::{FfiTransitionAction, FfiTransitionInput, TransitionDecision};
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::TimerMember;
@@ -318,13 +317,7 @@ impl EngineWrite {
                         .iter()
                         .map(crate::css::declaration_block::DeclaredProperty::borrowed),
                 );
-                // NB: The SvgPresentationAttribute kind is the one whose declarations the engine takes as current:
-                //     every element's hints are published where they move.
-                engine.set_element_declared_properties(
-                    node,
-                    ElementDeclarationKind::SvgPresentationAttribute,
-                    declarations,
-                );
+                engine.set_presentational_hints(node, declarations);
             }
             Self::AnimationKeyframes { tree_scope, row } => engine.animation_keyframes.set(tree_scope, row),
             Self::PositionTryRules { tree_scope, row } => engine.set_position_try_rules(tree_scope, row),

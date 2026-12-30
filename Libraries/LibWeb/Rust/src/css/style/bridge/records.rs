@@ -292,7 +292,7 @@ pub unsafe extern "C" fn style_engine_declared_only_record(
             // SAFETY: Guaranteed by the caller.
             let inline_data = unsafe { inline_block.cast::<DeclarationBlock>().as_ref() }.map(DeclarationBlock::data);
             let mut by_kind: [Vec<_>; ElementDeclarationKind::COUNT] = Default::default();
-            by_kind[ElementDeclarationKind::SvgPresentationAttribute.index()] =
+            by_kind[ElementDeclarationKind::PresentationalHint.index()] =
                 crate::css::style::specified_value::element_declared_properties(
                     hints
                         .iter()
