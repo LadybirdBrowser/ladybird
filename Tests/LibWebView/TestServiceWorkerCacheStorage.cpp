@@ -529,7 +529,9 @@ TEST_CASE(removed_caches_leave_the_store)
 
         TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = OFF;"));
         // Writing after a clock rollback must not move this cache out of the selected range.
-        (void)put(storage, other, kept, request("https://other.example/b"sv), response("second"sv));
+        EXPECT(!put(storage, other, kept, request("https://other.example/b"sv), response("second"sv)).has<CacheStorageError>());
+        EXPECT_EQ(match_all(storage, other, kept, request("https://other.example/b"sv)).size(), 1u);
+        EXPECT_EQ(TRY_OR_FAIL(store->load_items(kept)).size(), 2u);
         EXPECT(TRY_OR_FAIL(store->load_caches()).caches.first().last_write >= since);
         TRY_OR_FAIL(storage.remove_caches_written_since(since));
         EXPECT(names(storage, other).is_empty());
