@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{ForeignCellSlot, Trace, Vm};
-use libweb_rust::dom::bindings::{InputType, UserInputEventType};
+use libweb_rust::dom::bindings::UserInputEventType;
 use libweb_rust::dom::direct_getters::{Field, FieldKind};
 use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
@@ -24,6 +24,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, window_proxy_cell, window_proxy_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::document::document_of;
 use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit, EventInterface};
 
@@ -35,8 +36,7 @@ pub(crate) struct UIEventInit {
     pub(crate) detail: i32,
 }
 
-/// Laid out as UIEvents::UIEventData.
-#[repr(C)]
+/// What the constructor of an event initializes the attributes of a trusted UIEvent with.
 pub(crate) struct UIEventData {
     /// The raw word of the interned string of the type.
     pub(crate) r#type: usize,
@@ -56,23 +56,6 @@ impl UIEventData {
             ..*self
         }
     }
-}
-
-/// Laid out as UIEvents::UserInputEventData.
-#[repr(C)]
-pub(crate) struct UserInputEventData {
-    ui_event: UIEventData,
-    /// The raw word of the interned name of the input type of a beforeinput event, which lives as long as the process.
-    pub(crate) input_type_name: usize,
-}
-
-unsafe extern "C" {
-    fn web_ui_events_prepare_user_input_event(
-        target: &NodeCell,
-        r#type: UserInputEventType,
-        input_type: InputType,
-        data: *mut UserInputEventData,
-    );
 }
 
 // https://w3c.github.io/uievents/#uievent
@@ -145,31 +128,59 @@ impl UIEvent {
         this
     }
 
-    pub(crate) fn new_for_user_input<T: EventInterface>(
-        target: &NodeCell,
-        r#type: UserInputEventType,
-        input_type: InputType,
-    ) -> (Self, UserInputEventData) {
-        Self::new_for_user_input_at::<T>(target, r#type, input_type, unsafe_shared_current_time())
+    /// A trusted UIEvent of user input of the type `r#type` that is to be fired at `target`.
+    pub(crate) fn new_for_user_input<T: EventInterface>(target: &NodeCell, r#type: UserInputEventType) -> Self {
+        Self::new_for_user_input_at::<T>(target, r#type, unsafe_shared_current_time())
+    }
+
+    fn user_input_data(target: &NodeCell, r#type: UserInputEventType) -> UIEventData {
+        use UserInputEventType as Type;
+        let type_name = match r#type {
+            Type::Keydown => ak::fly_string_raw!("keydown"),
+            Type::Keypress => ak::fly_string_raw!("keypress"),
+            Type::Keyup => ak::fly_string_raw!("keyup"),
+            Type::TextInput => ak::fly_string_raw!("textInput"),
+            Type::BeforeInput => ak::fly_string_raw!("beforeinput"),
+            Type::Input => ak::fly_string_raw!("input"),
+            Type::CompositionStart => ak::fly_string_raw!("compositionstart"),
+            Type::CompositionUpdate => ak::fly_string_raw!("compositionupdate"),
+            Type::CompositionEnd => ak::fly_string_raw!("compositionend"),
+        };
+        let view = match r#type {
+            Type::TextInput | Type::CompositionStart | Type::CompositionUpdate | Type::CompositionEnd => {
+                document_of(Vm::of_this_thread(), target)
+                    .navigable()
+                    .expect("the document of a target of user input has a navigable")
+                    .active_window_proxy()
+            }
+            _ => core::ptr::null_mut(),
+        };
+        UIEventData {
+            r#type: type_name,
+            view,
+            detail: 0,
+            bubbles: true,
+            // https://w3c.github.io/uievents/#event-type-compositionstart
+            //   Bubbles: Yes, Cancelable: Yes
+            // https://w3c.github.io/uievents/#event-type-compositionupdate
+            //   Bubbles: Yes, Cancelable: No
+            // https://w3c.github.io/uievents/#event-type-compositionend
+            //   Bubbles: Yes, Cancelable: No
+            cancelable: !matches!(r#type, Type::Input | Type::CompositionUpdate | Type::CompositionEnd),
+            // INTEROP: Other browsers also mark composition events as composed. So, they cross shadow boundaries, like
+            //          the keyboard events they accompany.
+            composed: true,
+        }
     }
 
     pub(super) fn new_for_user_input_at<T: EventInterface>(
         target: &NodeCell,
         r#type: UserInputEventType,
-        input_type: InputType,
         unsafe_creation_time: f64,
-    ) -> (Self, UserInputEventData) {
-        let mut data = core::mem::MaybeUninit::uninit();
-        // SAFETY: The target is live, and C++ writes the data, whose type is an interned string that lives as long as
-        //         the process and whose view is null or live.
-        unsafe {
-            web_ui_events_prepare_user_input_event(target, r#type, input_type, data.as_mut_ptr());
-            let data = data.assume_init();
-            (
-                Self::from_data_at::<T>(EventKind::Other, &data.ui_event, unsafe_creation_time),
-                data,
-            )
-        }
+    ) -> Self {
+        let data = Self::user_input_data(target, r#type);
+        // SAFETY: The type is a constant, and the view is null or live.
+        unsafe { Self::from_data_at::<T>(EventKind::Other, &data, unsafe_creation_time) }
     }
 
     fn from_event(event: Event, detail: i32) -> Self {

@@ -100,7 +100,6 @@
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/UIEvents/EventNames.h>
-#include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>

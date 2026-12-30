@@ -15,7 +15,6 @@ namespace Web::Editing {
 // editing history and the editing algorithms in Rust reach the selection, the inline style and the editing state of the
 // document, the events and the user interface that C++ keeps.
 struct RustEditingHooks {
-    static bool dispatch_history_input_event(DOM::Node* editing_host, DOM::RustFFI::HistoryAction, bool before_input);
     static void editing_history_state_changed(DOM::Node* document, bool can_undo, bool can_redo);
     static void set_inline_style_property(DOM::Node* element, u16 property, size_t value);
     static bool parse_a_css_color(size_t value, DOM::Node* context, u32* rgba, u8* flags);

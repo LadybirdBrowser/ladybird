@@ -320,16 +320,15 @@ fn did_choose(main_thread: &mut MainThread<'_>, input: NodeRef, choice: &ak::Utf
         None => (choice.clone(), choice.length_in_code_units()),
     };
 
-    let mut beforeinput_event = PlatformInputEvent {
+    let beforeinput_event = PlatformInputEvent {
         input_type: InputType::InsertReplacementText,
         data: choice.raw_identity(),
         has_data: true,
         is_composition: false,
         target_range: TargetRange::none(),
-        input_type_name: 0,
     };
     // NB: The event stays on the stack while listeners run, which keeps it alive.
-    let event = create_beforeinput_event(main_thread, input, &mut beforeinput_event);
+    let event = create_beforeinput_event(main_thread, input, &beforeinput_event);
     if !fire_user_input_event(main_thread, event, input).not_canceled {
         return;
     }
@@ -362,7 +361,12 @@ fn did_choose(main_thread: &mut MainThread<'_>, input: NodeRef, choice: &ak::Utf
     set_has_uncommitted_changes(input, true);
     set_user_validity(main_thread, input, true);
     will_fire_user_edit_input_event(main_thread, input, value_changed);
-    fire_input_event(main_thread, input, beforeinput_event.input_type_name, Some(choice));
+    fire_input_event(
+        main_thread,
+        input,
+        ak::fly_string_raw!("insertReplacementText"),
+        Some(choice),
+    );
     reveal_cursor_after_edit(main_thread, input);
     commit_pending_changes(main_thread, input);
 }

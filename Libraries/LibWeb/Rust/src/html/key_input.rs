@@ -212,9 +212,8 @@ impl KeyEventName {
     }
 }
 
-/// The inputType of an input event, which C++ turns into its UIEvents::InputTypes string.
+/// The inputType of an input event.
 /// https://w3c.github.io/input-events/#interface-InputEvent-Attributes
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum InputType {
     InsertText,
@@ -230,6 +229,30 @@ pub enum InputType {
     DeleteHardLineForward,
     DeleteByCut,
     InsertCompositionText,
+    HistoryUndo,
+    HistoryRedo,
+}
+
+impl InputType {
+    pub fn name(self) -> ak::Utf16FlyString {
+        match self {
+            Self::InsertText => ak::fly_string!("insertText"),
+            Self::InsertLineBreak => ak::fly_string!("insertLineBreak"),
+            Self::InsertParagraph => ak::fly_string!("insertParagraph"),
+            Self::InsertFromPaste => ak::fly_string!("insertFromPaste"),
+            Self::InsertReplacementText => ak::fly_string!("insertReplacementText"),
+            Self::DeleteContentBackward => ak::fly_string!("deleteContentBackward"),
+            Self::DeleteContentForward => ak::fly_string!("deleteContentForward"),
+            Self::DeleteWordBackward => ak::fly_string!("deleteWordBackward"),
+            Self::DeleteWordForward => ak::fly_string!("deleteWordForward"),
+            Self::DeleteSoftLineBackward => ak::fly_string!("deleteSoftLineBackward"),
+            Self::DeleteHardLineForward => ak::fly_string!("deleteHardLineForward"),
+            Self::DeleteByCut => ak::fly_string!("deleteByCut"),
+            Self::InsertCompositionText => ak::fly_string!("insertCompositionText"),
+            Self::HistoryUndo => ak::fly_string!("historyUndo"),
+            Self::HistoryRedo => ak::fly_string!("historyRedo"),
+        }
+    }
 }
 
 /// What kind of InputEventsTarget receives the edits of a document.
@@ -705,8 +728,24 @@ impl InputEventsTarget {
         data: InputData,
         typed_code_point: u32,
     ) {
-        let input_type_name = hooks::input_type_name(main_thread, input_type);
-        self.edit_with_name(main_thread, edit, input_type, input_type_name, data, typed_code_point);
+        match edit {
+            InputEventsTargetEdit::Insert => {
+                self.handle_insert(main_thread, input_type, &data.to_utf16_string());
+                if typed_code_point != 0 {
+                    self.replace_word_after_typing(main_thread, typed_code_point);
+                }
+            }
+            InputEventsTargetEdit::ReturnKey { modifiers } => {
+                if !self.handle_return_key(main_thread, input_type, modifiers) {
+                    self.handle_insert(main_thread, input_type, &data.to_utf16_string());
+                }
+                self.replace_word_after_typing(main_thread, typed_code_point);
+            }
+            InputEventsTargetEdit::Delete => self.handle_delete(main_thread, input_type),
+            InputEventsTargetEdit::InsertFromClipboard => {
+                self.handle_insert_from_clipboard(main_thread, input_type, data);
+            }
+        }
     }
 
     /// Inserts the text that an input method composes, which runs script.
@@ -714,39 +753,6 @@ impl InputEventsTarget {
         let input_type = InputType::InsertCompositionText;
         let data = InputData::string(text);
         self.edit(main_thread, InputEventsTargetEdit::Insert, input_type, data, 0);
-    }
-
-    /// Makes an edit with `input_type`, the raw word of whose interned name, which lives as long as the process, is
-    /// `input_type_name`, and `data`, which runs script.
-    fn edit_with_name(
-        self,
-        main_thread: &mut MainThread<'_>,
-        edit: InputEventsTargetEdit,
-        input_type: InputType,
-        input_type_name: usize,
-        data: InputData,
-        typed_code_point: u32,
-    ) {
-        // SAFETY: The name of an input type lives as long as the process.
-        let input_type_name = unsafe { ak::Utf16FlyString::from_raw_borrowed(input_type_name) };
-        match edit {
-            InputEventsTargetEdit::Insert => {
-                self.handle_insert(main_thread, &input_type_name, &data.to_utf16_string());
-                if typed_code_point != 0 {
-                    self.replace_word_after_typing(main_thread, typed_code_point);
-                }
-            }
-            InputEventsTargetEdit::ReturnKey { modifiers } => {
-                if !self.handle_return_key(main_thread, input_type, &input_type_name, modifiers) {
-                    self.handle_insert(main_thread, &input_type_name, &data.to_utf16_string());
-                }
-                self.replace_word_after_typing(main_thread, typed_code_point);
-            }
-            InputEventsTargetEdit::Delete => self.handle_delete(main_thread, input_type, &input_type_name),
-            InputEventsTargetEdit::InsertFromClipboard => {
-                self.handle_insert_from_clipboard(main_thread, &input_type_name, data);
-            }
-        }
     }
 
     /// Asks the page for a replacement of the word that the typed code point ended, if it did.
@@ -759,24 +765,19 @@ impl InputEventsTarget {
         }
     }
 
-    fn handle_insert(self, main_thread: &mut MainThread<'_>, input_type: &ak::Utf16FlyString, value: &ak::Utf16String) {
+    fn handle_insert(self, main_thread: &mut MainThread<'_>, input_type: InputType, value: &ak::Utf16String) {
         match self.kind {
             InputEventsTargetKind::EditingHost => {
                 let services = hooks::editing_services(main_thread, self.node);
-                insert_text_for_the_user(main_thread, self.node, value, input_type, services);
+                insert_text_for_the_user(main_thread, self.node, value, &input_type.name(), services);
             }
             InputEventsTargetKind::TextControl => {
-                text_control_editing::handle_insert(main_thread, self.node, input_type, value);
+                text_control_editing::handle_insert(main_thread, self.node, &input_type.name(), value);
             }
         }
     }
 
-    fn handle_insert_from_clipboard(
-        self,
-        main_thread: &mut MainThread<'_>,
-        input_type: &ak::Utf16FlyString,
-        data: InputData,
-    ) {
+    fn handle_insert_from_clipboard(self, main_thread: &mut MainThread<'_>, input_type: InputType, data: InputData) {
         let plain_text = data.to_utf16_string();
         if self.kind == InputEventsTargetKind::TextControl {
             self.handle_insert(main_thread, input_type, &plain_text);
@@ -813,7 +814,7 @@ impl InputEventsTarget {
             document,
             EditingCommand::InsertHTML,
             &ak::Utf16String::from_ascii(b""),
-            Some(input_type),
+            Some(&input_type.name()),
             services,
             None,
             Some(fragment),
@@ -821,19 +822,13 @@ impl InputEventsTarget {
     }
 
     /// Runs what the Enter key does in the target, and answers whether that handled it.
-    fn handle_return_key(
-        self,
-        main_thread: &mut MainThread<'_>,
-        input_type: InputType,
-        input_type_name: &ak::Utf16FlyString,
-        modifiers: u32,
-    ) -> bool {
+    fn handle_return_key(self, main_thread: &mut MainThread<'_>, input_type: InputType, modifiers: u32) -> bool {
         if self.kind == InputEventsTargetKind::TextControl {
             if self.node.class_id() == NodeClassId::HTMLInputElement {
                 input_interaction::handle_return_key(main_thread, self.node, modifiers);
             } else {
                 // NB: Avoid the platform code point.
-                self.handle_insert(main_thread, input_type_name, &ak::Utf16String::from_ascii(b"\n"));
+                self.handle_insert(main_thread, input_type, &ak::Utf16String::from_ascii(b"\n"));
             }
             return true;
         }
@@ -862,14 +857,9 @@ impl InputEventsTarget {
         run_user_edit(main_thread, self.node, command, &empty, None, services, None, None) == Ok(true)
     }
 
-    fn handle_delete(
-        self,
-        main_thread: &mut MainThread<'_>,
-        input_type: InputType,
-        input_type_name: &ak::Utf16FlyString,
-    ) {
+    fn handle_delete(self, main_thread: &mut MainThread<'_>, input_type: InputType) {
         if self.kind == InputEventsTargetKind::TextControl {
-            text_control_editing::handle_delete(main_thread, self.node, input_type_name);
+            text_control_editing::handle_delete(main_thread, self.node, &input_type.name());
             return;
         }
 
@@ -913,7 +903,7 @@ impl InputEventsTarget {
             self.node,
             command,
             &empty,
-            Some(input_type_name),
+            Some(&input_type.name()),
             services,
             range,
             None,
@@ -925,10 +915,7 @@ impl InputEventsTarget {
             let (start, end) = self.editing_host_deletion_target_range(main_thread, input_type)?;
             return Some(TargetRange::new(start, end));
         }
-        let input_type_name = hooks::input_type_name(main_thread, input_type);
-        // SAFETY: The name of an input type lives as long as the process.
-        let input_type_name = unsafe { ak::Utf16FlyString::from_raw_borrowed(input_type_name) };
-        let (start, end) = text_control_editing::deletion_target_range(main_thread, self.node, &input_type_name)?;
+        let (start, end) = text_control_editing::deletion_target_range(main_thread, self.node, &input_type.name())?;
         let text = text_control::text_node(&self.node)?;
         #[expect(
             clippy::cast_possible_truncation,
@@ -1806,9 +1793,9 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         };
 
         let beforeinput = self.beforeinput_event(document, &state, input_type, data, None);
-        let Some(input_type_name) = self.fire_beforeinput_event_at(beforeinput_target, &beforeinput) else {
+        if !self.fire_beforeinput_event_at(beforeinput_target, &beforeinput) {
             return EventResult::Cancelled;
-        };
+        }
 
         // NB: A document that is gone or not fully active fires no textInput event, which leaves the edit to be made.
         if self.state.active_document().is_some()
@@ -1826,14 +1813,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
             }
         }
 
-        target.edit_with_name(
-            self.main_thread,
-            edit,
-            input_type,
-            input_type_name,
-            data,
-            typed_code_point,
-        );
+        target.edit(self.main_thread, edit, input_type, data, typed_code_point);
         EventResult::Handled
     }
 
@@ -1902,23 +1882,21 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         outcome.not_canceled
     }
 
-    /// Fires the beforeinput event at `target`, and answers the raw word of the interned name of its input type, which
-    /// lives as long as the process, if it was not canceled.
-    fn fire_beforeinput_event_at(&mut self, target: NodeRef, event: &BeforeInputEventDescription) -> Option<usize> {
+    /// Fires the beforeinput event at `target`, and answers whether it was not canceled.
+    fn fire_beforeinput_event_at(&mut self, target: NodeRef, event: &BeforeInputEventDescription) -> bool {
         let data = (event.data.string != 0 || event.data.has_code_point).then(|| event.data.to_utf16_string());
-        let mut platform_event = PlatformInputEvent {
+        let platform_event = PlatformInputEvent {
             input_type: event.input_type,
             data: data.as_ref().map_or(0, ak::Utf16String::raw_identity),
             has_data: data.is_some(),
             is_composition: false,
             target_range: event.target_range,
-            input_type_name: 0,
         };
         // NB: The event, the data and the target stay on the stack while listeners run, which keeps them alive.
-        let beforeinput_event = create_beforeinput_event(self.main_thread, target, &mut platform_event);
+        let beforeinput_event = create_beforeinput_event(self.main_thread, target, &platform_event);
         let outcome = fire_user_input_event(self.main_thread, beforeinput_event, target);
         self.refresh_state_after(outcome);
-        outcome.not_canceled.then_some(platform_event.input_type_name)
+        outcome.not_canceled
     }
 
     fn fire_beforeinput_event(
@@ -1951,7 +1929,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
             None => body_or_root(document),
         };
 
-        if self.fire_beforeinput_event_at(target, &event).is_some() {
+        if self.fire_beforeinput_event_at(target, &event) {
             EventResult::Accepted
         } else {
             EventResult::Cancelled

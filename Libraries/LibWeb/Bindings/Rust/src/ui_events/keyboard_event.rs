@@ -8,24 +8,23 @@
 //! KeyboardEvent, https://w3c.github.io/uievents/#interface-keyboardevent
 
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
 use core::mem::offset_of;
 
 use ak::{Utf16FlyString, Utf16String};
 use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings::{
-    EventCell, InputType, PlatformKeyboardEvent, UserInputEventType, event_target_of_node, produces_keypress,
+    EventCell, PlatformKeyboardEvent, UserInputEventType, event_target_of_node, produces_keypress,
 };
 use libweb_rust::dom::direct_getters::{Field, FieldKind};
 use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
 
 use super::event_modifier::EventModifierInit;
-use super::ui_event::{UIEvent, UIEventData, UIEventInit};
+use super::ui_event::{UIEvent, UIEventInit};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::inherits_event;
 use crate::dom::event::{AnyEvent, EventInit, EventInterface};
@@ -927,35 +926,6 @@ fn plain_event_modifier_init(bubbles: bool, cancelable: bool, composed: bool) ->
     }
 }
 
-/// # Safety
-///
-/// The type and the view of `event` must be live.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_ui_events_create_keyboard_event_from_platform_event(
-    event: &UIEventData,
-    platform_key: KeyCode,
-    modifiers: u32,
-    code_point: u32,
-    repeat: bool,
-    physical_key: KeyCode,
-    unmodified_key: KeyCode,
-) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let ui_event = unsafe { UIEvent::from_data::<KeyboardEvent>(EventKind::Other, event) };
-    let is_keypress = Utf16String::from(ui_event.event().core().r#type()) == "keypress";
-    cell_into_abi(create_keyboard_event_from_platform_event(
-        Vm::of_this_thread(),
-        ui_event,
-        is_keypress,
-        platform_key,
-        modifiers,
-        code_point,
-        repeat,
-        physical_key,
-        unmodified_key,
-    ))
-}
-
 /// Creates the trusted KeyboardEvent of user input `platform_event` that is to be fired at `target`, which the dispatch
 /// in libweb_rust calls through its event hooks.
 pub(crate) fn create_keyboard_event(target: &NodeCell, platform_event: &PlatformKeyboardEvent) -> EventRef {
@@ -969,51 +939,18 @@ pub(crate) fn create_keyboard_event(target: &NodeCell, platform_event: &Platform
     };
 
     let vm = Vm::of_this_thread();
-    let (ui_event, _) = UIEvent::new_for_user_input_at::<KeyboardEvent>(
+    let ui_event = UIEvent::new_for_user_input_at::<KeyboardEvent>(
         target,
         platform_event.event_type,
-        InputType::InsertText,
         platform_event.unsafe_creation_time,
     );
-    let object = create_keyboard_event_from_platform_event(
-        vm,
-        ui_event,
-        platform_event.event_type == UserInputEventType::Keypress,
-        platform_key,
-        platform_event.modifiers,
-        platform_event.code_point,
-        platform_event.repeat,
-        physical_key,
-        unmodified_key,
-    );
-
-    // NB: An input method's keydown has the keyCode 229 and is part of a composition, so a page's key handling leaves
-    //     it alone. https://w3c.github.io/uievents/#determine-keydown-keyup-keyCode
-    if platform_event.has_input_method_key_code {
-        object.key_code.set(platform_event.input_method_key_code);
-        object.ui_event.set_which(platform_event.input_method_key_code);
-        if platform_event.input_method_key_code == 229 {
-            object.is_composing.set(true);
-        }
-    }
-
-    let event = AnyEvent::from(object);
-    run_activation_notification_steps_before_dispatching(vm, event_target_of_node(target), event);
-    event.event_ref()
-}
-
-#[allow(clippy::too_many_arguments, reason = "the members of a key event from the platform")]
-fn create_keyboard_event_from_platform_event(
-    vm: &Vm,
-    ui_event: UIEvent,
-    is_keypress: bool,
-    platform_key: KeyCode,
-    modifiers: u32,
-    code_point: u32,
-    repeat: bool,
-    physical_key: KeyCode,
-    unmodified_key: KeyCode,
-) -> Ref<KeyboardEvent> {
+    let is_keypress = platform_event.event_type == UserInputEventType::Keypress;
+    let PlatformKeyboardEvent {
+        modifiers,
+        code_point,
+        repeat,
+        ..
+    } = *platform_event;
     let key = get_event_key(platform_key, code_point, modifiers);
     let code = get_event_code(
         if physical_key != KeyCode::Key_Invalid {
@@ -1048,7 +985,21 @@ fn create_keyboard_event_from_platform_event(
         char_code,
         key_code,
     };
-    KeyboardEvent::create(vm, ui_event, init, Utf16FlyString::from_utf8(code))
+    let object = KeyboardEvent::create(vm, ui_event, init, Utf16FlyString::from_utf8(code));
+
+    // NB: An input method's keydown has the keyCode 229 and is part of a composition, so a page's key handling leaves
+    //     it alone. https://w3c.github.io/uievents/#determine-keydown-keyup-keyCode
+    if platform_event.has_input_method_key_code {
+        object.key_code.set(platform_event.input_method_key_code);
+        object.ui_event.set_which(platform_event.input_method_key_code);
+        if platform_event.input_method_key_code == 229 {
+            object.is_composing.set(true);
+        }
+    }
+
+    let event = AnyEvent::from(object);
+    run_activation_notification_steps_before_dispatching(vm, event_target_of_node(target), event);
+    event.event_ref()
 }
 
 pub(crate) fn create_keyboard_event_for_create_event(vm: &Vm) -> Ref<KeyboardEvent> {

@@ -32,8 +32,7 @@ use crate::css::display::FfiDisplay;
 use crate::css::property_metadata::property_id;
 use crate::css::style::computed_style_read;
 use crate::css::style_value::StyleValueData;
-use crate::editing::history::HistoryAction;
-use crate::html::key_input::{EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputFacts};
+use crate::html::key_input::{EventHandlerRef, EventHandlerStep, EventResult, KeyInputFacts};
 use crate::html::navigable::{NavigableRef, UserNavigationInvolvement};
 use crate::page::queue_editing_tasks;
 use crate::stage::MainThread;
@@ -166,16 +165,13 @@ pub struct KeyInputHooks {
     /// See [`key_input_facts`].
     pub facts: extern "C" fn(document: RawNodeRef, facts: &mut KeyInputFacts) -> EventHandlerRef,
     pub editing_services: extern "C" fn(document: RawNodeRef) -> u8,
-    pub input_type_name: extern "C" fn(input_type: InputType) -> usize,
     pub event_handler_step: extern "C" fn(document: RawNodeRef, step: EventHandlerStep, modifiers: u32) -> EventResult,
 }
 
-/// The callbacks through which the editing history, see editing/history.rs, reaches the selection of the document, the
-/// events and the user interface that C++ keeps.
+/// The callbacks through which the editing history, see editing/history.rs, reaches the selection of the document and
+/// the user interface that C++ keeps.
 #[repr(C)]
 pub struct EditingHooks {
-    pub dispatch_history_input_event:
-        extern "C" fn(editing_host: RawNodeRef, action: HistoryAction, before_input: bool) -> bool,
     pub editing_history_state_changed: extern "C" fn(document: RawNodeRef, can_undo: bool, can_redo: bool),
     pub set_inline_style_property: unsafe extern "C" fn(element: RawNodeRef, property: u16, value: usize),
     pub parse_a_css_color:
@@ -1300,20 +1296,6 @@ pub(crate) fn scripting_is_disabled(main_thread: &mut MainThread<'_>, node: Node
 pub const DIRECTIONALITY_LTR: u8 = 0;
 pub const DIRECTIONALITY_RTL: u8 = 1;
 
-/// Fires an input event with the inputType of `action` at `editing_host`, or a cancelable beforeinput event where
-/// `before_input` is set, and answers whether the event was not canceled.
-///
-/// Runs script.
-#[inline]
-pub(crate) fn dispatch_history_input_event(
-    main_thread: &mut MainThread<'_>,
-    editing_host: NodeRef,
-    action: HistoryAction,
-    before_input: bool,
-) -> bool {
-    (hooks(main_thread).editing.dispatch_history_input_event)(editing_host, action, before_input)
-}
-
 /// Notes that the user changed the content of an editing host in `document`, which they would lose if the document
 /// were unloaded without asking them, unless a script edits on its own.
 ///
@@ -1461,11 +1443,6 @@ pub(crate) fn key_input_facts(
 /// script.
 pub(crate) fn editing_services(main_thread: &mut MainThread<'_>, document: NodeRef) -> u8 {
     (hooks(main_thread).key_input.editing_services)(document)
-}
-
-/// The raw word of the interned name of `input_type`, which lives as long as the process. Runs no script.
-pub(crate) fn input_type_name(main_thread: &mut MainThread<'_>, input_type: InputType) -> usize {
-    (hooks(main_thread).key_input.input_type_name)(input_type)
 }
 
 /// Takes the step in the navigable of `document`, its active document, which answers as the step says. Can run script.

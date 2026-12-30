@@ -31,13 +31,15 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/UIEvents/EventNames.h>
-#include <LibWeb/UIEvents/KeyboardEvent.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 
 namespace Web::HTML {
 
 extern "C" {
+// Defined in Bindings/Rust/src/ui_events/keyboard_event.rs.
+bool web_ui_events_keyboard_event_key_code(DOM::Event const*, u32* key_code);
+
 // Defined in Bindings/Rust/src/html/animation_frame_callbacks.rs.
 u32 web_html_window_request_animation_frame(Window&, GC::Function<void(double)>&);
 void web_html_window_cancel_animation_frame(Window&, u32 handle);
@@ -339,8 +341,8 @@ void MediaControls::set_up_event_listeners()
     // NB: The controls keep the keys that are pressed on them from reaching the host, see keep_events().
     for (auto& target : { GC::Ref<DOM::EventTarget> { host }, GC::Ref<DOM::EventTarget> { *m_dom->container } }) {
         add_event_listener<DOM::Event>(settings_object, target, UIEvents::EventNames::keydown, [](MediaControls& self, DOM::Event& event) {
-            auto key_code = UIEvents::keyboard_event_key_code(event);
-            return key_code.has_value() && self.handle_keydown(*key_code);
+            u32 key_code = 0;
+            return web_ui_events_keyboard_event_key_code(&event, &key_code) && self.handle_keydown(key_code);
         });
     }
 

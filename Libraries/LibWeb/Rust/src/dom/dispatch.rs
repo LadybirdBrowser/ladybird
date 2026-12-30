@@ -140,9 +140,8 @@ pub struct EventHooks {
     /// Creates the trusted composition event of the type `event_type` that is to be fired at `target`.
     pub create_composition_event:
         fn(target: &NodeCell, event_type: UserInputEventType, data: &ak::Utf16String) -> EventRef,
-    /// Creates the trusted beforeinput event `event` of user input that is to be fired at `target`, and sets the raw
-    /// word of the interned name of its input type in it.
-    pub create_beforeinput_event: fn(target: &NodeCell, event: &mut PlatformInputEvent) -> EventRef,
+    /// Creates the trusted beforeinput event `event` of user input that is to be fired at `target`.
+    pub create_beforeinput_event: fn(target: &NodeCell, event: &PlatformInputEvent) -> EventRef,
     /// Creates the trusted input event of a user edit of `target`, a form control, with the inputType attribute
     /// `input_type`, an interned string, and the data attribute `data`.
     pub create_input_event:
@@ -273,7 +272,7 @@ pub const EVENT_INIT_CANCELABLE: u8 = 1 << 1;
 /// The composed attribute of an event that [`fire_an_event`] fires is initialized to true.
 pub const EVENT_INIT_COMPOSED: u8 = 1 << 2;
 
-/// The type of a trusted event of user input that the Rust bindings create, which C++ turns into its interned string.
+/// The type of a trusted event of user input that the Rust bindings create.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum UserInputEventType {
@@ -308,7 +307,6 @@ pub struct PlatformKeyboardEvent {
 }
 
 /// A beforeinput event of user input.
-#[repr(C)]
 pub struct PlatformInputEvent {
     pub input_type: InputType,
     /// The raw word of the event's data, a string, where `has_data`.
@@ -318,9 +316,6 @@ pub struct PlatformInputEvent {
     pub is_composition: bool,
     /// The event's target range, if it has a start container.
     pub target_range: TargetRange,
-    /// Where the bindings leave the raw word of the interned name of the input type, which lives as long as the
-    /// process.
-    pub input_type_name: usize,
 }
 
 /// Creates the trusted KeyboardEvent `event` of user input that is to be fired at `target`.
@@ -365,7 +360,7 @@ pub(crate) fn create_composition_event(
 pub(crate) fn create_beforeinput_event(
     main_thread: &mut MainThread<'_>,
     target: NodeRef,
-    event: &mut PlatformInputEvent,
+    event: &PlatformInputEvent,
 ) -> EventRef {
     (hooks(main_thread).create_beforeinput_event)(target.cell(), event)
 }

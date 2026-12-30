@@ -1673,16 +1673,15 @@ fn before_stepping_by_user_interaction(
     value: ak::Utf16String,
 ) -> bool {
     let type_state_before_event = type_state(input);
-    let mut beforeinput_event = PlatformInputEvent {
+    let beforeinput_event = PlatformInputEvent {
         input_type: InputType::InsertText,
         data: value.raw_identity(),
         has_data: true,
         is_composition: false,
         target_range: TargetRange::none(),
-        input_type_name: 0,
     };
     // NB: The event stays on the stack while listeners run, which keeps it alive.
-    let event = create_beforeinput_event(main_thread, input, &mut beforeinput_event);
+    let event = create_beforeinput_event(main_thread, input, &beforeinput_event);
     fire_user_input_event(main_thread, event, input).not_canceled
         && is_fully_active(input.document())
         && type_state(input) == type_state_before_event
