@@ -19,16 +19,21 @@ use super::dom_tree_relations::{
 use super::engine_calls::EngineWrite;
 use super::host_atoms;
 use super::index::{AttributeFact, StyleAtomID};
+use super::presentational_hints::republish_presentational_hints;
 use super::projection_writes::ElementArrivalFacts;
 use super::tree::StyleNodeID;
+use super::{arrival_walk, arrivals, departure_walk, element_facts};
+use crate::dom::attributes::fly_string_of;
 use crate::dom::element::Element;
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
 use crate::dom::element_kind_facts;
+use crate::dom::hooks;
 use crate::dom::hooks::DIRECTIONALITY_RTL;
 use crate::dom::node::Node;
+use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::strings::{FlyStringField, StringField};
+use crate::dom::strings::{BorrowedString, FlyStringField};
 use crate::html::custom_states;
 use crate::html::directionality;
 use crate::render_state::{ArenaChange, DocumentHost};
@@ -338,14 +343,7 @@ pub(super) fn record_element_directionality(
 
 /// Publishes the custom states `element` is now in, where its initial features are published.
 pub(crate) fn record_element_custom_states_changed(_: &mut MainThread<'_>, element: NodeRef) {
-    let host = match element.is_connected() {
-        true => element.document_core().style_engine_host(),
-        false => None,
-    };
-    let published = element
-        .element_core()
-        .is_some_and(|core| core.flags() & ELEMENT_INITIAL_STYLE_FEATURES_PENDING == 0);
-    let (Some(host), Some(node), true) = (host, element.style_node_id(), published) else {
+    let Some((host, node)) = published_host(&element) else {
         return;
     };
     let atoms: Vec<StyleAtomID> = custom_states::with_custom_states(element, |states| {
@@ -489,52 +487,103 @@ fn for_each_class_membership_change<T>(
     }
 }
 
-/// Stages the element whose identity is `node` taking the value `value`, or none where it is gone, of its attribute in
-/// `namespace`, zero for none, called `local_name`: as the fact its selectors test, where `is_published` says its
-/// initial features are, unless nothing of the engine reads the name, in which case the name is withheld from the
-/// engine instead. Answers whether this staged the host's first input since its last barrier.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, `local_name` the raw identity of a live
-/// `AK::Utf16FlyString`, and `namespace` that of a live non-empty one, or zero.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_stage_element_attribute_change(
-    host: &DocumentHost,
-    node: u32,
-    is_published: bool,
-    local_name: usize,
-    namespace: usize,
-    value: Option<&StringField>,
-) -> bool {
-    if host_atoms::attribute_remains_withheld(host, local_name, namespace) {
-        return false;
+/// Has the style engine hear that the attribute of `element` in `namespace` called `local_name` took the value `value`,
+/// or left where that is none.
+pub(crate) fn record_element_attribute_changed(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    local_name: BorrowedString<'_>,
+    namespace: Option<BorrowedString<'_>>,
+    had_old_value: bool,
+    value: Option<BorrowedString<'_>>,
+) {
+    let name = local_name.raw();
+    let named = |names: &[usize]| names.contains(&name);
+    let Some((host, node)) = arrival_walk::identified_host(&element).zip(element.style_node_id()) else {
+        if !had_old_value && value.is_some() {
+            arrivals::record_waiting_element_name_changed(element, name, true);
+        }
+        return;
+    };
+
+    // These two are what a heading level counts, and they answer for every heading beneath them.
+    if named(&[
+        ak::fly_string_raw!("headingoffset"),
+        ak::fly_string_raw!("headingreset"),
+    ]) {
+        departure_walk::record_heading_levels_in_subtree(main_thread, host, element);
     }
-    // SAFETY: Guaranteed by the caller.
-    let name = unsafe { host_atoms::intern_attribute_name(host, local_name, namespace) };
+
+    // Attribute presence decides whether the element cascades presentational hints. Changing
+    // only a value cannot move that fact, except for an input's type, which also decides its
+    // box adjustments and whether it supports dimension attributes.
+    if had_old_value != value.is_some() || named(&[ak::fly_string_raw!("type")]) {
+        element_facts::record_element_facts(main_thread, element, element_facts::ELEMENT_FACTS_ALL);
+    }
+
+    // What the replaced content of a form control or a canvas is sized from.
+    let sizes_replaced_content = match element.class_id() {
+        NodeClassId::HTMLTextAreaElement => named(&[ak::fly_string_raw!("cols"), ak::fly_string_raw!("rows")]),
+        NodeClassId::HTMLInputElement => named(&[
+            ak::fly_string_raw!("size"),
+            ak::fly_string_raw!("type"),
+            ak::fly_string_raw!("min"),
+            ak::fly_string_raw!("max"),
+            ak::fly_string_raw!("step"),
+        ]),
+        NodeClassId::HTMLCanvasElement => named(&[ak::fly_string_raw!("width"), ak::fly_string_raw!("height")]),
+        _ => false,
+    };
+    if sizes_replaced_content {
+        arrival_walk::publish_replaced_content_input(element);
+    }
+
+    // A table's border and cellpadding attributes move its cells' border and padding hints.
+    if named(&[ak::fly_string_raw!("border"), ak::fly_string_raw!("cellpadding")])
+        && element.class_id() == NodeClassId::HTMLTableElement
+    {
+        for cell in element.descendants() {
+            if cell.class_id() == NodeClassId::HTMLTableCellElement {
+                republish_presentational_hints(main_thread, cell);
+            }
+        }
+    }
+
+    let namespace = namespace
+        .filter(|namespace| !namespace.units().is_empty())
+        .map_or(0, BorrowedString::raw);
+    if host_atoms::attribute_remains_withheld(host, name, namespace) {
+        return;
+    }
+    // The new value crosses as an atom. Its text is recorded once per distinct value only when a
+    // compiled selector for this attribute uses an operator that cannot compare atom identities,
+    // or when an attr() can read the name, so the match evaluator reads it without asking the DOM.
+    // The same name an arriving attribute publishes, with the same other forms noted alongside it.
+    // SAFETY: The names live for the call.
+    let atom = unsafe { host_atoms::intern_attribute_name(host, name, namespace) };
     // OPTIMIZATION: Nothing of the engine reads this name, so the element's row need not hear of the change. The name
     //               is noted as an arrival withholding it is, and is published if something comes to read it.
-    if host_atoms::attribute_is_known_unread(host, name) {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { host_atoms::note_attribute_withheld(host, local_name, namespace) };
-        return false;
+    if host_atoms::attribute_is_known_unread(host, atom) {
+        // SAFETY: As above.
+        unsafe { host_atoms::note_attribute_withheld(host, name, namespace) };
+        return;
     }
     let value = value.map(|value| {
-        let value = value.to_fly_string();
+        let value = fly_string_of(value);
         // SAFETY: The value lives for the call.
-        unsafe { host_atoms::intern_attribute_value(host, name, value.raw_identity()) }
+        unsafe { host_atoms::intern_attribute_value(host, atom, value.raw_identity()) }
     });
-    stage_local_feature(
-        host,
-        is_published,
-        &FfiLocalFeatureDelta {
-            node,
-            feature_kind: FfiFeatureKind::Attribute,
-            name_atom: name.0,
-            new_kind: value.map_or(FfiFeatureValueKind::Absent, |_| FfiFeatureValueKind::Atom),
-            new_atom: value.map_or(0, |value| value.0),
-        },
-    )
+    let is_published = published_host(&element).is_some();
+    let delta = FfiLocalFeatureDelta {
+        node: node.raw(),
+        feature_kind: FfiFeatureKind::Attribute,
+        name_atom: atom.0,
+        new_kind: value.map_or(FfiFeatureValueKind::Absent, |_| FfiFeatureValueKind::Atom),
+        new_atom: value.map_or(0, |value| value.0),
+    };
+    if stage_local_feature(host, is_published, &delta) {
+        hooks::style_engine_staged_first_input(main_thread, element.document());
+    }
 }
 
 #[derive(Clone, Copy, Default)]

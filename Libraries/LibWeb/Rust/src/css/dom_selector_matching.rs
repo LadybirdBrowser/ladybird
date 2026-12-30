@@ -764,7 +764,7 @@ struct StyleAttributeIsDirty {
 /// exclusively, so no node a query borrowed, and nothing it read from one, such as an attribute, is live across the
 /// call.
 fn synchronize_style_attribute(main_thread: &mut MainThread<'_>, stopped: StyleAttributeIsDirty) {
-    hooks::synchronize_style_attribute(main_thread, stopped.element);
+    crate::dom::attributes::synchronize_style_attribute(main_thread, stopped.element);
 }
 
 /// What a query has answered so far.

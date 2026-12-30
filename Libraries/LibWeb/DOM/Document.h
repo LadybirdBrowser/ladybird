@@ -415,8 +415,6 @@ public:
     // Whether an element's style or a media rule reads the size of the viewport.
     bool style_follows_viewport(Layout::BegunRead const&);
     void add_element_with_viewport_dependent_style(Element& element) { m_elements_with_viewport_dependent_style.set(element); }
-    bool suppresses_attribute_style_invalidation() const { return m_suppresses_attribute_style_invalidation; }
-    void set_suppresses_attribute_style_invalidation(bool suppresses) { m_suppresses_attribute_style_invalidation = suppresses; }
     using StyleUpdateMode = CSS::StyleEngineFFI::FfiStyleUpdateMode;
     bool update_style_for_element(AbstractElement const&);
     bool update_style_for_element(AbstractElement const&, StyleUpdateMode);
@@ -1265,7 +1263,6 @@ private:
     mutable CSS::Parser::ValueParserFFI::FfiSteadyViewport m_steady_viewport_for_media_query_lists {};
     mutable CSS::Parser::ValueParserFFI::FfiSteadyViewport m_steady_viewport_for_media_rules {};
 
-    bool m_suppresses_attribute_style_invalidation { false };
     GC::WeakHashSet<Element> m_elements_with_viewport_dependent_style;
 
     bool m_is_pdf_viewer { false };

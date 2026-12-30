@@ -7,7 +7,6 @@
 //! What the style engine hears as the boolean pseudo-classes of elements move: each element whose state can have moved
 //! hears the state it now has.
 
-use crate::dom::entry_node::EntryNode;
 use std::collections::HashSet;
 use std::iter::once;
 
@@ -15,15 +14,23 @@ use crate::css::element_states::{
     ValidityState, element_matches_state, element_range_state, elements_that_have_the_focus, focus_within_chain,
     matches_focus_within, user_validity_state, validity_state,
 };
-use crate::css::style::arrivals::waiting_element_state_change_matters;
+use crate::css::style::arrivals::{queue_change_of_document, waiting_element_state_change_matters};
+use crate::css::style::boundary::StyleChange;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::{published_host, record_element_state_changed};
 use crate::css::style::host_atoms::withholds_validity;
+use crate::css::style::input_types::STYLE_REACTION_RECOMPUTE_STYLE;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::language_inputs::invalidate_style_after_directionality_change;
+use crate::css::style::presentational_hints::presentational_hint_attribute_changed;
+use crate::css::style::tree::StyleNodeID;
 use crate::dom::element::as_element;
+use crate::dom::element_core::ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION;
+use crate::dom::element_steps::attribute_is_presentational_hint;
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::pseudo_element::associated_shadow_host_pseudo_element_plus_one;
 use crate::dom::queries::flat_tree_parent;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::slots::is_slot;
@@ -38,6 +45,11 @@ use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
+
+unsafe extern "C" {
+    /// Has the style engine hear that the inline style of `element` changed.
+    fn web_css_record_element_inline_style_changed(element: &NodeCell, had_declarations: bool, has_declarations: bool);
+}
 
 /// Has the style engine hear the validity states `element` now has: `:valid`, `:invalid`, their user-interacted
 /// counterparts, and for an input element, `:in-range` and `:out-of-range`.
@@ -477,19 +489,56 @@ pub(crate) fn invalidate_after_focused_element_keyboard_input_change(main_thread
     }
 }
 
-/// Has the style engine hear the states of `element` that the attribute named `local_name`, which had a value before
-/// it changed as `had_old_value` says, decides, for C++.
-///
-/// # Safety
-///
-/// The element must be live, `local_name` the raw word of a live AK::Utf16FlyString, and the call must be made on the
-/// main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_states_implied_by_attribute(
-    element: EntryNode<'_>,
-    local_name: usize,
+/// Has the style of `element` follow the attribute named `name`, whose value changed.
+pub(crate) fn invalidate_style_after_attribute_change(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: usize,
     had_old_value: bool,
+    has_value: bool,
 ) {
-    let (mut main_thread, element) = element.enter();
-    record_states_implied_by_attribute(&mut main_thread, element, local_name, had_old_value);
+    let Some(style_node) = element.style_node_id() else {
+        return;
+    };
+
+    // An attribute that sources declarations changes what wins on this element. That is a
+    // declaration input, not a selector one, and StyleEngine reaches the element from it directly.
+    if name == ak::fly_string_raw!("style") {
+        // SAFETY: The element is live.
+        unsafe { web_css_record_element_inline_style_changed(element.cell(), had_old_value, has_value) };
+    } else {
+        let core = element.element_core().expect("only an element has attributes");
+        if core.style_flags() & ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION != 0 {
+            // An attr() substitutes the attribute's value, which the engine holds beside the element's
+            // other facts: the element's record is driven again there, like any derived recompute. A
+            // shadow host's element-backed pseudo-elements read its attributes too, and are driven
+            // again with it.
+            record_style_to_recompute(element, style_node);
+            for shadow_element in element.shadow_root().into_iter().flat_map(NodeRef::descendants) {
+                if associated_shadow_host_pseudo_element_plus_one(shadow_element) != 0
+                    && let Some(style_node) = shadow_element.style_node_id()
+                {
+                    record_style_to_recompute(shadow_element, style_node);
+                }
+            }
+        }
+        if attribute_is_presentational_hint(main_thread, element, name) {
+            presentational_hint_attribute_changed(main_thread, element);
+        }
+    }
+
+    // The pseudo-classes an attribute implies are separate facts about the element, and each is its
+    // own input: `disabled` makes an element `:disabled`, `required` makes it `:required`.
+    record_states_implied_by_attribute(main_thread, element, name, had_old_value);
+}
+
+fn record_style_to_recompute(element: NodeRef, style_node: StyleNodeID) {
+    if let Some(host) = element.document_core().style_engine_host() {
+        let change = StyleChange::RecordDerivedElementStyleInput {
+            node: Some(style_node),
+            reaction: STYLE_REACTION_RECOMPUTE_STYLE,
+            inherited_style_groups: 0,
+        };
+        queue_change_of_document(host, element.document(), change);
+    }
 }

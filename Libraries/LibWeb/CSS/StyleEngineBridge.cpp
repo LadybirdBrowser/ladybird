@@ -148,13 +148,6 @@ void StyleEngineFFI::web_css_request_frame_for_first_recorded_input(DOM::Node co
     request_frame_for_first_recorded_input(style_engine, style_computer);
 }
 
-void StyleEngine::record_element_attribute_change(DOM::Element const& element, bool is_published, Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_uri, Optional<Utf16String> const& value)
-{
-    auto namespace_identity = namespace_uri.has_value() && !namespace_uri->is_empty() ? namespace_uri->raw_identity() : 0;
-    auto staged_first_input = StyleEngineFFI::style_engine_stage_element_attribute_change(host(), element.style_node_id().value(), is_published, local_name.raw_identity(), namespace_identity, value.has_value() ? &*value : nullptr);
-    request_frame_for_staged_first_input(*this, m_style_computer, staged_first_input);
-}
-
 void StyleEngine::note_staged_first_input()
 {
     request_frame_for_staged_first_input(*this, m_style_computer, true);

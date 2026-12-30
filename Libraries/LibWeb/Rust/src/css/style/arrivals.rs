@@ -919,17 +919,6 @@ fn record_waiting_element_change(element: NodeRef, reaches_anchor: impl FnOnce(&
     }
 }
 
-/// Notes that `element` took an attribute with the name whose raw identity is `name`.
-///
-/// # Safety
-///
-/// `name` must be the raw identity of a live `AK::Utf16FlyString`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_waiting_element_attribute_added(element: EntryNode<'_>, name: usize) {
-    let (_, element) = element.enter();
-    record_waiting_element_name_changed(element, name, true);
-}
-
 /// Notes that the ID of `element` changed.
 pub(crate) fn record_waiting_element_id_changed(element: NodeRef) {
     if let Some(id) = element.element_core().and_then(|core| core.id()) {
@@ -938,7 +927,7 @@ pub(crate) fn record_waiting_element_id_changed(element: NodeRef) {
 }
 
 /// Notes that `element` took the live name whose raw identity is `name`, which is folded where `folds`.
-fn record_waiting_element_name_changed(element: NodeRef, name: usize, folds: bool) {
+pub(super) fn record_waiting_element_name_changed(element: NodeRef, name: usize, folds: bool) {
     record_waiting_element_change(element, |keys| {
         keys.reached_by_any_arrival || (!keys.names.is_empty() && name_answers_to_keys(name, folds, keys))
     });

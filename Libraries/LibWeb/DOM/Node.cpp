@@ -1371,7 +1371,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .create_range = RustDOMHooks::create_range,
     .ensure_rare_data = RustDOMHooks::ensure_rare_data,
     .mutation_side_effects = RustDOMHooks::mutation_side_effects,
-    .synchronize_style_attribute = RustAttributeHooks::synchronize_style_attribute,
     .ensure_attribute_map = [](Node* element) { (void)static_cast<Element&>(*element).attributes(); },
     .trusted_types_compliant_attribute_value = RustAttributeHooks::trusted_types_compliant_attribute_value,
     .selection_range_changed = Selection::RustSelectionHooks::selection_range_changed,

@@ -151,18 +151,10 @@ public:
     bool has_class(Utf16FlyString const&, CaseSensitivity = CaseSensitivity::CaseSensitive) const;
     ReadonlySpan<Utf16FlyString> class_names() const { return m_element_core.data.classes().span(); }
 
-    // The element's StyleEngine identity, or 0 while it has none. Disconnected and never-styled
-    // elements keep 0, which is what makes them free.
-
     // Tells the hover of the render clock what link this element is, as its href or style node changed.
     void record_style_environment_change();
 
-    // https://html.spec.whatwg.org/multipage/rendering.html#presentational-hints
-    // Whether the attribute whose qualified name is `name` is a presentational hint for this element.
-    bool attribute_is_presentational_hint(Utf16FlyString const& name) const;
-
     void set_inline_style_declarations_from_text(Utf16View text, bool text_is_value);
-    void tell_style_engine_of_attribute_change(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
 
     [[nodiscard]] bool has_custom_highlight_styles() const;
 
@@ -273,7 +265,6 @@ public:
     // Publish the environment the element's custom-property data moved to on its record, so the
     // engine reads the environment the element holds.
 
-    bool style_uses_attr_css_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION); }
     // Whether this element's style resolution called a custom function. Which one is not reported by
     // the substitution machinery, so an `@function` change reaches the elements that called any.
     bool style_uses_custom_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_CUSTOM_FUNCTION); }
@@ -445,7 +436,6 @@ inline bool Element::has_class(Utf16FlyString const& class_name, CaseSensitivity
 // The callbacks of the attribute algorithms in libweb_rust (see Rust/src/dom/attributes.rs), which DOM::Node registers
 // with the other DOM hooks.
 struct RustAttributeHooks {
-    static void synchronize_style_attribute(Node*);
     static bool trusted_types_compliant_attribute_value(RustFFI::HookException*, Node*, QualifiedName::Impl*, size_t value, size_t* verified_value);
 };
 

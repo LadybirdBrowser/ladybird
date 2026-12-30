@@ -18,7 +18,6 @@ use super::element_parts;
 use super::engine_calls::EngineWrite;
 use super::tree::StyleNodeID;
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, NodeType};
@@ -386,19 +385,9 @@ fn record_emptiness(element: NodeRef) {
         });
 }
 
-/// Republishes the heading level of `element`, whose heading offset moved, and of its shadow-including descendants,
-/// once it has taken its identity.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_heading_levels_in_subtree(element: EntryNode<'_>) {
-    let (main_thread, element) = element.enter();
-    if let Some(host) = arrival_walk::identified_host(&element) {
-        record_heading_levels_in_subtree(&main_thread, host, element);
-    }
-}
-
 /// Republishes the heading level of `root`, whose ancestors' heading offsets changed, and of its shadow-including
 /// descendants.
-fn record_heading_levels_in_subtree(main_thread: &MainThread<'_>, host: &DocumentHost, root: NodeRef) {
+pub(super) fn record_heading_levels_in_subtree(main_thread: &MainThread<'_>, host: &DocumentHost, root: NodeRef) {
     let mut next = Some(root);
     while let Some(node) = next {
         next = next_shadow_including(node, root);

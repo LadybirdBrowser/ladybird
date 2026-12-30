@@ -489,12 +489,15 @@ pub fn serialize_a_string_sink(sink: &mut TextSink, contents: &TextSink) {
 
 /// Transfers a native `AK::Utf16String` ownership reference without copying.
 pub fn sink_into_raw(sink: TextSink) -> usize {
-    let string = if sink.is_ascii {
+    sink_into_string(sink).into_raw()
+}
+
+pub fn sink_into_string(sink: TextSink) -> ak::Utf16String {
+    if sink.is_ascii {
         // SAFETY: The ASCII representation is valid UTF-8.
         let text = unsafe { str::from_utf8_unchecked(&sink.ascii) };
         ak::Utf16String::from_utf8(text)
     } else {
         ak::Utf16String::from_utf16(&sink.utf16)
-    };
-    string.into_raw()
+    }
 }

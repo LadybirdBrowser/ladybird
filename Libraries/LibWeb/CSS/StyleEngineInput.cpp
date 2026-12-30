@@ -330,6 +330,11 @@ void record_element_inline_style_changed(DOM::Element& element, bool had_declara
     record_element_inline_style_properties(element);
 }
 
+void StyleEngineFFI::web_css_record_element_inline_style_changed(DOM::Node const* element, bool had_declarations, bool has_declarations)
+{
+    record_element_inline_style_changed(const_cast<DOM::Element&>(as<DOM::Element>(*element)), had_declarations, has_declarations);
+}
+
 static Parser::ValueParserFFI::NativeStyleSheet const* native_of(StyleSheetState const* sheet)
 {
     return sheet ? sheet->native_sheet().handle() : nullptr;
@@ -596,48 +601,6 @@ void record_non_author_stylesheets(DOM::Document& document)
         });
         return sheet_id;
     });
-}
-
-void record_element_attribute_changed(DOM::Element& element, Utf16FlyString const& name, Optional<Utf16FlyString> const& namespace_uri, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value)
-{
-    auto* style_engine = style_engine_for_identified(element);
-    if (!style_engine) {
-        if (!old_value.has_value() && new_value.has_value())
-            StyleEngineFFI::style_engine_record_waiting_element_attribute_added(&element, name.raw_identity());
-        return;
-    }
-    if (!old_value.has_value() && !new_value.has_value())
-        return;
-
-    // These two are what a heading level counts, and they answer for every heading beneath them.
-    if (name == HTML::AttributeNames::headingoffset || name == HTML::AttributeNames::headingreset)
-        StyleEngineFFI::style_engine_record_heading_levels_in_subtree(&element);
-
-    // Attribute presence decides whether the element cascades presentational hints. Changing
-    // only a value cannot move that fact, except for an input's type, which also decides its
-    // box adjustments and whether it supports dimension attributes.
-    if (old_value.has_value() != new_value.has_value() || name == HTML::AttributeNames::type)
-        StyleEngineFFI::style_engine_record_element_facts(&element, StyleEngineFFI::ELEMENT_FACTS_ALL);
-
-    // What the replaced content of a form control or a canvas is sized from.
-    if ((is<HTML::HTMLTextAreaElement>(element) && (name == HTML::AttributeNames::cols || name == HTML::AttributeNames::rows))
-        || (is<HTML::HTMLInputElement>(element) && first_is_one_of(name, HTML::AttributeNames::size, HTML::AttributeNames::type, HTML::AttributeNames::min, HTML::AttributeNames::max, HTML::AttributeNames::step))
-        || (is<HTML::HTMLCanvasElement>(element) && (name == HTML::AttributeNames::width || name == HTML::AttributeNames::height)))
-        record_element_replaced_content_input(element);
-    // A table's border and cellpadding attributes move its cells' border and padding hints.
-    if ((name == HTML::AttributeNames::border || name == HTML::AttributeNames::cellpadding) && is<HTML::HTMLTableElement>(element)) {
-        element.for_each_in_subtree_of_type<HTML::HTMLTableCellElement>([](auto& cell) {
-            StyleEngineFFI::style_engine_republish_presentational_hints(&cell);
-            return TraversalDecision::Continue;
-        });
-    }
-
-    // The new value crosses as an atom. Its text is recorded once per distinct value only when a
-    // compiled selector for this attribute uses an operator that cannot compare atom identities,
-    // or when an attr() can read the name, so the match evaluator reads it without asking the DOM.
-    // The same name an arriving attribute publishes, with the same other forms noted alongside it.
-    // See `StyleEngine::intern_attribute_name`.
-    style_engine->record_element_attribute_change(element, !element.initial_style_features_pending(), name, namespace_uri, new_value);
 }
 
 // OPTIMIZATION: A document records its user-agent and user sheets once it knows its mode, which decides which user-agent
