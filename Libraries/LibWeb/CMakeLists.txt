@@ -79,7 +79,6 @@ set(SOURCES
     DOM/QualifiedName.cpp
     DOM/Range.cpp
     DOM/RootedNodeList.cpp
-    DOM/StaticRange.cpp
     DOM/Utils.cpp
     DOMURL/DOMURL.cpp
     Dump.cpp

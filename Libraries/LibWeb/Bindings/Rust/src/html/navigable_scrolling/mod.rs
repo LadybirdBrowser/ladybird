@@ -101,6 +101,7 @@ pub(crate) const HOOKS: ScrollHooks = ScrollHooks {
     scroll_into_view: |target, block, inline, scroll_mode| {
         scroll_into_view::scroll_into_view(target, ScrollBehavior::Auto, block, inline, scroll_mode);
     },
+    scroll_caret_into_view: scroll_into_view::scroll_caret_into_view,
     perform_a_scroll: perform_a_scroll_of_element,
     scroll_window: |window, x, y, behavior, relative_displacement, promise| {
         window_scroll::scroll(

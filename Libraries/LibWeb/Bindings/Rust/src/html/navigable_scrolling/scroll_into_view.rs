@@ -9,7 +9,6 @@
 use libcompositing_rust::css_pixels::CssPixelPoint;
 use libjs_rust::api::{MarkedVec, Value, Vm};
 use libweb_rust::dom::cssom_view::{self, ScrollLayoutUpdate};
-use libweb_rust::dom::range::RangeCell;
 use libweb_rust::html::scroll_into_view::{
     ScrollIntoViewAlignment, ScrollIntoViewMode, ScrollIntoViewSteps, ScrollIntoViewTarget,
 };
@@ -19,6 +18,8 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{realm_of_node_document, with_temporary_execution_context};
 use crate::bindings::promise::get_promise_for_wait_for_all;
 use crate::bindings::world::{self, StoredPromise};
+use crate::dom::abstract_range::cell_of_range;
+use crate::dom::static_range::StaticRange;
 
 struct Steps<'vm> {
     behavior: ScrollBehavior,
@@ -169,19 +170,38 @@ pub(super) fn scroll_into_view(
     }
 }
 
-/// scroll_into_view(), for C++, of `element`, or where that is null, of `range`.
+/// Scrolls the caret at `offset` in `text` into view, as near as it takes, if it has a client rect.
+pub(super) fn scroll_caret_into_view(text: &NodeCell, offset: u32) {
+    // OPTIMIZATION: A live range would stay registered with the document until it is garbage collected, and every
+    //               change to the DOM would have to adjust it until then.
+    let caret = StaticRange::create(Vm::of_this_thread(), on_main_thread(), (text, offset), (text, offset));
+    let range = cell_of_range(&caret);
+    // NB: A cursor on an empty line has no client rect to bring into view, and the text control already shows it.
+    if cssom_view::range_get_client_rects(on_main_thread(), range).is_empty() {
+        return;
+    }
+    scroll_into_view(
+        ScrollIntoViewTarget::Range(range),
+        ScrollBehavior::Instant,
+        ScrollIntoViewAlignment::Nearest,
+        ScrollIntoViewAlignment::Nearest,
+        ScrollIntoViewMode::Always,
+    );
+}
+
+/// scroll_into_view(), for C++, of `element`.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_dom_scroll_into_view(
-    element: Option<&NodeCell>,
-    range: Option<&RangeCell>,
+    element: &NodeCell,
     behavior: ScrollBehavior,
     block: ScrollIntoViewAlignment,
     inline: ScrollIntoViewAlignment,
-    scroll_mode: ScrollIntoViewMode,
 ) {
-    let target = element
-        .map(ScrollIntoViewTarget::Element)
-        .or(range.map(ScrollIntoViewTarget::Range))
-        .expect("a target is scrolled into view");
-    scroll_into_view(target, behavior, block, inline, scroll_mode);
+    scroll_into_view(
+        ScrollIntoViewTarget::Element(element),
+        behavior,
+        block,
+        inline,
+        ScrollIntoViewMode::Always,
+    );
 }

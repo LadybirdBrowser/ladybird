@@ -32,6 +32,8 @@ pub struct ScrollHooks {
         inline: ScrollIntoViewAlignment,
         ScrollIntoViewMode,
     ),
+    /// Scrolls the caret at the offset in the text node into view, as near as it takes, if it has a client rect.
+    pub scroll_caret_into_view: fn(text: &NodeCell, offset: u32),
     /// Performs a scroll of the element to the position where its document has a navigable, as for the displacement of
     /// a scrollBy() call if there is one, and resolves the promise with the promise that returns, or else with
     /// undefined.
