@@ -1,0 +1,116 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="browsing-data-helpers.js"></script>
+<script>
+    // The extensions clearing cookies have browsingData alone. A separate extension with the
+    // cookies and host permissions sees what remains, and hears about each removal.
+    promiseTest(async () => {
+        const { messages, nextMessage } = messageQueue();
+        const reader = JSON.parse(await internals.loadTestExtension("cookies"));
+        await internals.setExtensionPrivateBrowsingAllowed(reader.id, true);
+        const eraser = await loadBrowsingDataExtension(nextMessage);
+        const privateEraser = await loadBrowsingDataExtension(nextMessage, { allowPrivate: true });
+        const privateWindow = JSON.parse(
+            await internals.reportWindowForTesting(JSON.stringify({ private: true, tabs: ["private"], current: 0 }))
+        );
+        try {
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${reader.uuid}/cookies-page.html`;
+            document.body.appendChild(frame);
+            await nextMessage(message => message.ready);
+            const cookies = async (call, details) => {
+                const id = uniqueID();
+                frame.contentWindow.postMessage({ id, call, details, extra: [] }, "*");
+                const answer = await nextMessage(message => message.id === id);
+                if (answer.error) throw new Error(answer.error);
+                return answer.result;
+            };
+            const remove = async (options, expected = "resolved", selection) => {
+                const result = selection
+                    ? await eraser.remove("remove", options, selection)
+                    : await eraser.remove("removeCookies", options);
+                if (result !== expected) println(`unexpected ${result}, expected ${expected}`);
+            };
+            const domain = `data-${uniqueID()}.shared.localhost`;
+            const host = `store.${domain}`;
+            const root = `http://${domain}/`;
+            const url = `http://${host}/`;
+            const report = async label => {
+                const items = await cookies("getAll", { domain });
+                println(`${label}: ${items.map(c => c.name).sort().join(", ") || "none"}`);
+            };
+
+            await cookies("set", { url: root, name: "root", value: "one", httpOnly: true });
+            await cookies("set", { url, name: "host", value: "two" });
+            await cookies("set", { url, name: "domain", domain, value: "three" });
+            await report("before");
+
+            await remove({ hostnames: [] });
+            await remove({ hostnames: [domain], since: Date.now() + 60000 });
+            await remove({ hostnames: [host], cookieStoreId: "firefox-private" });
+            await remove({ hostnames: [domain], cookieStoreId: "unknown" }, "rejected");
+            await remove({ hostnames: [host, ""] }, "rejected");
+            await remove({ hostnames: [host], originTypes: { extension: true } }, "rejected");
+            await remove({ hostnames: [host], originTypes: {} });
+            await remove({ hostnames: [host], originTypes: { unprotectedWeb: null } });
+            await remove({ hostnames: [host], originTypes: { extension: false } }, "resolved", { cookies: true });
+            // Reject the whole request before removing any of its supported data.
+            await remove({ hostnames: [host] }, "rejected", { cookies: true, history: true });
+            await remove({ hostnames: [host] }, "rejected", { cookies: true, downloads: true });
+            await remove({ hostnames: [host] }, "rejected", { cookies: true, cache: true });
+            await remove({ hostnames: [host] }, "rejected", { cookies: true, passwords: true });
+            await remove({ hostnames: [host] }, "rejected", { cookies: "yes" });
+            await remove({ hostnames: [host] }, "resolved", { cookies: false });
+            await report("unchanged");
+
+            await remove({
+                hostnames: [domain],
+                cookieStoreId: "firefox-default",
+                originTypes: { unprotectedWeb: true },
+            });
+            await report("after parent domain");
+            await remove({ hostnames: [host], since: 1 }, "resolved", { cookies: true, passwords: false });
+            await report("after host");
+            const removals = messages
+                .map(message => message.changed)
+                .filter(change => change?.removed && [host, domain].includes(change.cookie.domain.replace(/^\./, "")))
+                .map(({ cookie, cause }) => `${cookie.name} ${cause}`)
+                .sort();
+            println(`removals: ${removals.join(", ")}`);
+
+            // Same site and cookie name in both stores. Specifying a store mustn't grant private access.
+            const storeId = "firefox-private";
+            const key = { url, name: "same" };
+            const normalCookie = { ...key, value: "normal" };
+            const privateCookie = { ...key, value: "private", storeId };
+            const reportStores = async label => {
+                const regular = await cookies("get", key);
+                const incognito = await cookies("get", { ...key, storeId });
+                println(`${label}: ${regular?.value ?? "-"} / ${incognito?.value ?? "-"}`);
+            };
+            await cookies("set", normalCookie);
+            await cookies("set", privateCookie);
+            await remove({ hostnames: [host], cookieStoreId: storeId });
+            await reportStores("no private access");
+            await remove({ hostnames: [host] });
+            await reportStores("normal windows only");
+            await cookies("set", normalCookie);
+            await privateEraser.remove("removeCookies", { hostnames: [host], cookieStoreId: "firefox-default" });
+            await reportStores("default store");
+            await cookies("set", normalCookie);
+            await privateEraser.remove("removeCookies", { hostnames: [host], cookieStoreId: storeId });
+            await reportStores("private store");
+            await cookies("set", privateCookie);
+            await privateEraser.remove("remove", { hostnames: [host] }, { cookies: true });
+            await reportStores("both stores");
+        } finally {
+            await internals.reportWindowForTesting(
+                JSON.stringify({ window: privateWindow.window, closing: true, tabs: [], close: privateWindow.tabs })
+            );
+            await internals.unloadExtension(privateEraser.id);
+            await internals.unloadExtension(eraser.id);
+            await internals.unloadExtension(reader.id);
+        }
+    });
+</script>

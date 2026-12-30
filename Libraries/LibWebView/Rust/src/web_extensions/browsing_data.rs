@@ -11,13 +11,16 @@
 use serde_json::{Value, json};
 
 use super::api::Answer;
+use super::cookies::{DEFAULT_STORE_ID, PRIVATE_STORE_ID};
+use super::parse_url;
+use super::tabs::{optional_string, optional_strings};
 
 pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
     let [Value::Object(options), Value::Object(selected)] = arguments else {
         return Err("Expected browsing data removal options and types".to_owned());
     };
     for (name, value) in selected {
-        if !matches!(name.as_str(), "history" | "downloads") || value != true {
+        if !matches!(name.as_str(), "history" | "downloads" | "cookies") || value != true {
             return Err(format!("Unsupported browsing data type: {name}"));
         }
     }
@@ -31,11 +34,7 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
             ("since", value) => {
                 since = value.as_i64().filter(|n| *n >= 0).ok_or("Invalid timestamp")?;
             }
-            ("hostnames" | "cookieStoreId", Value::Null) => {}
-            ("hostnames", Value::Array(hosts)) if hosts.is_empty() => clear = false,
-            ("hostnames" | "cookieStoreId", _) => {
-                return Err("Cannot clear history or downloads by host or cookie store".to_owned());
-            }
+            ("hostnames" | "cookieStoreId", _) => {}
             ("originTypes", Value::Object(types)) => {
                 // With no originTypes filter, ordinary sites are selected by default.
                 // With a filter, only clear the data of explicitly selected types.
@@ -52,8 +51,26 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
         }
     }
 
-    if !clear || selected.is_empty() {
+    let hosts = optional_strings(options, "hostnames")?;
+    if let Some(hosts) = &hosts {
+        for &host in hosts {
+            // Compare exact cookie domains. Don't silently discard an invalid part of a filter.
+            if parse_url(&format!("http://{host}/")).is_none_or(|url| url.serialized_host() != Some(host)) {
+                return Err(format!("Invalid hostname: {host}"));
+            }
+        }
+    }
+    let store = optional_string(options, "cookieStoreId")?;
+    if let Some(id) = store
+        && !matches!(id, DEFAULT_STORE_ID | PRIVATE_STORE_ID)
+    {
+        return Err(format!("Invalid cookieStoreId: {id}"));
+    }
+    if !clear || selected.is_empty() || hosts.as_ref().is_some_and(Vec::is_empty) {
         return Ok(Answer::Result("null".to_owned()));
+    }
+    if (history || downloads) && (hosts.is_some() || store.is_some()) {
+        return Err("Cannot clear history or downloads by host or cookie store".to_owned());
     }
     // A history entry holds a count and the last visit time. Removing an entry whose last
     // visit was in a requested range could also forget visits from before that range.
@@ -61,7 +78,16 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
         return Err("Cannot clear part of the history".to_owned());
     }
     Ok(Answer::RemoveBrowsingData(
-        json!({ "history": history, "downloads": downloads, "since": since }).to_string(),
+        json!({
+            "cookies": selected.contains_key("cookies"),
+            "history": history,
+            "downloads": downloads,
+            "since": since,
+            "hostnames": hosts,
+            "defaultStore": store != Some(PRIVATE_STORE_ID),
+            "privateStore": store != Some(DEFAULT_STORE_ID),
+        })
+        .to_string(),
     ))
 }
 
@@ -83,6 +109,28 @@ mod tests {
         }
         assert!(request(&[json!({}), json!({"history": true, "passwords": true})]).is_err());
         assert!(request(&[json!({}), json!({"history": "true"})]).is_err());
+    }
+
+    #[test]
+    fn check_the_whole_cookie_selection_before_removal() {
+        for options in [
+            json!({"hostnames": ["example.org", ""]}),
+            json!({"hostnames": ["example.org", "https://example.com/"]}),
+            json!({"hostnames": "example.org"}),
+            json!({"cookieStoreId": "other"}),
+        ] {
+            assert!(request(&[options, json!({"cookies": true})]).is_err());
+        }
+        let filter = json!({"hostnames": ["example.org"], "cookieStoreId": "firefox-private"});
+        assert!(request(&[filter.clone(), json!({"cookies": true, "history": true})]).is_err());
+        assert!(request(&[filter.clone(), json!({"cookies": true, "downloads": true})]).is_err());
+        let Ok(Answer::RemoveBrowsingData(data)) = request(&[filter.clone(), json!({"cookies": true})]) else {
+            panic!("Expected cookie removal");
+        };
+        let removal: Value = serde_json::from_str(&data).unwrap();
+        assert_eq!(removal["hostnames"], filter["hostnames"]);
+        assert_eq!(removal["defaultStore"], false);
+        assert_eq!(removal["privateStore"], true);
     }
 
     #[test]

@@ -4500,6 +4500,7 @@
             };
             api.browsingData = {
                 remove: removal("remove"),
+                removeCookies: removal("removeCookies", "cookies"),
                 removeDownloads: removal("removeDownloads", "downloads"),
                 removeHistory: removal("removeHistory", "history"),
             };
