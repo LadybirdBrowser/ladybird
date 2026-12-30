@@ -76,6 +76,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QMoveEvent>
+#include <QPainter>
 #include <QPointer>
 #include <QProcess>
 #include <QPushButton>
@@ -601,6 +602,33 @@ TEST_CASE(vertical_tabs_share_the_toolbar_background)
 
     if (Theme::has_increased_contrast())
         return;
+
+    auto check_icon = [&](ChromeIcon icon, QIcon::Mode mode, QColor color) {
+        auto actual = create_chrome_icon(icon, Theme::chrome_palette(tabs)).pixmap(16, 16, mode);
+        auto expected = create_chrome_icon(icon, color).pixmap(16, 16);
+        EXPECT(actual.toImage() == expected.toImage());
+    };
+    auto dark_strip = R"({"frame":[0,0,0,255],"toolbar":[255,255,255,255],"icons":[0,0,0,255],"tab_background_text":[255,255,255,255],"tab_text":[0,0,0,255]})"sv;
+    VERIFY(Theme::set_extension_colors(window, dark_strip));
+    check_icon(ChromeIcon::Globe, QIcon::Normal, Qt::white);
+    check_icon(ChromeIcon::Globe, QIcon::Selected, Qt::black);
+    check_icon(ChromeIcon::WindowMinimize, QIcon::Active, Theme::panel().text);
+
+    auto dark_tab = R"({"frame":[255,255,255,255],"tab_background_text":[196,43,28,255],"tab_selected":[0,0,0,255],"tab_text":[255,255,255,255]})"sv;
+    VERIFY(Theme::set_extension_colors(window, dark_tab));
+    check_icon(ChromeIcon::WindowClose, QIcon::Active, Qt::white);
+    check_icon(ChromeIcon::Volume, QIcon::Selected, Qt::white);
+    QToolButton badge(&window);
+    badge.resize(18, 18);
+    auto frame = ChromeStyle::control_frame_colors(badge, ChromeStyle::ControlFrameStyle::ActiveTabOverlay);
+    VERIFY(frame.has_value());
+    EXPECT_EQ(frame->background, QColor(Qt::black));
+    QImage capture_badge(badge.size(), QImage::Format_ARGB32_Premultiplied);
+    capture_badge.fill(Qt::transparent);
+    QPainter painter(&capture_badge);
+    ChromeStyle::paint_tab_badge_frame(painter, badge);
+    painter.end();
+    EXPECT_EQ(capture_badge.pixelColor(badge.rect().center()), QColor(Qt::black));
 
     // With everything in the sidebar, the toolbar buttons still need the background their icons were drawn for.
     auto colors = R"({"toolbar":[255,255,255,255],"sidebar":[0,0,0,255]})"sv;

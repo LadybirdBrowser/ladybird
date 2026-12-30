@@ -1048,9 +1048,14 @@ static ChromeIconEngine::Colors chrome_icon_colors(ChromeIcon icon, QPalette con
     // An extension can give the strip a different background from the toolbar.
     if (chrome.tab_background_text.isValid()) {
         auto color = chrome.tab_background_text;
-        if (first_is_one_of(icon, ChromeIcon::NewTab, ChromeIcon::AllTabs, ChromeIcon::Bookmarks, ChromeIcon::Sidebar, ChromeIcon::SidebarRight, ChromeIcon::WindowMinimize, ChromeIcon::WindowMaximize, ChromeIcon::WindowRestore, ChromeIcon::WindowClose))
+        // The square window controls have opaque hover fills from the panel palette.
+        if (icon == ChromeIcon::WindowClose)
+            return { color, ChromeStyle::chrome_destructive_text(), chrome.disabled, color };
+        if (first_is_one_of(icon, ChromeIcon::WindowMinimize, ChromeIcon::WindowMaximize, ChromeIcon::WindowRestore))
+            return { color, Theme::panel().text, chrome.disabled, color };
+        if (first_is_one_of(icon, ChromeIcon::NewTab, ChromeIcon::AllTabs, ChromeIcon::Bookmarks, ChromeIcon::Sidebar, ChromeIcon::SidebarRight))
             return { color, color, chrome.disabled, color };
-        if (first_is_one_of(icon, ChromeIcon::TabClose, ChromeIcon::Volume, ChromeIcon::VolumeMuted))
+        if (first_is_one_of(icon, ChromeIcon::Globe, ChromeIcon::TabClose, ChromeIcon::Volume, ChromeIcon::VolumeMuted))
             return { color, color, chrome.disabled, chrome.tab_text };
         // The muted color belongs to the field, which may be the opposite of the toolbar.
         return { chrome.icon, chrome.icon, chrome.disabled, chrome.icon };
