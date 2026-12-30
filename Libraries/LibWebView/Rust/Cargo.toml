@@ -14,7 +14,6 @@ allocator = ["dep:ladybird_allocator"]
 [dependencies]
 ak = { path = "../../../AK/Rust" }
 crc32fast = "1.5.5"
-getrandom = "0.4"
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
 libcompress_rust = { path = "../../LibCompress/Rust" }
 libcrypto_rust = { path = "../../LibCrypto/Rust" }

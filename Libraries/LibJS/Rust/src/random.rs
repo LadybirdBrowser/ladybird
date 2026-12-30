@@ -4,18 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The parts of AK/Random.cpp that the runtime needs and the ak crate does not provide: the platform CSPRNG and the
-//! XorShift128+ generator that Math.random draws from.
-
-/// AK's csprng(): fills `buffer` from the best CSPRNG of the platform.
-fn csprng(buffer: &mut [u8]) {
-    getrandom::fill(buffer).expect("the platform CSPRNG fills buffers");
-}
+//! The part of AK/Random.cpp that the runtime needs and the ak crate does not provide: the XorShift128+ generator that
+//! Math.random draws from.
 
 /// AK::get_random<u64>().
 pub(crate) fn get_random_u64() -> u64 {
     let mut bytes = [0u8; 8];
-    csprng(&mut bytes);
+    ak::fill_with_random(&mut bytes);
     u64::from_ne_bytes(bytes)
 }
 

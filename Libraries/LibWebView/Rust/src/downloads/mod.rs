@@ -540,10 +540,9 @@ impl Downloads {
         let entry = &mut self.entries[index];
         let format = entry.record_format();
         let download = &mut entry.download;
-        let opened = files::temporary_path(&entry.temporary_directory, &download.destination, id, format)
-            .and_then(|path| Ok((files::open(&path, MustBeNew::Yes)?, path)));
-        let (file, temporary_path) = match opened {
-            Ok(opened) => opened,
+        let temporary_path = files::temporary_path(&entry.temporary_directory, &download.destination, id, format);
+        let file = match files::open(&temporary_path, MustBeNew::Yes) {
+            Ok(file) => file,
             Err(error) => {
                 download.failed_to_save = true;
                 self.fail(id, format!("Unable to save downloaded file: {error}"));

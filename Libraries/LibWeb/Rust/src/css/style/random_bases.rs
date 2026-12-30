@@ -46,7 +46,7 @@ struct RandomSource {
 impl Default for RandomSource {
     fn default() -> Self {
         let mut seed = [0u8; 8];
-        getrandom::fill(&mut seed).expect("the platform CSPRNG fills buffers");
+        ak::fill_with_random(&mut seed);
         Self {
             state: u64::from_ne_bytes(seed),
         }

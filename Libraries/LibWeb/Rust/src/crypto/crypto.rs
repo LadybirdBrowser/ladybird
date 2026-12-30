@@ -14,7 +14,7 @@ pub fn generate_random_uuid() -> Utf16String {
     let mut bytes = [0u8; 16];
 
     // 2. Fill bytes with cryptographically secure random bytes.
-    getrandom::fill(&mut bytes).expect("the platform CSPRNG fills buffers");
+    ak::fill_with_random(&mut bytes);
 
     // 3. Set the 4 most significant bits of bytes[6], which represent the UUID version, to 0100.
     bytes[6] = (bytes[6] & 0x0f) | 0x40;

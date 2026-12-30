@@ -174,7 +174,7 @@ pub(crate) mod tests {
     impl TemporaryDirectory {
         pub(crate) fn new(name: &str) -> Self {
             let mut random = [0u8; 8];
-            getrandom::fill(&mut random).unwrap();
+            ak::fill_with_random(&mut random);
             let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
             let path = std::env::temp_dir().join(format!("ladybird-{name}-{suffix}"));
             std::fs::create_dir_all(&path).unwrap();

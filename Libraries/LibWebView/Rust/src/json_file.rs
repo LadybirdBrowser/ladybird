@@ -36,7 +36,7 @@ pub fn write(path: &Path, contents: &[u8]) -> Result<()> {
     };
 
     let mut random = [0; 8];
-    getrandom::fill(&mut random).map_err(std::io::Error::other)?;
+    ak::fill_with_random(&mut random);
     let temporary_path = destination.with_file_name(format!(".{:016x}.tmp", u64::from_ne_bytes(random)));
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);

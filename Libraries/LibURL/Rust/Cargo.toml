@@ -10,7 +10,6 @@ crate-type = ["rlib", "staticlib"]
 ak = { path = "../../../AK/Rust" }
 arrayvec = "0.7"
 encoding_rs = "0.8.44"
-getrandom = "0.4"
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
 libregex_compiler = { path = "../../LibRegex/Compiler/Rust" }
 libregex_rust = { path = "../../LibRegex/Rust" }

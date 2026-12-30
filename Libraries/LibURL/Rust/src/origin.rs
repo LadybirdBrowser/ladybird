@@ -105,7 +105,7 @@ enum Site<'a> {
 impl Origin {
     pub fn new_opaque(kind: OpaqueOriginKind) -> Self {
         let mut nonce = Nonce::default();
-        getrandom::fill(&mut nonce).expect("the platform CSPRNG fills buffers");
+        ak::fill_with_random(&mut nonce);
         Self::Opaque {
             nonce,
             kind,

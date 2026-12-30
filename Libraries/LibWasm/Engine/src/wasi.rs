@@ -311,7 +311,10 @@ impl Wasi {
                 self.files.borrow_mut().insert(fd, File { host_fd, owned: true });
                 memory.write_u32(a(8), fd)
             }
-            "random_get" => platform::fill_with_random(memory.slice(a(0), a(1))?),
+            "random_get" => {
+                ak::fill_with_random(memory.slice(a(0), a(1))?);
+                Ok(())
+            }
             "sched_yield" => Ok(()),
             _ => Err(ERRNO_NOSYS),
         }
@@ -884,24 +887,6 @@ mod platform {
         }
         Ok(nanoseconds_of(&time))
     }
-
-    // NB: The libc crate does not bind getentropy() for musl, whose C library has it.
-    #[cfg(target_env = "musl")]
-    unsafe extern "C" {
-        fn getentropy(buffer: *mut libc::c_void, length: libc::size_t) -> libc::c_int;
-    }
-    #[cfg(not(target_env = "musl"))]
-    use libc::getentropy;
-
-    pub fn fill_with_random(bytes: &mut [u8]) -> Result<(), Errno> {
-        // getentropy() fills at most 256 bytes at a time.
-        for chunk in bytes.chunks_mut(256) {
-            if unsafe { getentropy(chunk.as_mut_ptr().cast(), chunk.len()) } != 0 {
-                return Err(last_errno());
-            }
-        }
-        Ok(())
-    }
 }
 
 #[cfg(not(unix))]
@@ -944,9 +929,6 @@ mod platform {
         Err(ERRNO_NOSYS)
     }
     pub fn clock_resolution(_: u32) -> Result<u64, Errno> {
-        Err(ERRNO_NOSYS)
-    }
-    pub fn fill_with_random(_: &mut [u8]) -> Result<(), Errno> {
         Err(ERRNO_NOSYS)
     }
 }
