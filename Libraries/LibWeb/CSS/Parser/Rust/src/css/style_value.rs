@@ -16,7 +16,6 @@ use std::hash::{Hash, Hasher};
 
 use crate::css::css_tokenizer::{ParserSource, ParserTokenKind, SourcePosition, TokenizerInput};
 use crate::css::parser::arbitrary_substitution::{SubstitutionFunctionsPresence, may_substitute_an_attribute_value};
-use crate::css::parser::color_parser::make_legacy_color;
 use crate::css::parser::component_value::{
     ComponentKind, ComponentSerializationMode, ComponentValue, ComponentValueList,
 };
@@ -3599,12 +3598,6 @@ pub(crate) fn style_value_grid_track_size_list_single_size(data: &StyleValueData
         [entry] if entry.kind == GridTrackEntryKind::Size => entry.size_value.pointer(),
         _ => std::ptr::null(),
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_create_legacy_color(argb: u32) -> *const StyleValueData {
-    let [alpha, red, green, blue] = argb.to_be_bytes();
-    StyleValueArc::into_raw(StyleValueArc::new(make_legacy_color([red, green, blue, alpha], None)))
 }
 
 #[unsafe(no_mangle)]

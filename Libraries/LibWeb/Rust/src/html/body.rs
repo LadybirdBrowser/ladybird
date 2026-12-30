@@ -6,7 +6,14 @@
 
 //! The body element, https://html.spec.whatwg.org/multipage/sections.html#the-body-element
 
+use crate::css::element_states::{is_being_activated, matches_link, matches_visited};
+use crate::css::parser::color_parser::make_legacy_color;
+use crate::css::property_metadata::property_id;
+use crate::css::style::presentational_hints::republish_presentational_hints;
+use crate::css::style_value_arc::StyleValueArc;
+use crate::dom::element_steps::PresentationalHints;
 use crate::dom::entry_node::EntryNode;
+use crate::dom::tree::shadow_including_inclusive_descendants;
 use ak::Utf16StringUnits;
 
 use super::html_html_element::publish_body_construction_facts;
@@ -20,7 +27,6 @@ use crate::dom::cssom_view::document_element;
 use crate::dom::event_handlers;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
-use crate::dom::hooks::LinkColor;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -59,6 +65,77 @@ pub(super) const WINDOW_EVENT_HANDLER_CONTENT_ATTRIBUTES: [&[u8]; 20] = [
     b"onunload",
 ];
 
+/// The colors of the links of a document, as red, green, blue and alpha, where a body element gives them.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct LinkColors {
+    link: Option<[u8; 4]>,
+    visited: Option<[u8; 4]>,
+    active: Option<[u8; 4]>,
+}
+
+fn link_colors(document: NodeRef) -> LinkColors {
+    let style = document.document_core().style().get();
+    style.map_or_else(LinkColors::default, |style| style.link_colors.get())
+}
+
+fn set_link_colors(main_thread: &mut MainThread<'_>, document: NodeRef, colors: LinkColors) {
+    if link_colors(document) == colors {
+        return;
+    }
+    document.document_core().style().ensure().link_colors.set(colors);
+    for node in shadow_including_inclusive_descendants(document) {
+        if matches_link(main_thread, node) || matches_visited() {
+            republish_presentational_hints(main_thread, node);
+        }
+    }
+}
+
+pub(crate) fn has_link_colors(document: NodeRef) -> bool {
+    link_colors(document) != LinkColors::default()
+}
+
+/// Whether the body of the document of `element` gives `element` the color of a link.
+pub(crate) fn has_link_color_hints(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    has_link_colors(element.document()) && (matches_link(main_thread, element) || matches_visited())
+}
+
+/// https://html.spec.whatwg.org/multipage/rendering.html#the-page
+pub(crate) fn append_link_color_hints(main_thread: &MainThread<'_>, element: NodeRef, hints: &mut PresentationalHints) {
+    if !has_link_color_hints(main_thread, element) {
+        return;
+    }
+    let colors = link_colors(element.document());
+    let mut append = |color: Option<[u8; 4]>| {
+        if let Some(color) = color {
+            hints.set(property_id::COLOR, StyleValueArc::new(make_legacy_color(color, None)));
+        }
+    };
+
+    // When a body element has a link attribute, its value is expected to be parsed using the rules for parsing a legacy
+    // color value, and if that does not return failure, the user agent is expected to treat the attribute as a
+    // presentational hint setting the 'color' property of any element in the Document matching the :link pseudo-class
+    // to the resulting color.
+    if matches_link(main_thread, element) {
+        append(colors.link);
+    }
+
+    // When a body element has a vlink attribute, its value is expected to be parsed using the rules for parsing a
+    // legacy color value, and if that does not return failure, the user agent is expected to treat the attribute as a
+    // presentational hint setting the 'color' property of any element in the Document matching the :visited
+    // pseudo-class to the resulting color.
+    if matches_visited() {
+        append(colors.visited);
+    }
+
+    // When a body element has an alink attribute, its value is expected to be parsed using the rules for parsing a
+    // legacy color value, and if that does not return failure, the user agent is expected to treat the attribute as a
+    // presentational hint setting the 'color' property of any element in the Document matching the :active pseudo-class
+    // and either the :link pseudo-class or the :visited pseudo-class to the resulting color.
+    if is_being_activated(element) {
+        append(colors.active);
+    }
+}
+
 /// The attribute change steps of a body element, for its link colors and the event handlers of its window.
 pub(crate) fn attribute_change_steps(
     main_thread: &mut MainThread<'_>,
@@ -71,22 +148,24 @@ pub(crate) fn attribute_change_steps(
     let Utf16StringUnits::Ascii(local_name) = name.local_name().units() else {
         return;
     };
+    let document = element.document();
+    let mut link_colors = link_colors(document);
     let link_color = match local_name {
         // https://html.spec.whatwg.org/multipage/rendering.html#the-page:rules-for-parsing-a-legacy-colour-value-3
-        b"link" => Some(LinkColor::Normal),
+        b"link" => Some(&mut link_colors.link),
         // https://html.spec.whatwg.org/multipage/rendering.html#the-page:rules-for-parsing-a-legacy-colour-value-5
-        b"alink" => Some(LinkColor::Active),
+        b"alink" => Some(&mut link_colors.active),
         // https://html.spec.whatwg.org/multipage/rendering.html#the-page:rules-for-parsing-a-legacy-colour-value-4
-        b"vlink" => Some(LinkColor::Visited),
+        b"vlink" => Some(&mut link_colors.visited),
         _ => None,
     };
-    if let Some(kind) = link_color {
+    if let Some(link_color) = link_color {
         // NB: A body element without the attribute gives no color, as the empty string does.
-        let color = changed_attribute_value(main_thread, element, name, |value| {
+        *link_color = changed_attribute_value(main_thread, element, name, |value| {
             parse_legacy_color_value(&code_units(value.units()))
         })
         .flatten();
-        hooks::set_link_color(main_thread, element.document(), kind, color);
+        set_link_colors(main_thread, document, link_colors);
         return;
     }
     if WINDOW_EVENT_HANDLER_CONTENT_ATTRIBUTES.contains(&local_name) {

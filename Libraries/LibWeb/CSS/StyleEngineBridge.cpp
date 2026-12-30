@@ -72,21 +72,6 @@ void StyleEngine::set_element_inline_style_properties(StyleNodeID node, Parser::
     StyleEngineFFI::style_engine_set_element_inline_style_properties(host(), node.value(), declarations);
 }
 
-void StyleEngine::set_element_presentational_hint_properties(StyleNodeID node, StyleEngineFFI::FfiElementDeclarationKind kind, ReadonlySpan<PresentationalHint> hints)
-{
-    Vector<Parser::ValueParserFFI::FfiDeclaredProperty> declarations;
-    declarations.ensure_capacity(hints.size());
-    for (auto const& hint : hints) {
-        declarations.unchecked_append({
-            .property_id = to_underlying(hint.property_id),
-            .important = false,
-            .value = hint.value.data(),
-            .name = {},
-        });
-    }
-    StyleEngineFFI::style_engine_set_element_presentational_hint_properties(host(), node.value(), kind, declarations.data(), declarations.size());
-}
-
 #define ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(name) \
     static_assert(to_underlying(StyleEngineFFI::FfiDemandedPseudoElement::name) == to_underlying(PseudoElement::name));
 ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(After)

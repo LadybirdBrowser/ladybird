@@ -43,7 +43,6 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
-#include <LibWeb/CSS/Invalidation/LinkInvalidator.h>
 #include <LibWeb/CSS/Invalidation/MediaQueryInvalidator.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
@@ -1607,30 +1606,6 @@ Layout::RustFFI::FfiPaintPreparationHostCallbacks Document::paint_preparation_ho
     };
 }
 
-void Document::set_normal_link_color(Optional<Color> color)
-{
-    if (m_normal_link_color == color)
-        return;
-    m_normal_link_color = color;
-    CSS::Invalidation::invalidate_style_after_legacy_link_color_change(*this);
-}
-
-void Document::set_active_link_color(Optional<Color> color)
-{
-    if (m_active_link_color == color)
-        return;
-    m_active_link_color = color;
-    CSS::Invalidation::invalidate_style_after_legacy_link_color_change(*this);
-}
-
-void Document::set_visited_link_color(Optional<Color> color)
-{
-    if (m_visited_link_color == color)
-        return;
-    m_visited_link_color = color;
-    CSS::Invalidation::invalidate_style_after_legacy_link_color_change(*this);
-}
-
 bool Document::has_supported_color_schemes() const
 {
     return CSS::StyleEngineFFI::style_engine_has_supported_color_schemes(this);
@@ -1795,21 +1770,6 @@ void Document::set_source(Utf16String source)
         return;
     }
     m_script_registry.set_document_source(move(source));
-}
-
-Optional<Color> Document::normal_link_color() const
-{
-    return m_normal_link_color;
-}
-
-Optional<Color> Document::active_link_color() const
-{
-    return m_active_link_color;
-}
-
-Optional<Color> Document::visited_link_color() const
-{
-    return m_visited_link_color;
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object

@@ -18,7 +18,6 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/InstalledStyle.h>
-#include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
 #include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/StyleInvalidation.h>
@@ -37,8 +36,6 @@ class WEB_API StyleComputer final : public GC::Cell {
 
 public:
     static Optional<Utf16String> user_agent_style_sheet_source(Utf16View name);
-
-    static Vector<PresentationalHint> collect_presentational_hint_properties(DOM::AbstractElement);
 
     explicit StyleComputer(DOM::Document&);
     virtual ~StyleComputer() override = default;

@@ -10,7 +10,9 @@
 //!
 //! See HTML/HTMLIFrameElement.cpp for what its steps ask of C++.
 
+use crate::css::style::presentational_hints::republish_presentational_hints;
 use crate::dom::entry_node::EntryNode;
+use crate::html::body::body_element;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 
@@ -48,8 +50,6 @@ unsafe extern "C" {
     /// Marks resource timing for `iframe`, from `start_time` until now, given `url`, a URL::FFI::RustUrl.
     fn web_html_iframe_element_mark_resource_timing(iframe: RawNodeRef, start_time: f64, url: *const c_void);
     fn web_html_iframe_element_dimensions_changed(iframe: RawNodeRef);
-    /// Publishes the margins of the body of the content document of `iframe`, which map from its attributes.
-    fn web_html_iframe_element_margins_changed(iframe: RawNodeRef);
 }
 
 /// NB: An IFrameCore traces nothing, so these must not capture a cell. They take the iframe element instead.
@@ -185,8 +185,13 @@ pub(crate) fn attribute_change_steps(
             unsafe { web_html_iframe_element_dimensions_changed(iframe) };
         }
         ak::fly_string_raw!("marginwidth") | ak::fly_string_raw!("marginheight") => {
-            // SAFETY: The element is live.
-            unsafe { web_html_iframe_element_margins_changed(iframe) };
+            // NB: The margins of the body are hints mapped from these.
+            if let Some(document) =
+                content_navigable(iframe).and_then(|navigable| navigable.as_local()?.active_document())
+                && let Some(body) = body_element(document)
+            {
+                republish_presentational_hints(main_thread, body);
+            }
         }
         _ => {}
     }

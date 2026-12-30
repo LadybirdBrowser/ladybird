@@ -60,7 +60,6 @@ enum class StyleRecordDependencyFlag : u8;
 class CustomPropertyData;
 class StyleComputer;
 class RustDeclarationBlock;
-struct PresentationalHint;
 
 // Owns one document's StyleEngine. The engine itself lives entirely on the Rust side: selector
 // evaluation, cascade, computed values, and every index and identity they are keyed by. C++ keeps
@@ -88,7 +87,6 @@ public:
     // specified values and their authored aliases, and whether the inventory has complete
     // continuation semantics.
     void set_element_inline_style_properties(StyleNodeID node, Parser::ValueParserFFI::DeclarationBlock const*);
-    void set_element_presentational_hint_properties(StyleNodeID node, StyleEngineFFI::FfiElementDeclarationKind, ReadonlySpan<PresentationalHint>);
 
     // Interns one selector-mentioned name and returns its process-global atom, retained by this
     // document.

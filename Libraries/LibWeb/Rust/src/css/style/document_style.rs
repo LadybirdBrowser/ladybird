@@ -16,6 +16,7 @@ use super::tree::StyleNodeID;
 use crate::animations::rendering_trace::note_rendering_trace_event;
 use crate::css::custom_properties::CustomPropertyRegistry;
 use crate::css::custom_property_registration::CustomPropertyRegistration;
+use crate::css::style::presentational_hints::publish_presentational_hints;
 use crate::css::style_sheet::style_sheet_matches_dark_color_scheme;
 use crate::dom::document_shadow_roots::shadow_roots;
 use crate::dom::entry_node::EntryNode;
@@ -24,6 +25,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_directory::{node_from_unique_id, unique_id};
 use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::{FastMap, FastSet};
+use crate::html::body::LinkColors;
 use crate::render_state::BegunRead;
 use crate::stage::MainThread;
 use ak::Utf16FlyString;
@@ -32,8 +34,6 @@ use std::ffi::c_void;
 use std::sync::Arc;
 
 unsafe extern "C" {
-    /// Publishes the presentational hints of `element` to the style engine.
-    fn web_css_publish_presentational_hints(element: &NodeCell);
     /// Holds back scripts, microtasks and animation events until the epoch ends.
     fn web_css_enter_style_stabilization_epoch(document: &NodeCell);
     fn web_css_leave_style_stabilization_epoch(document: &NodeCell);
@@ -60,6 +60,9 @@ pub(crate) struct DocumentStyle {
     script_matched_dark_color_scheme: Cell<bool>,
     dark_color_scheme_query_generation: Cell<u64>,
     style_sheets_match_dark_color_scheme: Cell<Option<bool>>,
+
+    /// The colors that the link, alink and vlink attributes of the document's body elements give its links.
+    pub(crate) link_colors: Cell<LinkColors>,
 
     elements_with_dirty_style_attributes: WeakElementIds,
     elements_with_dirty_svg_presentation_attribute_style: WeakElementIds,
@@ -90,6 +93,7 @@ impl Default for DocumentStyle {
             script_matched_dark_color_scheme: Cell::default(),
             dark_color_scheme_query_generation: Cell::default(),
             style_sheets_match_dark_color_scheme: Cell::default(),
+            link_colors: Cell::default(),
             elements_with_dirty_style_attributes: RefCell::default(),
             elements_with_dirty_svg_presentation_attribute_style: RefCell::default(),
             elements_with_unreported_style_attributes: RefCell::default(),
@@ -346,10 +350,9 @@ fn flush_dirty_svg_presentation_attribute_styles(main_thread: &mut MainThread<'_
     let elements = style_of(&document)
         .elements_with_dirty_svg_presentation_attribute_style
         .take();
-    visit_connected_elements(main_thread, document, elements, &mut |_, element| {
+    visit_connected_elements(main_thread, document, elements, &mut |main_thread, element| {
         flush_deferred_style_change_event(document);
-        // SAFETY: The element is live.
-        unsafe { web_css_publish_presentational_hints(element.cell()) };
+        publish_presentational_hints(main_thread, element);
     });
 }
 

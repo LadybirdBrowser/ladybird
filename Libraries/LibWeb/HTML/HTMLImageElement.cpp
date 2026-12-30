@@ -210,9 +210,6 @@ double run_image_step(DOM::Node* node, DOM::RustFFI::ImageStep step, size_t stri
     }
     case DOM::RustFFI::ImageStep::MediaMatchesTheEnvironment:
         return CSS::RustMediaList::parse(Utf16String::from_raw(string)).evaluate(node->document());
-    case DOM::RustFFI::ImageStep::RepublishPresentationalHints:
-        CSS::republish_presentational_hints(as<DOM::Element>(*node));
-        return 0;
     case DOM::RustFFI::ImageStep::DevicePixelRatio:
         // https://html.spec.whatwg.org/multipage/images.html#select-an-image-source-from-a-source-set
         // 5. Let devicePixelRatio be 1.0.

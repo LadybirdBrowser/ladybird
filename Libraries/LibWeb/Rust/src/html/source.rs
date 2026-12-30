@@ -10,13 +10,14 @@
 //! The steps of a source element that concern its parent: the media element whose resource selection algorithm it
 //! feeds, and the picture element whose img elements it gives image sources and dimensions to.
 
+use crate::css::style::presentational_hints::republish_presentational_hints;
 use crate::dom::element::as_element;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
-use crate::html::html_image_element::{dimension_attribute_source, republish_presentational_hints};
+use crate::html::html_image_element::dimension_attribute_source;
 use crate::html::image::update_the_image_data_for_relevant_mutation;
 use crate::html::image_hooks::IMAGE_CONTINUATION_RESTART_ANIMATIONS;
 use crate::html::media;

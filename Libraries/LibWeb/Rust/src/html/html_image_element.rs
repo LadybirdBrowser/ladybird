@@ -11,6 +11,7 @@
 //! An img element whose image is known not to render shows its alternative text in a shadow tree instead. The img element
 //! of an image document fits its viewport, and a click shows it at its natural size. Its image requests are in image.rs.
 
+use crate::css::style::presentational_hints::republish_presentational_hints;
 use crate::dom::dispatch::mouse_event_facts;
 use crate::dom::event::{EventCell, EventRef};
 use crate::dom::shadow_root::create_user_agent_shadow_root;
@@ -36,7 +37,6 @@ use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_BROKEN;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_UNAVAILABLE;
-use crate::dom::hooks::ImageStep;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
@@ -143,11 +143,6 @@ pub(super) fn set_dimension_attribute_source(main_thread: &mut MainThread<'_>, i
 pub(super) fn update_dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef) {
     let source = source_set::select_dimension_attribute_source(main_thread, img);
     set_dimension_attribute_source(main_thread, img, source);
-}
-
-/// Has style map the presentational hints of `element` again.
-pub(crate) fn republish_presentational_hints(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    hooks::image_step(main_thread, element, ImageStep::RepublishPresentationalHints, 0, None);
 }
 
 pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, img: NodeRef) {

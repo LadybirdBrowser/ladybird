@@ -9,7 +9,6 @@
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Parser/RustSyntaxParsing.h>
 #include <LibWeb/CSS/Parser/SyntaxParsing.h>
-#include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/RustRule.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>
@@ -39,20 +38,6 @@ TEST_CASE(native_import_resource_owner_retains_rules_without_cssom)
     EXPECT(!import->loaded_style_sheet());
     EXPECT(!import->parent_style_sheet());
     EXPECT_EQ(import->loading_state(), StyleSheetState::LoadingState::Unloaded);
-}
-
-TEST_CASE(style_engine_expands_presentation_hint_shorthands_in_rust)
-{
-    StyleEngine engine;
-    auto node = engine.mint_style_node();
-    auto inherited = parse_css_value(ParsingParams {}, "inherit"sv, PropertyID::Border);
-    Vector<PresentationalHint> hints { PresentationalHint { PropertyID::Border, inherited } };
-    engine.set_element_presentational_hint_properties(node, StyleEngineFFI::FfiElementDeclarationKind::PresentationalHint, hints);
-    EXPECT(!engine.css_transitions_may_observe_style_changes());
-    Vector<PresentationalHint> transition_hints { PresentationalHint { PropertyID::TransitionDuration, inherited } };
-    engine.set_element_presentational_hint_properties(node, StyleEngineFFI::FfiElementDeclarationKind::PresentationalHint, transition_hints);
-    EXPECT(engine.css_transitions_may_observe_style_changes());
-    engine.set_element_presentational_hint_properties(node, StyleEngineFFI::FfiElementDeclarationKind::PresentationalHint, {});
 }
 
 static void compare_parsed_syntax_serialization(Utf16View source, Utf16View expected)

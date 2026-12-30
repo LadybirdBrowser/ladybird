@@ -31,7 +31,6 @@ set(SOURCES
     CSS/Invalidation/EmbeddedContentInvalidator.cpp
     CSS/Invalidation/ElementStateInvalidator.cpp
     CSS/Invalidation/FormControlInvalidator.cpp
-    CSS/Invalidation/LinkInvalidator.cpp
     CSS/Invalidation/MediaQueryInvalidator.cpp
     CSS/MediaList.cpp
     CSS/Parser/ErrorReporter.cpp

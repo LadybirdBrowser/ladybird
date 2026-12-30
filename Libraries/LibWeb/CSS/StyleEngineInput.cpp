@@ -121,64 +121,6 @@ static DOM::Element const* hovered_element_of(DOM::Node const* node)
     return node->parent_element().ptr();
 }
 
-void StyleEngineFFI::web_css_publish_presentational_hints(DOM::Node const* element)
-{
-    publish_presentational_hints(const_cast<DOM::Element&>(as<DOM::Element>(*element)));
-}
-
-void publish_presentational_hints(DOM::Element& element)
-{
-    // OPTIMIZATION: Rust already has all the hints for SVG elements without link hints.
-    if (element.is_svg_element()
-        && !element.matches_link_pseudo_class()
-        && !element.matches_visited_pseudo_class()) {
-        if (auto* engine = style_engine_for_published(element)) {
-            StyleEngineFFI::style_engine_publish_svg_presentation_attributes(engine->host(), &element);
-            return;
-        }
-    }
-    StyleComputer::collect_presentational_hint_properties({ element });
-}
-
-// An element's hints move when something beside its own attributes that they are mapped from
-// moves: the table a cell is under, the <source> an image takes its dimensions from, the body's
-// link colours for a link, an input entering or leaving the Image Button state. Publish them again.
-void republish_presentational_hints(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for_identified(element);
-    if (!style_engine)
-        return;
-    publish_presentational_hints(element);
-    // The hints moved, and so does the style they are cascaded into.
-    record_element_declarations_changed(element, ElementDeclarationKind::SvgPresentationAttribute, true, true);
-}
-
-void StyleEngineFFI::web_css_republish_active_link_color_hint(DOM::Node const* element)
-{
-    if (element->document().active_link_color().has_value())
-        republish_presentational_hints(const_cast<DOM::Element&>(as<DOM::Element>(*element)));
-}
-
-// Whether the element has hints to publish that come from beside its own presentational attributes.
-static bool element_has_presentational_hints_from_context(DOM::Element const& element, bool is_link)
-{
-    if (element.is_svg_element())
-        return true;
-    // A table cell can take hints from its table's border and cellpadding, and an image from its
-    // <picture>'s <source>, without a presentational attribute of its own.
-    if (element.namespace_uri() == Namespace::HTML && first_is_one_of(element.local_name(), HTML::TagNames::td, HTML::TagNames::th, HTML::TagNames::img))
-        return true;
-    // A body takes its margins from its frame's marginwidth and marginheight.
-    if (is<HTML::HTMLBodyElement>(element)) {
-        if (auto navigable = element.document().navigable(); navigable && navigable->container()
-            && (navigable->container()->has_attribute(HTML::AttributeNames::marginwidth) || navigable->container()->has_attribute(HTML::AttributeNames::marginheight)))
-            return true;
-    }
-    // A body's link, vlink and alink attributes are presentational hints on every link, by the
-    // link's :link, :visited and :active state.
-    return is_link && (element.document().normal_link_color().has_value() || element.document().visited_link_color().has_value() || element.document().active_link_color().has_value());
-}
-
 static void set_replaced_content_input(StyleEngine& style_engine, StyleNodeID node, StyleEngineFFI::FfiReplacedContentInputKind kind, u8 present, u32 first, u32 second = 0, u32 third = 0, u32 fourth = 0)
 {
     u32 const values[] { first, second, third, fourth };
@@ -333,10 +275,6 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
     // NB: Whether scripting is enabled is asked here, as the facts are, rather than across the boundary once more.
     if (element.local_name() == HTML::TagNames::noscript && element.document().is_scripting_enabled())
         facts->answers |= ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX;
-    // arrival_states() has already tested :link and :visited for this element.
-    bool const is_link = facts->states & (static_cast<u64>(1) << to_underlying(FfiStateFact::AnyLink));
-    if (element_has_presentational_hints_from_context(element, is_link))
-        facts->answers |= ARRIVAL_ANSWERS_HINTS_FROM_CONTEXT;
     if (element.has_inline_style_declarations())
         facts->answers |= ARRIVAL_ANSWERS_HAS_INLINE_STYLE;
 }
@@ -346,8 +284,6 @@ void StyleEngineFFI::web_css_publish_element_beside_row(DOM::Node const* element
     auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*element_node));
     if ((publishes & BESIDE_ROW_PARTS_AND_INLINE_STYLE) && element.has_inline_style_declarations())
         record_element_inline_style_properties(element);
-    if (publishes & BESIDE_ROW_HINTS)
-        publish_presentational_hints(element);
     if (publishes & BESIDE_ROW_REPLACED_CONTENT)
         publish_element_replaced_content_input(element, element.document().style_computer().style_engine());
 }
@@ -404,7 +340,7 @@ void StyleEngineFFI::web_css_republish_context_of_moved_subtree(DOM::Node const*
         // A table cell's hints come from the table it is now under.
         if (auto* descendant = as_if<DOM::Element>(node); descendant && descendant->namespace_uri() == Namespace::HTML && descendant->style_node_id() != no_style_node
             && first_is_one_of(descendant->local_name(), HTML::TagNames::td, HTML::TagNames::th))
-            republish_presentational_hints(*descendant);
+            StyleEngineFFI::style_engine_republish_presentational_hints(descendant);
         return TraversalDecision::Continue;
     });
 
@@ -430,19 +366,7 @@ static void record_element_inline_style_properties(DOM::Element& element)
     style_engine->set_element_inline_style_properties(element.style_node_id(), element.inline_style_declarations());
 }
 
-// The hints an element's attributes map to, published at its arrival, wherever what they are mapped
-// from moves, and from where the cascade collects them.
-void record_element_presentational_hint_properties(DOM::Element& element, ReadonlySpan<PresentationalHint> hints)
-{
-    auto* style_engine = style_engine_for_published(element);
-    if (!style_engine)
-        return;
-    // NB: The SvgPresentationAttribute kind is the one whose declarations the engine takes as
-    //     current: every element's hints are published where they move.
-    style_engine->set_element_presentational_hint_properties(element.style_node_id(), StyleEngineFFI::FfiElementDeclarationKind::SvgPresentationAttribute, hints);
-}
-
-void record_element_declarations_changed(DOM::Element& element, ElementDeclarationKind kind, bool had_declarations, bool has_declarations)
+void record_element_inline_style_changed(DOM::Element& element, bool had_declarations, bool has_declarations)
 {
     element.document().flush_deferred_style_change_event();
     auto* style_engine = style_engine_for_published(element);
@@ -460,10 +384,7 @@ void record_element_declarations_changed(DOM::Element& element, ElementDeclarati
         .new_block = has_declarations ? 1u : 0u,
     });
 
-    // The properties the block covers are published from wherever the block is built. Inline style
-    // is built here, because the CSSOM object is the block; a hint is built by the cascade.
-    if (kind == ElementDeclarationKind::InlineStyle)
-        record_element_inline_style_properties(element);
+    record_element_inline_style_properties(element);
 }
 
 static Parser::ValueParserFFI::NativeStyleSheet const* native_of(StyleSheetState const* sheet)
@@ -794,7 +715,7 @@ void record_element_attribute_changed(DOM::Element& element, Utf16FlyString cons
     // A table's border and cellpadding attributes move its cells' border and padding hints.
     if ((name == HTML::AttributeNames::border || name == HTML::AttributeNames::cellpadding) && is<HTML::HTMLTableElement>(element)) {
         element.for_each_in_subtree_of_type<HTML::HTMLTableCellElement>([](auto& cell) {
-            republish_presentational_hints(cell);
+            StyleEngineFFI::style_engine_republish_presentational_hints(&cell);
             return TraversalDecision::Continue;
         });
     }

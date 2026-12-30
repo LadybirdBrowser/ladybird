@@ -376,43 +376,6 @@ bool Element::attribute_is_presentational_hint(Utf16FlyString const& name) const
     return RustFFI::rust_dom_element_is_presentational_hint(this, name.raw_identity());
 }
 
-void Element::append_presentational_hints(Vector<CSS::PresentationalHint>& hints) const
-{
-    auto append_link_color = [&](Color color) {
-        hints.append({ CSS::PropertyID::Color, CSS::RustStyleValueHandle { CSS::StyleValueFFI::rust_style_value_create_legacy_color(color.value()) } });
-    };
-
-    // https://html.spec.whatwg.org/multipage/rendering.html#the-page
-    // When a body element has a link attribute, its value is expected to be parsed using the rules for parsing a legacy
-    // color value, and if that does not return failure, the user agent is expected to treat the attribute as a
-    // presentational hint setting the 'color' property of any element in the Document matching the :link pseudo-class
-    // to the resulting color.
-    if (matches_link_pseudo_class()) {
-        if (auto const& link_color = document().normal_link_color(); link_color.has_value())
-            append_link_color(*link_color);
-    }
-
-    // When a body element has a vlink attribute, its value is expected to be parsed using the rules for parsing a
-    // legacy color value, and if that does not return failure, the user agent is expected to treat the attribute as a
-    // presentational hint setting the 'color' property of any element in the Document matching the :visited
-    // pseudo-class to the resulting color.
-    if (matches_visited_pseudo_class()) {
-        if (auto const& visited_link_color = document().visited_link_color(); visited_link_color.has_value())
-            append_link_color(*visited_link_color);
-    }
-
-    // When a body element has an alink attribute, its value is expected to be parsed using the rules for parsing a
-    // legacy color value, and if that does not return failure, the user agent is expected to treat the attribute as a
-    // presentational hint setting the 'color' property of any element in the Document matching the :active pseudo-class
-    // and either the :link pseudo-class or the :visited pseudo-class to the resulting color.
-    if (is_being_activated() && (matches_link_pseudo_class() || matches_visited_pseudo_class())) {
-        if (auto const& active_link_color = document().active_link_color(); active_link_color.has_value())
-            append_link_color(*active_link_color);
-    }
-
-    RustFFI::rust_dom_element_append_presentational_hints(this, &hints);
-}
-
 bool RustFFI::web_dom_content_blocker_has_cosmetic_rules()
 {
     return ContentBlocker::the().has_cosmetic_rules();
@@ -561,9 +524,8 @@ void Element::set_inline_style(GC::Ptr<CSS::CSSStyleProperties> style)
     // hands its inner elements a style object directly, and an `<input>`'s placeholder swaps
     // between two of them as it becomes shown or hidden. That is the same input as writing a style
     // attribute, and nothing else tells the engine about it.
-    CSS::record_element_declarations_changed(
+    CSS::record_element_inline_style_changed(
         *this,
-        CSS::ElementDeclarationKind::InlineStyle,
         had_declarations,
         style && !CSS::Parser::ValueParserFFI::rust_declaration_block_is_empty(style->declarations()));
 }
@@ -626,7 +588,7 @@ void Element::did_update_inline_style()
     RustFFI::rust_dom_queue_an_attribute_mutation_record(this, &facts);
 
     if (!document().suppresses_attribute_style_invalidation())
-        CSS::record_element_declarations_changed(*this, CSS::ElementDeclarationKind::InlineStyle, had_style_attribute, true);
+        CSS::record_element_inline_style_changed(*this, had_style_attribute, true);
     bump_dom_tree_version();
 }
 

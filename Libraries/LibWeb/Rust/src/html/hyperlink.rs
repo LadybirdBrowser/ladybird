@@ -13,6 +13,7 @@
 //! The a and area elements keep their url and their relList DOMTokenList in a payload. The SVG and MathML a elements,
 //! which are rare, keep their url in the rare extras of the node, as their classes have no payload that Rust defines.
 
+use crate::css::element_states::hyperlink_state_changed;
 use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::OnceCell;
@@ -371,7 +372,7 @@ fn set_the_url(main_thread: &mut MainThread<'_>, element: NodeRef) {
 
     // NB: Whether the element matches :local-link can follow its url.
     if invalidates_style && state.get() != old_url.as_ref() {
-        hooks::hyperlink_state_changed(main_thread, element);
+        hyperlink_state_changed(main_thread, element);
     }
 }
 
@@ -447,7 +448,7 @@ pub(crate) fn href_attribute_changed(main_thread: &mut MainThread<'_>, element: 
         state.invalidates_style_after_url_change.set(false);
     }
     update_hover_link(main_thread, element);
-    hooks::hyperlink_state_changed(main_thread, element);
+    hyperlink_state_changed(main_thread, element);
 }
 
 /// Runs `steps` with the url of `element`, an element that creates hyperlinks, once it is reinitialized, unless it is

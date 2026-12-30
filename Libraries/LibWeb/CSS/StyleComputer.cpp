@@ -223,41 +223,6 @@ JsonValue StyleComputer::collect_devtools_applied_style_rules(Layout::BegunRead 
     });
 }
 
-Vector<PresentationalHint> StyleComputer::collect_presentational_hint_properties(DOM::AbstractElement abstract_element)
-{
-    Vector<PresentationalHint> properties;
-    if (abstract_element.pseudo_element().has_value())
-        return properties;
-
-    auto& element = abstract_element.element();
-    element.append_presentational_hints(properties);
-    if (properties.size() > 1) {
-        if (properties.size() <= 16) {
-            for (size_t i = properties.size(); i > 0; --i) {
-                auto property_id = properties[i - 1].property_id;
-                for (size_t j = i; j < properties.size(); ++j) {
-                    if (properties[j].property_id == property_id) {
-                        properties.remove(i - 1);
-                        break;
-                    }
-                }
-            }
-        } else {
-            HashTable<CSS::PropertyID> seen_properties;
-            for (size_t i = properties.size(); i > 0; --i) {
-                if (seen_properties.set(properties[i - 1].property_id) != AK::HashSetResult::InsertedNewEntry)
-                    properties.remove(i - 1);
-            }
-        }
-    }
-    // Which properties a hint decides is a fact about the element, and this is the one place that
-    // knows it: mapping the attributes needs the element fully built, and for a table cell it needs
-    // the table's computed style, so it cannot be done when the element arrives.
-    // NB: The style engine ignores hints that are the ones it has.
-    record_element_presentational_hint_properties(element, properties);
-    return properties;
-}
-
 CSSPixels StyleComputer::default_user_font_size()
 {
     // FIXME: This value should be configurable by the user.
