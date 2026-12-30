@@ -3764,7 +3764,13 @@ void ServiceWorkerRegistry::store_changed_registrations()
 // https://w3c.github.io/ServiceWorker/#user-agent-shutdown
 void ServiceWorkerRegistry::store_registration(Registration& registration)
 {
-    registration.last_write = UnixDateTime::now();
+    // A stored registration's time is the last successful write. Advancing
+    // it on a failed save would give a time filter different answers before
+    // and after restart. A clock rollback must not move a registration
+    // out of a pending timed clear either.
+    auto last_write = max(registration.last_write, UnixDateTime::now());
+    if (!registration.is_stored)
+        registration.last_write = last_write;
     auto* store = m_session.service_worker_store.ptr();
     if (!store)
         return;
@@ -3809,7 +3815,7 @@ void ServiceWorkerRegistry::store_registration(Registration& registration)
         .navigation_preload_enabled = registration.navigation_preload_enabled,
         .navigation_preload_header_value = registration.navigation_preload_header_value,
         .last_update_check_time = registration.last_update_check_time,
-        .last_write = registration.last_write,
+        .last_write = last_write,
         .waiting_worker = stored_worker(registration.waiting_worker, false),
         .active_worker = stored_worker(registration.active_worker, true),
     };
@@ -3827,10 +3833,11 @@ void ServiceWorkerRegistry::store_registration(Registration& registration)
     for (auto const* worker : workers_whose_script_resources_are_new)
         new_script_resources.append({ .worker_id = worker->id, .script_resources = worker->script_resources.span() });
     if (auto result = store->put_registration(stored_registration, new_script_resources); result.is_error()) {
-        warnln("Unable to store the service worker registration for the scope {}, which goes when the browser exits: {}", registration.scope_url, result.error());
+        warnln("Unable to save changes to the service worker registration for the scope {}: {}", registration.scope_url, result.error());
         return;
     }
     registration.is_stored = true;
+    registration.last_write = last_write;
 
     // NB: The store holds the script resource maps from here on.
     for (auto* worker : workers_whose_script_resources_are_new) {
