@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<audio id="audio"></audio>
+<script src="../include.js"></script>
+<script src="HTMLMediaElement-include.js"></script>
+<script src="media-source-generated-opus-include.js"></script>
+<script>
+    // Once playback has reached the end of a full buffer, seeking back to a position that was evicted must allow the
+    // buffered data ahead of that position to be evicted, so that the data at the position can be appended again.
+    asyncTest(done => {
+        function fail(name, error) {
+            println(`FAIL: ${name}: ${error}`);
+            done();
+        }
+
+        const audio = document.getElementById("audio");
+        const mediaSource = new MediaSource();
+        audio.src = URL.createObjectURL(mediaSource);
+
+        mediaSource.addEventListener("sourceopen", async () => {
+            try {
+                const sourceBuffer = mediaSource.addSourceBuffer('audio/webm;codecs="opus"');
+                await appendAndWait(sourceBuffer, generatedOpusInitializationSegment());
+
+                const FRAME_SIZE = 1000;
+                const FRAMES_PER_CLUSTER = 1000;
+                const appendCluster = index => appendAndWait(sourceBuffer, generatedOpusCluster(index * FRAMES_PER_CLUSTER, new Array(FRAMES_PER_CLUSTER).fill(FRAME_SIZE)));
+                const clustersThatFit = Math.floor(AUDIO_SOURCE_BUFFER_CAPACITY / (FRAMES_PER_CLUSTER * (FRAME_SIZE + BUFFERED_BYTES_PER_FRAME)));
+                for (let i = 0; i < clustersThatFit; i++)
+                    await appendCluster(i);
+
+                const seekToEndOfBuffer = async () => {
+                    audio.currentTime = sourceBuffer.buffered.end(0) - 1;
+                    await new Promise(resolve => audio.addEventListener("seeked", resolve, { once: true }));
+                };
+                await seekToEndOfBuffer();
+                await appendCluster(clustersThatFit);
+                await seekToEndOfBuffer();
+                println(`played to the end: ${timeRangesToString(sourceBuffer.buffered, 3)}`);
+
+                audio.currentTime = 0;
+                await new Promise(resolve => audio.addEventListener("seeking", resolve, { once: true }));
+                const seeked = new Promise(resolve => audio.addEventListener("seeked", resolve, { once: true }));
+                try {
+                    await appendCluster(0);
+                } catch (e) {
+                    println(`append after seeking back threw ${e.name}`);
+                    done();
+                    return;
+                }
+                await seeked;
+                println(`seeked back: ${timeRangesToString(sourceBuffer.buffered, 3)}`);
+                done();
+            } catch (e) {
+                fail("sourceopen handler", e);
+            }
+        }, { once: true });
+    });
+</script>

@@ -110,6 +110,7 @@ struct TrackData {
     delivered_end_of_stream: bool,
 
     run_ending_with_last_appended_frame: Option<usize>,
+    reader_seeked_since_last_appended_run_began: bool,
     last_delivered_codec_configuration: Option<Box<[u8]>>,
     last_appended_codec_configuration: Option<Box<[u8]>>,
     codec_configuration_of_dropped_frame: Option<Box<[u8]>>,
@@ -137,6 +138,7 @@ impl TrackData {
             highest_delivered_presentation_end: None,
             delivered_end_of_stream: false,
             run_ending_with_last_appended_frame: None,
+            reader_seeked_since_last_appended_run_began: false,
             last_delivered_codec_configuration: None,
             last_appended_codec_configuration: None,
             codec_configuration_of_dropped_frame: None,
@@ -537,6 +539,7 @@ impl SourceBufferDemuxer {
             data.cursor.run = min(data.cursor.run.wrapping_add(1), data.runs.len().wrapping_sub(1));
         }
         data.run_ending_with_last_appended_frame = Some(insert_index);
+        data.reader_seeked_since_last_appended_run_began = false;
 
         self.buffered_data_changed_while_locked(&mut state);
     }
@@ -869,7 +872,9 @@ impl SourceBufferDemuxer {
             range.start = min(range.start, timestamp);
             range.end = max(range.end, timestamp);
         };
-        if let Some(presentation_timestamp) = data.cursor.presentation_timestamp {
+        if let Some(presentation_timestamp) = data.cursor.presentation_timestamp
+            && !Self::reader_has_yet_to_seek_to_while_locked(state, data, current_time)
+        {
             include(presentation_timestamp);
         }
         // A reader's first read follows a seek to the playback position, and a later seek can move its cursor back to a
@@ -885,6 +890,50 @@ impl SourceBufferDemuxer {
             include(cursor_of_a_reader_seeking_now.presentation_timestamp.unwrap());
         }
         range
+    }
+
+    fn range_being_played_while_locked(state: &State, data: &TrackData, current_time: Duration) -> Option<Range> {
+        // Playback stalls at the end of a range, or slightly past it when another track's data reaches further.
+        let maximum_gap = Self::maximum_time_range_gap(data);
+        let range_at = |timestamp: Duration| {
+            data.track_buffer_ranges
+                .iter()
+                .find(|range| range.start <= timestamp && timestamp <= range.end + maximum_gap)
+                .copied()
+        };
+        if let Some(range) = range_at(current_time) {
+            return Some(range);
+        }
+
+        let mut cursor = Cursor::default();
+        if !Self::move_cursor_to_presentation_time_while_locked(state, data, &mut cursor, current_time) {
+            return None;
+        }
+        range_at(cursor.presentation_timestamp.unwrap())
+    }
+
+    // Reads stay within one buffered range, so a cursor in another range than the playback position is left over from
+    // before a seek. It stays there for as long as the data at the seek's target is missing.
+    fn reader_has_yet_to_seek_to_while_locked(state: &State, data: &TrackData, current_time: Duration) -> bool {
+        let Some(timestamp) = data.cursor.presentation_timestamp else {
+            return false;
+        };
+        Self::range_being_played_while_locked(state, data, current_time)
+            .is_none_or(|range| timestamp < range.start || timestamp > range.end)
+    }
+
+    // Data may be appended at a seek's target ahead of the seek, so the last appended run is only given up once a seek
+    // has gone elsewhere.
+    fn last_appended_run_is_evictable_while_locked(state: &State, data: &TrackData, current_time: Duration) -> bool {
+        let Some(run_index) = data.run_ending_with_last_appended_frame else {
+            return false;
+        };
+        let seeked = data.reader_seeked_since_last_appended_run_began
+            || Self::reader_has_yet_to_seek_to_while_locked(state, data, current_time);
+        let run = &data.runs[run_index];
+        seeked
+            && Self::range_being_played_while_locked(state, data, current_time)
+                .is_none_or(|range| run.presentation_end < range.start || run.presentation_start > range.end)
     }
 
     fn run_ends_at_last_appended_frame(data: &TrackData, run_index: usize) -> bool {
@@ -1031,10 +1080,11 @@ impl SourceBufferDemuxer {
         let data = &state.tracks[self.track_index(track)];
 
         let protected_end = Self::protected_presentation_range_while_locked(&state, data, current_time).end;
+        let may_evict_last_appended_run = Self::last_appended_run_is_evictable_while_locked(&state, data, current_time);
         let mut evictable_frames = Vec::new();
         let mut bytes: usize = 0;
         for run_index in (0..data.runs.len()).rev() {
-            if Self::run_ends_at_last_appended_frame(data, run_index) {
+            if Self::run_ends_at_last_appended_frame(data, run_index) && !may_evict_last_appended_run {
                 break;
             }
             let frames = &data.runs[run_index].frames;
@@ -1462,6 +1512,7 @@ impl SourceBufferDemuxer {
             state.tracks[index].cursor = cursor;
             if moved {
                 let data = &mut state.tracks[index];
+                data.reader_seeked_since_last_appended_run_began = true;
                 data.read_anchor = Some(timestamp);
                 data.highest_delivered_presentation_end = None;
                 data.delivered_end_of_stream = false;
