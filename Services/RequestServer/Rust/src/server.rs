@@ -27,7 +27,7 @@ use libipc_rust::{Arrival, Connection, EndpointMessage, MAX_MESSAGE_ATTACHMENT_C
 use liburl_rust::{BasicParseOptions, Url};
 use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 use crate::aia::clear_aia_state;
 use crate::alternative_services::AlternativeServiceCache;
@@ -84,6 +84,15 @@ pub const MAXIMUM_FINISHING_WEBSOCKET_SIZE_PER_SITE: u64 = 32 * 1024 * 1024;
 const MINIMUM_FINISHING_WEBSOCKET_SIZE: u64 = 128 * 1024;
 const MAXIMUM_CONNECTIONS_PER_HOST: c_long = 6;
 
+/// The certificates of the system, which the UI process sends.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SystemCertificates {
+    Awaited,
+    Arrived,
+    /// The UI process couldn't read the store of the roots.
+    Unavailable,
+}
+
 pub struct Options {
     /// Where statistics about the process are logged, if anywhere.
     pub stats_log: Option<StatsLog>,
@@ -93,6 +102,8 @@ pub struct Options {
     pub certificate_path: Option<CString>,
     /// Whether names under the "test" top-level domain are this machine.
     pub is_test_mode: bool,
+    /// Whether the UI process sends the certificates of the system, which connections then wait for.
+    pub waits_for_system_certificates: bool,
     /// The local files that stand in for the responses of some URLs.
     pub resource_substitutions: Option<ResourceSubstitutionMap>,
     /// Whether libcurl wakes every transfer that waits for a connection once one can take more of them.
@@ -187,6 +198,8 @@ pub struct Server {
     pub proxy_configuration: RefCell<ProxyConfiguration>,
     /// The CURLOPT_RESOLVE entry of each proxy that is given by name, keyed by host and port.
     proxy_resolve_entries: RefCell<HashMap<String, String>>,
+    system_certificates: watch::Sender<SystemCertificates>,
+    system_certificates_message_count: Cell<u64>,
     /// Resolves the names of proxies with the system resolver.
     system_resolver: RefCell<Option<Rc<Resolver>>>,
 
@@ -565,6 +578,44 @@ impl request_server_control::Handler for Rc<Server> {
         Ok(())
     }
 
+    fn set_system_certificates(&mut self, message: control::SetSystemCertificates) -> Result<(), Misbehavior> {
+        let message_count = self.system_certificates_message_count.get() + 1;
+        self.system_certificates_message_count.set(message_count);
+        let state = if message.installed.is_empty() && !message.knows_all_restrictions {
+            SystemCertificates::Unavailable
+        } else {
+            SystemCertificates::Arrived
+        };
+        let this = self.this.clone();
+        tokio::task::spawn_local(async move {
+            #[cfg(windows)]
+            let trusted = crate::tls::parse_certificates_of_system(crate::tls::WindowsCertificates {
+                installed: message
+                    .installed
+                    .into_iter()
+                    .map(|certificate| (certificate.der, certificate.is_trusted_for_servers))
+                    .collect(),
+                disallowed: message.disallowed.into_iter().collect(),
+                knows_all_restrictions: message.knows_all_restrictions,
+            })
+            .await;
+            #[cfg(not(windows))]
+            drop(message);
+
+            // Newer certificates may have arrived, and been parsed first.
+            if let Some(server) = this.upgrade()
+                && server.system_certificates_message_count.get() == message_count
+            {
+                #[cfg(windows)]
+                if let Some(trusted) = trusted {
+                    crate::tls::set_certificates_of_system(trusted);
+                }
+                server.system_certificates.send_replace(state);
+            }
+        });
+        Ok(())
+    }
+
     fn connect_new_client(
         &mut self,
         new_client: control::ConnectNewClient,
@@ -928,6 +979,14 @@ impl request_server_control::Handler for Rc<Server> {
 
     fn peer_disconnected(&mut self) {
         self.is_control_open.set(false);
+        // No certificates will arrive anymore, but clients can outlive this connection.
+        self.system_certificates.send_if_modified(|state| {
+            let is_awaited = *state == SystemCertificates::Awaited;
+            if is_awaited {
+                *state = SystemCertificates::Unavailable;
+            }
+            is_awaited
+        });
         // Ending a private session closes its control connection. Stop its clients before
         // disconnecting the filters, which would otherwise let unfiltered data through.
         let private_clients: Vec<_> = self
@@ -1905,6 +1964,26 @@ impl Server {
         self.dns_settings.borrow().server_hostname.is_some()
     }
 
+    /// Whatever connects to a server that it verifies waits for this first. Without any roots, this asks for them again,
+    /// since their store may be readable by now.
+    pub async fn wait_for_newest_system_certificates(&self) {
+        let are_unavailable = *self.system_certificates.borrow() == SystemCertificates::Unavailable;
+        if are_unavailable && self.has_control_connection() {
+            self.system_certificates.send_replace(SystemCertificates::Awaited);
+            self.post_to_control(request_server_control_client::messages::NeedsSystemCertificates {});
+        }
+        self.wait_for_system_certificates().await;
+    }
+
+    pub async fn wait_for_system_certificates(&self) {
+        // NB: This fails only once the sender is gone, which this borrows.
+        let _ = self
+            .system_certificates
+            .subscribe()
+            .wait_for(|state| *state != SystemCertificates::Awaited)
+            .await;
+    }
+
     /// Resolves the host of a proxy that is given by name, so that curl does not have to.
     pub async fn resolve_proxy_host(self: &Rc<Self>, proxy: Option<&Proxy>) -> Result<(), String> {
         let Some(proxy) = proxy.filter(|proxy| proxy_is_given_by_name(proxy)) else {
@@ -2066,6 +2145,12 @@ pub async fn run(control: Transport, options: Options) {
     let mut server = Rc::new_cyclic(|this| Server {
         control,
         is_control_open: Cell::new(true),
+        system_certificates: watch::Sender::new(if options.waits_for_system_certificates {
+            SystemCertificates::Awaited
+        } else {
+            SystemCertificates::Arrived
+        }),
+        system_certificates_message_count: Cell::new(0),
         arrivals,
         options,
         this: this.clone(),

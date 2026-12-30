@@ -15,8 +15,6 @@ use std::rc::Rc;
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(any(windows, test))]
-use std::time::{Duration, Instant};
 
 use crate::aia::{AiaCollector, Peer, apply_aia_verification};
 use crate::certificate_exceptions::has_any_certificate_exception;
@@ -26,8 +24,6 @@ use crate::curl_sys::*;
 use crate::openssl::{Certificate, CertificateStore};
 use crate::openssl::{CertificateRef, VerificationContext};
 use crate::openssl_sys::*;
-#[cfg(windows)]
-use crate::system_trust_windows::certificates_trusted_by_system;
 
 // The cipher suites that browsers offer, in their order of preference.
 const TLS13_CIPHER_SUITES: [&str; 3] = [
@@ -306,7 +302,9 @@ pub fn configure_certificate_verification(easy: &Easy, collector: &Rc<AiaCollect
 #[cfg(any(windows, test))]
 pub(crate) struct WindowsCertificates {
     pub installed: Vec<(Vec<u8>, bool)>,
-    pub disallowed: Option<HashSet<Vec<u8>>>,
+    pub disallowed: HashSet<Vec<u8>>,
+    /// Whether `installed` and `disallowed` have everything that Windows distrusts or limits.
+    pub knows_all_restrictions: bool,
 }
 
 #[cfg(any(windows, test))]
@@ -316,10 +314,12 @@ pub(crate) fn mozilla_roots() -> impl Iterator<Item = &'static [u8]> {
 
 #[cfg(any(windows, test))]
 impl WindowsCertificates {
+    #[cfg(test)]
     pub fn new() -> Self {
         Self {
             installed: Vec::new(),
-            disallowed: Some(HashSet::new()),
+            disallowed: HashSet::new(),
+            knows_all_restrictions: true,
         }
     }
 
@@ -334,10 +334,7 @@ impl WindowsCertificates {
         ];
 
         let mut trusted = Vec::new();
-        let mut seen = HashSet::new();
-        if let Some(disallowed) = &self.disallowed {
-            seen.extend(disallowed.iter().map(Vec::as_slice));
-        }
+        let mut seen: HashSet<&[u8]> = self.disallowed.iter().map(Vec::as_slice).collect();
         for (der, allowed) in &self.installed {
             if *allowed
                 && seen.insert(der.as_slice())
@@ -347,8 +344,8 @@ impl WindowsCertificates {
             }
         }
 
-        // Without Disallowed, keep Windows' own trust and skip the bundle until the next daily read.
-        if self.disallowed.is_none() {
+        // The bundle could have a root that Windows distrusts or limits.
+        if !self.knows_all_restrictions {
             return trusted;
         }
 
@@ -374,36 +371,21 @@ struct SystemTrust {
     certificates: Vec<Certificate>,
     /// A store of just these certificates, which is made for the first connection that can use it.
     store: Option<CertificateStore>,
-    expiry: Option<Instant>,
 }
 
 #[cfg(any(windows, test))]
 impl SystemTrust {
-    /// As often as curl would replace a store that it caches.
-    const LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
-
     const fn new() -> Self {
         Self {
             certificates: Vec::new(),
             store: None,
-            expiry: None,
         }
     }
 
-    /// Reads the trusted certificates with `read`, if that is due.
-    fn update(&mut self, now: Instant, read: impl FnOnce() -> Vec<Certificate>) {
-        if self.expiry.is_some_and(|expiry| now < expiry) {
-            return;
-        }
-        let certificates = read();
-
-        // NB: If the certificates could not be read, keep what was read before and try again for the next connection.
-        if certificates.is_empty() {
-            return;
-        }
+    /// Connections that are made from now on trust these certificates.
+    fn replace(&mut self, certificates: Vec<Certificate>) {
         self.certificates = certificates;
         self.store = None;
-        self.expiry = Some(now + Self::LIFETIME);
     }
 
     /// Has an SSL context trust the certificates. They replace what the context trusted if `replaces_store` is set.
@@ -438,32 +420,45 @@ impl SystemTrust {
 #[cfg(windows)]
 static SYSTEM_TRUST: Mutex<SystemTrust> = Mutex::new(SystemTrust::new());
 
-/// Has another thread read the certificates that Windows trusts, which the first connection would otherwise do before
-/// its handshake. A connection that comes before they are read waits for the rest.
+/// Parses the certificates that the UI process read from Windows' stores, on another thread.
 #[cfg(windows)]
-pub fn read_certificates_of_system_ahead() {
-    // NB: Without the thread, the first connection reads them.
-    let _ = std::thread::Builder::new()
-        .name("System certificates".to_owned())
-        .spawn(|| {
-            SYSTEM_TRUST
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .update(Instant::now(), certificates_trusted_by_system);
-        });
+pub(crate) async fn parse_certificates_of_system(certificates: WindowsCertificates) -> Option<Vec<Certificate>> {
+    tokio::task::spawn_blocking(move || certificates.trusted(mozilla_roots()))
+        .await
+        .ok()
+}
+
+/// Connections that are made from now on trust these certificates.
+#[cfg(windows)]
+pub(crate) fn set_certificates_of_system(trusted: Vec<Certificate>) {
+    SYSTEM_TRUST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .replace(trusted);
+}
+
+/// Whether no server can be verified, since there are no roots to verify it with.
+pub fn has_no_roots() -> bool {
+    #[cfg(windows)]
+    return !USES_CUSTOM_ROOT_CERTIFICATES.load(Ordering::Relaxed)
+        && SYSTEM_TRUST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .certificates
+            .is_empty();
+    #[cfg(not(windows))]
+    false
 }
 
 /// curl can read the certificates that Windows trusts by itself (CURLSSLOPT_NATIVE_CA), but it then parses all of them
-/// for every connection, before the handshake starts. It also opens their stores for writing, which the system refuses
-/// to a low-integrity process, as RequestServer is in its sandbox. Opening the stores read-only still works, so we read
-/// them here, and all connections share one parsed store.
+/// for every connection, before the handshake starts. And the sandbox can keep this process from opening their stores.
+/// So the UI process reads them, and all connections share one parsed store.
 ///
 /// # Safety
 /// `ssl_context` must be a live SSL context.
 #[cfg(windows)]
 unsafe fn trust_certificates_of_system(ssl_context: *mut SSL_CTX) {
     let mut system_trust = SYSTEM_TRUST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    system_trust.update(Instant::now(), certificates_trusted_by_system);
 
     // NB: A custom certificate is only trusted by the handles that set it, so those handles can't share a store. They
     //     trust the certificates of the system as well.
@@ -631,9 +626,6 @@ mod tests {
     }
 
     fn system_certificates(count: usize) -> Vec<Certificate> {
-        #[cfg(windows)]
-        let certificates: Vec<_> = certificates_trusted_by_system().into_iter().take(count).collect();
-        #[cfg(not(windows))]
         let certificates = WindowsCertificates::new().trusted(mozilla_roots().take(count));
         assert_eq!(certificates.len(), count);
         certificates
@@ -642,7 +634,7 @@ mod tests {
     #[test]
     fn connections_share_one_store_of_system_certificates() {
         let mut system_trust = SystemTrust::new();
-        system_trust.update(Instant::now(), || system_certificates(2));
+        system_trust.replace(system_certificates(2));
 
         let (first, second) = (Context::new(), Context::new());
         let store_of_second = second.store();
@@ -665,7 +657,7 @@ mod tests {
     #[test]
     fn connections_with_custom_certificates_keep_stores_of_their_own() {
         let mut system_trust = SystemTrust::new();
-        system_trust.update(Instant::now(), || system_certificates(2));
+        system_trust.replace(system_certificates(2));
 
         let context = Context::new();
         let own_store = context.store();
@@ -679,48 +671,21 @@ mod tests {
     }
 
     #[test]
-    fn system_certificates_are_reread_once_they_expire() {
+    fn replaced_system_certificates_apply_to_later_connections() {
         let mut system_trust = SystemTrust::new();
-        let start = Instant::now();
-        system_trust.update(start, || system_certificates(1));
-        let before = Context::new();
-        before.trust(&mut system_trust, true);
-
-        system_trust.update(start + SystemTrust::LIFETIME / 2, || {
-            unreachable!("nothing has expired")
-        });
-        system_trust.update(start + SystemTrust::LIFETIME, || system_certificates(2));
-        let after = Context::new();
-        after.trust(&mut system_trust, true);
-        assert_eq!(before.trusted_certificate_count(), 1);
-        assert_eq!(after.trusted_certificate_count(), 2);
-    }
-
-    #[test]
-    fn failed_read_of_system_certificates_is_not_kept() {
-        let mut system_trust = SystemTrust::new();
-        let start = Instant::now();
-        system_trust.update(start, Vec::new);
         let context = Context::new();
         let own_store = context.store();
         context.trust(&mut system_trust, true);
         assert_eq!(context.store(), own_store);
 
-        // The next connection tries again.
-        system_trust.update(start, || system_certificates(2));
-        context.trust(&mut system_trust, true);
-        assert_eq!(context.trusted_certificate_count(), 2);
-
-        // A failed reread leaves what was read before in place, and the next connection tries again as well.
-        let expiry = start + SystemTrust::LIFETIME;
-        system_trust.update(expiry, Vec::new);
-        let context = Context::new();
-        context.trust(&mut system_trust, true);
-        assert_eq!(context.trusted_certificate_count(), 2);
-        system_trust.update(expiry, || system_certificates(1));
-        let context = Context::new();
-        context.trust(&mut system_trust, true);
-        assert_eq!(context.trusted_certificate_count(), 1);
+        system_trust.replace(system_certificates(1));
+        let before = Context::new();
+        before.trust(&mut system_trust, true);
+        system_trust.replace(system_certificates(2));
+        let after = Context::new();
+        after.trust(&mut system_trust, true);
+        assert_eq!(before.trusted_certificate_count(), 1);
+        assert_eq!(after.trusted_certificate_count(), 2);
     }
 
     // A test CA and its two certificates for server.test, one for server authentication and one for client authentication.
@@ -751,7 +716,7 @@ mod tests {
             ) -> c_int;
         }
         let mut trust = SystemTrust::new();
-        trust.update(Instant::now(), || certificates);
+        trust.replace(certificates);
         let context = Context::new();
         context.trust(&mut trust, true);
         let leaf = Certificate::from_der(&decode(leaf)).unwrap();
@@ -903,7 +868,7 @@ mod tests {
     fn disallowed_bundled_root_is_not_trusted() {
         let root = decode(ROOT);
         let mut windows = WindowsCertificates::new();
-        windows.disallowed.as_mut().unwrap().insert(root.clone());
+        windows.disallowed.insert(root.clone());
         assert_eq!(
             verify_server(windows.trusted([root.as_slice()])),
             X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY
@@ -914,7 +879,7 @@ mod tests {
     fn disallowed_installed_root_is_not_trusted() {
         let root = decode(ROOT);
         let mut windows = WindowsCertificates::new();
-        windows.disallowed.as_mut().unwrap().insert(root.clone());
+        windows.disallowed.insert(root.clone());
         windows.installed.push((root, true));
         assert_eq!(
             verify_server(windows.trusted([])),
@@ -923,18 +888,21 @@ mod tests {
     }
 
     #[test]
-    fn unreadable_disallowed_store_leaves_only_windows_trust() {
+    fn unknown_restrictions_leave_only_windows_trust() {
         let root = decode(ROOT);
         let mut windows = WindowsCertificates::new();
-        windows.disallowed = None;
+        windows.knows_all_restrictions = false;
         assert_eq!(
             verify_server(windows.trusted([root.as_slice()])),
             X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY
         );
-        windows.installed.push((root, true));
+        windows.installed.push((root.clone(), true));
         let certificates = windows.trusted(mozilla_roots());
         assert_eq!(certificates.len(), 1);
         assert_eq!(verify_server(certificates), X509_V_OK);
+
+        windows.disallowed.insert(root);
+        assert!(windows.trusted(mozilla_roots()).is_empty());
     }
 
     #[test]

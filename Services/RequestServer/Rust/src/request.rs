@@ -3453,6 +3453,7 @@ impl Request {
         if self.resolved_proxy.as_ref() != Some(&self.proxy) {
             let (this, server, proxy) = (self.this.clone(), self.server.clone(), self.proxy.clone());
             tokio::task::spawn_local(async move {
+                server.wait_for_newest_system_certificates().await;
                 let result = server.resolve_proxy_host(proxy.as_ref()).await;
                 let Some(this) = this.upgrade() else {
                     return;
@@ -4038,7 +4039,9 @@ impl Request {
     fn network_error_for_failed_transfer(&self, curl_result_code: c_int) -> Requests_NetworkError {
         let mut network_error = curl_code_to_network_error(curl_result_code);
 
-        if network_error == Requests_NetworkError::SSLVerificationFailed
+        if network_error == Requests_NetworkError::SSLVerificationFailed && tls::has_no_roots() {
+            network_error = Requests_NetworkError::SSLRootCertificatesUnavailable;
+        } else if network_error == Requests_NetworkError::SSLVerificationFailed
             && let Some(aia_collector) = &self.aia_collector
             && aia_collector.is_connecting_to_proxy.get()
         {

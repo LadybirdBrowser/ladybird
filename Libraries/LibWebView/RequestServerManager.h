@@ -23,6 +23,7 @@
 #include <LibURL/URL.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/SystemCertificates.h>
 #include <RequestServer/SiteBinding.h>
 
 namespace RequestServer {
@@ -112,6 +113,8 @@ private:
     bool m_has_detached_websockets { false };
     bool m_retire_once_idle { false };
     bool m_retired { false };
+    bool m_has_system_certificates { false };
+    bool m_may_ask_for_system_certificates { false };
 
     // As last reported by the RequestServer.
     u64 m_disk_cache_size { 0 };
@@ -183,6 +186,8 @@ private:
     void retire_once_idle(RequestServerInstance&);
     void did_finish_work(RequestServerInstance&);
     void retire_idle_instances();
+    void read_system_certificates_for(RequestServerInstance&);
+    void did_read_system_certificates(SystemCertificates::Changed);
 
     ByteString sites_directory() const;
     ByteString cache_path_for_site(Utf16String const& site) const;
@@ -205,6 +210,9 @@ private:
 
     Vector<NonnullRefPtr<RequestServerInstance>> m_instances;
     size_t m_maximum_site_instances { 0 };
+
+    // Only on Windows, where every RequestServer gets them from here.
+    OwnPtr<SystemCertificates> m_system_certificates;
 
     // Only the UI process has this. It names the cache directories of sites, see cache_path_for_site().
     ByteBuffer m_site_cache_key;

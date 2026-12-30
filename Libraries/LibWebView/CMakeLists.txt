@@ -121,6 +121,7 @@ set(SOURCES
     IndexedDBStore.cpp
     StorageAreaRegistry.cpp
     StorageJar.cpp
+    SystemCertificates.cpp
     SystemDescription.cpp
     SystemProbeClient.cpp
     TestSpellChecker.cpp
