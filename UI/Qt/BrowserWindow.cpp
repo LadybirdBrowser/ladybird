@@ -1143,6 +1143,40 @@ bool BrowserWindow::has_chrome_in_titlebar()
     return use_native_macos_window_controls() || uses_client_side_decorations();
 }
 
+Optional<u64> BrowserWindow::restore_closed_tab_for_extension(RecentlyClosedSessionUnit const& closed)
+{
+    // The Hub waits for the restored tab in a window report before replying.
+    if (!m_session_window_id.has_value() || m_closing_for_hub || static_cast<size_t>(tab_count()) >= WebView::WindowReport::max_view_count)
+        return {};
+
+    // Leave the closed entry and its values intact until both the view and the database are ready.
+    auto prepared = make<Tab>(this, Optional<u64> {}, InitialTabState { .wait_for_window_report = true });
+    auto view_id = prepared->view().view_id();
+    if (!view_id)
+        return {};
+
+    auto index = tab_count();
+    if (closed.source_window_id == m_session_window_id && closed.source_tab_index.has_value())
+        index = static_cast<int>(clamp(*closed.source_tab_index, 0, static_cast<i64>(index)));
+    index = constrain_insertion_index(index, closed.pinned);
+    auto result = session().take_closed_unit(closed.id, SessionStore::WindowRestore { *m_session_window_id, 1, static_cast<size_t>(index) });
+    if (result.is_error() || !result.value().has_value())
+        return {};
+
+    cancel_window_close_preflight();
+    auto& saved = result.value()->tabs.first();
+    prepared->set_session_tab_id(*saved.tab_id);
+    prepared->set_pinned(saved.pinned);
+    if (saved.extension_values)
+        saved.extension_values->restore(view_id);
+    auto& tab = insert_new_tab(*prepared.leak_ptr(), Web::HTML::ActivateTab::No, TabLocation::at_index(index), {});
+    m_tabs_container->prepare_hidden_tab_for(tab, saved.active_url);
+    if (!saved.history.has_value() || tab.view().restore_session_history_from_snapshot(saved.history.release_value()).is_error())
+        tab.navigate(saved.active_url);
+    activate_tab(index);
+    return view_id;
+}
+
 Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, TabLocation location, InitialTabState state, Optional<SessionStore::ReopenedTab> reopened)
 {
     cancel_window_close_preflight();
@@ -1214,8 +1248,8 @@ Tab& BrowserWindow::insert_new_tab(Tab& new_tab, Web::HTML::ActivateTab activate
         insertion_index = location.index();
         break;
     }
-    // A new tab is unpinned, so it never lands inside the pinned group.
-    m_tabs_container->insert_tab(constrain_insertion_index(insertion_index, false), tab, "New Tab");
+    // A restored tab can already be pinned.
+    m_tabs_container->insert_tab(constrain_insertion_index(insertion_index, tab->is_pinned()), tab, "New Tab");
 
     if (activate_tab == Web::HTML::ActivateTab::Yes)
         m_tabs_container->set_current_tab(tab);
