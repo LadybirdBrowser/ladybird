@@ -201,6 +201,24 @@ pub(crate) fn node_navigable(node: NodeRef) -> Option<LocalNavigableRef> {
     node.document_core().node_navigable().get()
 }
 
+/// The container of the node navigable of `document`, if that has one in this process.
+pub(crate) fn container_of_node_navigable(document: NodeRef) -> Option<NodeRef> {
+    node_navigable(document)?.container()
+}
+
+/// The active document of the top-level traversable of the node navigable of `document`, if this process hosts it.
+pub(crate) fn top_level_document(document: NodeRef) -> Option<NodeRef> {
+    node_navigable(document)?
+        .top_level_traversable()
+        .as_local()?
+        .active_document()
+}
+
+/// Whether the node navigable of `document` is a top-level traversable.
+pub(crate) fn is_top_level_document(document: NodeRef) -> bool {
+    node_navigable(document).is_some_and(|navigable| navigable.is_top_level_traversable())
+}
+
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable
 pub(super) fn create_new_child_navigable(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // 1. Let parentNavigable be element's node navigable.

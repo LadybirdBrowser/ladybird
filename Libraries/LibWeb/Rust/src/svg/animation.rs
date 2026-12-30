@@ -54,7 +54,7 @@ use crate::css::style_value_arc::StyleValueArc;
 use crate::css::transform_functions::transform_function;
 use crate::dom::bindings::{main_thread_and_node as bindings_main_thread_and_node, node};
 use crate::dom::element::as_element;
-use crate::dom::hooks::{self, FormStep, IsSubtreeRoot};
+use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -66,6 +66,7 @@ use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{BorrowedString, units_equal_ascii};
 use crate::dom::svg_geometry_element::equivalent_path_vertices;
 use crate::dom::svg_graphics_element::{outermost_svg_element, owner_svg_element};
+use crate::html::fragment_scrolling::is_completely_loaded;
 use crate::html::hyperlink::xlink_href_value;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace, in_quirks_mode};
@@ -329,7 +330,7 @@ fn begin_time_container_once_loaded(
     // AD-HOC: The timeline of an SVG document fragment should begin when the load event for its outermost svg element
     //         is triggered. Begin it once the document has completely loaded instead, which comes after that event,
     //         or right away for a fragment that is inserted after that.
-    if hooks::form_step(main_thread, document, FormStep::IsCompletelyLoaded) {
+    if is_completely_loaded(document) {
         time_container.begin(document);
         return;
     }

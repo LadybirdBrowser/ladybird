@@ -38,7 +38,7 @@ use crate::dom::element_core::{
     INPUT_TYPE_STATE_NUMBER, INPUT_TYPE_STATE_PASSWORD, INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE,
 };
 use crate::dom::fullscreen::fullscreen_element;
-use crate::dom::hooks::{self, DIRECTIONALITY_LTR, FocusStep, SelectStep};
+use crate::dom::hooks::{self, DIRECTIONALITY_LTR, SelectStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE, DOCUMENT_STYLE_EDITING_FOLLOWS_CARET};
@@ -65,6 +65,7 @@ use crate::html::input_activation;
 use crate::html::input_interaction::{self, step_for_range_key, step_for_user_interaction};
 use crate::html::input_state::{self, INPUT_FACT_HAS_DATE_PICKER, INPUT_FACT_HAS_SELECTABLE_TEXT};
 use crate::html::media_controls;
+use crate::html::navigable_container::container_of_node_navigable;
 use crate::html::select_rendering::{self, DropDownKey, ListBoxKey};
 use crate::html::text_control::{self, SELECTION_DIRECTION_NONE, SelectionSource, is_text_control, text_control_core};
 use crate::html::text_control_editing;
@@ -2436,7 +2437,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
             //         element of its own. So check the topmost ancestor document in this process instead — otherwise a
             //         page that cancels Escape in a focused iframe keeps the user in fullscreen.
             let mut topmost_document = document;
-            while let Some(container_document) = container_document(self.main_thread, topmost_document) {
+            while let Some(container_document) = container_document(topmost_document) {
                 topmost_document = container_document;
             }
 
@@ -3170,9 +3171,8 @@ pub(crate) fn body_or_root(document: NodeRef) -> NodeRef {
 
 /// The container document of `document`: the node document of the container of its node navigable, if that is in this
 /// process. https://html.spec.whatwg.org/multipage/document-sequences.html#doc-container-document
-fn container_document(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<NodeRef> {
-    let (_, container) = hooks::focus_step(main_thread, document, FocusStep::ParentNavigableContainer);
-    container.map(NodeRef::document)
+fn container_document(document: NodeRef) -> Option<NodeRef> {
+    container_of_node_navigable(document).map(NodeRef::document)
 }
 
 /// Handles a key that the user pressed in the navigable of `handler`. The editing commands are those that the platform's key

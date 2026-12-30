@@ -1172,17 +1172,9 @@ public:
         return HTML::run_text_control_step(as<HTML::FormAssociatedTextControlElement>(*text_control), step);
     }
 
-    static bool form_step(Node* target, RustFFI::FormStep step)
+    static bool show_validation_message(Node* control)
     {
-        switch (step) {
-        case RustFFI::FormStep::ShowValidationMessage:
-            return HTML::show_validation_message(as<HTML::HTMLElement>(*target));
-        case RustFFI::FormStep::IsSandboxedForms:
-            return has_flag(as<Document>(*target).active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedForms);
-        case RustFFI::FormStep::IsCompletelyLoaded:
-            return as<Document>(*target).is_completely_loaded();
-        }
-        VERIFY_NOT_REACHED();
+        return HTML::show_validation_message(as<HTML::HTMLElement>(*control));
     }
 
     static u64 plan_form_navigation(Node* form, RustFFI::FormNavigation const* navigation, Node* submitter)
@@ -1245,25 +1237,6 @@ public:
     {
         *result = nullptr;
         switch (step) {
-        case RustFFI::FocusStep::HasFocusableViewport: {
-            auto& document = as<Document>(*node);
-            return document.browsing_context() && !document.is_inert();
-        }
-        case RustFFI::FocusStep::AllowFocus:
-            return as<Document>(*node).allow_focus();
-        case RustFFI::FocusStep::ContentNavigableActiveDocument: {
-            auto& navigable_container = as<HTML::NavigableContainer>(*node);
-            auto content_navigable = HTML::content_navigable(navigable_container);
-            if (!content_navigable)
-                return false;
-            // NB: The active document of a navigable another process hosts is there. The focusing steps focus it
-            //     through its container.
-            if (auto* local_navigable = as_if<HTML::LocalNavigable>(*content_navigable))
-                *result = local_navigable->active_document().ptr();
-            else
-                *result = &navigable_container;
-            return true;
-        }
         case RustFFI::FocusStep::CurrentlyFocusedAreaOfFocusRoot:
             // NB: Without system focus, the area the tab's focused navigable shows: where focus would be with system
             //     focus. Starting at the focused navigable means a focused area another process took focus from
@@ -1274,35 +1247,12 @@ public:
                     : root->focused_area_shown_by_focused_navigable_regardless_of_system_focus().ptr();
             }
             return false;
-        case RustFFI::FocusStep::SameOriginTopDocument: {
-            auto navigable = node->navigable();
-            if (!navigable)
-                return false;
-            auto* top_level_traversable = as_if<HTML::LocalNavigable>(*navigable->top_level_traversable());
-            if (!top_level_traversable)
-                return false;
-            auto top_document = top_level_traversable->active_document();
-            if (top_document && node->document().origin().is_same_origin(top_document->origin()))
-                *result = top_document.ptr();
-            return false;
-        }
         case RustFFI::FocusStep::CurrentlyFocusedAreaOfTopLevelTraversable: {
             auto root = focus_root(as<Document>(*node));
             if (!root)
                 return false;
             *result = root->currently_focused_area().ptr();
             return true;
-        }
-        case RustFFI::FocusStep::ParentNavigableContainer: {
-            auto navigable = node->navigable();
-            if (!navigable || !navigable->parent())
-                return false;
-            *result = navigable->container().ptr();
-            return true;
-        }
-        case RustFFI::FocusStep::IsTopLevelDocument: {
-            auto navigable = node->navigable();
-            return navigable && !navigable->parent();
         }
         case RustFFI::FocusStep::PageHasSystemFocus:
             return node->document().page().client().has_focus();
@@ -1401,21 +1351,6 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static Node* fullscreen_node(Node* node, RustFFI::FullscreenNode which)
-    {
-        auto& document = as<Document>(*node);
-        auto navigable = document.navigable();
-        switch (which) {
-        case RustFFI::FullscreenNode::ContainerOfNodeNavigable:
-            return navigable ? navigable->container().ptr() : nullptr;
-        case RustFFI::FullscreenNode::TopLevelDocument:
-            if (auto* traversable = as_if<HTML::LocalTraversableNavigable>(navigable->top_level_traversable().ptr()))
-                return traversable->active_document().ptr();
-            return nullptr;
-        }
-        VERIFY_NOT_REACHED();
-    }
-
     static void marquee_step(Node* marquee, RustFFI::MarqueeStep step, u64 generation)
     {
         auto& element = as<HTML::HTMLElement>(*marquee);
@@ -1491,14 +1426,6 @@ public:
         HTML::main_thread_event_loop().task_queue().remove_tasks_matching([&](auto const& task) {
             return task.id() == HTML::TaskID { task_id };
         });
-    }
-
-    static Node* navigable_container(Node* node)
-    {
-        auto navigable = node->document().navigable();
-        if (!navigable)
-            return nullptr;
-        return navigable->container().ptr();
     }
 
     static Node* appropriate_template_contents_owner_document(Node* document)
@@ -1614,7 +1541,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,
         .set_referrer_policy_from_meta_content = RustDOMHooks::set_referrer_policy_from_meta_content,
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
-        .navigable_container = RustDOMHooks::navigable_container,
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
         .accessibility_tree_changed = RustDOMHooks::accessibility_tree_changed,
         .set_link_color = RustDOMHooks::set_link_color,
@@ -1624,14 +1550,13 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .input_step = RustDOMHooks::input_step,
         .format_date_time_parts = HTML::format_date_time_parts,
         .text_control_step = RustDOMHooks::text_control_step,
-        .form_step = RustDOMHooks::form_step,
+        .show_validation_message = RustDOMHooks::show_validation_message,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
         .close_watcher_manager = RustDOMHooks::close_watcher_manager,
         .window_step = RustDOMHooks::window_step,
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,
         .fullscreen_step = RustDOMHooks::fullscreen_step,
-        .fullscreen_node = RustDOMHooks::fullscreen_node,
         .inertness_step = HTML::run_inertness_step,
         .top_layer_step = RustDOMHooks::top_layer_step,
         .marquee_step = RustDOMHooks::marquee_step,

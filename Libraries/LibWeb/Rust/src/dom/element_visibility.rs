@@ -34,7 +34,6 @@ use crate::dom::element_core::{
 };
 use crate::dom::entry_node::EntryNode;
 use crate::dom::flat_tree::FlatRange;
-use crate::dom::hooks::{self, FocusStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DocumentCell;
@@ -44,6 +43,7 @@ use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::top_layer::{top_layer_element, top_layer_len};
 use crate::html::event_loop::task::{TaskSource, queue_an_element_task_with_discard_steps};
 use crate::html::focus::focused_area;
+use crate::html::navigable_container::container_of_node_navigable;
 use crate::html::offset_parent::flat_tree_parent_element;
 use crate::layout::is_in_skipped_contents;
 use crate::layout::node_data::NodeFlag;
@@ -108,8 +108,8 @@ fn can_generate_boxes_in_flat_tree(main_thread: &mut MainThread<'_>, element: No
     while let Some(parent) = flat_tree_parent(node) {
         if parent.is_document() {
             // NB: A child navigable can have its own layout even when its container is not being rendered.
-            let (_, container) = hooks::focus_step(main_thread, parent, FocusStep::ParentNavigableContainer);
-            return container.is_none_or(|container| is_being_rendered(main_thread, container));
+            return container_of_node_navigable(parent)
+                .is_none_or(|container| is_being_rendered(main_thread, container));
         }
         node = parent;
         let box_kind = box_kind_for_layout(main_thread, parent);

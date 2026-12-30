@@ -2318,46 +2318,14 @@ void Document::report_accessibility_focus()
     }
 }
 
-// NB: What flushing the autofocus candidates asks of C++, see Rust/src/html/focus.rs.
-bool RustFFI::web_dom_document_top_level_traversable_is_navigable_of(Node* document, Node* top_document)
-{
-    auto navigable = document->navigable();
-    return navigable && navigable->top_level_traversable() == top_document->navigable();
-}
-
-bool RustFFI::web_dom_document_or_an_ancestor_has_target_element(Node* document)
-{
-    if (as<Document>(*document).target_element())
-        return true;
-    auto parent_navigable = document->navigable()->parent();
-    while (parent_navigable) {
-        auto& ancestor_navigable = as<HTML::LocalNavigable>(*parent_navigable);
-        if (auto active = ancestor_navigable.active_document(); active && active->target_element())
-            return true;
-        parent_navigable = ancestor_navigable.parent();
-    }
-    return false;
-}
-
 bool RustFFI::web_html_document_has_header_delivered_csp(Node* document)
 {
     return as<Document>(*document).policy_container()->csp_list.contains_header_delivered_policy();
 }
 
-bool RustFFI::web_html_document_has_sandboxed_automatic_features(Node* document)
-{
-    return has_flag(as<Document>(*document).active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedAutomaticFeatures);
-}
-
 bool RustFFI::web_html_document_allow_focus(Node* document)
 {
     return as<Document>(*document).allow_focus();
-}
-
-Node* RustFFI::web_html_document_top_level_document(Node* document)
-{
-    auto* top_level_traversable = as_if<HTML::LocalTraversableNavigable>(*document->navigable()->top_level_traversable());
-    return top_level_traversable ? top_level_traversable->active_document().ptr() : nullptr;
 }
 
 void RustFFI::web_html_document_input_method_context_changed(Node* document)

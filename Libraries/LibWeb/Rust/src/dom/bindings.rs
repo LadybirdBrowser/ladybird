@@ -1053,13 +1053,8 @@ pub fn check_if_a_text_directive_can_be_scrolled(
     initiator_origin: Option<&liburl_rust::origin::Origin>,
     user_involvement: Option<html_navigable::UserNavigationInvolvement>,
 ) -> bool {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
-    fragment_scrolling::check_if_a_text_directive_can_be_scrolled(
-        &mut main_thread,
-        document,
-        initiator_origin,
-        user_involvement,
-    )
+    let (_, document) = main_thread_and_node(cx, document);
+    fragment_scrolling::check_if_a_text_directive_can_be_scrolled(document, initiator_origin, user_involvement)
 }
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#try-to-scroll-to-the-fragment

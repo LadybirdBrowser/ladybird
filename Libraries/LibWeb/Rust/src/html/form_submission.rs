@@ -32,7 +32,6 @@ use crate::dom::hooks;
 use crate::dom::hooks::DIRECTIONALITY_LTR;
 use crate::dom::hooks::FormNavigation;
 use crate::dom::hooks::FormPostResource;
-use crate::dom::hooks::FormStep;
 use crate::dom::hooks::REQUEST_CONTENT_TYPE_MULTIPART_FORM_DATA;
 use crate::dom::hooks::REQUEST_CONTENT_TYPE_TEXT_PLAIN;
 use crate::dom::hooks::REQUEST_CONTENT_TYPE_URLENCODED;
@@ -60,6 +59,7 @@ use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_owner::form_owner;
 use crate::html::form_owner::is_form_associated_custom_element;
+use crate::html::fragment_scrolling::is_completely_loaded;
 use crate::html::hyperlink::{get_an_elements_noopener, get_an_elements_target, link_types_include};
 use crate::html::navigable::{ActivateTab, LocalNavigableRef, NavigableRef, UserNavigationInvolvement};
 use crate::html::navigable_container::node_navigable;
@@ -524,8 +524,7 @@ pub(crate) fn submit_entry_list(
     // 25. If form document equals targetNavigable's active document, and form document has not yet completely loaded,
     //     then set historyHandling to "replace".
     let active_document = target_navigable.as_local().and_then(LocalNavigableRef::active_document);
-    let replace = active_document == Some(form_document)
-        && !hooks::form_step(main_thread, form_document, FormStep::IsCompletelyLoaded);
+    let replace = active_document == Some(form_document) && !is_completely_loaded(form_document);
 
     let submission = Submission {
         form,
