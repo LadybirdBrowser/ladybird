@@ -128,12 +128,6 @@ public:
     // The element's attributes in order, borrowed until they next change.
     ReadonlySpan<Attribute> attribute_list() const;
 
-    // A filter over the local names of the attributes and the classes of this element and its descendants: a name whose
-    // bit is clear is on none of them. Bits are only ever added, so a name may keep its bit after it is last removed.
-    static u64 name_filter_bit(Utf16FlyString const& name) { return 1ull << (name.hash() % 64); }
-    u64 subtree_name_filter() const { return m_element_core.subtree_name_filter; }
-    void add_to_subtree_name_filter(u64 bits);
-
     GC::Ptr<NamedNodeMap const> attributes() const;
     GC::Ptr<NamedNodeMap> attributes();
 
@@ -217,9 +211,6 @@ public:
     CSS::Parser::ValueParserFFI::DeclarationBlock const* inline_style_declarations() const;
     bool has_inline_style_declarations() const;
     void set_inline_style(GC::Ptr<CSS::CSSStyleProperties>);
-    void prepare_for_inline_style_change();
-    bool can_defer_inline_style_attribute_update() const;
-    void did_update_inline_style();
     void clone_inline_style_from(Element const&);
 
     GC::Ref<CSS::CSSStyleProperties> style();
@@ -373,7 +364,6 @@ protected:
 
 private:
     void synchronize_style_attribute() const;
-    bool style_attribute_is_watched_as_it_changes() const;
     Optional<size_t> find_attribute_index(Utf16FlyString const& qualified_name) const;
     Optional<size_t> find_attribute_index_ns(Optional<Utf16FlyString> const&, Utf16FlyString const& local_name) const;
 

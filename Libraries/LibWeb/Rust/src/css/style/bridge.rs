@@ -1315,16 +1315,12 @@ pub(crate) fn declares_transitions<'a>(
 
 /// Registers an element's native inline declaration block, or clears it when null.
 /// Returns whether the declarations can define transitions.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_set_element_inline_style_properties(
+pub(crate) fn set_element_inline_style_properties(
     host: &DocumentHost,
-    node: u32,
+    node: StyleNodeID,
     block: Option<&crate::css::declaration_block::DeclarationBlock>,
 ) {
     use crate::css::declaration_block::DeclarationBlock;
-    let Some(node) = StyleNodeID::from_raw(node) else {
-        return;
-    };
     let reads_attributes = block.is_some_and(DeclarationBlock::reads_attributes);
     let declares_custom = block.is_some_and(DeclarationBlock::has_custom_properties);
     let memo = host.engine_memo();

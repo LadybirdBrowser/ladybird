@@ -49,7 +49,6 @@ use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::strings::BorrowedString;
 use crate::fast_hash::FastSet;
 use crate::layout::node_data::NodeSlotId;
 use crate::render_state::{BegunRead, DocumentHost};
@@ -1197,65 +1196,6 @@ pub mod computed_style_map {
     }
 }
 
-/// The steps an inline style runs around a change of its declarations.
-pub mod inline_style {
-    use super::*;
-
-    unsafe extern "C" {
-        fn web_css_prepare_for_inline_style_change(element: &NodeCell);
-        /// Records that the declarations of the inline style of `element` changed, where its style attribute can follow
-        /// them later, and answers whether it can.
-        fn web_css_defer_inline_style_attribute_update(element: &NodeCell) -> bool;
-    }
-
-    /// Whether the text of the inline style of the element is parsed in quirks mode.
-    pub fn in_quirks_mode(cx: impl OnMainThread, element: &NodeCell) -> bool {
-        bindings::node(cx, element).document().document_core().in_quirks_mode()
-    }
-
-    pub fn prepare_to_update_style_attribute(cx: impl OnMainThread, element: &NodeCell) {
-        let (_main_thread, element) = bindings::main_thread_and_node(cx, element);
-        // OPTIMIZATION: A geometry read can leave paint-only selector facts pending. An inline
-        //               declaration is not a replayable fact, so consume the boundary while the old
-        //               declaration block is still authoritative.
-        super::super::sheet_input::flush_deferred_style_change_event(element.document());
-        // SAFETY: The element is live.
-        unsafe { web_css_prepare_for_inline_style_change(element.cell()) };
-    }
-
-    /// Steps 3 to 6 of https://drafts.csswg.org/cssom/#update-style-attribute-for, for an owner node that is not null.
-    pub fn update_style_attribute(
-        cx: impl OnMainThread,
-        owner_node: &NodeCell,
-        serialize: impl FnOnce() -> Utf16String,
-        updating: &std::cell::Cell<bool>,
-    ) {
-        let (mut main_thread, owner_node) = bindings::main_thread_and_node(cx, owner_node);
-        // OPTIMIZATION: Keep the parsed declaration block authoritative and serialize it only when
-        //               something observes the textual attribute value.
-        // SAFETY: The element is live.
-        if unsafe { web_css_defer_inline_style_attribute_update(owner_node.cell()) } {
-            return;
-        }
-
-        // 4. Set declaration block’s updating flag.
-        updating.set(true);
-
-        // 5. Set an attribute value for owner node using "style" and the result of serializing declaration block.
-        crate::dom::attributes::set_an_attribute_value(
-            &mut main_thread,
-            owner_node,
-            const { BorrowedString::constant("style") },
-            serialize(),
-            None,
-            None,
-        );
-
-        // 6. Unset declaration block’s updating flag.
-        updating.set(false);
-    }
-}
-
 #[cfg(test)]
 mod ffi_test_stubs {
     use super::*;
@@ -1268,10 +1208,4 @@ mod ffi_test_stubs {
     extern "C" fn web_css_prepare_to_take_frame_in(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_update_view_transition_pseudo_element_styles(_: &NodeCell) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_prepare_for_inline_style_change(_: &NodeCell) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_defer_inline_style_attribute_update(_: &NodeCell) -> bool {
-        true
-    }
 }

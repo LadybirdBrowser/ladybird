@@ -11,7 +11,8 @@ use core::cell::Cell;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
-use libweb_rust::computed_style_read::{ComputedStyleDeclarations, inline_style};
+use libweb_rust::computed_style_read::ComputedStyleDeclarations;
+use libweb_rust::dom::inline_style;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::is_accepted_position_try_property;
 use libweb_rust::sheet_input::{flush_deferred_style_change_events, rule_declarations_changed};

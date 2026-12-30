@@ -36,6 +36,7 @@ use super::element_core::SharedElementData;
 use super::element_steps;
 use super::hooks;
 use super::id_map;
+use super::inline_style::style_attribute_index;
 use super::mutation_observers::MutationRecordFacts;
 use super::mutation_observers::MutationRecordType;
 use super::mutation_observers::queue_a_mutation_record;
@@ -199,10 +200,7 @@ pub(crate) fn synchronize_style_attribute(main_thread: &mut MainThread<'_>, elem
     core.set_state_flag(ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY, false);
 
     let style = const { BorrowedString::constant("style") };
-    let index = core.attributes().iter().position(|attribute| {
-        let name = attribute.name();
-        name.namespace().is_none() && name.local_name().raw_identity() == style.raw()
-    });
+    let index = style_attribute_index(core);
     let declarations = element::inline_style_declarations(main_thread, element)
         .expect("an element with a dirty style attribute has an inline style");
     let value = sink_into_string(serialize_a_css_declaration_block(&declarations));
@@ -1073,8 +1071,7 @@ fn for_each_ascii_whitespace_separated_token<T: Copy + Into<u32>>(units: &[T], m
     }
 }
 
-/// The bit of the subtree name filters for the interned string whose raw word is `name`, as DOM::Element's
-/// name_filter_bit() works it out.
+/// The bit of the subtree name filters for the interned string whose raw word is `name`.
 #[inline(always)]
 ///
 /// # Safety
@@ -1090,8 +1087,7 @@ pub(crate) const fn literal_name_filter_bit(name: &str) -> u64 {
     1 << (ascii_literal_hash(name) % 64)
 }
 
-/// Adds `bits` to the subtree name filter of the element and of its inclusive ancestor elements, as DOM::Element's
-/// add_to_subtree_name_filter() does.
+/// Adds `bits` to the subtree name filter of the element and of its inclusive ancestor elements.
 pub(super) fn add_to_subtree_name_filter(element: NodeRef, bits: u64) {
     // NB: An element's filter holds those of its children, so the walk up ends at the first that has the bits.
     let mut current = Some(element);

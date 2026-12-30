@@ -10,7 +10,7 @@
 
 use super::bridge::FfiElementDeclarationDelta;
 use super::dom_inputs::published_host;
-use super::engine_calls::{EngineWrite, queue, style_engine_stage_element_declaration_delta};
+use super::engine_calls::{EngineWrite, queue, stage_element_declaration_delta};
 use super::sheet_input::flush_deferred_style_change_event;
 use crate::css::declaration_block::{DeclarationBlockBuilder, DeclaredProperty};
 use crate::dom::element::as_element;
@@ -65,7 +65,7 @@ fn record_presentational_hints_changed(element: NodeRef) {
         old_block: 1,
         new_block: 1,
     };
-    style_engine_stage_element_declaration_delta(host, &delta);
+    stage_element_declaration_delta(host, &delta);
 }
 
 /// Publishes the hints of `element` again, after something beside its own attributes that they are mapped from moved:

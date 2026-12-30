@@ -277,6 +277,14 @@ pub(crate) fn css_style_properties_declarations(properties: InterfaceObjectRef) 
     properties.declared().block().data()
 }
 
+pub(crate) fn with_css_style_properties_block(
+    properties: InterfaceObjectRef,
+    callback: &mut dyn FnMut(&NativeDeclarationBlock),
+) {
+    let properties = interface_cell(&properties).implementation::<CSSStyleProperties>();
+    callback(properties.declared().block());
+}
+
 /// The declarations, which live as long as the object.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_css_style_properties_declarations(properties: &InterfaceCell) -> *const NativeDeclarationBlock {

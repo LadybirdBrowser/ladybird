@@ -67,11 +67,6 @@ Vector<StyleNodeID> StyleEngine::take_elements_awaiting_preparation_for_style_co
     return nodes;
 }
 
-void StyleEngine::set_element_inline_style_properties(StyleNodeID node, Parser::ValueParserFFI::DeclarationBlock const* declarations)
-{
-    StyleEngineFFI::style_engine_set_element_inline_style_properties(host(), node.value(), declarations);
-}
-
 #define ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(name) \
     static_assert(to_underlying(StyleEngineFFI::FfiDemandedPseudoElement::name) == to_underlying(PseudoElement::name));
 ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(After)
@@ -151,13 +146,6 @@ void StyleEngineFFI::web_css_request_frame_for_first_recorded_input(DOM::Node co
 void StyleEngine::note_staged_first_input()
 {
     request_frame_for_staged_first_input(*this, m_style_computer, true);
-}
-
-void StyleEngine::record_element_declaration_delta(StyleEngineFFI::FfiElementDeclarationDelta const& delta)
-{
-    flush_deferred_geometry_transaction_before_non_replayable_input(m_style_computer);
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    StyleEngineFFI::style_engine_stage_element_declaration_delta(host(), &delta);
 }
 
 void StyleEngine::record_derived_element_style_input_change(StyleNodeID style_node, u8 reaction, u8 inherited_style_groups)

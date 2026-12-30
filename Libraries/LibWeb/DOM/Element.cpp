@@ -215,13 +215,6 @@ void Element::finalize()
     finalize_animations();
 }
 
-void Element::add_to_subtree_name_filter(u64 bits)
-{
-    // An element's filter holds those of its children, so the walk up ends at the first that has the bits.
-    for (auto* element = this; element && (element->m_element_core.subtree_name_filter & bits) != bits; element = element->parent_element().ptr())
-        element->m_element_core.subtree_name_filter |= bits;
-}
-
 void Element::synchronize_all_attributes() const
 {
     synchronize_style_attribute();
@@ -490,71 +483,15 @@ void Element::set_inline_style(GC::Ptr<CSS::CSSStyleProperties> style)
     // hands its inner elements a style object directly, and an `<input>`'s placeholder swaps
     // between two of them as it becomes shown or hidden. That is the same input as writing a style
     // attribute, and nothing else tells the engine about it.
-    CSS::record_element_inline_style_changed(
-        *this,
+    RustFFI::rust_dom_element_inline_style_changed(
+        this,
         had_declarations,
         style && !CSS::Parser::ValueParserFFI::rust_declaration_block_is_empty(style->declarations()));
 }
 
-// Whether each change to the element's inline style has to show in its style attribute as it is made: a custom
-// element whose definition observes the attribute is told of each one, as whoever listens for DOM mutations is.
-bool Element::style_attribute_is_watched_as_it_changes() const
+bool RustFFI::web_dom_page_listens_for_dom_mutations(Node* document)
 {
-    if (document().page().listen_for_dom_mutations() || document().observes_content_blocker_removals())
-        return true;
-    return is_custom() && RustFFI::rust_html_custom_element_observes_style_attribute(this);
-}
-
-void Element::prepare_for_inline_style_change()
-{
-    if (style_attribute_is_watched_as_it_changes()) {
-        synchronize_style_attribute();
-        return;
-    }
-
-    if (RustFFI::rust_dom_attribute_mutation_reaches_an_observer(this, HTML::AttributeNames::style.raw_identity()))
-        synchronize_style_attribute();
-}
-
-bool Element::can_defer_inline_style_attribute_update() const
-{
-    return !style_attribute_is_watched_as_it_changes();
-}
-
-void Element::did_update_inline_style()
-{
-    VERIFY(can_defer_inline_style_attribute_update());
-    VERIFY(m_element_core.inline_style);
-
-    bool had_style_attribute = has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY);
-    Optional<Utf16String> old_value;
-    for (auto const& attribute : m_element_core.data.span()) {
-        if (!attribute.name.namespace_().has_value() && attribute.name.local_name() == HTML::AttributeNames::style) {
-            had_style_attribute = true;
-            old_value = attribute.value;
-            break;
-        }
-    }
-
-    if (document().has_editing_history())
-        RustFFI::rust_editing_history_notify_dom_mutation(&document());
-
-    if (!has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY))
-        CSS::StyleEngineFFI::style_engine_mark_style_attribute_dirty(this);
-    set_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY, true);
-    // The style attribute is appended when it is next synchronized, but a selector query may skip this subtree before.
-    add_to_subtree_name_filter(name_filter_bit(HTML::AttributeNames::style));
-    RustFFI::MutationRecordFacts facts {
-        .name = HTML::AttributeNames::style.raw_identity(),
-        .namespace_uri = 0,
-        .old_value = old_value.has_value() ? old_value->raw_identity() : 0,
-        .record_type = RustFFI::MutationRecordType::Attributes,
-        .old_value_is_null = !old_value.has_value(),
-    };
-    RustFFI::rust_dom_queue_an_attribute_mutation_record(this, &facts);
-
-    CSS::record_element_inline_style_changed(*this, had_style_attribute, true);
-    bump_dom_tree_version();
+    return document->document().page().listen_for_dom_mutations();
 }
 
 void Element::synchronize_style_attribute() const

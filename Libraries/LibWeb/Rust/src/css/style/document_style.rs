@@ -302,12 +302,6 @@ pub(crate) fn mark_style_attribute_dirty(main_thread: &mut MainThread<'_>, eleme
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_mark_style_attribute_dirty(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    mark_style_attribute_dirty(&mut main_thread, element);
-}
-
 /// Notes that the presentation attributes of the SVG element `element` changed what they declare.
 pub(crate) fn presentation_attribute_style_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let document = element.document();

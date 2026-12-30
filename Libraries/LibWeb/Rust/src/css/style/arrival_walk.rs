@@ -40,6 +40,7 @@ use crate::dom::element_core::{
     ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER, ElementCore,
 };
 use crate::dom::hooks::DIRECTIONALITY_RTL;
+use crate::dom::inline_style::publish_inline_style;
 use crate::dom::language;
 use crate::dom::layout_invalidation::{
     LayoutTreeUpdateReason, dom_paint_facts, may_have_layout_box, record_dom_paint_facts, set_needs_layout_tree_update,
@@ -67,15 +68,13 @@ use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// Publishes what is published of `element` beside its row: its inline style, and the hints and replaced content
-    /// input `publishes` names.
-    fn web_css_publish_element_beside_row(element: &NodeCell, publishes: u8);
+    fn web_css_publish_element_replaced_content_input(element: &NodeCell);
 }
 
-pub const BESIDE_ROW_REPLACED_CONTENT: u8 = 1 << 0;
-pub const BESIDE_ROW_PARTS_AND_INLINE_STYLE: u8 = 1 << 1;
-/// Published here, which C++ is not told of.
-const BESIDE_ROW_HINTS: u8 = 1 << 2;
+const BESIDE_ROW_REPLACED_CONTENT: u8 = 1 << 0;
+const BESIDE_ROW_PARTS: u8 = 1 << 1;
+const BESIDE_ROW_INLINE_STYLE: u8 = 1 << 2;
+const BESIDE_ROW_HINTS: u8 = 1 << 3;
 
 /// Whether `element` has hints to publish that come from beside its own presentational attributes.
 fn has_presentational_hints_from_context(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
@@ -190,7 +189,7 @@ fn set_element_style_node_id(main_thread: &mut MainThread<'_>, element: NodeRef,
 /// Publishes what the natural size of the replaced content of `element`, which has an identity, is worked out from.
 pub(super) fn publish_replaced_content_input(element: NodeRef) {
     // SAFETY: The element is live.
-    unsafe { web_css_publish_element_beside_row(element.cell(), BESIDE_ROW_REPLACED_CONTENT) };
+    unsafe { web_css_publish_element_replaced_content_input(element.cell()) };
 }
 
 /// Takes the identity off `element`, if it has one.
@@ -638,10 +637,11 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         if element_facts::needs_replaced_content_input(element, box_kind) {
             beside_row |= BESIDE_ROW_REPLACED_CONTENT;
         }
-        if inline_style_declarations(main_thread, element).is_some_and(|declarations| !declarations.is_empty())
-            || !super::element_parts::with_part_names(element, <[ak::Utf16FlyString]>::is_empty)
-        {
-            beside_row |= BESIDE_ROW_PARTS_AND_INLINE_STYLE;
+        if !super::element_parts::with_part_names(element, <[ak::Utf16FlyString]>::is_empty) {
+            beside_row |= BESIDE_ROW_PARTS;
+        }
+        if inline_style_declarations(main_thread, element).is_some_and(|declarations| !declarations.is_empty()) {
+            beside_row |= BESIDE_ROW_INLINE_STYLE;
         }
 
         if self.rows_in_block == 0 {
@@ -686,17 +686,17 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
             if Some(element) == self.hovered_element {
                 record_hover(self.host, self.document, element.style_node_id());
             }
-            if beside_row & BESIDE_ROW_PARTS_AND_INLINE_STYLE != 0
-                && !super::element_parts::with_part_names(element, <[ak::Utf16FlyString]>::is_empty)
-            {
+            if beside_row & BESIDE_ROW_PARTS != 0 {
                 super::element_parts::record_element_parts_changed(main_thread, element);
+            }
+            if beside_row & BESIDE_ROW_INLINE_STYLE != 0 {
+                publish_inline_style(main_thread, element);
             }
             if beside_row & BESIDE_ROW_HINTS != 0 {
                 publish_presentational_hints(main_thread, element);
             }
-            if beside_row & !BESIDE_ROW_HINTS != 0 {
-                // SAFETY: The element is live, and the list roots it.
-                unsafe { web_css_publish_element_beside_row(element.cell(), beside_row) };
+            if beside_row & BESIDE_ROW_REPLACED_CONTENT != 0 {
+                publish_replaced_content_input(element);
             }
         }
         self.beside_row.clear();

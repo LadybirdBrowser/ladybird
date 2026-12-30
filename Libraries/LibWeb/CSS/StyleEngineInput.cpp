@@ -13,6 +13,7 @@
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
 #include <LibWeb/CSS/StyleSheetState.h>
+#include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Text.h>
@@ -38,7 +39,6 @@
 
 namespace Web::CSS {
 
-static void record_element_inline_style_properties(DOM::Element&);
 static void publish_element_replaced_content_input(DOM::Element&, StyleEngine&);
 
 static constexpr StyleNodeID no_style_node;
@@ -55,13 +55,6 @@ static StyleEngine* style_engine_for_identified(DOM::Element& element)
 {
     auto* style_engine = style_engine_for(element);
     return style_engine && element.style_node_id() != no_style_node ? style_engine : nullptr;
-}
-
-// The same, once the element's initial features are published too. Until they are, they will say what it is.
-static StyleEngine* style_engine_for_published(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for_identified(element);
-    return style_engine && !element.initial_style_features_pending() ? style_engine : nullptr;
 }
 
 // The document's identity, minted before anything connects under it.
@@ -192,55 +185,16 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
         set_replaced_content_input(style_engine, node, Kind::Canvas, 0, DOM::RustFFI::rust_html_canvas_width(canvas), DOM::RustFFI::rust_html_canvas_height(canvas));
 }
 
-void StyleEngineFFI::web_css_publish_element_beside_row(DOM::Node const* element_node, u8 publishes)
+void StyleEngineFFI::web_css_publish_element_replaced_content_input(DOM::Node const* element_node)
 {
     auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*element_node));
-    if ((publishes & BESIDE_ROW_PARTS_AND_INLINE_STYLE) && element.has_inline_style_declarations())
-        record_element_inline_style_properties(element);
-    if (publishes & BESIDE_ROW_REPLACED_CONTENT)
-        publish_element_replaced_content_input(element, element.document().style_computer().style_engine());
+    publish_element_replaced_content_input(element, element.document().style_computer().style_engine());
 }
 
 Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element& element)
 {
     auto* style_engine = style_engine_for_identified(element);
     return style_engine ? style_engine->host() : nullptr;
-}
-
-// An element can arrive with a style attribute already written, so this is published on arrival as
-// well as when the block is edited.
-static void record_element_inline_style_properties(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for_published(element);
-    if (!style_engine)
-        return;
-    style_engine->set_element_inline_style_properties(element.style_node_id(), element.inline_style_declarations());
-}
-
-void record_element_inline_style_changed(DOM::Element& element, bool had_declarations, bool has_declarations)
-{
-    element.document().flush_deferred_style_change_event();
-    auto* style_engine = style_engine_for_published(element);
-    if (!style_engine)
-        return;
-    if (!had_declarations && !has_declarations)
-        return;
-
-    // The block's contents moved even where the CSSOM object did not, so the identity that makes
-    // this a change is a version rather than the object's address. The engine mints it as it
-    // applies the delta.
-    style_engine->record_element_declaration_delta({
-        .node = element.style_node_id().value(),
-        .old_block = had_declarations ? 1u : 0u,
-        .new_block = has_declarations ? 1u : 0u,
-    });
-
-    record_element_inline_style_properties(element);
-}
-
-void StyleEngineFFI::web_css_record_element_inline_style_changed(DOM::Node const* element, bool had_declarations, bool has_declarations)
-{
-    record_element_inline_style_changed(const_cast<DOM::Element&>(as<DOM::Element>(*element)), had_declarations, has_declarations);
 }
 
 static Parser::ValueParserFFI::NativeStyleSheet const* native_of(StyleSheetState const* sheet)
@@ -419,20 +373,6 @@ void StyleEngineFFI::web_css_prepare_to_take_frame_in(DOM::Node const* element)
 void StyleEngineFFI::web_css_update_view_transition_pseudo_element_styles(DOM::Node const* document)
 {
     const_cast<DOM::Document&>(document->document()).update_view_transition_pseudo_element_styles();
-}
-
-void StyleEngineFFI::web_css_prepare_for_inline_style_change(DOM::Node const* element)
-{
-    const_cast<DOM::Element&>(as<DOM::Element>(*element)).prepare_for_inline_style_change();
-}
-
-bool StyleEngineFFI::web_css_defer_inline_style_attribute_update(DOM::Node const* node)
-{
-    auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*node));
-    if (!element.can_defer_inline_style_attribute_update())
-        return false;
-    element.did_update_inline_style();
-    return true;
 }
 
 void StyleEngineFFI::web_css_apply_document_style_invalidation(DOM::Node const* document_node, u32 packed_invalidation)
