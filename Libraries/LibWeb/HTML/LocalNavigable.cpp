@@ -3454,8 +3454,12 @@ void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame)
     page().prepare_canvas_contexts_for_compositing();
     auto navigables = hosted_inclusive_descendant_navigables();
     for (auto& navigable : navigables.in_reverse()) {
-        if (navigable.ptr() != this)
-            navigable->paint_next_frame_if_needed(DOM::UpdateLayoutReason::ProcessScreenshot);
+        if (navigable.ptr() == this)
+            continue;
+        // NB: A document whose rendering a view transition suppresses goes on showing the frame it painted before.
+        if (auto document = navigable->active_document(); document && document->rendering_suppression_for_view_transitions())
+            continue;
+        navigable->paint_next_frame_if_needed(DOM::UpdateLayoutReason::ProcessScreenshot);
     }
 
     // A transport that has closed leaves no connection behind, possibly before the page hears of the loss.
