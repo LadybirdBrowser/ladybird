@@ -263,6 +263,7 @@ RENDER_STATE_ALLOWED = {
     f"{RENDER_STATE_CRATE}/src/html/form_submission.rs:OPS": "the table of the entry list operations of the Rust bindings, which they register before any form exists and never change after; only the main thread, which constructs every entry list, calls through it",
     f"{RENDER_STATE_CRATE}/src/dom/hooks.rs:HOOKS": "the table of the DOM's C++ callbacks, which C++ registers before any node exists and never changes after; only the main thread, which owns the DOM, calls through it",
     f"{RENDER_STATE_CRATE}/src/html/image_hooks.rs:HOOKS": "the table of what the bindings do for images, which the first agent registers as it starts and which never changes after; only the main thread, which owns the DOM, calls through it",
+    f"{RENDER_STATE_CRATE}/src/html/navigation_hooks.rs:HOOKS": "the table of what the Rust bindings do for navigables, which the first agent registers as it starts and which never changes after; only the main thread, which owns the DOM, calls through it",
     f"{RENDER_STATE_CRATE}/src/dom/node_objects.rs:TEXT_TYPE_INFO": "the immutable type info LibGC allocates and dispatches every Text node with",
     f"{RENDER_STATE_CRATE}/src/dom/node_objects.rs:CDATA_SECTION_TYPE_INFO": "the immutable type info LibGC allocates and dispatches every CDATASection node with",
     f"{RENDER_STATE_CRATE}/src/dom/node_objects.rs:COMMENT_TYPE_INFO": "the immutable type info LibGC allocates and dispatches every Comment node with",

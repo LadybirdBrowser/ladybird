@@ -30,6 +30,7 @@ use super::navigable::{
     LocalNavigableRef, NavigableMember, NavigableRef, NavigateParams, NavigationHistoryBehavior, RawLocalNavigableRef,
     RawNavigableRef, RawNullableNavigableRef, inclusive_ancestor_navigables_with_url, navigate,
 };
+use super::navigation_hooks;
 use super::presentational_hints::{attribute, attribute_in_no_namespace};
 use super::script::web_dom_document_schedule_html_parser_end_check;
 use super::{embed, iframe, object};
@@ -37,7 +38,6 @@ use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::dispatch::{LOAD, fire_an_event};
 use crate::dom::element::as_element;
-use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DocumentLifecycleFlag;
@@ -212,7 +212,9 @@ pub(super) fn create_new_child_navigable(main_thread: &mut MainThread<'_>, eleme
 
     // 3. Let browsingContext and document be the result of creating a new browsing context and document given element's
     //    node document, element, and group.
-    let document = hooks::create_a_new_browsing_context_and_document(main_thread, element);
+    let document = (navigation_hooks::hooks(main_thread).create_a_new_browsing_context_and_document)(element.cell());
+    // SAFETY: The bindings give a live document.
+    let document = unsafe { NodeRef::from_cell(document.as_ref(), main_thread) };
 
     // 4. Let targetName be null.
     let mut target_name = None;
@@ -382,7 +384,10 @@ pub(super) fn shared_attribute_processing_steps(
             .and_then(NavigableRef::as_local)
             .and_then(LocalNavigableRef::active_document)
             .expect("a newly inserted element's content navigable has an active document");
-        hooks::perform_url_and_history_update_steps_of_creation(main_thread, active_document, &url);
+        (navigation_hooks::hooks(main_thread).perform_url_and_history_update_steps_of_creation)(
+            active_document.cell(),
+            &url,
+        );
     }
 
     // 5. Return url.

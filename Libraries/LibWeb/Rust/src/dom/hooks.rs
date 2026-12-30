@@ -18,7 +18,6 @@ use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use liburl_rust::{RustUrl, Url};
 use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
 
 use super::element_steps::FfiPresentationalHint;
@@ -27,7 +26,6 @@ use super::event::RawEventRef;
 use super::event_target::EventTargetRef;
 use super::event_target::RawEventTargetRef;
 use super::mutation_observers::MutationRecordFacts;
-use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::{DOCUMENT_HAS_EDITING_HISTORY, DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE};
 use super::node_ref::NodeRef;
@@ -47,7 +45,7 @@ use crate::html::key_input::{
     ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputFacts, KeyScroll,
     KeyboardActivationStep,
 };
-use crate::html::navigable::{LocalNavigableRef, NavigableRef, RawLocalNavigableRef, UserNavigationInvolvement};
+use crate::html::navigable::{NavigableRef, UserNavigationInvolvement};
 use crate::page::queue_editing_tasks;
 use crate::stage::MainThread;
 
@@ -318,15 +316,6 @@ pub struct ElementStepHooks {
     ) -> RawNullableNodeRef,
     pub stays_at_scroll_origin: extern "C" fn(element: RawNodeRef) -> bool,
     pub scripting_is_disabled: extern "C" fn(node: RawNodeRef) -> bool,
-    // NB: C++ registers the functions of the bindings below themselves, so that the calls go from Rust to Rust.
-    /// See [`clear_adopted_style_sheets`].
-    pub clear_adopted_style_sheets: extern "C" fn(adopted_style_sheets: NonNull<c_void>),
-    pub create_a_new_browsing_context_and_document: extern "C" fn(embedder: RawNodeRef) -> NonNull<NodeCell>,
-    pub inform_the_navigation_api_about_aborting_navigation: extern "C" fn(navigable: RawLocalNavigableRef),
-    pub perform_url_and_history_update_steps_of_creation: unsafe extern "C" fn(document: RawNodeRef, url: &RustUrl),
-    pub reload: extern "C" fn(navigable: RawLocalNavigableRef),
-    pub has_transient_activation: extern "C" fn(window: NonNull<c_void>) -> bool,
-    pub consume_user_activation: extern "C" fn(window: NonNull<c_void>),
 }
 
 /// The registered table, which C++ sets once, before any node exists, and never changes after that.
@@ -377,66 +366,6 @@ pub(crate) fn prepare_to_disconnect(_: &mut MainThread<'_>, node: NodeRef) {
 fn hooks(_main_thread: &mut MainThread<'_>) -> &'static DomHooks {
     // SAFETY: Nothing writes the table after the first node exists, see RegisteredHooks.
     unsafe { *HOOKS.0.get() }.expect("the DOM hooks are registered before any node exists")
-}
-
-/// Empties the adopted style sheets of a shadow root, which detaches them, see
-/// Bindings/Rust/src/dom/adopted_style_sheets.rs.
-pub(crate) fn clear_adopted_style_sheets(main_thread: &mut MainThread<'_>, adopted_style_sheets: NonNull<c_void>) {
-    (hooks(main_thread).element_steps.clear_adopted_style_sheets)(adopted_style_sheets);
-}
-
-/// Creates a new browsing context and document given the node document of `embedder`, `embedder` and the group of its
-/// top-level browsing context, see Bindings/Rust/src/html/browsing_context.rs. Returns the document, which keeps the
-/// browsing context.
-pub(crate) fn create_a_new_browsing_context_and_document(
-    main_thread: &mut MainThread<'_>,
-    embedder: NodeRef,
-) -> NodeRef {
-    let document = (hooks(main_thread)
-        .element_steps
-        .create_a_new_browsing_context_and_document)(embedder);
-    // SAFETY: The bindings give a live document.
-    unsafe { NodeRef::from_cell(document.as_ref(), main_thread) }
-}
-
-/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#inform-the-navigation-api-about-aborting-navigation
-pub(crate) fn inform_the_navigation_api_about_aborting_navigation(
-    main_thread: &mut MainThread<'_>,
-    navigable: LocalNavigableRef,
-) {
-    (hooks(main_thread)
-        .element_steps
-        .inform_the_navigation_api_about_aborting_navigation)(navigable);
-}
-
-/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#url-and-history-update-steps
-pub(crate) fn perform_url_and_history_update_steps_of_creation(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    url: &Url,
-) {
-    // SAFETY: The URL lives for the call.
-    unsafe {
-        (hooks(main_thread)
-            .element_steps
-            .perform_url_and_history_update_steps_of_creation)(document, &RustUrl::from_url(url));
-    }
-}
-
-/// Can run script.
-/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#reload
-pub(crate) fn reload(main_thread: &mut MainThread<'_>, navigable: LocalNavigableRef) {
-    (hooks(main_thread).element_steps.reload)(navigable);
-}
-
-/// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
-pub(crate) fn has_transient_activation(main_thread: &mut MainThread<'_>, window: NonNull<c_void>) -> bool {
-    (hooks(main_thread).element_steps.has_transient_activation)(window)
-}
-
-/// https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
-pub(crate) fn consume_user_activation(main_thread: &mut MainThread<'_>, window: NonNull<c_void>) {
-    (hooks(main_thread).element_steps.consume_user_activation)(window);
 }
 
 /// Registers the DOM's callbacks.

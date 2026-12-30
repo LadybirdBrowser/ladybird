@@ -54,6 +54,8 @@ pub struct NodeObjectHooks {
         old_text_tracks: Option<InterfaceObjectRef>,
         new_text_tracks: Option<InterfaceObjectRef>,
     ),
+    /// Removes every sheet from the adopted style sheets of the shadow root, which detaches them.
+    pub clear_adopted_style_sheets: fn(shadow_root: &NodeCell),
     /// Gives the bitmap of the canvas the size that its dimensions have now, and resets its context.
     pub canvas_dimensions_changed: fn(canvas: &NodeCell),
     /// Gives up the canvas of the canvas element in the Compositor, as the collector finalizes the element.

@@ -922,18 +922,6 @@ pub extern "C" fn web_html_run_activation_notification_steps(
     Window::run_activation_notification_steps(document.vm(), &CppDocument::from_lent(document), notify_page_client);
 }
 
-/// For Rust/src/html/navigable.rs.
-#[unsafe(no_mangle)]
-extern "C" fn web_html_has_transient_activation(window: &LentCppCell<cpp_class::Window>) -> bool {
-    CppWindow::from_lent(window).has_transient_activation()
-}
-
-/// For Rust/src/html/navigable.rs.
-#[unsafe(no_mangle)]
-extern "C" fn web_html_consume_user_activation(window: &LentCppCell<cpp_class::Window>) {
-    CppWindow::from_lent(window).consume_user_activation();
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_window_consume_user_activation(window: WindowRef) {
     window.consume_user_activation(Vm::of_this_thread());

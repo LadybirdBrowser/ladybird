@@ -39,6 +39,7 @@ use super::event_loop::task::{TaskSource, queue_a_global_task};
 use super::iframe::stop_lazy_loading;
 use super::lazy_loading_element::will_lazy_load_element;
 use super::navigable_container::{node_navigable, url_matches_about_blank, url_matches_about_srcdoc};
+use super::navigation_hooks;
 use super::session_history_entry::{SessionHistoryEntry, SessionHistoryEntryField};
 use super::web_view_hints::WebViewHints;
 use super::window_proxy::WindowProxyCore;
@@ -46,7 +47,6 @@ use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::document::{inclusive_ancestor_navigables, inclusive_descendant_navigables, is_fully_active};
 use crate::dom::document_load_event_delayer::{DocumentLoadEventDelayer, anything_is_delaying_the_load_event};
-use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DocumentLifecycleFlag, DocumentLoadingFlag, DocumentMember, NodeMember};
@@ -955,8 +955,8 @@ impl LocalNavigableRef {
         if chosen.is_none() {
             // --> If currentNavigable's active window does not have transient activation and the user agent has been
             //     configured to not show popups (i.e., the user agent has a "popup blocker" enabled)
-            if let Some(active_window) = self.active_window()
-                && !hooks::has_transient_activation(main_thread, active_window)
+            if self.active_window().is_some()
+                && !(navigation_hooks::hooks(main_thread).active_window_has_transient_activation)(self)
                 // SAFETY: The navigable is live.
                 && unsafe { web_html_local_navigable_should_block_pop_ups(self) }
             {
@@ -977,8 +977,7 @@ impl LocalNavigableRef {
             }) = self.request_a_new_web_view(name, no_opener, activate_tab, hints)
             {
                 // 1. Consume user activation of currentNavigable's active window.
-                let active_window = self.active_window().expect("the navigable has an active window");
-                hooks::consume_user_activation(main_thread, active_window);
+                (navigation_hooks::hooks(main_thread).consume_user_activation_of_active_window)(self);
 
                 // 2. Set windowType to "new and unrestricted".
                 // NB: The Hub process runs steps 2 to 4, as it creates the traversable with or without an opener, and
@@ -1472,7 +1471,7 @@ impl LocalNavigableRef {
     /// Can run script.
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#inform-the-navigation-api-about-aborting-navigation
     pub(super) fn inform_the_navigation_api_about_aborting_navigation(self, main_thread: &mut MainThread<'_>) {
-        hooks::inform_the_navigation_api_about_aborting_navigation(main_thread, self);
+        (navigation_hooks::hooks(main_thread).inform_the_navigation_api_about_aborting_navigation)(self);
     }
 
     /// Can run script.

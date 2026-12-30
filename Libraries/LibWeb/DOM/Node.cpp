@@ -935,13 +935,6 @@ GC::Ptr<ShadowRoot> Node::containing_shadow_root()
 static_assert(IsTriviallyCopyable<GC::Ref<Node>> && sizeof(GC::Ref<Node>) == sizeof(void*));
 static_assert(IsTriviallyCopyable<GC::Ptr<Node>> && sizeof(GC::Ptr<Node>) == sizeof(void*));
 
-// The callbacks through which libweb_rust's DOM algorithms (see Rust/src/dom/hooks.rs) run the virtual hooks of nodes
-// and the steps whose state C++ keeps.
-extern "C" {
-// Defined in Bindings/Rust/src/dom/adopted_style_sheets.rs.
-void web_dom_clear_adopted_style_sheets(void* adopted_style_sheets);
-}
-
 // NB: Only the focused select takes typed keys, so one type-ahead search serves every select, rather than each select
 //     holding one of its own.
 struct TypeAheadSearch {
@@ -955,6 +948,8 @@ static TypeAheadSearch& type_ahead_search()
     return *search;
 }
 
+// The callbacks through which libweb_rust's DOM algorithms (see Rust/src/dom/hooks.rs) run the virtual hooks of nodes
+// and the steps whose state C++ keeps.
 class RustDOMHooks {
 public:
     static void tell_pointers_of_removal(Node* old_parent)
@@ -1557,22 +1552,6 @@ bool web_clipboard_fire_copy_or_cut_event(Node* target, Node* document, RustFFI:
 void web_clipboard_write_selected_contents(Node* document, size_t html, size_t text);
 }
 
-// Defined in Bindings/Rust/src/html/browsing_context.rs.
-extern "C" Node* web_html_create_the_browsing_context_and_document_of_a_container(Node* embedder);
-
-// Defined in Bindings/Rust/src/html/navigable.rs.
-extern "C" {
-void web_html_inform_the_navigation_api_about_aborting_navigation(HTML::LocalNavigable*);
-void web_html_perform_url_and_history_update_steps_of_creation(Node* document, URL::FFI::RustUrl const*);
-void web_html_local_navigable_reload(HTML::LocalNavigable*);
-}
-
-// Defined in Bindings/Rust/src/html/window.rs.
-extern "C" {
-bool web_html_has_transient_activation(void* window);
-void web_html_consume_user_activation(void* window);
-}
-
 extern "C" void web_page_client_request_select_dropdown(Node*, ReadonlySpan<RustFFI::SelectPickerItem>, u64 request_id, double* anchor);
 
 void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::SelectPickerItem> picker_items, u64 request_id, double* anchor)
@@ -1678,13 +1657,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .intersection_observation_facts = IntersectionObserver::intersection_observation_facts,
         .stays_at_scroll_origin = Element::rust_stays_at_scroll_origin,
         .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,
-        .clear_adopted_style_sheets = web_dom_clear_adopted_style_sheets,
-        .create_a_new_browsing_context_and_document = web_html_create_the_browsing_context_and_document_of_a_container,
-        .inform_the_navigation_api_about_aborting_navigation = web_html_inform_the_navigation_api_about_aborting_navigation,
-        .perform_url_and_history_update_steps_of_creation = web_html_perform_url_and_history_update_steps_of_creation,
-        .reload = web_html_local_navigable_reload,
-        .has_transient_activation = web_html_has_transient_activation,
-        .consume_user_activation = web_html_consume_user_activation,
     },
     .editing = {
         .dispatch_history_input_event = Editing::RustEditingHooks::dispatch_history_input_event,

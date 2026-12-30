@@ -116,8 +116,8 @@ fn adopt_from_other_document(
                 };
                 // NB: Removing the sheets detaches them, while the shadow root is still in the document they left.
                 if !keeps_adopted_style_sheets {
-                    if let Some(adopted_style_sheets) = shadow_root.adopted_style_sheets().get() {
-                        hooks::clear_adopted_style_sheets(main_thread, adopted_style_sheets);
+                    if shadow_root.adopted_style_sheets().get().is_some() {
+                        (node_object_hooks::hooks().clear_adopted_style_sheets)(inclusive_descendant.cell());
                     }
                     return;
                 }

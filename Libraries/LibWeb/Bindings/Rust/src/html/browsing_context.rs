@@ -25,7 +25,7 @@ use libwebcommon_rust::high_resolution_time::clocks::{coarsen_time, unsafe_share
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class, vm_of_cell};
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, on_origin};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::world::on_main_thread;
@@ -526,13 +526,9 @@ unsafe extern "C" fn web_html_create_a_new_browsing_context_and_document(
 }
 
 /// Creates a new browsing context and document given the node document of `embedder`, `embedder` and the group of its
-/// top-level browsing context, for Rust/src/html/navigable_container.rs.
-#[unsafe(no_mangle)]
-extern "C" fn web_html_create_the_browsing_context_and_document_of_a_container(
-    embedder: &NodeCell,
-) -> NonNull<NodeCell> {
-    // SAFETY: The element is live.
-    let vm = unsafe { vm_of_cell(core::ptr::from_ref(embedder).cast_mut().cast()) };
+/// top-level browsing context.
+pub(crate) fn create_the_browsing_context_and_document_of_a_container(embedder: &NodeCell) -> NonNull<NodeCell> {
+    let vm = Vm::of_this_thread();
     let creator = document_of(vm, embedder);
     // SAFETY: The initialization has no pointers.
     let document = unsafe {

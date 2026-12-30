@@ -31,8 +31,8 @@ use super::navigable::NavigateParams;
 use super::navigable::NavigationHistoryBehavior;
 use super::navigable::navigate;
 use super::navigable_container::node_navigable;
+use super::navigation_hooks;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks;
 use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
@@ -265,7 +265,7 @@ fn refresh_came_due(main_thread: &mut MainThread<'_>, document: NodeRef, url_rec
             if url_record == *document.document_core().url.get()
                 && !query(main_thread, document, Query::WasFetchedByPost)
             {
-                hooks::reload(main_thread, navigable);
+                (navigation_hooks::hooks(main_thread).reload)(navigable);
                 return;
             }
 

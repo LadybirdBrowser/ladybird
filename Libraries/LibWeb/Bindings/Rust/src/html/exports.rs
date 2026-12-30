@@ -23,6 +23,7 @@ use super::event_source::EventSource;
 use super::image_bitmap::ImageBitmap;
 use super::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use super::message_port::MessagePort;
+use super::navigable;
 use super::navigable_scrolling;
 use super::storage::Storage;
 use super::storage_event::{StorageEvent, StorageEventInit};
@@ -237,6 +238,7 @@ pub extern "C" fn web_rust_create_agent_vm() {
     html_image_element::register();
     html_media_element::register();
     mutation_observer::register();
+    navigable::register();
     navigable_scrolling::register();
     page::register();
     webidl::promise::register();
