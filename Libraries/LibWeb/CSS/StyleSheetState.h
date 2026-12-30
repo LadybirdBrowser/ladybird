@@ -74,25 +74,19 @@ public:
     // The CSSStyleSheet.
     Bindings::RustInterfaceCell& cssom_sheet() const;
 
-    RustRuleList const& native_rules() const { return m_native_sheet.rules(); }
     RustStyleSheet const& native_sheet() const { return m_native_sheet; }
 
     // NB: For a test of what an edit of the rules does to a sheet that shares them. Returns whether the rule was inserted.
     bool insert_rule(Utf16View rule, size_t index);
 
-    // Returns whether the match state of any media queries changed after evaluation.
-    bool evaluate_media_queries(DOM::Document const&);
-    bool evaluate_media_queries(DOM::Document const&, Parser::ValueParserFFI::NativeStyleSheetMediaEvaluation&);
     void recalculate_rule_caches();
 
     ReadonlySpan<GC::Member<DOM::Node>> owning_documents_or_shadow_roots() const;
     void invalidate_owners();
     GC::Ptr<DOM::Document> owning_document() const;
     void set_disabled(bool);
-    void for_each_owning_style_scope(Function<void(StyleScope const&)> const&) const;
 
     Vector<NonnullRefPtr<StyleSheetImport>> const& import_rules() const { return m_import_rules; }
-    bool has_counter_style_rules() const;
     StyleSheetImport* import_for_rule(u64 identity) const;
 
     Optional<::URL::URL> base_url() const { return m_base_url; }

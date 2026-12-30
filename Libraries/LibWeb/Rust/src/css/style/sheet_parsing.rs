@@ -11,7 +11,7 @@ use crate::css::ffi_support::FfiUtf16View;
 use crate::css::media_features::FfiViewportSize;
 use crate::css::parser::syntax_parser::{ParsedStyleSheet, only_rule, parse_shared_rule, parse_shared_stylesheet};
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
-use crate::css::rule::{NativeRule, NativeRuleList, RuleInsertionResult, rust_rule_list_create};
+use crate::css::rule::{NativeRule, NativeRuleList, RuleInsertionResult};
 use crate::css::style::sheet_input::rule_inserted;
 use crate::css::style_sheet::NativeStyleSheet;
 use crate::dom::bindings::{OnMainThread, OnMainThreadByContract, node};
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn rust_css_parse_style_sheet(
     // SAFETY: Guaranteed by the caller.
     let cx = unsafe { OnMainThreadByContract::new() };
     let Some(text) = text.units().filter(|text| !text.is_empty()) else {
-        return rust_rule_list_create();
+        return Rc::into_raw(NativeRuleList::new(Vec::new(), None));
     };
     let document = document.map(|document| DocumentContext::of(node(cx, document)));
     let parse = document.unwrap_or_default().parse(|context| {

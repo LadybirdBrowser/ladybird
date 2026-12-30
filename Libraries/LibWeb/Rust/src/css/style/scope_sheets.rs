@@ -453,7 +453,7 @@ pub(crate) fn for_each_sheet(scope: NodeRef, which: FfiScopeSheets, callback: &m
     );
 }
 
-fn has_counter_style_rules(sheet: &NativeStyleSheet) -> bool {
+pub(super) fn has_counter_style_rules(sheet: &NativeStyleSheet) -> bool {
     let mut has = crate::css::rule::read::rule_list_has_counter_style_rules(sheet.rules());
     sheet.for_each_loaded_import(|imported| has = has || has_counter_style_rules(imported));
     has
@@ -461,7 +461,7 @@ fn has_counter_style_rules(sheet: &NativeStyleSheet) -> bool {
 
 /// Has `scope` drop what it collected from its sheets, and its counter styles where `has_counter_style_rules` or its
 /// sheets define some.
-fn scope_sheet_changed(scope: NodeRef, has_counter_style_rules: bool) {
+pub(super) fn scope_sheet_changed(scope: NodeRef, has_counter_style_rules: bool) {
     invalidate_style_cache(scope);
     if has_counter_style_rules || has_flag(scope, STYLE_SCOPE_SHEETS_DEFINE_COUNTER_STYLES) {
         invalidate_counter_style_cache(scope);
@@ -857,17 +857,6 @@ pub fn list_length(cx: impl OnMainThread, scope: &NodeCell) -> usize {
 pub unsafe extern "C" fn rust_style_scope_fields(scope: &NodeCell) -> *const StyleScopeFields {
     // SAFETY: Guaranteed by the caller.
     &raw const data_of(unsafe { node(scope) }).fields
-}
-
-/// Publishes the cascade layer order of `scope`.
-///
-/// # Safety
-///
-/// As for [`rust_style_scope_for_each_sheet`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_scope_publish_cascade_layer_order(scope: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    publish_cascade_layer_order(unsafe { node(scope) }, None);
 }
 
 /// Replaces the rules of the view transition sheet of `document` with those `text` is the text of.
@@ -1351,7 +1340,7 @@ pub(super) fn with_rule_cache<R>(scope: NodeRef, read: impl FnOnce(Option<&Style
     }
 }
 
-fn invalidate_style_cache(scope: NodeRef) {
+pub(super) fn invalidate_style_cache(scope: NodeRef) {
     let document = scope.document();
     document.document_core().note_style_sheet_set_change();
     if let Some(data) = field_of(scope).get() {
@@ -1807,18 +1796,6 @@ pub(crate) fn list_style_type_depends_on_counter_value(
     let chain = counter_style_lookup_chain(scope, read);
     let scopes: smallvec::SmallVec<[&RegisteredCounterStyles; 4]> = chain.iter().map(|styles| &**styles).collect();
     crate::css::counter_representation::list_style_type_depends_on_counter_value(list_style_type, &scopes)
-}
-
-/// Has `scope` drop what it collected from its sheets, and its counter styles where `has_counter_style_rules` or its
-/// sheets define some.
-///
-/// # Safety
-///
-/// As for [`rust_style_scope_for_each_sheet`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_scope_sheet_changed(scope: &NodeCell, has_counter_style_rules: bool) {
-    // SAFETY: Guaranteed by the caller.
-    scope_sheet_changed(unsafe { node(scope) }, has_counter_style_rules);
 }
 
 /// The selector list `text`, a live Utf16String, as CSSOM serializes it, which `serialized` receives. Returns false for

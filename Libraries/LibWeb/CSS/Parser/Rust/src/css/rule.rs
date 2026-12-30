@@ -977,23 +977,8 @@ pub extern "C" fn rust_rule_list_create() -> *const NativeRuleList {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_retain(list: RcRef<'_, NativeRuleList>) -> *const NativeRuleList {
-    Rc::into_raw(list.to_rc())
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_list_release(list: OwnedRc<NativeRuleList>) {
     drop(list);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_count(list: &NativeRuleList) -> usize {
-    list.len()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_at(list: &NativeRuleList, index: usize) -> *const NativeRule {
-    Rc::as_ptr(&list.rule_at(index))
 }
 
 pub fn rule_list_identity_at(list: &NativeRuleList, index: usize) -> u64 {

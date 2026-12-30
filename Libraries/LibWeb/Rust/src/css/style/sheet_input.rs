@@ -756,7 +756,11 @@ pub(super) fn record_view_transition_sheet_attached(sheet: &NativeStyleSheet, do
     );
 }
 
-fn record_stylesheet_rule_conditions(engine_sheet: &NativeStyleSheet, document: NodeRef, gates_non_author_sheet: bool) {
+pub(super) fn record_stylesheet_rule_conditions(
+    engine_sheet: &NativeStyleSheet,
+    document: NodeRef,
+    gates_non_author_sheet: bool,
+) {
     flush_deferred_style_change_event(document);
     let host = host_of(document);
     // Imported rules inherit the conditions of every enclosing import. Starting at an imported sheet would lose those
@@ -909,7 +913,7 @@ pub(super) fn record_stylesheet_conditions_in_scope(sheet: &NativeStyleSheet, no
 
 // A sheet whose conditions stopped holding contributes nothing, so its declarations have to be taken back wherever they
 // were winning, and given back when they hold again.
-fn record_conditions_for_owners(sheet: &NativeStyleSheet) {
+pub(super) fn record_conditions_for_owners(sheet: &NativeStyleSheet) {
     if let Some(document) = sheet.owning_document() {
         flush_deferred_style_change_event(document);
     }
@@ -927,14 +931,6 @@ fn record_conditions_for_owners(sheet: &NativeStyleSheet) {
             }
         }
     });
-}
-
-/// # Safety
-///
-/// As for [`rust_sheet_evaluate_media_queries`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_record_conditions_for_owners(sheet: &NativeStyleSheet) {
-    record_conditions_for_owners(sheet);
 }
 
 /// Evaluates the media queries of `sheet` and of the sheets it imports in `document`, and answers how what they hold
@@ -987,16 +983,6 @@ fn change_sheet_fonts(sheet: Option<&NativeStyleSheet>, document: Option<&NodeCe
     }
 }
 
-/// Has the fonts of `document`, or of the document of `sheet` where none, follow the change of the sheet.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_sheet_fonts_changed(
-    sheet: Option<&NativeStyleSheet>,
-    document: Option<&NodeCell>,
-    change: FfiSheetFontsChange,
-) {
-    change_sheet_fonts(sheet, document, change);
-}
-
 pub(super) fn sheet_fonts(sheet: &NativeStyleSheet, document: Option<NodeRef>, change: FfiSheetFontsChange) {
     change_sheet_fonts(Some(sheet), document.as_ref().map(NodeRef::cell), change);
 }
@@ -1044,21 +1030,6 @@ pub fn set_disabled(_: impl OnMainThread, sheet: &NativeStyleSheet, disabled: bo
     invalidate_owners(sheet);
 }
 
-/// Evaluates the media queries of `sheet` in `document`, and has `result` say how what they hold changed.
-///
-/// # Safety
-///
-/// The node must be live, and the sheet a live sheet of a live state, on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_evaluate_media_queries(
-    sheet: &NativeStyleSheet,
-    document: &NodeCell,
-    result: &mut NativeStyleSheetMediaEvaluation,
-) {
-    // SAFETY: Guaranteed by the caller.
-    *result = evaluate_media_queries(sheet, unsafe { node(document) });
-}
-
 /// # Safety
 ///
 /// As for [`rust_sheet_evaluate_media_queries`].
@@ -1078,17 +1049,6 @@ pub unsafe extern "C" fn rust_sheet_set_disabled(sheet: &NativeStyleSheet, disab
         sheet,
         disabled,
     );
-}
-
-/// Publishes the conditions the rules of `sheet`, a user agent or user sheet, are gated by in `document`.
-///
-/// # Safety
-///
-/// As for [`rust_sheet_evaluate_media_queries`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_record_rule_conditions(sheet: &NativeStyleSheet, document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    record_stylesheet_rule_conditions(sheet, unsafe { node(document) }, true);
 }
 
 // A rule arrived in `sheet`: `rule`, or the rules of the sheet the import rule `identity` names loaded. Compile it, and

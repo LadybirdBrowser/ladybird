@@ -1193,10 +1193,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .exclude
         .push("DeclarationBlockHeader".to_string());
     value_parser_config
-        .export
-        .include
-        .push("NativeStyleSheetMediaEvaluation".to_string());
-    value_parser_config
         .after_includes
         .get_or_insert_with(String::new)
         .push_str(
@@ -1329,7 +1325,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "NativeRule",
         "NativeRuleList",
         "NativeStyleSheet",
-        "NativeStyleSheetMediaEvaluation",
         "FfiMediaEnvironment",
         "FfiUtf16View",
     ] {
@@ -1342,7 +1337,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .after_includes
         .get_or_insert_with(String::new)
         .push_str(
-            "\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; struct NativeRule; struct NativeRuleList; struct NativeStyleSheet; struct NativeStyleSheetMediaEvaluation; struct FfiMediaEnvironment; struct FfiUtf16View; }",
+            "\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; struct NativeRule; struct NativeRuleList; struct NativeStyleSheet; struct FfiMediaEnvironment; struct FfiUtf16View; }",
         );
     style_engine_config.export.exclude.push("FfiUtf16View".to_string());
 
@@ -1408,6 +1403,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/css/style/non_author_sheets.rs"),
             manifest_dir.join("src/css/style/scope_sheets.rs"),
             manifest_dir.join("src/css/style/sheet_input.rs"),
+            manifest_dir.join("src/css/style/media_rules.rs"),
             manifest_dir.join("src/css/style/sheet_parsing.rs"),
             manifest_dir.join("src/css/style/computed_style_read.rs"),
             manifest_dir.join("src/css/style/style_computer.rs"),

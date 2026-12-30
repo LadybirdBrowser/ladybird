@@ -21,7 +21,6 @@ use crate::fast_hash::FastMap;
 use crate::render_state::{ArenaChange, DocumentHost};
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -110,10 +109,6 @@ impl SharedCompiledSheets {
 /// Lends the media environment of a document to a visit of it.
 pub(crate) type LendMediaEnvironment<'a> = dyn FnMut(&mut dyn FnMut(FfiMediaEnvironment<'_>)) + 'a;
 
-/// Where a host lends the environment of its document to a call, which it makes with `context` and the environment.
-pub type FfiWithMediaEnvironment =
-    unsafe extern "C" fn(*mut c_void, *mut c_void, unsafe extern "C" fn(*mut c_void, FfiMediaEnvironment<'_>));
-
 /// Has `sheet`, a sheet that may share its compiled program, attached to `tree_scope` take the program of the document's
 /// sheets with the same contents and base URL, compiling one if none does, and answers the sheet number of the program,
 /// or 0 where the sheet is to have one of its own. `with_environment` lends the document's media environment for a
@@ -183,24 +178,6 @@ pub(crate) fn share_compiled(
     sheet_id
 }
 
-/// # Safety
-///
-/// `with_environment` must call its callback once, with an environment that stays valid for the call.
-unsafe fn lend_environment(
-    environment_context: *mut c_void,
-    with_environment: FfiWithMediaEnvironment,
-    visit: &mut dyn FnMut(FfiMediaEnvironment<'_>),
-) {
-    unsafe extern "C" fn call(visit: *mut c_void, environment: FfiMediaEnvironment<'_>) {
-        // SAFETY: The context is the visit below, for the duration of the call.
-        let visit = unsafe { &mut *visit.cast::<&mut dyn FnMut(FfiMediaEnvironment<'_>)>() };
-        visit(environment);
-    }
-    let mut visit = visit;
-    // SAFETY: Guaranteed by the caller.
-    unsafe { with_environment(environment_context, (&raw mut visit).cast(), call) };
-}
-
 fn evaluate_media_queries(host: &DocumentHost, shared: &SharedCompiledSheet, environment: FfiMediaEnvironment<'_>) {
     let mut conditions = Vec::new();
     shared.contents.evaluate_media_queries(
@@ -257,17 +234,7 @@ pub(crate) fn detach_occurrences(
 }
 
 /// Evaluates the media queries of the document's shared compiled sheets, each in the environment `with_environment` lends.
-///
-/// # Safety
-///
-/// `with_environment` must call its callback once, with an environment that stays valid for the call, and must not
-/// destroy the host.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_sheets_evaluate_shared_compiled_media(
-    host: &DocumentHost,
-    environment_context: *mut c_void,
-    with_environment: FfiWithMediaEnvironment,
-) {
+pub(super) fn evaluate_shared_compiled_media(host: &DocumentHost, with_environment: &mut LendMediaEnvironment<'_>) {
     let sheets: Vec<_> = host
         .shared_compiled_sheets()
         .sheets
@@ -277,9 +244,7 @@ pub unsafe extern "C" fn rust_style_sheets_evaluate_shared_compiled_media(
         .cloned()
         .collect();
     for shared in sheets {
-        let mut evaluate = |environment: FfiMediaEnvironment<'_>| evaluate_media_queries(host, &shared, environment);
-        // SAFETY: Guaranteed by the caller.
-        unsafe { lend_environment(environment_context, with_environment, &mut evaluate) };
+        with_environment(&mut |environment| evaluate_media_queries(host, &shared, environment));
     }
 }
 

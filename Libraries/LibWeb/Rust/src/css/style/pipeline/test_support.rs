@@ -276,7 +276,7 @@ pub(super) struct ParsedRule {
 pub(super) fn parse_rules(source: &str) -> Vec<ParsedRule> {
     use crate::css::css_tokenizer::TokenizerInput;
     use crate::css::parser::syntax_parser::parse_shared_stylesheet;
-    use crate::css::rule::{NativeRuleList, NativeRuleType, rust_rule_list_count};
+    use crate::css::rule::{NativeRuleList, NativeRuleType};
     let units: Vec<_> = source.encode_utf16().collect();
     // NB: A random function parses only where its declaration is numbered, as the host numbers
     //     those of a sheet.
@@ -286,7 +286,7 @@ pub(super) fn parse_rules(source: &str) -> Vec<ParsedRule> {
         ..Default::default()
     };
     let rules = NativeRuleList::from_parsed(parse_shared_stylesheet(TokenizerInput::Utf16(&units), Some(&context)));
-    let count = rust_rule_list_count(&rules);
+    let count = rules.len();
     assert_ne!(count, 0, "no rule parses from {source:?}");
     (0..count)
         .map(|index| {

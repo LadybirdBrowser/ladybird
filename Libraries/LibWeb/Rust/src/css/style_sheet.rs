@@ -45,8 +45,7 @@ pub enum NativeStyleSheetMediaState {
 }
 
 #[derive(Default)]
-#[repr(C)]
-pub struct NativeStyleSheetMediaEvaluation {
+pub(crate) struct NativeStyleSheetMediaEvaluation {
     pub sheet_changed: bool,
     pub any_changed: bool,
     pub style_cache_inputs_changed: bool,
@@ -1033,7 +1032,6 @@ mod tests {
     use crate::css::declaration_block::SharedDeclarationBlock;
     use crate::css::parser::syntax_parser::{ParsedStyleSheet, parse_shared_stylesheet};
     use crate::css::parser::value_parser::ParseContext;
-    use crate::css::rule::rust_rule_list_count;
 
     fn parse(source: &str) -> std::sync::Arc<ParsedStyleSheet> {
         let units: Vec<_> = source.encode_utf16().collect();
@@ -1277,9 +1275,9 @@ mod tests {
         assert!(rust_style_sheet_flag(&second, NativeStyleSheetFlag::OriginClean));
         first.rules.remove(0);
         set_media(&first, "print, screen");
-        assert_eq!(rust_rule_list_count(&second.rules), 2);
+        assert_eq!(second.rules.len(), 2);
         assert_eq!(second.media.length(), 1);
-        assert_eq!(rust_rule_list_count(&sheet(&parsed).rules), 2);
+        assert_eq!(sheet(&parsed).rules.len(), 2);
         drop(parsed);
 
         let retained = first.clone();
@@ -1287,7 +1285,7 @@ mod tests {
         let rules = retained.rules.clone();
         let media = retained.media.clone();
         drop(retained);
-        assert_eq!(rust_rule_list_count(&rules), 1);
+        assert_eq!(rules.len(), 1);
         assert_eq!(media.length(), 2);
     }
 
@@ -1379,7 +1377,7 @@ mod tests {
         let sheet = sheet(&parse(
             "@import 'one.css' layer(入口); @layer 外 { @layer 内 { .子 {} } @media not all { .隠 {} } @supports (unknown: value) { .無 {} } @supports (display: block) { .有 {} } @container (width > 999px) { .幅 {} } @function --値() { @media all { result: 1; } } @keyframes 動 { from { opacity: 0; } } }",
         ));
-        assert_eq!(rust_rule_list_count(&sheet.rules), 2);
+        assert_eq!(sheet.rules.len(), 2);
         #[derive(Default)]
         struct Visited {
             types: Vec<u16>,
@@ -1608,7 +1606,7 @@ mod tests {
         let rules = leaf.rules.clone();
         drop(leaf);
         assert!(weak_leaf.upgrade().is_none());
-        assert_eq!(rust_rule_list_count(&rules), 1);
+        assert_eq!(rules.len(), 1);
     }
 
     #[test]
