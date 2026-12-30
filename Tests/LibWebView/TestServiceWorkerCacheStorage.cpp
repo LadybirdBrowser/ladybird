@@ -506,6 +506,10 @@ TEST_CASE(removed_caches_leave_the_store)
     }
     EXPECT(TRY_OR_FAIL(store->load_items(removed)).is_empty());
 
+    auto since = UnixDateTime::now() + AK::Duration::from_seconds(600);
+    auto update = TRY_OR_FAIL(database->prepare_statement("UPDATE ServiceWorkerCaches SET last_write = ?;"sv));
+    database->execute_statement(update, {}, since + AK::Duration::from_seconds(60));
+
     {
         ServiceWorkerCacheStorage storage;
         storage.load_stored_caches(*store);
@@ -517,14 +521,17 @@ TEST_CASE(removed_caches_leave_the_store)
         auto usage = storage.usage(other);
         TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = ON;"));
         TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::epoch(), [&](auto const& origin) { return origin == example.storage_key.origin; }));
-        EXPECT(storage.remove_caches_written_since(UnixDateTime::epoch()).is_error());
+        EXPECT(storage.remove_caches_written_since(since).is_error());
         EXPECT(names(storage, other) == (Vector { "kept"_utf16 }));
         EXPECT_EQ(storage.usage(other), usage);
         auto items = match_all(storage, other, kept);
         EXPECT(items.size() == 1 && items.first().response.body.has_value() && StringView { items.first().response.body->bytes() } == "kept"sv);
 
         TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = OFF;"));
-        TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::epoch()));
+        // Writing after a clock rollback must not move this cache out of the selected range.
+        (void)put(storage, other, kept, request("https://other.example/b"sv), response("second"sv));
+        EXPECT(TRY_OR_FAIL(store->load_caches()).caches.first().last_write >= since);
+        TRY_OR_FAIL(storage.remove_caches_written_since(since));
         EXPECT(names(storage, other).is_empty());
         EXPECT_EQ(storage.usage(other), 0u);
     }

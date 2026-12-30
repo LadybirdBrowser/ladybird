@@ -715,8 +715,10 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
     if (added_size > removed_size && usage(partition) - removed_size + added_size > m_quota)
         return CacheStorageError::QuotaExceededError;
 
+    // A clock rollback must not move existing entries out of a timed clear when another key changes.
+    auto last_write = max(relevant_cache->last_write, UnixDateTime::now());
+
     // NB: The store takes the whole change before cache changes, or none of it.
-    auto now = UnixDateTime::now();
     if (m_store) {
         Vector<ServiceWorkerCacheStore::ItemId> removed_stored_items;
         for (size_t index = 0; index < cache.size(); ++index) {
@@ -737,13 +739,13 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
             });
         }
 
-        if (auto result = m_store->change_items(request.cache, removed_stored_items, new_items, now); result.is_error()) {
+        if (auto result = m_store->change_items(request.cache, removed_stored_items, new_items, last_write); result.is_error()) {
             warnln("Unable to store a change of a cache of the Cache API: {}", result.error());
             return CacheStorageError::QuotaExceededError;
         }
     }
 
-    relevant_cache->last_write = now;
+    relevant_cache->last_write = last_write;
     relevant_cache->charged_size = relevant_cache->charged_size - removed_size + added_size;
     auto& charged_size_of_partition = caches_of(partition).charged_size;
     charged_size_of_partition = charged_size_of_partition - removed_size + added_size;
