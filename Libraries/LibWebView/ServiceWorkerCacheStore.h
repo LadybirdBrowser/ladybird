@@ -57,6 +57,7 @@ public:
         // The greatest ids that any row has.
         Web::ServiceWorker::CacheId greatest_cache_id { 0 };
         ItemId greatest_item_id { 0 };
+        bool skipped_rows { false };
     };
 
     ErrorOr<StoredCaches> load_caches();

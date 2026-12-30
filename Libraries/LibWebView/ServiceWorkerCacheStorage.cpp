@@ -238,6 +238,8 @@ void ServiceWorkerCacheStorage::take_up_stored_caches(Function<bool(ServiceWorke
         return;
     }
 
+    if (stored.value().skipped_rows)
+        m_has_abandoned_caches = true;
     m_next_cache_id = max(m_next_cache_id, stored.value().greatest_cache_id);
     m_next_item_id = max(m_next_item_id, stored.value().greatest_item_id);
 
@@ -823,6 +825,19 @@ void ServiceWorkerCacheStorage::client_was_discarded(Web::HTML::EnvironmentId co
         remove_stored_request_response_list(cache_id);
         forget_cache(cache_id);
     }
+}
+
+void ServiceWorkerCacheStorage::remove_caches_of_storage_key(Web::StorageAPI::StorageKey const& storage_key)
+{
+    // An uninstalled extension also owns caches missing from the live map and files left by earlier clears.
+    auto result = remove_caches_written_since(UnixDateTime::earliest(), [&](auto const& origin) { return origin == storage_key.origin; });
+    if (result.is_error()) {
+        warnln("Unable to clear stored caches for the storage key: {}", result.error());
+        // Unlike a timed clear, forgetting an extension must drop the live caches even if the store is read-only.
+        if (m_caches.remove_all_matching([&](auto const&, auto const& cache) { return cache->partition.storage_key == storage_key; }))
+            m_has_abandoned_caches = true;
+    }
+    m_name_to_cache_maps.remove_all_matching([&](auto const& caches) { return caches->partition.storage_key == storage_key; });
 }
 
 void ServiceWorkerCacheStorage::remove_caches_of_partitions_matching(Function<bool(ServiceWorkerPartition const&)> const& matches)

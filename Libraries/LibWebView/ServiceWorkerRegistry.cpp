@@ -3759,7 +3759,7 @@ void ServiceWorkerRegistry::clear_site_data_of(Web::StorageAPI::StorageKey const
         if (auto result = store->remove_pending_files(UnixDateTime::earliest(), [&](auto const& origin) { return origin == storage_key.origin; }); result.is_error())
             warnln("Unable to remove the scripts of cleared service workers: {}", result.error());
     }
-    m_cache_storage.remove_caches_of_partitions_matching([&](ServiceWorkerPartition const& partition) { return partition.storage_key == storage_key; });
+    m_cache_storage.remove_caches_of_storage_key(storage_key);
 }
 
 void ServiceWorkerRegistry::schedule_storing(Registration& registration)
