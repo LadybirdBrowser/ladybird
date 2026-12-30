@@ -7,14 +7,12 @@
 
 //! https://drafts.csswg.org/filter-effects-1/#feImageElement
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
-
 use crate::dom::document::is_temporary_document_for_fragment_parsing;
 use crate::dom::element::as_element;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
+use crate::html::decoded_image::DecodedImageDataRef;
 use crate::html::hyperlink::{href_or_xlink_href_value, svg_href_after_change};
 use crate::html::image::CORS_SETTING_NO_CORS;
 use crate::html::image_provider::{SharedResourceRequestRef, shared_resource_request_for_url};
@@ -68,7 +66,7 @@ fn process_href(main_thread: &mut MainThread<'_>, fe_image: NodeRef, href: Optio
     unsafe { web_svg_fe_image_element_fetch(fe_image, resource_request) };
 }
 
-/// The C++ HTML::DecodedImageData of `fe_image`, if it has an image that has loaded.
-pub(crate) fn image_data(fe_image: NodeRef) -> Option<NonNull<c_void>> {
+/// The decoded image data of `fe_image`, if it has an image that has loaded.
+pub(crate) fn image_data(fe_image: NodeRef) -> Option<DecodedImageDataRef> {
     svg_fe_image_state(fe_image)?.get()?.image_data()
 }

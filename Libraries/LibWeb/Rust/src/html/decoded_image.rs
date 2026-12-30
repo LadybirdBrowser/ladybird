@@ -15,6 +15,7 @@
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libgc_api::WeakImpl;
 use std::rc::Rc;
 
 use hashbrown::HashMap;
@@ -71,20 +72,6 @@ pub struct VectorSizing {
     pub height: i32,
 }
 
-/// The natural size of an SVG image, in raw CSS pixels.
-/// https://svgwg.org/svg2-draft/coords.html#SizingSVGInCSS
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct VectorNaturalSize {
-    pub has_width: bool,
-    pub has_height: bool,
-    pub has_aspect_ratio: bool,
-    pub width: i32,
-    pub height: i32,
-    pub aspect_ratio_numerator: i32,
-    pub aspect_ratio_denominator: i32,
-}
-
 /// How to paint an SVG image: the host of its document, which keeps it rendered for the key, the key in raw CSS pixels,
 /// and the size of the recording.
 #[repr(C)]
@@ -135,14 +122,43 @@ pub const SHARED_RESOURCE_REQUEST_STATE_NEW: u8 = 0;
 /// HTML::SharedResourceRequest::State::Fetching, which C++ asserts.
 pub const SHARED_RESOURCE_REQUEST_STATE_FETCHING: u8 = 1;
 
-/// The facts of the cell of decoded image data at `cell`.
-///
-/// # Safety
-///
-/// `cell` must be a live cell of decoded image data, which stays live for `'a`.
-pub unsafe fn facts_of<'a>(cell: NonNull<c_void>) -> &'a DecodedImageDataFacts {
-    // SAFETY: Guaranteed by the caller; the facts are at that offset in the cell.
-    unsafe { &*cell.as_ptr().cast::<u8>().add(DECODED_IMAGE_DATA_FACTS_OFFSET).cast() }
+/// Live HTML::DecodedImageData. The stack keeps it alive, and so does what traces the reference. Image data belongs to
+/// the main thread, and the reference is neither Send nor Sync, so whoever has one is on the main thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct DecodedImageDataRef(NonNull<c_void>);
+
+impl DecodedImageDataRef {
+    /// # Safety
+    ///
+    /// `cell` must be the start of the cell of live decoded image data, and the call must be made on the main thread.
+    pub unsafe fn from_cell(cell: NonNull<c_void>) -> Self {
+        Self(cell)
+    }
+
+    /// The start of the cell of the live image data.
+    pub fn cell(self) -> NonNull<c_void> {
+        self.0
+    }
+
+    pub fn facts(&self) -> &DecodedImageDataFacts {
+        // SAFETY: The facts are at that offset in the live cell.
+        unsafe { self.0.cast::<u8>().add(DECODED_IMAGE_DATA_FACTS_OFFSET).cast().as_ref() }
+    }
+}
+
+/// Decoded image data that something else keeps alive, or that is gone.
+pub(crate) struct WeakDecodedImageData(WeakImpl);
+
+impl WeakDecodedImageData {
+    pub(crate) fn new(image_data: DecodedImageDataRef) -> Self {
+        // SAFETY: The image data is live, on the main thread.
+        Self(unsafe { WeakImpl::for_cell(image_data.cell()) })
+    }
+
+    pub(crate) fn get(&self) -> Option<DecodedImageDataRef> {
+        self.0.cell().map(DecodedImageDataRef)
+    }
 }
 
 /// The color scheme an SVG image drawn with `style` renders in: that of the style where it or its document opts into

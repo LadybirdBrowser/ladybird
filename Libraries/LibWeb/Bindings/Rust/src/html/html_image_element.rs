@@ -16,7 +16,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute};
 use libweb_rust::dom::cssom_view::LayoutMetric;
 use libweb_rust::dom::hooks::{IMAGE_REQUEST_STATE_BROKEN, IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE};
 use libweb_rust::dom::node::NodeCell;
-use libweb_rust::html::bitmap_image::bitmap_image_of;
+use libweb_rust::html::decoded_image::DecodedImageDataRef;
 use libweb_rust::html::image::{
     ImageDecodeFacts, continue_image, image_decode_facts, image_document_observer, set_lazy_load_resumption_steps,
     wait_for_lazy_load,
@@ -42,8 +42,10 @@ use crate::bindings::world::on_main_thread;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::long_layout_metric;
 use crate::dom::node::node_of;
-use crate::html::shared_resource_request::{PixelUse, RequestRef, add_callbacks, request_from_ref};
+use crate::html::decoded_image_data;
+use crate::html::shared_resource_request::{self, PixelUse, RequestRef, add_callbacks, request_from_ref};
 use crate::html::speculative_html_parser;
+use crate::paint_timing::paint_timing;
 use crate::streams::cpp::CppSteps;
 
 unsafe extern "C" {
@@ -95,8 +97,13 @@ unsafe extern "C" {
 pub(crate) fn register() {
     register_image_hooks(ImageHooks {
         queue_continuation,
+        remove_fetch_callbacks: shared_resource_request::remove_callbacks,
         invoke_lazy_load_resumption_steps,
         settle_decode,
+        restart_the_animation: decoded_image_data::restart_the_animation,
+        vector_image_natural_size: decoded_image_data::vector_image_natural_size,
+        render_vector_image: decoded_image_data::render_vector_image,
+        process_an_image_that_finished_loading: paint_timing::process_an_image_that_finished_loading,
         issue_speculative_fetch: speculative_html_parser::issue_speculative_fetch_for,
     });
 }
@@ -191,11 +198,7 @@ impl DecodeWaiter {
     /// Resolves the promise once the image of the current request, which has loaded, is decoded, or rejects it if the image
     /// cannot be decoded.
     fn settle_once_decoded(&self, vm: &Vm, facts: &ImageDecodeFacts) {
-        // SAFETY: The img element keeps the image data of its current request alive.
-        let Some(image) = facts
-            .image_data
-            .and_then(|image_data| unsafe { bitmap_image_of(image_data) })
-        else {
+        let Some(image) = facts.image_data.as_ref().and_then(DecodedImageDataRef::bitmap_image) else {
             return self.queue_resolve_task(vm);
         };
         let settle_once_decoded = |is_decoded: bool| {

@@ -192,7 +192,7 @@ void web_html_video_element_fetch_poster(Node* video, void* raw_poster_request, 
     };
     // NB: The element delays the load event itself, for as long as it waits for this poster frame.
     using Request = HTML::SharedResourceRequest;
-    (void)poster_request.add_removable_callbacks(steps_for(ImageElementFetchEnd::Loaded), steps_for(ImageElementFetchEnd::Failed), steps_for(ImageElementFetchEnd::Stopped), Request::ReadsPixels::No, Request::DelaysLoadEvent::No);
+    poster_request.add_callbacks(steps_for(ImageElementFetchEnd::Loaded), steps_for(ImageElementFetchEnd::Failed), steps_for(ImageElementFetchEnd::Stopped), Request::ReadsPixels::No, Request::DelaysLoadEvent::No);
 
     if (poster_request.needs_fetching())
         poster_request.fetch_resource(create_poster_request(video->document(), poster_request.url()));

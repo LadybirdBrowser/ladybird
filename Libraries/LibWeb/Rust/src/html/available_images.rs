@@ -14,10 +14,9 @@
 
 use core::cell::Cell;
 use core::ffi::c_void;
-use core::ptr::NonNull;
 use std::collections::HashMap;
 
-use super::decoded_image::facts_of;
+use super::decoded_image::DecodedImageDataRef;
 
 thread_local! {
     static NEXT_CACHE_TOUCH_SERIAL: Cell<u64> = const { Cell::new(0) };
@@ -31,24 +30,14 @@ fn next_cache_touch_serial() -> u64 {
     })
 }
 
-/// The cell of decoded image data, which the document that owns the list traces while an entry has it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct DecodedImageDataCell(NonNull<c_void>);
-
-impl DecodedImageDataCell {
-    fn has_clients(self) -> bool {
-        // SAFETY: The document keeps the image data of its entries alive.
-        unsafe { facts_of(self.0) }.has_clients.get()
-    }
-
-    /// The memory that the image data owns outside the heap, as LibGC asks its cell.
-    fn external_memory_size(self) -> usize {
-        // SAFETY: The document keeps the image data of its entries alive, and LibGC knows the type info of every cell,
-        //         whose entry it may call with the cell.
-        unsafe {
-            let type_info = &*libgc_api::capi::gc_cell_type_info(self.0.as_ptr());
-            type_info.external_memory_size.map_or(0, |size| size(self.0.as_ptr()))
-        }
+/// The memory that `image_data` owns outside the heap, as LibGC asks its cell.
+fn external_memory_size(image_data: DecodedImageDataRef) -> usize {
+    let cell = image_data.cell().as_ptr();
+    // SAFETY: The image data is live, and LibGC knows the type info of every cell, whose entry it may call with the
+    //         cell.
+    unsafe {
+        let type_info = &*libgc_api::capi::gc_cell_type_info(cell);
+        type_info.external_memory_size.map_or(0, |size| size(cell))
     }
 }
 
@@ -62,7 +51,8 @@ pub(crate) struct AvailableImageKey {
 }
 
 struct Entry {
-    image_data: DecodedImageDataCell,
+    /// The document that owns the list traces it.
+    image_data: DecodedImageDataRef,
     ignore_higher_layer_caching: bool,
     cache_touch_serial: u64,
 }
@@ -77,27 +67,31 @@ pub struct AvailableImages {
 }
 
 impl AvailableImages {
-    /// The image data of the entry for `key`, which counts as a use of it, or null where the list has none.
-    pub(crate) fn get(&mut self, key: &AvailableImageKey) -> *mut c_void {
-        self.images.get_mut(key).map_or(core::ptr::null_mut(), |entry| {
+    /// The image data of the entry for `key`, which counts as a use of it, if the list has one.
+    pub(crate) fn get(&mut self, key: &AvailableImageKey) -> Option<DecodedImageDataRef> {
+        self.images.get_mut(key).map(|entry| {
             entry.cache_touch_serial = next_cache_touch_serial();
-            entry.image_data.0.as_ptr()
+            entry.image_data
         })
     }
 
     /// Sets the ignore higher-layer caching flag of the entry for `key`, which counts as a use of it, and answers its
-    /// image data, or null where the list has none.
-    pub(crate) fn get_ignoring_higher_layer_caching(&mut self, key: &AvailableImageKey) -> *mut c_void {
-        self.images.get_mut(key).map_or(core::ptr::null_mut(), |entry| {
+    /// image data, if the list has one.
+    pub(crate) fn get_ignoring_higher_layer_caching(&mut self, key: &AvailableImageKey) -> Option<DecodedImageDataRef> {
+        self.images.get_mut(key).map(|entry| {
             entry.ignore_higher_layer_caching = true;
             entry.cache_touch_serial = next_cache_touch_serial();
-            entry.image_data.0.as_ptr()
+            entry.image_data
         })
     }
 
-    /// Adds `image_data`, a C++ HTML::DecodedImageData, under `key`, replacing what the list had for it.
-    pub(crate) fn add(&mut self, key: AvailableImageKey, image_data: *mut c_void, ignore_higher_layer_caching: bool) {
-        let image_data = DecodedImageDataCell(NonNull::new(image_data).expect("an available image has image data"));
+    /// Adds `image_data` under `key`, replacing what the list had for it.
+    pub(crate) fn add(
+        &mut self,
+        key: AvailableImageKey,
+        image_data: DecodedImageDataRef,
+        ignore_higher_layer_caching: bool,
+    ) {
         self.images.insert(
             key,
             Entry {
@@ -117,9 +111,9 @@ impl AvailableImages {
         let cache_size = |images: &ImagesByKey| {
             images
                 .values()
-                .filter(|entry| !entry.image_data.has_clients())
+                .filter(|entry| !entry.image_data.facts().has_clients.get())
                 .fold((0usize, 0usize), |(size, count), entry| {
-                    (size + entry.image_data.external_memory_size(), count + 1)
+                    (size + external_memory_size(entry.image_data), count + 1)
                 })
         };
 
@@ -128,7 +122,7 @@ impl AvailableImages {
             let least_recently_used = self
                 .images
                 .values()
-                .filter(|entry| !entry.image_data.has_clients())
+                .filter(|entry| !entry.image_data.facts().has_clients.get())
                 .map(|entry| entry.cache_touch_serial)
                 .min();
             let Some(serial) = least_recently_used else {
@@ -177,7 +171,7 @@ pub unsafe extern "C" fn rust_html_available_images_visit(
 ) {
     for entry in images.images.values() {
         // SAFETY: The visitor is the caller's, and the image data is live.
-        unsafe { visit(visitor, entry.image_data.0.as_ptr()) };
+        unsafe { visit(visitor, entry.image_data.cell().as_ptr()) };
     }
 }
 

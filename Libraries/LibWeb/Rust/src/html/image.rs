@@ -54,6 +54,7 @@ use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
 use crate::dom::trace::WrappableMember;
 use crate::html::available_images::{AvailableImageKey, AvailableImages};
+use crate::html::decoded_image::DecodedImageDataRef;
 use crate::html::html_image_element::{
     ensure_document_observer, note_viewport_size, remove_alt_text_shadow_tree, update_alt_text_shadow_tree,
     update_dimension_attribute_source, update_image_document_zoom_if_needed,
@@ -146,7 +147,7 @@ unsafe impl Trace for ImageCore {
             if let Some(request) = &*request.borrow() {
                 let shared_resource_request = request.shared_resource_request();
                 for cell in [
-                    NonNull::new(request.image_data()),
+                    request.image_data().map(DecodedImageDataRef::cell),
                     shared_resource_request.map(SharedResourceRequestRef::cell),
                 ]
                 .into_iter()
@@ -228,8 +229,8 @@ pub(super) struct ImageRequest {
     /// An image request's current URL is initially the empty string.
     current_url: RefCell<ak::Utf16String>,
     /// https://html.spec.whatwg.org/multipage/images.html#img-req-data
-    /// The C++ HTML::DecodedImageData, or null, which the img element of the request traces.
-    image_data: Cell<*mut c_void>,
+    /// The decoded image data, which the img element of the request traces.
+    image_data: Cell<Option<DecodedImageDataRef>>,
     /// https://html.spec.whatwg.org/multipage/images.html#current-pixel-density
     /// Each image request has a current pixel density, which must initially be 1.
     current_pixel_density: Cell<f32>,
@@ -278,11 +279,11 @@ impl ImageRequest {
         self.current_url.borrow().clone()
     }
 
-    fn image_data(&self) -> *mut c_void {
+    fn image_data(&self) -> Option<DecodedImageDataRef> {
         self.image_data.get()
     }
 
-    fn set_image_data(&self, image_data: *mut c_void) {
+    fn set_image_data(&self, image_data: Option<DecodedImageDataRef>) {
         self.image_data.set(image_data);
     }
 
@@ -304,8 +305,7 @@ impl ImageRequest {
         let shared_resource_request = self
             .shared_resource_request()
             .expect("a fetched request has its resource");
-        let image_data = shared_resource_request.image_data();
-        self.set_image_data(image_data.map_or(core::ptr::null_mut(), NonNull::as_ptr));
+        self.set_image_data(shared_resource_request.image_data());
     }
 }
 
@@ -317,7 +317,7 @@ fn abort_the_image_request(image_request: Option<&ImageRequest>) {
     };
 
     // 2. Forget image request's image data, if any.
-    image_request.set_image_data(core::ptr::null_mut());
+    image_request.set_image_data(None);
 
     // 3. Set image request's preferred density-corrected dimensions to null.
     // NB: Nothing sets the preferred density-corrected dimensions, which stay null.
@@ -357,7 +357,7 @@ impl ImageCore {
             serial,
             state: Cell::new(IMAGE_REQUEST_STATE_UNAVAILABLE),
             current_url: RefCell::new(ak::Utf16String::default()),
-            image_data: Cell::new(core::ptr::null_mut()),
+            image_data: Cell::new(None),
             current_pixel_density: Cell::new(1.0),
             shared_resource_request: Cell::new(None),
             was_aborted: Cell::new(false),
@@ -422,7 +422,7 @@ struct Image<'a> {
 impl Image<'_> {
     #[inline(always)]
     fn step(self, main_thread: &mut MainThread<'_>, step: ImageRequestStep) -> usize {
-        hooks::image_request_step(main_thread, self.img, step, core::ptr::null_mut(), 0, 0.0, None)
+        hooks::image_request_step(main_thread, self.img, step, None, None)
     }
 
     fn is_fully_active(self) -> bool {
@@ -465,15 +465,7 @@ impl Image<'_> {
             return;
         };
         for id in ids {
-            hooks::image_request_step(
-                main_thread,
-                self.img,
-                ImageRequestStep::RemoveCallbacks,
-                shared_resource_request.cell().as_ptr(),
-                0,
-                id as f64,
-                None,
-            );
+            (image_hooks::hooks(main_thread).remove_fetch_callbacks)(shared_resource_request, id);
         }
     }
 
@@ -546,14 +538,10 @@ impl Image<'_> {
 
     /// Tells paint timing that `request` became completely available.
     fn process_an_image_that_finished_loading(self, main_thread: &mut MainThread<'_>, request: &ImageRequest) {
-        hooks::image_request_step(
-            main_thread,
-            self.img,
-            ImageRequestStep::ProcessAnImageThatFinishedLoading,
+        (image_hooks::hooks(main_thread).process_an_image_that_finished_loading)(
+            self.img.cell(),
+            request.current_url(),
             request.image_data(),
-            request.current_url().raw_identity(),
-            0.0,
-            None,
         );
     }
 
@@ -577,9 +565,7 @@ impl Image<'_> {
                 main_thread,
                 self.img,
                 ImageRequestStep::OriginOfDocument,
-                core::ptr::null_mut(),
-                0,
-                0.0,
+                None,
                 Some(document),
             );
             // SAFETY: The step passes a reference to the string to the caller.
@@ -599,9 +585,7 @@ impl Image<'_> {
             main_thread,
             self.img,
             ImageRequestStep::AvailableImagesOfDocument,
-            core::ptr::null_mut(),
-            0,
-            0.0,
+            None,
             Some(document),
         ) as *mut AvailableImages;
         // SAFETY: A live document owns its list of available images, which no step that `f` takes destroys, and which
@@ -614,9 +598,7 @@ impl Image<'_> {
             main_thread,
             self.img,
             ImageRequestStep::PruneImageResourceCaches,
-            core::ptr::null_mut(),
-            0,
-            0.0,
+            None,
             Some(document),
         );
     }
@@ -626,15 +608,7 @@ impl Image<'_> {
         let Some(image_data) = current_image_data(self.img).0 else {
             return;
         };
-        hooks::image_request_step(
-            main_thread,
-            self.img,
-            ImageRequestStep::RestartTheAnimation,
-            image_data.as_ptr(),
-            0,
-            0.0,
-            None,
-        );
+        (image_hooks::hooks(main_thread).restart_the_animation)(image_data);
     }
 
     fn fire_error_event(self, main_thread: &mut MainThread<'_>) {
@@ -1309,15 +1283,13 @@ fn fetch_succeeded(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &I
         main_thread,
         image.img,
         ImageRequestStep::SharedResourceRequestIsTheDocumentsForItsKey,
-        shared_resource_request.map_or(core::ptr::null_mut(), |request| request.cell().as_ptr()),
-        0,
-        0.0,
+        shared_resource_request,
         Some(originating_document),
     ) != 0
     {
         let image_data = shared_resource_request
             .and_then(SharedResourceRequestRef::image_data)
-            .map_or(core::ptr::null_mut(), NonNull::as_ptr);
+            .expect("an available image has image data");
         let key = image.available_image_key(main_thread, state.url.clone(), state.cors_setting, originating_document);
         image.with_available_images(main_thread, originating_document, |images| {
             images.add(key, image_data, true);
@@ -1436,12 +1408,11 @@ fn use_available_image(
     // 1. Set the ignore higher-layer caching flag for that entry.
     let document = image.img.document();
     let key = image.available_image_key(main_thread, url_string.clone(), image.core.cors_setting.get(), document);
-    let image_data = image.with_available_images(main_thread, document, |images| {
+    let Some(image_data) = image.with_available_images(main_thread, document, |images| {
         images.get_ignoring_higher_layer_caching(&key)
-    });
-    if image_data.is_null() {
+    }) else {
         return false;
-    }
+    };
 
     // 2. Abort the image request for the current request and the pending request.
     image.abort_current_and_pending_requests();
@@ -1455,7 +1426,7 @@ fn use_available_image(
     // 4. Set the current request to a new image request whose image data is that of the entry, whose state is
     //    completely available, and whose current pixel density is selected pixel density.
     let current_request = image.core.new_request();
-    current_request.set_image_data(image_data);
+    current_request.set_image_data(Some(image_data));
     current_request.set_state(IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE);
     current_request.set_current_pixel_density(pixel_density);
     image.core.current_request.replace(Some(Rc::clone(&current_request)));
@@ -1547,7 +1518,7 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     let document = image.img.document();
     let key = image.available_image_key(main_thread, url_string, cors_attribute_state, document);
     let image_data = image.with_available_images(main_thread, document, |images| images.get(&key));
-    if !image_data.is_null() {
+    if image_data.is_some() {
         image_request.set_image_data(image_data);
 
         // 2. Queue an element task on the DOM manipulation task source given the img element and finishUpdate.
@@ -1627,7 +1598,7 @@ fn environment_image_task(main_thread: &mut MainThread<'_>, image: Image<'_>, st
         state.cors_setting,
         state.document.expect("an environment change has its document"),
     );
-    let image_data = image_request.image_data();
+    let image_data = image_request.image_data().expect("an available image has image data");
     image.with_available_images(main_thread, document, |images| images.add(key, image_data, true));
     image.prune_image_resource_caches(main_thread, document);
 
@@ -1938,16 +1909,13 @@ pub(super) fn image_core(img: &NodeRef) -> &ImageCore {
 
 /// The decoded image data of the current request of the img element `img`, or none, and the current pixel density of
 /// that request, or 1 where that is not positive.
-pub(crate) fn current_image_data(img: NodeRef) -> (Option<NonNull<c_void>>, f32) {
+pub(crate) fn current_image_data(img: NodeRef) -> (Option<DecodedImageDataRef>, f32) {
     let request = image_core(&img).current_request.borrow();
     let Some(request) = &*request else {
         return (None, 1.0);
     };
     let density = request.current_pixel_density.get();
-    (
-        NonNull::new(request.image_data.get()),
-        if density <= 0.0 { 1.0 } else { density },
-    )
+    (request.image_data(), if density <= 0.0 { 1.0 } else { density })
 }
 
 /// The state of the crossorigin attribute whose value is `value`, or none for an absent attribute, as C++'s
@@ -2201,8 +2169,8 @@ pub(super) fn process_shown_image_that_finished_loading(main_thread: &mut MainTh
 pub struct ImageDecodeFacts {
     /// What fetches the image of the current request, if it has one.
     pub shared_resource_request: Option<SharedResourceRequestRef>,
-    /// The C++ HTML::DecodedImageData of the current request, which the img element keeps alive, if any.
-    pub image_data: Option<NonNull<c_void>>,
+    /// The decoded image data of the current request, if it has any.
+    pub image_data: Option<DecodedImageDataRef>,
     pub node_document_is_fully_active: bool,
     pub has_lazy_load_resumption_steps: bool,
     /// An IMAGE_REQUEST_STATE_*.
@@ -2218,7 +2186,7 @@ pub fn image_decode_facts(cx: impl OnMainThread, img: &NodeCell) -> ImageDecodeF
     let request = core.current_request_if_made();
     ImageDecodeFacts {
         shared_resource_request: request.as_ref().and_then(|request| request.shared_resource_request()),
-        image_data: request.as_ref().and_then(|request| NonNull::new(request.image_data())),
+        image_data: request.as_ref().and_then(|request| request.image_data()),
         node_document_is_fully_active: is_fully_active(img.document()),
         has_lazy_load_resumption_steps: has_lazy_load_resumption_steps(img),
         state: core.current_request_state(),

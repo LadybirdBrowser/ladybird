@@ -42,15 +42,13 @@ use crate::css::style::computed_style_read;
 use crate::css::style_value::StyleValueData;
 use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManager;
-use crate::html::decoded_image::VectorNaturalSize;
+use crate::html::image_provider::SharedResourceRequestRef;
 use crate::html::key_input::{
     ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputFacts, KeyScroll,
     KeyboardActivationStep,
 };
 use crate::html::navigable::{LocalNavigableRef, NavigableRef, RawLocalNavigableRef, UserNavigationInvolvement};
 use crate::page::queue_editing_tasks;
-use crate::painting::vector_image_cache::FfiVectorImageKey;
-use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
 /// Whether a node a removing step runs for is the root of the subtree that is removed, laid out as C++'s
@@ -298,9 +296,7 @@ pub struct ElementStepHooks {
     pub image_request_step: unsafe extern "C" fn(
         img: RawNodeRef,
         step: ImageRequestStep,
-        cell: *mut c_void,
-        string: usize,
-        number: f64,
+        shared_resource_request: Option<NonNull<c_void>>,
         document: RawNullableNodeRef,
     ) -> usize,
     pub inline_behavior_is_blocked:
@@ -311,15 +307,6 @@ pub struct ElementStepHooks {
         sink_is_html: bool,
         compliant_string: &mut usize,
     ) -> bool,
-    pub decoded_image_vector_natural_size:
-        unsafe extern "C" fn(image_data: NonNull<c_void>, natural_size: &mut VectorNaturalSize),
-    pub render_decoded_image_at_scale: unsafe extern "C" fn(
-        image_data: NonNull<c_void>,
-        css_width: i32,
-        css_height: i32,
-        raster_scale: f32,
-        color_scheme: u8,
-    ) -> *const c_void,
     pub create_image_client_set: unsafe extern "C" fn(
         resources: NonNull<c_void>,
         owner: NonNull<c_void>,
@@ -1241,13 +1228,10 @@ pub(crate) fn image_step(
 }
 
 /// A step that C++ takes for "update the image data" of an img element and the algorithms around it, see
-/// [`image_request_step`]. The cell that a step names is a C++ HTML::SharedResourceRequest or HTML::DecodedImageData
-/// that the img element keeps alive.
+/// [`image_request_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageRequestStep {
-    /// Removes the callbacks with the id of the number from the shared resource request.
-    RemoveCallbacks,
     /// The list of available images of the document, which it owns.
     AvailableImagesOfDocument,
     /// The origin of the document, as a string whose reference passes to the caller, which is the same for two origins
@@ -1258,14 +1242,8 @@ pub enum ImageRequestStep {
     /// Tells style that the replaced content of the img element changed, as its current request did.
     RecordReplacedContentInput,
     PushPaintFacts,
-    /// Restarts the animation of the decoded image data.
-    /// https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
-    RestartTheAnimation,
     /// Whether the shared resource request can be shared and is still the one the document has for its key, as 1 or 0.
     SharedResourceRequestIsTheDocumentsForItsKey,
-    /// Tells paint timing that the request whose current URL is the string and whose image data is the cell became
-    /// completely available.
-    ProcessAnImageThatFinishedLoading,
 }
 
 // The states of an image request.
@@ -1276,8 +1254,7 @@ pub const IMAGE_REQUEST_STATE_PARTIALLY_AVAILABLE: u8 = 1;
 pub const IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE: u8 = 2;
 pub const IMAGE_REQUEST_STATE_BROKEN: u8 = 3;
 
-/// Runs `step` for `img`, an img element, with `cell`, `string`, the raw word of a live string or 0, `number` and
-/// `document`.
+/// Runs `step` for `img`, an img element, with `shared_resource_request` and `document`.
 ///
 /// Runs no script.
 #[inline]
@@ -1285,14 +1262,14 @@ pub(crate) fn image_request_step(
     main_thread: &mut MainThread<'_>,
     img: NodeRef,
     step: ImageRequestStep,
-    cell: *mut c_void,
-    string: usize,
-    number: f64,
+    shared_resource_request: Option<SharedResourceRequestRef>,
     document: Option<NodeRef>,
 ) -> usize {
-    // SAFETY: The callback is called on the main thread with a live img element, a cell that it keeps alive, a live
-    //         string and a live document.
-    unsafe { (hooks(main_thread).element_steps.image_request_step)(img, step, cell, string, number, document.into()) }
+    let shared_resource_request = shared_resource_request.map(SharedResourceRequestRef::cell);
+    // SAFETY: The callback is called on the main thread with a live img element, request and document.
+    unsafe {
+        (hooks(main_thread).element_steps.image_request_step)(img, step, shared_resource_request, document.into())
+    }
 }
 
 /// The type of an inline check, https://w3c.github.io/webappsec-csp/#directive-inline-check
@@ -1343,48 +1320,6 @@ pub(crate) fn trusted_type_compliant_script_text(
             &mut compliant_string,
         )
         .then(|| ak::Utf16String::from_raw_owned(compliant_string))
-    }
-}
-
-/// The natural size of the SVG image of the decoded image data `image_data`, see the bindings crate's
-/// html::decoded_image_data.
-///
-/// # Safety
-///
-/// `image_data` must be live decoded image data that holds an SVG image.
-pub(crate) unsafe fn decoded_image_vector_natural_size(
-    main_thread: &mut MainThread<'_>,
-    image_data: NonNull<c_void>,
-) -> VectorNaturalSize {
-    let mut natural_size = VectorNaturalSize::default();
-    // SAFETY: Guaranteed by the caller.
-    unsafe { (hooks(main_thread).element_steps.decoded_image_vector_natural_size)(image_data, &mut natural_size) };
-    natural_size
-}
-
-/// Has the document of the SVG image of the decoded image data `image_data` keep a rendering of the image for `key`, and
-/// answers the document's host, or none where the image has nothing to show.
-///
-/// # Safety
-///
-/// `image_data` must be live decoded image data that holds an SVG image.
-pub(crate) unsafe fn render_decoded_image_at_scale<'a>(
-    main_thread: &'a mut MainThread<'_>,
-    image_data: NonNull<c_void>,
-    key: &FfiVectorImageKey,
-) -> Option<&'a DocumentHost> {
-    // SAFETY: Guaranteed by the caller. The callback answers the host of the image's document, which outlives the
-    // recording that draws the image, or null.
-    unsafe {
-        (hooks(main_thread).element_steps.render_decoded_image_at_scale)(
-            image_data,
-            key.css_width.raw_value(),
-            key.css_height.raw_value(),
-            key.raster_scale,
-            key.color_scheme,
-        )
-        .cast::<DocumentHost>()
-        .as_ref()
     }
 }
 

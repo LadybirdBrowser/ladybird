@@ -813,24 +813,6 @@ pub(crate) fn viewport_size_of_document(_: &MainThread<'_>, document: NodeRef) -
     node_navigable(document).map(|_| (viewport.width, viewport.height))
 }
 
-/// The natural width and height of the decoded image data `image_data`, where it has both.
-///
-/// # Safety
-///
-/// `image_data` must be live decoded image data, and the call must be made on the main thread.
-pub unsafe fn natural_dimensions_of_image_data(
-    image_data: core::ptr::NonNull<core::ffi::c_void>,
-) -> Option<(f64, f64)> {
-    // SAFETY: Guaranteed by the caller.
-    let natural_size = unsafe { crate::html::image_provider::natural_size_of_image_data_at(image_data, 0.0) };
-    (natural_size.width.has_value && natural_size.height.has_value).then(|| {
-        (
-            natural_size.width.value.to_double(),
-            natural_size.height.value.to_double(),
-        )
-    })
-}
-
 /// The ID of the element `element`, or the empty string where it has none.
 /// https://dom.spec.whatwg.org/#concept-id
 pub fn element_id(cx: impl OnMainThread, element: &NodeCell) -> ak::Utf16String {

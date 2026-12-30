@@ -28,6 +28,7 @@ use crate::css::style::index::StyleAtomID;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
+use crate::html::decoded_image::DecodedImageDataRef;
 use crate::html::html_video_element;
 use crate::html::image_provider;
 use crate::layout::LayoutNodeArena;
@@ -35,6 +36,7 @@ use crate::layout::generated_image::GeneratedImage;
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::replaced_sizing::SizeWithAspectRatio;
 use crate::layout::tree_update_marks::MarkedBox;
+use crate::painting::image_content::ImageContent;
 use crate::render_state::{ArenaChange, DocumentHost};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -502,14 +504,12 @@ pub unsafe extern "C" fn render_state_set_element_image_paint_facts(
 unsafe fn shown_image_paint_facts(element: &NodeCell) -> Option<ImagePaintFacts> {
     // SAFETY: Guaranteed by the caller.
     let (image_data, natural_size) = unsafe { image_provider::shown_image_of(element) }?;
-    // SAFETY: Guaranteed by the caller; the element keeps its image data alive.
-    let content = unsafe { image_provider::content_of_image_data(image_data) };
     // SAFETY: Guaranteed by the caller.
     let (preserve_aspect_ratio_align, preserve_aspect_ratio_meet_or_slice) =
         unsafe { image_provider::shown_image_preserve_aspect_ratio(element) };
     Some(ImagePaintFacts {
         natural: SizeWithAspectRatio::from_ffi(&natural_size),
-        content,
+        content: image_data.map_or(ImageContent::None, DecodedImageDataRef::content),
         preserve_aspect_ratio_align,
         preserve_aspect_ratio_meet_or_slice,
     })
@@ -535,11 +535,11 @@ pub unsafe extern "C" fn render_state_set_element_shown_image_paint_facts(
 
 /// The facts of the image of generated content `image` that a box shows.
 fn generated_image_paint_facts(image: &GeneratedImage) -> ImagePaintFacts {
-    // SAFETY: The image data is null or live, and the image is only used on the main thread.
-    let content = unsafe { image_provider::content_of_image_data(image.image_data()) };
     ImagePaintFacts {
         natural: SizeWithAspectRatio::from_ffi(&image.shown_natural_size()),
-        content,
+        content: image
+            .image_data()
+            .map_or(ImageContent::None, DecodedImageDataRef::content),
         ..ImagePaintFacts::default()
     }
 }
@@ -586,7 +586,7 @@ pub unsafe extern "C" fn rust_image_data_natural_size(
     natural_size: &mut FfiNaturalSize,
 ) {
     // SAFETY: Guaranteed by the caller.
-    *natural_size = unsafe { image_provider::natural_size_of_image_data_at(image_data, resolution) };
+    *natural_size = unsafe { DecodedImageDataRef::from_cell(image_data) }.natural_size_at(resolution);
 }
 
 /// The facts of the poster frame of the video element `video`, if it has one.
@@ -597,16 +597,9 @@ pub unsafe extern "C" fn rust_image_data_natural_size(
 pub(crate) unsafe fn poster_frame_paint_facts(video: &NodeCell) -> Option<ImagePaintFacts> {
     // SAFETY: Guaranteed by the caller.
     let image_data = unsafe { image_provider::poster_frame_of(video) }?;
-    // SAFETY: Guaranteed by the caller; the element keeps its poster frame alive.
-    let (natural_size, content) = unsafe {
-        (
-            image_provider::natural_size_of_image_data(image_data),
-            image_provider::content_of_image_data(Some(image_data)),
-        )
-    };
     Some(ImagePaintFacts {
-        natural: SizeWithAspectRatio::from_ffi(&natural_size),
-        content,
+        natural: SizeWithAspectRatio::from_ffi(&image_data.natural_size()),
+        content: image_data.content(),
         ..Default::default()
     })
 }
@@ -637,7 +630,7 @@ pub unsafe extern "C" fn rust_html_element_shown_image(
     };
     *shows_image = true;
     *natural_size = shown_natural_size;
-    image_data.map_or(core::ptr::null_mut(), NonNull::as_ptr)
+    image_data.map_or(core::ptr::null_mut(), |image_data| image_data.cell().as_ptr())
 }
 
 /// # Safety

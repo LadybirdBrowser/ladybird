@@ -650,7 +650,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "DecodedImageKind".to_string(),
         "DecodedImageDataFacts".to_string(),
         "VectorSizing".to_string(),
-        "VectorNaturalSize".to_string(),
         "VectorImagePaint".to_string(),
         "DocumentStateChange".to_string(),
         "AnimatedImageFactsForTesting".to_string(),

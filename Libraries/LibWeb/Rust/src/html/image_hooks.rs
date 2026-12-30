@@ -15,11 +15,15 @@ use ak::Utf16String;
 use libgc_api::visitor::EdgeStores;
 use libgc_api::{Trace, Visitor};
 
+use super::decoded_image::DecodedImageDataRef;
 use super::image::CORS_SETTING_NO_CORS;
 use super::image_provider::SharedResourceRequestRef;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
+
+pub use crate::painting::host::FfiNaturalSize;
+pub use crate::painting::vector_image_cache::FfiVectorImageKey;
 
 /// A point at which an algorithm of an img element continues later. The Rust bindings keep its ImageContinuationState
 /// until it continues, and then run html::image::continue_image() with it.
@@ -150,6 +154,8 @@ pub struct ImageHooks {
     /// Adding the callbacks of a fetch that already failed runs FetchFailed right away, which fires an error event and
     /// so runs script. Queuing any other continuation runs no script.
     pub queue_continuation: fn(img: &NodeCell, ImageContinuation, ImageContinuationState) -> u64,
+    /// Removes the callbacks for the fetch of the request that queue_continuation answered the id of. Runs no script.
+    pub remove_fetch_callbacks: fn(SharedResourceRequestRef, id: u64),
     /// Runs lazy load resumption steps, and answers whether they resumed fetching the image. Can run script.
     ///
     /// # Safety
@@ -163,6 +169,18 @@ pub struct ImageHooks {
     ///
     /// The waiter must be a live cell that wait_for_lazy_load() was given.
     pub settle_decode: unsafe fn(waiter: NonNull<c_void>, resumed: bool),
+    /// https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
+    pub restart_the_animation: fn(DecodedImageDataRef),
+    /// The natural size of an SVG image. Can update the style of the image's document.
+    pub vector_image_natural_size: fn(DecodedImageDataRef) -> FfiNaturalSize,
+    /// Has the document of an SVG image keep a rendering of the image for the key, and answers the document's
+    /// DocumentHost, or null where the image has nothing to show.
+    pub render_vector_image: fn(DecodedImageDataRef, &FfiVectorImageKey) -> *const c_void,
+    /// Has the document process the image request of the element whose current URL is `url` and whose image data is
+    /// `image_data`. Runs no script.
+    /// https://w3c.github.io/paint-timing/#process-an-image-that-finished-loading
+    pub process_an_image_that_finished_loading:
+        fn(element: &NodeCell, url: Utf16String, image_data: Option<DecodedImageDataRef>),
     /// Issues the fetch for the document. Runs no script, and leaves the tree as it is.
     pub issue_speculative_fetch: fn(document: &NodeCell, &SpeculativeFetch<'_>),
 }

@@ -46,8 +46,6 @@ public:
     Optional<Gfx::DecodedImageFrame> current_frame(Gfx::IntSize, CSS::PreferredColorScheme) const;
     Optional<Gfx::DecodedImageFrame> vector_frame(Gfx::IntSize, CSS::PreferredColorScheme) const;
 
-    void restart_animation();
-
     // The intrinsic width, height and aspect ratio of the image.
     CSS::SizeWithAspectRatio natural_size() const;
 
@@ -92,10 +90,5 @@ WEB_API GC::Ptr<DecodedImageData> shown_image_data_of(DOM::Element const&);
 // from what it remembers there. Defined in Bindings/Rust/src/html/decoded_image_data.rs.
 extern "C" void web_rust_image_client_register(DOM::Element const*, size_t* registered, DecodedImageData*);
 extern "C" void web_rust_image_client_unregister(DOM::Element const*, size_t* registered);
-
-// https://w3c.github.io/paint-timing/#process-an-image-that-finished-loading
-// The request's natural size is that of the image data where that is not null, or else the one given. Defined in
-// Bindings/Rust/src/paint_timing/paint_timing.rs.
-extern "C" void web_rust_paint_timing_process_an_image_that_finished_loading(DOM::Element const&, FlatPtr url, DecodedImageData const*, bool has_natural_size, double natural_width, double natural_height);
 
 }

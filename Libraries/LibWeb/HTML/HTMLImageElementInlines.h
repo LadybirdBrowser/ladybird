@@ -33,10 +33,6 @@ void repaint_images_associated_with_area(HTMLElement const& area);
 
 // NB: libweb_rust calls these, see Rust/src/dom/hooks.rs.
 double run_image_step(DOM::Node*, DOM::RustFFI::ImageStep, size_t string, double const* auto_width);
-size_t run_image_request_step(DOM::Node*, DOM::RustFFI::ImageRequestStep, void* cell, size_t string, double number, DOM::Node* document);
-
-// Defined in Bindings/Rust/src/html/decoded_image_data.rs.
-extern "C" void web_rust_decoded_image_data_vector_natural_size(void* image_data, DOM::RustFFI::VectorNaturalSize*);
-extern "C" void const* web_rust_decoded_image_data_render_at_scale(void* image_data, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme);
+size_t run_image_request_step(DOM::Node*, DOM::RustFFI::ImageRequestStep, void* shared_resource_request, DOM::Node* document);
 
 }
