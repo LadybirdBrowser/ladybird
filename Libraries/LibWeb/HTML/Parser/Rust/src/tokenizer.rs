@@ -293,14 +293,9 @@ fn scan_tag<T: scan::CodeUnit>(input: &[T], mut offset: usize, token: &mut Token
             }
         } else {
             let value_start = offset;
-            loop {
-                match at(offset) {
-                    0x09 | 0x0A | 0x0C | 0x20 | 0x3E => break,
-                    0x00 | 0x0D | 0x22 | 0x26 | 0x27 | 0x3C | 0x3D | 0x60 | 0xD800..=0xDFFF => return None,
-                    _ => offset += 1,
-                }
-            }
-            if offset == value_start {
+            // NB: The unquoted value state keeps even the punctuation that is a parse error, such as '='.
+            offset += scan::unchanged_run(&input[offset..], scan::UNQUOTED_ATTRIBUTE_VALUE_STOPS);
+            if offset == value_start || !(is_tag_whitespace(at(offset)) || at(offset) == 0x3E) {
                 return None;
             }
             attribute.value.push_slice(T::view(&input[value_start..offset]));
@@ -1691,6 +1686,7 @@ impl HtmlTokenizer {
                     Some(cp @ (0x22 | 0x27 | 0x3C | 0x3D | 0x60)) => {
                         // parse error, treat as anything else
                         self.current_builder.push_code_point(cp);
+                        self.append_unchanged_run(scan::UNQUOTED_ATTRIBUTE_VALUE_STOPS);
                         continue;
                     }
                     None => {
@@ -1698,6 +1694,7 @@ impl HtmlTokenizer {
                     }
                     Some(cp) => {
                         self.current_builder.push_code_point(cp);
+                        self.append_unchanged_run(scan::UNQUOTED_ATTRIBUTE_VALUE_STOPS);
                         continue;
                     }
                 },

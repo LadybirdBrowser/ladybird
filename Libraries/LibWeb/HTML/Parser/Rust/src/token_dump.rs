@@ -342,6 +342,14 @@ mod tests {
     #[test]
     fn unquoted_attributes() {
         assert_attributes("<p foo=bar>", (1, 10), &[("foo", "bar", [3, 6, 7, 10])]);
+        assert_attributes(
+            "<a href=/path/?q=1/ title=水>",
+            (1, 27),
+            &[
+                ("href", "/path/?q=1/", [3, 7, 8, 19]),
+                ("title", "水", [20, 25, 26, 27]),
+            ],
+        );
     }
 
     #[test]
@@ -552,6 +560,13 @@ mod tests {
     fn insertion_point_inside_fast_quoted_attribute_value() {
         assert_insertion_point_inside_fast_path("<p a=\"abc", "def\">", |token| {
             assert_eq!(attribute_value(token, "a").as_deref(), Some("abcxdef"));
+        });
+    }
+
+    #[test]
+    fn insertion_point_inside_unquoted_attribute_value() {
+        assert_insertion_point_inside_fast_path("<p a=abc", "def&amp;ghi>", |token| {
+            assert_eq!(attribute_value(token, "a").as_deref(), Some("abcxdef&ghi"));
         });
     }
 
