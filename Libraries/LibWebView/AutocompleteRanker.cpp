@@ -385,6 +385,7 @@ Vector<AutocompleteSuggestion> rank_history_suggestions(StringView query, Vector
             .is_visited_host = is_visited_host,
             .can_be_automatically_selected = can_be_automatically_selected,
             .can_be_inline_completed = can_be_inline_completed,
+            .extension_load_serial = {},
         });
     }
 
@@ -484,6 +485,7 @@ Vector<AutocompleteSuggestion> rank_bookmark_suggestions(StringView query, Vecto
             .is_verbatim = false,
             .can_be_automatically_selected = can_be_automatically_selected,
             .can_be_inline_completed = can_be_inline_completed,
+            .extension_load_serial = {},
         });
     }
 
@@ -603,6 +605,7 @@ Vector<AutocompleteSuggestion> rank_engagement_suggestions(StringView query, Vec
             .is_verbatim = false,
             .can_be_automatically_selected = can_be_automatically_selected,
             .can_be_inline_completed = can_be_inline_completed,
+            .extension_load_serial = {},
         });
     }
 
