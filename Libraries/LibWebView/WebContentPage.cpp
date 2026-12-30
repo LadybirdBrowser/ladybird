@@ -1945,22 +1945,33 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
-    if (namespace_name.is_one_of("sidebarAction"sv, "sidePanel"sv)) {
+    if (namespace_name.is_one_of("sidebarAction"sv, "sidePanel"sv, "theme"sv)) {
         Optional<u64> tab_id;
-        if (auto arguments = JsonValue::from_string(arguments_json); !arguments.is_error() && arguments.value().is_array()) {
+        if (namespace_name == "theme"sv) {
+            auto view = sender->navigable.top_level_traversable().view();
+            if (view.has_value() && ExtensionTabs::is_tab(*view) && !ExtensionTabs::window_id_of(*view).has_value() && ExtensionTheme::needs_current_window(function_name, arguments_json))
+                tab_id = view->view_id();
+        } else if (auto arguments = JsonValue::from_string(arguments_json); !arguments.is_error() && arguments.value().is_array()) {
             auto const& array = arguments.value().as_array();
             if (array.size() == 1 && array[0].is_object())
                 tab_id = array[0].as_object().get_u64("tabId"sv);
         }
-        Function<void()> run = [page = NonnullRefPtr { *this }, document_id, source = sender->navigable.make_weak_ptr(), extension, reply = move(reply), namespace_name, function_name, arguments_json, activated = has_extension_user_activation(document_id)] {
+        Function<void()> run = [page = NonnullRefPtr { *this }, document_id, source = sender->navigable.make_weak_ptr(), extension, tab_id, reply = move(reply), namespace_name, function_name, arguments_json, activated = has_extension_user_activation(document_id)] {
             if (!page->is_open())
                 return;
-            if (!source || !page->hosted_document_with_id(document_id)) {
+            if (!source || !extension->is_loaded() || !page->hosted_document_with_id(document_id)) {
                 reply("The document cannot use the API of the extension"_string, {});
                 return;
             }
             auto view = source->top_level_traversable().view();
-            auto result = ExtensionActions::handle_sidebar_request(*extension, view.has_value() ? ExtensionTabs::window_id_of(*view) : Optional<u64> {}, activated, namespace_name, function_name, arguments_json);
+            auto current_window = view.has_value() ? ExtensionTabs::window_id_of(*view) : Optional<u64> {};
+            if (namespace_name == "theme"sv && tab_id.has_value() && !current_window.has_value()) {
+                reply("The tab has no window"_string, {});
+                return;
+            }
+            auto result = namespace_name == "theme"sv
+                ? ExtensionTheme::handle_request(*extension, current_window, function_name, arguments_json)
+                : ExtensionActions::handle_sidebar_request(*extension, current_window, activated, namespace_name, function_name, arguments_json);
             if (result.is_error())
                 reply(result.release_error(), {});
             else
@@ -1968,16 +1979,6 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         };
         if (!tab_id.has_value() || !ExtensionTabs::when_placed(*this, { &*tab_id, 1 }, move(run)))
             run();
-        return;
-    }
-
-    if (namespace_name == "theme"sv) {
-        auto view = sender->navigable.top_level_traversable().view();
-        auto result = ExtensionTheme::handle_request(*extension, view.has_value() ? ExtensionTabs::window_id_of(*view) : Optional<u64> {}, function_name, arguments_json);
-        if (result.is_error())
-            reply(result.release_error(), {});
-        else
-            reply({}, result.release_value());
         return;
     }
 

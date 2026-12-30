@@ -17,6 +17,7 @@ namespace WebView::ExtensionTheme {
 using SetColors = Function<void(u64 window_key, String const& colors_json)>;
 WEBVIEW_API void set_ui(SetColors);
 
+bool needs_current_window(StringView function, StringView arguments_json);
 ErrorOr<Optional<String>, String> handle_request(Extension const&, Optional<u64> current_window, StringView function, StringView arguments_json);
 void clear_themes_of(Extension const&);
 void window_created(u64 window_id);

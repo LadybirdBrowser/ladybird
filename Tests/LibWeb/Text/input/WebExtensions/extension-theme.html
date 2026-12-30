@@ -6,6 +6,7 @@
 
     async function run() {
         const { nextMessage } = messageQueue();
+        const first = JSON.parse(await internals.reportWindowForTesting(JSON.stringify({ tabs: ["this"], current: 0 })));
         const observer = document.createElement("iframe");
         observer.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/theme-observer.html";
         document.body.appendChild(observer);
@@ -32,6 +33,19 @@
             const runOwner = await connect(owner);
             const runOther = await connect(otherExtension);
             await runOwner("exercise");
+
+            // The new tab belongs to the window with the red override, not the global blue theme.
+            await internals.holdTabPlacementForTesting();
+            try {
+                observer.contentWindow.postMessage("open", "*");
+                const { tabId } = await nextMessage(message => message.tabId);
+                println(`before placement: ${(await nextMessage(message => message.before)).before.join(", ")}`);
+                await internals.reportWindowForTesting(JSON.stringify({ window: first.window, tabs: ["this", tabId], current: 0 }));
+            } finally {
+                await internals.releaseTabPlacementForTesting();
+            }
+            println(`after placement: ${(await nextMessage(message => message.after)).after.join(", ")}`);
+
             await runOther("tryReset");
             await runOwner("resetGlobal");
         } finally {
