@@ -370,7 +370,12 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
                 s_ui->forget_closed_tab(key, forget->closed_tab_id, move(done));
             } else if (is_test_mode()) {
                 bool removed = closed_tabs_for_testing(extension.id()).remove_first_matching([&](auto const& tab) {
-                    return tab.id == forget->closed_tab_id && tab.window_key == key;
+                    if (tab.id != forget->closed_tab_id)
+                        return false;
+                    auto source = tab.window_key;
+                    if (source.has_value() && !FFI::web_extensions_window_model_window_with_key(&ExtensionTabs::window_model(), *source))
+                        source.clear();
+                    return source == key;
                 });
                 if (removed)
                     fire_sessions_changed(extension);
