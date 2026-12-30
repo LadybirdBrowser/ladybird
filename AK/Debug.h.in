@@ -150,10 +150,6 @@
 #    cmakedefine01 MATROSKA_TRACE_DEBUG
 #endif
 
-#ifndef HTML_PARSER_DEBUG
-#    cmakedefine01 HTML_PARSER_DEBUG
-#endif
-
 #ifndef PLAYBACK_MANAGER_DEBUG
 #    cmakedefine01 PLAYBACK_MANAGER_DEBUG
 #endif

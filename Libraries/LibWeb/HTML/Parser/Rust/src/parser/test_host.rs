@@ -230,8 +230,6 @@ pub(super) static TEST_HOST: TreeHost = TreeHost {
     document_html_element: TestHost::document_html_element,
     set_document_quirks_mode: TestHost::set_document_quirks_mode,
     document_is_iframe_srcdoc_document: TestHost::document_is_iframe_srcdoc_document,
-    log_parse_error: TestHost::log_parse_error,
-    parse_errors_enabled: TestHost::parse_errors_enabled,
     create_document_type: TestHost::create_document_type,
     create_comment: TestHost::create_comment,
     create_processing_instruction: TestHost::create_processing_instruction,
@@ -297,12 +295,6 @@ impl TestHost {
     fn set_document_quirks_mode(_: &mut HostParser<'_>, _mode: RustFfiHtmlQuirksMode) {}
 
     fn document_is_iframe_srcdoc_document(_: &HostParser<'_>) -> bool {
-        false
-    }
-
-    fn log_parse_error(_message: &str) {}
-
-    fn parse_errors_enabled() -> bool {
         false
     }
 

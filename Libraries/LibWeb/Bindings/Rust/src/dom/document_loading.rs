@@ -50,8 +50,6 @@ unsafe extern "C" {
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),
     );
-    fn web_dom_document_set_parser_cannot_change_the_mode(document: *mut c_void, parser_cannot_change_the_mode: bool);
-    fn web_dom_document_set_no_quirks_mode(document: *mut c_void);
 }
 
 fn navigation_parser_was_aborted(vm: &Vm, document: &CppDocument) -> bool {
@@ -321,13 +319,11 @@ fn load_text_document(vm: &Vm, document: &CppDocument, navigation_params: &CppNa
     // 1. Let document be the result of creating and initializing a Document object given "html", type, and navigationParams.
 
     // 2. Set document's parser cannot change the mode flag to true.
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_set_parser_cannot_change_the_mode(document.as_ptr(), true) };
+    dom_bindings::set_parser_cannot_change_the_mode(on_main_thread(vm), document.cell());
     set_navigation_parser_is_pending(vm, document, true);
 
     // 3. Set document's mode to "no-quirks".
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_set_no_quirks_mode(document.as_ptr()) };
+    dom_bindings::set_document_to_no_quirks_mode(on_main_thread(vm), document.cell());
 
     // 4. Create an HTML parser and associate it with the document. Act as if the tokenizer had emitted a start tag token
     //    with the tag name "pre" followed by a single U+000A LINE FEED (LF) character, and switch the HTML parser's tokenizer
@@ -450,8 +446,7 @@ fn load_media_document(vm: &Vm, document: &CppDocument, navigation_params: &CppN
     //    navigationParams.
 
     // 2. Set document's mode to "no-quirks".
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_set_no_quirks_mode(document.as_ptr()) };
+    dom_bindings::set_document_to_no_quirks_mode(on_main_thread(vm), document.cell());
 
     // Steps 3 to 6 populate the document.
     let essence = r#type.essence();

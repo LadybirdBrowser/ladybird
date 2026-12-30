@@ -75,6 +75,7 @@ use crate::dom::attributes::release_qualified_name;
 use crate::dom::attributes::reserve_attributes;
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::character_data::replace_data;
+use crate::dom::clone::copy_document_mode;
 use crate::dom::element_core::ELEMENT_STATE_OPEN_IN_PARSER;
 use crate::dom::element_factory::ElementRegistry;
 use crate::dom::element_factory::create_an_element;
@@ -87,6 +88,7 @@ use crate::dom::node::Node;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_IS_HTML_DOCUMENT;
+use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_core::DocumentLoadingFlag;
 use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_core::NodeType;
@@ -128,6 +130,7 @@ use crate::html::fragment_scrolling::schedule_text_fragment_search_after_parser_
 use crate::html::html_element::the_html_element;
 use crate::html::link;
 use crate::html::media_data;
+use crate::html::navigable_container::url_matches_about_srcdoc;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
@@ -178,14 +181,10 @@ unsafe extern "C" {
     /// Runs rust_html_parser_run_resume_check() for the parser from a deferred invocation.
     #[expect(improper_ctypes, reason = "C++ holds the parser opaque, by pointer")]
     fn web_html_parser_defer_resume_check(parser: &HtmlParser);
+    fn web_html_parser_prepare_non_author_stylesheets(document: &NodeCell);
+    fn web_dom_document_set_mode(document: &NodeCell, mode: RustFfiHtmlQuirksMode);
     /// Records `source`, the raw word of a live string, as the source of `document`.
     fn web_html_parser_set_document_source(document: &NodeCell, source: usize);
-
-    // The DOM operations of tree construction, see DOCUMENT_TREE_HOST.
-    fn ladybird_html_parser_set_document_quirks_mode(document: &NodeCell, mode: RustFfiHtmlQuirksMode);
-    fn ladybird_html_parser_document_is_iframe_srcdoc_document(document: &NodeCell) -> bool;
-    fn ladybird_html_parser_log_parse_error(message_ptr: *const u8, message_len: usize);
-    fn ladybird_html_parser_parse_errors_enabled() -> bool;
 }
 
 /// What the functions of DOCUMENT_TREE_HOST know of the run of tree construction that calls them.
@@ -959,25 +958,24 @@ fn document_html_element(host: &HostParser<'_>) -> Option<TreeNode> {
 }
 
 fn set_document_quirks_mode(host: &mut HostParser<'_>, mode: RustFfiHtmlQuirksMode) {
-    let document = ParserRun::of(host).parser.document();
+    let (parser, main_thread) = ParserRun::of_mut(host);
+    let document = parser.document();
+    if !document
+        .document_core()
+        .has_lifecycle_flag(DocumentLifecycleFlag::ParserCannotChangeTheMode)
+    {
+        set_document_mode(main_thread, document, mode);
+    }
     // SAFETY: The document is live.
-    unsafe { ladybird_html_parser_set_document_quirks_mode(document.cell(), mode) };
+    unsafe { web_html_parser_prepare_non_author_stylesheets(document.cell()) };
 }
 
 fn document_is_iframe_srcdoc_document(host: &HostParser<'_>) -> bool {
-    let document = ParserRun::of(host).parser.document();
-    // SAFETY: The document is live.
-    unsafe { ladybird_html_parser_document_is_iframe_srcdoc_document(document.cell()) }
-}
-
-fn log_parse_error(message: &str) {
-    // SAFETY: The message is live for the call.
-    unsafe { ladybird_html_parser_log_parse_error(message.as_ptr(), message.len()) };
-}
-
-fn parse_errors_enabled() -> bool {
-    // SAFETY: This only gives a constant.
-    unsafe { ladybird_html_parser_parse_errors_enabled() }
+    // NB: Only an iframe's srcdoc resource is loaded from about:srcdoc, so a document with that URL is the iframe
+    //     srcdoc document made from it.
+    // FIXME: The document stays an iframe srcdoc document for good, but document.open() gives it the URL of the
+    //        document that opened it, after which it is no longer recognized here.
+    url_matches_about_srcdoc(&ParserRun::of(host).parser.document().document_core().url.get())
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody
@@ -1123,8 +1121,6 @@ static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     document_html_element,
     set_document_quirks_mode,
     document_is_iframe_srcdoc_document,
-    log_parse_error,
-    parse_errors_enabled,
     create_document_type,
     create_comment,
     create_processing_instruction,
@@ -1159,14 +1155,12 @@ static PARSER_TYPE_INFO: CellTypeInfo = type_info_of::<HtmlParser>(None);
 static PARSER_ALLOCATOR: MainThreadAllocator<HtmlParser> = unsafe { MainThreadAllocator::new(&PARSER_TYPE_INFO) };
 
 /// What a parser parses.
-/// NB: Laid out as C++'s HtmlParserKind.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[allow(dead_code, reason = "C++ passes them")]
 pub enum HtmlParserKind {
     /// A parser of the document whose input stream holds the input.
     WithInput,
     /// A parser of the document whose input stream is open, and empty.
+    #[cfg_attr(test, expect(dead_code, reason = "the tests leave out what creates it"))]
     WithOpenInputStream,
     /// As WithOpenInputStream, for a script-created parser.
     ScriptCreated,
@@ -2202,6 +2196,12 @@ pub(crate) fn set_document_encoding(document: NodeRef, encoding: &str) {
         .set_encoding(ak::Utf16String::from_ascii(encoding.as_bytes()));
 }
 
+/// https://dom.spec.whatwg.org/#concept-document-mode
+pub(crate) fn set_document_mode(_: &mut MainThread<'_>, document: NodeRef, mode: RustFfiHtmlQuirksMode) {
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_set_mode(document.cell(), mode) };
+}
+
 pub(crate) fn set_document_source(document: NodeRef, source: &ak::Utf16String) {
     // SAFETY: The document and the string are live.
     unsafe { web_html_parser_set_document_source(document.cell(), source.raw_identity()) };
@@ -2439,8 +2439,22 @@ pub(crate) fn parse_html_from_a_string(
 }
 
 unsafe extern "C" {
-    /// Runs steps 4, 6 and 7 of the HTML fragment parsing algorithm given `context_document`, and gives the document.
-    fn web_html_parser_create_document_for_fragment_parsing(context_document: &NodeCell) -> NonNull<NodeCell>;
+    fn web_dom_document_create_for_fragment_parsing(associated_document: &NodeCell) -> NonNull<NodeCell>;
+}
+
+/// A new document for the nodes that a parser makes, with the page and the relevant global object of
+/// `associated_document`.
+pub(crate) fn create_document_for_fragment_parsing(
+    main_thread: &mut MainThread<'_>,
+    associated_document: NodeRef,
+) -> NodeRef {
+    // SAFETY: The associated document is live, and C++ gives a live document.
+    unsafe {
+        NodeRef::from_cell(
+            web_dom_document_create_for_fragment_parsing(associated_document.cell()).as_ref(),
+            main_thread,
+        )
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
@@ -2491,13 +2505,12 @@ pub(crate) fn parse_html_fragment(
     // 7. Otherwise, if contextDocument is in limited-quirks mode, then set document's mode to "limited-quirks".
     let document = match has_configuration {
         false => context_document,
-        // SAFETY: The context document is live, and C++ gives a live document.
-        true => unsafe {
-            NodeRef::from_cell(
-                web_html_parser_create_document_for_fragment_parsing(context_document.cell()).as_ref(),
-                main_thread,
-            )
-        },
+        true => {
+            let document = create_document_for_fragment_parsing(main_thread, context_document);
+            document.document_core().add_flags(DOCUMENT_IS_HTML_DOCUMENT);
+            copy_document_mode(main_thread, document, context_document);
+            document
+        }
     };
 
     // NB: Tree construction treats limited-quirks mode as it does no-quirks mode.

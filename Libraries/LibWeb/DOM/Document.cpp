@@ -438,6 +438,13 @@ GC::Ref<Document> Document::create(Page& page, GC::Ref<EventTarget> relevant_glo
     return create<Document>(page, relevant_global_event_target, url);
 }
 
+// Called by Rust/src/html/parser.rs.
+extern "C" Document* web_dom_document_create_for_fragment_parsing(Document&);
+Document* web_dom_document_create_for_fragment_parsing(Document& associated_document)
+{
+    return Document::create_for_fragment_parsing(associated_document.page(), associated_document.relevant_global_event_target()).ptr();
+}
+
 GC::Ref<Document> Document::create_for_fragment_parsing(Page& page, GC::Ref<EventTarget> relevant_global_event_target)
 {
     auto document = allocate_document<Document>(page, relevant_global_event_target, URL::about_blank(), TemporaryDocumentForFragmentParsing::Yes);
@@ -4297,35 +4304,13 @@ void Document::remove_pending_css_import_rule(Badge<CSS::StyleSheetImport>, Nonn
 
 namespace Web::DOM {
 
-extern "C" {
-
-// Called by the Rust bindings of Document, see Bindings/Rust/src/dom/document.rs.
-WEB_API Document* web_dom_document_create_for_parse_html(HTML::EnvironmentSettingsObject*);
-
-// NB: settings is the relevant settings object of the interface object, see Document.parseHTML() and
-//     Document.parseHTMLUnsafe() in Bindings/Rust/src/dom/document.rs.
-Document* web_dom_document_create_for_parse_html(HTML::EnvironmentSettingsObject* settings)
-{
-    auto* window = as_if<HTML::Window>(settings->global_object_impl());
-    VERIFY(window);
-    auto document = Document::create_for_fragment_parsing(window->page(), *window);
-    document->set_content_type("text/html"_utf16_fly_string);
-    document->set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
-    return document.ptr();
-}
-}
-
-}
-
-namespace Web::DOM {
-
 // Called by the document write steps, the document open steps and the close() method steps, which the Rust bindings
 // of Document run, see Bindings/Rust/src/dom/document.rs.
 extern "C" {
 Document* web_dom_document_entry_document();
 void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document*);
 void web_dom_document_set_was_initial_about_blank_opened(Document*);
-void web_dom_document_set_no_quirks_mode(Document*);
+void web_dom_document_set_mode(Document&, QuirksMode);
 void web_dom_document_set_page_showing(Document*, bool);
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document*);
 }
@@ -4349,9 +4334,11 @@ void web_dom_document_set_was_initial_about_blank_opened(Document* document)
     HTML::relevant_window(*document).navigation()->set_was_initial_about_blank_opened();
 }
 
-void web_dom_document_set_no_quirks_mode(Document* document)
+// NB: Called by Rust/src/html/parser.rs, whose RustFfiHtmlQuirksMode has the values of QuirksMode.
+static_assert(to_underlying(QuirksMode::No) == 0 && to_underlying(QuirksMode::Limited) == 1 && to_underlying(QuirksMode::Yes) == 2);
+void web_dom_document_set_mode(Document& document, QuirksMode mode)
 {
-    document->set_quirks_mode(QuirksMode::No);
+    document.set_quirks_mode(mode);
 }
 
 void web_dom_document_set_page_showing(Document* document, bool value)

@@ -40,6 +40,8 @@ pub enum RustFfiHtmlNamespace {
     Other = 3,
 }
 
+const HTML_PARSER_DEBUG: bool = false;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RustFfiHtmlQuirksMode {
@@ -186,8 +188,6 @@ pub struct TreeHost {
     pub document_html_element: fn(&HostParser<'_>) -> Option<TreeNode>,
     pub set_document_quirks_mode: fn(&mut HostParser<'_>, mode: RustFfiHtmlQuirksMode),
     pub document_is_iframe_srcdoc_document: fn(&HostParser<'_>) -> bool,
-    pub log_parse_error: fn(message: &str),
-    pub parse_errors_enabled: fn() -> bool,
     pub create_document_type:
         fn(&mut HostParser<'_>, name: Utf16View<'_>, public_id: Utf16View<'_>, system_id: Utf16View<'_>) -> TreeNode,
     pub create_comment: fn(&mut HostParser<'_>, data: Utf16View<'_>) -> TreeNode,
@@ -705,7 +705,6 @@ struct TreeBuilder<'run> {
     tokenizer: NonNull<HtmlTokenizer>,
     host: HostParser<'run>,
     state: NonNull<ParserState>,
-    log_parse_errors: bool,
 }
 
 impl Deref for TreeBuilder<'_> {
@@ -733,13 +732,11 @@ impl<'run> TreeBuilder<'run> {
         host: HostParser<'run>,
         state: NonNull<ParserState>,
     ) -> Self {
-        let log_parse_errors = (dom.parse_errors_enabled)();
         Self {
             dom,
             tokenizer,
             host,
             state,
-            log_parse_errors,
         }
     }
 
@@ -3690,10 +3687,9 @@ impl<'run> TreeBuilder<'run> {
     }
 
     fn parse_error(&self, message: &str) {
-        if !self.log_parse_errors {
-            return;
+        if HTML_PARSER_DEBUG {
+            ak::dbgln!("HTML parse error: {message}");
         }
-        (self.dom.log_parse_error)(message);
     }
 
     fn stop_parsing(&mut self) {

@@ -225,6 +225,7 @@ pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
 use crate::css::state_invalidation::invalidate_after_validity_change;
 pub use crate::dom::hooks::MediaStep;
+use crate::dom::node_core::DocumentLifecycleFlag;
 pub use crate::dom::trace::InterfaceObjectRef;
 use crate::html::accessibility_testing;
 use crate::html::accessible_name;
@@ -352,6 +353,7 @@ use crate::svg::reflected_objects;
 pub use crate::svg::reflected_objects::KeptObject;
 pub use crate::svg::reflected_objects::SynchronizeSteps as SvgSynchronizeSteps;
 pub use crate::svg::use_element::{ResourceDocumentHooks, resource_document_done};
+use libweb_html_tokenizer::parser::RustFfiHtmlQuirksMode;
 
 /// https://dom.spec.whatwg.org/#event-target
 #[inline(always)]
@@ -3607,6 +3609,25 @@ pub fn generate_a_css_selector(cx: impl OnMainThread, target: &EventTargetCell) 
 pub fn node_name(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     let (main_thread, node) = main_thread_and_node(cx, this);
     node_interface_node_name(&main_thread, node)
+}
+
+/// See [`parser::create_document_for_fragment_parsing`].
+pub fn create_document_for_fragment_parsing(cx: impl OnMainThread, associated_document: &NodeCell) -> NodeRef {
+    let (mut main_thread, associated_document) = main_thread_and_node(cx, associated_document);
+    parser::create_document_for_fragment_parsing(&mut main_thread, associated_document)
+}
+
+/// Sets the mode of the document to "no-quirks".
+pub fn set_document_to_no_quirks_mode(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    parser::set_document_mode(&mut main_thread, document, RustFfiHtmlQuirksMode::No);
+}
+
+/// Sets the parser cannot change the mode flag of the document.
+pub fn set_parser_cannot_change_the_mode(cx: impl OnMainThread, document: &NodeCell) {
+    node(cx, document)
+        .document_core()
+        .set_lifecycle_flag(DocumentLifecycleFlag::ParserCannotChangeTheMode, true);
 }
 
 /// See [`parser::context_element_of_contextual_fragment`].

@@ -323,7 +323,9 @@ void record_non_author_stylesheets(DOM::Document& document)
 //               sheets it takes and how their selectors compile, rather than in its first style update. The render
 //               owner takes their rules in beside the parser, compiling the selectors of the user agent rules the
 //               process has not compiled yet, so the first style update does not wait on it.
-void prepare_non_author_stylesheets(DOM::Document& document)
+// NB: Called by Rust/src/html/parser.rs.
+extern "C" void web_html_parser_prepare_non_author_stylesheets(DOM::Document&);
+void web_html_parser_prepare_non_author_stylesheets(DOM::Document& document)
 {
     // NB: A document nothing renders, as DOMParser makes, never styles anything.
     if (!document.navigable())

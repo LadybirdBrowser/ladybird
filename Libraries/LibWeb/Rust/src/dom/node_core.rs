@@ -923,6 +923,8 @@ pub enum DocumentLifecycleFlag {
     CompletelyLoadedIsDeferred = 1 << 3,
     /// https://html.spec.whatwg.org/multipage/semantics.html#will-declaratively-refresh
     WillDeclarativelyRefresh = 1 << 4,
+    /// https://html.spec.whatwg.org/multipage/parsing.html#parser-cannot-change-the-mode-flag
+    ParserCannotChangeTheMode = 1 << 5,
 }
 
 #[repr(u8)]

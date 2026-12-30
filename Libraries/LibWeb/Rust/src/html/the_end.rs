@@ -114,8 +114,6 @@ unsafe extern "C" {
     fn web_html_the_end_force_load_at_top(document: &NodeCell) -> bool;
     /// NB: Can run script.
     fn web_html_the_end_run(document: &NodeCell, operation: Operation);
-    /// Fires an event named load at the svg element `svg`. NB: Runs script.
-    fn web_html_the_end_fire_load_event_at_svg_element(svg: &NodeCell);
     /// Queues a global task on the DOM manipulation task source given the Document's relevant global object, which runs
     /// rust_html_the_end_run_task() with `timer` and `task`, and keeps `timer` alive until then.
     fn web_html_the_end_queue_task(document: &NodeCell, timer: NonNull<c_void>, task: Task);
@@ -344,7 +342,7 @@ fn fire_load_event_at_svg_elements(document: &NodeCell, generation: u64) {
                 {
                     continue;
                 }
-                web_html_the_end_fire_load_event_at_svg_element(svg.cell());
+                dispatch::fire_an_event(&mut main_thread(), svg, ak::fly_string_raw!("load"), 0);
             }
         });
     }

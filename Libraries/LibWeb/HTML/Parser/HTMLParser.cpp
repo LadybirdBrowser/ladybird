@@ -7,32 +7,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/AnyOf.h>
-#include <AK/CharacterTypes.h>
-#include <AK/Debug.h>
-#include <AK/FFIHelpers.h>
-#include <AK/NeverDestroyed.h>
-#include <AK/UnicodeUtils.h>
 #include <LibCore/StatsLog.h>
 #include <LibGC/Heap.h>
-#include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/NamedNodeMap.h>
-#include <LibWeb/DOM/QualifiedName.h>
-#include <LibWeb/DOM/Text.h>
-#include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/HTMLHtmlElement.h>
-#include <LibWeb/HTML/HTMLMediaElement.h>
-#include <LibWeb/HTML/HTMLMetaElement.h>
-#include <LibWeb/HTML/HTMLOptionElement.h>
-#include <LibWeb/HTML/HTMLTemplateElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
@@ -47,23 +28,13 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
-#include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
-#include <LibWebCommon/Infra/CharacterTypes.h>
-#include <LibWebCommon/Infra/Strings.h>
 
 namespace Web::HTML {
-
-extern "C" void ladybird_html_parser_log_parse_error(u8 const*, size_t);
-extern "C" bool ladybird_html_parser_parse_errors_enabled();
-// NB: Rust passes and takes its RustFfiHtmlQuirksMode, which has the values of DOM::QuirksMode.
-static_assert(to_underlying(DOM::QuirksMode::No) == 0 && to_underlying(DOM::QuirksMode::Limited) == 1 && to_underlying(DOM::QuirksMode::Yes) == 2);
-extern "C" void ladybird_html_parser_set_document_quirks_mode(DOM::Document&, DOM::QuirksMode);
-extern "C" bool ladybird_html_parser_document_is_iframe_srcdoc_document(DOM::Document&);
 
 namespace Parser {
 
@@ -157,7 +128,6 @@ void rust_html_the_end_timed_out(DOM::Document&);
 
 bool web_html_the_end_force_load_at_top(DOM::Document&);
 void web_html_the_end_run(DOM::Document&, TheEndOperation);
-void web_html_the_end_fire_load_event_at_svg_element(SVG::SVGSVGElement&);
 void web_html_the_end_queue_task(DOM::Document&, Platform::Timer&, TheEndTask);
 void web_html_the_end_defer_progress_check(DOM::Document&, Platform::Timer&);
 Platform::Timer* web_html_the_end_start_timeout(DOM::Document&);
@@ -306,11 +276,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
     VERIFY_NOT_REACHED();
 }
 
-void web_html_the_end_fire_load_event_at_svg_element(SVG::SVGSVGElement& svg_element)
-{
-    svg_element.dispatch_event(DOM::Event::create(EventNames::load));
-}
-
 void web_html_the_end_queue_task(DOM::Document& document, Platform::Timer& timer, TheEndTask task)
 {
     queue_global_task(HTML::Task::Source::DOMManipulation, relevant_settings_object(document), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(document), GC::Ref(timer), task), [](auto& document, auto& timer, auto task) {
@@ -341,36 +306,12 @@ void web_html_the_end_stop_timeout(Platform::Timer& timer)
     timer.stop();
 }
 
-// Called by Rust/src/html/fragment_fast_path.rs.
-extern "C" void web_html_fragment_fast_path_begin_document(DOM::Document&);
-
-void web_html_fragment_fast_path_begin_document(DOM::Document& document)
-{
-    document.set_encoding("UTF-8"_utf16);
-    document.set_quirks_mode(DOM::QuirksMode::Yes);
-}
-
 // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
 // NB: Rust/src/html/parser.rs runs the algorithm.
 WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragment(Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>> target, Utf16View input, AllowDeclarativeShadowRoots allow_declarative_shadow_roots, ParserScriptingMode scripting_mode, FragmentFastPath fast_path)
 {
     auto target_node = target.visit([](auto node) -> GC::Ref<DOM::Node> { return node; });
     return GC::Ref { *Parser::rust_html_parse_html_fragment(target_node, utf16_view_to_ffi(input), allow_declarative_shadow_roots == AllowDeclarativeShadowRoots::Yes, scripting_mode, fast_path == FragmentFastPath::Allow) };
-}
-
-// Called by Rust/src/html/parser.rs.
-extern "C" DOM::Document* web_html_parser_create_document_for_fragment_parsing(DOM::Document& context_document);
-
-DOM::Document* web_html_parser_create_document_for_fragment_parsing(DOM::Document& context_document)
-{
-    // 4. Let document be a Document node whose type is "html".
-    auto document = DOM::Document::create_for_fragment_parsing(context_document.page(), context_document.relevant_global_event_target());
-    document->set_document_type(DOM::Document::Type::HTML);
-
-    // 6. If contextDocument is in quirks mode, then set document's mode to "quirks".
-    // 7. Otherwise, if contextDocument is in limited-quirks mode, then set document's mode to "limited-quirks".
-    document->set_quirks_mode(context_document.mode());
-    return document.ptr();
 }
 
 GC::Ref<HTMLParser> HTMLParser::create_with_uncertain_encoding(DOM::Document& document, ReadonlyBytes input)
@@ -425,32 +366,6 @@ extern "C" void web_html_parser_defer_resume_check(HTMLParser& parser)
 extern "C" void web_html_parser_set_document_source(DOM::Document& document, FlatPtr source)
 {
     document.set_source(Utf16String::from_raw(source));
-}
-
-extern "C" void ladybird_html_parser_log_parse_error(u8 const* message_ptr, size_t message_len)
-{
-    dbgln_if(HTML_PARSER_DEBUG, "Rust parser parse error: {}", ffi_string_view(message_ptr, message_len));
-}
-
-extern "C" bool ladybird_html_parser_parse_errors_enabled()
-{
-    return HTML_PARSER_DEBUG;
-}
-
-extern "C" void ladybird_html_parser_set_document_quirks_mode(DOM::Document& document, DOM::QuirksMode mode)
-{
-    if (!document.parser_cannot_change_the_mode())
-        document.set_quirks_mode(mode);
-    CSS::prepare_non_author_stylesheets(document);
-}
-
-extern "C" bool ladybird_html_parser_document_is_iframe_srcdoc_document(DOM::Document& document)
-{
-    // NB: Only an iframe's srcdoc resource is loaded from about:srcdoc, so a document with that URL is the iframe
-    //     srcdoc document made from it.
-    // FIXME: The document stays an iframe srcdoc document for good, but document.open() gives it the URL of the
-    //        document that opened it, after which it is no longer recognized here.
-    return url_matches_about_srcdoc(document.url());
 }
 
 }
