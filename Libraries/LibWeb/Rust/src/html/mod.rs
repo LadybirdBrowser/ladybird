@@ -70,7 +70,7 @@ pub mod hover_link;
 pub(crate) mod html_canvas_element;
 pub(crate) mod html_element;
 pub(crate) mod html_html_element;
-pub(crate) mod html_image_element;
+pub mod html_image_element;
 pub(crate) mod html_input_element;
 pub(crate) mod html_or_svg_element;
 pub(crate) mod html_text_area_element;

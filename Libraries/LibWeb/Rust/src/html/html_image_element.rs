@@ -27,6 +27,7 @@ use crate::css::property_metadata::property_id;
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::element_facts::ELEMENT_FACTS_BOX_KIND;
 use crate::css::style::element_facts::record_element_facts;
+use crate::dom::bindings::main_thread_and_node;
 use crate::dom::cssom_view::{viewport_and_page_facts, viewport_rect};
 use crate::dom::document::is_fully_active;
 use crate::dom::element::Element;
@@ -40,6 +41,7 @@ use crate::dom::hooks::IMAGE_REQUEST_STATE_UNAVAILABLE;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodePointer;
 use crate::dom::node_objects::create_text;
@@ -68,6 +70,7 @@ use crate::html::source::is_picture;
 use crate::html::source_set;
 use crate::html::text_control::set_text_node_data;
 use crate::stage::MainThread;
+use crate::stage::OnMainThread;
 
 unsafe extern "C" {
     /// Has the img element of an image document hand each click event at it to rust_html_image_document_was_clicked().
@@ -474,18 +477,14 @@ pub(super) fn update_image_document_zoom_if_needed(main_thread: &mut MainThread<
     }
 }
 
-/// Has `img`, the img element of an image document, present `resource`, the HTML::SharedResourceRequest that the response
-/// of the navigation fills, instead of fetching the image with the next update of its image data.
-///
-/// # Safety
-///
-/// `resource` must be a live shared resource request.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_image_set_resource_from_navigation_response(
-    img: EntryNode<'_>,
+/// Has `img`, the img element of an image document, present `resource`, which the response of the navigation fills,
+/// instead of fetching the image with the next update of its image data.
+pub fn set_resource_from_navigation_response(
+    cx: impl OnMainThread,
+    img: &NodeCell,
     resource: SharedResourceRequestRef,
 ) {
-    let (mut main_thread, img) = img.enter();
+    let (mut main_thread, img) = main_thread_and_node(cx, img);
     image_core(&img).resource_from_navigation_response.set(resource);
     update_image_document_zoom(&mut main_thread, img);
     // SAFETY: The element is live.

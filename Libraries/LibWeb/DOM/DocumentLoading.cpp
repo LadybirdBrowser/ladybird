@@ -7,7 +7,6 @@
  */
 
 #include <AK/ByteBuffer.h>
-#include <AK/LexicalPath.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Utf16FlyString.h>
 #include <LibCore/Promise.h>
@@ -18,23 +17,14 @@
 #include <LibWeb/DOM/CustomEvent.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentLoading.h>
-#include <LibWeb/DOM/ElementFactory.h>
-#include <LibWeb/DOM/Text.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Response.h>
-#include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/HTMLHeadElement.h>
-#include <LibWeb/HTML/HTMLImageElement.h>
-#include <LibWeb/HTML/LinkHeaders.h>
-#include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigationParams.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/Infra/SerializedURL.h>
-#include <LibWeb/Namespace.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWebCommon/HTML/DocumentLoading.h>
@@ -52,10 +42,12 @@ bool rust_dom_build_xml_document(DOM::Document&, ReadonlyBytes data, ReadonlyByt
 void web_dom_load_html_document(DOM::Document&, HTML::NavigationParams const&);
 void web_dom_load_xml_document(DOM::Document&, HTML::NavigationParams const&, FlatPtr type);
 void web_dom_load_text_document(DOM::Document&, HTML::NavigationParams const&, FlatPtr type);
+void web_dom_load_media_document(DOM::Document&, HTML::NavigationParams const&, FlatPtr type);
 
 // Called by Bindings/Rust/src/dom/document_loading.rs.
 void web_dom_document_set_deferred_parser_start(DOM::Document&, GC::Cell&, void (*steps)(GC::Cell*));
 void web_dom_document_set_parser_cannot_change_the_mode(DOM::Document&, bool);
+void* web_dom_create_image_request_of_image_document(DOM::Document&, Fetch::Infrastructure::ResponseView const&);
 }
 
 static void add_pdf_viewer_ready_listener(DOM::Document& document, GC::Ref<Fetch::Infrastructure::ResponseView> response)
@@ -93,117 +85,10 @@ void web_dom_document_set_parser_cannot_change_the_mode(DOM::Document& document,
     document.set_parser_cannot_change_the_mode(parser_cannot_change_the_mode);
 }
 
-static void set_inline_style(DOM::Element& element, Utf16View declarations)
+void* web_dom_create_image_request_of_image_document(DOM::Document& document, Fetch::Infrastructure::ResponseView const& response)
 {
-    auto text = Utf16String::from_utf16(declarations);
-    DOM::RustFFI::rust_dom_element_set_inline_style_without_an_attribute(&element, text.raw_identity());
-}
-
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#navigate-media
-static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params, MimeSniff::MimeType type)
-{
-    // To load a media document, given navigationParams and a string type:
-
-    // 1. Let document be the result of creating and initializing a Document object given "html", type, and navigationParams.
-
-    // 2. Set document's mode to "no-quirks".
-    document->set_quirks_mode(DOM::QuirksMode::No);
-
-    // 3. Populate with html/head/body given document.
-    document->populate_with_html_head_and_body();
-
-    // 4. Append an element host element for the media, as described below, to the body element.
-    // 5. Set the appropriate attribute of the element host element, as described below, to the address of the image,
-    //    video, or audio resource.
-    // 6. User agents may add content to the head element of document, or attributes to host element, e.g., to link
-    //    to a style sheet, to provide a script, to give the document a title, or to make the media autoplay.
-    auto insert_title = [](auto& document, auto const& document_url) -> WebIDL::ExceptionOr<void> {
-        auto title_basename = LexicalPath::basename(document_url.to_byte_string());
-        auto title = utf16_string_from_url_ascii(title_basename.view());
-
-        auto title_element = TRY(DOM::create_element(document, HTML::TagNames::title, Namespace::HTML));
-        TRY(document->head()->append_child(title_element));
-
-        GC::Ref title_text = *DOM::RustFFI::rust_dom_create_text(document.ptr(), move(title).into_raw());
-        TRY(title_element->append_child(title_text));
-        return {};
-    };
-
-    // NB: The Content-Security-Policy of the response applies to document, but must not block the user agent's own
-    //     styles. So set these declarations directly, not through a style element or attribute.
-    set_inline_style(*document->document_element(), u"background-color: #222;"sv);
-
-    auto url_string = document->url().to_string();
-    auto url_utf16 = utf16_string_from_url_ascii(url_string);
-    GC::Ptr<HTML::HTMLImageElement> image_element;
-    if (type.is_image()) {
-        auto img_element = TRY(DOM::create_element(document, HTML::TagNames::img, Namespace::HTML));
-        image_element = as<HTML::HTMLImageElement>(*img_element);
-        // Auto margins center an image that fits and keep overflow reachable from the top-left corner.
-        set_inline_style(*document->body(), u"display: flex; min-height: 100vh; margin: 0;"sv);
-        set_inline_style(img_element, u"flex: none; max-width: 100vw; max-height: 100vh; margin: auto; background-color: hsl(0, 0%, 90%);"sv);
-        img_element->set_attribute_value(HTML::AttributeNames::src, url_utf16);
-        TRY(document->body()->append_child(img_element));
-        TRY(insert_title(document, url_string));
-
-    } else {
-        VERIFY(type.is_audio_or_video());
-        // An application/ogg resource may contain video as well as audio.
-        auto is_audio = type.type() == "audio"sv;
-        auto media_element = TRY(DOM::create_element(document, is_audio ? HTML::TagNames::audio : HTML::TagNames::video, Namespace::HTML));
-        if (is_audio) {
-            // NB: An audio element has no natural height, so insets would stretch it to the height of the viewport.
-            set_inline_style(*document->body(), u"display: flex; min-height: 100vh; margin: 0;"sv);
-            set_inline_style(media_element, u"flex: none; max-width: 100vw; margin: auto;"sv);
-        } else {
-            set_inline_style(media_element, u"position: absolute; inset: 0; max-width: 100vw; max-height: 100vh; margin: auto;"sv);
-        }
-        media_element->set_attribute_value(HTML::AttributeNames::src, url_utf16);
-        media_element->set_attribute_value(HTML::AttributeNames::autoplay, Utf16String {});
-        media_element->set_attribute_value(HTML::AttributeNames::controls, Utf16String {});
-        TRY(document->body()->append_child(media_element));
-        TRY(insert_title(document, url_string));
-    }
-
-    // 7. Process link headers given document, navigationParams's response, and "media".
-    // AD-HOC: document has no navigable until it is activated, so media queries would be evaluated against an empty
-    //         viewport. Process the link headers in a networking task instead, which runs once document is fully active
-    //         and before the task that step 8 queues when the body has been read.
-    HTML::queue_global_task(HTML::Task::Source::Networking, document->relevant_settings_object(), GC::create_function(GC::Heap::the(), GC::captures(document, navigation_params.response->header_list(), navigation_params.response->url().value()), [](auto& document, auto& response_header_list, auto& url) {
-        HTML::process_link_headers(document, response_header_list, url, HTML::LinkHeaderPhase::Media);
-    }));
-
-    // 8. Act as if the user agent had stopped parsing document.
-    // FIXME: We should not need to force the media file to load before saying that parsing has completed!
-    //        However, if we don't, then we get stuck in HTMLParser::the_end() waiting for the media file to load, which
-    //        never happens.
     auto stop_parsing = GC::create_function(GC::Heap::the(), GC::captures(document), [](auto& document) { HTML::HTMLParser::the_end(document, nullptr); });
-    if (image_element) {
-        // INTEROP: All major engines present the image from the response that was navigated to rather than fetching it
-        //          again. A second fetch would be subject to the Content-Security-Policy of that same response.
-        DOM::RustFFI::rust_html_image_set_resource_from_navigation_response(image_element.ptr(), HTML::SharedResourceRequest::create_from_image_response_body(document, document->url(), *navigation_params.response->body(), false, stop_parsing).ptr());
-    } else {
-        navigation_params.response->body()->fully_read(
-            document->relevant_settings_object(),
-            GC::create_function(GC::Heap::the(), GC::captures(stop_parsing), [](auto& stop_parsing, ByteBuffer) { stop_parsing->function()(); }),
-            GC::create_function(GC::Heap::the(), [](Streams::StreamError) { }),
-            GC::Ref { document->relevant_settings_object() });
-    }
-
-    // 9. Return document.
-    return {};
-
-    // The element host element to create for the media is the element given in the table below in the second cell of
-    // the row whose first cell describes the media. The appropriate attribute to set is the one given by the third cell
-    // in that same row.
-    // Type of media | Element for the media | Appropriate attribute
-    // -------------------------------------------------------------
-    // Image         | img                   | src
-    // Video         | video                 | src
-    // Audio         | audio                 | src
-
-    // Before any script execution occurs, the user agent must wait for scripts may run for the newly-created document to
-    // be true for the Document.
+    return HTML::SharedResourceRequest::create_from_image_response_body(document, document.url(), *response.body(), false, stop_parsing).ptr();
 }
 
 static Optional<ByteBuffer>& pdf_viewer_markup()
@@ -319,7 +204,7 @@ GC::Ref<HTML::PendingDocument> load_document(GC::Ref<HTML::NavigationParams> nav
     case HTML::DocumentLoadingAlgorithm::Media:
         // Return the result of loading a media document given navigationParams and type.
         return HTML::PendingDocument::create(navigation_params, algorithm, Utf16FlyString::from_utf8(type.essence()), GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
-            load_media_document(document, navigation_params, type).release_value_but_fixme_should_propagate_errors();
+            web_dom_load_media_document(document, navigation_params, Utf16String::from_utf8(type.serialized()).into_raw());
         }));
 
     case HTML::DocumentLoadingAlgorithm::PDF:

@@ -21,7 +21,6 @@
 //! The objects are allocated with the size and alignment of their structs, in blocks of their own for each
 //! class, and traced on the main thread only, as C++ cells are, since what C++ visits of them is not all their own.
 
-use crate::dom::entry_node::EntryNode;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
@@ -1155,21 +1154,6 @@ unsafe fn create_document(
         })
     };
     object.cast()
-}
-
-/// A new Text node with the node document `document` and the data `data`, whose reference passes to it.
-///
-/// # Safety
-///
-/// `document` must be a live document, `data` the raw word of an AK::Utf16String whose reference the caller hands
-/// over, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_create_text(document: EntryNode<'_>, data: usize) -> NonNull<NodeCell> {
-    let (mut main_thread, document) = document.enter();
-    // SAFETY: Guaranteed by the caller.
-    let data = unsafe { ak::Utf16String::from_raw_owned(data) };
-    let node = create_text(&mut main_thread, document, data);
-    NonNull::from(node.cell())
 }
 
 /// The prefix of a new document of the class `class_id` with the URL `url`, allocated in the heap of

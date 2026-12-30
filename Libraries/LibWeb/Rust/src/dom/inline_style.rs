@@ -14,12 +14,11 @@ use super::attributes::{
     add_to_subtree_name_filter, literal_name_filter_bit, set_an_attribute_value, synchronize_style_attribute,
 };
 use super::bindings::{main_thread_and_node, node};
-use super::element::{inline_style_declarations, is_custom, style, with_inline_style_block};
+use super::element::{inline_style_declarations, is_custom, with_inline_style_block};
 use super::element_core::{
     ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK, ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY,
     ElementCore,
 };
-use super::entry_node::EntryNode;
 use super::mutation_observers::{
     MutationRecordFacts, MutationRecordType, attribute_mutation_reaches_an_observer, queue_a_mutation_record,
 };
@@ -235,24 +234,10 @@ fn set_declarations_from_text(element: NodeRef, style: InterfaceObjectRef, text:
 
 /// Gives `element`, which has no inline style, the declarations that `text` parses as. It gets no style attribute, so
 /// no Content Security Policy blocks them.
-pub fn set_inline_style_without_an_attribute(cx: impl OnMainThread, element: &NodeCell, text: &Utf16String) {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
-    set_inline_style(&mut main_thread, element, text);
-}
-
-fn set_inline_style(main_thread: &mut MainThread<'_>, element: NodeRef, text: &Utf16String) {
-    set_declarations_from_text(element, style(element), text);
+#[cfg(not(test))]
+pub(super) fn set_inline_style_without_an_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, text: &str) {
+    set_declarations_from_text(element, super::element::style(element), &Utf16String::from_utf8(text));
     record_inline_style_changed(main_thread, element, false, true);
-}
-
-/// See [`set_inline_style_without_an_attribute`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_set_inline_style_without_an_attribute(
-    element: EntryNode<'_>,
-    text: BorrowedString<'_>,
-) {
-    let (mut main_thread, element) = element.enter();
-    set_inline_style(&mut main_thread, element, &text.to_utf16_string());
 }
 
 /// Has `copy`, whose attributes are those of `source`, take the inline style declarations of `source`.
