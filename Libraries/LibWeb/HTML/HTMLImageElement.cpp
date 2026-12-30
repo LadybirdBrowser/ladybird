@@ -12,7 +12,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
@@ -24,6 +23,7 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/WebIDL/CallbackType.h>
+#include <LibWebCommon/HTML/CORSSettingAttribute.h>
 
 namespace Web::HTML {
 

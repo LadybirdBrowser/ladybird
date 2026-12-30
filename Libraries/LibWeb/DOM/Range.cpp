@@ -17,7 +17,6 @@
 #include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Selection/Selection.h>

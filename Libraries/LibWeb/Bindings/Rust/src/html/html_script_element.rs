@@ -7,20 +7,162 @@
 //! The members of HTMLScriptElement that are implemented in Rust,
 //! https://html.spec.whatwg.org/multipage/scripting.html#htmlscriptelement
 
+use core::ffi::c_void;
+use core::ptr::NonNull;
+
 use ak::Utf16String;
+use libjs_rust::api::Vm;
+use libtextcodec_rust::encoding_for_label;
+use liburl_rust::Url;
+use libweb_rust::bindings_hooks::ScriptHooks;
 use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute, TokenListAttribute};
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::strings::units_equal_ascii;
+use libweb_rust::html::script::{InlineScriptPosition, ScriptElementFetchOptions};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
+use crate::bindings::realm_data::running_script_is_of_other_world;
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::document::{CppDocument, document_of};
 use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
+use crate::fetch::infrastructure::http::requests::ParserMetadata;
+use crate::html::cors_setting_attribute::{
+    cors_setting_attribute_from_keyword, cors_settings_attribute_credentials_mode,
+};
+use crate::html::fetching::{
+    OnFetchScriptComplete, fetch_a_classic_script, fetch_an_external_module_script_graph,
+    fetch_an_inline_module_script_graph, resolve_a_module_integrity_metadata,
+};
 use crate::html::html_element::get_the_text;
+use crate::html::html_link_element::{fetch_priority_state, referrer_policy_state};
+use crate::html::import_map::{create_an_import_map_parse_result, register_an_import_map};
+use crate::html::running_scripts::{run_a_classic_script, run_a_module_script};
+use crate::html::script_fetch_options::ScriptFetchOptions;
+use crate::html::scripts::create_a_classic_script;
 use crate::trusted_types::trusted_script::TrustedScriptOrDOMString;
 use crate::trusted_types::trusted_script_url::TrustedScriptURLOrUSVString;
 use crate::trusted_types::trusted_type_policy::{TrustedTypeName, get_trusted_type_compliant_string_for_script};
+
+pub(crate) const HOOKS: ScriptHooks = ScriptHooks {
+    running_script_is_of_other_world: || running_script_is_of_other_world(Vm::of_this_thread()),
+    create_an_import_map_parse_result,
+    register_an_import_map,
+    fetch_a_classic_script: fetch_a_classic_script_for,
+    fetch_an_external_module_script_graph: fetch_an_external_module_script_graph_for,
+    fetch_an_inline_module_script_graph: fetch_an_inline_module_script_graph_for,
+    create_a_classic_script: create_a_classic_script_for,
+    run_a_classic_script: |script| {
+        let _ = run_a_classic_script(Vm::of_this_thread(), script, false, None);
+    },
+    run_a_module_script: |script| {
+        run_a_module_script(Vm::of_this_thread(), script, false);
+    },
+};
+
+/// The script fetch options of a script element. Only those of an external module script have no integrity metadata
+/// where the element has no integrity attribute, see fetch_an_external_module_script_graph_for().
+/// https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+fn script_fetch_options(options: ScriptElementFetchOptions) -> ScriptFetchOptions {
+    let cors_setting = cors_setting_attribute_from_keyword(options.crossorigin.as_ref());
+    ScriptFetchOptions {
+        cryptographic_nonce: options.cryptographic_nonce,
+        integrity_metadata: options.integrity_metadata.unwrap_or_default(),
+        parser_metadata: if options.is_parser_inserted {
+            ParserMetadata::ParserInserted
+        } else {
+            ParserMetadata::NotParserInserted
+        },
+        credentials_mode: cors_settings_attribute_credentials_mode(cors_setting),
+        referrer_policy: referrer_policy_state(options.referrer_policy.as_ref()),
+        render_blocking: options.is_render_blocking,
+        fetch_priority: fetch_priority_state(options.fetch_priority.as_ref()),
+    }
+}
+
+/// The name that errors in the inline scripts of the document give.
+fn filename_of_inline_scripts(document: &CppDocument) -> Utf16String {
+    Utf16String::from_utf8(document.shared_url().as_str())
+}
+
+fn fetch_a_classic_script_for(
+    element: &NodeCell,
+    url: &Url,
+    options: ScriptElementFetchOptions,
+    encoding: &Utf16String,
+) {
+    let vm = Vm::of_this_thread();
+    let cors_setting = cors_setting_attribute_from_keyword(options.crossorigin.as_ref());
+    fetch_a_classic_script(
+        vm,
+        url,
+        &document_of(vm, element).relevant_settings_object(),
+        script_fetch_options(options),
+        cors_setting,
+        encoding_for_label(encoding.as_units()).expect("the character encoding is an encoding"),
+        OnFetchScriptComplete::MarkAsReady(element.into()),
+    );
+}
+
+fn fetch_an_external_module_script_graph_for(element: &NodeCell, url: Url, mut options: ScriptElementFetchOptions) {
+    let vm = Vm::of_this_thread();
+    let settings_object = document_of(vm, element).relevant_settings_object();
+    options
+        .integrity_metadata
+        .get_or_insert_with(|| resolve_a_module_integrity_metadata(vm, &url, settings_object.realm()));
+
+    // AD-HOC: Queue an element task on the networking task source to run the onComplete steps
+    // This resolves an edge case where the element can be marked as ready before its steps to run when the result is
+    // ready are set.
+    // See https://github.com/whatwg/html/issues/12073
+    let on_complete = OnFetchScriptComplete::QueueATaskToMarkAsReady(element.into());
+    fetch_an_external_module_script_graph(vm, url, &settings_object, script_fetch_options(options), on_complete);
+}
+
+fn fetch_an_inline_module_script_graph_for(
+    element: &NodeCell,
+    source_text: Utf16String,
+    position: InlineScriptPosition,
+    options: ScriptElementFetchOptions,
+) {
+    let vm = Vm::of_this_thread();
+    let document = document_of(vm, element);
+    fetch_an_inline_module_script_graph(
+        vm,
+        filename_of_inline_scripts(&document),
+        source_text,
+        &document.base_url(),
+        document.relevant_settings_object(),
+        script_fetch_options(options),
+        position,
+        OnFetchScriptComplete::QueueATaskToMarkAsReady(element.into()),
+    );
+}
+
+fn create_a_classic_script_for(
+    element: &NodeCell,
+    source_text: Utf16String,
+    position: InlineScriptPosition,
+    options: ScriptElementFetchOptions,
+) -> NonNull<c_void> {
+    let vm = Vm::of_this_thread();
+    let document = document_of(vm, element);
+    create_a_classic_script(
+        vm,
+        filename_of_inline_scripts(&document),
+        source_text,
+        &document.relevant_settings_object(),
+        document.base_url(),
+        script_fetch_options(options),
+        false,
+        position.source_line_number,
+        position.is_in_document_source,
+        None,
+    )
+    .non_null()
+}
 
 fn async_attribute() -> ReflectedAttribute {
     const { ReflectedAttribute::new("async") }

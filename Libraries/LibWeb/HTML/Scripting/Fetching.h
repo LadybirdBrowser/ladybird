@@ -10,11 +10,8 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
-#include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWeb/HTML/Scripting/FetchClient.h>
 #include <LibWeb/HTML/Scripting/ModuleScript.h>
-#include <LibWeb/HTML/Scripting/ScriptFetchOptions.h>
-#include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 
 namespace Web::HTML {
 
@@ -42,11 +39,7 @@ OnFetchScriptComplete create_on_fetch_script_complete(GC::Heap& heap, Callable&&
 
 // NB: The Rust bindings fetch scripts, and keep the module maps, in Libraries/LibWeb/Bindings/Rust/src/html/fetching.rs
 //     and Libraries/LibWeb/Bindings/Rust/src/html/module_map.rs.
-Utf16String resolve_a_module_integrity_metadata(URL::URL const& url, EnvironmentSettingsObject& settings_object);
-void fetch_classic_script(URL::URL const&, EnvironmentSettingsObject& settings_object, ScriptFetchOptions options, CORSSettingAttribute cors_setting, Utf16String const& character_encoding, OnFetchScriptComplete on_complete);
 WEB_API void fetch_classic_worker_script(URL::URL const&, FetchClient const& fetch_client, Fetch::Infrastructure::Request::Destination, EnvironmentSettingsObject& settings_object, PerformTheFetchHook, OnFetchScriptComplete);
 WEB_API void fetch_module_worker_script_graph(URL::URL const&, FetchClient const& fetch_client, Fetch::Infrastructure::Request::Destination, EnvironmentSettingsObject& settings_object, PerformTheFetchHook, OnFetchScriptComplete, Fetch::Infrastructure::Request::CredentialsMode = Fetch::Infrastructure::Request::CredentialsMode::SameOrigin);
-void fetch_external_module_script_graph(URL::URL const&, EnvironmentSettingsObject& settings_object, ScriptFetchOptions options, OnFetchScriptComplete on_complete);
-void fetch_inline_module_script_graph(ByteString const& filename, Utf16String source_text, URL::URL const& base_url, EnvironmentSettingsObject& settings_object, ScriptFetchOptions options, size_t source_line_number, bool from_document_source, OnFetchScriptComplete on_complete);
 
 }

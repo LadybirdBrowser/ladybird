@@ -8,7 +8,6 @@
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/Script.h>
-#include <LibWeb/HTML/Scripting/ScriptFetchOptions.h>
 #include <LibWeb/Page/Page.h>
 
 namespace Web::HTML {
@@ -19,8 +18,6 @@ extern "C" {
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs.
 bool web_html_script_has_error_to_rethrow(Script const&);
 FlatPtr web_html_script_error_to_rethrow_description(Script const&);
-RawScriptFetchOptions web_html_script_fetch_options(Script const&);
-void web_html_script_set_fetch_options(Script const&, RawScriptFetchOptions);
 
 // Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs and
 // Libraries/LibWeb/Bindings/Rust/src/html/exception_reporting.rs.
@@ -41,16 +38,6 @@ Script::Script(Optional<URL::URL> base_url, Utf16String filename, EnvironmentSet
 }
 
 Script::~Script() = default;
-
-ScriptFetchOptions Script::fetch_options() const
-{
-    return ScriptFetchOptions::from_raw(web_html_script_fetch_options(*this));
-}
-
-void Script::set_fetch_options(ScriptFetchOptions fetch_options)
-{
-    web_html_script_set_fetch_options(*this, move(fetch_options).into_raw());
-}
 
 EnvironmentSettingsObject& Script::settings_object()
 {

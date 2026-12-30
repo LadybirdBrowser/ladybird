@@ -10,8 +10,8 @@
 //! The script elements, HTML and SVG, which prepare, fetch and execute their scripts alike,
 //! https://html.spec.whatwg.org/multipage/scripting.html#the-script-element
 //!
-//! An HTML script element keeps its state in its payload, and an SVG script element in its rare extras. C++ keeps the
-//! scripts themselves, and fetches, creates and runs them, for which the steps here call into HTML/HTMLScriptElement.cpp.
+//! An HTML script element keeps its state in its payload, and an SVG script element in its rare extras. The
+//! bindings fetch, create and run the scripts themselves, see ScriptHooks.
 
 use crate::dom::element::block_rendering;
 use crate::dom::element::is_render_blocking;
@@ -64,7 +64,6 @@ use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::dom::trace::WrappableMember;
 use crate::encoding_detection::get_an_encoding;
 use crate::html::hyperlink::xlink_href_value;
-use crate::html::image::cors_setting_attribute_from_keyword;
 use crate::html::link::is_potentially_render_blocking;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
@@ -75,47 +74,6 @@ unsafe extern "C" {
     /// Tells that the scripts of the parser of `document`, whose script-inserted scripts wait for them, are done or will
     /// not finish.
     fn web_html_document_parser_scripts_are_done(document: NonNull<NodeCell>);
-    /// Fetches a classic script for `element`, given `url`, the relevant settings object of its
-    /// node document, `options`, `cors_setting` and `encoding`, and then marks `element` as ready given the result.
-    fn web_html_script_element_fetch_a_classic_script(
-        element: NonNull<NodeCell>,
-        url: *const c_void,
-        options: &FfiScriptFetchOptions,
-        cors_setting: u8,
-        encoding: usize,
-    );
-    /// Fetches an external module script graph for `element`, given `url`, the relevant settings
-    /// object of its node document and `options`, whose integrity metadata it resolves first where
-    /// `resolve_integrity_metadata` says so, and then queues a task that marks `element` as ready given the result.
-    fn web_html_script_element_fetch_an_external_module_script_graph(
-        element: NonNull<NodeCell>,
-        url: *const c_void,
-        options: &FfiScriptFetchOptions,
-        resolve_integrity_metadata: bool,
-    );
-    /// Fetches an inline module script graph for `element`, given `source_text`, which starts on the line
-    /// `source_line_number`, the document base URL and the relevant settings object of its node document, and `options`,
-    /// and then queues a task that marks `element` as ready given the result.
-    fn web_html_script_element_fetch_an_inline_module_script_graph(
-        element: NonNull<NodeCell>,
-        source_text: usize,
-        source_line_number: usize,
-        from_document_source: bool,
-        options: &FfiScriptFetchOptions,
-    );
-    /// The result of creating a classic script using `source_text`, which starts on the line `source_line_number`, the
-    /// relevant settings object and the document base URL of the node document of `element`, and `options`.
-    fn web_html_script_element_create_a_classic_script(
-        element: NonNull<NodeCell>,
-        source_text: usize,
-        source_line_number: usize,
-        from_document_source: bool,
-        options: &FfiScriptFetchOptions,
-    ) -> NonNull<c_void>;
-    /// Runs the classic script `script`. NB: Runs script.
-    fn web_html_script_element_run_the_classic_script(script: NonNull<c_void>);
-    /// Runs the module script `script`. NB: Runs script.
-    fn web_html_script_element_run_the_module_script(script: NonNull<c_void>);
 
     /// Has `document` see whether its parser or "the end" of its parser can go on, now that a script is ready or a style
     /// sheet no longer blocks scripts.
@@ -879,47 +837,37 @@ pub(crate) fn cryptographic_nonce_if_nonceable(
     is_element_nonceable(main_thread, element).then(|| nonce(element))
 }
 
-/// The script fetch options of a script element, as C++ takes them.
+/// What the bindings make the script fetch options of a script element of.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#script-fetch-options
-#[repr(C)]
-pub struct FfiScriptFetchOptions {
-    pub cryptographic_nonce: usize,
-    pub integrity_metadata: usize,
-    /// The state of the crossorigin attribute that the credentials mode is that of, an HTML::CORSSettingAttribute.
-    pub cors_setting: u8,
+pub struct ScriptElementFetchOptions {
+    pub cryptographic_nonce: ak::Utf16String,
+    /// The value of the integrity attribute.
+    pub integrity_metadata: Option<ak::Utf16String>,
+    /// The value of the crossorigin attribute, which names the CORS setting and the credentials mode.
+    pub crossorigin: Option<ak::Utf16String>,
+    /// The value of the referrerpolicy attribute, which names the referrer policy.
+    pub referrer_policy: Option<ak::Utf16String>,
+    /// The value of the fetchpriority attribute, which names the fetch priority.
+    pub fetch_priority: Option<ak::Utf16String>,
     pub is_parser_inserted: bool,
     pub is_render_blocking: bool,
-    /// The value of the referrerpolicy attribute, which names the referrer policy.
-    pub referrer_policy: usize,
-    /// The value of the fetchpriority attribute, which names the fetch priority.
-    pub fetch_priority: usize,
 }
 
-/// The script fetch options of a script element.
-/// https://html.spec.whatwg.org/multipage/webappapis.html#script-fetch-options
-struct ScriptFetchOptions {
-    cryptographic_nonce: ak::Utf16String,
-    integrity_metadata: Option<ak::Utf16String>,
-    cors_setting: u8,
-    referrer_policy: ak::Utf16String,
-    fetch_priority: ak::Utf16String,
-    is_parser_inserted: bool,
-    is_render_blocking: bool,
+/// Where the source text of an inline script starts.
+#[derive(Clone, Copy)]
+pub struct InlineScriptPosition {
+    pub source_line_number: usize,
+    /// Whether the line is one of the source of the document.
+    pub is_in_document_source: bool,
 }
 
-impl ScriptFetchOptions {
-    /// Runs `steps` with the options as C++ takes them.
-    fn with_ffi<R>(&self, steps: impl FnOnce(&FfiScriptFetchOptions) -> R) -> R {
-        let empty = ak::Utf16String::default();
-        steps(&FfiScriptFetchOptions {
-            cryptographic_nonce: self.cryptographic_nonce.raw_identity(),
-            integrity_metadata: self.integrity_metadata.as_ref().unwrap_or(&empty).raw_identity(),
-            cors_setting: self.cors_setting,
-            is_parser_inserted: self.is_parser_inserted,
-            is_render_blocking: self.is_render_blocking,
-            referrer_policy: self.referrer_policy.raw_identity(),
-            fetch_priority: self.fetch_priority.raw_identity(),
-        })
+impl InlineScriptPosition {
+    fn of(core: &ScriptCore) -> Self {
+        let document_line = core.document_source_line();
+        Self {
+            source_line_number: document_line.unwrap_or(1),
+            is_in_document_source: document_line.is_some(),
+        }
     }
 }
 
@@ -929,7 +877,7 @@ fn script_element_fetch_options(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     core: &ScriptCore,
-) -> ScriptFetchOptions {
+) -> ScriptElementFetchOptions {
     // 26. Let cryptographic nonce be el's [[CryptographicNonce]] internal slot's value.
     // AD-HOC: A script element that is not nonceable gets no nonce. Content Security Policy only checks this for inline
     //         scripts, which lets dangling markup take the nonce of a following element to load an external script.
@@ -943,35 +891,30 @@ fn script_element_fetch_options(
         } else {
             attribute(element, name)
         }
+        .map(StringField::to_utf16_string)
     };
 
     // 25. Let module script credentials mode be the CORS settings attribute credentials mode for el's crossorigin
     //     content attribute.
-    // NB: C++ works the credentials mode out from the state of the attribute.
-    let cors_setting = cors_setting_attribute_from_keyword(
-        content_attribute(ak::fly_string_raw!("crossorigin")).map(StringField::units),
-    );
+    // NB: The bindings work the credentials mode out from the value of the attribute.
+    let crossorigin = content_attribute(ak::fly_string_raw!("crossorigin"));
 
     // 27. If el has an integrity attribute, then let integrity metadata be that attribute's value.
     //     Otherwise, let integrity metadata be the empty string.
     // NB: Only HTML script elements have an integrity attribute.
     let integrity_metadata = is_html_script_element
         .then(|| content_attribute(ak::fly_string_raw!("integrity")))
-        .flatten()
-        .map(StringField::to_utf16_string);
+        .flatten();
 
     // 28. Let referrer policy be the current state of el's referrerpolicy content attribute.
-    let referrer_policy = content_attribute(ak::fly_string_raw!("referrerpolicy"))
-        .map(StringField::to_utf16_string)
-        .unwrap_or_default();
+    let referrer_policy = content_attribute(ak::fly_string_raw!("referrerpolicy"));
 
     // 29. Let fetch priority be the current state of el's fetchpriority content attribute.
     // NB: Only HTML script elements have a fetchpriority attribute.
     let fetch_priority = is_html_script_element
         .then(|| attribute(element, ak::fly_string_raw!("fetchpriority")))
         .flatten()
-        .map(StringField::to_utf16_string)
-        .unwrap_or_default();
+        .map(StringField::to_utf16_string);
 
     // 30. Let parser metadata be "parser-inserted" if el is parser-inserted, and "not-parser-inserted" otherwise.
     let is_parser_inserted = core.parser_document().is_some();
@@ -980,10 +923,10 @@ fn script_element_fetch_options(
     //     integrity metadata is integrity metadata, parser metadata is parser metadata,
     //     credentials mode is module script credentials mode, referrer policy is referrer policy,
     //     and fetch priority is fetch priority.
-    ScriptFetchOptions {
+    ScriptElementFetchOptions {
         cryptographic_nonce,
         integrity_metadata,
-        cors_setting,
+        crossorigin,
         referrer_policy,
         fetch_priority,
         is_parser_inserted,
@@ -1055,9 +998,7 @@ fn fetch_external_script(main_thread: &mut MainThread<'_>, element: NodeRef, cor
 
     // 10. Let onComplete given result be the following steps:
     //     1. Mark as ready el given result.
-    // NB: The fetches call rust_html_mark_script_element_as_ready() once they are complete.
-
-    let ffi_url = liburl_rust::RustUrl::from_url(&url);
+    // NB: The fetches call mark_script_element_as_ready() once they are complete.
 
     // 11. Switch on el's type:
     match core.script_type.get() {
@@ -1065,33 +1006,15 @@ fn fetch_external_script(main_thread: &mut MainThread<'_>, element: NodeRef, cor
         ScriptType::Classic => {
             // Fetch a classic script given url, settings object, options, classic script CORS setting, encoding, and
             // onComplete.
-            // SAFETY: The element is live, the options, URL and strings live for the call.
-            options.with_ffi(|ffi_options| unsafe {
-                web_html_script_element_fetch_a_classic_script(
-                    element.cell().into(),
-                    (&raw const ffi_url).cast(),
-                    ffi_options,
-                    options.cors_setting,
-                    encoding.raw_identity(),
-                );
-            });
+            (script_hooks(main_thread).fetch_a_classic_script)(element.cell(), &url, options, &encoding);
         }
         // -> "module"
         ScriptType::Module => {
             // If el does not have an integrity attribute, then set options's integrity metadata to the result of
             // resolving a module integrity metadata with url and settings object.
-            let resolve_integrity_metadata = options.integrity_metadata.is_none();
-
             // Fetch an external module script graph given url, settings object, options, and onComplete.
-            // SAFETY: The element is live, the options and URL live for the call.
-            options.with_ffi(|ffi_options| unsafe {
-                web_html_script_element_fetch_an_external_module_script_graph(
-                    element.cell().into(),
-                    (&raw const ffi_url).cast(),
-                    ffi_options,
-                    resolve_integrity_metadata,
-                );
-            });
+            // NB: The hook does both.
+            (script_hooks(main_thread).fetch_an_external_module_script_graph)(element.cell(), url, options);
         }
         ScriptType::Null | ScriptType::ImportMap => unreachable!("only classic and module scripts are fetched"),
     }
@@ -1125,17 +1048,12 @@ fn fetch_inline_module_script(main_thread: &mut MainThread<'_>, element: NodeRef
     //    1. Queue an element task on the networking task source given el to perform the following steps:
     //       1. Mark as ready el given result.
     let source_text = core.script_text.borrow().clone();
-    let document_line = core.document_source_line();
-    // SAFETY: The element is live, and the string and the options live for the call.
-    options.with_ffi(|options| unsafe {
-        web_html_script_element_fetch_an_inline_module_script_graph(
-            element.cell().into(),
-            source_text.raw_identity(),
-            document_line.unwrap_or(1),
-            document_line.is_some(),
-            options,
-        );
-    });
+    (script_hooks(main_thread).fetch_an_inline_module_script_graph)(
+        element.cell(),
+        source_text,
+        InlineScriptPosition::of(core),
+        options,
+    );
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#mark-as-ready
@@ -1197,21 +1115,15 @@ fn mark_as_ready(main_thread: &mut MainThread<'_>, element: NodeRef, result: Scr
     }
 }
 
-/// Marks the script element `element` as ready given `script`, the script that a fetch for it resulted in, or null.
+/// Marks the script element `element` as ready given `script`, which is a live HTML::Script if there is one.
 /// https://html.spec.whatwg.org/multipage/scripting.html#mark-as-ready
-///
-/// # Safety
-///
-/// The element must be a live script element, the script a live HTML::Script if it is not null, and the call must be
-/// made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_mark_script_element_as_ready(
-    element: EntryNode<'_>,
+pub(crate) fn mark_as_ready_given_script(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
     script: Option<NonNull<c_void>>,
 ) {
-    let (mut main_thread, element) = element.enter();
     mark_as_ready(
-        &mut main_thread,
+        main_thread,
         element,
         script.map_or(ScriptResult::Null, ScriptResult::Script),
     );
@@ -1536,17 +1448,12 @@ pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef)
                 //    URL, and options.
                 let source_text = core.script_text.borrow().clone();
                 let options = script_element_fetch_options(main_thread, element, core);
-                let document_line = core.document_source_line();
-                // SAFETY: The element is live, and the string and the options live for the call.
-                let script = options.with_ffi(|options| unsafe {
-                    web_html_script_element_create_a_classic_script(
-                        element.cell().into(),
-                        source_text.raw_identity(),
-                        document_line.unwrap_or(1),
-                        document_line.is_some(),
-                        options,
-                    )
-                });
+                let script = (script_hooks(main_thread).create_a_classic_script)(
+                    element.cell(),
+                    source_text,
+                    InlineScriptPosition::of(core),
+                    options,
+                );
 
                 // 2. Mark as ready el given script.
                 mark_as_ready(main_thread, element, ScriptResult::Script(script));
@@ -1722,7 +1629,7 @@ pub(crate) fn execute_script(main_thread: &mut MainThread<'_>, element: NodeRef)
 
             // 3. Run the classic script given by el's result.
             // SAFETY: The element keeps the script alive.
-            unsafe { web_html_script_element_run_the_classic_script(script) };
+            unsafe { (script_hooks(main_thread).run_a_classic_script)(script) };
 
             // 4. Set document's currentScript attribute to oldCurrentScript.
             document.document_core().set_current_script(old_current_script);
@@ -1734,7 +1641,7 @@ pub(crate) fn execute_script(main_thread: &mut MainThread<'_>, element: NodeRef)
 
             // 2. Run the module script given by el's result.
             // SAFETY: The element keeps the script alive.
-            unsafe { web_html_script_element_run_the_module_script(script) };
+            unsafe { (script_hooks(main_thread).run_a_module_script)(script) };
         }
         // -> "importmap"
         (ScriptType::ImportMap, ScriptResult::ImportMapParseResult(result)) => {

@@ -26,7 +26,7 @@
 //! (script_registry.rs), which DevTools reads it from.
 
 use crate::bindings::global_object::realm_window_associated_document;
-use core::cell::{Cell, RefCell};
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -113,7 +113,7 @@ pub(crate) struct ScriptJavaScriptState {
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-script-fetch-options
     #[gc(untraced)]
-    fetch_options: RefCell<ScriptFetchOptions>,
+    fetch_options: ScriptFetchOptions,
 }
 
 static SCRIPT_JAVASCRIPT_STATE_CLASS: EmbedderClass<ScriptJavaScriptState> =
@@ -168,7 +168,7 @@ impl ScriptJavaScriptState {
     }
 
     pub(crate) fn fetch_options(&self) -> ScriptFetchOptions {
-        self.fetch_options.borrow().clone()
+        self.fetch_options.clone()
     }
 
     fn set_parse_error(&self, error: Value, position: Option<(u32, u32)>) {
@@ -200,7 +200,7 @@ fn create_javascript_state(
         parse_error_position: Cell::new(None),
         error_to_rethrow: RecordedCell::new(Value::NULL),
         world_realm: RecordedCell::new(world_realm),
-        fetch_options: RefCell::new(fetch_options),
+        fetch_options,
     });
     // NB: From now on the script keeps the state alive, and its creator keeps the script alive.
     // SAFETY: The script is live, and so is the state.
@@ -502,9 +502,6 @@ pub unsafe extern "C" fn web_html_create_a_classic_script(
     filename: Utf16String,
     source: Utf16String,
     base_url: &RustUrl,
-    source_line_number: usize,
-    muted_errors: bool,
-    is_inline_source: bool,
     world_realm: *mut c_void,
 ) -> *mut c_void {
     // SAFETY: The caller lends a valid URL, and passes null or a live realm.
@@ -516,9 +513,9 @@ pub unsafe extern "C" fn web_html_create_a_classic_script(
         &CppEnvironmentSettingsObject::from_lent(settings_object),
         base_url,
         ScriptFetchOptions::default(),
-        muted_errors,
-        source_line_number,
-        is_inline_source,
+        false,
+        1,
+        false,
         world_realm,
     )
     .as_ptr()
@@ -867,18 +864,6 @@ pub(crate) fn create_a_webassembly_module_script(
 
     // 10. Return script.
     new_script.script
-}
-
-/// The fetch options of the live HTML::Script.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_script_fetch_options(script: NonNull<c_void>) -> ScriptFetchOptions {
-    javascript_state_of(script).fetch_options()
-}
-
-/// Sets the fetch options of the live HTML::Script.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_script_set_fetch_options(script: NonNull<c_void>, options: ScriptFetchOptions) {
-    *javascript_state_of(script).fetch_options.borrow_mut() = options;
 }
 
 /// Whether the live HTML::Script's error to rethrow is not null.

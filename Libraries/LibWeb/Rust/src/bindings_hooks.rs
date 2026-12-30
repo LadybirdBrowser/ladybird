@@ -32,6 +32,7 @@ use crate::html::link::LinkedResourceSteps;
 use crate::html::media_data::MediaElementOps;
 use crate::html::navigable_container::EmbeddedContentHooks;
 use crate::html::navigation_hooks::NavigationHooks;
+use crate::html::script::{InlineScriptPosition, ScriptElementFetchOptions};
 use crate::html::window_hooks::WindowHooks;
 use crate::page::PageHooks;
 use crate::stage::MainThread;
@@ -72,10 +73,50 @@ pub struct ScriptHooks {
     ///
     /// `result` must be a live cell that create_an_import_map_parse_result() answered.
     pub register_an_import_map: unsafe fn(element: &NodeCell, result: NonNull<c_void>),
+    /// Fetches a classic script given the CORS setting of the options and the name of an encoding, and marks the
+    /// element as ready given the result.
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-script
+    pub fetch_a_classic_script:
+        fn(element: &NodeCell, url: &Url, options: ScriptElementFetchOptions, encoding: &Utf16String),
+    /// Fetches an external module script graph, whose integrity metadata it resolves first where the options have none,
+    /// and queues a task that marks the element as ready given the result.
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-module-script-tree
+    pub fetch_an_external_module_script_graph: fn(element: &NodeCell, url: Url, options: ScriptElementFetchOptions),
+    /// Fetches an inline module script graph given the document base URL of the element, and queues a task that marks
+    /// the element as ready given the result.
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-an-inline-module-script-graph
+    pub fetch_an_inline_module_script_graph: fn(
+        element: &NodeCell,
+        source_text: Utf16String,
+        position: InlineScriptPosition,
+        options: ScriptElementFetchOptions,
+    ),
+    /// Creates a classic script, an HTML::Script, given the document base URL of the element.
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-classic-script
+    pub create_a_classic_script: fn(
+        element: &NodeCell,
+        source_text: Utf16String,
+        position: InlineScriptPosition,
+        options: ScriptElementFetchOptions,
+    ) -> NonNull<c_void>,
+    /// Runs a classic script. Runs script.
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script
+    ///
+    /// # Safety
+    ///
+    /// `script` must be a live HTML::ClassicScript.
+    pub run_a_classic_script: unsafe fn(script: NonNull<c_void>),
+    /// Runs a module script. Runs script.
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#run-a-module-script
+    ///
+    /// # Safety
+    ///
+    /// `script` must be a live HTML::ModuleScript.
+    pub run_a_module_script: unsafe fn(script: NonNull<c_void>),
 }
 
-/// What the bindings do for the script elements. One of the hooks can run script, so nothing borrowed from the tree may
-/// be held across a call.
+/// What the bindings do for the script elements. Some of the hooks can run script, so nothing borrowed from the tree
+/// may be held across a call.
 pub(crate) fn script_hooks(_main_thread: &mut MainThread<'_>) -> &'static ScriptHooks {
     &bindings_hooks().scripts
 }
