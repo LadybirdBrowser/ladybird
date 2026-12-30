@@ -1,0 +1,7 @@
+Document: rangeCount=1 text="uts" composed="outside"
+Shadow tree: rangeCount=1 text="had" composed="shadow"
+The selection has the range itself: true
+The selection follows the range: true
+A second range is not added: true
+Nested shadow tree: rangeCount=1 text="est" composed="nested"
+Shadow tree of a host outside of the document: rangeCount=0 text="" composed=""

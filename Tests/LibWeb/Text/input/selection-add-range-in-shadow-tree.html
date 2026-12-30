@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="host"></div>
+<div id="outside">outside</div>
+<script>
+    test(() => {
+        const selection = getSelection();
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = "<p>shadow</p><div></div>";
+        const nestedRoot = root.lastChild.attachShadow({ mode: "closed" });
+        nestedRoot.innerHTML = "<p>nested</p>";
+        const detachedHost = document.createElement("div");
+        detachedHost.attachShadow({ mode: "open" }).innerHTML = "<p>detached</p>";
+
+        function select(description, text) {
+            const range = document.createRange();
+            range.setStart(text, 1);
+            range.setEnd(text, 4);
+            selection.removeAllRanges();
+            selection.addRange(range);
+            const composedRange = selection.getComposedRanges({ shadowRoots: [root, nestedRoot] })[0];
+            println(
+                `${description}: rangeCount=${selection.rangeCount} text="${selection}" composed="${composedRange?.startContainer.data ?? ""}"`
+            );
+            return range;
+        }
+
+        select("Document", outside.firstChild);
+        const range = select("Shadow tree", root.querySelector("p").firstChild);
+        println(`The selection has the range itself: ${selection.getRangeAt(0) === range}`);
+        range.setEnd(range.endContainer, 6);
+        println(`The selection follows the range: ${selection.focusOffset === 6}`);
+        selection.addRange(document.createRange());
+        println(`A second range is not added: ${selection.getRangeAt(0) === range}`);
+        select("Nested shadow tree", nestedRoot.querySelector("p").firstChild);
+        select("Shadow tree of a host outside of the document", detachedHost.shadowRoot.querySelector("p").firstChild);
+    });
+</script>
