@@ -1269,6 +1269,7 @@ pub(crate) use super::document_or_shadow_root::{
     style_sheets,
 };
 pub(crate) use crate::view_transition::document_view_transitions::{active_view_transition, start_view_transition};
+pub(crate) use crate::view_transition::view_transition::ViewTransitionUpdateCallbackOrStartViewTransitionOptions;
 
 /// https://drafts.csswg.org/cssom-view/#dom-document-caretpositionfrompoint
 pub(crate) fn caret_position_from_point(

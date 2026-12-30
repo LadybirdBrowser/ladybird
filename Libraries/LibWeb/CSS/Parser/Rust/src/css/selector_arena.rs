@@ -362,6 +362,9 @@ pub enum ArgumentRare {
     Languages { ranges: PoolRange },
     /// `:heading()`: levels into the arena's numbers.
     Levels { levels: PoolRange },
+    /// `:active-view-transition-type()`: ranges into the arena's text ranges, and the custom
+    /// states that stand for the types, in the arena's atoms.
+    ViewTransitionTypes { names: PoolRange, states: PoolRange },
 }
 
 const STRING_BIT: u32 = 1 << 31;
@@ -807,6 +810,11 @@ impl SelectorArena {
             identifier: None,
             identifier_identity: StyleAtomID::NONE,
             levels: &[],
+            view_transition_types: TextList {
+                arena: self,
+                ranges: &[],
+            },
+            custom_states: &[],
             is_forgiving: bits.has(FORGIVING),
             is_negated: bits.has(NEGATED),
         };
@@ -834,13 +842,25 @@ impl SelectorArena {
             PseudoClassParameterType::String
             | PseudoClassParameterType::Ident
             | PseudoClassParameterType::LanguageRanges
-            | PseudoClassParameterType::LevelList => {
+            | PseudoClassParameterType::LevelList
+            | PseudoClassParameterType::ViewTransitionTypeList => {
                 if data != NONE {
                     match self.arguments[data as usize] {
-                        ArgumentRare::Ident { text, atom, direction } => {
+                        ArgumentRare::Ident {
+                            text,
+                            ref atom,
+                            direction,
+                        } => {
                             selector.identifier = Some(self.text(text));
-                            selector.identifier_identity = atom;
+                            selector.identifier_identity = *atom;
                             selector.direction = direction;
+                            if pseudo_class == PseudoClassType::State && !atom.is_none() {
+                                selector.custom_states = std::slice::from_ref(atom);
+                            }
+                        }
+                        ArgumentRare::ViewTransitionTypes { names, states } => {
+                            selector.view_transition_types.ranges = PoolRange::of(&self.text_ranges, names);
+                            selector.custom_states = PoolRange::of(&self.atoms, states);
                         }
                         ArgumentRare::Languages { ranges } => {
                             selector.languages.ranges = PoolRange::of(&self.text_ranges, ranges);
@@ -1822,6 +1842,11 @@ pub struct PseudoClassSelector<'a> {
     /// The identifier as a process style atom, where the pseudo-class names a state by it.
     pub identifier_identity: StyleAtomID,
     pub levels: &'a [i64],
+    /// The arguments of `:active-view-transition-type()`.
+    pub view_transition_types: TextList<'a>,
+    /// The custom states as process style atoms, one of which an element that matches is in: the argument of
+    /// `:state()`, and the states that stand for the arguments of `:active-view-transition-type()`.
+    pub custom_states: &'a [StyleAtomID],
     pub is_forgiving: bool,
     /// Whether an odd number of `:not()` are around a `:has-text()`.
     pub is_negated: bool,
@@ -2476,6 +2501,21 @@ impl Builder {
                 };
                 (bits, pool_push(&mut self.arguments, ArgumentRare::Levels { levels }))
             }
+            PseudoClassParameterType::ViewTransitionTypeList => {
+                let types = &pseudo_class.view_transition_types;
+                let names = self.push_text_list(types.iter().map(|argument| (argument.name.units(), false)));
+                let start = index_u32(self.atoms.len());
+                for argument in types {
+                    self.lease(argument.state);
+                    self.atoms.push(argument.state);
+                }
+                let states = PoolRange {
+                    start,
+                    length: index_u32(types.len()),
+                };
+                let rare = ArgumentRare::ViewTransitionTypes { names, states };
+                (bits, pool_push(&mut self.arguments, rare))
+            }
             PseudoClassParameterType::CompoundSelector
             | PseudoClassParameterType::ForgivingSelectorList
             | PseudoClassParameterType::RelativeSelectorList
@@ -3034,6 +3074,15 @@ fn simple_to_tree(simple: &SimpleSelector<'_>) -> tree::SimpleSelector {
                 identifier: pseudo_class.identifier.map(SelectorString::from),
                 identifier_identity: pseudo_class.identifier_identity,
                 levels: pseudo_class.levels.into(),
+                view_transition_types: pseudo_class
+                    .view_transition_types
+                    .iter()
+                    .zip(pseudo_class.custom_states)
+                    .map(|(name, &state)| tree::ViewTransitionTypeSelector {
+                        name: name.into(),
+                        state,
+                    })
+                    .collect(),
                 is_forgiving: pseudo_class.is_forgiving,
                 is_negated: pseudo_class.is_negated,
             }))

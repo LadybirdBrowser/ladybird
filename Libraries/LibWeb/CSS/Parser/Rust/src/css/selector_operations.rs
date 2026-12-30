@@ -27,6 +27,7 @@ fn pseudo_class(pseudo_class: PseudoClassType, arguments: SelectorList) -> Simpl
         identifier: None,
         identifier_identity: crate::css::style::index::StyleAtomID::NONE,
         levels: Box::new([]),
+        view_transition_types: Box::new([]),
         is_forgiving: false,
         is_negated: false,
     }))

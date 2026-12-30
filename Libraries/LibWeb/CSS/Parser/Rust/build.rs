@@ -626,6 +626,7 @@ pub fn generate_selector_pseudo_types(manifest_dir: &Path, out_dir: &Path) -> Re
             "<level>#" => "LevelList",
             "<relative-selector-list>" => "RelativeSelectorList",
             "<selector-list>" => "SelectorList",
+            "<view-transition-type>#" => "ViewTransitionTypeList",
             _ => return Err(format!("unsupported pseudo-class parameter type {argument}").into()),
         };
         writeln!(

@@ -25,6 +25,7 @@ use libweb_rust::scope_sheets::replace_view_transition_sheet_rules;
 use libweb_rust::typed_om::serialize_an_identifier;
 
 use super::services::Size;
+use super::view_transition_type_set::ViewTransitionTypeSet;
 use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::PromiseCallbackFunction;
@@ -40,6 +41,18 @@ use crate::css::css_rule::RuleText;
 use crate::dom::document::CppDocument;
 use crate::dom::element::CppElement;
 use crate::dom::node::node_of;
+
+/// https://drafts.csswg.org/css-view-transitions-2/#dictdef-startviewtransitionoptions
+pub(crate) struct StartViewTransitionOptions {
+    pub(crate) types: Option<Vec<Utf16String>>,
+    pub(crate) update: Option<PromiseCallbackFunction>,
+}
+
+/// (ViewTransitionUpdateCallback or StartViewTransitionOptions), the options of startViewTransition().
+pub(crate) enum ViewTransitionUpdateCallbackOrStartViewTransitionOptions {
+    ViewTransitionUpdateCallback(PromiseCallbackFunction),
+    StartViewTransitionOptions(StartViewTransitionOptions),
+}
 
 /// A captured image, with the natural size to show it in.
 #[derive(Clone)]
@@ -222,6 +235,9 @@ pub(crate) struct ViewTransition {
     // https://drafts.csswg.org/css-view-transitions-1/#viewtransition-finished-promise
     finished_promise: StoredPromise,
 
+    // https://drafts.csswg.org/css-view-transitions-2/#viewtransition-active-types
+    active_types: Ref<ViewTransitionTypeSet>,
+
     // https://drafts.csswg.org/css-view-transitions-1/#viewtransition-initial-snapshot-containing-block-size
     #[gc(untraced)]
     initial_snapshot_containing_block_size: Cell<Option<Size>>,
@@ -242,12 +258,14 @@ impl ViewTransition {
         vm: &Vm,
         document: CppDocument,
         update_callback: Option<PromiseCallbackFunction>,
+        active_types: Vec<Utf16FlyString>,
     ) -> Ref<ViewTransition> {
         let realm = document.relevant_settings_object().realm();
         let ready_promise = StoredPromise::create(vm, realm);
         let update_callback_done_promise = StoredPromise::create(vm, realm);
         let finished_promise = StoredPromise::create(vm, realm);
         finished_promise.mark_as_handled(vm);
+        let active_types = ViewTransitionTypeSet::create(vm, document.clone(), active_types);
 
         allocate(vm, |_| ViewTransition {
             document,
@@ -257,6 +275,7 @@ impl ViewTransition {
             ready_promise,
             update_callback_done_promise,
             finished_promise,
+            active_types,
             initial_snapshot_containing_block_size: Cell::new(None),
             setup_rules: RefCell::default(),
             dynamic_style_sheet_is_current: Cell::new(true),
@@ -285,6 +304,15 @@ impl ViewTransition {
     // https://drafts.csswg.org/css-view-transitions-1/#dom-viewtransition-finished
     pub(crate) fn finished<'w>(&self, cx: &BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
         Ok(self.finished_promise.load(cx))
+    }
+
+    // https://drafts.csswg.org/css-view-transitions-2/#dom-viewtransition-types
+    pub(crate) fn types(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<ViewTransitionTypeSet>> {
+        Ok(self.active_types)
+    }
+
+    pub(super) fn active_types(&self) -> Vec<Utf16FlyString> {
+        self.active_types.types()
     }
 
     // https://drafts.csswg.org/css-view-transitions-1/#dom-viewtransition-skiptransition

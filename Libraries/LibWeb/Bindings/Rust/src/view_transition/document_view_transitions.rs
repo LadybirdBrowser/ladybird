@@ -5,19 +5,22 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use ak::Utf16FlyString;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, RecordedCell, Trace, Vm};
 use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::dom::node_core::DocumentCell;
+use libweb_rust::dom::view_transition_tree::set_active_view_transition_types;
 
-use super::view_transition::{Phase, SkipReason, ViewTransition};
+use super::view_transition::{
+    Phase, SkipReason, ViewTransition, ViewTransitionUpdateCallbackOrStartViewTransitionOptions,
+};
 use crate::bindings::WebIdlResult;
-use crate::bindings::callback::PromiseCallbackFunction;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, with_temporary_execution_context};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::dom::document::CppDocument;
 use crate::html::visibility_state::VisibilityState;
 
@@ -69,6 +72,15 @@ impl CppDocument {
         self.ensure_view_transitions(vm)
             .active_view_transition
             .set(view_transition);
+        self.publish_active_view_transition_types(vm);
+    }
+
+    /// Has :active-view-transition and :active-view-transition-type() match for the active view transition as it is now.
+    pub(super) fn publish_active_view_transition_types(&self, vm: &Vm) {
+        let active_types = self
+            .active_view_transition()
+            .map(|transition| transition.active_types());
+        set_active_view_transition_types(on_main_thread(vm), self.cell(), active_types.as_deref());
     }
 
     pub(super) fn append_to_the_update_callback_queue(&self, vm: &Vm, view_transition: Ref<ViewTransition>) {
@@ -164,10 +176,11 @@ impl CppDocument {
 }
 
 /// https://drafts.csswg.org/css-view-transitions-1/#dom-document-startviewtransition
+/// https://drafts.csswg.org/css-view-transitions-2/#dom-document-startviewtransition
 pub(crate) fn start_view_transition(
     this: &DomNode<node_classes::Document>,
     cx: &BrandedCallContext<'_>,
-    update_callback: Option<PromiseCallbackFunction>,
+    callback_options: ViewTransitionUpdateCallbackOrStartViewTransitionOptions,
 ) -> WebIdlResult<Ref<ViewTransition>> {
     let vm = cx.vm();
     let this = CppDocument::from(*this);
@@ -175,7 +188,22 @@ pub(crate) fn start_view_transition(
 
     // 1. Let transition be a new ViewTransition object in this’s relevant Realm.
     // 2. If updateCallback is provided, set transition’s update callback to updateCallback.
-    let transition = ViewTransition::create(vm, this.clone(), update_callback);
+    // NB: Level 2 of the specification also takes the update callback from an options dictionary, whose types become the
+    //     active types of transition.
+    let (update_callback, types) = match callback_options {
+        ViewTransitionUpdateCallbackOrStartViewTransitionOptions::ViewTransitionUpdateCallback(callback) => {
+            (Some(callback), None)
+        }
+        ViewTransitionUpdateCallbackOrStartViewTransitionOptions::StartViewTransitionOptions(options) => {
+            (options.update, options.types)
+        }
+    };
+    let types = types
+        .unwrap_or_default()
+        .iter()
+        .map(Utf16FlyString::from_utf16_string)
+        .collect();
+    let transition = ViewTransition::create(vm, this.clone(), update_callback, types);
 
     // 3. Let document be this’s relevant global object’s associated document.
     let document = window_from_global_object(this.relevant_settings_object().global_object())

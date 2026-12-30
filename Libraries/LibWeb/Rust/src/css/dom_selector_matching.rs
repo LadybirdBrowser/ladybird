@@ -238,19 +238,20 @@ fn collect_query_names(selectors: &[SelectorRef]) -> QueryNames {
         visit_query_selector(
             selector.view(),
             &mut |simple| {
-                let names = match simple {
-                    SimpleSelector::TagName(name) => Some(name.name),
-                    SimpleSelector::Id(name) | SimpleSelector::Class(name) => Some(name.name),
-                    SimpleSelector::Attribute(attribute) => Some(attribute.qualified_name.name),
+                let names = match &simple {
+                    SimpleSelector::TagName(name) => core::slice::from_ref(&name.name),
+                    SimpleSelector::Id(name) | SimpleSelector::Class(name) => core::slice::from_ref(&name.name),
+                    SimpleSelector::Attribute(attribute) => core::slice::from_ref(&attribute.qualified_name.name),
                     SimpleSelector::PseudoClass(pseudo_class)
-                        if matches!(pseudo_class.pseudo_class, PseudoClassType::Dir | PseudoClassType::State)
+                        if pseudo_class.pseudo_class == PseudoClassType::Dir
                             && !pseudo_class.identifier_identity.is_none() =>
                     {
-                        Some(pseudo_class.identifier_identity)
+                        core::slice::from_ref(&pseudo_class.identifier_identity)
                     }
-                    _ => None,
+                    SimpleSelector::PseudoClass(pseudo_class) => pseudo_class.custom_states,
+                    _ => &[],
                 };
-                for name in names.into_iter().flat_map(|name| [name, atoms.ascii_lowercase(name)]) {
+                for name in names.iter().flat_map(|&name| [name, atoms.ascii_lowercase(name)]) {
                     if !raws.iter().any(|&(known, _)| known == name) {
                         raws.push((name, raw_of(name)));
                     }
@@ -659,9 +660,11 @@ fn reads_only_local_facts(selector: crate::css::selector::Selector<'_>) -> bool 
                                 .all(|simple| simple_is_local(&simple))
                     })
                 }
-                PseudoClassType::Dir | PseudoClassType::Lang | PseudoClassType::Heading | PseudoClassType::State => {
-                    true
-                }
+                PseudoClassType::ActiveViewTransitionType
+                | PseudoClassType::Dir
+                | PseudoClassType::Lang
+                | PseudoClassType::Heading
+                | PseudoClassType::State => true,
                 kind => crate::css::style::component_matching::names_a_state(kind),
             },
             _ => false,
@@ -1010,7 +1013,7 @@ impl<'q> SelectorSubject for DomSubject<'q> {
     #[inline]
     fn has_custom_state(&self, element: Element<'q>, state: StyleAtomID) -> bool {
         let state = self.raw(state);
-        state != 0 && custom_states::has_custom_state(NodeRef::from(element.node()), state)
+        state != 0 && custom_states::matches_custom_state(NodeRef::from(element.node()), state)
     }
 
     #[inline]
