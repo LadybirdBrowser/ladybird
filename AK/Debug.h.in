@@ -34,10 +34,6 @@
 #    cmakedefine01 CSS_LOADER_DEBUG
 #endif
 
-#ifndef CSS_PARSER_DEBUG
-#    cmakedefine01 CSS_PARSER_DEBUG
-#endif
-
 #ifndef CURL_DEBUG
 #    cmakedefine01 CURL_DEBUG
 #endif

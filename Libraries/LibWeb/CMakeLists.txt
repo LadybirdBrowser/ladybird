@@ -28,7 +28,6 @@ set(SOURCES
     CSS/Invalidation/ElementStateInvalidator.cpp
     CSS/Invalidation/MediaQueryInvalidator.cpp
     CSS/MediaList.cpp
-    CSS/Parser/ErrorReporter.cpp
     CSS/Parser/Helpers.cpp
     CSS/Parser/Parser.cpp
     CSS/Parser/RustSyntaxParsing.cpp

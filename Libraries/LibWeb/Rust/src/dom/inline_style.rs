@@ -31,7 +31,7 @@ use super::trace::InterfaceObjectRef;
 use super::tree_version::bump_dom_tree_version;
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::{CssomDeclarationContext, DeclarationBlock, SharedDeclarationBlock};
-use crate::css::parser::syntax_parser::{Nested, ParsedStyleSheet, RuleContext, parse_shared_block};
+use crate::css::parser::syntax_parser::{Nested, RuleContext, parse_shared_block};
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
 use crate::css::style::arrivals::note_unpublished_inline_style_that_may_follow_scrolling;
 use crate::css::style::bridge::{FfiElementDeclarationDelta, set_element_inline_style_properties};
@@ -46,9 +46,6 @@ use crate::stage::{MainThread, OnMainThread};
 unsafe extern "C" {
     /// Whether the page of `document` tells DevTools of each DOM mutation.
     fn web_dom_page_listens_for_dom_mutations(document: RawNodeRef) -> bool;
-    /// Reports the diagnostics and the rejected declarations of `parse`.
-    #[expect(improper_ctypes, reason = "C++ holds the parse opaque, by pointer")]
-    fn web_css_report_parse_errors(parse: &ParsedStyleSheet);
 }
 
 const STYLE: BorrowedString<'static> = BorrowedString::constant("style");
@@ -219,8 +216,7 @@ fn parse_style_attribute(document: NodeRef, text: TokenizerInput<'_>) -> (Shared
     let declarations = parse.block_declarations();
     // NB: Only a block whose parse reported nothing is shared, so that a hit never hides a report.
     if !parse.is_clean() {
-        // SAFETY: C++ only reads the parse during the call.
-        unsafe { web_css_report_parse_errors(&parse) };
+        parse.report_errors();
         return (declarations, false);
     }
     let is_shared = blocks.borrow_mut().insert(text, in_quirks_mode, &declarations);
