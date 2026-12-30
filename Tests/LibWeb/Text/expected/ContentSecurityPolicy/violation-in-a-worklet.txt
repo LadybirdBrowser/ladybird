@@ -5,4 +5,5 @@ referrer: ""
 blocked-uri: "eval"
 effective-directive: "script-src"
 disposition: "enforce"
+status-code: 0
 script-sample: "'the source'"
