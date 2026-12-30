@@ -6,13 +6,15 @@
 
 //! RTCTransformEvent, https://w3c.github.io/webrtc-encoded-transform/#rtctransformevent
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::Trace;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
+use crate::bindings::event_target::CppEventTarget;
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
@@ -37,14 +39,29 @@ impl RTCTransformEvent {
     }
 }
 
-/// # Safety
-///
-/// `transformer` must be a live RTCRtpScriptTransformer.
+/// Queues a global task on the DOM manipulation task source to fire an event named rtctransform at the global scope,
+/// using RTCTransformEvent, with its transformer attribute set to the transformer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_rtc_transform_event_create(transformer: *mut c_void) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let event = Event::new::<RTCTransformEvent>(&Utf16String::from_ascii(b"rtctransform"), &EventInit::default());
-    // SAFETY: The caller passes a live RTCRtpScriptTransformer.
-    let transformer = unsafe { cell_from_abi::<RTCRtpScriptTransformer>(transformer) };
-    cell_into_abi(allocate(vm, |_| RTCTransformEvent { event, transformer }))
+pub extern "C" fn web_rust_rtc_queue_a_transform_event(
+    global_scope: &LentCppCell<cpp_class::EventTarget>,
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    transformer: &InterfaceCell,
+) {
+    let vm = global_scope.vm();
+    let global = CppEnvironmentSettingsObject::from_lent(settings_object).global_object();
+    let captures = (
+        CppEventTarget::from_lent(global_scope),
+        transformer.object::<RTCRtpScriptTransformer>(),
+    );
+    queue_a_global_task(
+        vm,
+        global,
+        TaskSource::DOMManipulation,
+        captures,
+        |vm, (global_scope, transformer)| {
+            let event =
+                Event::new::<RTCTransformEvent>(&Utf16String::from_ascii(b"rtctransform"), &EventInit::default());
+            global_scope.dispatch_event(allocate(vm, |_| RTCTransformEvent { event, transformer }));
+        },
+    );
 }

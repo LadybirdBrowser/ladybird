@@ -15,14 +15,13 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libjs_rust::api::{RawDescriptor, Value, Vm};
+use libjs_rust::api::{RawDescriptor, Vm};
 use liburl_rust::FfiOrigin;
 use libweb_rust::bindings_hooks::{BindingsHooks, SecurityHooks, register_bindings_hooks};
 
 use super::broadcast_channel::{BROADCAST_CHANNEL_MESSAGE_CLASS, BroadcastChannel, BroadcastChannelMessage};
 use super::event_source::EventSource;
 use super::image_bitmap::ImageBitmap;
-use super::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use super::message_port::MessagePort;
 use super::navigable;
 use super::navigable_scrolling;
@@ -35,8 +34,7 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::Ref;
-use crate::bindings::interface::{InterfaceCell, cell_from_abi, cell_into_abi, wrap};
-use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::bindings::interface::{InterfaceCell, cell_into_abi, wrap};
 use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::with_call_context;
@@ -377,39 +375,6 @@ pub(crate) fn create_storage_event_for_create_event(vm: &Vm) -> Ref<StorageEvent
         storage_area: None,
     };
     StorageEvent::create(vm, &Utf16String::from_utf8(""), event_init)
-}
-
-/// # Safety
-///
-/// Each port must be live, and so must the source if it is not null. The type, the port array and the origin are lent
-/// for the call, and the data string is given up.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_html_create_message_event(
-    r#type: LentUtf16FlyString<'_>,
-    data: usize,
-    ports: *const *mut c_void,
-    count: usize,
-    source: Option<&InterfaceCell>,
-    origin: *const FfiOrigin,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let mut event_init = MessageEventInit::new(vm);
-    // SAFETY: C++ gives up the string.
-    let data = unsafe { Utf16String::from_raw_owned(data) };
-    event_init.data = Value::from_utf16_string(vm, data).into();
-    // SAFETY: The caller lends the ports for the call.
-    for &port in unsafe { ak::slice_from_raw_parts(ports, count) } {
-        // SAFETY: Each port is a live MessagePort.
-        event_init.ports.push(unsafe { cell_from_abi::<MessagePort>(port) });
-    }
-    if let Some(source) = source {
-        event_init.source = Some(MessageEventSource::MessagePort(source.object::<MessagePort>()));
-    }
-    // SAFETY: An origin that is not null is lent for the call.
-    let origin = (!origin.is_null()).then(|| unsafe { (*origin).to_origin() });
-    let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    let event = MessageEvent::create(vm, &r#type, event_init, origin);
-    cell_into_abi(event)
 }
 
 /// # Safety

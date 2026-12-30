@@ -38,6 +38,9 @@ public:
     // rtctransform event is fired; we set it via this API immediately after construction.
     void set_write_encoded_data_algorithm(GC::Ptr<WriteEncodedDataAlgorithm>);
 
+    // Queues a global task that fires an event named rtctransform at the global scope.
+    void queue_a_transform_event(HTML::WorkerGlobalScope&);
+
     // Enqueue a new RTCEncodedAudioFrame or RTCEncodedVideoFrame of the encoded frame from [[frameSource]] into
     // [[readable]], returning whether the controller accepted it.
     bool enqueue_encoded_frame(EncodedFrame const&);

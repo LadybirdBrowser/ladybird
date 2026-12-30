@@ -33,6 +33,7 @@ use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::is_dedicated_worker_global_scope;
 use crate::bindings::interface::{InterfaceCell, Ref};
 use crate::bindings::lent_string::LentUtf16String;
+use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::wrapper::main_world_wrapper;
 use crate::bindings::{Exception, WebIdlResult};
@@ -44,6 +45,7 @@ pub(crate) use crate::html::create_image_bitmap::{create_image_bitmap, create_im
 use crate::html::embedder_policy::EmbedderPolicyValue;
 use crate::html::event_loop::responsible_event_loop;
 use crate::html::fetching::fetch_a_classic_worker_imported_script;
+use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use crate::html::message_port::MessagePort;
 use crate::html::policy_container::{CppPolicyContainer, create_a_policy_container_from_a_fetch_response};
 use crate::html::running_scripts::run_a_classic_script;
@@ -496,6 +498,32 @@ pub extern "C" fn web_html_worker_global_scope_set_internal_port(
     port: &InterfaceCell,
 ) {
     global_scope.internal_port.set(Some(port.object()));
+}
+
+/// Step 11.5.7 of the SharedWorker constructor, https://html.spec.whatwg.org/multipage/workers.html#dom-sharedworker
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_worker_global_scope_queue_a_connect_event(
+    global_scope: WorkerGlobalScopeRef,
+    inside_port: &InterfaceCell,
+) {
+    // 7. Queue a global task on the DOM manipulation task source given workerGlobalScope to fire an event named connect
+    //    at workerGlobalScope, using MessageEvent, with the data attribute initialized to the empty string, the ports
+    //    attribute initialized to a new frozen array containing only insidePort, and the source attribute initialized
+    //    to insidePort.
+    queue_a_global_task(
+        inside_port.vm(),
+        global_scope.relevant_settings_object().global_object(),
+        TaskSource::DOMManipulation,
+        (global_scope, inside_port.object::<MessagePort>()),
+        |vm, (global_scope, inside_port)| {
+            let mut event_init = MessageEventInit::new(vm);
+            event_init.data = Value::from_utf16_string(vm, Utf16String::from_utf8("")).into();
+            event_init.ports.push(inside_port);
+            event_init.source = Some(MessageEventSource::MessagePort(inside_port));
+            let event = MessageEvent::create(vm, &Utf16String::from_utf8("connect"), event_init, None);
+            global_scope.event_target().dispatch_event(event);
+        },
+    );
 }
 
 #[unsafe(no_mangle)]

@@ -23,6 +23,7 @@ extern "C" {
 GC::ForeignCell* web_html_worker_global_scope_create(WorkerGlobalScope&, Page&, PolicyContainer&);
 Page* web_html_worker_global_scope_page(GC::ForeignCell&);
 void web_html_worker_global_scope_set_internal_port(GC::ForeignCell&, Bindings::RustInterfaceCell&);
+void web_html_worker_global_scope_queue_a_connect_event(GC::ForeignCell&, Bindings::RustInterfaceCell& inside_port);
 void web_html_worker_global_scope_set_type(GC::ForeignCell&, WorkerType);
 void web_html_worker_global_scope_url(GC::ForeignCell&, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 void web_html_worker_global_scope_set_url(GC::ForeignCell&, URL::FFI::RustUrl const&);
@@ -69,6 +70,11 @@ Web::Page* WorkerGlobalScope::page()
 void WorkerGlobalScope::set_internal_port(GC::Ref<MessagePort> port)
 {
     web_html_worker_global_scope_set_internal_port(state(), port);
+}
+
+void WorkerGlobalScope::queue_a_connect_event(GC::Ref<MessagePort> inside_port)
+{
+    web_html_worker_global_scope_queue_a_connect_event(state(), inside_port);
 }
 
 void WorkerGlobalScope::set_type(WorkerType type)
