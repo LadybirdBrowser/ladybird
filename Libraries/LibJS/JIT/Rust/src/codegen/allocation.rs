@@ -12,7 +12,6 @@
 use ak::ZoneVec;
 
 use super::Codegen;
-use super::InputValue;
 use super::call::ConstantField;
 use super::call::Field;
 use super::call::NewMemory;
@@ -309,11 +308,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             let offset = u64::from(self.runtime.object_allocation.plain_inline_storage_offset) + 8 * u64::from(offset);
             let offset = super::checked_i32(offset)?;
             if self.fresh_initializations.contains(&node) {
-                let slot = self.masm.new_cell(object).at(offset);
-                match self.input_value(node, 1) {
-                    InputValue::Constant(bits) => self.store_value(&slot, bits),
-                    InputValue::Register(value) => self.masm.store64(&slot, value),
-                }
+                self.store_input_in_new_cell(object, offset, node, 1);
                 return Ok(());
             }
             Address::new(object, offset)
@@ -461,6 +456,19 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let scratch = self.pinned.scratch;
         let at = |base: Gpr, offset: u32| Address::new(base, offset as i32);
 
+        // NB: The values of the stores that directly follow the allocation need no write barrier, as in
+        //     emit_allocate_object().
+        self.fresh_initializations
+            .extend(
+                nodes_after(self.graph, self.block, node)
+                    .iter()
+                    .copied()
+                    .take_while(|&id| {
+                        let next = self.graph.node(id);
+                        matches!(next.op, Op::InitializeElement { .. }) && next.inputs[0] == node
+                    }),
+            );
+
         // NB: Both allocators must have a free cell before either gives one.
         let storage_size_class = storage_size_class.filter(|_| count != 0);
         let storage_cell_size = storage_size_class.map_or(0, |size_class| size_class.cell_size);
@@ -542,7 +550,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.emit_unbox_cell(elements, self.input(node, 0));
         let elements_field = Address::new(elements, self.runtime.layout.object_indexed_elements as i32);
         self.masm.load64(elements, &elements_field);
-        self.store_input_in_cell(&slot, node, 1);
+        if self.fresh_initializations.contains(&node) {
+            self.store_input_in_new_cell(slot.base, slot.displacement, node, 1);
+        } else {
+            self.store_input_in_cell(&slot, node, 1);
+        }
         Ok(())
     }
 
