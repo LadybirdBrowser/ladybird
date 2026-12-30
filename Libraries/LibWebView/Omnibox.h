@@ -245,6 +245,12 @@ private:
     // equals the query; the other provenances layer borrowed text over it and restore it on the way out.
     String m_query;
     String m_display_text;
+    // The extension that claimed unchanged typed text, retained when Escape closes its popup.
+    struct ClaimedExtensionInput {
+        String text;
+        u64 load_serial;
+    };
+    Optional<ClaimedExtensionInput> m_claimed_extension_input;
 
     // Completions only ever append at the end, so they are skipped while the caret is elsewhere; a late
     // delivery must not rewrite the text under a caret the user has moved.
