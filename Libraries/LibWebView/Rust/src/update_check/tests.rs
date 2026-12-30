@@ -92,6 +92,7 @@ fn system(install_method: InstallMethod, architecture: Architecture, id: &str, v
             id: optional(id),
             version_id: optional(version_id),
         },
+        package_target: None,
         macos_version: None,
     }
 }
