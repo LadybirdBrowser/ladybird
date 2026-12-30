@@ -6015,6 +6015,11 @@ pub fn form_element_item(cx: impl OnMainThread, this: &NodeCell, index: u32) -> 
     Some(element)
 }
 
+/// Calls `visit` with each submittable element whose form owner is the form, in tree order. It changes no form owner.
+pub fn for_each_submittable_element(cx: impl OnMainThread, this: &NodeCell, visit: impl FnMut(NodeRef)) {
+    form::submittable_elements(node(cx, this)).for_each(visit);
+}
+
 /// What the named property of a form element is.
 pub enum FormNamedItem {
     None,

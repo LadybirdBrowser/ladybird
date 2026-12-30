@@ -148,13 +148,6 @@ impl NodeListField {
         unsafe { self.0.as_slice() }
     }
 
-    /// The start of the buffer, which holds the nodes as GC::Member<Node>s, for C++, which reads them while the list
-    /// does not change.
-    #[inline(always)]
-    pub(crate) fn as_ptr(&self) -> *const NodeMember {
-        self.0.as_ptr()
-    }
-
     /// The node at `index`.
     #[inline(always)]
     pub(crate) fn get(&self, index: usize) -> NodeRef {

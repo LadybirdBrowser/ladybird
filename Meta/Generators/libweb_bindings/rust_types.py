@@ -349,7 +349,7 @@ def cpp_ancestor(interface: Interface, context: GenerationContext) -> Optional[I
 
 
 # The interfaces, other than nodes and event targets, whose Rust bindings hold nodes as DomNode handles.
-NODE_HANDLE_INTERFACES = {"AbstractRange", "Range"}
+NODE_HANDLE_INTERFACES = {"AbstractRange", "FormData", "PasswordCredential", "Range"}
 
 
 def holds_dom_node_handles(interface: Interface, context: GenerationContext) -> bool:

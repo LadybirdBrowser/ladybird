@@ -7,19 +7,14 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/FileAPI/File.h>
-#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/FormControlInfrastructure.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
-#include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/XHR/FormData.h>
 
 namespace Web::HTML {
 
 extern "C" {
-
-// Called by Bindings/Rust/src/html/html_form_element.rs.
-void web_html_form_element_submittable_elements(HTMLFormElement&, void* elements, void (*on_element)(void*, DOM::Element*));
 
 // Defined in Bindings/Rust/src/html/form_submission.rs.
 void web_html_entry_list_take(void* list, void* context, void (*on_entry)(void*, XHR::FormDataEntryABI));
@@ -73,24 +68,6 @@ u64 plan_form_navigation(HTMLFormElement& form, DOM::RustFFI::FormNavigation con
         MUST(target_navigable->navigate({ .url = url, .source_document = self.document(), .document_resource = post_resource, .response = nullptr, .exceptions_enabled = false, .history_handling = history_handling, .form_data_entry_list = GC::RootVector<XHR::FormDataEntry> { move(entry_list) }, .referrer_policy = referrer_policy, .user_involvement = user_involvement, .source_element = submitter }));
     }));
     return task_id.value();
-}
-
-// https://html.spec.whatwg.org/multipage/forms.html#category-submit
-GC::RootVector<GC::Ref<DOM::Element>> form_submittable_elements(HTMLFormElement const& form)
-{
-    GC::RootVector<GC::Ref<DOM::Element>> submittable_elements;
-    for (auto const& node : form_associated_elements_in_tree_order(form)) {
-        auto& element = as<HTMLElement>(*node);
-        if (is_submittable(element))
-            submittable_elements.append(element);
-    }
-    return submittable_elements;
-}
-
-void web_html_form_element_submittable_elements(HTMLFormElement& form, void* elements, void (*on_element)(void*, DOM::Element*))
-{
-    for (auto& element : form_submittable_elements(form))
-        on_element(elements, element.ptr());
 }
 
 }
