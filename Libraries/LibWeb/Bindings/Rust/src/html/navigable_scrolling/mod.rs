@@ -102,12 +102,12 @@ pub(crate) const HOOKS: ScrollHooks = ScrollHooks {
         scroll_into_view::scroll_into_view(target, ScrollBehavior::Auto, block, inline, scroll_mode);
     },
     perform_a_scroll: perform_a_scroll_of_element,
-    scroll_window: |window, x, y, relative_displacement, promise| {
+    scroll_window: |window, x, y, behavior, relative_displacement, promise| {
         window_scroll::scroll(
             core::ptr::from_ref(window).cast_mut().cast(),
             Some(x),
             Some(y),
-            ScrollBehavior::Auto,
+            behavior,
             promise.map(StoredPromise::from),
             relative_displacement,
         );

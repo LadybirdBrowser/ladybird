@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    html {
+        height: 3000px;
+    }
+</style>
+<script>
+    test(() => {
+        const root = document.documentElement;
+        for (const scrollBehavior of ["auto", "smooth"]) {
+            for (const method of ["scroll", "scrollTo", "scrollBy"]) {
+                for (const behavior of ["instant", "smooth", "auto"]) {
+                    root.style.scrollBehavior = "auto";
+                    root.scrollTop = 0;
+                    root.style.scrollBehavior = scrollBehavior;
+                    root[method]({ top: 500, behavior });
+                    println(`scroll-behavior: ${scrollBehavior}, ${method}() with ${behavior}: ${root.scrollTop}`);
+                }
+            }
+        }
+    });
+</script>

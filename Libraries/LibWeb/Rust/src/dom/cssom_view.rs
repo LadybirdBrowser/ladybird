@@ -734,17 +734,18 @@ fn resolve_promise(promise: Option<PromiseRef>) {
     }
 }
 
-/// Invokes scroll() on the window of the document of `element` with `x` and `y` as arguments, and resolves `promise`
-/// with the promise that returns.
+/// Invokes scroll() on the window of the document of `element` with `x`, `y` and `behavior` as options, and resolves
+/// `promise` with the promise that returns.
 fn scroll_window(
     element: NodeRef,
     x: f64,
     y: f64,
+    behavior: ScrollBehavior,
     relative_displacement: Option<CssPixelPoint>,
     promise: Option<PromiseRef>,
 ) {
     let window = element.document().window().expect("a scrolled document has a window");
-    (scroll_hooks::hooks().scroll_window)(window.cell(), x, y, relative_displacement, promise);
+    (scroll_hooks::hooks().scroll_window)(window.cell(), x, y, behavior, relative_displacement, promise);
 }
 
 /// The element whose box scrolls for the scrolling members of `element`.
@@ -838,7 +839,7 @@ pub(crate) fn set_scroll_position(
         } else {
             (value, viewport.y.to_double())
         };
-        scroll_window(element, x, y, None, None);
+        scroll_window(element, x, y, ScrollBehavior::Auto, None, None);
     };
 
     // 8. If the element is the root element invoke scroll() on window with scrollX on window as first argument and y
@@ -970,8 +971,9 @@ fn scroll(
     // 9. If the element is the body element, document is in quirks mode, and the element is not potentially
     //    scrollable, return the Promise returned by scroll() on window after the method is invoked with options as the
     //    only argument, and abort the remaining steps.
+    // INTEROP: The scroll of the root element keeps the behavior dictionary member of options too.
     if is_root || (is_body && in_quirks_mode && !is_potentially_scrollable(main_thread, element)) {
-        scroll_window(element, x, y, relative_displacement, promise);
+        scroll_window(element, x, y, options.behavior, relative_displacement, promise);
         return;
     }
 

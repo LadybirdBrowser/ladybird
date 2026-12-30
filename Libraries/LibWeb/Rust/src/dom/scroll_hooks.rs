@@ -42,10 +42,16 @@ pub struct ScrollHooks {
         relative_displacement: Option<CssPixelPoint>,
         Option<PromiseRef>,
     ),
-    /// Invokes scroll() on the window with x and y as arguments, as for the displacement of a scrollBy() call if there
-    /// is one, and resolves the promise with the promise that returns.
-    pub scroll_window:
-        fn(window: &EventTargetCell, x: f64, y: f64, relative_displacement: Option<CssPixelPoint>, Option<PromiseRef>),
+    /// Invokes scroll() on the window with x, y and the behavior as options, as for the displacement of a scrollBy()
+    /// call if there is one, and resolves the promise with the promise that returns.
+    pub scroll_window: fn(
+        window: &EventTargetCell,
+        x: f64,
+        y: f64,
+        ScrollBehavior,
+        relative_displacement: Option<CssPixelPoint>,
+        Option<PromiseRef>,
+    ),
 }
 
 pub(crate) fn hooks() -> &'static ScrollHooks {
