@@ -76,7 +76,6 @@ unsafe extern "C" {
     fn web_html_embed_or_object_observe_document_activity(element: RawNodeRef) -> NonNull<c_void>;
     /// Has `observer`, a DOM::DocumentObserver, follow the node document of `element`.
     fn web_html_element_retarget_document_observer(element: RawNodeRef, observer: NonNull<c_void>);
-    fn web_html_can_load_document_with_essence(essence: ak::Span<'_, u8>) -> bool;
 }
 
 thread_local! {
@@ -620,9 +619,29 @@ pub unsafe extern "C" fn rust_html_navigable_container_set_natural_size_of_conte
 }
 
 pub(super) fn can_load_document_with_type(type_: &MimeType) -> bool {
-    let essence = format!("{}/{}", type_.type_(), type_.subtype());
-    // SAFETY: The essence lives for the call.
-    unsafe { web_html_can_load_document_with_essence(ak::Span::new(essence.as_bytes())) }
+    let essence = type_.essence();
+    if essence.is_xml() {
+        // NB: Which XML MIME types are rendered is up to the user agent. These are the ones that DOMParser supports.
+        return ["application/xhtml+xml", "application/xml", "image/svg+xml", "text/xml"]
+            .iter()
+            .any(|xml_type| essence.is(xml_type));
+    }
+    essence.is_html()
+        || essence.is_javascript()
+        || essence.is_json()
+        || essence.is_image()
+        || essence.is_audio_or_video()
+        || [
+            "application/pdf",
+            "multipart/x-mixed-replace",
+            "text/css",
+            "text/markdown",
+            "text/pdf",
+            "text/plain",
+            "text/vtt",
+        ]
+        .iter()
+        .any(|type_| essence.is(type_))
 }
 
 /// The MIME type whose serialization C++ lends, or none for an empty one.
