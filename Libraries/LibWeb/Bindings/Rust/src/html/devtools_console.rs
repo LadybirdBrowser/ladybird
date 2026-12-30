@@ -151,7 +151,7 @@ fn devtools_console_of(document: *mut c_void) -> Option<DevToolsConsoleRef> {
 /// realm the console of the client belongs to.
 fn devtools_console_of_client(client: &ConsoleClient) -> Option<DevToolsConsoleRef> {
     let document = realm_window_associated_document(client.console().realm());
-    devtools_console_of(document).filter(|console| {
+    devtools_console_of(document.as_ptr()).filter(|console| {
         core::ptr::eq(console.client.as_ptr(), client)
             || !crate::bindings::realm_data::wrapper_world_of(Vm::of_this_thread(), client.console().realm())
                 .is_main_world()
@@ -565,8 +565,7 @@ fn parent_node_argument(vm: &Vm, console: &DevToolsConsole) -> ThrowCompletionOr
         // NB: The helpers query the document that the Window has when they are called, which is another one than
         //     the document of the console once the Window is reused for a navigation.
         let document = realm_window_associated_document(console.binding_object.shape().realm());
-        // SAFETY: LibWeb returns the live associated Document of the Window.
-        return Ok(unsafe { DomNode::from_ptr(document) }.expect("a document is not null"));
+        return Ok(document.node());
     }
     let argument = vm.argument(1);
     if argument.is_object() {
@@ -599,8 +598,8 @@ fn wrap_node(console: &DevToolsConsole, node: &NodeCell) -> Value {
 fn inspected_node_getter(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowCompletionOr<Value> {
     let console = this_console(vm, *console)?;
     let document = realm_window_associated_document(console.binding_object.shape().realm());
-    // SAFETY: LibWeb returns the live associated Document of the Window, and null or a live node.
-    let node = unsafe { web_html_devtools_console_inspected_node(document) };
+    // SAFETY: LibWeb returns null or a live node.
+    let node = unsafe { web_html_devtools_console_inspected_node(document.as_ptr()) };
     if node.is_null() {
         return Ok(Value::UNDEFINED);
     }

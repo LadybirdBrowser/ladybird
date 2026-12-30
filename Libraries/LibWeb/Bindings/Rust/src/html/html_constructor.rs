@@ -18,7 +18,6 @@ use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::custom_element_prototype::remember_custom_element_definition_prototype;
-use crate::bindings::dom_node::DomNode;
 use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{prototype_from_new_target, set_prototype_from_new_target};
 use crate::bindings::world::on_main_thread;
@@ -77,9 +76,7 @@ fn html_constructor(
     //    surrounding agent's active custom element constructor map[NewTarget].
     // 4. Otherwise, set registry to current global object's associated Document's custom element registry.
     let registry = active_custom_element_constructor_registry(new_target).or_else(|| {
-        // SAFETY: The current global object is a Window, whose associated Document is live.
-        let document = unsafe { DomNode::from_ptr(realm_window_associated_document(realm)) };
-        let document = document.expect("a Window has an associated Document");
+        let document = realm_window_associated_document(realm);
         dom_bindings::look_up_a_custom_element_registry(on_main_thread(vm), document.cell()).map(registry_of)
     });
 
@@ -135,10 +132,7 @@ fn html_constructor(
         // 3. Set element's namespace to the HTML namespace.
         // 4. Set element's namespace prefix to null.
         // 5. Set element's local name to definition's local name.
-        // SAFETY: The current global object is a Window, whose associated Document is live.
-        let document = unsafe {
-            DomNode::from_ptr(realm_window_associated_document(realm)).expect("a Window has an associated Document")
-        };
+        let document = realm_window_associated_document(realm);
         let element = dom_bindings::create_element_for_html_constructor(
             on_main_thread(vm),
             document.cell(),

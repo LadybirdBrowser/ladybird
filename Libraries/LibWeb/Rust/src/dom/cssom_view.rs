@@ -2823,12 +2823,6 @@ pub fn scrolls_smoothly(cx: impl OnMainThread, behavior: ScrollBehavior, element
 
 pub use crate::layout::script_entries::FfiAutoScrollStep as AutoScrollStep;
 
-/// The node document of `node`.
-pub fn node_document(cx: impl OnMainThread, node: &NodeCell) -> NonNull<NodeCell> {
-    let (_, node) = crate::dom::bindings::main_thread_and_node(cx, node);
-    NonNull::from(node.document().cell())
-}
-
 /// The container of the node navigable of `document`, if it has one.
 pub fn navigable_container_of(cx: impl OnMainThread, document: &NodeCell) -> Option<NonNull<NodeCell>> {
     let (_, document) = crate::dom::bindings::main_thread_and_node(cx, document);

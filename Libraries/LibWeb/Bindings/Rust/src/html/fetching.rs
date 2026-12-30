@@ -38,7 +38,6 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::global_object::{global_object_is_window, realm_window_associated_document};
 use crate::bindings::promise::{TaskSource, queue_a_global_task, queue_an_element_task, run_on_thread_pool};
 use crate::bindings::realm_data::realm_data;
-use crate::dom::document::CppDocument;
 use crate::fetch::fetching::{
     BodyIntent, FetchAlgorithms, ProcessResponseConsumeBody, ProcessResponseConsumeBodySteps, UseParallelQueue, fetch,
 };
@@ -925,8 +924,6 @@ pub(crate) fn fetch_a_classic_script(
     // NB: Fetching the request takes the entry out of the map.
     let speculative_preload_entry = global_object_is_window(settings_object.global_object())
         .then(|| realm_window_associated_document(settings_object.realm()))
-        // SAFETY: The Window keeps its associated document alive.
-        .map(|document| unsafe { CppDocument::from_raw(document) })
         .and_then(|document| speculative_preload_entry(&document, &PreloadKey::create(&request)));
     let request = materialize(&request);
 

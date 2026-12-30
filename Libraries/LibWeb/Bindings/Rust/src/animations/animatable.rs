@@ -11,11 +11,11 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Object};
 use libweb_rust::AnimationRecordRef;
-use libweb_rust::web_animations::{associated_animations, element_node_document, sort_in_composite_order};
+use libweb_rust::web_animations::{associated_animations, sort_in_composite_order};
 
 use super::animation::{
     AnyAnimation, TimelineRangeValue, animation_object, parse_timeline_range_edge, perform_host_effect,
-    realm_of_element, update_style_of_node_document,
+    update_style_of_node_document,
 };
 use super::animation_timeline::AnyAnimationTimeline;
 use super::keyframe_effect::{
@@ -23,9 +23,11 @@ use super::keyframe_effect::{
     process_a_keyframes_argument, pseudo_element_parsing,
 };
 use crate::bindings::dom_node::DomNode;
+use crate::bindings::interface::realm_of_node_document;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::document::document_of;
 
 // https://drafts.csswg.org/web-animations-1/#dictdef-keyframeanimationoptions
 pub(crate) struct KeyframeAnimationOptions {
@@ -61,8 +63,8 @@ pub(crate) fn animate(
 
     // NB: The getters of the keyframes can move the target to another document, whose default document timeline the
     //     animation then gets.
-    let document = element_node_document(target);
-    let realm = realm_of_element(target);
+    let document = document_of(vm, this.cell());
+    let realm = realm_of_node_document(this.cell());
 
     let (effect_options, animation_options) = match options {
         UnrestrictedDoubleOrKeyframeAnimationOptions::UnrestrictedDouble(duration) => (
@@ -82,8 +84,8 @@ pub(crate) fn animate(
     let mut range = None;
     if let Some((options_id, options_timeline, range_start, range_end)) = animation_options {
         range = Some((
-            parse_timeline_range_edge(cx, document, range_start, false)?,
-            parse_timeline_range_edge(cx, document, range_end, true)?,
+            parse_timeline_range_edge(cx, document.cell(), range_start, false)?,
+            parse_timeline_range_edge(cx, document.cell(), range_end, true)?,
         ));
         timeline_option = options_timeline;
         id = Some(options_id);
@@ -110,7 +112,7 @@ pub(crate) fn animate(
         let timeline = match timeline_option {
             Some(timeline) => timeline.map(|timeline| timeline.record().clone()),
             None => Some(libweb_rust::web_animations::TimelineRecordRef::default_of_document(
-                document,
+                document.cell(),
             )),
         };
 

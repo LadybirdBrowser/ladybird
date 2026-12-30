@@ -35,6 +35,7 @@ use libcompositing_rust::scrolling::scroll_snap_selection::{SnapSelectionStrateg
 use libcompositing_rust::scrolling::smooth_scroll_animation::SmoothScrollAnimation;
 use libcompositing_rust::scrolling::{ScrollAnimationKind, ScrollRequest};
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, Trace, Vm};
+use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::box_description::FfiAsyncScrollNodeStableId as StableId;
 use libweb_rust::dom::cssom_view::{self, ScrollBox, ScrollBoxLookup, ScrollLayoutUpdate};
@@ -45,10 +46,8 @@ use libweb_rust::dom::scroll_hooks::ScrollHooks;
 use libweb_rust::dom::visual_viewport::DocumentVisualViewport;
 
 use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Ref, cell_from_abi};
+use crate::bindings::interface::{Ref, cell_from_abi, realm_of_node_document};
 use crate::bindings::promise::queue_a_microtask;
-use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::StoredPromise;
 use crate::css::visual_viewport::VisualViewport;
 use crate::dom::document::CppDocument;
@@ -125,9 +124,8 @@ fn perform_a_scroll_of_element(
     relative_displacement: Option<CssPixelPoint>,
     promise: Option<PromiseRef>,
 ) {
-    let document = cssom_view::node_document(on_main_thread(), element);
-    // SAFETY: The node document of a live element is live.
-    let scroll_promise = scrolling_of_document(unsafe { document.as_ref() }).map(|scrolling| {
+    let document = dom_bindings::node_document(on_main_thread(), element);
+    let scroll_promise = scrolling_of_document(document.cell()).map(|scrolling| {
         let element = (
             CppCell::of_node(element),
             cssom_view::unique_id_of(on_main_thread(), element),
@@ -659,11 +657,7 @@ impl Document {
 
     /// The relevant realm of the document, which names its main world.
     fn realm(&self) -> Gc<Realm> {
-        // SAFETY: The document is live, and so is its relevant settings object.
-        unsafe {
-            CppEnvironmentSettingsObject::from_raw(web_bindings_relevant_settings_object_of_node_document(self.ptr()))
-        }
-        .realm()
+        realm_of_node_document(self.node())
     }
 
     fn layout_is_usable(&self) -> bool {

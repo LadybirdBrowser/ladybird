@@ -6,10 +6,8 @@
 
 //! DocumentTimeline, https://drafts.csswg.org/web-animations-1/#the-documenttimeline-interface
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
-
-use libjs_rust::api::{Gc, Realm, Trace, Visitor, Vm};
+use libjs_rust::api::{Trace, Visitor, Vm};
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef};
 
 use super::animation_timeline::{AnimationTimeline, did_create_timeline, finalize_timeline};
@@ -21,11 +19,6 @@ use crate::bindings::world::BrandedCallContext;
 /// The dictionary DocumentTimelineOptions of Animations/DocumentTimeline.idl.
 pub(crate) struct DocumentTimelineOptions {
     pub(crate) origin_time: f64,
-}
-
-/// The host's `DOM::Document` associated with the Window that is the global object of the realm.
-pub(crate) fn document_of_realm(realm: Gc<Realm>) -> NonNull<c_void> {
-    NonNull::new(realm_window_associated_document(realm)).expect("the realm of a Window has an associated document")
 }
 
 // https://drafts.csswg.org/web-animations-1/#the-documenttimeline-interface
@@ -61,8 +54,8 @@ impl DocumentTimeline {
         &self.timeline
     }
 
-    /// A new document timeline associated with the host's `DOM::Document` `document`, with the origin time.
-    pub(crate) fn create(vm: &Vm, document: NonNull<c_void>, origin_time: f64) -> Ref<Self> {
+    /// A new document timeline associated with `document`, with the origin time.
+    pub(crate) fn create(vm: &Vm, document: &NodeCell, origin_time: f64) -> Ref<Self> {
         let record = TimelineRecordRef::new(document, TimelineDescription::Document { origin_time });
         let object = allocate(vm, |_| Self::from_timeline(AnimationTimeline::new(record)));
         did_create_timeline(cell_into_abi(object));
@@ -73,7 +66,7 @@ impl DocumentTimeline {
     pub(crate) fn construct(cx: &BrandedCallContext<'_>, options: DocumentTimelineOptions) -> WebIdlResult<Ref<Self>> {
         // Creates a new DocumentTimeline. The Document with which the timeline is associated is the Document associated
         // with the Window that is the current global object.
-        let document = document_of_realm(cx.realm());
-        Ok(Self::create(cx.vm(), document, options.origin_time))
+        let document = realm_window_associated_document(cx.realm());
+        Ok(Self::create(cx.vm(), document.cell(), options.origin_time))
     }
 }

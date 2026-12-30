@@ -25,7 +25,7 @@ use libweb_rust::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoVie
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::lent_string::LentUtf16String;
-use crate::dom::document::{CppDocument, WeakCppDocument};
+use crate::dom::document::{CppDocument, WeakCppDocument, document_from};
 use crate::html::navigable_scrolling::scroll_into_view::scroll_a_target_into_view;
 use crate::html::navigable_scrolling::{ScrollBehavior, request_repaint};
 use crate::platform::timer::CppTimer;
@@ -205,8 +205,7 @@ fn on_main_thread() -> OnMainThreadByContract {
 }
 
 fn document_of(found: &FoundRange) -> CppDocument {
-    // SAFETY: The document of a live range is live.
-    unsafe { CppDocument::from_raw(found.document(on_main_thread()).as_ptr().cast()) }
+    document_from(found.document(on_main_thread()))
 }
 
 fn is_same_document(a: Option<&CppDocument>, b: Option<&CppDocument>) -> bool {

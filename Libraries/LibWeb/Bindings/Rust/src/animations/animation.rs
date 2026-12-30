@@ -18,6 +18,7 @@ use libcompositing_rust::animation_timing::{TimeValue, TimeValueType};
 use libjs_rust::api::{Gc, Realm, RecordedCell, ThrowCompletionOr, Trace, Value, Visitor, Vm};
 use libweb_rust::AnimationRecordRef;
 use libweb_rust::dom::bindings::EventTargetCell;
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::web_animations::{
     AnimationException, AnimationInterfaceKind, AnimationProcedure, AttachmentRangeEdgeValue, CssAnimationFlag,
     CssEventType, EffectRecordRef, HostEffect, HostEffectKind, PROPERTY_ID_ANIMATION_RANGE_END,
@@ -33,15 +34,14 @@ use super::animation_playback_event::{
     AnimationPlaybackEvent, AnimationPlaybackEventInit, time_value_as_css_numberish,
 };
 use super::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
-use super::document_timeline::document_of_realm;
 use crate::bindings::conversions::{ToJs, window_proxy_object};
-use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::CppEventTarget;
+use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{
-    Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
+    Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, realm_of_node_document, with_temporary_execution_context,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
-use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::css_animation::CSSAnimation;
@@ -158,13 +158,10 @@ pub(crate) fn effect_timing_changed(animation: &AnimationRecordRef) {
     animation.update_finished_state(true, None, perform_host_effect);
 }
 
-/// The realm of the host's `DOM::Element`'s node document's relevant global object.
-pub(crate) fn realm_of_element(element: NonNull<c_void>) -> Gc<Realm> {
-    // SAFETY: The element is live, and the host returns the live relevant settings object of its document.
-    unsafe {
-        CppEnvironmentSettingsObject::from_raw(web_bindings_relevant_settings_object_of_node_document(element.as_ptr()))
-    }
-    .realm()
+/// The realm of the node document's relevant global object of `element`, a live `DOM::Element` of the host.
+fn realm_of_element(element: NonNull<c_void>) -> Gc<Realm> {
+    // SAFETY: The caller holds something that keeps the element alive, which is a node.
+    realm_of_node_document(unsafe { element.cast::<NodeCell>().as_ref() })
 }
 
 // https://www.w3.org/TR/web-animations-1/#update-an-animations-finished-state
@@ -396,7 +393,7 @@ impl Animation {
         let timeline = match timeline {
             Some(timeline) => timeline.map(|timeline| timeline.record().clone()),
             None => Some(libweb_rust::web_animations::TimelineRecordRef::default_of_document(
-                document_of_realm(realm),
+                realm_window_associated_document(realm).cell(),
             )),
         };
 
@@ -653,7 +650,8 @@ impl Animation {
     }
 
     fn set_range_edge(&self, cx: &BrandedCallContext<'_>, value: TimelineRangeValue, is_end: bool) -> WebIdlResult<()> {
-        let edge = parse_timeline_range_edge(cx, document_of_realm(self.realm), value, is_end)?;
+        let document = realm_window_associated_document(self.realm);
+        let edge = parse_timeline_range_edge(cx, document.cell(), value, is_end)?;
         self.record.set_range_edge(is_end, edge, perform_host_effect);
         // AD-HOC: Like the timeline, a range edge script sets takes precedence over the animation-range-start or
         //         animation-range-end property from then on, as WPT expects
@@ -964,11 +962,10 @@ fn invalid_timeline_range() -> Exception {
 }
 
 /// https://drafts.csswg.org/web-animations-2/#dom-keyframeanimationoptions-rangestart
-/// The edge `value` gives as the start of an attachment range, or as its end where `is_end`, for the host's
-/// `DOM::Document` `document`.
+/// The edge `value` gives as the start of an attachment range, or as its end where `is_end`, for `document`.
 pub(crate) fn parse_timeline_range_edge(
     cx: &BrandedCallContext<'_>,
-    document: NonNull<c_void>,
+    document: &NodeCell,
     value: TimelineRangeValue,
     is_end: bool,
 ) -> WebIdlResult<AttachmentRangeEdgeValue> {
@@ -994,12 +991,7 @@ pub(crate) fn parse_timeline_range_edge(
         {
             return Err(invalid_timeline_range());
         }
-        // SAFETY: The document is live, and a node.
-        let computed = absolutize_style_value(
-            cx,
-            unsafe { document.cast::<libweb_rust::dom::node::NodeCell>().as_ref() },
-            &parsed,
-        );
+        let computed = absolutize_style_value(cx, document, &parsed);
         attachment_range_edge_from_computed_value(&computed, is_end).ok_or_else(invalid_timeline_range)
     };
     let normal = || Utf16String::from_ascii(b"normal");

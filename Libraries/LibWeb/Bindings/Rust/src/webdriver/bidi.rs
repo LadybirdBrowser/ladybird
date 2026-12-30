@@ -168,9 +168,7 @@ pub(super) fn deserialize_shared_reference(
     // 1. Assert shared reference matches the script.SharedReference production.
     // 2. Let navigable be get the navigable with realm.
     // https://w3c.github.io/webdriver-bidi/#get-the-navigable
-    // SAFETY: LibWeb returns the live associated Document of the realm's Window, or null.
-    let document = unsafe { DomNode::from_ptr(realm_window_associated_document(settings.realm())) };
-    let navigable = document.and_then(|document| document_of(vm, document.cell()).navigable());
+    let navigable = realm_window_associated_document(settings.realm()).navigable();
 
     // 3. If navigable is null, return error with error code no such node.
     let navigable = navigable.ok_or_else(|| no_such_node("Realm is not the realm of a window"))?;
@@ -2311,9 +2309,7 @@ impl Command<'_> {
         // 9. If start nodes parameter is null, append the navigable's active document to context nodes. Otherwise, for
         //    each serialized start node in start nodes parameter:
         let Some(start_nodes_parameter) = start_nodes_parameter else {
-            // SAFETY: The realm of a document's settings object is a window realm, with a live associated Document.
-            context_nodes
-                .push(unsafe { DomNode::from_ptr(realm_window_associated_document(settings.realm())) }.unwrap());
+            context_nodes.push(realm_window_associated_document(settings.realm()).node());
             return self.locate_nodes_from(
                 locator,
                 None,

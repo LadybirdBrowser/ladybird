@@ -35,10 +35,8 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::FromJs;
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Ref, allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{Ref, allocate, cell_from_abi, cell_into_abi, realm_of_node_document};
 use crate::bindings::promise::{deferred_invoke, pending_steps, run_pending_steps};
-use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::{self, BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::Canvas;
@@ -774,11 +772,7 @@ pub(crate) fn transfer_control_to_offscreen(
     //    width and height content attributes of this canvas element.
     // NB: offscreenCanvas renders with the environment of the current document of this canvas element, which finds
     //     the page, the fonts and the task queue. Only the wrapper is created in the realm of the call.
-    // SAFETY: The node is live, and LibWeb returns the live relevant settings object of its node document.
-    let environment_realm = unsafe {
-        CppEnvironmentSettingsObject::from_raw(web_bindings_relevant_settings_object_of_node_document(this.as_ptr()))
-    }
-    .realm();
+    let environment_realm = realm_of_node_document(this.cell());
     let offscreen_canvas = OffscreenCanvas::create(
         cx.vm(),
         cx.realm(),

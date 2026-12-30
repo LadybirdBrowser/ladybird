@@ -8,18 +8,14 @@
 
 //! The CSS namespace, https://www.w3.org/TR/cssom-1/#namespacedef-css
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libweb_rust::at_rule_id;
 use libweb_rust::custom_property_registration;
-use libweb_rust::dom::node::NodeCell;
 use libweb_rust::typed_om::{self, RegisteredSyntax};
 
 use super::css_rule::RuleText;
 use super::css_unit_value::CSSUnitValue;
 use super::highlight_registry::HighlightRegistry;
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
@@ -99,10 +95,6 @@ pub(crate) struct CaretPositionFromPointOptions<'vm> {
 pub(crate) struct CSS;
 
 impl CSS {
-    fn document(cx: &BrandedCallContext<'_>) -> *mut c_void {
-        realm_window_associated_document(cx.realm())
-    }
-
     // https://www.w3.org/TR/cssom-1/#dom-css-escape
     pub(crate) fn escape(_: &BrandedCallContext<'_>, ident: Utf16String) -> WebIdlResult<Utf16String> {
         // The escape(ident) operation must return the result of invoking serialize an identifier of ident.
@@ -149,7 +141,7 @@ impl CSS {
     pub(crate) fn register_property(cx: &BrandedCallContext<'_>, definition: PropertyDefinition) -> WebIdlResult<()> {
         // 1. Let property set be the value of the current global object’s associated Document’s
         //    [[registeredPropertySet]] slot.
-        let document = Self::document(cx);
+        let document = realm_window_associated_document(cx.realm());
 
         // 2. If name is not a custom property name string, throw a SyntaxError and exit this algorithm.
         if !typed_om::is_a_custom_property_name_string(&definition.name) {
@@ -158,9 +150,7 @@ impl CSS {
 
         // If property set already contains an entry with name as its property name (compared codepoint-wise),
         // throw an InvalidModificationError and exit this algorithm.
-        // SAFETY: The document is live.
-        let document_node = unsafe { &*document.cast::<NodeCell>() };
-        if custom_property_registration::is_registered(on_main_thread(cx.vm()), document_node, &definition.name) {
+        if custom_property_registration::is_registered(on_main_thread(cx.vm()), document.cell(), &definition.name) {
             return Err(Exception::dom(
                 "InvalidModificationError",
                 "Property already registered",
@@ -226,7 +216,7 @@ impl CSS {
         //    Append registered property to property set.
         custom_property_registration::register(
             on_main_thread(cx.vm()),
-            document_node,
+            document.cell(),
             &definition.name,
             syntax_definition,
             definition.inherits,
@@ -239,9 +229,10 @@ impl CSS {
     pub(crate) fn highlights(cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<HighlightRegistry>> {
         // The highlight registry is accessed via the highlights attribute of the CSS namespace, and represents all the
         // custom highlights registered for the current global object’s associated Document.
-        // SAFETY: The document is live.
-        let document = unsafe { CppCell::from_raw(Self::document(cx)) };
-        Ok(HighlightRegistry::of_document(cx, document))
+        Ok(HighlightRegistry::of_document(
+            cx,
+            realm_window_associated_document(cx.realm()),
+        ))
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#numeric-factory
