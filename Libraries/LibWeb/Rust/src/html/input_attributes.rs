@@ -7,8 +7,7 @@
 //! The attribute change steps of the input element, and its type change steps.
 //! https://html.spec.whatwg.org/multipage/input.html
 //!
-//! The style of the element stays in C++, which the steps here reach through hooks::input_step(), and the steps that
-//! change what it shows are in html/input_shadow_tree.rs.
+//! The steps that change what the element shows are in html/input_shadow_tree.rs.
 
 use ak::Utf16StringUnits;
 
@@ -35,8 +34,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_RANGE;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
-use crate::dom::hooks;
-use crate::dom::hooks::InputStep;
 use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::LayoutUpdateReason;
 use crate::dom::layout_invalidation::publish_dom_paint_facts;
@@ -57,6 +54,7 @@ use crate::html::focus::{focused_area, should_indicate_focus};
 use crate::html::form::default_button_state_maybe_changed;
 use crate::html::form_owner::form_owner;
 use crate::html::form_owner::submit_button_state_changed;
+use crate::html::html_element::input_method_context_changed;
 use crate::html::image_button;
 use crate::html::input_shadow_tree;
 use crate::html::input_state::INPUT_FACT_CHECKED_APPLIES;
@@ -438,7 +436,7 @@ fn update_rendering_and_behavior_to_type_state(
     // NB: A focused input changing type can change whether it is sensitive, such as a password field.
     let focused_area = focused_area(input.document());
     if focused_area == Some(input) {
-        hooks::input_step(main_thread, input, InputStep::InputMethodContextChanged, false);
+        input_method_context_changed(input.document());
     }
 
     // OPTIMIZATION: An element that cannot record a state change, such as one that is not connected, has no use for

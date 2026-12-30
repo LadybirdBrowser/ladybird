@@ -67,7 +67,7 @@ use crate::html::media_controls;
 use crate::html::press_targets::is_disabled_form_control;
 use crate::html::radio_button_group::forget_legacy_pre_activation_state;
 use crate::html::window::WindowCore;
-use crate::stage::MainThread;
+use crate::stage::{MainThread, OnMainThread};
 use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -192,10 +192,37 @@ pub struct EventHooks {
     /// label. Its position in its target is that in `control`, as of the layout of its document, which is up to date.
     pub create_click_for_labeled_control: fn(control: &NodeCell, original: &EventCell) -> EventRef,
     pub add_event_handler_listener: AddEventHandlerListener,
+    /// See [`listen_for_events`].
+    pub listen_for_events:
+        fn(target: &NodeCell, event_type: ak::Utf16FlyString, element: &NodeCell, steps: ListenerSteps),
     pub connect_storage_for_storage_event_listener: fn(window: &EventTargetCell),
     pub notify_page_that_window_listens_for_gamepad_events: fn(window: &EventTargetCell),
     /// Creates the event that the pending animation event queue held for the animation, and dispatches it at its target.
     pub dispatch_pending_animation_event: fn(animation: &AnimationRecordRef, event: &FfiPendingAnimationEvent),
+}
+
+/// What an event listener that the browser adds for an element does with an event. Can run script.
+#[derive(Clone, Copy)]
+pub struct ListenerSteps(pub(crate) fn(&mut MainThread<'_>, element: NodeRef, event: EventRef));
+
+impl ListenerSteps {
+    pub fn run(self, cx: impl OnMainThread, element: &NodeCell, event: &EventCell) {
+        let mut main_thread = MainThread::of(cx);
+        let element = NodeRef::from_cell(element, &main_thread);
+        let event = EventRef::from_cell(event, &main_thread);
+        (self.0)(&mut main_thread, element, event);
+    }
+}
+
+/// Runs `steps` for `element` with each event of the type `event_type` at `target`.
+pub(crate) fn listen_for_events(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    event_type: ak::Utf16FlyString,
+    element: NodeRef,
+    steps: ListenerSteps,
+) {
+    (hooks(main_thread).listen_for_events)(target.cell(), event_type, element.cell(), steps);
 }
 
 /// What activation behaviors read of a MouseEvent.

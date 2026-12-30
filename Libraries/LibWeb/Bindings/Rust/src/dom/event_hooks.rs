@@ -31,6 +31,7 @@ use crate::ui_events::platform_event::fire_a_synthetic_pointer_event;
 use crate::ui_events::pointer_event::{is_mouse_pointer_event, set_target_of_coalesced_events};
 use crate::ui_events::text_event::create_text_input_event;
 use crate::ui_events::touch_event::retarget_touch_lists;
+use crate::webidl::callback_type::listen_for_events;
 
 pub(crate) const HOOKS: EventHooks = EventHooks {
     run_listener,
@@ -59,6 +60,7 @@ pub(crate) const HOOKS: EventHooks = EventHooks {
     mouse_event_facts,
     create_click_for_labeled_control,
     add_event_handler_listener,
+    listen_for_events,
     connect_storage_for_storage_event_listener,
     notify_page_that_window_listens_for_gamepad_events,
     dispatch_pending_animation_event,

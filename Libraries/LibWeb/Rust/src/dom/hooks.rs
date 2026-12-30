@@ -197,7 +197,6 @@ pub struct ElementStepHooks {
     pub appropriate_template_contents_owner_document: extern "C" fn(document: RawNodeRef) -> RawNodeRef,
     pub accessibility_tree_changed: extern "C" fn(node: RawNodeRef),
     pub repaint_images_associated_with_area: extern "C" fn(area: RawNodeRef),
-    pub input_step: extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool, other: RawNullableNodeRef) -> bool,
     pub format_date_time_parts: unsafe extern "C" fn(
         pattern: u8,
         epoch_milliseconds: *const f64,
@@ -311,22 +310,6 @@ pub(crate) fn document_title_changed(main_thread: &mut MainThread<'_>, document:
     (hooks(main_thread).element_steps.document_title_changed)(document);
 }
 
-/// A step that C++ takes for an input element, whose user interface C++ keeps, see [`input_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InputStep {
-    /// Listens for the mousedown events at the other node, the container of the date and time fields of the target.
-    ListenForDateTimeFieldsMousedown,
-    /// Listens for the events at the other node, the stepper button of the target that steps down where the flag says
-    /// so, and up otherwise.
-    ListenForStepperButtonEvents,
-    /// Listens for the click events at the other node, the picker indicator or the file selector button of the target,
-    /// to show the picker of the target, if applicable.
-    ListenForPickerIndicatorClick,
-    /// Tells the page that the target, the focused area, takes other text from input methods.
-    InputMethodContextChanged,
-}
-
 /// What a part of a date and time that the formatter of the user's locale writes holds, as C++ hands it to Rust: a
 /// component of the date and time, or a literal between them.
 #[repr(u8)]
@@ -389,28 +372,6 @@ pub(crate) fn format_date_time_parts(
         );
     }
     parts
-}
-
-/// Runs `step` for `input`, with `flag` as `step` says.
-///
-/// Allocates and changes the shadow tree of `input`. Runs no script.
-#[inline]
-pub(crate) fn input_step(main_thread: &mut MainThread<'_>, input: NodeRef, step: InputStep, flag: bool) -> bool {
-    (hooks(main_thread).element_steps.input_step)(input, step, flag, None.into())
-}
-
-/// Runs `step` for `input`, with `flag` and `other` as `step` says.
-///
-/// Runs no script.
-#[inline]
-pub(crate) fn input_step_with(
-    main_thread: &mut MainThread<'_>,
-    input: NodeRef,
-    step: InputStep,
-    flag: bool,
-    other: NodeRef,
-) -> bool {
-    (hooks(main_thread).element_steps.input_step)(input, step, flag, Some(other).into())
 }
 
 /// A step that C++ takes for a text control, an input or textarea element, whose cursor, rendering and events C++

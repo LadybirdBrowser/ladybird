@@ -26,6 +26,7 @@ use libgc_api::Trace;
 
 use crate::css::property_metadata::property_id;
 use crate::css::style::element_facts::{ELEMENT_FACTS_BOX_KIND, record_element_facts};
+use crate::dom::dispatch::{ListenerSteps, listen_for_events};
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
@@ -44,7 +45,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TIME;
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
 use crate::dom::hooks;
-use crate::dom::hooks::InputStep;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_interface::string_replace_all;
@@ -74,8 +74,10 @@ use crate::html::html_input_element::input_payload;
 use crate::html::image_provider::shared_resource_request_is_pending;
 use crate::html::image_provider::shown_image_data;
 use crate::html::input;
+use crate::html::input_activation::show_the_picker_if_applicable;
 use crate::html::input_extras::ensure_input_extras;
 use crate::html::input_extras::input_extras;
+use crate::html::input_interaction::{commit_pending_changes, step_for_user_interaction};
 use crate::html::input_state::INPUT_FACT_DATA_LIST_SUGGESTIONS;
 use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
 use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
@@ -669,12 +671,12 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
             "flex: 1; min-width: 0; height: 1lh; overflow: hidden; white-space: pre;",
         );
         append(main_thread, text_container, container);
-        hooks::input_step_with(
+        listen_for_events(
             main_thread,
-            input,
-            InputStep::ListenForDateTimeFieldsMousedown,
-            false,
             container,
+            ak::fly_string!("mousedown"),
+            input,
+            ListenerSteps(date_time_fields::handle_mousedown),
         );
         date_time_fields::create_in(main_thread, input, container);
     }
@@ -744,15 +746,15 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
         append(main_thread, element, stepper_container);
 
         let shadow_parts = ensure_shadow_parts(main_thread, input);
-        for (member, down, d) in [
+        for (member, step, d) in [
             (
                 &shadow_parts.up_button_element,
-                false,
+                ListenerSteps(|main_thread, input, _| step_for_user_interaction(main_thread, input, false, false)),
                 "M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z",
             ),
             (
                 &shadow_parts.down_button_element,
-                true,
+                ListenerSteps(|main_thread, input, _| step_for_user_interaction(main_thread, input, true, false)),
                 "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z",
             ),
         ] {
@@ -775,12 +777,13 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
                 ("currentColor", d),
             );
             append(main_thread, stepper_container, button);
-            hooks::input_step_with(
+            listen_for_events(main_thread, button, ak::fly_string!("mousedown"), input, step);
+            listen_for_events(
                 main_thread,
-                input,
-                InputStep::ListenForStepperButtonEvents,
-                down,
                 button,
+                ak::fly_string!("mouseup"),
+                input,
+                ListenerSteps(|main_thread, input, _| commit_pending_changes(main_thread, input)),
             );
         }
     }
@@ -808,13 +811,7 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
             None,
             ("currentColor", d),
         );
-        hooks::input_step_with(
-            main_thread,
-            input,
-            InputStep::ListenForPickerIndicatorClick,
-            false,
-            picker_indicator,
-        );
+        show_the_picker_on_click(main_thread, input, picker_indicator);
     }
 
     update_text_input_shadow_tree(main_thread, input, PlaceholderUpdate::Immediate);
@@ -1203,6 +1200,17 @@ pub(crate) fn update_image_button_alt_text_shadow_tree(main_thread: &mut MainThr
     set_text_node_data(main_thread, text, &alternative_text);
 }
 
+/// Shows the picker of `input`, if applicable, on each click on `button`, a node of its shadow tree.
+fn show_the_picker_on_click(main_thread: &mut MainThread<'_>, input: NodeRef, button: NodeRef) {
+    listen_for_events(
+        main_thread,
+        button,
+        ak::fly_string!("click"),
+        input,
+        ListenerSteps(|main_thread, input, _| show_the_picker_if_applicable(main_thread, input)),
+    );
+}
+
 fn create_file_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
     let shadow_root = create_user_agent_shadow_root(main_thread, input, false);
 
@@ -1220,13 +1228,7 @@ fn create_file_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
     );
     set_part(&parts.file_label, Some(label));
 
-    hooks::input_step_with(
-        main_thread,
-        input,
-        InputStep::ListenForPickerIndicatorClick,
-        false,
-        button,
-    );
+    show_the_picker_on_click(main_thread, input, button);
 
     update_file_input_shadow_tree(main_thread, input);
 

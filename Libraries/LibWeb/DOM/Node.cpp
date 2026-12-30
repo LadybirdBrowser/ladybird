@@ -1086,11 +1086,6 @@ public:
         HTML::repaint_images_associated_with_area(as<HTML::HTMLElement>(*area));
     }
 
-    static bool input_step(Node* input, RustFFI::InputStep step, bool flag, Node* other)
-    {
-        return HTML::run_input_step(as<HTML::HTMLInputElement>(*input), step, flag, other);
-    }
-
     static bool text_control_step(Node* text_control, RustFFI::TextControlStep step)
     {
         return HTML::run_text_control_step(as<HTML::FormAssociatedTextControlElement>(*text_control), step);
@@ -1358,7 +1353,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
         .accessibility_tree_changed = RustDOMHooks::accessibility_tree_changed,
         .repaint_images_associated_with_area = RustDOMHooks::repaint_images_associated_with_area,
-        .input_step = RustDOMHooks::input_step,
         .format_date_time_parts = HTML::format_date_time_parts,
         .text_control_step = RustDOMHooks::text_control_step,
         .show_validation_message = RustDOMHooks::show_validation_message,

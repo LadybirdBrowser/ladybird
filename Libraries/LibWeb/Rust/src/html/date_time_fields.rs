@@ -10,13 +10,13 @@
 //!     and with the separators the user's locale uses. Each field is edited on its own with the keyboard, and the
 //!     value only becomes non-empty once every field holds a number.
 //!
-//! The container of the fields is made with the shadow tree of the input, see html/input_shadow_tree.rs, and C++ hands
-//! each mousedown event at it to rust_html_input_date_time_fields_mousedown(). The fields are the span elements among the children of the
-//! container, in order, each holding one text node, and the text nodes between them are the separators.
+//! The container of the fields is made with the shadow tree of the input, see html/input_shadow_tree.rs. The fields are
+//! the span elements among the children of the container, in order, each holding one text node, and the text nodes
+//! between them are the separators.
 
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event};
-use crate::dom::entry_node::EntryNode;
+use crate::dom::event::EventRef;
 use crate::html::html_input_element::is_mutable;
 use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
 use crate::html::input_state::set_is_open;
@@ -40,7 +40,6 @@ use crate::dom::hooks::DATE_TIME_PATTERN_MONTH;
 use crate::dom::hooks::DATE_TIME_PATTERN_SECOND;
 use crate::dom::hooks::DATE_TIME_PATTERN_YEAR;
 use crate::dom::hooks::DateTimePartKind;
-use crate::dom::node::NodeCell;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_interface::replace_all_data;
 use crate::dom::node_objects::create_text;
@@ -993,19 +992,12 @@ pub(crate) fn focus_changed(main_thread: &mut MainThread<'_>, input: NodeRef, fo
     update_elements(main_thread, input);
 }
 
-/// Activates the date and time field of `input` that a mousedown event at `target`, a node of the container of its
-/// fields, pressed, for C++.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_date_time_fields_mousedown(input: EntryNode<'_>, target: Option<&NodeCell>) {
-    let (mut main_thread, input) = input.enter();
-    let Some(target) = target else {
+/// Activates the date and time field of `input` that `event`, a mousedown event at the container of its fields,
+/// pressed.
+pub(super) fn handle_mousedown(main_thread: &mut MainThread<'_>, input: NodeRef, event: EventRef) {
+    let Some(target) = event.target_node() else {
         return;
     };
-    let target = NodeRef::from_cell(target, &main_thread);
     let Some(container) = container(input) else {
         return;
     };
@@ -1034,7 +1026,7 @@ pub unsafe extern "C" fn rust_html_input_date_time_fields_mousedown(input: Entry
         child = node.next_sibling();
     }
     if index < field_count_of(input) {
-        set_active_field(&mut main_thread, input, index);
+        set_active_field(main_thread, input, index);
     }
 }
 
