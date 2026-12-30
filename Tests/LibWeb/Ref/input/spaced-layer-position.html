@@ -1,0 +1,32 @@
+<!doctype html>
+<link rel="match" href="../expected/spaced-layer-position-ref.html" />
+<style>
+    body {
+        margin: 0;
+    }
+    div {
+        width: 34px;
+        height: 16px;
+        background: linear-gradient(green, green) 3px 3px / 10px 10px space;
+    }
+    .fixed {
+        width: 16px;
+        background: linear-gradient(green, green) 40px 0 / 30vw 16px space no-repeat fixed;
+    }
+    .extended {
+        padding-left: 12px;
+        background-origin: content-box;
+        background-clip: padding-box;
+    }
+    .mask {
+        background: green;
+        mask: linear-gradient(black, black) 3px 3px / 10px 10px space;
+    }
+    .zoom {
+        zoom: 2;
+    }
+</style>
+<div class="fixed"></div>
+<div class="extended"></div>
+<div class="mask"></div>
+<div class="zoom"></div>

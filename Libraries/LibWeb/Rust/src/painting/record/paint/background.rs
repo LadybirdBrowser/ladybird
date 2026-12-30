@@ -871,80 +871,48 @@ fn paint_image_layer<O: Observer>(
         _ => {}
     }
 
-    image_rect.x = background_positioning_area.left() + layer.position_x;
-    image_rect.y = background_positioning_area.top() + layer.position_y;
+    let repetition = |mode, area: CssPixels, tile: CssPixels, position: CssPixels| {
+        use css_enums::repetition::{REPEAT, ROUND, SPACE};
+        if mode == SPACE {
+            let count = area.raw_value() / tile.raw_value();
+            if count >= 2 {
+                // https://drafts.csswg.org/css-backgrounds-3/#valdef-background-repeat-space
+                // The first and last images touch the edges of the area.
+                let step = (area - tile).to_double() / f64::from(count - 1);
+                return (true, CssPixels::from_raw(0), step);
+            }
+        }
+        (matches!(mode, REPEAT | ROUND), position, tile.to_double())
+    };
+    let (repeat_x, offset_x, x_step) = repetition(
+        layer.repeat_x,
+        background_positioning_area.width,
+        image_rect.width,
+        layer.position_x,
+    );
+    let (repeat_y, offset_y, y_step) = repetition(
+        layer.repeat_y,
+        background_positioning_area.height,
+        image_rect.height,
+        layer.position_y,
+    );
+    let spaced = (repeat_x && layer.repeat_x == css_enums::repetition::SPACE)
+        || (repeat_y && layer.repeat_y == css_enums::repetition::SPACE);
+    image_rect.x = background_positioning_area.left() + offset_x;
+    image_rect.y = background_positioning_area.top() + offset_y;
     let anchor_tile_rect = image_rect;
 
-    // Repetition
-    let repeat_x;
-    let repeat_y;
-    let mut repeat_x_has_gap = false;
-    let mut repeat_y_has_gap = false;
-    let mut x_step = CssPixels::from_raw(0);
-    let mut y_step = CssPixels::from_raw(0);
-    let zero = CssPixels::from_raw(0);
-
-    match layer.repeat_x {
-        css_enums::repetition::ROUND => {
-            x_step = image_rect.width;
-            repeat_x = true;
+    let first = |start: CssPixels, clip: CssPixels, repeat: bool, step: f64| {
+        if !repeat {
+            return start.to_double();
         }
-        css_enums::repetition::SPACE => {
-            let whole_images = fraction_to_int(background_positioning_area.width, image_rect.width);
-            if whole_images <= 1 {
-                x_step = image_rect.width;
-                repeat_x = false;
-            } else {
-                let space = background_positioning_area.width.to_double() % image_rect.width.to_double();
-                x_step = image_rect.width + CssPixels::nearest_value_for(space / (whole_images - 1) as f64);
-                // NB: The first and last images touch the edges of the area, whatever background-position says.
-                image_rect.x = background_positioning_area.left();
-                repeat_x = true;
-                repeat_x_has_gap = true;
-            }
-        }
-        css_enums::repetition::REPEAT => {
-            x_step = image_rect.width;
-            repeat_x = true;
-        }
-        _ => repeat_x = false,
-    }
-    // Move image_rect to the left-most tile position that is still visible
-    if repeat_x {
-        image_rect.x = first_css_tile_start(image_rect.x, css_clip_rect.x, x_step);
-    }
-
-    match layer.repeat_y {
-        css_enums::repetition::ROUND => {
-            y_step = image_rect.height;
-            repeat_y = true;
-        }
-        css_enums::repetition::SPACE => {
-            let whole_images = fraction_to_int(background_positioning_area.height, image_rect.height);
-            if whole_images <= 1 {
-                y_step = image_rect.height;
-                repeat_y = false;
-            } else {
-                let space = background_positioning_area.height.to_double() % image_rect.height.to_double();
-                y_step = image_rect.height + CssPixels::nearest_value_for(space / (whole_images - 1) as f64);
-                image_rect.y = background_positioning_area.top();
-                repeat_y = true;
-                repeat_y_has_gap = true;
-            }
-        }
-        css_enums::repetition::REPEAT => {
-            y_step = image_rect.height;
-            repeat_y = true;
-        }
-        _ => repeat_y = false,
-    }
-    // Move image_rect to the top-most tile position that is still visible
-    if repeat_y {
-        image_rect.y = first_css_tile_start(image_rect.y, css_clip_rect.y, y_step);
-    }
-
-    let initial_image_x = image_rect.x;
-    let image_y = image_rect.y;
+        let clip = clip.to_double();
+        clip - (clip - start.to_double()).rem_euclid(step)
+    };
+    let first_x = first(image_rect.x, css_clip_rect.x, repeat_x, x_step);
+    let first_y = first(image_rect.y, css_clip_rect.y, repeat_y, y_step);
+    image_rect.x = CssPixels::nearest_value_for(first_x);
+    image_rect.y = CssPixels::nearest_value_for(first_y);
 
     let gradient = gradient_paint_value(&image).map(|gradient_value| {
         let style = inputs
@@ -976,10 +944,10 @@ fn paint_image_layer<O: Observer>(
     let device_rects = |image_rect: CssPixelRect| -> Vec<IntRect> {
         let mut rects = Vec::new();
         let mut rect = image_rect;
-        let mut image_y = image_y;
+        let mut image_y = image_rect.y;
         while image_y < css_clip_rect.bottom() {
             rect.y = image_y;
-            let mut image_x = initial_image_x;
+            let mut image_x = image_rect.x;
             while image_x < css_clip_rect.right() {
                 rect.x = image_x;
                 let image_device_rect = tile_device_rect(rect);
@@ -989,23 +957,23 @@ fn paint_image_layer<O: Observer>(
                 if !repeat_x {
                     break;
                 }
-                image_x += x_step;
+                image_x += image_rect.width;
             }
             if !repeat_y {
                 break;
             }
-            image_y += y_step;
+            image_y += image_rect.height;
         }
         rects
     };
 
-    let tile_columns = if repeat_x && x_step > zero {
-        ((css_clip_rect.right() - initial_image_x).to_double() / x_step.to_double()).ceil()
+    let tile_columns = if repeat_x {
+        ((css_clip_rect.right().to_double() - first_x) / x_step).ceil()
     } else {
         1.0
     };
-    let tile_rows = if repeat_y && y_step > zero {
-        ((css_clip_rect.bottom() - image_y).to_double() / y_step.to_double()).ceil()
+    let tile_rows = if repeat_y {
+        ((css_clip_rect.bottom().to_double() - first_y) / y_step).ceil()
     } else {
         1.0
     };
@@ -1037,31 +1005,24 @@ fn paint_image_layer<O: Observer>(
         }
         _ => ForceDarkRole::Background,
     };
-    let spaced = repeat_x_has_gap || repeat_y_has_gap;
     let pattern_geometry = || {
-        let scale = converter.device_pixels_per_css_pixel() as f32;
+        let scale = converter.device_pixels_per_css_pixel();
         let mut dest_rect = tile_device_rect(image_rect).to_float();
+        let mut step = FloatSize {
+            width: dest_rect.width,
+            height: dest_rect.height,
+        };
         if repeat_x {
-            dest_rect.x = image_rect.x.to_float() * scale;
-            dest_rect.width = image_rect.width.to_float() * scale;
+            dest_rect.x = (first_x * scale) as f32;
+            dest_rect.width = (image_rect.width.to_double() * scale) as f32;
+            step.width = (x_step * scale) as f32;
         }
         if repeat_y {
-            dest_rect.y = image_rect.y.to_float() * scale;
-            dest_rect.height = image_rect.height.to_float() * scale;
+            dest_rect.y = (first_y * scale) as f32;
+            dest_rect.height = (image_rect.height.to_double() * scale) as f32;
+            step.height = (y_step * scale) as f32;
         }
-        let tile_step = FloatSize {
-            width: if repeat_x {
-                x_step.to_float() * scale
-            } else {
-                dest_rect.width
-            },
-            height: if repeat_y {
-                y_step.to_float() * scale
-            } else {
-                dest_rect.height
-            },
-        };
-        (dest_rect, tile_step)
+        (dest_rect, step)
     };
     if let (None, Some(single_pixel_color)) = (&gradient, facts.single_pixel_color)
         && !spaced
@@ -1072,12 +1033,18 @@ fn paint_image_layer<O: Observer>(
         if image_rect.x < css_clip_rect.right() && image_rect.y < css_clip_rect.bottom() {
             let mut last_tile = image_rect;
             if repeat_x {
-                last_tile.x =
-                    first_css_tile_start(image_rect.x, css_clip_rect.right() - CssPixels::from_raw(1), x_step);
+                last_tile.x = first_css_tile_start(
+                    image_rect.x,
+                    css_clip_rect.right() - CssPixels::from_raw(1),
+                    image_rect.width,
+                );
             }
             if repeat_y {
-                last_tile.y =
-                    first_css_tile_start(image_rect.y, css_clip_rect.bottom() - CssPixels::from_raw(1), y_step);
+                last_tile.y = first_css_tile_start(
+                    image_rect.y,
+                    css_clip_rect.bottom() - CssPixels::from_raw(1),
+                    image_rect.height,
+                );
             }
             fill_rect = tile_device_rect(image_rect).united(tile_device_rect(last_tile));
             if let Some(visible) = visible_device_rect {
@@ -1482,13 +1449,6 @@ fn repeated_tile_size(size: IntSize, tile_count: f64, is_gradient: bool) -> Opti
         && size.height <= MAX_TILE_DIMENSION
         && i64::from(size.width) * i64::from(size.height) <= MAX_GRADIENT_TILE_PIXELS;
     (!is_gradient || tile_count > MAX_DIRECT_GRADIENT_TILES || small_gradient).then_some(size)
-}
-
-fn fraction_to_int(numerator: CssPixels, denominator: CssPixels) -> i32 {
-    if denominator.raw_value() == 0 {
-        return 0;
-    }
-    numerator.div_as_fraction(denominator).to_int()
 }
 
 /// The most device pixels that the tile of a repeated vector image without space between its tiles is recorded with,
