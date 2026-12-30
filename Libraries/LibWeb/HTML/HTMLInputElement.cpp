@@ -19,7 +19,6 @@
 #include <LibGC/Heap.h>
 #include <LibUnicode/DateTimeFormat.h>
 #include <LibUnicode/Locale.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/Node.h>
@@ -31,7 +30,6 @@
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
-#include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/WebIDL/CallbackType.h>
@@ -118,9 +116,6 @@ static FileFilter accepted_file_types(HTMLInputElement const& input)
 bool run_input_step(HTMLInputElement& input, DOM::RustFFI::InputStep step, bool flag, DOM::Node* other)
 {
     switch (step) {
-    case DOM::RustFFI::InputStep::RecordReplacedContentInput:
-        CSS::record_element_replaced_content_input(input);
-        return false;
     case DOM::RustFFI::InputStep::ListenForDateTimeFieldsMousedown: {
         // NB: libweb_rust keeps the fields, see Rust/src/html/date_time_fields.rs.
         auto mousedown_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(input), GC::create_function(GC::Heap::the(), GC::captures(input), [](HTMLInputElement& self, DOM::Event* event) {

@@ -14,7 +14,6 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/CompositorRustFFI.h>
 #include <LibWeb/DOM/Document.h>
@@ -507,9 +506,6 @@ bool run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argume
         return false;
     case Step::PushVideoPaintFacts:
         Painting::push_video_paint_facts(as<HTMLVideoElement>(self));
-        return false;
-    case Step::RecordReplacedContentInput:
-        CSS::record_element_replaced_content_input(self);
         return false;
     case Step::VideoSinkTickingInputsChanged:
         video_sink_ticking_inputs_changed(self);

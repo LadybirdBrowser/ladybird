@@ -8,7 +8,6 @@
 #include <LibFetch/HTML/PotentialCORSRequest.h>
 #include <LibGC/Heap.h>
 #include <LibGC/Weak.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
@@ -23,7 +22,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/MimeSniff/Resource.h>
@@ -320,8 +318,6 @@ void web_svg_fe_image_element_fetch(Node* fe_image, void* raw_resource_request)
 
 void web_svg_image_element_fetch(Node* image, void* raw_resource_request, u64 fetch_id)
 {
-    CSS::record_element_replaced_content_input(as<Element>(*image));
-
     auto& resource_request = *static_cast<HTML::SharedResourceRequest*>(raw_resource_request);
     auto steps_for = [&](ImageElementFetchEnd fetch_end) {
         return GC::create_function<void()>(GC::Heap::the(), GC::captures(*image, fetch_id, fetch_end), [](Node& image, auto& fetch_id, auto& fetch_end) {
@@ -338,18 +334,6 @@ void web_svg_image_element_queue_event_task(Node* node, u64 task_id)
     image.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function<void()>(GC::Heap::the(), GC::captures(image, task_id), [](Element& image, auto& task_id) {
         rust_svg_image_element_event_task(&image, task_id);
     }));
-}
-
-void web_svg_image_element_image_changed(Node* image)
-{
-    CSS::record_element_replaced_content_input(as<Element>(*image));
-    web_svg_image_element_push_paint_facts(image);
-    image->set_needs_layout_update(RustFFI::LayoutUpdateReason::SVGImageElementFetchTheDocument);
-}
-
-void web_svg_image_element_push_paint_facts(Node* image)
-{
-    Painting::push_replaced_image_paint_facts(as<Element>(*image));
 }
 
 }

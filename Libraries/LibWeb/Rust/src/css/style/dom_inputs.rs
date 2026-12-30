@@ -535,7 +535,7 @@ pub(crate) fn record_element_attribute_changed(
         _ => false,
     };
     if sizes_replaced_content {
-        arrival_walk::publish_replaced_content_input(element);
+        super::replaced_content::record_replaced_content_input(main_thread, element);
     }
 
     // A table's border and cellpadding attributes move its cells' border and padding hints.

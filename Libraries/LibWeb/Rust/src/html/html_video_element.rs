@@ -23,6 +23,7 @@ use liburl_rust::Url;
 use liburl_rust::url::ExcludeFragment;
 
 use crate::css::css_pixels::CssPixels;
+use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::dispatch::RESIZE;
 use crate::dom::dispatch::fire_an_event;
@@ -442,7 +443,7 @@ pub(crate) fn update_representation(main_thread: &mut MainThread<'_>, video: Nod
             LayoutUpdateReason::HTMLVideoElementNaturalDimensionsChange,
         );
         core.natural_size.set(natural_size);
-        step(main_thread, video, MediaStep::RecordReplacedContentInput);
+        record_replaced_content_input(main_thread, video);
     }
     step(main_thread, video, MediaStep::PushVideoPaintFacts);
 }
@@ -554,12 +555,10 @@ pub extern "C" fn rust_html_video_element_poster_fetch_ended(
 }
 
 /// Has `video` show its poster frame anew, as that changed, such as an SVG image that redrew itself.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_poster_frame_changed(video: EntryNode<'_>) {
-    let (mut main_thread, video) = video.enter();
+pub(crate) fn poster_frame_changed(main_thread: &mut MainThread<'_>, video: NodeRef) {
     // NB: That the poster frame is the same one says nothing about what it shows.
     video_core(&video).represented_poster_frame.set(None);
-    update_representation(&mut main_thread, video);
+    update_representation(main_thread, video);
 }
 
 /// The natural size of the playback area of `video`.

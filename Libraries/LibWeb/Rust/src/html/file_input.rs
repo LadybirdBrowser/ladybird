@@ -197,8 +197,6 @@ pub unsafe extern "C" fn rust_html_input_update_the_file_selection(
 
 /// Whether the label of `input` is elided in the middle of its line, which keeps the extension of the name of its one
 /// selected file in view.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_should_apply_middle_ellipsis(input: EntryNode<'_>) -> bool {
-    let (_, input) = input.enter();
+pub(crate) fn should_apply_middle_ellipsis(input: NodeRef) -> bool {
     type_state(input) == INPUT_TYPE_STATE_FILE_UPLOAD && selected_file_count(input) <= 1
 }

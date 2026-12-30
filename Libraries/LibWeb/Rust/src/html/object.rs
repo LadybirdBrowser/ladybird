@@ -9,7 +9,9 @@
 //!
 //! C++ fetches the resource of the element, see HTML/HTMLObjectElement.cpp.
 
+use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::entry_node::EntryNode;
+use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use std::collections::HashSet;
@@ -59,8 +61,6 @@ unsafe extern "C" {
     /// Fetches `image_request`, the new HTML::SharedResourceRequest of `object`, if nothing has yet, and calls
     /// rust_html_object_element_image_fetch_ended() once the fetch ends.
     fn web_html_object_element_fetch_image(object: RawNodeRef, image_request: SharedResourceRequestRef);
-    /// Tells style and layout that `object` represents something else.
-    fn web_html_object_element_representation_changed(object: RawNodeRef);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -702,6 +702,7 @@ fn load_image(main_thread: &mut MainThread<'_>, object: NodeRef) {
     core.image.set_resource_request(object, Some(request));
     // An image representation has a box only once the new request has image data.
     record_element_facts(main_thread, object, ELEMENT_FACTS_BOX_KIND);
+    record_replaced_content_input(main_thread, object);
     // SAFETY: The element is live, and keeps its resource request alive.
     unsafe { web_html_object_element_fetch_image(object, request) };
 }
@@ -743,6 +744,10 @@ fn update_layout_and_child_objects(main_thread: &mut MainThread<'_>, object: Nod
 
     // The representation decides which box the element asks for, and what that box is sized from.
     record_element_facts(main_thread, object, ELEMENT_FACTS_BOX_KIND);
-    // SAFETY: The element is live.
-    unsafe { web_html_object_element_representation_changed(object) };
+    record_replaced_content_input(main_thread, object);
+    // NB: The parent is a shadow root for an object at the top of a shadow tree, so it's not always an element.
+    if let Some(parent) = object.parent() {
+        let reason = LayoutTreeUpdateReason::HTMLObjectElementUpdateLayoutAndChildObjects;
+        set_needs_layout_tree_update(main_thread, parent, reason);
+    }
 }

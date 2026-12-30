@@ -9,7 +9,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/WeakInlines.h>
 #include <LibGfx/Bitmap.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/CompositorRustFFI.h>
 #include <LibWeb/DOM/AbstractElement.h>
@@ -17,13 +16,11 @@
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLEmbedElement.h>
-#include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/ImagePaint.h>
-#include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 
 namespace Web::HTML {
@@ -293,16 +290,8 @@ void web_html_decoded_image_data_notify_clients(void* const* slots, size_t count
             HTML::web_rust_css_image_resources_image_data_did_update(slot);
             continue;
         }
-        // NB: Any other slot names an element that shows the image data in its image box. An SVG image works out its
-        //     natural size again after it redraws itself or changes color scheme, while that of a raster image stays.
-        auto& element = *static_cast<DOM::Element*>(slot);
-        if (is<HTML::HTMLVideoElement>(element)) {
-            DOM::RustFFI::rust_html_video_element_poster_frame_changed(&element);
-            continue;
-        }
-        if (auto image_data = HTML::shown_image_data_of(element); !image_data || image_data->is_vector())
-            CSS::record_element_replaced_content_input(element);
-        Painting::push_replaced_image_paint_facts(element);
+        // NB: Any other slot names an element that shows the image data in its image box.
+        rust_html_element_shown_image_changed(static_cast<Element*>(slot));
     }
 }
 

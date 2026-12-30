@@ -18,6 +18,9 @@ use liburl_rust::{RustUrl, Url};
 
 use crate::bindings_hooks::bindings_hooks;
 use crate::css::css_pixels::CssPixels;
+use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
+use crate::css::style::replaced_content::record_replaced_content_input;
+use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
@@ -36,6 +39,7 @@ use crate::layout::used_values::OptionalCssPixels;
 use crate::painting::drawn_image::DrawnImage;
 use crate::painting::host::FfiNaturalSize;
 use crate::painting::image_content::ImageContent;
+use crate::painting::paint_changes::queue_shown_image_paint_facts;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use crate::svg::svg_image_element;
@@ -358,14 +362,8 @@ pub(crate) unsafe fn poster_frame_of(video: &NodeCell) -> Option<DecodedImageDat
 /// The C++ HTML::DecodedImageData that the element `element` shows in its image box, or none, and the natural size it
 /// shows it at, which the current pixel density of the current request of an img element corrects. None for an
 /// element that shows no image in an image box.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-pub(crate) unsafe fn shown_image_of(element: &NodeCell) -> Option<(Option<DecodedImageDataRef>, FfiNaturalSize)> {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    let (image_data, density) = shown_image_data(NodeRef::from_cell(element, &main_thread))?;
+pub(crate) fn shown_image(element: NodeRef) -> Option<(Option<DecodedImageDataRef>, FfiNaturalSize)> {
+    let (image_data, density) = shown_image_data(element)?;
     let Some(image_data) = image_data else {
         return Some((None, absent_natural_size()));
     };
@@ -394,16 +392,41 @@ pub extern "C" fn rust_html_element_shown_image_data(element: EntryNode<'_>) -> 
 
 /// How the element `element` fits the image it shows into its box, as the align and meet-or-slice of a
 /// ‘preserveAspectRatio’, which only an SVG image element lets authors change.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-pub(crate) unsafe fn shown_image_preserve_aspect_ratio(element: &NodeCell) -> (u8, u8) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    if NodeRef::from_cell(element, &main_thread).class_id() != NodeClassId::SVGImageElement {
+pub(crate) fn shown_image_preserve_aspect_ratio(element: NodeRef) -> (u8, u8) {
+    if element.class_id() != NodeClassId::SVGImageElement {
         return (crate::svg::view_box::ALIGN_X_MID_Y_MID, crate::svg::view_box::MEET);
     }
-    // SAFETY: Guaranteed by the caller.
-    unsafe { crate::svg::view_box::preserve_aspect_ratio_of(element) }
+    // SAFETY: The element is live, and whoever has a node is on the main thread.
+    unsafe { crate::svg::view_box::preserve_aspect_ratio_of(element.cell()) }
+}
+
+/// Publishes the image that the box of `element` paints.
+pub(crate) fn push_shown_image_paint_facts(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if !element.cpp_flags().has_layout_box() {
+        return;
+    }
+    if let (Some(node), Some(host)) = (
+        element.style_node_id(),
+        layout_node_arena_host(element.document(), false),
+    ) {
+        queue_shown_image_paint_facts(host, node, element);
+    }
+    request_document_repaint(main_thread, element.document(), DisplayListInvalidation::PaintCommands);
+}
+
+/// Tells `element`, a client of the image data that it shows, that the image data changed.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_element_shown_image_changed(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    if element.class_id() == NodeClassId::HTMLVideoElement {
+        html_video_element::poster_frame_changed(&mut main_thread, element);
+        return;
+    }
+    // NB: An SVG image works out its natural size again after it redraws itself or changes color scheme, while that of
+    //     a raster image stays.
+    let image_data = shown_image_data(element).and_then(|(image_data, _)| image_data);
+    if image_data.is_none_or(|image_data| image_data.facts().kind == DecodedImageKind::Vector) {
+        record_replaced_content_input(&mut main_thread, element);
+    }
+    push_shown_image_paint_facts(&mut main_thread, element);
 }

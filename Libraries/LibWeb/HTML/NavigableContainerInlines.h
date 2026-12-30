@@ -47,13 +47,12 @@ PermissionsPolicy::PermissionsPolicy create_a_permissions_policy(GC::Ptr<Navigab
 // are reported whenever they change.
 void report_content_navigable_viewport_rect(NavigableContainer&, Layout::BegunRead const&);
 
-// The natural size of the <svg> document element of the document that an embed or object element shows in its
-// content navigable, which that document's layout works out and hands over here. Its members are empty if that
-// document element is no <svg>, and there is none if the element shows no content navigable.
-Optional<CSS::SizeWithAspectRatio> natural_size_of_shown_content_document(NavigableContainer const&);
 // Where the viewport of the content navigable lies in the document of the element, whose box is given. It covers the
 // content box, but for an embed or object element whose object-fit fits an <svg> document into that.
 CSSPixelRect content_navigable_viewport_rect(NavigableContainer const&, Layout::Node const&);
+// Takes the natural size of the <svg> document element of the document that an embed or object element shows in its
+// content navigable, which that document's layout works out. Its members are empty if that document element is no
+// <svg>.
 void set_natural_size_of_content_document(NavigableContainer&, CSS::SizeWithAspectRatio const&);
 
 }

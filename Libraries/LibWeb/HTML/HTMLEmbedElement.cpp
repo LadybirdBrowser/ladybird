@@ -6,9 +6,7 @@
  */
 
 #include <LibFetch/Fetch/Fetching/Checks.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
@@ -107,14 +105,6 @@ void web_html_embed_element_end_image_request(void* image_request)
 void web_html_embed_element_update_layout(Node* embed)
 {
     embed->document().update_layout(UpdateLayoutReason::HTMLEmbedElement);
-}
-
-void web_html_embed_element_representation_changed(Node* embed)
-{
-    CSS::record_element_replaced_content_input(as<Element>(*embed));
-    // NB: The parent is a shadow root for an embed at the top of a shadow tree, so it's not always an element.
-    if (auto parent = embed->parent())
-        parent->set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason::HTMLEmbedElementRepresentationChanged);
 }
 
 }

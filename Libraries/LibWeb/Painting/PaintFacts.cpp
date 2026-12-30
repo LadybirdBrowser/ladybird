@@ -156,16 +156,6 @@ static void queue_box_image_paint_facts(Layout::Node const& layout_node, DOM::No
     Layout::RustFFI::render_state_set_row_shown_image_paint_facts(layout_node.document_host(), Layout::Node::slot_id(&layout_node), as_if<DOM::Element>(dom_node));
 }
 
-void push_replaced_image_paint_facts(DOM::Element const& element)
-{
-    if (!element.has_layout_box())
-        return;
-    queue_element_paint_facts(element, [&](auto* host, u32 style_node) {
-        Layout::RustFFI::render_state_set_element_shown_image_paint_facts(host, style_node, &element);
-    });
-    request_document_repaint(element.document(), InvalidateDisplayList::PaintCommands);
-}
-
 void push_video_paint_facts(HTML::HTMLVideoElement const& video_element)
 {
     HTML::for_each_visual_clone(video_element, [](HTML::HTMLVideoElement& clone) {

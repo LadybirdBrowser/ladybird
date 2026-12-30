@@ -12,6 +12,7 @@
 //!
 //! C++ keeps the navigables, swaps the content navigable of a container, and unloads the documents of a destroyed one.
 
+use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
@@ -38,7 +39,9 @@ use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::dispatch::{LOAD, fire_an_event};
 use crate::dom::element::as_element;
-use crate::dom::layout_invalidation::{publish_dom_paint_facts, set_needs_repaint_and_hit_test};
+use crate::dom::layout_invalidation::{
+    LayoutUpdateReason, publish_dom_paint_facts, set_needs_layout_update, set_needs_repaint_and_hit_test,
+};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DocumentLifecycleFlag;
@@ -73,8 +76,6 @@ unsafe extern "C" {
     fn web_html_embed_or_object_observe_document_activity(element: RawNodeRef) -> NonNull<c_void>;
     /// Has `observer`, a DOM::DocumentObserver, follow the node document of `element`.
     fn web_html_element_retarget_document_observer(element: RawNodeRef, observer: NonNull<c_void>);
-    /// Tells style and layout that what the box of `element` is sized from changed.
-    fn web_html_embed_or_object_natural_size_changed(element: RawNodeRef);
     fn web_html_can_load_document_with_essence(essence: ak::Span<'_, u8>) -> bool;
 }
 
@@ -608,14 +609,14 @@ pub unsafe extern "C" fn rust_html_navigable_container_set_natural_size_of_conte
     container: EntryNode<'_>,
     natural_size: &FfiNaturalSize,
 ) {
-    let (_, container) = container.enter();
+    let (mut main_thread, container) = container.enter();
     match container.class_id() {
         NodeClassId::HTMLEmbedElement => embed::set_natural_size_of_content_document(container, *natural_size),
         NodeClassId::HTMLObjectElement => object::set_natural_size_of_content_document(container, *natural_size),
         _ => return,
     }
-    // SAFETY: The container is live.
-    unsafe { web_html_embed_or_object_natural_size_changed(container) };
+    record_replaced_content_input(&mut main_thread, container);
+    set_needs_layout_update(&mut main_thread, container, LayoutUpdateReason::EmbeddedDocumentResized);
 }
 
 pub(super) fn can_load_document_with_type(type_: &MimeType) -> bool {

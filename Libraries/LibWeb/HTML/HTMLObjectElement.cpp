@@ -7,7 +7,6 @@
 
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/HTML/PotentialCORSRequest.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
@@ -102,8 +101,6 @@ void web_html_object_element_fetch(Node* node, void const* raw_url, u64 fetch_id
 void web_html_object_element_fetch_image(Node* node, void* raw_image_request)
 {
     auto& object = as<HTML::HTMLObjectElement>(*node);
-    CSS::record_element_replaced_content_input(object);
-
     auto& image_request = *static_cast<HTML::SharedResourceRequest*>(raw_image_request);
     auto steps_for = [&](ImageElementFetchEnd fetch_end) {
         return GC::create_function(GC::Heap::the(), GC::captures(object, fetch_end), [](auto& object, auto fetch_end) {
@@ -124,14 +121,6 @@ void web_html_object_element_fetch_image(Node* node, void* raw_image_request)
         request->set_service_workers_mode(Fetch::Infrastructure::Request::ServiceWorkersMode::None);
         image_request.fetch_resource(request);
     }
-}
-
-void web_html_object_element_representation_changed(Node* object)
-{
-    CSS::record_element_replaced_content_input(as<Element>(*object));
-    // NB: The parent is a shadow root for an object at the top of a shadow tree, so it's not always an element.
-    if (auto parent = object->parent())
-        parent->set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason::HTMLObjectElementUpdateLayoutAndChildObjects);
 }
 
 }

@@ -117,6 +117,7 @@ pub(crate) mod random_bases;
 pub mod reaction_application;
 pub(crate) mod records_dump;
 pub(crate) mod redundant_inline_style;
+pub(crate) mod replaced_content;
 mod resource_contexts;
 pub(crate) mod rule_cache;
 pub(crate) mod rule_writes;
