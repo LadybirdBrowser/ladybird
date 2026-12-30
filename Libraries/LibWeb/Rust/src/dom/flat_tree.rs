@@ -314,7 +314,9 @@ impl<N: Copy + PartialEq> BoundaryPlace<N> {
             child = None;
         }
 
-        let mut path = vec![container];
+        // OPTIMIZATION: Room for the ancestors of most nodes saves growing the path as they are found.
+        let mut path = Vec::with_capacity(32);
+        path.push(container);
         let mut current = container;
         loop {
             if let Some(parent) = tree.parent(current) {
@@ -323,7 +325,8 @@ impl<N: Copy + PartialEq> BoundaryPlace<N> {
             } else if let Some(parent) = tree.dom_parent(current) {
                 container = parent;
                 child = None;
-                path = vec![parent];
+                path.clear();
+                path.push(parent);
                 current = parent;
             } else {
                 break;
