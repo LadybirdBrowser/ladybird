@@ -497,6 +497,20 @@ static void update_palette(QWidget const& window, ExtensionTheme& theme, JsonObj
     if (contrast_ratio(colors.text, colors.field_focused) < 4.5f)
         colors.field_focused = colors.field;
 
+    // The address field can have the opposite lightness from the toolbar. Its buttons keep
+    // their icons as the field is hovered or focused, so choose an ink that works on all three.
+    colors.field_hover = ChromeStyle::over(colors.hover, colors.field);
+    if (contrast_ratio(colors.text, colors.field_hover) < 4.5f)
+        colors.field_hover = colors.field;
+    auto readable_in_field = [&](QColor const& ink, float minimum) {
+        return contrast_ratio(ink, colors.field) >= minimum
+            && contrast_ratio(ink, colors.field_hover) >= minimum
+            && contrast_ratio(ink, colors.field_focused) >= minimum;
+    };
+    if (!readable_in_field(colors.muted, 4.5f))
+        colors.muted = colors.text;
+    colors.field_icon = readable_in_field(colors.icon, 3.0f) ? colors.icon : colors.text;
+
     auto palette = window.palette();
     palette.setColor(QPalette::Window, colors.strip);
     palette.setColor(QPalette::Button, colors.toolbar);

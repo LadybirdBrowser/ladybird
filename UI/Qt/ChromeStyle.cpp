@@ -610,7 +610,7 @@ QString location_edit_style_sheet(QPalette const& palette)
 
     auto surface_color = over(chrome.field, chrome.toolbar);
     // Hovering the field deepens its fill a little, to show that it can be clicked.
-    auto hover_color = over(chrome.hover, surface_color);
+    auto hover_color = chrome.field_hover.isValid() ? chrome.field_hover : over(chrome.hover, surface_color);
     if (chrome.field.alpha() < 255) {
         auto hover_field = chrome.field;
         hover_field.setAlphaF(hover_field.alphaF() + 0.03f);
