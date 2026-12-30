@@ -6,6 +6,7 @@
 
 import argparse
 import json
+import os
 import runpy
 import subprocess
 import tempfile
@@ -205,6 +206,19 @@ def run_test(webdriver_binary):
             assert not recent.exists()
             assert script(retry_hidden)
             script("Temporal.Now.zonedDateTimeISO = window.realTime; delete window.realTime;")
+
+            # A time-limited clear cannot decide whether to skip an unreadable directory.
+            hidden = site / "unreadable"
+            hidden.mkdir(parents=True)
+            (hidden / "recent").touch()
+            hidden.chmod(0)
+            try:
+                if not os.access(hidden, os.R_OK):
+                    assert clear_data("cached-files") == failure
+            finally:
+                hidden.chmod(0o755)
+            assert clear_data("cached-files") == success
+            assert not site.exists()
 
             print("PASS: the settings page warns while settings can't be saved")
         finally:
