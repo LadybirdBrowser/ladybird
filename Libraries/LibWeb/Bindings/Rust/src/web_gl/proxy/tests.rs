@@ -133,6 +133,7 @@ struct MockReplayer {
     shared_command_buffer: RefCell<Option<MockMemory>>,
     last_published_flush_sequence_number: Cell<u64>,
     refuses_shared_memory: Cell<bool>,
+    is_gone: Cell<bool>,
     executes_at_once: Cell<bool>,
     wait_succeeds: Cell<bool>,
     sync_replies: RefCell<VecDeque<Vec<u8>>>,
@@ -150,6 +151,7 @@ impl MockReplayer {
             shared_command_buffer: RefCell::new(None),
             last_published_flush_sequence_number: Cell::new(0),
             refuses_shared_memory: Cell::new(false),
+            is_gone: Cell::new(false),
             executes_at_once: Cell::new(true),
             wait_succeeds: Cell::new(true),
             sync_replies: RefCell::new(VecDeque::new()),
@@ -252,11 +254,12 @@ impl Transport for MockTransport {
         self.replayer.called(Call::DestroyContext);
     }
 
-    fn set_shared_command_buffer(&self, buffer: &MockMemory) {
+    fn set_shared_command_buffer(&self, buffer: &MockMemory) -> bool {
         self.replayer.shared_command_buffer.replace(Some(buffer.clone()));
         self.replayer.last_published_flush_sequence_number.set(0);
         self.replayer
             .called(Call::SetSharedCommandBuffer { size: buffer.len() });
+        !self.replayer.is_gone.get()
     }
 
     fn send_commands_from_shared_buffer(
@@ -1507,6 +1510,30 @@ fn a_call_of_the_transport_can_mark_the_context_lost() {
     });
     assert!(recorder.is_lost());
     transport_loses_the_context(false);
+}
+
+#[test]
+fn a_context_whose_replayer_is_gone_from_the_start_is_lost() {
+    let gone_replayer = MockReplayer::new();
+    gone_replayer.is_gone.set(true);
+    assert!(gone_replayer.recorder(SMALL_CAPACITY).is_lost());
+
+    let recorder = MockReplayer::new().recorder(SMALL_CAPACITY);
+    assert!(!recorder.is_lost());
+    recorder.set_lost();
+    recorder.restore(MockTransport {
+        replayer: Rc::clone(&gone_replayer),
+    });
+    assert!(recorder.is_lost());
+    gone_replayer.take_calls();
+    record_viewport(&recorder);
+    recorder.flush_commands();
+    assert_eq!(gone_replayer.take_calls(), []);
+
+    recorder.restore(MockTransport {
+        replayer: MockReplayer::new(),
+    });
+    assert!(!recorder.is_lost());
 }
 
 #[test]

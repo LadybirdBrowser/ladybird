@@ -21,6 +21,11 @@
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 
+extern "C" {
+
+void web_webgl_lose_context_of_canvas(u64 canvas_id);
+}
+
 namespace Web::Compositor {
 
 static CompositorConnectionClient& client_of(void* client)
@@ -116,6 +121,7 @@ ErrorOr<NonnullRefPtr<CompositorConnection>> CompositorConnection::create(IPC::C
         .animated_content_moved_under_pointer = animated_content_moved_under_pointer,
         .overlay_scrollbar_visibility_changed = overlay_scrollbar_visibility_changed,
         .paint_contexts_for_screenshot = paint_contexts_for_screenshot,
+        .did_lose_webgl_context = web_webgl_lose_context_of_canvas,
         .placeholder_canvas_committed = [](u64 canvas_id, Gfx::IntSize size, bool origin_clean) { HTML::placeholder_canvas_frame_committed(canvas_id, size, origin_clean); },
     };
     CompositorConnection const* connection = nullptr;

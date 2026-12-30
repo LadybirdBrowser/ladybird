@@ -192,6 +192,8 @@ Optional<Gfx::IntSize> CanvasHost::read_back_webgl_drawing_buffer(Compositing::C
     auto& gl_context = webgl_context(canvas_id);
     gl_context.make_current();
     gl_context.flush_drawing_buffer();
+    if (gl_context.is_lost())
+        return {};
     auto surface = from_presented_frame ? gl_context.presented_surface() : gl_context.drawing_buffer_surface();
     if (!surface)
         return {};
