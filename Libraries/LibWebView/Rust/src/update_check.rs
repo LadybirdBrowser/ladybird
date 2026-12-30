@@ -90,15 +90,17 @@ fn contains_string(array: Option<&Value>, string: &str) -> bool {
         .is_some_and(|values| values.iter().any(|value| value.as_str() == Some(string)))
 }
 
+fn objects_of<'a>(object: &'a Map<String, Value>, key: &str) -> impl Iterator<Item = &'a Map<String, Value>> {
+    let values = object.get(key).and_then(Value::as_array);
+    values.into_iter().flatten().filter_map(Value::as_object)
+}
+
 /// A system without a version_id, such as Arch Linux, is a rolling release that installs the package on any version.
 fn repository_installs_on(repository: &Map<String, Value>, system: &SystemDescription, architecture: &str) -> bool {
     let Some(system_id) = system.os_release.id.as_deref() else {
         return false;
     };
-    let Some(systems) = repository.get("systems").and_then(Value::as_array) else {
-        return false;
-    };
-    systems.iter().filter_map(Value::as_object).any(|entry| {
+    objects_of(repository, "systems").any(|entry| {
         string_member(entry, "id") == Some(system_id)
             && string_member(entry, "version_id")
                 .is_none_or(|version_id| system.os_release.version_id.as_deref() == Some(version_id))
@@ -117,11 +119,6 @@ fn runs_on_macos_version(download: &Map<String, Value>, macos_version: Option<&s
 
 fn architecture_name(system: &SystemDescription) -> Option<&'static str> {
     system.install_method.traits().architecture_name(system.architecture)
-}
-
-fn downloads_of(release: &Map<String, Value>) -> impl Iterator<Item = &Map<String, Value>> {
-    let downloads = release.get("downloads").and_then(Value::as_array);
-    downloads.into_iter().flatten().filter_map(Value::as_object)
 }
 
 fn name_ends_with(download: &Map<String, Value>, extension: &str) -> bool {
@@ -184,7 +181,7 @@ fn artifact_for_system(release: &Map<String, Value>, system: &SystemDescription)
         InstallMethod::Installer => ".exe",
         _ => "",
     };
-    downloads_of(release)
+    objects_of(release, "downloads")
         .find(|download| is_download_for_system(download, system) && name_ends_with(download, extension))
         .and_then(|download| parse_artifact(download, system.install_method))
 }
@@ -198,7 +195,7 @@ fn release_installs_on(release: &Map<String, Value>, system: &SystemDescription)
 
     match system.install_method {
         InstallMethod::AppBundle | InstallMethod::AppImage | InstallMethod::Installer | InstallMethod::Manual => {
-            downloads_of(release).any(|download| is_download_for_system(download, system))
+            objects_of(release, "downloads").any(|download| is_download_for_system(download, system))
         }
         InstallMethod::Deb | InstallMethod::Pacman | InstallMethod::Rpm => repository_and_architecture
             .is_some_and(|(repository, architecture)| repository_installs_on(repository, system, architecture)),
