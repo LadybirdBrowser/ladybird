@@ -20,7 +20,6 @@
 #include <LibWeb/CSS/StyleProperty.h>
 #include <LibWeb/DOM/ChildNode.h>
 #include <LibWeb/DOM/ElementData.h>
-#include <LibWeb/DOM/NonDocumentTypeChildNode.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/QualifiedName.h>
 #include <LibWeb/Export.h>
@@ -76,7 +75,6 @@ enum class FullscreenRequester : u8 {
 class WEB_API AK_COMPACT_EMPTY_BASES Element
     : public ParentNode
     , public ChildNode<Element>
-    , public NonDocumentTypeChildNode<Element>
     , public Animations::Animatable {
     GC_CELL(Element, ParentNode);
 

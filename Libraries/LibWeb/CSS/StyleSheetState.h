@@ -94,8 +94,6 @@ public:
 
     Optional<::URL::URL> style_resource_base_url() const;
 
-    bool constructed() const { return m_native_sheet.flag(RustStyleSheet::Flag::Constructed); }
-
     void set_constructor_document(GC::Ptr<DOM::Document const>);
 
     // The text the sheet was parsed from, which its parse shares between the documents it serves.
@@ -127,16 +125,10 @@ public:
     //         See fetch_a_style_resource().
     Optional<ReferrerPolicy::ReferrerPolicy> fetched_referrer_policy() const { return m_fetched_referrer_policy; }
 
-    Utf16String const& title() const;
-    void set_title(Utf16String);
-
-    RustMediaList const& native_media_list() const { return m_native_sheet.media(); }
     void set_media(Utf16View);
 
     bool is_origin_clean() const { return m_native_sheet.flag(RustStyleSheet::Flag::OriginClean); }
     void set_origin_clean(bool origin_clean) { m_native_sheet.set_flag(RustStyleSheet::Flag::OriginClean, origin_clean); }
-
-    bool disabled() const { return m_native_sheet.flag(RustStyleSheet::Flag::Disabled); }
 
     StyleSheetState* parent_style_sheet() { return m_parent_style_sheet.ptr(); }
     StyleSheetState const* parent_style_sheet() const { return m_parent_style_sheet.ptr(); }
