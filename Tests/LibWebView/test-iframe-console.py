@@ -71,9 +71,6 @@ def main():
                 client.send({"to": watcher, "type": "watchResources", "resourceTypes": ["console-message"]})
                 client.receive_matching(lambda packet: message_logged("logged by the iframe at load") is not None)
 
-                # What the iframe logs afterward arrives as it comes, with objects the client can expand. The server
-                # replaces the frame target when a load finishes, and the old target's object actors go with it; the
-                # root actor answers a request to one of them with unknownActor, so log a fresh object then.
                 def expand_logged_object():
                     for attempt in range(5):
                         text = f"logged by the iframe later ({attempt})"
@@ -87,13 +84,8 @@ def main():
 
                         actor = grip["actor"]
                         client.send({"to": actor, "type": "prototypeAndProperties"})
-                        reply = client.receive_matching(
-                            lambda packet, actor=actor: (
-                                packet.get("from") == actor
-                                or (packet.get("error") == "unknownActor" and f"'{actor}'" in packet.get("message", ""))
-                            )
-                        )
-                        if reply.get("from") == actor:
+                        reply = client.receive_matching(lambda packet, actor=actor: packet.get("from") == actor)
+                        if reply.get("error") != "unknownActor":
                             return reply
                     raise AssertionError("The logged object's actor went away five times")
 

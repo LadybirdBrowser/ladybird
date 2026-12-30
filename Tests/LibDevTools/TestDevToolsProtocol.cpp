@@ -1280,6 +1280,10 @@ public:
     virtual void evaluate_javascript_in_debugger_frame(DevTools::TabDescription const&, u64 frame_id, String const& source_text, OnDebuggerEvaluationComplete on_complete) const override
     {
         ++evaluate_javascript_in_debugger_frame_call_count;
+        if (defer_evaluation) {
+            pending_evaluation = move(on_complete);
+            return;
+        }
         last_debugger_frame_id = frame_id;
         last_debugger_evaluation_source = source_text;
         if (debugger_evaluation_error.has_value()) {
@@ -1298,6 +1302,10 @@ public:
     virtual void evaluate_javascript(DevTools::TabDescription const&, String const& script, OnScriptEvaluationComplete on_complete) const override
     {
         last_evaluated_script = script;
+        if (fail_console_evaluation) {
+            on_complete(Error::from_string_literal("Request canceled"));
+            return;
+        }
         on_complete(console_evaluation_result);
     }
 
@@ -1701,6 +1709,9 @@ public:
     bool fail_retrieve_sources { false };
     bool defer_properties { false };
     mutable OnDebuggerObjectPropertiesReceived pending_properties;
+    bool fail_console_evaluation { false };
+    bool defer_evaluation { false };
+    mutable OnDebuggerEvaluationComplete pending_evaluation;
     bool defer_environment { false };
     mutable OnDebuggerEnvironmentsReceived pending_environment;
     mutable size_t retrieve_sources_call_count { 0 };
@@ -3121,6 +3132,65 @@ TEST_CASE(debugger_answers_property_requests_after_resume)
         EXPECT_EQ(messages[0].get_string("error"sv).value(), "unknownActor"sv);
     session->delegate.pending_properties(WebView::DebuggerObjectProperties {});
     EXPECT(client.take_messages_from(object).is_empty());
+}
+
+static void expect_evaluation_error(ProtocolClient& client, StringView console, StringView result_id)
+{
+    auto messages = client.take_messages_from(console);
+    EXPECT_EQ(messages.size(), 1u);
+    if (messages.size() != 1)
+        return;
+    EXPECT_EQ(messages[0].get_string("type"sv).value(), "evaluationResult"sv);
+    EXPECT_EQ(messages[0].get_string("resultID"sv).value(), result_id);
+    EXPECT(messages[0].get_bool("hasException"sv).value());
+}
+
+TEST_CASE(debugger_evaluation_finishes_when_the_frame_or_target_goes_away)
+{
+    for (bool replace_target : { false, true }) {
+        auto session = create_session();
+        auto& client = *session->client;
+        (void)client.read_message();
+        auto target = get_frame_target(client, actor_from(get_tab(client), "actor"sv));
+        auto console = actor_from(target, "consoleActor"sv);
+        (void)client.request(actor_from(target, "threadActor"sv), "attach"sv);
+        auto frame = pause_debugger(*session);
+
+        session->delegate.defer_evaluation = true;
+        JsonObject request;
+        request.set("to"sv, console);
+        request.set("type"sv, "evaluateJSAsync"sv);
+        request.set("frameActor"sv, frame);
+        request.set("text"sv, "count"sv);
+        auto result_id = actor_from(client.request(move(request)), "resultID"sv);
+        if (replace_target) {
+            session->delegate.emit_navigation();
+            spin_until(session->loop, [&] { return !session->server->actor_registry().contains(console); });
+            expect_evaluation_error(client, console, result_id);
+            session->delegate.pending_evaluation("Request canceled"_string);
+            EXPECT(client.take_messages_from(console).is_empty());
+        } else {
+            emit_debugger_pause(*session, 2);
+            session->delegate.pending_evaluation(WebView::DebuggerEvaluationResult {});
+            expect_evaluation_error(client, console, result_id);
+        }
+    }
+}
+
+TEST_CASE(console_evaluation_reports_page_errors)
+{
+    auto session = create_session();
+    auto& client = *session->client;
+    (void)client.read_message();
+    auto target = get_frame_target(client, actor_from(get_tab(client), "actor"sv));
+    auto console = actor_from(target, "consoleActor"sv);
+    session->delegate.fail_console_evaluation = true;
+    JsonObject request;
+    request.set("to"sv, console);
+    request.set("type"sv, "evaluateJSAsync"sv);
+    request.set("text"sv, "document.title"sv);
+    auto result_id = actor_from(client.request(move(request)), "resultID"sv);
+    expect_evaluation_error(client, console, result_id);
 }
 
 TEST_CASE(debugger_source_error_does_not_block_the_next_reply)
