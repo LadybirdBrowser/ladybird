@@ -43,11 +43,6 @@ CSS::RustStyleValueHandle parse_css_value(CSS::Parser::ParsingParams const& cont
     return CSS::Parser::Parser { context }.parse_as_css_value(string, property_id);
 }
 
-CSS::RustStyleValueHandle parse_css_descriptor(CSS::Parser::ParsingParams const& parsing_params, CSS::AtRuleID at_rule_id, CSS::DescriptorID descriptor_id, Utf16View string)
-{
-    return CSS::Parser::Parser { parsing_params }.parse_as_descriptor_value(string, at_rule_id, descriptor_id);
-}
-
 Optional<CSS::RustRule> parse_css_rule(CSS::Parser::ParsingParams const& context, Utf16View css_text)
 {
     return CSS::Parser::Parser { context }.parse_as_css_rule(css_text);

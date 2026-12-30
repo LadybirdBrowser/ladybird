@@ -27,7 +27,7 @@ use crate::css::parser::arbitrary_substitution::SubstitutionFunctionsPresence;
 use crate::css::parser::arbitrary_substitution::collect_arbitrary_substitution_function_presence;
 use crate::css::parser::descriptor_parser::parse_descriptor_text;
 use crate::css::parser::query_parser::{parse_supports_condition_handle, supports_query_matches};
-use crate::css::parser::syntax::{SyntaxNode, rust_parse_syntax};
+use crate::css::parser::syntax::{SyntaxNode, parse_syntax, parse_with_syntax};
 use crate::css::parser::value_parser::{
     ParseContext, RandomFunctionIndex, component_values_from_source, is_css_wide_keyword,
     parse_entire_css_primitive_from_source, parse_standalone_property_value, round_to_nearest_integer,
@@ -1098,36 +1098,31 @@ pub fn zero_is_a_length(property: &ak::Utf16String, is_integer: bool) -> bool {
 }
 
 /// A syntax definition, https://drafts.css-houdini.org/css-properties-values-api/#syntax-strings
-pub struct RegisteredSyntax(*const core::ffi::c_void);
+pub struct RegisteredSyntax(Arc<SyntaxNode>);
 
 impl RegisteredSyntax {
     /// https://drafts.css-houdini.org/css-properties-values-api/#consume-syntax-definition
     pub fn parse(syntax: &ak::Utf16String) -> Option<Self> {
-        let parsed = rust_parse_syntax(FfiUtf16View::from_input(syntax.as_units().into()), true);
-        (!parsed.is_null()).then(|| Self(parsed))
+        parse_syntax(&syntax.to_utf16(), true).map(|syntax| Self(Arc::new(syntax)))
     }
 
     pub fn is_universal(&self) -> bool {
-        // SAFETY: The syntax tree is live.
-        unsafe { &*self.0.cast::<SyntaxNode>() }.is_universal()
+        self.0.is_universal()
     }
 
-    pub fn as_ptr(&self) -> *const core::ffi::c_void {
-        self.0
+    /// The text parsed with the syntax, unless that fails.
+    /// https://drafts.csswg.org/css-values-5/#parse-with-a-syntax
+    pub fn parse_value(&self, text: &ak::Utf16String) -> Option<RetainedStyleValue> {
+        let random_function_index = RandomFunctionIndex::new(0);
+        let context = ParseContext {
+            random_function_index: Some(&random_function_index),
+            ..ParseContext::default()
+        };
+        parse_with_syntax(&context, &text.to_utf16(), &self.0).map(RetainedStyleValue::from_owned)
     }
 
     pub fn into_arc(self) -> Arc<SyntaxNode> {
-        let pointer = self.0;
-        core::mem::forget(self);
-        // SAFETY: This owned one strong reference to the syntax tree, which the result takes.
-        unsafe { Arc::from_raw(pointer.cast()) }
-    }
-}
-
-impl Drop for RegisteredSyntax {
-    fn drop(&mut self) {
-        // SAFETY: This owns one strong reference to the syntax tree.
-        drop(unsafe { Arc::from_raw(self.0.cast::<SyntaxNode>()) });
+        self.0
     }
 }
 
@@ -1141,9 +1136,6 @@ impl RetainedStyleValue {
 
 /// The value of the text for the descriptor of the at-rule, with no document to parse it for.
 pub fn parse_value_for_descriptor(at_rule: u8, name: &str, css_text: &ak::Utf16String) -> Option<RetainedStyleValue> {
-    if css_text.is_empty() {
-        return None;
-    }
     let name: Vec<u16> = name.encode_utf16().collect();
     parse_descriptor_text(at_rule, &name, &css_text.to_utf16()).map(RetainedStyleValue::from_arc)
 }

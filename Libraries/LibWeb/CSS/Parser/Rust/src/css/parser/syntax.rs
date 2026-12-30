@@ -6,7 +6,6 @@
 
 use crate::css::css_enums::{keyword, keyword_from_ascii_case_insensitive};
 use crate::css::css_tokenizer::{TokenizerInput, filter_code_points, tokenize_for_parser};
-use crate::css::ffi_support::{FfiUtf16View, OwnedArc};
 use crate::css::parser::arbitrary_substitution::{
     SubstitutionFunctionsPresence, collect_arbitrary_substitution_function_presence, declaration_value_is_valid,
 };
@@ -17,14 +16,12 @@ use crate::css::parser::lexer::{Kind, Lexer, flag};
 use crate::css::parser::token_stream::TokenStream;
 use crate::css::parser::transforms_effects_parser::{parse_transform, parse_transform_function};
 use crate::css::parser::value_parser::{
-    FfiParseStatus, ParseContext, is_valid_custom_ident, parse_custom_ident_value, parse_string_value,
-    parse_syntax_numeric_value, parse_url_value, unresolved_value, unresolved_value_from_component_values, value_list,
+    ParseContext, is_valid_custom_ident, parse_custom_ident_value, parse_string_value, parse_syntax_numeric_value,
+    parse_url_value, unresolved_value, unresolved_value_from_component_values, value_list,
 };
 use crate::css::property_metadata::property_id;
 use crate::css::serialize::{StringUnits, TextSink, serialize_an_identifier};
 use crate::css::style_value::{CssString, StyleValueData};
-use std::ffi::c_void;
-use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyntaxType {
@@ -451,28 +448,6 @@ pub fn parse_with_syntax_component_values(
     (!tokens.has_next_token()).then_some(parsed)
 }
 
-/// Parses a complete CSS syntax definition and returns an opaque syntax tree.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_syntax(source: FfiUtf16View, limit_ident_to_custom_ident: bool) -> *const c_void {
-    let Some(source) = source.to_utf16() else {
-        return std::ptr::null();
-    };
-    let Some(syntax) = parse_syntax(&source, limit_ident_to_custom_ident) else {
-        return std::ptr::null();
-    };
-    Arc::into_raw(Arc::new(syntax)).cast()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_syntax_retain(syntax: crate::css::ffi_support::ArcRef<'_, SyntaxNode>) -> *const SyntaxNode {
-    Arc::into_raw(syntax.to_arc())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_syntax_release(syntax: OwnedArc<SyntaxNode>) {
-    drop(syntax);
-}
-
 pub fn syntax_value_is_list(syntax: &SyntaxNode, value: &StyleValueData) -> bool {
     match syntax {
         SyntaxNode::Multiplier { .. } => true,
@@ -488,40 +463,6 @@ pub fn syntax_value_is_list(syntax: &SyntaxNode, value: &StyleValueData) -> bool
         }
         _ => false,
     }
-}
-
-/// Serializes a syntax handle into an owned native `AK::Utf16String`, which C++ must adopt.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_syntax_serialize(syntax: &SyntaxNode) -> usize {
-    let mut sink = TextSink::new();
-    serialize_syntax(syntax, &mut sink);
-    crate::css::serialize::sink_into_raw(sink)
-}
-
-/// Parses a CSS value against a registered syntax and returns one strong style-value handle.
-///
-/// # Safety
-/// The pointers `context` holds must remain readable for their accompanying lengths during this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_parse_with_syntax(
-    context: Option<&ParseContext>,
-    source: FfiUtf16View,
-    syntax: Option<&SyntaxNode>,
-    out_status: Option<&mut FfiParseStatus>,
-) -> *const c_void {
-    let (Some(context), Some(syntax), Some(out_status)) = (context, syntax, out_status) else {
-        return std::ptr::null();
-    };
-    let Some(source) = source.to_utf16() else {
-        *out_status = FfiParseStatus::Invalid;
-        return std::ptr::null();
-    };
-    let Some(parsed) = parse_with_syntax(context, &source, syntax) else {
-        *out_status = FfiParseStatus::Invalid;
-        return std::ptr::null();
-    };
-    *out_status = FfiParseStatus::Parsed;
-    crate::css::style_value_arc::StyleValueArc::into_raw(crate::css::style_value_arc::StyleValueArc::new(parsed)).cast()
 }
 
 impl SyntaxNode {
@@ -593,11 +534,17 @@ mod tests {
     fn rejects_invalid_syntax() {
         for source in [
             b"".as_slice(),
+            b" ",
             b"<unknown>",
+            b"<length",
             b"<transform-list>+",
+            b"<transform-list>#",
             b"<length> +",
+            b"<length> <color>",
             b"<length> || <color>",
             b"<length> |",
+            b"* | *",
+            b"two words",
             b"inherit",
         ] {
             assert_eq!(

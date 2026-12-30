@@ -8,8 +8,6 @@
 #include <AK/StringBuilder.h>
 #include <LibWeb/CSS/Parser/ErrorReporter.h>
 #include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CSS/Parser/RustSyntaxHandle.h>
-#include <LibWeb/CSS/Parser/SyntaxParsing.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
@@ -64,33 +62,6 @@ Parser::ParseContextStorage::ParseContextStorage(Parser& parser, ParseContextMod
 Parser::ParseContextStorage Parser::make_parse_context(ParseContextMode mode, Optional<PropertyID> direct_property_context)
 {
     return ParseContextStorage { *this, mode, direct_property_context };
-}
-
-Optional<RustSyntaxHandle> parse_as_syntax(Utf16View source, LimitSingleComponentIdentToCustomIdent limit_single_component_ident_to_custom_ident)
-{
-    auto syntax = ValueParserFFI::rust_parse_syntax(ffi_utf16_view(source), limit_single_component_ident_to_custom_ident == LimitSingleComponentIdentToCustomIdent::Yes);
-    if (!syntax)
-        return {};
-    return RustSyntaxHandle { syntax };
-}
-
-RustStyleValueHandle parse_with_a_syntax(ParsingParams const& parsing_params, Utf16View input, RustSyntaxHandle const& syntax)
-{
-    return Parser { parsing_params }.parse_with_a_syntax(input, syntax);
-}
-
-// https://drafts.csswg.org/css-values-5/#parse-with-a-syntax
-RustStyleValueHandle Parser::parse_with_a_syntax(Utf16View source, RustSyntaxHandle const& syntax)
-{
-    auto context = make_parse_context(ParseContextMode::RegisteredSyntax);
-    ValueParserFFI::FfiParseStatus status { ValueParserFFI::FfiParseStatus::Invalid };
-    auto parsed = ValueParserFFI::rust_parse_with_syntax(
-        &context.context,
-        ffi_utf16_view(source), syntax.data(), &status);
-    if (status != ValueParserFFI::FfiParseStatus::Parsed)
-        return RustStyleValueHandle { StyleValueFFI::rust_style_value_create_guaranteed_invalid() };
-    VERIFY(parsed);
-    return RustStyleValueHandle { static_cast<StyleValueFFI::StyleValueData const*>(parsed) };
 }
 
 RustStyleValueHandle Parser::parse_as_css_value(Utf16View source, PropertyID property_id)

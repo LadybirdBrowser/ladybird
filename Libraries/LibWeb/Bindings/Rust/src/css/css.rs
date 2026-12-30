@@ -13,7 +13,7 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libweb_rust::custom_property_registration;
 use libweb_rust::dom::node::NodeCell;
-use libweb_rust::typed_om::{self, RegisteredSyntax, RetainedStyleValue};
+use libweb_rust::typed_om::{self, RegisteredSyntax};
 
 use super::css_rule::RuleText;
 use super::css_unit_value::CSSUnitValue;
@@ -24,14 +24,8 @@ use crate::bindings::interface::Ref;
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 
-unsafe extern "C" {
-    fn web_css_namespace_parse_initial_value_descriptor(document: *mut c_void, value: usize) -> *const c_void;
-    fn web_css_namespace_parse_with_a_syntax(
-        document: *mut c_void,
-        value: usize,
-        syntax: *const c_void,
-    ) -> *const c_void;
-}
+// The Web::CSS::AtRuleID of @property.
+const PROPERTY_AT_RULE: u8 = 2;
 
 // https://drafts.css-houdini.org/css-properties-values-api-1/#dictdef-propertydefinition
 pub(crate) struct PropertyDefinition {
@@ -39,11 +33,6 @@ pub(crate) struct PropertyDefinition {
     pub(crate) syntax: Utf16String,
     pub(crate) inherits: bool,
     pub(crate) initial_value: Option<Utf16String>,
-}
-
-fn optional_style_value(pointer: *const c_void) -> Option<RetainedStyleValue> {
-    // SAFETY: C++ hands over a strong reference to a style value.
-    (!pointer.is_null()).then(|| unsafe { RetainedStyleValue::from_raw(pointer) })
 }
 
 /// https://drafts.csswg.org/cssom-view/#enumdef-scrollbehavior
@@ -197,10 +186,7 @@ impl CSS {
             (true, Some(initial_value)) => {
                 // AD-HOC: Parse this as the equivalent descriptor value in order to disallow arbitrary substitution
                 //         functions.
-                // SAFETY: The document is live, and this hands over a reference to the string.
-                let parsed = optional_style_value(unsafe {
-                    web_css_namespace_parse_initial_value_descriptor(document, initial_value.into_raw())
-                });
+                let parsed = typed_om::parse_value_for_descriptor(PROPERTY_AT_RULE, "initial-value", &initial_value);
 
                 // If this fails, throw a SyntaxError and exit this algorithm.
                 // Otherwise, let parsed initial value be the parsed result.
@@ -217,20 +203,11 @@ impl CSS {
             (false, Some(initial_value)) => {
                 // NB: We don't need to worry about explicitly rejecting arbitrary substitution functions here since all
                 //     supported syntaxes implicitly reject them
-                // SAFETY: The document and the syntax are live, and this hands over a reference to the string.
-                let parsed = optional_style_value(unsafe {
-                    web_css_namespace_parse_with_a_syntax(
-                        document,
-                        initial_value.into_raw(),
-                        syntax_definition.as_ptr(),
-                    )
-                });
+                let parsed = syntax_definition.parse_value(&initial_value);
 
                 // If this fails, throw a SyntaxError and exit this algorithm.
                 // Otherwise, let parsed initial value be the parsed result.
-                let parsed = parsed
-                    .filter(|value| !value.is_guaranteed_invalid())
-                    .ok_or_else(|| Exception::dom("SyntaxError", "Invalid initial value"))?;
+                let parsed = parsed.ok_or_else(|| Exception::dom("SyntaxError", "Invalid initial value"))?;
 
                 // If parsed initial value is not computationally independent, throw a SyntaxError and exit this
                 // algorithm.

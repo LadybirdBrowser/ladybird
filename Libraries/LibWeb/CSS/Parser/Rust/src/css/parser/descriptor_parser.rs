@@ -33,7 +33,6 @@ use crate::css::style_value::StyleValueBox;
 use crate::css::style_value::{CssString, RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
 use crate::css::value_codes::VALUE_TYPE_PERCENTAGE;
-use std::ffi::c_void;
 
 #[derive(Clone)]
 pub(crate) struct ParsedDescriptor {
@@ -648,33 +647,6 @@ fn parse_descriptor_components(
         id: metadata.id,
         value: StyleValueArc::new(value),
     })
-}
-
-/// Parses one descriptor value and returns retained Rust style-value data.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_css_descriptor(
-    context: Option<&ParseContext>,
-    at_rule: u8,
-    name: FfiUtf16View,
-    source: FfiUtf16View,
-) -> *const c_void {
-    let Some(context) = context else {
-        return std::ptr::null();
-    };
-    let Some(name) = name.units() else {
-        return std::ptr::null();
-    };
-    let Some(source) = source.units() else {
-        return std::ptr::null();
-    };
-    let Some((values, source_units)) = declaration_value_with_source(source) else {
-        return std::ptr::null();
-    };
-    let mut name_units = Vec::with_capacity(name.len());
-    name.append_to(&mut name_units);
-    parse_descriptor(context, at_rule, &name_units, &values, &source_units)
-        .map(|descriptor| StyleValueArc::into_raw(descriptor.value).cast::<c_void>())
-        .unwrap_or(std::ptr::null())
 }
 
 // INTEROP: Keep accepting comments between unicode-range components in CSSStyleDeclaration.setProperty()

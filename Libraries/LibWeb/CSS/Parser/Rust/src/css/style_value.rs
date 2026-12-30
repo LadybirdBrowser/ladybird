@@ -3600,11 +3600,6 @@ pub(crate) fn style_value_grid_track_size_list_single_size(data: &StyleValueData
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_create_guaranteed_invalid() -> *const StyleValueData {
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::GuaranteedInvalid))
-}
-
 /// An unresolved value of the borrowed token source, which keeps its text as it is written.
 pub(crate) fn unresolved_style_value_from_source(
     token_source: TokenizerInput<'_>,
