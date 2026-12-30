@@ -344,8 +344,6 @@ pub enum InputStep {
     ListenForPickerIndicatorClick,
     /// Tells the page that the target, the focused area, takes other text from input methods.
     InputMethodContextChanged,
-    /// Whether the style engine records the state changes of the target.
-    CanRecordStateChanges,
     /// Publishes what the type attribute state of the target, which just changed, decides for its painting.
     TypeStateChanged,
 }

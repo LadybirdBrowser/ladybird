@@ -42,26 +42,11 @@ class StyleEngine;
 // the document's style node identity, which is the parent every top-level child names.
 WEB_API void record_document_tree_tracked(DOM::Document&);
 
-// The hover moves to the element `node` is, or is inside of, or off the document for none.
-
-// Called once every element of a shadow tree has recorded its own removal, so nothing still names
-// the root as a parent. A shadow root's identity follows its host's lifetime: keeping it across a
-// move to another document would name an identity that document's engine never minted.
-
 // The host of the style engine an element's facts are recorded into, once the element has taken its style node
 // identity, or null.
 Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element&);
 // Called where what an element gives the natural size of its replaced content moves.
 WEB_API void record_element_replaced_content_input(DOM::Element&);
-// Called where an effect takes keyframes or a target: ahead of the read that samples it, as an attr() in the keyframes
-// needs the attributes it names handed over before then.
-
-// Called for each element whose pseudo-class state actually changed, with the value it changed to.
-// Only the states StyleEngine models as facts are recorded; the rest arrive when it models them.
-WEB_API bool can_record_element_state_change(DOM::Element&);
-// Whether nothing reads the validity of the element, which notes it as withheld from the engine.
-WEB_API bool element_validity_is_withheld(DOM::Element&);
-WEB_API void defer_validity_states(DOM::Element&);
 
 // Called before each style flush. The user-agent and user origins have no sheet list to announce
 // themselves from, so the engine is told about them from here.

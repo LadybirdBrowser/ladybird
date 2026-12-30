@@ -407,8 +407,7 @@ pub(crate) fn document_host_learn_selector_requirements(host: &DocumentHost, rea
 /// Whether the host knows that no selector of the engine tests `:valid`, `:invalid`, `:user-valid`, `:user-invalid`,
 /// `:in-range` or `:out-of-range`, which spares it checking the constraints of a control as its value moves. Where it
 /// does, it notes that it withheld a control's validity from the engine.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_withholds_validity(host: &DocumentHost) -> bool {
+pub(crate) fn withholds_validity(host: &DocumentHost) -> bool {
     let is_known_untested = host.known_selectors_test_validity() == Some(false);
     if is_known_untested {
         host.engine_memo().validity_state_is_withheld.set(true);

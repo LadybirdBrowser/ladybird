@@ -15,12 +15,13 @@ use crate::css::element_states::{
     ValidityState, element_matches_state, element_range_state, elements_that_have_the_focus, focus_within_chain,
     matches_focus_within, user_validity_state, validity_state,
 };
+use crate::css::style::arrivals::waiting_element_state_change_matters;
 use crate::css::style::bridge::FfiStateFact;
-use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::css::style::dom_inputs::{published_host, record_element_state_changed};
+use crate::css::style::host_atoms::withholds_validity;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::language_inputs::invalidate_style_after_directionality_change;
 use crate::dom::element::as_element;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
@@ -38,17 +39,9 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-unsafe extern "C" {
-    /// Has the style engine hear the validity states `element` now has, where something may read them.
-    fn web_css_record_validity_states(element: &NodeCell);
-    /// Has the style engine hear the validity states `element` has once the style is next updated, where something may
-    /// read them.
-    fn web_css_defer_validity_states(element: &NodeCell);
-}
-
 /// Has the style engine hear the validity states `element` now has: `:valid`, `:invalid`, their user-interacted
 /// counterparts, and for an input element, `:in-range` and `:out-of-range`.
-pub(crate) fn record_validity_state_facts(main_thread: &mut MainThread<'_>, element: NodeRef) {
+fn record_validity_state_facts(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let validity = validity_state(main_thread, element);
     record_element_state_changed(element, FfiStateFact::Valid, validity == ValidityState::Valid);
     record_element_state_changed(element, FfiStateFact::Invalid, validity == ValidityState::Invalid);
@@ -371,30 +364,72 @@ fn is_form_or_fieldset(node: NodeRef) -> bool {
 // NB: A control leaving the tree takes its constraints with it, so the form and the fieldsets it was under answer
 //     differently for `:valid`/`:invalid` without anything about them having moved. The control is gone by the time
 //     this runs, so the containers are reached from where it was.
-pub(crate) fn invalidate_after_form_control_left(_: &mut MainThread<'_>, old_ancestor: NodeRef) {
+pub(crate) fn invalidate_after_form_control_left(main_thread: &mut MainThread<'_>, old_ancestor: NodeRef) {
     for ancestor in once(old_ancestor).chain(old_ancestor.ancestors()) {
         if is_form_or_fieldset(ancestor) {
-            // SAFETY: The element is live.
-            unsafe { web_css_defer_validity_states(ancestor.cell()) };
+            defer_validity_states(main_thread, ancestor);
         }
     }
 }
 
-pub(crate) fn record_validity_states(element: NodeRef) {
-    // SAFETY: The element is live.
-    unsafe { web_css_record_validity_states(element.cell()) };
+/// Whether the style engine hears of the states that `element` takes.
+pub(crate) fn can_record_state_changes(element: NodeRef) -> bool {
+    // An element whose initial features are pending publishes its current state when those features are recorded.
+    // A state an element waiting in a display:none subtree takes matters where a `:has()` argument may reach the
+    // element by a state, for record_element_state_changed() to release the children waiting with it.
+    published_host(&element).is_some()
+        || (element.style_node_id().is_none() && waiting_element_state_change_matters(element))
+}
+
+fn validity_is_withheld(element: NodeRef) -> bool {
+    element.is_connected()
+        && element
+            .document_core()
+            .style_engine_host()
+            .is_some_and(withholds_validity)
+}
+
+/// Has the style engine hear the validity states `element` now has, where something may read them.
+// A control's validity is also its form's and its ancestor fieldsets': `:invalid` on a form is a statement about the
+// controls under it. Each element whose truth can have moved hears the state it now has, which is what lets a change
+// that moved nothing publish nothing.
+pub(crate) fn record_validity_states(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // OPTIMIZATION: Checking a control's constraints is the cost of this, which a value set by script pays each time.
+    if can_record_state_changes(element) && !validity_is_withheld(element) {
+        record_validity_state_facts(main_thread, element);
+    }
+}
+
+/// Has the style engine hear the validity states `element` has once its input is next submitted, where something may
+/// read them.
+///
+/// A form's or fieldset's validity is a statement about each control under it, so recording it as each of its controls
+/// moves would check every control of the form again for each one.
+fn defer_validity_states(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // An element waiting in a display:none subtree has no identity to defer under, and the state it takes may release
+    // the children waiting with it.
+    let Some((host, node)) = published_host(&element) else {
+        record_validity_states(main_thread, element);
+        return;
+    };
+    if withholds_validity(host) {
+        return;
+    }
+    let memo = host.engine_memo();
+    memo.arrivals
+        .request_frame_for_first_recorded_input(host, element.document(), false);
+    memo.nodes_with_deferred_validity_states.borrow_mut().insert(node);
 }
 
 /// Has the style engine hear the validity states of `element`, whose validity may have changed, and those of its form
 /// and its ancestor fieldsets.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
-pub(crate) fn invalidate_after_validity_change(_: &mut MainThread<'_>, element: NodeRef) {
-    record_validity_states(element);
+pub(crate) fn invalidate_after_validity_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    record_validity_states(main_thread, element);
 
     if let Some(form) = form_owner(element) {
-        // SAFETY: The element is live.
-        unsafe { web_css_defer_validity_states(form.cell()) };
+        defer_validity_states(main_thread, form);
     }
 
     // OPTIMIZATION: The ancestors of an element that is not connected are not connected either, and so none of them
@@ -424,8 +459,7 @@ pub(crate) fn invalidate_after_validity_change(_: &mut MainThread<'_>, element: 
             return;
         };
         if node.class_id().is_a(NodeClassId::HTMLFieldSetElement) {
-            // SAFETY: The element is live.
-            unsafe { web_css_defer_validity_states(node.cell()) };
+            defer_validity_states(main_thread, node);
         }
         ancestor = node.parent();
     }
@@ -458,11 +492,4 @@ pub unsafe extern "C" fn style_engine_record_states_implied_by_attribute(
 ) {
     let (mut main_thread, element) = element.enter();
     record_states_implied_by_attribute(&mut main_thread, element, local_name, had_old_value);
-}
-
-/// Has the style engine hear the validity states `element` now has, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_validity_state_facts(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    record_validity_state_facts(&mut main_thread, element);
 }
