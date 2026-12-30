@@ -5,9 +5,9 @@
  */
 
 use crate::css::css_pixels::{CssPixelSize, CssPixels};
-use crate::dom::hooks::render_decoded_image_at_scale;
 use crate::dom::node_ref::NodeRef;
-use crate::html::decoded_image::{DecodedImageKind, facts_of};
+use crate::html::decoded_image::{DecodedImageDataRef, DecodedImageKind};
+use crate::html::image_hooks;
 use crate::html::image_provider::image_data_shown_by_box;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::commands::DisplayListResourceId;
@@ -18,8 +18,6 @@ use crate::painting::vector_image_records::VectorImageRecords;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use libgfx_rust::{AffineTransform, FloatRect, FloatSize, IntSize};
-use std::ffi::c_void;
-use std::ptr::NonNull;
 use std::sync::Arc;
 
 pub(crate) const VECTOR_IMAGE_PLACEHOLDER_TAG: u64 = 1 << 63;
@@ -114,7 +112,7 @@ impl VectorImageRenderRequest {
         document: NodeRef,
         host: &DocumentHost,
         read: &BegunRead,
-    ) -> Option<NonNull<c_void>> {
+    ) -> Option<DecodedImageDataRef> {
         match self.source {
             VectorImageSource::Layer {
                 owner,
@@ -142,13 +140,13 @@ impl VectorImageRenderRequest {
         read: &BegunRead,
     ) -> Option<Arc<VectorImageRecords>> {
         let image_data = self.image_data(main_thread, document, host, read)?;
-        // SAFETY: What shows the image keeps its image data alive.
-        if unsafe { facts_of(image_data) }.kind != DecodedImageKind::Vector {
+        if image_data.facts().kind != DecodedImageKind::Vector {
             return None;
         }
         let key = self.key();
-        // SAFETY: As above, and the image data holds an SVG image.
-        let image_host = unsafe { render_decoded_image_at_scale(main_thread, image_data, &key) }?;
+        let image_host = (image_hooks::hooks(main_thread).render_vector_image)(image_data, &key);
+        // SAFETY: The host is that of the image's document, which outlives the recording that draws the image, or null.
+        let image_host = unsafe { image_host.cast::<DocumentHost>().as_ref() }?;
         image_host.vector_image(&VectorImageKey::of(&key))
     }
 }

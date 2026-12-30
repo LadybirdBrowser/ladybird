@@ -35,8 +35,6 @@ use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::entry_node::LentNode;
-use crate::dom::hooks;
-use crate::dom::hooks::ImageRequestStep;
 use crate::dom::hooks::MediaStep;
 use crate::dom::layout_invalidation::LayoutUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_update;
@@ -51,13 +49,14 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
 use crate::editing::document_editing::WeakNode;
+use crate::html::decoded_image::DecodedImageDataRef;
 use crate::html::event_loop::task::TaskRetention;
 use crate::html::event_loop::task::queue_a_media_element_task;
+use crate::html::image_hooks;
 use crate::html::image_provider::ElementImage;
 use crate::html::image_provider::SharedResourceRequestMember;
 use crate::html::image_provider::SharedResourceRequestRef;
 use crate::html::image_provider::absent_natural_size;
-use crate::html::image_provider::natural_size_of_image_data;
 use crate::html::media;
 use crate::html::media::HAVE_CURRENT_DATA;
 use crate::html::media::HAVE_NOTHING;
@@ -399,8 +398,7 @@ pub(crate) fn update_representation(main_thread: &mut MainThread<'_>, video: Nod
         poster_frame = core.poster_frame.image_data();
     }
     let mut natural_size = match poster_frame {
-        // SAFETY: The element keeps its poster frame alive.
-        Some(poster_frame) => unsafe { natural_size_of_image_data(poster_frame) },
+        Some(poster_frame) => poster_frame.natural_size(),
         None => absent_natural_size(),
     };
     // NB: An SVG image may lack a natural width or height, which the video resource then gives.
@@ -427,14 +425,15 @@ pub(crate) fn update_representation(main_thread: &mut MainThread<'_>, video: Nod
         };
     }
 
+    let represented_poster_frame = poster_frame.map(DecodedImageDataRef::cell);
     if core.representation.get() == Some(representation)
-        && core.represented_poster_frame.get() == poster_frame
+        && core.represented_poster_frame.get() == represented_poster_frame
         && core.natural_size.get() == natural_size
     {
         return;
     }
     core.representation.set(Some(representation));
-    core.represented_poster_frame.set(poster_frame);
+    core.represented_poster_frame.set(represented_poster_frame);
 
     if core.natural_size.get() != natural_size {
         set_needs_layout_update(
@@ -539,14 +538,10 @@ pub extern "C" fn rust_html_video_element_poster_fetch_ended(
             // When an Element element's associated image request has become completely available, run the algorithm to
             // process an image that finished loading passing in element and its associated image request as inputs.
             let url = ak::Utf16String::from_utf8(url.serialize(ExcludeFragment::No));
-            hooks::image_request_step(
-                main_thread,
-                video,
-                ImageRequestStep::ProcessAnImageThatFinishedLoading,
-                core.poster_frame.image_data().map_or(null_mut(), NonNull::as_ptr),
-                url.raw_identity(),
-                0.0,
-                None,
+            (image_hooks::hooks(main_thread).process_an_image_that_finished_loading)(
+                video.cell(),
+                url,
+                core.poster_frame.image_data(),
             );
         }
         ImageElementFetchEnd::Failed => set_poster_frame(main_thread, video, None),
@@ -572,14 +567,14 @@ pub(crate) fn natural_size(video: NodeRef) -> FfiNaturalSize {
     video_core(&video).natural_size.get()
 }
 
-/// The HTML::DecodedImageData of the poster frame of `video`, if it has one.
-pub(crate) fn poster_frame(video: NodeRef) -> Option<NonNull<c_void>> {
+/// The decoded image data of the poster frame of `video`, if it has one.
+pub(crate) fn poster_frame(video: NodeRef) -> Option<DecodedImageDataRef> {
     video_core(&video).poster_frame.image_data()
 }
 
-/// The HTML::DecodedImageData of the poster frame that the box of `video` shows when it shows one: that of the element
+/// The decoded image data of the poster frame that the box of `video` shows when it shows one: that of the element
 /// whose frames it shows in place of its own, if there is one.
-pub(crate) fn shown_poster_frame(video: NodeRef) -> Option<NonNull<c_void>> {
+pub(crate) fn shown_poster_frame(video: NodeRef) -> Option<DecodedImageDataRef> {
     poster_frame(visual_source(&video).unwrap_or(video))
 }
 

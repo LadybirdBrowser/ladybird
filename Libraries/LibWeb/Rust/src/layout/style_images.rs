@@ -24,15 +24,15 @@ use crate::css::absolutize::number_from_value;
 use crate::css::computed_value_views::{ComputedValuesView, StyleRecordGroups};
 use crate::css::css_pixels::{CssPixelSize, CssPixels};
 use crate::css::style_value::{StyleValueData, image_set_select_option};
-use crate::dom::hooks::{self, ImageRequestStep, ImageStep};
+use crate::dom::hooks::{self, ImageStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
-use crate::html::image_provider::{
-    content_of_image_data, natural_size_of_image_data_at, single_pixel_color_of_image_data,
-};
+use crate::html::decoded_image::{DecodedImageDataRef, WeakDecodedImageData};
+use crate::html::image_hooks;
 use crate::layout::replaced_sizing::{SizeWithAspectRatio, run_default_sizing_algorithm};
 use crate::layout::tree_update_marks::{FfiBoxMarks, render_state_mark_row_box};
 use crate::painting::host::{FfiLayerImageList, FfiNaturalSize};
+use crate::painting::image_content::ImageContent;
 use crate::painting::layer_image_paint_facts::{LayerImagePaintFacts, LayerImagePaintFactsEntry};
 use crate::painting::paint_changes::set_layer_image_paint_facts;
 use crate::painting::style_queries::{comma_items, handle_value, is_abstract_image};
@@ -75,16 +75,16 @@ struct StyleImage {
     kind: StyleImageKind,
     /// The image data of the image. NB: The request of the resource keeps the image data alive while the client set
     ///     is registered.
-    image_data: RefCell<Option<WeakImpl>>,
+    image_data: RefCell<Option<WeakDecodedImageData>>,
 }
 
 impl StyleImage {
-    fn image_data(&self) -> Option<NonNull<c_void>> {
-        self.image_data.borrow().as_ref().and_then(WeakImpl::cell)
+    fn image_data(&self) -> Option<DecodedImageDataRef> {
+        self.image_data.borrow().as_ref().and_then(WeakDecodedImageData::get)
     }
 
     /// Whether the image paints anything: a gradient always does, and a url() image once it has image data.
-    fn is_paintable(&self, image_data: Option<NonNull<c_void>>) -> bool {
+    fn is_paintable(&self, image_data: Option<DecodedImageDataRef>) -> bool {
         match self.kind {
             StyleImageKind::ImageSet(None) => false,
             StyleImageKind::Gradient | StyleImageKind::ImageSet(Some((_, _, true))) => true,
@@ -93,9 +93,8 @@ impl StyleImage {
     }
 
     /// The natural size of the image data of the image, as the option of an image-set() it is, if any.
-    fn natural_size(&self, image_data: NonNull<c_void>) -> FfiNaturalSize {
-        // SAFETY: The image data is live, and the images are only used on the main thread.
-        unsafe { natural_size_of_image_data_at(image_data, resolution_of(self.kind)) }
+    fn natural_size(&self, image_data: DecodedImageDataRef) -> FfiNaturalSize {
+        image_data.natural_size_at(resolution_of(self.kind))
     }
 
     fn layer_image_paint_facts(&self) -> Option<LayerImagePaintFacts> {
@@ -106,8 +105,6 @@ impl StyleImage {
         if image_data.is_none() && matches!(self.kind, StyleImageKind::Url | StyleImageKind::ImageSet(None)) {
             return None;
         }
-        // SAFETY: The image data is null or live, and the images are only used on the main thread.
-        let content = unsafe { content_of_image_data(image_data) };
         Some(LayerImagePaintFacts {
             is_paintable: self.is_paintable(image_data),
             natural: image_data.map_or_else(SizeWithAspectRatio::default, |image_data| {
@@ -117,10 +114,8 @@ impl StyleImage {
                 StyleImageKind::ImageSet(Some((index, _, _))) => Some(index),
                 _ => None,
             },
-            content,
-            // SAFETY: The image data is live, and the images are only used on the main thread.
-            single_pixel_color: image_data
-                .and_then(|image_data| unsafe { single_pixel_color_of_image_data(image_data) }),
+            content: image_data.map_or(ImageContent::None, DecodedImageDataRef::content),
+            single_pixel_color: image_data.and_then(DecodedImageDataRef::single_pixel_color),
         })
     }
 }
@@ -185,7 +180,7 @@ impl StyleImages {
     }
 
     /// The image data of the image of the layer `computed_index` of `list`, or none.
-    pub(crate) fn layer_image_data(&self, list: FfiLayerImageList, computed_index: u32) -> Option<NonNull<c_void>> {
+    pub(crate) fn layer_image_data(&self, list: FfiLayerImageList, computed_index: u32) -> Option<DecodedImageDataRef> {
         let list = match list {
             FfiLayerImageList::Background => StyleImageList::Background,
             FfiLayerImageList::Mask => StyleImageList::Mask,
@@ -214,9 +209,10 @@ pub(super) fn drop_image_client_set(main_thread: &mut MainThread<'_>, resources:
 }
 
 /// A weak reference to the decoded image data `image_data`, which a client set hands, or none.
-pub(super) fn weak_image_data(image_data: *mut c_void) -> Option<WeakImpl> {
+pub(super) fn weak_image_data(image_data: *mut c_void) -> Option<WeakDecodedImageData> {
     // SAFETY: The client set hands live image data, on the main thread.
-    NonNull::new(image_data).map(|image_data| unsafe { WeakImpl::for_cell(image_data) })
+    let image_data = NonNull::new(image_data).map(|image_data| unsafe { DecodedImageDataRef::from_cell(image_data) });
+    image_data.map(WeakDecodedImageData::new)
 }
 
 /// A weak reference to the live node `node`.
@@ -320,15 +316,8 @@ unsafe extern "C" fn style_image_did_update(
         // SAFETY: The client set lends the URL for the call, as UTF-8.
         let url = unsafe { core::str::from_utf8_unchecked(ak::slice_from_raw_parts(url, url_length)) };
         let url = ak::Utf16String::from_utf8(url);
-        hooks::image_request_step(
-            &mut main_thread,
-            element,
-            ImageRequestStep::ProcessAnImageThatFinishedLoading,
-            image_data,
-            url.raw_identity(),
-            0.0,
-            None,
-        );
+        let image_data = images.images[entry as usize].image_data();
+        (image_hooks::hooks(&mut main_thread).process_an_image_that_finished_loading)(element.cell(), url, image_data);
     }
 }
 
@@ -552,7 +541,7 @@ pub unsafe extern "C" fn layout_style_cursor_image(
         })
     });
     FfiStyleCursorImage {
-        image_data: image_data.map_or(core::ptr::null_mut(), NonNull::as_ptr),
+        image_data: image_data.map_or(core::ptr::null_mut(), |image_data| image_data.cell().as_ptr()),
         is_paintable,
         width: size.width.to_double().round() as i32,
         height: size.height.to_double().round() as i32,

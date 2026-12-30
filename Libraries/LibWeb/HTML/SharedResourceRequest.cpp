@@ -33,8 +33,7 @@ namespace Web::HTML {
 extern "C" {
 void* web_rust_shared_resource_request_create(DOM::Document&, SharedResourceRequest::Resource*, bool can_be_shared);
 void web_rust_shared_resource_request_touch(SharedResourceRequest const*);
-u64 web_rust_shared_resource_request_add_callbacks(SharedResourceRequest*, GC::Function<void()>* on_finish, GC::Function<void()>* on_fail, GC::Function<void()>* on_stop, bool reads_pixels, bool delays_load_event);
-void web_rust_shared_resource_request_remove_callbacks(SharedResourceRequest*, u64 id);
+void web_rust_shared_resource_request_add_callbacks(SharedResourceRequest*, GC::Function<void()>* on_finish, GC::Function<void()>* on_fail, GC::Function<void()>* on_stop, bool reads_pixels, bool delays_load_event);
 void web_rust_shared_resource_request_wait_without_callbacks(SharedResourceRequest*);
 void web_rust_shared_resource_request_will_fetch(SharedResourceRequest*);
 void web_rust_shared_resource_request_set_fetch_controller(SharedResourceRequest*, Fetch::Infrastructure::FetchController*);
@@ -199,21 +198,9 @@ void SharedResourceRequest::wait_without_callbacks()
     web_rust_shared_resource_request_wait_without_callbacks(this);
 }
 
-void SharedResourceRequest::add_callbacks(GC::Ptr<GC::Function<void()>> on_finish, GC::Ptr<GC::Function<void()>> on_fail, GC::Ptr<GC::Function<void()>> on_stop, ReadsPixels reads_pixels)
+void SharedResourceRequest::add_callbacks(GC::Ptr<GC::Function<void()>> on_finish, GC::Ptr<GC::Function<void()>> on_fail, GC::Ptr<GC::Function<void()>> on_stop, ReadsPixels reads_pixels, DelaysLoadEvent delays_load_event)
 {
-    (void)add_removable_callbacks(on_finish, on_fail, on_stop, reads_pixels);
-}
-
-Optional<u64> SharedResourceRequest::add_removable_callbacks(GC::Ptr<GC::Function<void()>> on_finish, GC::Ptr<GC::Function<void()>> on_fail, GC::Ptr<GC::Function<void()>> on_stop, ReadsPixels reads_pixels, DelaysLoadEvent delays_load_event)
-{
-    if (auto id = web_rust_shared_resource_request_add_callbacks(this, on_finish.ptr(), on_fail.ptr(), on_stop.ptr(), reads_pixels == ReadsPixels::Yes, delays_load_event == DelaysLoadEvent::Yes))
-        return id;
-    return {};
-}
-
-void SharedResourceRequest::remove_callbacks(u64 id)
-{
-    web_rust_shared_resource_request_remove_callbacks(this, id);
+    web_rust_shared_resource_request_add_callbacks(this, on_finish.ptr(), on_fail.ptr(), on_stop.ptr(), reads_pixels == ReadsPixels::Yes, delays_load_event == DelaysLoadEvent::Yes);
 }
 
 void SharedResourceRequest::handle_successful_fetch(URL::URL const& url_string, IsSVGImage is_svg_image, ByteBuffer data, bool image_data_is_cors_cross_origin)

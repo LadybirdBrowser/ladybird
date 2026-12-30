@@ -25,7 +25,7 @@ use super::style_images::{
 use crate::css::css_pixels::CssPixels;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
-use crate::html::image_provider::natural_size_of_image_data_at;
+use crate::html::decoded_image::{DecodedImageDataRef, WeakDecodedImageData};
 use crate::painting::host::FfiNaturalSize;
 use crate::render_state::DocumentHost;
 
@@ -47,7 +47,7 @@ pub(crate) struct GeneratedImage {
     client_set: Cell<u64>,
     /// The image data of the image. NB: The request of the resource keeps the image data alive while the client set is
     /// registered.
-    image_data: RefCell<Option<WeakImpl>>,
+    image_data: RefCell<Option<WeakDecodedImageData>>,
     /// The resolution of the option of an image-set() that the image is, which divides the natural size of its image
     /// data, or 0 for an image that is not one.
     resolution: f64,
@@ -55,8 +55,8 @@ pub(crate) struct GeneratedImage {
 
 impl GeneratedImage {
     /// The image data of the image, or none.
-    pub(crate) fn image_data(&self) -> Option<NonNull<c_void>> {
-        self.image_data.borrow().as_ref().and_then(WeakImpl::cell)
+    pub(crate) fn image_data(&self) -> Option<DecodedImageDataRef> {
+        self.image_data.borrow().as_ref().and_then(WeakDecodedImageData::get)
     }
 
     /// The natural size of the image, or zero while it has no image data.
@@ -70,8 +70,7 @@ impl GeneratedImage {
                 aspect_ratio_denominator: CssPixels::default(),
             };
         };
-        // SAFETY: The image data is live, and the image is only used on the main thread.
-        unsafe { natural_size_of_image_data_at(image_data, self.resolution) }
+        image_data.natural_size_at(self.resolution)
     }
 
     /// The natural size of the image as a box that shows it reads it: absent while the image has no image data.

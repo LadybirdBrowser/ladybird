@@ -167,24 +167,11 @@ GC::Function<void()>* web_html_image_element_create_deferred_fetch(HTMLImageElem
     }).ptr();
 }
 
-size_t run_image_request_step(DOM::Node* node, DOM::RustFFI::ImageRequestStep step, void* cell, size_t string, double number, DOM::Node* document)
+size_t run_image_request_step(DOM::Node* node, DOM::RustFFI::ImageRequestStep step, void* shared_resource_request, DOM::Node* document)
 {
     using enum DOM::RustFFI::ImageRequestStep;
-    auto url = [&] { return Utf16String::from_raw(string); };
-    // NB: The element of an image the style of a box asks for may be any element.
-    if (step == ProcessAnImageThatFinishedLoading) {
-        // https://w3c.github.io/paint-timing/#sec-modifications-dom
-        // When an Element element's associated image request has become completely available, run the algorithm to
-        // process an image that finished loading passing in element and its associated image request as inputs.
-        web_rust_paint_timing_process_an_image_that_finished_loading(as<DOM::Element>(*node), url().into_raw(), static_cast<DecodedImageData*>(cell), false, 0, 0);
-        return 0;
-    }
     auto& image = as<HTMLImageElement>(*node);
-    auto* shared_resource_request = static_cast<SharedResourceRequest*>(cell);
     switch (step) {
-    case RemoveCallbacks:
-        shared_resource_request->remove_callbacks(static_cast<u64>(number));
-        return 0;
     case AvailableImagesOfDocument:
         return bit_cast<FlatPtr>(&as<DOM::Document>(*document).list_of_available_images());
     case OriginOfDocument: {
@@ -204,16 +191,11 @@ size_t run_image_request_step(DOM::Node* node, DOM::RustFFI::ImageRequestStep st
     case PushPaintFacts:
         Painting::push_replaced_image_paint_facts(image);
         return 0;
-    case RestartTheAnimation:
-        // https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
-        static_cast<DecodedImageData*>(cell)->restart_animation();
-        return 0;
     case SharedResourceRequestIsTheDocumentsForItsKey: {
-        auto request_for_key = as<DOM::Document>(*document).shared_resource_requests().get(shared_resource_request->key());
-        return shared_resource_request->can_be_shared() && request_for_key.has_value() && request_for_key.value().ptr() == shared_resource_request;
+        auto const& request = *static_cast<SharedResourceRequest*>(shared_resource_request);
+        auto request_for_key = as<DOM::Document>(*document).shared_resource_requests().get(request.key());
+        return request.can_be_shared() && request_for_key.has_value() && request_for_key.value().ptr() == &request;
     }
-    case ProcessAnImageThatFinishedLoading:
-        break;
     }
     VERIFY_NOT_REACHED();
 }

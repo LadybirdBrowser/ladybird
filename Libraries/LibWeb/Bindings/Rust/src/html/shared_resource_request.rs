@@ -25,7 +25,7 @@ use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use libweb_rust::html::bitmap_image::MINIMUM_DISCARDABLE_FRAME_SIZE;
 use libweb_rust::html::decoded_image::{
-    SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_SIZE, facts_of,
+    DecodedImageDataRef, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_SIZE,
 };
 use libweb_rust::html::image_provider::SharedResourceRequestRef;
 use libweb_rust::image_decoder;
@@ -194,9 +194,13 @@ impl SharedResourceRequest {
         self.state() == State::Stopped
     }
 
-    /// The HTML::DecodedImageData of the resource, once it is decoded.
-    pub(crate) fn image_data(&self) -> Option<NonNull<c_void>> {
-        self.facts.image_data.get()
+    /// The image data of the resource, once it is decoded.
+    pub(crate) fn image_data(&self) -> Option<DecodedImageDataRef> {
+        // SAFETY: The request keeps its image data alive.
+        self.facts
+            .image_data
+            .get()
+            .map(|image_data| unsafe { DecodedImageDataRef::from_cell(image_data) })
     }
 
     fn delay_load_event(&self) {
@@ -359,12 +363,10 @@ impl SharedResourceRequest {
         );
     }
 
-    fn did_load(this: RequestRef, vm: &Vm, image_data: NonNull<c_void>, is_cors_cross_origin: bool) {
-        // SAFETY: The callers pass live image data.
-        unsafe {
-            facts_of(image_data).is_cors_cross_origin.set(is_cors_cross_origin);
-            this.facts.image_data.set(Some(image_data));
-        }
+    fn did_load(this: RequestRef, vm: &Vm, image_data: DecodedImageDataRef, is_cors_cross_origin: bool) {
+        image_data.facts().is_cors_cross_origin.set(is_cors_cross_origin);
+        // SAFETY: The image data is live.
+        unsafe { this.facts.image_data.set(Some(image_data.cell())) };
         Self::end_fetch(this, vm, State::Finished, |callbacks| callbacks.on_finish.as_ref());
         // SAFETY: The document is live.
         unsafe { web_html_shared_resource_request_prune_image_resource_caches(this.facts.document.as_ptr()) };
@@ -435,6 +437,12 @@ pub(crate) fn request_from_ref(request: SharedResourceRequestRef) -> RequestRef 
     unsafe { request_from_cell(request.cell()) }
 }
 
+/// Removes the callbacks that add_callbacks() answered `id` for, after which the fetch no longer delays the load event
+/// for them.
+pub(crate) fn remove_callbacks(request: SharedResourceRequestRef, id: u64) {
+    request_from_ref(request).remove_callbacks(Vm::of_this_thread(), id);
+}
+
 /// Adds the callbacks of a user that waits for the fetch of `request`, and answers the id that removes them, or 0 where
 /// the fetch ended already, in which case the callback for how it ended has run.
 pub(crate) fn add_callbacks(
@@ -500,9 +508,8 @@ pub extern "C" fn web_rust_shared_resource_request_touch(request: &EmbedderCell<
     request.facts.cache_touch_serial.set(next_memory_cache_touch_serial());
 }
 
-/// Adds the callbacks of a user that waits for the fetch, each a GC::Function<void()> or null, and answers the id that
-/// removes them, or 0 where the fetch ended already, in which case the callback for how it ended has run.
-///
+/// Adds the callbacks of a user that waits for the fetch, each a GC::Function<void()> or null. Where the fetch ended
+/// already, runs the callback for how it ended.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_shared_resource_request_add_callbacks(
     request: &EmbedderCell<SharedResourceRequest>,
@@ -511,22 +518,11 @@ pub extern "C" fn web_rust_shared_resource_request_add_callbacks(
     on_stop: Option<&LentCppCell<cpp_class::Steps>>,
     reads_pixels: bool,
     delays_load_event: bool,
-) -> u64 {
+) {
     let (vm, request) = lent(request);
     let (on_finish, on_fail, on_stop) = (steps(on_finish), steps(on_fail), steps(on_stop));
     let pixel_use = if reads_pixels { PixelUse::Read } else { PixelUse::Drawn };
-    request.add_callbacks(vm, on_finish, on_fail, on_stop, pixel_use, delays_load_event)
-}
-
-/// Removes the callbacks with the id, after which the fetch no longer delays the load event for them.
-///
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_shared_resource_request_remove_callbacks(
-    request: &EmbedderCell<SharedResourceRequest>,
-    id: u64,
-) {
-    let (vm, request) = lent(request);
-    request.remove_callbacks(vm, id);
+    request.add_callbacks(vm, on_finish, on_fail, on_stop, pixel_use, delays_load_event);
 }
 
 /// Records a user that waits for the fetch without callbacks, so that the fetch delays the load event for it.
@@ -565,14 +561,10 @@ pub extern "C" fn web_rust_shared_resource_request_set_fetch_controller(
 
 /// Ends the fetch with `image_data`, the HTML::DecodedImageData of the resource, and calls the callbacks for a finished
 /// fetch.
-///
-/// # Safety
-///
-/// `image_data` must be a live image data.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_shared_resource_request_did_load(
+pub extern "C" fn web_rust_shared_resource_request_did_load(
     request: &EmbedderCell<SharedResourceRequest>,
-    image_data: NonNull<c_void>,
+    image_data: DecodedImageDataRef,
     is_cors_cross_origin: bool,
 ) {
     let (vm, request) = lent(request);

@@ -15,7 +15,6 @@
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ops::Bound;
-use core::ptr::NonNull;
 use std::collections::BTreeMap;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
@@ -24,7 +23,7 @@ use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libimagedecoderclient_rust::client::DecodeFailure;
 
-use super::decoded_image::{DecodedImageKind, ImageClients, facts_of};
+use super::decoded_image::{DecodedImageDataRef, DecodedImageKind, ImageClients};
 use crate::image_decoder;
 use crate::painting::drawn_image::EncodedImageHandle;
 
@@ -662,17 +661,13 @@ fn discard_idle_frames(budget: usize, idle_time: Duration) -> usize {
     discarded
 }
 
-/// The image that the C++ HTML::DecodedImageData `image_data` holds, if it is a raster image whose frame the main thread
-/// keeps.
-///
-/// # Safety
-///
-/// `image_data` must be live decoded image data, which stays live for `'a`, and the call must be made on the main thread.
-pub unsafe fn bitmap_image_of<'a>(image_data: NonNull<c_void>) -> Option<&'a BitmapImage> {
-    // SAFETY: Guaranteed by the caller.
-    let facts = unsafe { facts_of(image_data) };
-    // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
-    (facts.kind == DecodedImageKind::Bitmap).then(|| unsafe { &*facts.content.cast::<BitmapImage>() })
+impl DecodedImageDataRef {
+    /// The image that the image data holds, if it is a raster image whose frame the main thread keeps.
+    pub fn bitmap_image(&self) -> Option<&BitmapImage> {
+        let facts = self.facts();
+        // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
+        (facts.kind == DecodedImageKind::Bitmap).then(|| unsafe { &*facts.content.cast::<BitmapImage>() })
+    }
 }
 
 /// Makes the image of decoded image data with the clients, which shows `frame`, of an image of the natural size. There is none

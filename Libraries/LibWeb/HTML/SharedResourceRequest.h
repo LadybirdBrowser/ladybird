@@ -78,16 +78,12 @@ public:
         Yes,
     };
 
-    void add_callbacks(GC::Ptr<GC::Function<void()>> on_finish, GC::Ptr<GC::Function<void()>> on_fail, GC::Ptr<GC::Function<void()>> on_stop = {}, ReadsPixels = ReadsPixels::No);
-
     enum class DelaysLoadEvent : u8 {
         No,
         Yes,
     };
 
-    // Returns an ID for remove_callbacks(), or nothing if the callbacks already ran.
-    Optional<u64> add_removable_callbacks(GC::Ptr<GC::Function<void()>> on_finish, GC::Ptr<GC::Function<void()>> on_fail, GC::Ptr<GC::Function<void()>> on_stop = {}, ReadsPixels = ReadsPixels::No, DelaysLoadEvent = DelaysLoadEvent::Yes);
-    void remove_callbacks(u64 id);
+    void add_callbacks(GC::Ptr<GC::Function<void()>> on_finish, GC::Ptr<GC::Function<void()>> on_fail, GC::Ptr<GC::Function<void()>> on_stop = {}, ReadsPixels = ReadsPixels::No, DelaysLoadEvent = DelaysLoadEvent::Yes);
 
     bool is_fetching() const { return facts().state == State::Fetching; }
     bool needs_fetching() const { return facts().state == State::New; }

@@ -27,8 +27,7 @@ use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::strings::units_equal_ascii;
-use crate::html::decoded_image::{DecodedImageKind, facts_of};
-use crate::html::image_provider::natural_size_of_image_data;
+use crate::html::decoded_image::DecodedImageKind;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::layout::node_data::NodeSlotId;
@@ -311,8 +310,7 @@ fn set_image(primitive: &mut SvgFilterPrimitive, element: Element<'_>, dest_widt
     let Some(image_data) = svg_fe_image_element::image_data(NodeRef::from(element.node())) else {
         return;
     };
-    // SAFETY: The element keeps its image data alive, and the filter graph is built on the main thread.
-    let natural_size = unsafe { natural_size_of_image_data(image_data) };
+    let natural_size = image_data.natural_size();
     let mut natural_width = natural_size.width.value.to_float();
     let mut natural_height = natural_size.height.value.to_float();
     let aspect_ratio = if natural_size.has_aspect_ratio {
@@ -345,7 +343,12 @@ fn set_image(primitive: &mut SvgFilterPrimitive, element: Element<'_>, dest_widt
     }
     // SAFETY: The element keeps its image data alive.
     let frame = unsafe {
-        web_html_decoded_image_data_frame(image_data, NodeRef::from(element.node()), frame_width, frame_height)
+        web_html_decoded_image_data_frame(
+            image_data.cell(),
+            NodeRef::from(element.node()),
+            frame_width,
+            frame_height,
+        )
     };
     if frame.is_null() {
         return;
@@ -660,8 +663,7 @@ pub(crate) fn resolve_filter_reference(
         .children()
         .filter(|child| child.class_id() == NodeClassId::SVGFEImageElement)
         .filter_map(|child| svg_fe_image_element::image_data(NodeRef::from(child)))
-        // SAFETY: The element keeps its image data alive.
-        .any(|image_data| unsafe { facts_of(image_data) }.kind == DecodedImageKind::Vector)
+        .any(|image_data| image_data.facts().kind == DecodedImageKind::Vector)
         .then_some(size);
     SvgPaintResourceResolution::Resolved
 }
@@ -721,8 +723,7 @@ pub(crate) fn resolve_canvas_filter_reference(
         .children()
         .filter(|child| child.class_id() == NodeClassId::SVGFEImageElement)
         .filter_map(|child| svg_fe_image_element::image_data(NodeRef::from(child)))
-        // SAFETY: The element keeps its image data alive.
-        .any(|image_data| unsafe { facts_of(image_data) }.is_cors_cross_origin.get());
+        .any(|image_data| image_data.facts().is_cors_cross_origin.get());
     if draws_cross_origin_image {
         *origin_clean = false;
     }

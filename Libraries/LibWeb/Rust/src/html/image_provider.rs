@@ -17,17 +17,18 @@ use libgc_api::Trace;
 use liburl_rust::{RustUrl, Url};
 
 use crate::css::css_pixels::CssPixels;
-use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::trace::WrappableMember;
 use crate::html::animated_image::AnimatedImage;
-use crate::html::bitmap_image::{BitmapImage, bitmap_image_of};
+use crate::html::bitmap_image::BitmapImage;
 use crate::html::decoded_image::{
-    DecodedImageKind, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET,
-    SHARED_RESOURCE_REQUEST_STATE_FETCHING, SHARED_RESOURCE_REQUEST_STATE_NEW, facts_of,
+    DecodedImageDataRef, DecodedImageKind, SHARED_RESOURCE_REQUEST_FACTS_OFFSET,
+    SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET, SHARED_RESOURCE_REQUEST_STATE_FETCHING,
+    SHARED_RESOURCE_REQUEST_STATE_NEW,
 };
+use crate::html::image_hooks;
 use crate::html::{embed, html_video_element, image_button, object};
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::used_values::OptionalCssPixels;
@@ -48,7 +49,7 @@ unsafe extern "C" {
         cors_setting: u8,
     ) -> SharedResourceRequestRef;
     /// Registers `element` as a client of `image_data`, if it is not null, and remembers that in `registered`.
-    fn web_html_register_image_client(element: RawNodeRef, registered: *mut usize, image_data: *mut c_void);
+    fn web_html_register_image_client(element: RawNodeRef, registered: *mut usize, image_data: Option<NonNull<c_void>>);
     /// Unregisters `element` from what `registered` remembers.
     fn web_html_unregister_image_client(element: RawNodeRef, registered: *mut usize);
 }
@@ -65,15 +66,15 @@ impl SharedResourceRequestRef {
     }
 
     /// The decoded image data of the request, if it has loaded.
-    pub(crate) fn image_data(self) -> Option<NonNull<c_void>> {
-        // SAFETY: The facts of a shared resource request start with its image data.
-        NonNull::new(unsafe {
+    pub(crate) fn image_data(self) -> Option<DecodedImageDataRef> {
+        // SAFETY: The facts of a shared resource request start with its image data, or null.
+        unsafe {
             self.0
                 .cast::<u8>()
                 .add(SHARED_RESOURCE_REQUEST_FACTS_OFFSET)
-                .cast::<*mut c_void>()
+                .cast::<Option<DecodedImageDataRef>>()
                 .read()
-        })
+        }
     }
 
     fn state(self) -> u8 {
@@ -136,8 +137,8 @@ impl ElementImage {
         self.resource_request.get()
     }
 
-    /// The C++ HTML::DecodedImageData of the resource request, if it has loaded.
-    pub(crate) fn image_data(&self) -> Option<NonNull<c_void>> {
+    /// The decoded image data of the resource request, if it has loaded.
+    pub(crate) fn image_data(&self) -> Option<DecodedImageDataRef> {
         self.resource_request()?.image_data()
     }
 
@@ -171,9 +172,9 @@ impl ElementImage {
 pub(super) unsafe fn register_image_client(
     element: NodeRef,
     registered: &Cell<usize>,
-    image_data: Option<NonNull<c_void>>,
+    image_data: Option<DecodedImageDataRef>,
 ) {
-    let image_data = image_data.map_or(core::ptr::null_mut(), NonNull::as_ptr);
+    let image_data = image_data.map(DecodedImageDataRef::cell);
     // SAFETY: Guaranteed by the caller.
     unsafe { web_html_register_image_client(element, registered.as_ptr(), image_data) };
 }
@@ -211,7 +212,7 @@ pub(crate) fn shared_resource_request_for_url(
 /// The decoded image data that `element` shows in its image box, or none, and the pixel density it shows the image at:
 /// the current pixel density of the current request of an img element, and 1 for any other image. None for an element
 /// that shows no image in an image box.
-pub(crate) fn shown_image_data(element: NodeRef) -> Option<(Option<NonNull<c_void>>, f32)> {
+pub(crate) fn shown_image_data(element: NodeRef) -> Option<(Option<DecodedImageDataRef>, f32)> {
     if element.class_id() == NodeClassId::HTMLImageElement {
         return Some(crate::html::image::current_image_data(element));
     }
@@ -227,7 +228,7 @@ pub(crate) fn image_data_shown_by_box(
     host: &DocumentHost,
     read: &BegunRead,
     row: NodeSlotId,
-) -> Option<NonNull<c_void>> {
+) -> Option<DecodedImageDataRef> {
     if let Some(image_data) = host.host_tables().with_owned_image(row, |image| image.image_data()) {
         return image_data;
     }
@@ -261,120 +262,96 @@ pub(crate) fn absent_natural_size() -> FfiNaturalSize {
     }
 }
 
-/// The natural size of the C++ HTML::DecodedImageData `image_data`.
-///
-/// # Safety
-///
-/// `image_data` must be live decoded image data, and the call must be made on the main thread.
-pub(crate) unsafe fn natural_size_of_image_data(image_data: NonNull<c_void>) -> FfiNaturalSize {
-    // SAFETY: Guaranteed by the caller.
-    let facts = unsafe { facts_of(image_data) };
-    if facts.kind != DecodedImageKind::Vector {
+impl DecodedImageDataRef {
+    pub(crate) fn natural_size(self) -> FfiNaturalSize {
+        let facts = self.facts();
+        if facts.kind == DecodedImageKind::Vector {
+            // SAFETY: Whoever has image data is on the main thread.
+            let mut main_thread = unsafe { main_thread() };
+            return (image_hooks::hooks(&mut main_thread).vector_image_natural_size)(self);
+        }
         let width = CssPixels::from_integer(facts.natural_width.into());
         let height = CssPixels::from_integer(facts.natural_height.into());
-        return FfiNaturalSize {
-            width: OptionalCssPixels::from(Some(width)),
-            height: OptionalCssPixels::from(Some(height)),
+        FfiNaturalSize {
+            width: Some(width).into(),
+            height: Some(height).into(),
             has_aspect_ratio: true,
             aspect_ratio_numerator: width,
             aspect_ratio_denominator: height,
+        }
+    }
+
+    /// The natural size of the image data as the image of the option of an image-set() at `resolution`, which divides
+    /// its width and height, or its own natural size where `resolution` is 0.
+    pub(crate) fn natural_size_at(self, resolution: f64) -> FfiNaturalSize {
+        let mut natural_size = self.natural_size();
+        // NB: A resolution of 0 marks an image that is not an option of an image-set().
+        if resolution != 0.0 {
+            for dimension in [&mut natural_size.width, &mut natural_size.height] {
+                if dimension.has_value {
+                    dimension.value = CssPixels::nearest_value_for(dimension.value.to_double() / resolution);
+                }
+            }
+        }
+        natural_size
+    }
+
+    /// The natural width and height of the image data, where it has both.
+    pub fn natural_dimensions(self) -> Option<(f64, f64)> {
+        let FfiNaturalSize { width, height, .. } = self.natural_size();
+        (width.has_value && height.has_value).then(|| (width.value.to_double(), height.value.to_double()))
+    }
+
+    /// The color of the one pixel of the image data, if it is a raster image of just the one.
+    pub(crate) fn single_pixel_color(self) -> Option<libgfx_rust::Color> {
+        // NB: The compositor moves through the frames of an animated image, so its first frame's color says nothing
+        //     about the others.
+        self.bitmap_image()?
+            .color_if_single_pixel_bitmap()
+            .map(libgfx_rust::Color)
+    }
+
+    /// What a box paints of the image data.
+    pub(crate) fn content(self) -> ImageContent {
+        let facts = self.facts();
+        let frame = match facts.kind {
+            DecodedImageKind::Vector => {
+                // SAFETY: Whoever has image data is on the main thread.
+                let main_thread = unsafe { main_thread() };
+                // SAFETY: The content of an SVG image is its root element, which the image data keeps alive.
+                let root = unsafe { NodeRef::from_cell(&*facts.content.cast::<NodeCell>(), &main_thread) };
+                return ImageContent::Vector {
+                    image: crate::css::style::scope_sheets::layout_node_arena_host(root.document(), true)
+                        .expect("an SVG image's document has a layout node arena once asked for")
+                        .shown_vector_image(),
+                    has_active_view_box: active_view_box(&main_thread, root).is_some(),
+                };
+            }
+            DecodedImageKind::Bitmap => {
+                // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
+                let image = unsafe { &*facts.content.cast::<BitmapImage>() };
+                if let Some(still_image) = image.still_image() {
+                    return ImageContent::Raster(DrawnImage::Encoded(still_image.clone()));
+                }
+                image.ensure_frame()
+            }
+            DecodedImageKind::AnimatedBitmap => {
+                // SAFETY: The content of an animated image is its AnimatedImage, which the image data keeps alive.
+                let image = unsafe { &*facts.content.cast::<AnimatedImage>() };
+                return ImageContent::Raster(DrawnImage::Encoded(image.image().clone()));
+            }
         };
-    }
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller; the image data holds an SVG image.
-    let vector = unsafe { hooks::decoded_image_vector_natural_size(&mut main_thread, image_data) };
-    FfiNaturalSize {
-        width: OptionalCssPixels::from(vector.has_width.then(|| CssPixels::from_raw(vector.width))),
-        height: OptionalCssPixels::from(vector.has_height.then(|| CssPixels::from_raw(vector.height))),
-        has_aspect_ratio: vector.has_aspect_ratio,
-        aspect_ratio_numerator: CssPixels::from_raw(vector.aspect_ratio_numerator),
-        aspect_ratio_denominator: CssPixels::from_raw(vector.aspect_ratio_denominator),
+        // SAFETY: The image data keeps the frame alive for the call.
+        unsafe { ImageContent::of_frame(frame) }
     }
 }
 
-/// The natural size of the C++ HTML::DecodedImageData `image_data` as the image of the option of an image-set() at
-/// `resolution`, which divides its width and height, or its own natural size where `resolution` is 0.
-///
-/// # Safety
-///
-/// `image_data` must be live decoded image data, and the call must be made on the main thread.
-pub(crate) unsafe fn natural_size_of_image_data_at(image_data: NonNull<c_void>, resolution: f64) -> FfiNaturalSize {
-    // SAFETY: Guaranteed by the caller.
-    let mut natural_size = unsafe { natural_size_of_image_data(image_data) };
-    // NB: A resolution of 0 marks an image that is not an option of an image-set().
-    if resolution != 0.0 {
-        for dimension in [&mut natural_size.width, &mut natural_size.height] {
-            if dimension.has_value {
-                dimension.value = CssPixels::nearest_value_for(dimension.value.to_double() / resolution);
-            }
-        }
-    }
-    natural_size
-}
-
-/// The color of the one pixel of the C++ HTML::DecodedImageData `image_data`, if it is a raster image of just the one.
-///
-/// # Safety
-///
-/// `image_data` must be live decoded image data, and the call must be made on the main thread.
-pub(crate) unsafe fn single_pixel_color_of_image_data(image_data: NonNull<c_void>) -> Option<libgfx_rust::Color> {
-    // NB: The compositor moves through the frames of an animated image, so its first frame's color says nothing about
-    //     the others.
-    // SAFETY: Guaranteed by the caller.
-    unsafe { bitmap_image_of(image_data) }?
-        .color_if_single_pixel_bitmap()
-        .map(libgfx_rust::Color)
-}
-
-/// What a box paints of the C++ HTML::DecodedImageData `image_data`, or nothing where there is none.
-///
-/// # Safety
-///
-/// `image_data` must be null or live decoded image data, and the call must be made on the main thread.
-pub(crate) unsafe fn content_of_image_data(image_data: Option<NonNull<c_void>>) -> ImageContent {
-    let Some(image_data) = image_data else {
-        return ImageContent::None;
-    };
-    // SAFETY: Guaranteed by the caller.
-    let facts = unsafe { facts_of(image_data) };
-    let frame = match facts.kind {
-        DecodedImageKind::Vector => {
-            // SAFETY: Guaranteed by the caller.
-            let main_thread = unsafe { main_thread() };
-            // SAFETY: The content of an SVG image is its root element, which the image data keeps alive.
-            let root = unsafe { NodeRef::from_cell(&*facts.content.cast::<NodeCell>(), &main_thread) };
-            return ImageContent::Vector {
-                image: crate::css::style::scope_sheets::layout_node_arena_host(root.document(), true)
-                    .expect("an SVG image's document has a layout node arena once asked for")
-                    .shown_vector_image(),
-                has_active_view_box: active_view_box(&main_thread, root).is_some(),
-            };
-        }
-        DecodedImageKind::Bitmap => {
-            // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
-            let image = unsafe { &*facts.content.cast::<BitmapImage>() };
-            if let Some(still_image) = image.still_image() {
-                return ImageContent::Raster(DrawnImage::Encoded(still_image.clone()));
-            }
-            image.ensure_frame()
-        }
-        DecodedImageKind::AnimatedBitmap => {
-            // SAFETY: The content of an animated image is its AnimatedImage, which the image data keeps alive.
-            let image = unsafe { &*facts.content.cast::<AnimatedImage>() };
-            return ImageContent::Raster(DrawnImage::Encoded(image.image().clone()));
-        }
-    };
-    // SAFETY: The image data keeps the frame alive for the call.
-    unsafe { ImageContent::of_frame(frame) }
-}
-
-/// The C++ HTML::DecodedImageData of the poster frame of the video element `video`, if it has one.
+/// The decoded image data of the poster frame of the video element `video`, if it has one.
 ///
 /// # Safety
 ///
 /// The element must be live, and the call must be made on the main thread.
-pub(crate) unsafe fn poster_frame_of(video: &NodeCell) -> Option<NonNull<c_void>> {
+pub(crate) unsafe fn poster_frame_of(video: &NodeCell) -> Option<DecodedImageDataRef> {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     html_video_element::poster_frame(NodeRef::from_cell(video, &main_thread))
@@ -387,15 +364,14 @@ pub(crate) unsafe fn poster_frame_of(video: &NodeCell) -> Option<NonNull<c_void>
 /// # Safety
 ///
 /// The element must be live, and the call must be made on the main thread.
-pub(crate) unsafe fn shown_image_of(element: &NodeCell) -> Option<(Option<NonNull<c_void>>, FfiNaturalSize)> {
+pub(crate) unsafe fn shown_image_of(element: &NodeCell) -> Option<(Option<DecodedImageDataRef>, FfiNaturalSize)> {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     let (image_data, density) = shown_image_data(NodeRef::from_cell(element, &main_thread))?;
     let Some(image_data) = image_data else {
         return Some((None, absent_natural_size()));
     };
-    // SAFETY: The element keeps its image data alive.
-    let mut natural_size = unsafe { natural_size_of_image_data(image_data) };
+    let mut natural_size = image_data.natural_size();
     if density != 1.0 {
         // https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
         // NB: Nothing sets the preferred density-corrected dimensions of the current request, which stay null.
@@ -415,7 +391,7 @@ pub extern "C" fn rust_html_element_shown_image_data(element: EntryNode<'_>) -> 
     let (_, element) = element.enter();
     shown_image_data(element)
         .and_then(|(image_data, _)| image_data)
-        .map_or(core::ptr::null_mut(), NonNull::as_ptr)
+        .map_or(core::ptr::null_mut(), |image_data| image_data.cell().as_ptr())
 }
 
 /// How the element `element` fits the image it shows into its box, as the align and meet-or-slice of a

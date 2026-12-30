@@ -7,13 +7,12 @@
 //! Paint timing, https://w3c.github.io/paint-timing/
 
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libcompositing_rust::css_pixels::CssPixelRect;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::html::decoded_image::DecodedImageDataRef;
 use libweb_rust::paint_timing::{
     PaintedContent, paint_timing_frame, root_is, stop_noting_text_for_first_paint, text_may_await_first_paint,
 };
@@ -22,7 +21,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world::on_main_thread;
-use crate::dom::document::{CppDocument, WeakCppDocument};
+use crate::dom::document::{CppDocument, WeakCppDocument, document_of};
 use crate::dom::element::CppElement;
 use crate::gamepad::gamepad::current_high_resolution_time;
 use crate::largest_contentful_paint::largest_contentful_paint::{
@@ -136,23 +135,17 @@ fn window_tracking_painted_images_and_text(vm: &Vm, document: &CppDocument) -> O
 }
 
 /// https://w3c.github.io/paint-timing/#process-an-image-that-finished-loading
-/// NB: The request's natural size is that of `image_data` where that is not null, or else the one given.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_paint_timing_process_an_image_that_finished_loading(
-    element: &LentCppCell<cpp_class::Element>,
+pub(crate) fn process_an_image_that_finished_loading(
+    element: &NodeCell,
     url: Utf16String,
-    image_data: *mut c_void,
-    has_natural_size: bool,
-    natural_width: f64,
-    natural_height: f64,
+    image_data: Option<DecodedImageDataRef>,
 ) {
-    let vm = element.vm();
-    let element = CppElement::from_lent(element);
+    let vm = Vm::of_this_thread();
     // 1. Let root be element's root.
     // 2. If root is not a Document, return.
     // NB: The only Document that can be the root of an element is its node document.
-    let root = element.document();
-    if !root_is(on_main_thread(vm), element.cell(), element_node_cell(root.as_cell())) {
+    let root = document_of(vm, element);
+    if !root_is(on_main_thread(vm), element, element_node_cell(root.as_cell())) {
         return;
     }
 
@@ -162,11 +155,7 @@ pub extern "C" fn web_rust_paint_timing_process_an_image_that_finished_loading(
         return;
     };
 
-    let natural_size = match NonNull::new(image_data) {
-        // SAFETY: C++ passes live decoded image data, on the main thread.
-        Some(image_data) => unsafe { libweb_rust::paint_timing::natural_dimensions_of_image_data(image_data) },
-        None => has_natural_size.then_some((natural_width, natural_height)),
-    };
+    let natural_size = image_data.and_then(DecodedImageDataRef::natural_dimensions);
     // 3. Let now be the current high resolution time given element's relevant global object.
     let now = current_high_resolution_time(&window);
 
@@ -176,7 +165,7 @@ pub extern "C" fn web_rust_paint_timing_process_an_image_that_finished_loading(
         .images_pending_rendering
         .borrow_mut(vm)
         .push(PendingImageRecord {
-            element: element.as_cell().clone(),
+            element: CppCell::of_node(element),
             request: ImageRequestInfo { url, natural_size },
             load_time: now,
         });
