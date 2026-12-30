@@ -90,6 +90,10 @@ const commands = {
             ["extra argument before callback", () => browser.menus.update("page", renamed, null, () => {})],
             ["invalid icons", () => browser.menus.create({ ...badItem, id: "icons", icons: "file.png" })],
             ["bad icon size", () => browser.menus.update("page", { ...renamed, icons: { "01": "file.png" } })],
+            [
+                "symbol icon size",
+                () => browser.menus.update("page", { ...renamed, icons: { [Symbol("16")]: "file.png" } }),
+            ],
             ["missing icon path", () => browser.menus.update("page", { ...renamed, icons: { 16: undefined } })],
             ["array", () => browser.menus.update("page", [])],
         ]) {

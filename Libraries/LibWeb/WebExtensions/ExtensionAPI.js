@@ -61,6 +61,7 @@
     const ObjectCreate = Object.create;
     const ObjectDefineProperty = Object.defineProperty;
     const ObjectEntries = Object.entries;
+    const ObjectGetOwnPropertySymbols = Object.getOwnPropertySymbols;
     const ObjectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
     const ObjectGetPrototypeOf = Object.getPrototypeOf;
     const ObjectHasOwn = Object.hasOwn;
@@ -3668,6 +3669,11 @@
     // before JSON drops a key with an undefined path.
     function menuIconPaths(icons) {
         if (!isPlainObject(icons)) throw new TypeErrorConstructor("The menu icons must be an object");
+        const symbols = ObjectGetOwnPropertySymbols(icons);
+        for (let i = 0; i < symbols.length; ++i) {
+            if (ObjectGetOwnPropertyDescriptor(icons, symbols[i]).enumerable)
+                throw new TypeErrorConstructor("Invalid menu icon size");
+        }
         const paths = ObjectCreate(null);
         const entries = ObjectEntries(icons);
         for (let i = 0; i < entries.length; ++i) {
