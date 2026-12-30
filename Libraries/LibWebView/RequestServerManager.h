@@ -89,6 +89,8 @@ private:
 
     RequestServerInstance(BrowsingSession&, Optional<Utf16String> site, ByteString cache_path);
 
+    bool is_idle() const { return m_client_ids.is_empty() && m_pending_cache_clears == 0; }
+
     WeakPtr<BrowsingSession> m_session;
     Optional<Utf16String> m_site;
     ByteString m_cache_path;
@@ -106,6 +108,7 @@ private:
     };
     HashMap<int, NavigationClient> m_navigation_clients;
     RefPtr<Core::Timer> m_idle_timer;
+    size_t m_pending_cache_clears { 0 };
     bool m_retired { false };
 
     // As last reported by the RequestServer.

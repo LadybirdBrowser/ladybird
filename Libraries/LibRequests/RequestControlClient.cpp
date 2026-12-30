@@ -185,17 +185,18 @@ NonnullRefPtr<Core::Promise<CacheSizes>> RequestControlClient::estimate_cache_si
     return promise;
 }
 
-NonnullRefPtr<Core::Promise<Empty>> RequestControlClient::clear_cache(UnixDateTime since)
+NonnullRefPtr<Core::Promise<Empty>> RequestControlClient::clear_cache(UnixDateTime since, AK::Duration timeout)
 {
     auto promise = Core::Promise<Empty>::construct();
-    async_remove_cache_entries_accessed_since(since, [promise](IPC::ReplyOr<bool> reply) {
+    auto did_clear = [promise](IPC::ReplyOr<bool> reply) {
         if (reply.is_error())
             promise->reject(IPC::error_from_reply_error(reply.error()));
         else if (!reply.value())
             promise->reject(Error::from_string_literal("Could not clear the HTTP disk cache"));
         else
             promise->resolve({});
-    });
+    };
+    async_remove_cache_entries_accessed_since(since, { move(did_clear), { .time_limit = timeout } });
     return promise;
 }
 
