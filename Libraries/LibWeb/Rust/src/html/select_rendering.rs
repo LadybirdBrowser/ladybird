@@ -572,7 +572,7 @@ fn update_list_box(main_thread: &mut MainThread<'_>, select: NodeRef) {
         list_box,
         const { BorrowedString::constant("style") },
         ak::Utf16String::from_utf8(&format!(
-            "block-size: {}em; overflow-x: hidden; overflow-y: auto;",
+            "contain-intrinsic-block-size: {}em;",
             f64::from(rows) * LIST_BOX_ROW_HEIGHT_IN_EM
         )),
     );

@@ -1,0 +1,11 @@
+height: 40px (block): option above the bottom edge: true, below it: false
+height: 150px (block): option above the bottom edge: true, below it: false
+min-height: 150px (block): option above the bottom edge: true, below it: false
+max-height: 40px (block): option above the bottom edge: true, below it: false
+height: 40px; appearance: none (block): option above the bottom edge: true, below it: false
+height: 60px; padding: 20px 0; box-sizing: border-box (block): option above the bottom edge: true, below it: false
+max-height: 40px (flex): option above the bottom edge: true, below it: false
+max-height: 40px (grid): option above the bottom edge: true, below it: false
+multiple: same height with 0, 1 and 9 options: true
+size=2: same height with 0, 1 and 9 options: true
+size=6: same height with 0, 1 and 9 options: true
