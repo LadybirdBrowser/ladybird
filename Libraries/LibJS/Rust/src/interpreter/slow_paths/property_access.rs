@@ -451,18 +451,16 @@ fn get_by_value_impl<A: AccessorCalls>(
     {
         return Ok(A::value(value));
     }
-    // A non-negative int32 is already an array index. Neither the keyed site cache nor the
-    // VM's named property cache can answer it. Keep [[Get]] for exotic objects and holes.
-    if base_value.is_object() && is_non_negative_int32(property_key_value) {
-        let object = base_value.as_object();
-        let index = property_key_value.as_i32() as u32;
-        return match try_get_indexed_element_without_lookup(object, index) {
-            Some(value) => Ok(A::value(value)),
-            None => object.get(vm, &PropertyKey::from(index)).map(A::value),
-        };
-    }
     let object = base_object_for_get(vm, base_value, || base_text(vm), &property_key_value)?;
     let property_key = property_key_value.to_property_key(vm)?;
+
+    // An array index has no slot in a shape, regardless of how the key was spelled.
+    if property_key.is_number() && base_value.is_object() {
+        return match try_get_indexed_element_without_lookup(object, property_key.as_number()) {
+            Some(value) => Ok(A::value(value)),
+            None => object.get(vm, &property_key).map(A::value),
+        };
+    }
     if base_value.is_string() {
         let string_value = base_value.as_string().get(vm, &property_key)?;
         if let Some(string_value) = string_value {
@@ -1599,17 +1597,13 @@ pub fn object_property_iterator_next(
     SlowPathControl::continue_at(pc + op::ObjectPropertyIteratorNext::LENGTH)
 }
 
-/// The value that reading the element at `index` gives where indexed storage alone decides it: an element
-/// that an ordinary object holds in packed or holey storage, or undefined for an element
-/// that an array lacks while nothing above it in its default prototype chain can hold one.
+/// Read an indexed data property directly. Accessors and exotic objects still need [[Get]].
 pub(crate) fn try_get_indexed_element_without_lookup(object: Gc<Object>, index: u32) -> Option<Value> {
-    if object.may_interfere_with_indexed_property_access()
-        || object.indexed_storage_kind() == IndexedStorageKind::Dictionary
-    {
+    if object.may_interfere_with_indexed_property_access() {
         return None;
     }
     if let Some(element) = object.indexed_get(index) {
-        return Some(element.value);
+        return (!element.value.is_accessor()).then_some(element.value);
     }
     let array = object.downcast::<Array>()?;
     if array.is_proxy_target() || !array.default_prototype_chain_intact() {
