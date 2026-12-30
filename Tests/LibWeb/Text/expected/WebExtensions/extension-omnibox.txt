@@ -22,6 +22,7 @@ delivered after redirect: ["fallback","currentTab"]
 second input after redirect: true
 delivered after failed load: ["later","currentTab"]
 restart for unload: ""
+start held background: ""
 queued before unload: true
 unload: ""
 pending input after unload: 0

@@ -70,6 +70,10 @@
             unloadFrame.src = `moz-extension://${uuid}/page.html`;
             document.body.appendChild(unloadFrame);
             await nextMessage(m => m.initialTitle);
+            unloadFrame.contentWindow.postMessage("hold background load", "*");
+            await nextMessage(m => m.holdReady);
+            println(`start held background: "${await internals.startExtensionBackgroundPage(id)}"`);
+            await nextMessage(m => m.backgroundHeld);
             println(`queued before unload: ${(await input("currentTab", "books abandoned")) === id}`);
             println(`unload: "${await internals.unloadExtension(id)}"`);
             unloaded = true;
