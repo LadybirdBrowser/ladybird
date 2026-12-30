@@ -727,6 +727,17 @@ TEST_CASE(horizontal_tab_toolbar_and_address_field_have_flat_fills)
     auto const& chrome = Theme::chrome(field);
     EXPECT_EQ(chrome.field_focused, QColor(118, 118, 118));
     EXPECT_EQ(chrome.field_icon, QColor(Qt::black));
+
+    auto check_suggestions = [&](StringView theme, QColor title, bool dark_field) {
+        VERIFY(Theme::set_extension_colors(window, theme));
+        for (auto hovered : { false, true }) {
+            auto suggestions = Theme::suggestion_colors(Theme::chrome_palette(field), hovered);
+            EXPECT_EQ(suggestions.text, title);
+            EXPECT_EQ(suggestions.detail.lightness() > 127, dark_field);
+        }
+    };
+    check_suggestions(R"({"color_scheme":"light","toolbar_field":[29,29,31,255],"toolbar_field_text":[255,255,255,255]})"sv, Qt::white, true);
+    check_suggestions(R"({"color_scheme":"dark","toolbar_field":[255,255,255,255],"toolbar_field_text":[0,0,0,255]})"sv, Qt::black, false);
 }
 
 TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)

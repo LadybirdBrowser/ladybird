@@ -648,6 +648,21 @@ PanelColors const& panel(QWidget const& widget)
     return panel(chrome_palette(widget));
 }
 
+SuggestionColors suggestion_colors(QPalette const& palette, bool hovered)
+{
+    auto const& colors = chrome(palette);
+    auto const& panel_colors = panel(palette);
+    if (!colors.field_hover.isValid())
+        return { panel_colors.text, panel_colors.muted };
+
+    // The list shares the focused address field's background, even when the theme
+    // gives it the opposite lightness from the rest of the interface.
+    if (!hovered)
+        return { colors.text, colors.muted };
+    auto background = ChromeStyle::over(panel_colors.control, colors.field_focused);
+    return { readable(colors.text, background), readable(colors.muted, background) };
+}
+
 struct AccentColor {
     int hue;
     QColor light;
