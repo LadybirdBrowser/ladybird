@@ -31,15 +31,6 @@ function (generate_css_implementation)
         arguments -j "${LIBWEB_INPUT_FOLDER}/CSS/PseudoElements.json"
     )
 
-    invoke_py_header_generator(
-        "Keyword.h"
-        "generate_libweb_css_keyword.py"
-        "${LIBWEB_INPUT_FOLDER}/CSS/Keywords.json"
-        "CSS/Keyword.h"
-        arguments -j "${LIBWEB_INPUT_FOLDER}/CSS/Keywords.json"
-        dependencies "${LADYBIRD_SOURCE_DIR}/Meta/Utils/utils.py"
-    )
-
     invoke_py_idl_generator(
         "GeneratedCSSNumericFactoryMethods.idl"
         "generate_libweb_css_numeric_factory_methods.py"
@@ -50,7 +41,6 @@ function (generate_css_implementation)
 
     set(CSS_GENERATED_HEADERS
        "CSS/Enums.h"
-       "CSS/Keyword.h"
        "CSS/PropertyID.h"
        "CSS/PseudoElement.h"
     )
