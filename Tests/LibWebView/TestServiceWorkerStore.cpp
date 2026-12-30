@@ -5,11 +5,14 @@
  */
 
 #include <LibCore/DirIterator.h>
+#include <LibCore/Directory.h>
 #include <LibCore/File.h>
 #include <LibDatabase/Database.h>
+#include <LibFileSystem/FileSystem.h>
 #include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
+#include <LibWebView/PendingFileRemovals.h>
 #include <LibWebView/ServiceWorkerCacheStore.h>
 #include <LibWebView/ServiceWorkerStore.h>
 
@@ -194,7 +197,9 @@ TEST_CASE(a_deleted_registration_takes_its_workers_and_scripts)
     TRY_OR_FAIL(store->put_registration(deleted, script_resources_of_deleted));
     TRY_OR_FAIL(store->put_registration(kept, script_resources_of_kept));
 
-    TRY_OR_FAIL(store->delete_registration(1));
+    Array removed { ServiceWorkerStore::RegistrationToRemove { deleted.id, deleted.storage_key_origin.serialize(), deleted.last_write } };
+    TRY_OR_FAIL(store->delete_registrations(removed));
+    TRY_OR_FAIL(store->remove_pending_files(UnixDateTime::earliest()));
 
     auto stored = TRY_OR_FAIL(store->load_registrations());
     EXPECT_EQ(stored.registrations.size(), 1u);
@@ -271,7 +276,21 @@ TEST_CASE(the_body_of_a_script_is_a_file_that_goes_with_its_row)
     EXPECT_EQ(names[0], ByteString::number(resources.size() + 1));
     EXPECT_EQ(TRY_OR_FAIL(store->load_script_resources(1)).size(), 1u);
 
-    TRY_OR_FAIL(store->delete_registration(1));
+    auto path = ByteString::formatted("{}/Scripts/{}", directory, names[0]);
+    auto saved = ByteString::formatted("{}/saved", directory);
+    TRY_OR_FAIL(FileSystem::move_file(saved, path));
+    (void)TRY_OR_FAIL(Core::Directory::create(path, Core::Directory::CreateDirectories::Yes));
+    Array removed { ServiceWorkerStore::RegistrationToRemove { stored_registration.id, stored_registration.storage_key_origin.serialize(), stored_registration.last_write } };
+    TRY_OR_FAIL(store->delete_registrations(removed));
+    EXPECT(store->remove_pending_files(UnixDateTime::earliest()).is_error());
+    EXPECT(TRY_OR_FAIL(store->load_registrations()).registrations.is_empty());
+
+    // A restart while the file is still blocked must not lose the retry.
+    store = TRY_OR_FAIL(ServiceWorkerStore::create(*database, directory));
+    EXPECT(store->remove_pending_files(UnixDateTime::earliest()).is_error());
+    TRY_OR_FAIL(FileSystem::remove_directory(path));
+    TRY_OR_FAIL(FileSystem::move_file(path, saved));
+    TRY_OR_FAIL(store->remove_pending_files(UnixDateTime::earliest()));
     EXPECT(names_of_script_files(directory).is_empty());
 }
 
@@ -356,6 +375,10 @@ TEST_CASE(the_schema_can_be_checked_and_applied_again)
     EXPECT_EQ(TRY_OR_FAIL(ServiceWorkerStore::migrate_schema(*database, Database::MigrationMode::CheckOnly)), Database::MigrationOutcome::Success);
     EXPECT_EQ(TRY_OR_FAIL(ServiceWorkerStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
     EXPECT_EQ(TRY_OR_FAIL(ServiceWorkerStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+
+    TRY_OR_FAIL(database->execute_raw("UPDATE SchemaVersions SET version = 100 WHERE store = 'PendingFileRemovals';"));
+    EXPECT_EQ(TRY_OR_FAIL(ServiceWorkerStore::migrate_schema(*database, Database::MigrationMode::CheckOnly)), Database::MigrationOutcome::DatabaseTooNew);
+    EXPECT_EQ(TRY_OR_FAIL(ServiceWorkerStore::migrate_schema(*database)), Database::MigrationOutcome::DatabaseTooNew);
 }
 
 static Vector<ByteString> names_of_body_files(ByteString const& directory)
@@ -689,11 +712,15 @@ TEST_CASE(a_body_whose_file_is_cut_short_cannot_be_read_and_files_that_no_item_n
         EXPECT(body_is(*store, 2, "b"sv));
     }
 
+    // An older build can reuse a body ID while its previous file is still marked for removal.
+    auto reuse = TRY_OR_FAIL(database->prepare_statement("INSERT INTO PendingFileRemovals (store, file_id, storage_key, last_write) VALUES (?, 2, 'https://previous.example', 0);"sv));
+    database->execute_statement(reuse, {}, to_underlying(WebView::PendingFileRemovals::Store::CacheStorage));
     for (auto name : { "40"sv, "41.partial"sv }) {
         auto file = TRY_OR_FAIL(Core::File::open(ByteString::formatted("{}/Caches/{}", directory, name), Core::File::OpenMode::Write));
         file->close();
     }
     auto store = TRY_OR_FAIL(ServiceWorkerCacheStore::create(*database, directory));
+    EXPECT(body_is(*store, 2, "b"sv));
     EXPECT_EQ(names_of_body_files(directory), (Vector<ByteString> { "1"sv, "2"sv }));
 }
 

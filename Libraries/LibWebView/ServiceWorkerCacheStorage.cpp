@@ -831,24 +831,27 @@ ErrorOr<void> ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTim
     if (!ensure_stored_caches_loaded())
         return Error::from_string_literal("Could not load stored caches");
 
-    Vector<CacheId> removed_caches;
+    HashMap<CacheId, ServiceWorkerCacheStore::CacheToRemove> removed_caches;
     for (auto const& [cache_id, cache] : m_caches) {
-        if (cache->last_write >= since && (!matches || matches(cache->partition.storage_key.origin)))
-            removed_caches.append(cache_id);
+        auto const& origin = cache->partition.storage_key.origin;
+        if (cache->last_write >= since && (!matches || matches(origin)))
+            removed_caches.set(cache_id, { origin.serialize(), cache->last_write });
     }
-    // Keep the live caches available for a retry if the browsing data removal fails.
+    // Keep live caches until the database commits. Once it does, only the files may need a retry.
     if (m_store && !removed_caches.is_empty())
         TRY(m_store->delete_caches_and_items(removed_caches));
-    for (auto cache_id : removed_caches)
+    for (auto cache_id : removed_caches.keys())
         forget_cache(cache_id);
     for (auto& caches : m_name_to_cache_maps) {
         caches->name_to_cache_map.remove_all_matching([&](auto const& cache_name, auto const& cache_id) {
-            if (!removed_caches.contains_slow(cache_id))
+            if (!removed_caches.contains(cache_id))
                 return false;
             caches->charged_size -= charged_size_of_name(cache_name);
             return true;
         });
     }
+    if (m_store)
+        return m_store->remove_pending_files(since, matches);
     return {};
 }
 

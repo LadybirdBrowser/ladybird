@@ -3627,6 +3627,10 @@ void ServiceWorkerRegistry::clear_registrations_for_testing(URL::Origin const& t
 
     if (auto result = clear_registrations_matching([&](Partition const& partition, UnixDateTime) { return is_of_test(partition); }); result.is_error())
         warnln("Unable to clear service worker registrations: {}", result.error());
+    if (auto& store = m_session.service_worker_store) {
+        if (auto result = store->remove_pending_files(UnixDateTime::earliest()); result.is_error())
+            warnln("Unable to remove the scripts of cleared service workers: {}", result.error());
+    }
     m_cache_storage.remove_caches_of_partitions_matching([&](Partition const& partition) { return is_of_test(partition); });
 }
 
@@ -3640,7 +3644,12 @@ ErrorOr<void> ServiceWorkerRegistry::delete_pending_registrations(Function<bool(
     if (stored_ids.is_empty())
         return {};
     auto remove = [&](ReadonlySpan<ServiceWorkerRegistrationId> ids) -> ErrorOr<void> {
-        TRY(m_session.service_worker_store->delete_registrations(ids));
+        Vector<ServiceWorkerStore::RegistrationToRemove> registrations;
+        for (auto id : ids) {
+            auto const& deletion = m_pending_registration_deletions.find(id)->value;
+            registrations.append({ id, deletion.key.partition.storage_key.origin.serialize(), deletion.last_write });
+        }
+        TRY(m_session.service_worker_store->delete_registrations(registrations));
         for (auto id : ids)
             m_pending_registration_deletions.remove(id);
         return {};
@@ -3667,7 +3676,16 @@ ErrorOr<void> ServiceWorkerRegistry::delete_pending_registrations(Function<bool(
 
 ErrorOr<void> ServiceWorkerRegistry::delete_pending_registrations_for(RegistrationKey const& key)
 {
-    return delete_pending_registrations([&](RegistrationKey const& pending_key) { return pending_key == key; });
+    if (m_pending_registration_deletions.is_empty())
+        return {};
+    TRY(delete_pending_registrations([&](RegistrationKey const& pending_key) { return pending_key == key; }));
+
+    // Once the rows are gone, an orphaned script cannot bring the old registration back.
+    // Keep retrying the file separately without holding up a new registration.
+    auto result = m_session.service_worker_store->remove_pending_files(UnixDateTime::earliest(), [&](auto const& origin) { return origin == key.partition.storage_key.origin; });
+    if (result.is_error())
+        warnln("Unable to remove the scripts of an unregistered service worker: {}", result.error());
+    return {};
 }
 
 ErrorOr<void> ServiceWorkerRegistry::clear_registrations_matching(Function<bool(Partition const&, UnixDateTime)> const& matches)
@@ -3720,9 +3738,12 @@ ErrorOr<void> ServiceWorkerRegistry::clear_registrations_since(UnixDateTime sinc
 {
     // A registration that changed is written, with the time of the change, once what changed it is done.
     store_changed_registrations();
-    return clear_registrations_matching([&](Partition const& partition, UnixDateTime last_write) {
+    auto result = clear_registrations_matching([&](Partition const& partition, UnixDateTime last_write) {
         return last_write >= since && (!matches || matches(partition.storage_key.origin));
     });
+    if (auto& store = m_session.service_worker_store)
+        TRY(store->remove_pending_files(since, matches));
+    return result;
 }
 
 ErrorOr<void> ServiceWorkerRegistry::clear_caches_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
@@ -3734,6 +3755,10 @@ void ServiceWorkerRegistry::clear_site_data_of(Web::StorageAPI::StorageKey const
 {
     if (auto result = clear_registrations_matching([&](Partition const& partition, UnixDateTime) { return partition.storage_key == storage_key; }); result.is_error())
         warnln("Unable to clear service worker registrations: {}", result.error());
+    if (auto& store = m_session.service_worker_store) {
+        if (auto result = store->remove_pending_files(UnixDateTime::earliest(), [&](auto const& origin) { return origin == storage_key.origin; }); result.is_error())
+            warnln("Unable to remove the scripts of cleared service workers: {}", result.error());
+    }
     m_cache_storage.remove_caches_of_partitions_matching([&](ServiceWorkerPartition const& partition) { return partition.storage_key == storage_key; });
 }
 

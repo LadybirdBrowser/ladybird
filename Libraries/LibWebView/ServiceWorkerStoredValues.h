@@ -32,6 +32,9 @@ String stored_origin(Optional<URL::Origin> const&);
 // Only the serialization of a tuple origin is read.
 Optional<URL::Origin> origin_from_stored(StringView);
 
+// Storage keys use a tuple origin even when parsing a file URL gives an opaque origin.
+Optional<URL::Origin> storage_key_origin_from_stored(StringView);
+
 // A list of byte strings is stored as bytes, with the length of each item before it. The items need not be text.
 ErrorOr<ByteBuffer> stored_byte_string_list(ReadonlySpan<ByteString>);
 ErrorOr<Vector<ByteString>> byte_string_list_from_stored(ReadonlyBytes);
