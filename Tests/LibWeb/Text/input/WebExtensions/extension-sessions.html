@@ -92,9 +92,14 @@
         if (!current.error) await nextMessage(message => message.changed);
         println(`current window: ${current.error ?? current.result}`);
 
-        // The UI can still list a tab after its window closed. It no longer sends the window's key.
-        await close("https://old.seen.sessions.test/", 3000, null);
+        // A tab can outlive its source window. Its session ID should still work with WINDOW_ID_NONE.
+        await close("https://old.seen.sessions.test/", 3000, other.window);
+        const [{ tab: beforeClose }] = (await call("getRecentlyClosed", { maxResults: 1 })).result;
+        await internals.reportWindowForTesting(
+            JSON.stringify({ window: other.window, tabs: [], closing: true, close: other.tabs })
+        );
         const [{ tab: orphan }] = (await call("getRecentlyClosed", { maxResults: 1 })).result;
+        println(`same session: ${beforeClose.windowId === otherWindow && orphan.sessionId === beforeClose.sessionId}`);
         println(`gone window: ${orphan.windowId}`);
         println(`other live window: ${(await forget(windowId, orphan.sessionId)).error}`);
         const removed = await forget(orphan.windowId, orphan.sessionId);
