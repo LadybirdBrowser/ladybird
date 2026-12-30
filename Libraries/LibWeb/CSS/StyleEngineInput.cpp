@@ -111,16 +111,6 @@ void record_document_tree_tracked(DOM::Document& document)
     StyleEngineFFI::style_engine_set_element_unique_node_id(style_engine.host(), document.style_node_id(), static_cast<u64>(document.unique_id().value()));
 }
 
-// A node that is no element hovers the element it is inside of.
-static DOM::Element const* hovered_element_of(DOM::Node const* node)
-{
-    if (!node)
-        return nullptr;
-    if (auto const* element = as_if<DOM::Element>(*node))
-        return element;
-    return node->parent_element().ptr();
-}
-
 static void set_replaced_content_input(StyleEngine& style_engine, StyleNodeID node, StyleEngineFFI::FfiReplacedContentInputKind kind, u8 present, u32 first, u32 second = 0, u32 third = 0, u32 fourth = 0)
 {
     u32 const values[] { first, second, third, fourth };
@@ -233,50 +223,9 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
         set_replaced_content_input(style_engine, node, Kind::Canvas, 0, DOM::RustFFI::rust_html_canvas_width(canvas), DOM::RustFFI::rust_html_canvas_height(canvas));
 }
 
-DOM::Node const* StyleEngineFFI::web_css_begin_subtree_arrivals(DOM::Node const* document_node)
-{
-    return hovered_element_of(as<DOM::Document>(*document_node).hovered_node());
-}
-
 void StyleEngineFFI::web_css_set_element_style_node_id(DOM::Node const* node, u32 style_node)
 {
     const_cast<DOM::Element&>(as<DOM::Element>(*node)).set_style_node_id(StyleNodeID { style_node });
-}
-
-DOM::Node const* StyleEngineFFI::web_css_hovered_element(DOM::Node const* document)
-{
-    return hovered_element_of(as<DOM::Document>(*document).hovered_node());
-}
-
-void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node, u8 asks, FfiElementArrivalFacts* facts)
-{
-    auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*element_node));
-    // OPTIMIZATION: A style attribute whose declarations script changed is written only where something of the engine
-    //               reads the attribute, so that the engine reads it as it is. Where nothing does, the engine leaves
-    //               the attribute out of the row, and the document writes it for the first style update that
-    //               something reads it at (see synchronize_dirty_style_attributes() in Rust/src/css/style/document_style.rs).
-    if (asks & ARRIVAL_ASKS_SYNCHRONIZE_ATTRIBUTES)
-        element.synchronize_all_attributes();
-
-    // NB: libweb_rust works out the other states, see Rust/src/css/element_states.rs.
-    auto set = [&](FfiStateFact fact, bool matches) {
-        if (matches)
-            facts->states |= static_cast<u64>(1) << to_underlying(fact);
-    };
-    set(FfiStateFact::Target, element.is_target());
-    set(FfiStateFact::PictureInPicture, element.is_picture_in_picture_element());
-    if (asks & ARRIVAL_ASKS_LOCAL_LINK)
-        set(FfiStateFact::LocalLink, element.matches_local_link_pseudo_class());
-    if (asks & ARRIVAL_ASKS_MEDIA_STATES) {
-        for (auto fact : { FfiStateFact::Buffering, FfiStateFact::Muted, FfiStateFact::Paused, FfiStateFact::Playing, FfiStateFact::Seeking, FfiStateFact::Stalled })
-            set(fact, web_css_element_matches_state_fact(&element, to_underlying(fact)));
-    }
-
-    // NB: Whether scripting is enabled is asked here, as the facts are, rather than across the boundary once more.
-    if (element.local_name() == HTML::TagNames::noscript && element.document().is_scripting_enabled())
-        facts->answers |= ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX;
-    if (element.has_inline_style_declarations())
-        facts->answers |= ARRIVAL_ANSWERS_HAS_INLINE_STYLE;
 }
 
 void StyleEngineFFI::web_css_publish_element_beside_row(DOM::Node const* element_node, u8 publishes)

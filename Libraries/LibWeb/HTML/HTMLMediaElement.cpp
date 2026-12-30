@@ -853,12 +853,6 @@ static void update_audio_play_state(HTMLMediaElement& element)
     element.document().media_element_audio_play_state_changed();
 }
 
-bool is_media_stalled(HTMLMediaElement const&)
-{
-    // FIXME: Implement stall timeout. https://html.spec.whatwg.org/multipage/media.html#stall-timeout
-    return false;
-}
-
 static void update_media_pending_activity(HTMLMediaElement& element)
 {
     set_has_pending_activity(element.document().relevant_settings_object(), element, DOM::RustFFI::rust_html_media_should_be_kept_alive(&element));

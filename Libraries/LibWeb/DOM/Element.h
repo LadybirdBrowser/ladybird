@@ -255,7 +255,6 @@ public:
 
     bool is_being_activated() const { return has_element_state_flag(RustFFI::ELEMENT_STATE_BEING_ACTIVATED); }
 
-    bool is_target() const;
     bool is_document_element() const;
 
     bool is_shadow_host() const;
@@ -344,11 +343,6 @@ public:
     // FIXME: and el has overlay: auto.
     // NB: libweb_rust keeps this, see Rust/src/dom/top_layer.rs.
     bool rendered_in_top_layer() const { return m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER; }
-
-    Optional<Utf16String> link_href() const;
-    bool matches_link_pseudo_class() const;
-    bool matches_visited_pseudo_class() const;
-    bool matches_local_link_pseudo_class() const;
 
     // https://drafts.csswg.org/css-images-4/#element-not-rendered
     bool not_rendered(Layout::BegunRead const& read) const;

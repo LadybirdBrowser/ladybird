@@ -256,9 +256,7 @@ public:
     Optional<Utf16String> get_style_sheet_source(CSS::StyleSheetIdentifier const&) const;
 
     // NB: The Rust bindings move it, see Bindings/Rust/src/ui_events/boundary_events.rs.
-    void set_hovered_node(Node* node) { m_hovered_node = node; }
-    Node* hovered_node() { return m_hovered_node.ptr(); }
-    Node const* hovered_node() const { return m_hovered_node.ptr(); }
+    GC::Ptr<Node> hovered_node() const { return m_document_core.hovered_node; }
 
     void set_inspected_node(GC::Ptr<Node>);
     GC::Ptr<Node const> inspected_node() const { return m_inspected_node; }
@@ -1210,7 +1208,6 @@ private:
     bool m_has_paint_state { false };
     mutable OwnPtr<RenderingStats> m_rendering_stats;
 
-    GC::Ptr<Node> m_hovered_node;
     GC::Ptr<Node> m_inspected_node;
     GC::Ptr<Node> m_highlighted_node;
     Optional<CSS::PseudoElement> m_highlighted_pseudo_element;

@@ -33,8 +33,6 @@ use crate::stage::MainThread;
 use smallvec::SmallVec;
 
 unsafe extern "C" {
-    /// Answers the element the hover of `document` is on or inside of, or null.
-    fn web_css_hovered_element(document: &NodeCell) -> *const NodeCell;
     /// Republishes what the ancestors of `element`, which moved to another parent, decide for it and the shadow-including
     /// descendants: the adjustment facts and box kinds of SVG elements, the hints of table cells, and its inherited
     /// input.
@@ -188,15 +186,11 @@ fn record_subtree_disconnecting(
     let host = departure_host(&root);
     let document = root.document();
     // A hovered element that leaves the document takes the engine's hover off it, until it arrives again.
-    if let Some(host) = host {
-        // SAFETY: The document is live, and the hovered element is live while nothing runs.
-        let hovered = unsafe { web_css_hovered_element(document.cell()).as_ref() }
-            .map(|hovered| NodeRef::from_cell(hovered, main_thread));
-        if let Some(hovered) = hovered
-            && is_shadow_including_inclusive_descendant_of(hovered, root)
-        {
-            arrival_walk::record_hover(host, document, None);
-        }
+    if let Some(host) = host
+        && let Some(hovered) = document.document_core().hovered_element()
+        && is_shadow_including_inclusive_descendant_of(hovered, root)
+    {
+        arrival_walk::record_hover(host, document, None);
     }
     // Only the root leaves a child sequence that stays in the tree. Every node below it leaves with the sequence it
     // belongs to. A shadow root holds no place in a child sequence.
