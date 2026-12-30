@@ -76,6 +76,7 @@ use crate::layout::tree_update_marks::{
 use crate::painting::paint_changes::render_state_sync_highlight_pseudo_styles;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::svg::referrers::followed_shape_changed;
 use crate::svg::{style_references, svg_element};
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -1050,6 +1051,15 @@ pub(crate) fn apply_style_main_effects(
                 old_style.map(|style| &**style),
                 style.as_deref(),
             );
+        }
+    }
+
+    // NB: Text that follows the element takes its geometry and its own transform.
+    if element.class_id().is_a(NodeClassId::SVGGeometryElement) {
+        let transform = |style: &Arc<Record>| std::ptr::from_ref(style.computed_values().transform());
+        let style = abstract_element.held_style(main_thread);
+        if invalidation.needs_relayout() || old_style.map(transform) != style.as_ref().map(transform) {
+            followed_shape_changed(main_thread, element);
         }
     }
 

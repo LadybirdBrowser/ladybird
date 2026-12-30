@@ -46,6 +46,7 @@ use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::fast_hash::FastMap;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::svg::referrers::followed_shape_changed;
 use crate::svg::svg_element;
 use smallvec::SmallVec;
 use std::sync::Arc;
@@ -300,6 +301,12 @@ fn install_publication(
     refresh_computed_style(main_thread, read, target, style);
     if target.pseudo_element.is_none() && element.class_id().is_a(NodeClassId::SVGElement) {
         svg_element::note_paint_resource_description_may_have_changed(element);
+        // NB: Text that follows the element takes its geometry and its own transform.
+        if element.class_id().is_a(NodeClassId::SVGGeometryElement)
+            && (invalidation.needs_relayout() || invalidation.updates_visual_contexts())
+        {
+            followed_shape_changed(main_thread, element);
+        }
     }
     if recompute_base_style {
         record_published_style_to_recompute(main_thread, element);

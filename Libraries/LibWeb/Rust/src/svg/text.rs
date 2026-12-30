@@ -29,6 +29,7 @@ use crate::stage::MainThread;
 use crate::svg::attribute_parser::parse_svg_number_percentage;
 use crate::svg::paint_servers::referenced_id;
 use crate::svg::path_parser::parse_utf16_path;
+use crate::svg::referrers::{ReferencingStyle, set_referenced_resource_ids};
 use crate::svg::svg_length_value::{LengthValue, parse_css_length_value};
 use std::sync::Arc;
 
@@ -164,14 +165,15 @@ fn text_length(element: Element<'_>) -> Option<FfiSvgLengthValue> {
 }
 
 /// The atom of the id that the href of `element` names, as the style mirror's id index answers for it, or zero where
-/// it names none.
+/// it names none. Notes the id that the href of a `<textPath>` names.
 fn reference_fragment_atom(main_thread: &mut MainThread<'_>, host: &DocumentHost, element: NodeRef) -> u32 {
-    let Some(id) = referenced_id(main_thread, element) else {
-        return 0;
-    };
-    let id = ak::Utf16FlyString::from_utf16(&id);
+    let id = referenced_id(main_thread, element).map(|id| ak::Utf16FlyString::from_utf16(&id));
+    if element.class_id() == NodeClassId::SVGTextPathElement {
+        let ids = id.clone().filter(|_| element.is_connected()).into_iter().collect();
+        set_referenced_resource_ids(main_thread, element, ReferencingStyle::Href, ids);
+    }
     // SAFETY: The name is a live Utf16FlyString.
-    unsafe { host_atoms::intern(host, id.raw_identity()) }.0
+    id.map_or(0, |id| unsafe { host_atoms::intern(host, id.raw_identity()) }.0)
 }
 
 /// Writes the ‘textLength’ and ‘lengthAdjust’ of a text content element, the ‘startOffset’, ‘path’ and ‘side’ of a

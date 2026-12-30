@@ -1153,14 +1153,15 @@ pub(super) fn svg_element_inserted(main_thread: &mut MainThread<'_>, element: No
 }
 
 /// Runs the removing steps of `element`, an SVG element that was removed from the tree whose root is `old_root`, for
-/// the markers it names, its element instances and the use elements that reference it. Answers whether the element was
-/// referenceable, rather than in or under the shadow tree of a use element.
+/// the markers or the shape it names, its element instances and the use elements that reference it. Answers whether the
+/// element was referenceable, rather than in or under the shadow tree of a use element.
 pub(super) fn svg_element_removed_from_tree(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     old_root: NodeRef,
 ) -> bool {
     set_referenced_resource_ids(main_thread, element, ReferencingStyle::Element, ResourceIds::default());
+    set_referenced_resource_ids(main_thread, element, ReferencingStyle::Href, ResourceIds::default());
 
     let root = element.root();
     // NB: The entry of any other element instance that leaves its shadow tree does nothing until a prune drops it.

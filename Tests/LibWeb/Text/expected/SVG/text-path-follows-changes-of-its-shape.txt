@@ -1,0 +1,26 @@
+in <defs>, d attribute: near the start, y 40 -> near the start, y 90
+in <defs>, pathLength attribute: near the start, y 40 -> far along, y 40
+in <defs>, transform attribute: near the start, y 40 -> near the start, y 90
+in <defs>, transform of a class: near the start, y 40 -> near the start, y 90
+in <defs>, d of a class: near the start, y 40 -> near the start, y 90
+in <defs>, d of a class of the parent: near the start, y 40 -> near the start, y 90
+in <defs>, animated d: near the start, y 40 -> near the start, y 90
+in <defs>, animated transform: near the start, y 40 -> near the start, y 90
+in <defs>, id removed: near the start, y 40 -> not rendered
+in <defs>, removed: near the start, y 40 -> not rendered
+in <defs>, replaced: near the start, y 40 -> near the start, y 90
+in <defs>, another one before it: near the start, y 40 -> near the start, y 90
+in <defs>, href names another one, which changes: near the start, y 40 -> near the start, y 90
+in another <svg>, d attribute: near the start, y 40 -> near the start, y 90
+in another <svg>, pathLength attribute: near the start, y 40 -> far along, y 40
+in another <svg>, transform attribute: near the start, y 40 -> near the start, y 90
+in another <svg>, transform of a class: near the start, y 40 -> near the start, y 90
+in another <svg>, d of a class: near the start, y 40 -> near the start, y 90
+in another <svg>, d of a class of the parent: near the start, y 40 -> near the start, y 90
+in another <svg>, animated d: near the start, y 40 -> near the start, y 90
+in another <svg>, animated transform: near the start, y 40 -> near the start, y 90
+in another <svg>, id removed: near the start, y 40 -> not rendered
+in another <svg>, removed: near the start, y 40 -> not rendered
+in another <svg>, replaced: near the start, y 40 -> near the start, y 90
+in another <svg>, another one before it: near the start, y 40 -> near the start, y 90
+in another <svg>, href names another one, which changes: near the start, y 40 -> near the start, y 90
