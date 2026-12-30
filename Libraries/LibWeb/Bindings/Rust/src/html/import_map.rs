@@ -20,14 +20,13 @@ use libjs_rust::api::{
     Throw, Trace, Utf16View, Value, Vm, utf16_formatted,
 };
 use liburl_rust::Url;
-use libweb_rust::bindings_hooks::ScriptHooks;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::domurl;
 
 use crate::bindings::interface::{
     realm_of_node_document, report_an_exception_to_global_object, with_temporary_execution_context,
 };
-use crate::bindings::realm_data::{RealmData, realm_data, running_script_is_of_other_world};
+use crate::bindings::realm_data::{RealmData, realm_data};
 use crate::html::debug_output::output_debug_message;
 use crate::html::fetching::resolve_a_url_like_module_specifier;
 
@@ -572,16 +571,14 @@ impl EmbedderValue for ImportMapParseResult {
     const CLASS: &'static EmbedderClass<Self> = &IMPORT_MAP_PARSE_RESULT_CLASS;
 }
 
-pub(crate) const HOOKS: ScriptHooks = ScriptHooks {
-    running_script_is_of_other_world: || running_script_is_of_other_world(Vm::of_this_thread()),
-    create_an_import_map_parse_result,
-    register_an_import_map,
-};
-
 /// Creates an import map parse result given the input and the base URL, in the relevant realm of the element, as an
 /// unrooted cell.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#create-an-import-map-parse-result
-fn create_an_import_map_parse_result(element: &NodeCell, input: &Utf16String, base_url: &Url) -> NonNull<c_void> {
+pub(crate) fn create_an_import_map_parse_result(
+    element: &NodeCell,
+    input: &Utf16String,
+    base_url: &Url,
+) -> NonNull<c_void> {
     let vm = Vm::of_this_thread();
     let realm = realm_of_node_document(element);
 
@@ -609,7 +606,7 @@ fn create_an_import_map_parse_result(element: &NodeCell, input: &Utf16String, ba
 /// # Safety
 ///
 /// `result` must be a live import map parse result.
-unsafe fn register_an_import_map(element: &NodeCell, result: NonNull<c_void>) {
+pub(crate) unsafe fn register_an_import_map(element: &NodeCell, result: NonNull<c_void>) {
     let vm = Vm::of_this_thread();
     let realm = realm_of_node_document(element);
     // SAFETY: The caller passes a live import map parse result.

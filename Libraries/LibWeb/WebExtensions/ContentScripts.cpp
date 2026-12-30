@@ -202,13 +202,13 @@ static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, Strin
         //     that it does, gains nothing from it. Those of a load that was replaced do not run.
         if (!content_script_load_is_current(document, extension_uuid, extension_load_serial))
             return {};
-        return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No);
+        return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url));
     }
     if (file.world == ContentScriptWorld::UserScript) {
         if (!content_script_load_is_current(document, extension_uuid, extension_load_serial))
             return {};
         auto& world_realm = user_script_realm(document, extension_uuid, extension_load_serial, file.user_script_number);
-        return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, &world_realm);
+        return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url), &world_realm);
     }
     // NB: Each load of the extension has a world of its own, so that the scripts of a load that was replaced share no
     //     object with those of the load that replaced it.
@@ -238,7 +238,7 @@ static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, Strin
         return {};
     // NB: All code that is not of a file has the URL of the extension, so the cache could only keep one such script.
     if (base_url.serialize_path() == "/"sv)
-        return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm);
+        return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url), world_realm);
     // OPTIMIZATION: The files of an extension run in every document that they match, so they are compiled once.
     return HTML::ClassicScript::create_cached(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url), Utf16String::formatted("extension {}", extension_uuid), *world_realm);
 }

@@ -16,8 +16,6 @@
 
 namespace Web::HTML {
 
-struct ScriptFetchOptions;
-
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script
 class WEB_API Script : public GC::Cell {
     GC_CELL(Script, GC::Cell);
@@ -34,10 +32,6 @@ public:
     Utf16String const& display_filename() const { return m_display_filename; }
 
     EnvironmentSettingsObject& settings_object();
-
-    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-script-fetch-options
-    ScriptFetchOptions fetch_options() const;
-    void set_fetch_options(ScriptFetchOptions);
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-error-to-rethrow
     [[nodiscard]] bool has_error_to_rethrow() const;

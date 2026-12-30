@@ -16,7 +16,7 @@ bool web_html_run_a_classic_script(ClassicScript&);
 bool web_html_run_a_classic_script_for_string_result(ClassicScript&, FlatPtr* result);
 
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs.
-ClassicScript* web_html_create_a_classic_script(EnvironmentSettingsObject&, FlatPtr filename, FlatPtr source, URL::FFI::RustUrl const& base_url, size_t source_line_number, bool muted_errors, bool is_inline_source, GC::Cell* world_realm);
+ClassicScript* web_html_create_a_classic_script(EnvironmentSettingsObject&, FlatPtr filename, FlatPtr source, URL::FFI::RustUrl const& base_url, GC::Cell* world_realm);
 
 ClassicScript* web_html_create_a_cached_classic_script_of_world(EnvironmentSettingsObject&, FlatPtr filename, FlatPtr source, URL::FFI::RustUrl const& base_url, FlatPtr cache_partition, GC::Cell* world_realm);
 
@@ -28,10 +28,10 @@ GC_DEFINE_ALLOCATOR(ClassicScript);
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-classic-script
 // NB: The Rust bindings create the script, in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs.
-GC::Ref<ClassicScript> ClassicScript::create(ByteString filename, Utf16String source, EnvironmentSettingsObject& settings, URL::URL base_url, size_t source_line_number, MutedErrors muted_errors, ScriptRegistry::IsInlineSource is_inline_source, GC::Ptr<GC::Cell> world_realm)
+GC::Ref<ClassicScript> ClassicScript::create(ByteString filename, Utf16String source, EnvironmentSettingsObject& settings, URL::URL base_url, GC::Ptr<GC::Cell> world_realm)
 {
     auto rust_base_url = base_url.to_rust();
-    return *web_html_create_a_classic_script(settings, Utf16String::from_utf8(filename).into_raw(), move(source).into_raw(), rust_base_url, source_line_number, muted_errors == MutedErrors::Yes, is_inline_source == ScriptRegistry::IsInlineSource::Yes, world_realm.ptr());
+    return *web_html_create_a_classic_script(settings, Utf16String::from_utf8(filename).into_raw(), move(source).into_raw(), rust_base_url, world_realm.ptr());
 }
 
 GC::Ref<ClassicScript> ClassicScript::create_cached(ByteString filename, Utf16String source, EnvironmentSettingsObject& settings, URL::URL base_url, Utf16String cache_partition, GC::Cell& world_realm)

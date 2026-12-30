@@ -2186,6 +2186,17 @@ pub unsafe fn set_script_element_force_async(cx: impl OnMainThread, this: &NodeC
     script::set_force_async(&mut main_thread, element, value);
 }
 
+/// Marks `this` as ready given `script`, null if there is none. Can run script.
+/// https://html.spec.whatwg.org/multipage/scripting.html#mark-as-ready
+///
+/// # Safety
+///
+/// The node must be a script element, and `script` a live HTML::Script.
+pub unsafe fn mark_script_element_as_ready(cx: impl OnMainThread, this: &NodeCell, script: Option<NonNull<c_void>>) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    script::mark_as_ready_given_script(&mut main_thread, element, script);
+}
+
 /// Sets the script text of `this`, an HTML script element.
 /// https://www.w3.org/TR/trusted-types/#htmlscriptelement-script-text
 ///

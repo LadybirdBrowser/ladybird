@@ -123,7 +123,6 @@ set(SOURCES
     HTML/Canvas/PredefinedColorSpace.cpp
     HTML/Canvas/SerializeBitmap.cpp
     HTML/CheckUnloadingCanceledState.cpp
-    HTML/CORSSettingAttribute.cpp
     HTML/CrossOrigin/AbstractOperations.cpp
     HTML/CustomElements/CustomElementName.cpp
     HTML/CustomElements/CustomElementRegistry.cpp
@@ -155,7 +154,6 @@ set(SOURCES
     HTML/HTMLMediaElement.cpp
     HTML/MediaControls.cpp
     HTML/MediaStatistics.cpp
-    HTML/HTMLScriptElement.cpp
     HTML/HTMLVideoElement.cpp
     HTML/ImageBitmap.cpp
     HTML/LinkHeaders.cpp
