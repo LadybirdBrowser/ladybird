@@ -42,10 +42,7 @@ pub(crate) fn is_custom_property_name<T: Copy + Into<u16>>(name: &[T]) -> bool {
     name.len() > 2 && name[0].into() == u16::from(b'-') && name[1].into() == u16::from(b'-')
 }
 
-// NB: This mirrors the property-name resolution formerly performed by
-//     CSS/Parser/RustSyntaxParsing.cpp:106 and CSS/Parser/RustQueryParsing.cpp:63.
-//     Legacy aliases are accepted by the generated table, while custom property
-//     names map to PropertyID::Custom.
+// NB: Legacy aliases are accepted by the generated table, while custom property names map to PropertyID::Custom.
 pub fn property_id_from_name<T: Copy + Into<u16>>(name: &[T]) -> Option<u16> {
     if is_custom_property_name(name) {
         return Some(property_id::CUSTOM);

@@ -1169,27 +1169,14 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     value_parser_config.export.include = vec![
         "NativeCompilationPurpose".to_string(),
         "FontFeatureValuesRuleKind".to_string(),
-        "FfiValueParsingContext".to_string(),
-        "FfiValueParsingContextKind".to_string(),
         "FfiUtf16View".to_string(),
         "FfiQueryHandle".to_string(),
         "FfiMediaEnvironment".to_string(),
         "MediaFeatureEnvironment".to_string(),
-        "FfiViewportSize".to_string(),
         "FfiSteadyViewport".to_string(),
-        "ParseContext".to_string(),
     ];
     // A tree scope's counter styles are queued on the document host, which the layout header declares.
     declare_document_host_of_layout_header(&mut value_parser_config);
-    // A parse context's random function counter is the `size_t` C++ lends.
-    value_parser_config
-        .export
-        .rename
-        .insert("RandomFunctionIndex".to_string(), "size_t".to_string());
-    value_parser_config
-        .export
-        .exclude
-        .push("RandomFunctionIndex".to_string());
     // A counter style's system is read as the style value header declares it.
     value_parser_config.export.rename.insert(
         "StyleValueData".to_string(),
@@ -1340,6 +1327,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     for name in [
         "DeclarationBlock",
         "NativeRule",
+        "NativeRuleList",
         "NativeStyleSheet",
         "NativeStyleSheetMediaEvaluation",
         "FfiMediaEnvironment",
@@ -1354,7 +1342,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .after_includes
         .get_or_insert_with(String::new)
         .push_str(
-            "\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; struct NativeRule; struct NativeStyleSheet; struct NativeStyleSheetMediaEvaluation; struct FfiMediaEnvironment; struct FfiUtf16View; }",
+            "\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; struct NativeRule; struct NativeRuleList; struct NativeStyleSheet; struct NativeStyleSheetMediaEvaluation; struct FfiMediaEnvironment; struct FfiUtf16View; }",
         );
     style_engine_config.export.exclude.push("FfiUtf16View".to_string());
 

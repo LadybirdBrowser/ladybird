@@ -18,7 +18,7 @@ use crate::css::declaration_block::{
 };
 use crate::css::descriptor_block::{DescriptorBlockData, DescriptorData, FfiDescriptorBlock};
 use crate::css::descriptor_metadata::{CUSTOM_DESCRIPTOR_ID, at_rule_id};
-use crate::css::ffi_support::{ArcRef, FfiUtf16View, OwnedArc};
+use crate::css::ffi_support::FfiUtf16View;
 pub use crate::css::font_feature_values::FontFeatureValuesRuleKind;
 use crate::css::font_feature_values::{FontFeatureValuesData, FontFeatureValuesRule};
 use crate::css::font_palette_values::{FfiFontPaletteValues, FontPaletteValuesData};
@@ -2352,11 +2352,6 @@ impl ParsedStyleSheet {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_syntax_native_rules(parse: ArcRef<'_, ParsedStyleSheet>) -> *const NativeRuleList {
-    Rc::into_raw(NativeRuleList::from_parsed(SharedSheet::Owned(parse.to_arc())))
-}
-
 fn preparsed_user_agent_stylesheet(kind: UserAgentStyleSheetKind) -> &'static ParsedStyleSheet {
     let sheets = preparsed_ua_stylesheets().expect("LibWeb registers the user agent style sheets it was built with");
     match kind {
@@ -4056,17 +4051,6 @@ pub(crate) fn parse_stylesheet_uncached(
     parsed
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_css_stylesheet_syntax(
-    source: FfiUtf16View,
-    parse_context: Option<&ParseContext<'_>>,
-) -> *const ParsedStyleSheet {
-    let Some(source) = source.units() else {
-        return std::ptr::null();
-    };
-    Arc::into_raw(parse_shared_stylesheet(source, parse_context))
-}
-
 /// Parses exactly one CSS rule. The parse has no rule if the source is not one.
 pub fn parse_shared_rule(
     source: TokenizerInput<'_>,
@@ -4192,11 +4176,6 @@ pub fn parse_shared_block(
     Arc::new(parse.finish())
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_syntax_parse_free(parse: OwnedArc<ParsedStyleSheet>) {
-    drop(parse);
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
@@ -4289,16 +4268,9 @@ mod tests {
 
     #[test]
     fn worker_diagnostics_visit_the_native_graph() {
-        use crate::css::ffi_support::FfiUtf16View;
         let parsed = std::thread::spawn(|| {
             let source = utf16("@未来 {} @media all { .目 { height: 13px; & {} 未知: 雪; width: 赤; } }");
-            // SAFETY: The parse hands over one strong reference.
-            let parse = unsafe {
-                std::sync::Arc::from_raw(super::rust_parse_css_stylesheet_syntax(
-                    FfiUtf16View::from_utf16(&source),
-                    Some(&parse_context()),
-                ))
-            };
+            let parse = super::parse_shared_stylesheet(source.as_slice().into(), Some(&parse_context()));
             assert_eq!(crate::css::ffi_stats::THREAD_UNSAFE_CPP_CALLBACK_COUNT.get(), 0);
             parse
         })
@@ -4327,11 +4299,7 @@ mod tests {
                 "Unknown rule '@未来'.",
             ]
         );
-        let rules = unsafe {
-            std::rc::Rc::from_raw(super::rust_css_syntax_native_rules(
-                crate::css::ffi_support::ArcRef::new(&parse),
-            ))
-        };
+        let rules = crate::css::rule::NativeRuleList::from_parsed(parse);
         assert_eq!(crate::css::rule::rust_rule_list_count(&rules), 1);
     }
 

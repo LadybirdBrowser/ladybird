@@ -259,14 +259,6 @@ struct MediaFeatureEnvironment;
 
 }
 
-namespace Web::CSS::Parser {
-
-class Parser;
-
-struct ParsingParams;
-
-}
-
 namespace Web::DOM::RustFFI {
 
 enum class SelectionAlteration : u8;

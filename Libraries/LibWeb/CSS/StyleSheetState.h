@@ -57,6 +57,12 @@ public:
 
     [[nodiscard]] static NonnullRefPtr<StyleSheetState> create(RustRuleList, GC::Ptr<DOM::Document>, RustMediaList, Optional<::URL::URL> location, Optional<ReferrerPolicy::ReferrerPolicy> fetched_referrer_policy = {}, StyleSheetImport const* import = nullptr);
 
+    enum class IsContentBlocker {
+        No,
+        Yes,
+    };
+    [[nodiscard]] static NonnullRefPtr<StyleSheetState> parse(GC::Ptr<DOM::Document>, Utf16View text, IsContentBlocker = IsContentBlocker::No);
+
     ~StyleSheetState();
 
     void visit_edges(GC::Cell::Visitor&);
@@ -64,8 +70,6 @@ public:
 
     StyleSheetImport* owner_import() const { return m_owner_import.ptr(); }
     void set_owner_import(RefPtr<StyleSheetImport>);
-
-    Utf16FlyString type() const { return "text/css"_utf16_fly_string; }
 
     // The CSSStyleSheet.
     Bindings::RustInterfaceCell& cssom_sheet() const;

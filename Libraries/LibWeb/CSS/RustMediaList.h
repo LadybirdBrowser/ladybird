@@ -35,6 +35,19 @@ private:
     Optional<Parser::ValueParserFFI::MediaFeatureEnvironment> m_features;
 };
 
+namespace Parser {
+
+inline ValueParserFFI::FfiUtf16View ffi_utf16_view(Utf16View view)
+{
+    return {
+        .latin1 = view.has_latin1_storage() ? view.latin1_span().data() : nullptr,
+        .utf16 = view.has_latin1_storage() ? nullptr : reinterpret_cast<u16 const*>(view.utf16_span().data()),
+        .length = view.length_in_code_units(),
+    };
+}
+
+}
+
 class RustMediaList {
     AK_MAKE_NONCOPYABLE(RustMediaList);
 
@@ -81,15 +94,10 @@ public:
 
     RustMediaList retain() const { return RustMediaList { Parser::ValueParserFFI::rust_media_list_retain(m_list) }; }
     bool evaluate(DOM::Document const&) const;
-    void set_text(Utf16View text) const { Parser::ValueParserFFI::rust_media_list_set_text(m_list, view(text)); }
+    void set_text(Utf16View text) const { Parser::ValueParserFFI::rust_media_list_set_text(m_list, Parser::ffi_utf16_view(text)); }
     Parser::ValueParserFFI::MediaList const* handle() const { return m_list; }
 
 private:
-    static Parser::ValueParserFFI::FfiUtf16View view(Utf16View text)
-    {
-        return { text.has_latin1_storage() ? text.latin1_span().data() : nullptr,
-            text.has_latin1_storage() ? nullptr : reinterpret_cast<u16 const*>(text.utf16_span().data()), text.length_in_code_units() };
-    }
     Parser::ValueParserFFI::MediaList const* m_list;
     Ownership m_ownership { Ownership::Adopt };
 };
