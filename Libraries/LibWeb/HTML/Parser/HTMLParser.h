@@ -47,7 +47,6 @@ class WEB_API HTMLParser final : public GC::ForeignCell {
 public:
     static GC::Ref<HTMLParser> create_with_uncertain_encoding(DOM::Document&, ReadonlyBytes input);
     static GC::Ref<HTMLParser> create_from_byte_string(DOM::Document&, StringView input, ParserScriptingMode, StringView encoding, EncodingConfidence = EncodingConfidence::Certain);
-    static GC::Ref<HTMLParser> create_for_decoded_string(DOM::Document&, Utf16String const& input, ParserScriptingMode, Utf16View encoding);
 
     void run();
     void run_and_record_source();
@@ -67,15 +66,7 @@ public:
     static WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> parse_html_fragment(Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>> target, Utf16View markup,
         AllowDeclarativeShadowRoots = AllowDeclarativeShadowRoots::No, ParserScriptingMode = ParserScriptingMode::Inert, FragmentFastPath = FragmentFastPath::Allow);
 
-    // Parses a document from markup whose content is in the subset of in-body markup that the fragment fast path takes
-    // without a parser, then runs "the end". Returns false without changing anything when the markup is not in that
-    // subset.
-    static bool try_parse_document_fast(DOM::Document&, Utf16String const&);
-
     void set_allow_declarative_shadow_roots(AllowDeclarativeShadowRoots);
-
-    // https://html.spec.whatwg.org/multipage/parsing.html#parser-sanitizer-configuration
-    void set_sanitizer_configuration(void* configuration);
 
     enum class UpdateReadiness {
         No,

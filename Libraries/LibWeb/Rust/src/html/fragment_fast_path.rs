@@ -6,14 +6,12 @@
 
 //! The nodes of the fragment fast path, which the scanner in the parser crate wrote down the operations for.
 
-use crate::dom::entry_node::EntryNode;
 use core::cell::OnceCell;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
 use ak::Utf16StringUnits;
 use ak::Utf16View;
-use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
 use libweb_html_tokenizer::fragment::FragmentStringKind;
 use libweb_html_tokenizer::fragment::RustFfiHtmlFragmentOperationKind;
 use libweb_html_tokenizer::fragment::ScannedFragment;
@@ -52,7 +50,6 @@ use crate::dom::strings::units_contain_ascii;
 use crate::html::form_controls::is_resettable_html_element_class;
 use crate::html::form_controls::run_reset_algorithm_of_new_element;
 use crate::html::parser::insert_node_for_parser;
-use crate::html::parser::utf16_view_from_ffi;
 use crate::html::text_control::INPUT_PARSER_IS_APPENDING_ATTRIBUTES;
 use crate::html::text_control::text_control_core;
 use crate::html::the_end::run_the_end_without_an_html_parser;
@@ -532,7 +529,9 @@ fn without_leading_whitespace(input: Utf16View<'_>) -> Utf16View<'_> {
     }
 }
 
-fn try_parse_document(main_thread: &mut MainThread<'_>, document: NodeRef, input: Utf16View<'_>) -> bool {
+/// Parses `document` from `input`, whose content must be in the subset of in-body markup that the fragment fast path
+/// takes, without a parser, then runs "the end". Gives false, having changed nothing, for other markup.
+pub(crate) fn try_parse_document(main_thread: &mut MainThread<'_>, document: NodeRef, input: Utf16View<'_>) -> bool {
     // OPTIMIZATION: Markup without a doctype whose content is in the fragment fast path's subset of in-body markup,
     //               such as a template given to DOMParser, gets the same document as from the tree builder: the
     //               document is in quirks mode, leading whitespace is dropped, and an html element holds an empty head
@@ -588,21 +587,4 @@ fn try_parse_document(main_thread: &mut MainThread<'_>, document: NodeRef, input
 
     run_the_end_without_an_html_parser(document.cell());
     true
-}
-
-/// Parses `document` from `input`, whose content must be in the subset of in-body markup that the fragment fast path
-/// takes, without a parser, then runs "the end". Gives false, having changed nothing, for other markup.
-///
-/// # Safety
-///
-/// `document` must be a live document, `input` must name as many live code units as its length says, and the call must
-/// be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_try_parse_document_fast(
-    document: EntryNode<'_>,
-    input: RustFfiHtmlUtf16View,
-) -> bool {
-    let (mut main_thread, document) = document.enter();
-    // SAFETY: Guaranteed by the caller.
-    try_parse_document(&mut main_thread, document, unsafe { utf16_view_from_ffi(input) })
 }

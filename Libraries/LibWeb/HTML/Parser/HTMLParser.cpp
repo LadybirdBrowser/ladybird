@@ -87,14 +87,10 @@ namespace Parser {
 
 extern "C" {
 
-// Defined in Rust/src/html/fragment_fast_path.rs.
-bool rust_html_try_parse_document_fast(DOM::Document&, RustFfiHtmlUtf16View input);
-
 // Defined in Rust/src/html/parser.rs.
 HTMLParser* rust_html_parser_create(DOM::Document&, ParserScriptingMode, FlatPtr input, EncodingConfidence);
 HTMLParser* rust_html_parser_create_with_uncertain_encoding(DOM::Document&, ReadonlyBytes input);
 DOM::DocumentFragment* rust_html_parse_html_fragment(DOM::Node& target, RustFfiHtmlUtf16View input, bool allow_declarative_shadow_roots, ParserScriptingMode, bool allow_fast_path);
-void rust_html_parser_set_sanitizer_configuration(HTMLParser const*, void* configuration);
 void rust_html_parser_run(HTMLParser const*);
 void rust_html_parser_run_and_record_source(HTMLParser const*);
 void rust_html_parser_schedule_resume_check(HTMLParser const*);
@@ -144,11 +140,6 @@ bool HTMLParser::stopped() const
 void HTMLParser::schedule_resume_check()
 {
     Parser::rust_html_parser_schedule_resume_check(this);
-}
-
-void HTMLParser::set_sanitizer_configuration(void* configuration)
-{
-    Parser::rust_html_parser_set_sanitizer_configuration(this, configuration);
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
@@ -397,16 +388,6 @@ void web_html_fragment_fast_path_begin_document(DOM::Document& document)
     document.set_quirks_mode(DOM::QuirksMode::Yes);
 }
 
-bool HTMLParser::try_parse_document_fast(DOM::Document& document, Utf16String const& input)
-{
-    if (document.parser_cannot_change_the_mode())
-        return false;
-    if (!Parser::rust_html_try_parse_document_fast(document, utf16_view_to_ffi(input.utf16_view())))
-        return false;
-    document.set_source(input);
-    return true;
-}
-
 // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
 // NB: Rust/src/html/parser.rs runs the algorithm.
 WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragment(Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>> target, Utf16View input, AllowDeclarativeShadowRoots allow_declarative_shadow_roots, ParserScriptingMode scripting_mode, FragmentFastPath fast_path)
@@ -438,13 +419,6 @@ GC::Ref<HTMLParser> HTMLParser::create_with_uncertain_encoding(DOM::Document& do
 GC::Ref<HTMLParser> HTMLParser::create_from_byte_string(DOM::Document& document, StringView input, ParserScriptingMode scripting_mode, StringView encoding, EncodingConfidence encoding_confidence)
 {
     auto parser = create_parser(document, scripting_mode, decode_html_parser_input(input, encoding), encoding_confidence);
-    set_document_encoding(document, encoding);
-    return parser;
-}
-
-GC::Ref<HTMLParser> HTMLParser::create_for_decoded_string(DOM::Document& document, Utf16String const& input, ParserScriptingMode scripting_mode, Utf16View encoding)
-{
-    auto parser = create_parser(document, scripting_mode, input, EncodingConfidence::Irrelevant);
     set_document_encoding(document, encoding);
     return parser;
 }

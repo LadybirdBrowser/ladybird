@@ -8,17 +8,17 @@
 //! https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-parsing-and-serialization
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
+use libjs_rust::api::{Utf16View, Vm};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, ElementNamePart, HookException, OnMainThread, OnMainThreadByContract, ParserScriptingMode,
-    TreeLink, XmlSerializationException,
+    self as dom_bindings, ElementNamePart, OnMainThread, OnMainThreadByContract, ParserScriptingMode, TreeLink,
+    XmlSerializationException,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::{DomNode, check_validity, hook_exception_in_realm};
-use crate::bindings::interface::{Ref, realm_of_node_document};
+use crate::bindings::dom_node::{DomNode, check_validity};
+use crate::bindings::interface::Ref;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::relevant_global_object_of_node_document;
 use crate::dom::node::node_of;
@@ -30,15 +30,6 @@ use crate::trusted_types::trusted_html_parser_options::{
 };
 use crate::trusted_types::trusted_type_policy::{DocumentType, get_trusted_type_compliant_input};
 use crate::trusted_types::trusted_type_policy_factory::{HTML_NAMESPACE, SVG_NAMESPACE};
-
-unsafe extern "C" {
-    fn web_html_insertion_parse_xml_fragment(
-        exception: *mut HookException,
-        target: &NodeCell,
-        markup: usize,
-        result: *mut *const NodeCell,
-    ) -> bool;
-}
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-parser-mode
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -333,21 +324,9 @@ pub(crate) fn fragment_parsing_algorithm_steps(
     //    fragment parsing algorithm given target and markup.
     // NOTE: Sanitization is not supported for XML documents.
     if mode == FragmentParserMode::Legacy && is_in_xml_document(target) {
-        let mut exception = HookException::new();
-        let mut fragment = core::ptr::null();
-        // SAFETY: The target is live, the slot holds no exception, and the bindings run on the main thread.
-        if !unsafe {
-            web_html_insertion_parse_xml_fragment(
-                &raw mut exception,
-                target.cell(),
-                markup.raw_identity(),
-                &raw mut fragment,
-            )
-        } {
-            return Err(hook_exception_in_realm(realm_for_exceptions(target), &mut exception));
-        }
-        // SAFETY: C++ gives a live DocumentFragment node.
-        return Ok(node_of(unsafe { &*fragment }));
+        return dom_bindings::parse_xml_fragment(cx, target.cell(), markup)
+            .map(node_of)
+            .map_err(|message| Exception::dom("SyntaxError", &message));
     }
 
     // 2. Let safe be true if mode is Safe; otherwise false.
@@ -390,14 +369,6 @@ pub(crate) fn fragment_parsing_algorithm_steps(
 
 pub(crate) fn is_in_xml_document(node: &DomNode) -> bool {
     !dom_bindings::is_in_html_document(node.on_main_thread(), node.cell())
-}
-
-/// The realm that an exception of C++ is thrown in: the current realm of a call of the bindings, or else, for C++ that
-/// runs a legacy HTML sink, the relevant realm of the node.
-fn realm_for_exceptions(node: &DomNode) -> Gc<Realm> {
-    Vm::of_this_thread()
-        .current_realm()
-        .unwrap_or_else(|| realm_of_node_document(node.cell()))
 }
 
 /// The result of creating an element given node's node document, "body", and the HTML namespace.

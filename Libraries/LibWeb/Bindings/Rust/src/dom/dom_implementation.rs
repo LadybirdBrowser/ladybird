@@ -8,12 +8,11 @@
 
 //! DOMImplementation, https://dom.spec.whatwg.org/#interface-domimplementation
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Utf16View, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::html::navigable_container::about_blank;
 
 use super::document::{CppDocument, DOMStringOrElementCreationOptions, ElementCreationOptions, create_element_ns};
 use super::node::node_of;
@@ -24,11 +23,6 @@ use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{MustNotThrow, WebIdlResult};
 use crate::trusted_types::trusted_type_policy_factory::{HTML_NAMESPACE, SVG_NAMESPACE};
-
-unsafe extern "C" {
-    fn web_dom_implementation_new_xml_document(associated_document: *mut c_void) -> *mut c_void;
-    fn web_dom_implementation_new_html_document(associated_document: *mut c_void) -> *mut c_void;
-}
 
 // https://dom.spec.whatwg.org/#interface-domimplementation
 #[derive(Trace)]
@@ -73,12 +67,8 @@ impl DOMImplementation {
         doctype: Option<CppInterface>,
     ) -> WebIdlResult<DomNode> {
         // 1. Let document be a new XMLDocument.
-        // SAFETY: The associated document is live, and LibWeb returns a live XMLDocument.
-        let document = unsafe {
-            CppDocument::from_raw(web_dom_implementation_new_xml_document(
-                self.associated_document.as_ptr(),
-            ))
-        };
+        let document = CppDocument::create(&self.associated_document, NodeClassId::XMLDocument, &about_blank());
+        dom_bindings::set_document_ready_for_post_load_tasks(cx, document.cell());
 
         // 2. Let element be null.
         let mut element = None;
@@ -138,12 +128,9 @@ impl DOMImplementation {
         title: Option<Utf16String>,
     ) -> WebIdlResult<DomNode> {
         // 1. Let doc be a new document that is an HTML document.
-        // SAFETY: The associated document is live, and LibWeb returns a live HTMLDocument.
-        let doc = unsafe {
-            CppDocument::from_raw(web_dom_implementation_new_html_document(
-                self.associated_document.as_ptr(),
-            ))
-        };
+        let doc = CppDocument::create(&self.associated_document, NodeClassId::HTMLDocument, &about_blank());
+        dom_bindings::make_html_document(cx, doc.cell());
+        dom_bindings::set_document_ready_for_post_load_tasks(cx, doc.cell());
 
         // 2. Set doc’s content type to "text/html".
         doc.set_content_type("text/html");

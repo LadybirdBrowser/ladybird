@@ -14,13 +14,13 @@ use crate::dom::entry_node::EntryNode;
 use core::ptr::NonNull;
 
 use encoding_rs::UTF_8;
-use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
 use libweb_html_tokenizer::entities::named_character_reference_code_points;
 use libxml_rust::tape::kind;
 
 use crate::dom::attributes::release_qualified_name;
 use crate::dom::attributes::{reserve_attributes, set_an_attribute_value};
 use crate::dom::character_data::replace_data;
+use crate::dom::document::create_document;
 use crate::dom::element_factory::ElementRegistry;
 use crate::dom::element_factory::create_an_element;
 use crate::dom::node::NodeCell;
@@ -48,8 +48,8 @@ use crate::html::custom_element_registry::look_up_a_custom_element_definition;
 use crate::html::custom_element_registry::set_custom_element_registry;
 use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
 use crate::html::link;
+use crate::html::navigable_container::about_blank;
 use crate::html::parser::set_document_source;
-use crate::html::parser::utf16_view_from_ffi;
 use crate::html::script;
 use crate::html::script::with_parser_changing_children;
 use crate::html::template::template_contents;
@@ -62,8 +62,6 @@ use crate::stage::MainThread;
 const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
 
 /// https://html.spec.whatwg.org/multipage/xhtml.html#xml-scripting-support
-/// NB: Laid out as C++'s XMLScriptingSupport.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum XmlScriptingSupport {
     Disabled,
@@ -771,9 +769,8 @@ pub(crate) fn parse_document(
     })
 }
 
-/// Parses the `source` that C++ lends, which is UTF-8, into `document` with an XML parser, keeping comments if
-/// `preserve_comments` says so. On failure, returns false and passes C++ a reference to a description of the error in
-/// `error`.
+/// Parses the `source` that C++ lends, which is UTF-8, into `document` with an XML parser, without scripting and
+/// comments. On failure, returns false and passes C++ a reference to a description of the error in `error`.
 ///
 /// # Safety
 ///
@@ -782,8 +779,6 @@ pub(crate) fn parse_document(
 pub unsafe extern "C" fn rust_xml_parse_document(
     document: EntryNode<'_>,
     source: ak::Span<'_, u8>,
-    scripting_support: XmlScriptingSupport,
-    preserve_comments: bool,
     error: &mut usize,
 ) -> bool {
     let (mut main_thread, document) = document.enter();
@@ -791,8 +786,8 @@ pub unsafe extern "C" fn rust_xml_parse_document(
         &mut main_thread,
         document,
         source.as_slice(),
-        scripting_support,
-        preserve_comments,
+        XmlScriptingSupport::Disabled,
+        false,
     ) {
         Ok(()) => true,
         Err(message) => {
@@ -820,15 +815,20 @@ fn push_units(feed: &mut String, units: ak::Utf16StringUnits<'_>) -> Result<(), 
 }
 
 /// https://html.spec.whatwg.org/multipage/xhtml.html#parsing-xhtml-fragments
-/// NB: Steps 3 to 12, given its `target`, the context element `context` and the new Document `document` of the parser.
-///     On failure, returns none and the message of the "SyntaxError" DOMException to throw.
-fn parse_xml_fragment(
+/// NB: `target` is an Element or a DocumentFragment. On failure, returns the message of the "SyntaxError" DOMException
+///     to throw.
+pub(crate) fn parse_xml_fragment(
     main_thread: &mut MainThread<'_>,
     target: NodeRef,
-    context: NodeRef,
-    document: NodeRef,
     input: ak::Utf16View<'_>,
 ) -> Result<NodeRef, String> {
+    // 1. Let context be target if target is an Element; otherwise target's host.
+    // 2. Assert: context is non-null.
+    let context = match target.is_element() {
+        true => target,
+        false => target.host().expect("the target has a host"),
+    };
+
     // 3. Create a new XML parser.
     // NB: The feed is what the parser parses below.
     let mut qualified_name = String::new();
@@ -885,6 +885,7 @@ fn parse_xml_fragment(
 
     // 7. If there is an XML well-formedness or XML namespace well-formedness error, then throw a "SyntaxError"
     //    DOMException.
+    let document = create_document(main_thread, context.document(), NodeClassId::Document, &about_blank());
     let result = parse_xml_document(
         main_thread,
         document,
@@ -947,39 +948,4 @@ fn parse_xml_fragment(
 
     // 12. Return fragment.
     Ok(fragment)
-}
-
-/// Runs steps 3 to 12 of the XML fragment parsing algorithm, given its `target`, the context element `context`, the new
-/// XML Document `document` for the parser, and the `input` that C++ lends. On failure, returns null and passes C++ a
-/// reference to the message of the "SyntaxError" DOMException to throw in `error`.
-/// https://html.spec.whatwg.org/multipage/xhtml.html#parsing-xhtml-fragments
-///
-/// # Safety
-///
-/// The nodes must be live, the input live for the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_xml_parse_fragment(
-    target: EntryNode<'_>,
-    context: &NodeCell,
-    document: &NodeCell,
-    input: RustFfiHtmlUtf16View,
-    error: &mut usize,
-) -> Option<NonNull<NodeCell>> {
-    let (mut main_thread, target) = target.enter();
-    // SAFETY: The nodes are live, and C++ lends the input for the call.
-    let (target, context, document, input) = unsafe {
-        (
-            target,
-            NodeRef::from_cell(context, &main_thread),
-            NodeRef::from_cell(document, &main_thread),
-            utf16_view_from_ffi(input),
-        )
-    };
-    match parse_xml_fragment(&mut main_thread, target, context, document, input) {
-        Ok(fragment) => Some(NonNull::from(fragment.cell())),
-        Err(message) => {
-            *error = ak::Utf16String::from_utf8(&message).into_raw();
-            None
-        }
-    }
 }

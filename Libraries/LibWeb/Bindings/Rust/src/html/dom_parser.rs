@@ -7,11 +7,11 @@
 
 //! DOMParser, https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#domparser
 
-use core::ffi::c_void;
-
-use ak::Utf16String;
+use ak::{Utf16String, Utf16View};
 use libjs_rust::api::Trace;
 use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::document_loading::{XmlScriptingSupport, parse_xml_document};
+use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::dom_node::{DomNode, check_validity};
 use crate::bindings::environment_settings_object::relevant_settings_object;
@@ -27,12 +27,6 @@ use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
 use crate::trusted_types::trusted_type_policy::{
     SCRIPT_SINK_GROUP, TrustedTypeName, TrustedTypeOrString, get_trusted_type_compliant_string,
 };
-
-unsafe extern "C" {
-    fn web_html_dom_parser_new_document(associated_document: *mut c_void, is_html: bool) -> *mut c_void;
-    fn web_html_dom_parser_parse_html(document: *mut c_void, string: usize);
-    fn web_html_dom_parser_parse_xml(document: *mut c_void, string: usize) -> bool;
-}
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#domparsersupportedtype
 #[allow(
@@ -101,27 +95,34 @@ impl DOMParser {
             .expect("DOMParser is exposed only to Window")
             .associated_document();
         let is_html = r#type == DOMParserSupportedType::Text_Html;
-        // SAFETY: The associated Document is live, and LibWeb returns a live Document.
-        let document =
-            unsafe { CppDocument::from_raw(web_html_dom_parser_new_document(associated_document.as_ptr(), is_html)) };
+        // AD-HOC: Creating an XMLDocument for the XML types matches the behavior of existing browsers.
+        // Spec issue: https://github.com/whatwg/html/issues/11372
+        let class_id = match is_html {
+            true => NodeClassId::HTMLDocument,
+            false => NodeClassId::XMLDocument,
+        };
+        let document = CppDocument::create(&associated_document, class_id, &associated_document.url());
         document.set_content_type(r#type.as_str());
 
         // 3. Switch on type:
         if is_html {
             // -> "text/html"
             // 1. Parse HTML from a string given document and compliantString.
-            // SAFETY: The document is live, and the string is lent for the call.
-            unsafe { web_html_dom_parser_parse_html(document.as_ptr(), compliant_string.raw_identity()) };
+            dom_bindings::parse_html_from_a_string(cx, document.cell(), &compliant_string, None);
         } else {
             // -> Otherwise
             // 1. Create an XML parser parser, associated with document, and with XML scripting support disabled.
             // 2. Parse compliantString using parser.
-            // SAFETY: The document is live, and the string is lent for the call.
+            // INTEROP: Lone surrogates in the string are replaced before the XML document is parsed.
+            let source = Utf16View::from(compliant_string.as_units()).to_utf8();
             let is_well_formed =
-                unsafe { web_html_dom_parser_parse_xml(document.as_ptr(), compliant_string.raw_identity()) };
+                parse_xml_document(cx, document.cell(), &source, XmlScriptingSupport::Disabled).is_ok();
 
             // 3. If the previous step resulted in an XML well-formedness or XML namespace well-formedness error, then:
             if !is_well_formed {
+                // NOTE: The XML parsing can produce nodes before it hits an error, just remove them.
+                dom_bindings::remove_all_children(cx, document.cell());
+
                 // 1. Assert: document has no child nodes.
                 assert!(!dom_bindings::has_child_nodes(cx, document.node().cell()));
 

@@ -84,6 +84,7 @@ use crate::dom::insert::parser_insert;
 use crate::dom::node::Node;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use crate::dom::node_core::DocumentLoadingFlag;
 use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_core::NodeType;
@@ -2411,12 +2412,51 @@ fn begin_fragment(
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_set_sanitizer_configuration(
-    parser: &HtmlParser,
-    configuration: Box<SanitizerConfiguration>,
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#parse-html-from-a-string
+pub(crate) fn parse_html_from_a_string(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    html: &ak::Utf16String,
+    configuration: Option<Box<SanitizerConfiguration>>,
 ) {
-    parser.set_sanitizer_configuration(configuration);
+    // 1. Set document's type to "html".
+    document.document_core().add_flags(DOCUMENT_IS_HTML_DOCUMENT);
+
+    // OPTIMIZATION: Simple markup builds the document directly, without a parser.
+    // NB: This does not sanitize, so it is never used with a sanitizer configuration.
+    if configuration.is_none() && fragment_fast_path::try_parse_document(main_thread, document, html.as_units().into())
+    {
+        set_document_source(document, html);
+        return;
+    }
+
+    // 2. Let parser be a new HTML parser whose allow declarative shadow roots is document's allow declarative shadow
+    //    roots and parser sanitizer configuration is configuration, associated with document.
+    // 3. Place html into the input stream for parser. The encoding confidence is irrelevant.
+    let scripting_mode = scripting_mode_for(main_thread, document);
+    let parser = HtmlParser::create(
+        main_thread,
+        document,
+        HtmlParserKind::WithInput,
+        scripting_mode,
+        CodeUnits::from(Utf16View::from(html.as_units())),
+        html.clone(),
+        EncodingConfidence::Irrelevant,
+    );
+    set_document_encoding(document, "UTF-8");
+    // SAFETY: The document keeps its parser alive.
+    let parser = unsafe { parser.as_ref() };
+    parser.set_allow_declarative_shadow_roots(
+        document
+            .document_core()
+            .has_loading_flag(DocumentLoadingFlag::AllowDeclarativeShadowRoots),
+    );
+    if let Some(configuration) = configuration {
+        parser.set_sanitizer_configuration(configuration);
+    }
+
+    // 4. Start parser and let it run until it has consumed all the characters just inserted into the input stream.
+    parser.run_and_record_source();
 }
 
 unsafe extern "C" {

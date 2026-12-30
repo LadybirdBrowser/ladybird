@@ -23,8 +23,9 @@ use liburl_rust::Url;
 use liburl_rust::url::ExcludeFragment;
 use libweb_rust::dom::bindings::{self as dom_bindings, DocumentParser};
 use libweb_rust::dom::document_loading::{
-    MediaDocumentKind, decode_xml, determine_xml_encoding, parse_xml_document, populate, populate_media_document,
-    replace_with_xml_error_document, set_document_encoding, sniff_document_encoding, wrap_lines_of_text_document,
+    MediaDocumentKind, XmlScriptingSupport, decode_xml, determine_xml_encoding, parse_xml_document, populate,
+    populate_media_document, replace_with_xml_error_document, set_document_encoding, sniff_document_encoding,
+    wrap_lines_of_text_document,
 };
 use libweb_rust::dom::node_core::{DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED, DocumentLoadingFlag};
 use libweb_rust::html::html_image_element::set_resource_from_navigation_response;
@@ -293,7 +294,12 @@ impl ProcessBody for LoadXmlDocumentSteps {
                 return;
             }
             set_navigation_parser_is_pending(vm, &document, false);
-            if let Err(error) = parse_xml_document(on_main_thread(vm), document.cell(), &source.take()) {
+            if let Err(error) = parse_xml_document(
+                on_main_thread(vm),
+                document.cell(),
+                &source.take(),
+                XmlScriptingSupport::Enabled,
+            ) {
                 // FIXME: Insert error message into the document.
                 let error = format!("Failed to parse XML document: {error}");
                 ak::dbgln!("{}", error);

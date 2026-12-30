@@ -165,7 +165,7 @@ NonnullRefPtr<SVGImageDecodePromise> decode_svg_image(GC::Ref<Page> host_page, U
     ScopedSVGImageDocument scoped_document { *document, ScopedSVGImageDocument::FrameRequests::Suppress };
 
     auto parse_failed = [&] {
-        if (auto error = XMLParser::parse_document(document, source.value(), XMLScriptingSupport::Disabled, PreserveXMLComments::No); error.has_value()) {
+        if (auto error = XMLParser::parse_document(document, source.value()); error.has_value()) {
             dbgln("SVGDecodedImageData: Failed to parse SVG: {}", *error);
             return true;
         }

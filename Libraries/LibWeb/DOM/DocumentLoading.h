@@ -16,10 +16,8 @@
 
 namespace Web {
 
-enum class XMLScriptingSupport : u8;
-
 StringView determine_xml_encoding(ReadonlyBytes);
-bool build_xml_document(DOM::Document& document, ReadonlyBytes data, Optional<StringView> content_encoding, XMLScriptingSupport);
+bool build_xml_document(DOM::Document& document, ReadonlyBytes data, Optional<StringView> content_encoding);
 GC::Ref<HTML::PendingDocument> load_document(GC::Ref<HTML::NavigationParams> navigation_params, HTML::DocumentLoadingAlgorithm algorithm, MimeSniff::MimeType const& type);
 
 ErrorOr<GC::Ref<HTML::PendingDocument>> load_pdf_viewer(GC::Ref<HTML::NavigationParams>, GC::Ref<Fetch::Infrastructure::ResponseView>);
