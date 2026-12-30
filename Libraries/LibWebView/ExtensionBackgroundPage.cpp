@@ -107,6 +107,10 @@ void ExtensionBackgroundPage::when_loaded(Function<void(Optional<String>)> callb
         callback({});
         return;
     }
+    if (m_load_failed_because.has_value()) {
+        callback(m_load_failed_because);
+        return;
+    }
     m_on_load.append(move(callback));
 }
 
@@ -145,6 +149,7 @@ void ExtensionBackgroundPage::start()
     //     page may change its URL, or go to another page of its extension, as it loads, so any load of the extension's
     //     origin counts.
     m_load_finished_at = {};
+    m_load_failed_because = {};
     m_started_document_id = {};
     m_start_has_ended = false;
     m_holds_messages = true;
@@ -155,8 +160,14 @@ void ExtensionBackgroundPage::start()
         //     do, as nothing tells whether it added its listeners.
         stop_holding_messages();
         auto const& background_page_url = m_extension.background_page_url();
-        if (!background_page_url.has_value() || !loaded_url.origin().is_same_origin(background_page_url->origin()))
+        if (!background_page_url.has_value() || !loaded_url.origin().is_same_origin(background_page_url->origin())) {
+            m_load_finished_at = {};
+            m_load_failed_because = "The background page left the extension origin"_string;
+            for (auto& callback : exchange(m_on_load, {}))
+                callback(m_load_failed_because);
             return;
+        }
+        m_load_failed_because = {};
         m_restarts_after_crashes = 0;
         m_load_finished_at = MonotonicTime::now();
         fire_installed_once();

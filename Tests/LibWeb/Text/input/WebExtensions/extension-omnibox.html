@@ -47,6 +47,22 @@
             const { backgroundInput } = await nextMessage(m => m.backgroundInput);
             println(`background input: ${JSON.stringify(backgroundInput)}`);
             restartedFrame.remove();
+
+            println(`restart for redirect: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
+            const fallbackFrame = document.createElement("iframe");
+            fallbackFrame.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(fallbackFrame);
+            await nextMessage(m => m.initialTitle);
+            fallbackFrame.contentWindow.postMessage("leave background origin", "*");
+            await nextMessage(m => m.redirectReady);
+            println(`queued before redirect: ${(await input("currentTab", "books fallback")) === id}`);
+            println(`redirected background: "${await internals.extensionBackgroundPageLoaded(id)}"`);
+            const fallback = await nextMessage(m => m.entered && m.entered[0] === "fallback");
+            println(`delivered after redirect: ${JSON.stringify(fallback.entered)}`);
+            println(`second input after redirect: ${(await input("currentTab", "books later")) === id}`);
+            const later = await nextMessage(m => m.entered && m.entered[0] === "later");
+            println(`delivered after failed load: ${JSON.stringify(later.entered)}`);
+            fallbackFrame.remove();
         } finally {
             await internals.unloadExtension(id);
         }

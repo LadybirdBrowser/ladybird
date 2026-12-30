@@ -74,8 +74,8 @@ bool enter(ViewImplementation& tab, u64 load_serial, StringView query, StringVie
     if (background_page && !background_page->has_finished_loading()) {
         // All input accepted during startup waits in the order accepted, even once the document has begun loading.
         // The background page belongs to the extension, so it remains alive while holding this callback.
-        background_page->when_loaded([extension = extension.ptr(), json = move(json)](Optional<String> error) {
-            if (!error.has_value())
+        background_page->when_loaded([extension = extension.ptr(), json = move(json)](Optional<String>) {
+            if (extension->is_loaded())
                 deliver_input(*extension, json);
         });
         background_page->start();
