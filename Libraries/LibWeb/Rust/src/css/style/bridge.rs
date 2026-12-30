@@ -94,7 +94,7 @@ pub enum FfiStyleInvalidationField {
     BackgroundVisibilityChanged = 1 << 27,
 }
 
-/// The `InvalidationLevel` of a style move at which its box is painted again, the one at which it lays out again, and
+/// The level of a style move at which its box is painted again, the one at which it lays out again, and
 /// the one at which the layout tree is built again.
 pub(crate) const REPAINT_LEVEL: u32 = 1;
 pub(crate) const RELAYOUT_LEVEL: u32 = 2;
@@ -740,7 +740,7 @@ impl MainEffects {
     }
 }
 
-/// Where a layout tree rebuild starts, as the host's `CSS::LayoutTreeRebuildRoot` names it, ordered by how much of the
+/// Where a layout tree rebuild starts, ordered by how much of the
 /// tree it rebuilds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(transparent)]

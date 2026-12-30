@@ -36,7 +36,6 @@ set(SOURCES
     CSS/StyleComputer.cpp
     CSS/StyleEngineBridge.cpp
     CSS/StyleEngineInput.cpp
-    CSS/StyleInvalidation.cpp
     CSS/Zoom.cpp
     CSS/StyleScope.cpp
     CSS/StyleSheetIdentifier.cpp

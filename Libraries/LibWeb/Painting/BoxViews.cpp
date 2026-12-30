@@ -5,7 +5,6 @@
  */
 
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleInvalidation.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Position.h>
@@ -339,17 +338,19 @@ static void invalidate_propagated_text_decoration_caches(Layout::Node const& nod
     mark_box(node, marks);
 }
 
-void repaint_after_style_change(Layout::Node const& node, CSS::RequiredInvalidationAfterStyleChange const& invalidation)
+void repaint_after_style_change(Layout::Node const& node, u32 damage)
 {
-    if (invalidation.needs_repaint())
-        set_needs_repaint(node, invalidation.invalidates_hit_test_display_list() ? InvalidateDisplayList::PaintCommandsAndHitTestList : InvalidateDisplayList::PaintCommands);
-    if (invalidation.background_visibility_changed) {
+    using namespace CSS::StyleEngineFFI;
+    auto const repaint = rust_repaint_after_style_change(damage);
+    if (repaint.display_lists != DisplayListInvalidation::No)
+        set_needs_repaint(node, static_cast<InvalidateDisplayList>(repaint.display_lists));
+    if (repaint.background_visibility_changed) {
         if (auto navigable = node.document().navigable())
             navigable->invalidate_cached_background_darkness();
     }
-    if (invalidation.repaint_propagated_text_decorations)
+    if (repaint.propagated_text_decorations)
         invalidate_propagated_text_decoration_caches(node);
-    if (invalidation.needs_stacking_context_tree_rebuild())
+    if (repaint.rebuilds_stacking_contexts)
         const_cast<DOM::Document&>(node.document()).schedule_accumulated_visual_context_update(node, DOM::Document::AccumulatedVisualContextUpdateScope::Structure);
 }
 

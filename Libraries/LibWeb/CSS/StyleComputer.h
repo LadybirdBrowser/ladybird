@@ -20,7 +20,6 @@
 #include <LibWeb/CSS/InstalledStyle.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
 #include <LibWeb/CSS/Selector.h>
-#include <LibWeb/CSS/StyleInvalidation.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/Export.h>

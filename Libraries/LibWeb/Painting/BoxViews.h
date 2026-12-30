@@ -79,7 +79,7 @@ WEB_API void set_needs_repaint_in_subtree(Layout::Node const&);
 // itself.
 WEB_API void request_document_repaint(DOM::Document const&, InvalidateDisplayList);
 
-WEB_API void repaint_after_style_change(Layout::Node const&, CSS::RequiredInvalidationAfterStyleChange const&);
+WEB_API void repaint_after_style_change(Layout::Node const&, u32 damage);
 
 WEB_API CSSPixelRect bounding_client_rect(Layout::Node const&, Layout::RustFFI::FfiViewportMapping const&);
 
