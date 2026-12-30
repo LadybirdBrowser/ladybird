@@ -12,7 +12,7 @@ allocator = ["dep:ladybird_allocator"]
 
 [dependencies]
 ak = { path = "../../../AK/Rust" }
-jxl = "0.7.4"
+jxl = "0.8.0"
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
 libcore_rust = { path = "../../LibCore/Rust" }
 libimagedecoderclient_rust = { path = "../../LibImageDecoderClient/Rust" }

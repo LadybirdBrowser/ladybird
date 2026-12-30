@@ -6,12 +6,10 @@
 
 use crate::bitmap::{AlphaType, Bitmap, BitmapBuffer, BitmapFormat};
 use crate::image_decoder::{AnimationFrame, DecodeError, EncodedImage, ImageDecoder, OpenImage};
-use jxl::api::states::{Initialized, WithImageInfo};
 use jxl::api::{
-    JxlColorEncoding, JxlColorProfile, JxlDecoder, JxlDecoderOptions, JxlOutputBuffer, JxlPixelFormat, JxlPrimaries,
-    JxlTransferFunction, JxlWhitePoint, ProcessingResult, check_signature,
+    Event, ExtraChannel, JxlColorEncoding, JxlColorProfile, JxlDecoder, JxlDecoderOptions, JxlOutputBuffer,
+    JxlPixelFormat, JxlPrimaries, JxlSignature, JxlTransferFunction, JxlWhitePoint, check_signature,
 };
-use jxl::headers::extra_channels::ExtraChannel;
 use libimagedecoderclient_rust::image::{ColorSpace, IntSize};
 
 fn cicp(profile: &JxlColorProfile) -> Option<(u8, u8)> {
@@ -50,12 +48,9 @@ fn cicp(profile: &JxlColorProfile) -> Option<(u8, u8)> {
     Some((primaries, transfer))
 }
 
-fn decode_header(input: &mut &[u8], options: JxlDecoderOptions) -> Option<JxlDecoder<WithImageInfo>> {
-    let decoder = JxlDecoder::<Initialized>::new(options);
-    match decoder.process(input, None).ok()? {
-        ProcessingResult::Complete { result } => Some(result),
-        ProcessingResult::NeedsMoreInput { .. } => None,
-    }
+fn decode_header(input: &mut &[u8], options: JxlDecoderOptions) -> Option<JxlDecoder> {
+    let mut decoder = JxlDecoder::new(options);
+    matches!(decoder.process(input, None, None), Ok(Event::BasicInfo)).then_some(decoder)
 }
 
 fn duration_in_milliseconds(duration: Option<f64>) -> u32 {
@@ -75,7 +70,7 @@ fn maximum_content_light_level(intensity_target: f32, transfer_characteristics: 
 }
 
 fn decode_frames(
-    mut decoder: JxlDecoder<WithImageInfo>,
+    mut decoder: JxlDecoder,
     mut input: &[u8],
     size: IntSize,
     alpha_type: AlphaType,
@@ -84,21 +79,18 @@ fn decode_frames(
 
     let mut frames = Vec::new();
     loop {
-        let Ok(ProcessingResult::Complete {
-            result: decoder_with_frame_info,
-        }) = decoder.process(&mut input, None)
-        else {
+        let Ok(Event::FrameHeader) = decoder.process(&mut input, None, None) else {
             return Err(FAILURE);
         };
-        let duration = duration_in_milliseconds(decoder_with_frame_info.frame_header().duration);
+        let duration = duration_in_milliseconds(decoder.frame_header().ok_or(FAILURE)?.duration);
 
         let mut bitmap = BitmapBuffer::new(BitmapFormat::RGBA8888, alpha_type, size)?;
         let stride = bitmap.pitch();
         let row_bytes = size.width as usize * 4;
         let output_buffer =
             JxlOutputBuffer::new_with_stride(bitmap.pixels_mut(), size.height as usize, row_bytes, stride);
-        let Ok(ProcessingResult::Complete { result }) =
-            decoder_with_frame_info.process(&mut input, &mut [output_buffer], None)
+        let Ok(Event::FrameComplete { has_more_frames }) =
+            decoder.process(&mut input, Some(&mut [output_buffer]), None)
         else {
             return Err(FAILURE);
         };
@@ -107,8 +99,7 @@ fn decode_frames(
             duration,
         });
 
-        decoder = result;
-        if !decoder.has_more_frames() {
+        if !has_more_frames {
             return Ok(frames);
         }
     }
@@ -119,7 +110,10 @@ struct JpegXl {
 }
 
 pub fn sniff(data: &[u8]) -> bool {
-    matches!(check_signature(data), ProcessingResult::Complete { result: Some(_) })
+    matches!(
+        check_signature(data),
+        JxlSignature::Codestream | JxlSignature::Container
+    )
 }
 
 pub fn open(data: &EncodedImage) -> Result<OpenImage, DecodeError> {
@@ -130,16 +124,17 @@ pub fn open(data: &EncodedImage) -> Result<OpenImage, DecodeError> {
     // All decoded frames are full-canvas, coalesced frames.
     options.coalescing = true;
     let mut decoder = decode_header(&mut input, options).ok_or(INVALID_HEADER)?;
+    let extra_channel_count = decoder.basic_info().ok_or(INVALID_HEADER)?.extra_channels.len();
     decoder
-        .set_pixel_format(JxlPixelFormat::rgba8(decoder.basic_info().extra_channels.len()))
+        .set_pixel_format(JxlPixelFormat::rgba8(extra_channel_count))
         .map_err(|_| INVALID_HEADER)?;
 
-    let basic_info = decoder.basic_info();
+    let basic_info = decoder.basic_info().ok_or(INVALID_HEADER)?;
     let (Ok(width), Ok(height)) = (basic_info.size.0.try_into(), basic_info.size.1.try_into()) else {
         return Err(DecodeError("The JPEG XL image is too large"));
     };
     let size = IntSize { width, height };
-    let profile = decoder.output_color_profile();
+    let profile = decoder.output_color_profile().ok_or(INVALID_HEADER)?;
     let color_space = if let Some((color_primaries, transfer_characteristics)) = cicp(profile) {
         let light_level =
             maximum_content_light_level(basic_info.tone_mapping.intensity_target, transfer_characteristics);
