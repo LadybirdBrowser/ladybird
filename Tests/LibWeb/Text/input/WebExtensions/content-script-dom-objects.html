@@ -1,0 +1,61 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    function pageScript() {
+        const guard = f =>
+            function (...args) {
+                try {
+                    return f.apply(this, args);
+                } catch (e) {
+                    return `the page threw ${e.name}: ${e.message}`;
+                }
+            };
+        const own = () => document.getElementById("own");
+        window.describe = guard(
+            value => `${Object.prototype.toString.call(value)} of the page's realm: ${value instanceof Object}`
+        );
+        window.isOwn = guard(node => node === own());
+        window.secretOf = guard(node => `${node.secret}`);
+        window.thisIsOwn = guard(function () {
+            return this === own();
+        });
+        window.keptIsOwn = guard(() => window.kept === own());
+        window.areGlobals = guard((...args) => args.map((v, i) => v === [document.body, window, document][i]).join());
+        window.describeDetail = guard(event => `${JSON.stringify(event.detail)} ${event.detail instanceof Array}`);
+        window.readDocument = guard(target => target.document);
+        window.isLastFrame = guard(target => target === frames[frames.length - 1]);
+    }
+
+    promiseTest(async () => {
+        const name = "content-script-dom-objects";
+        const { uuid, id } = JSON.parse(await internals.loadTestExtension(name));
+        const createPage = async (path, host, body) => {
+            const url = new URL(
+                await httpTestServer().createEcho("GET", `/${name}-${path}-${uuid}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+                    body: `<!doctype html><body>${body}`,
+                })
+            );
+            url.hostname = host;
+            return url;
+        };
+        const otherOrigin = await createPage("other", `${name}-other.localhost`, "");
+        const url = await createPage(
+            "page",
+            `${name}.localhost`,
+            `<script>document.documentElement.dataset.otherOrigin = "${otherOrigin}"; (${pageScript})()</` +
+                "script>"
+        );
+        url.search = uuid;
+        const frame = document.createElement("iframe");
+        const report = new Promise(resolve =>
+            addEventListener("message", event => event.source === frame.contentWindow && resolve(event.data))
+        );
+        frame.src = url.href;
+        document.body.append(frame);
+        println(await report);
+        frame.remove();
+        await internals.unloadExtension(id);
+    });
+</script>

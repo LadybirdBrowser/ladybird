@@ -224,6 +224,10 @@ impl Membrane {
                     if let Some(target) = self.target(value) {
                         return Ok(target);
                     }
+                    if let Some(wrapper) = same_platform_object_in_realm(vm, self.user_script_realm, value.as_object())
+                    {
+                        return Ok(Value::from_object(wrapper));
+                    }
                     // The target has no link to the content-script object, even through its prototype.
                     let realm = self.user_script_realm;
                     let target = Object::create(vm, realm, None);
