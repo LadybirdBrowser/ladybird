@@ -52,7 +52,6 @@ use super::node::NodeCell;
 use super::node::heap_region_base;
 use super::node_class::NodeClassId;
 use super::node_core::COLLECTION_ATTRIBUTE_TYPE_COUNT;
-use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_core::NodeMember;
 use super::node_object_hooks;
 use super::node_ref::NodeRef;
@@ -1624,7 +1623,7 @@ pub(crate) fn elements_by_tag_name(
     // https://dom.spec.whatwg.org/#concept-getelementsbytagname
     // When invoked with the same argument, and as long as root’s node document’s type has not changed, the same
     // HTMLCollection object may be returned as returned by an earlier call.
-    let for_html_document = root.document().document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0;
+    let for_html_document = root.document_core().is_html_document();
     if let Some(collections) = rare_extras(root).and_then(|extras| extras.collections_by_tag_name.get())
         && let Some(cached) = collections.map.borrow().get(&qualified_name)
         && cached.for_html_document == for_html_document

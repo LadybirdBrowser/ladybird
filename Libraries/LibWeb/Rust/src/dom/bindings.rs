@@ -3544,7 +3544,7 @@ pub(crate) fn html_uppercased_qualified_name(element: NodeRef) -> ak::Utf16FlySt
     let is_in_html_namespace = name
         .namespace()
         .is_some_and(|namespace| units_equal_ascii(namespace.units(), HTML_NAMESPACE));
-    if is_in_html_namespace && element.document().document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0 {
+    if is_in_html_namespace && element.document_core().is_html_document() {
         return name.ascii_uppercased_as_string();
     }
     name.as_string().to_fly_string()
@@ -3946,7 +3946,7 @@ pub fn set_attr_value(
 /// Whether the node document of `this` is an HTML document.
 /// https://dom.spec.whatwg.org/#html-document
 pub fn is_in_html_document(cx: impl OnMainThread, this: &NodeCell) -> bool {
-    node(cx, this).document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0
+    node(cx, this).document_core().is_html_document()
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-insert
@@ -5172,7 +5172,7 @@ pub fn create_cdata_section(
     let (mut main_thread, document) = main_thread_and_node(cx, this);
 
     // 1. If this is an HTML document, then throw a "NotSupportedError" DOMException.
-    if document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0 {
+    if document.document_core().is_html_document() {
         return Err(CreateCDATASectionError::IsAnHTMLDocument);
     }
 
@@ -5235,7 +5235,7 @@ pub fn create_attribute(cx: impl OnMainThread, this: &NodeCell, local_name: &ak:
 
     // 2. If this is an HTML document, then set localName to localName in ASCII lowercase.
     // NB: The parts of a qualified name are interned strings.
-    let local_name = match document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0 {
+    let local_name = match document.document_core().is_html_document() {
         true => fly_string_of(BorrowedString::of(&local_name.to_ascii_lowercase())),
         false => fly_string_of(BorrowedString::of(local_name)),
     };

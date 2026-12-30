@@ -34,7 +34,6 @@ use crate::dom::links::finish_element_for_parser;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_HAS_MUTATION_LISTENER;
-use crate::dom::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use crate::dom::node_objects::ParserAllocations;
 use crate::dom::node_objects::create_document_fragment;
 use crate::dom::node_objects::create_text_for_parser;
@@ -430,7 +429,7 @@ fn can_parse_in_context(context: NodeRef) -> bool {
     };
     let name = element.qualified_name();
     if name.namespace().map(FlyStringField::raw_identity) != Some(namespace::HTML.raw_identity())
-        || context.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT == 0
+        || !context.document_core().is_html_document()
     {
         return false;
     }
@@ -540,7 +539,7 @@ pub(crate) fn try_parse_document(main_thread: &mut MainThread<'_>, document: Nod
     //               No parser is created, so the input is not copied into a tokenizer that would keep it for as
     //               long as the document keeps its parser.
     //               Nothing can observe the difference, since no script runs while the document is parsed.
-    if document.first_child().is_some() || document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT == 0 {
+    if document.first_child().is_some() || !document.document_core().is_html_document() {
         return false;
     }
 

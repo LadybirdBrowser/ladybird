@@ -57,7 +57,6 @@ use super::list_item_renumbering::pending_tree_build_may_reconcile_stale_list_ab
 use super::list_item_renumbering::process_pending_list_item_renumbers;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
-use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_core::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED;
 use super::node_core::DocumentLoadingFlag;
 use super::node_core::ParserStartHold;
@@ -328,7 +327,7 @@ pub(crate) fn create_element(
     }
 
     // 2. If this is an HTML document, then set localName to localName in ASCII lowercase.
-    let is_html_document = this.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0;
+    let is_html_document = this.document_core().is_html_document();
     // NB: The parts of a qualified name are interned strings.
     let local_name = match is_html_document {
         true => {

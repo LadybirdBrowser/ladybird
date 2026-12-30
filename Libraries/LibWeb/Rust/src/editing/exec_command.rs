@@ -21,8 +21,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{
     DOCUMENT_EDITING_HAS_COMMAND_OVERRIDES, DOCUMENT_EDITING_INSIDE_CLIPBOARD_EXEC_COMMAND,
     DOCUMENT_EDITING_INSIDE_EXEC_COMMAND, DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN,
-    DOCUMENT_EDITING_RUNNING_COMMAND_ACTION, DOCUMENT_IS_HTML_DOCUMENT,
-    DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT,
+    DOCUMENT_EDITING_RUNNING_COMMAND_ACTION, DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT,
 };
 use crate::dom::node_ref::NodeRef;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY;
@@ -95,10 +94,6 @@ impl Drop for EditingFlagChange {
 
 fn has_editing_flag(document: NodeRef, flag: u8) -> bool {
     document.document_core().has_editing_flag(flag)
-}
-
-fn is_html_document(document: NodeRef) -> bool {
-    document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0
 }
 
 fn is_clipboard_command(command: Utf16StringUnits<'_>) -> bool {
@@ -268,7 +263,7 @@ pub fn exec_command<E>(
     // NB: An edit a script makes on its own is not one the user would lose. Whether it edits for the user is decided
     //     here, as an input listener may consume the window's transient activation while the command runs. A
     //     clipboard action decides it in the call that performs the action, before anything runs.
-    let is_clipboard_action = is_clipboard_command(command) && is_html_document(document);
+    let is_clipboard_action = is_clipboard_command(command) && document.document_core().is_html_document();
     let _inside_script_edit_on_its_own = (!is_clipboard_action).then(|| {
         let edits_for_the_user = script_edits_for_the_user(main_thread, document);
         EditingFlagChange::new(
@@ -327,7 +322,7 @@ pub fn exec_command<E>(
     // NB: See the INTEROP note at focused_text_control(). exec_command_internal() checks whether the command is
     //     enabled for the active range only, so check whether it is enabled for the text control here.
     if let Some(control) = focused_text_control(document)
-        && is_html_document(document)
+        && document.document_core().is_html_document()
         && !has_editing_flag(document, DOCUMENT_EDITING_INSIDE_EXEC_COMMAND)
     {
         if !query_command_enabled_steps(main_thread, document, command) {
@@ -478,7 +473,7 @@ fn exec_command_internal(
     pasted_fragment: Option<NodeRef>,
 ) -> Result<bool, NotAnHtmlDocument> {
     // AD-HOC: This is not directly mentioned in the spec, but all major browsers limit editing API calls to HTML documents
-    if !is_html_document(document) {
+    if !document.document_core().is_html_document() {
         return Err(NotAnHtmlDocument);
     }
 
@@ -1016,7 +1011,7 @@ pub fn query_command(
     let command = command.as_units();
 
     // AD-HOC: This is not directly mentioned in the spec, but all major browsers limit editing API calls to HTML documents
-    if !is_html_document(document) {
+    if !document.document_core().is_html_document() {
         return Err(NotAnHtmlDocument);
     }
 
@@ -1053,7 +1048,7 @@ pub fn query_command_value(
     let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
 
     // AD-HOC: This is not directly mentioned in the spec, but all major browsers limit editing API calls to HTML documents
-    if !is_html_document(document) {
+    if !document.document_core().is_html_document() {
         return Err(NotAnHtmlDocument);
     }
 
