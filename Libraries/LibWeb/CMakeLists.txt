@@ -27,9 +27,6 @@ set(SOURCES
     CSS/Invalidation/ElementStateInvalidator.cpp
     CSS/Invalidation/MediaQueryInvalidator.cpp
     CSS/MediaList.cpp
-    CSS/Parser/Helpers.cpp
-    CSS/Parser/Parser.cpp
-    CSS/Parser/RustSyntaxParsing.cpp
     CSS/Screen.cpp
     CSS/StyleComputer.cpp
     CSS/StyleEngineBridge.cpp
@@ -628,7 +625,6 @@ if(NOT BUILD_SHARED_LIBS AND NOT MSVC)
     # stale Rust objects. Force the C++ FFI bridge files to depend on the
     # Rust archives: when they change, LibWeb re-archives, and POST_BUILD
     # re-merges the fresh Rust objects.
-    set_property(SOURCE CSS/Parser/RustSyntaxParsing.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
     set_property(SOURCE Layout/LayoutRustBridge.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
     set_property(SOURCE Layout/UpdateLayout.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
     set_property(SOURCE Painting/PaintingRustBridge.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})

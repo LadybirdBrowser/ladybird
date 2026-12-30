@@ -8,7 +8,6 @@
  */
 
 #include <LibJS/Runtime/ExternalMemory.h>
-#include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleScope.h>
@@ -98,6 +97,12 @@ void* web_css_sheet_state_cssom_sheet(void const* companion)
 NonnullRefPtr<StyleSheetState> StyleSheetState::create(RustRuleList rules, GC::Ptr<DOM::Document> document, RustMediaList media, Optional<::URL::URL> location, Optional<ReferrerPolicy::ReferrerPolicy> fetched_referrer_policy, StyleSheetImport const* import)
 {
     return adopt_ref(*new StyleSheetState(move(rules), document, move(media), move(location), fetched_referrer_policy, import));
+}
+
+NonnullRefPtr<StyleSheetState> StyleSheetState::parse(GC::Ptr<DOM::Document> document, Utf16View text, IsContentBlocker is_content_blocker)
+{
+    auto const* rules = StyleEngineFFI::rust_css_parse_style_sheet(document.ptr(), Parser::ffi_utf16_view(text), is_content_blocker == IsContentBlocker::Yes);
+    return create(RustRuleList { rules }, document, {}, {});
 }
 
 StyleSheetState::StyleSheetState(RustRuleList rules, GC::Ptr<DOM::Document> document, RustMediaList media, Optional<::URL::URL> location, Optional<ReferrerPolicy::ReferrerPolicy> fetched_referrer_policy, StyleSheetImport const* import)
@@ -462,7 +467,7 @@ namespace Web {
 void* DOM::RustFFI::web_html_style_element_parse_a_style_sheet(DOM::Node* element, size_t text)
 {
     auto source = Utf16String::from_raw(text);
-    auto sheet = parse_css_stylesheet(CSS::Parser::ParsingParams { element->document() }, source.utf16_view(), {});
+    auto sheet = CSS::StyleSheetState::parse(element->document(), source.utf16_view());
     return const_cast<CSS::Parser::ValueParserFFI::NativeStyleSheet*>(sheet.leak_ref().native_sheet().handle());
 }
 

@@ -10,7 +10,6 @@
 #include <LibCore/Promise.h>
 #include <LibGC/Weak.h>
 #include <LibURL/URL.h>
-#include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
@@ -76,7 +75,7 @@ void* web_html_link_element_create_empty_style_sheet(Node* document, URL::FFI::R
         location = URL::URL {};
         location->set_from_rust(*rust_location);
     }
-    return leak_native_sheet(parse_css_stylesheet(CSS::Parser::ParsingParams { as<Document>(*document) }, u""sv, move(location)));
+    return leak_native_sheet(CSS::StyleSheetState::create({}, &as<Document>(*document), {}, move(location)));
 }
 
 }

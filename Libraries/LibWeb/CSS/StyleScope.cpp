@@ -14,7 +14,6 @@
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibWeb/CSS/Enums.h>
-#include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -148,7 +147,7 @@ u64 StyleScope::add_injected_style_sheet(Utf16String text, CascadeOrigin origin)
     VERIFY(origin == CascadeOrigin::Author || origin == CascadeOrigin::User);
     static u64 s_next_handle = 1;
 
-    auto sheet = parse_css_stylesheet(Parser::ParsingParams { document() }, text.utf16_view());
+    auto sheet = StyleSheetState::parse(document(), text.utf16_view());
     auto handle = s_next_handle++;
     StyleEngineFFI::rust_style_scope_add_injected_sheet(m_node.ptr(), sheet->native_sheet().handle(), handle,
         origin == CascadeOrigin::User ? StyleEngineFFI::FfiInjectedOrigin::User : StyleEngineFFI::FfiInjectedOrigin::Author, move(text).into_raw());
@@ -200,13 +199,10 @@ void StyleScope::build_user_style_sheet_if_needed() const
     auto user_style_source = document().page().user_style();
     auto const& content_blocker_style_source = document().content_blocker_style_sheet();
 
-    Parser::ParsingParams params(document());
     if (user_style_source.has_value() && !user_style_source->is_empty())
-        fields().user_style_sheet = &parse_css_stylesheet(params, user_style_source->utf16_view()).leak_ref();
-    if (!content_blocker_style_source.is_empty()) {
-        Parser::ParsingParams blocker_params(document(), Parser::ParsingMode::ContentBlocker);
-        fields().content_blocker_sheet = &parse_css_stylesheet(blocker_params, content_blocker_style_source.utf16_view()).leak_ref();
-    }
+        fields().user_style_sheet = &StyleSheetState::parse(document(), user_style_source->utf16_view()).leak_ref();
+    if (!content_blocker_style_source.is_empty())
+        fields().content_blocker_sheet = &StyleSheetState::parse(document(), content_blocker_style_source.utf16_view(), StyleSheetState::IsContentBlocker::Yes).leak_ref();
 
     Utf16StringBuilder source;
     if (!document().is_decoded_svg()) {
@@ -225,7 +221,7 @@ void StyleScope::build_user_style_sheet_if_needed() const
         }
     }
     if (!source.is_empty())
-        fields().site_compatibility_sheet = &parse_css_stylesheet(params, source.view()).leak_ref();
+        fields().site_compatibility_sheet = &StyleSheetState::parse(document(), source.view()).leak_ref();
 }
 
 extern "C" void rust_register_preparsed_user_agent_stylesheets();

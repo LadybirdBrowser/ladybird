@@ -123,11 +123,6 @@ impl ParsedStyleSheet {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_report_parse_errors(parse: &ParsedStyleSheet) {
-    parse.report_errors();
-}
-
 /// Logs every error that was reported on this thread.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_css_dump_parse_errors() {

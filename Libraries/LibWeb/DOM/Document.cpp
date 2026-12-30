@@ -45,7 +45,6 @@
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/MediaQueryInvalidator.h>
-#include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -3452,7 +3451,7 @@ CSS::StyleSheetState* Document::dynamic_view_transition_style_sheet() const
 void Document::ensure_dynamic_view_transition_style_sheet()
 {
     if (!dynamic_view_transition_style_sheet())
-        CSS::StyleEngineFFI::rust_style_scope_view_transition_sheet(this, parse_css_stylesheet(CSS::Parser::ParsingParams {}, ""sv, {})->native_sheet().handle());
+        CSS::StyleEngineFFI::rust_style_scope_view_transition_sheet(this, CSS::StyleSheetState::create({}, nullptr, {}, {})->native_sheet().handle());
 }
 
 static Optional<CSS::StyleSheetState&> find_style_sheet_with_url(Utf16View url, CSS::StyleSheetState& style_sheet)
