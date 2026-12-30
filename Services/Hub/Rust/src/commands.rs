@@ -588,7 +588,7 @@ impl Handler for Rc<Service> {
         history_page_visited => HistoryPageVisited,
         history_title_changed => HistoryTitleChanged,
         history_pages_removed => HistoryPagesRemoved,
-        closed_tabs_changed => ClosedTabsChanged,
+        closed_sessions_changed => ClosedSessionsChanged,
         extension_release_session_values => ExtensionReleaseSessionValues,
         update_settings => UpdateSettings,
         set_private_force_dark_for_host => SetPrivateForceDarkForHost,

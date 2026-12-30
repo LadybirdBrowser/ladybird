@@ -1001,11 +1001,11 @@ ErrorOr<Extension::SessionsRequest, String> Extension::sessions_request(StringVi
         [](void* context, u64 max_results) {
             static_cast<Context*>(context)->request.emplace(GetRecentlyClosed { max_results });
         },
-        [](void* context, u64 closed_tab_id, bool has_closed_tab_id) {
-            static_cast<Context*>(context)->request.emplace(RestoreClosedTab { has_closed_tab_id ? Optional<u64> { closed_tab_id } : OptionalNone {} });
+        [](void* context, u64 closed_session_id, bool has_closed_session_id) {
+            static_cast<Context*>(context)->request.emplace(RestoreClosedSession { has_closed_session_id ? Optional<u64> { closed_session_id } : OptionalNone {} });
         },
-        [](void* context, i64 window_id, u64 closed_tab_id) {
-            static_cast<Context*>(context)->request.emplace(ForgetClosedTab { window_id, closed_tab_id });
+        [](void* context, i64 window_id, u64 closed_session_id) {
+            static_cast<Context*>(context)->request.emplace(ForgetClosedTab { window_id, closed_session_id });
         },
         [](void* context, FFI::FfiBytes error) { static_cast<Context*>(context)->error = string_of(error); });
     if (!context.request.has_value())
@@ -1013,12 +1013,12 @@ ErrorOr<Extension::SessionsRequest, String> Extension::sessions_request(StringVi
     return context.request.release_value();
 }
 
-ExtensionAPIAnswer Extension::sessions_recently_closed_result(StringView closed_tabs_json, u64 max_results)
+ExtensionAPIAnswer Extension::sessions_recently_closed_result(StringView closed_sessions_json, u64 max_results)
 {
     ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, "The extension is not loaded"_string };
     if (!m_extension)
         return answer;
-    FFI::web_extensions_extension_sessions_recently_closed_result(m_extension, &ExtensionTabs::window_model(), bytes_of(closed_tabs_json), max_results, &answer, [](void* context, bool is_error, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_sessions_recently_closed_result(m_extension, &ExtensionTabs::window_model(), bytes_of(closed_sessions_json), max_results, &answer, [](void* context, bool is_error, FFI::FfiBytes string) {
         auto& answer = *static_cast<ExtensionAPIAnswer*>(context);
         answer.kind = is_error ? ExtensionAPIAnswer::Kind::Error : ExtensionAPIAnswer::Kind::Result;
         answer.value = string_of(string);

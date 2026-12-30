@@ -240,7 +240,7 @@ public:
     void update_tab_audio_button(Tab&);
     // Opens a window's restored tabs, keeping the session rows the store re-adopted for them.
     void restore_tabs(Vector<RestoredSessionTab> const&, i64 active_tab_index);
-    Optional<u64> restore_closed_tab_for_extension(RecentlyClosedSessionUnit const&);
+    Optional<u64> restore_closed_session_for_extension(RecentlyClosedSessionUnit const&);
     Tab* current_tab() const { return m_current_tab; }
 
     enum class PageCardSlot : u8 {

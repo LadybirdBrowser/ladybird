@@ -1143,7 +1143,7 @@ bool BrowserWindow::has_chrome_in_titlebar()
     return use_native_macos_window_controls() || uses_client_side_decorations();
 }
 
-Optional<u64> BrowserWindow::restore_closed_tab_for_extension(RecentlyClosedSessionUnit const& closed)
+Optional<u64> BrowserWindow::restore_closed_session_for_extension(RecentlyClosedSessionUnit const& closed)
 {
     // The Hub waits for the restored tab in a window report before replying.
     if (!m_session_window_id.has_value() || m_closing_for_hub || static_cast<size_t>(tab_count()) >= WebView::WindowReport::max_view_count)
@@ -1687,7 +1687,7 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
     }
     Application::the().update_reopen_recently_closed_actions();
     if (auto* hub = HubConnection::the_if_connected(); hub && is_private() == WebView::IsPrivate::No)
-        hub->async_closed_tabs_changed();
+        hub->async_closed_sessions_changed();
     tab->deleteLater();
 
     if (m_tabs_container->count() == 0) {
@@ -3227,7 +3227,7 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
             m_tabs_container->tab(i)->clear_session_tab_id();
         Application::the().update_reopen_recently_closed_actions();
         if (auto* hub = HubConnection::the_if_connected(); hub && is_private() == WebView::IsPrivate::No)
-            hub->async_closed_tabs_changed();
+            hub->async_closed_sessions_changed();
     }
 }
 

@@ -1974,7 +1974,7 @@ static BrowserWindow* source_window_for_closed_tab(Optional<SessionWindowId> sou
     return nullptr;
 }
 
-Optional<u64> Application::reopen_closed_tab_for_extension(RecentlyClosedSessionUnit const& closed)
+Optional<u64> Application::reopen_closed_session_for_extension(RecentlyClosedSessionUnit const& closed)
 {
     auto* window = source_window_for_closed_tab(closed.source_window_id, WebView::IsPrivate::No);
     if (!window)
@@ -1989,7 +1989,7 @@ Optional<u64> Application::reopen_closed_tab_for_extension(RecentlyClosedSession
     }
 
     auto batch = window->batch_reports_to_hub();
-    auto restored = window->restore_closed_tab_for_extension(closed);
+    auto restored = window->restore_closed_session_for_extension(closed);
     if (!restored.has_value()) {
         if (pending && window->session_window_id().has_value())
             window->session().window_detached(*window->session_window_id());
@@ -2065,7 +2065,7 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
 
     update_reopen_recently_closed_actions();
     if (auto* hub = HubConnection::the_if_connected(); hub && is_private == WebView::IsPrivate::No)
-        hub->async_closed_tabs_changed();
+        hub->async_closed_sessions_changed();
     return tab_to_activate;
 }
 
@@ -3858,7 +3858,7 @@ void Application::on_recently_closed_entries_changed() const
     // NB: Only the closed tabs outside private windows are told of, as only those are given to extensions.
     // NB: The Hub may be gone by the time a window or tab closes during shutdown.
     if (auto* hub = HubConnection::the_if_connected())
-        hub->async_closed_tabs_changed();
+        hub->async_closed_sessions_changed();
 }
 
 }
