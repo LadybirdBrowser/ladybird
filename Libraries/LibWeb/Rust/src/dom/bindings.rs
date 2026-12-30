@@ -85,7 +85,7 @@ pub use super::element::{
 use super::element_factory;
 use super::element_factory::create_element_in_html_namespace;
 use super::element_factory::with_qualified_name;
-pub use super::element_interface::valid_local_names_for_given_html_element_interface;
+pub use super::element_interface::{is_unknown_html_element, valid_local_names_for_given_html_element_interface};
 use super::element_objects::create_element_of_class;
 pub use super::event::EventCell;
 use super::event::EventCore;

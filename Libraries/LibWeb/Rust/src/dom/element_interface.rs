@@ -9,11 +9,11 @@
 //! https://html.spec.whatwg.org/multipage/dom.html#elements-in-the-dom%3Aelement-interface
 
 use super::node_class::NodeClassId;
-use super::shadow_root::is_valid_custom_element_name;
+use super::shadow_root::{is_valid_custom_element_name, is_valid_custom_element_name_units};
 use super::strings::FlyStringField;
 
-fn html_element_interface_for_known_name(local_name: &FlyStringField) -> Option<NodeClassId> {
-    Some(match local_name.raw_identity() {
+fn html_element_interface_for_known_name(local_name_identity: usize) -> Option<NodeClassId> {
+    Some(match local_name_identity {
         ak::fly_string_raw!("a") => NodeClassId::HTMLAnchorElement,
         ak::fly_string_raw!("area") => NodeClassId::HTMLAreaElement,
         ak::fly_string_raw!("audio") => NodeClassId::HTMLAudioElement,
@@ -153,7 +153,7 @@ fn html_element_interface_for_known_name(local_name: &FlyStringField) -> Option<
 
 /// https://html.spec.whatwg.org/multipage/dom.html#elements-in-the-dom%3Aelement-interface
 pub(crate) fn html_element_interface(local_name: &FlyStringField) -> NodeClassId {
-    if let Some(class_id) = html_element_interface_for_known_name(local_name) {
+    if let Some(class_id) = html_element_interface_for_known_name(local_name.raw_identity()) {
         return class_id;
     }
 
@@ -164,6 +164,12 @@ pub(crate) fn html_element_interface(local_name: &FlyStringField) -> NodeClassId
     }
 
     NodeClassId::HTMLUnknownElement
+}
+
+/// Whether the element interface for `local_name` and the HTML namespace is HTMLUnknownElement.
+pub fn is_unknown_html_element(local_name: &ak::Utf16FlyString) -> bool {
+    html_element_interface_for_known_name(local_name.raw_identity()).is_none()
+        && !is_valid_custom_element_name_units(local_name.as_units())
 }
 
 pub(crate) fn svg_element_interface(local_name: &FlyStringField) -> NodeClassId {

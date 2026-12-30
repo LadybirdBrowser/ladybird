@@ -420,17 +420,4 @@ struct RustAttributeHooks {
     static bool trusted_types_compliant_attribute_value(RustFFI::HookException*, Node*, QualifiedName::Impl*, size_t value, size_t* verified_value);
 };
 
-// Calls the libweb_rust predicate `predicate` with the code units of `string`.
-template<bool (*predicate)(u8 const*, u16 const*, size_t)>
-bool call_with_code_units(Utf16View const& string)
-{
-    if (string.has_latin1_storage())
-        return predicate(string.latin1_span().data(), nullptr, string.length_in_code_units());
-    return predicate(nullptr, reinterpret_cast<u16 const*>(string.utf16_span().data()), string.length_in_code_units());
-}
-
-// https://dom.spec.whatwg.org/#valid-element-local-name
-// NB: libweb_rust runs the algorithm, see Rust/src/dom/qualified_name.rs.
-inline bool is_valid_element_local_name(Utf16View const& name) { return call_with_code_units<RustFFI::rust_dom_is_valid_element_local_name>(name); }
-
 }

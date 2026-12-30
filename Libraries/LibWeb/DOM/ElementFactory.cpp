@@ -12,7 +12,6 @@
 #include <LibWeb/DOM/ElementLayout.h>
 #include <LibWeb/DOM/NodeClassHeadersGenerated.h>
 #include <LibWeb/DOM/RustFFI.h>
-#include <LibWeb/HTML/CustomElements/CustomElementName.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/Namespace.h>
 
@@ -54,34 +53,6 @@ void RustFFI::web_dom_construct_element_payload(Node* node, NodeClassId class_id
     default:
         VERIFY_NOT_REACHED();
     }
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#elements-in-the-dom%3Aelement-interface
-bool is_unknown_html_element(Utf16FlyString const& tag_name)
-{
-    // NOTE: This is intentionally case-sensitive.
-
-    // 1. If name is applet, bgsound, blink, isindex, keygen, multicol, nextid, or spacer, then return HTMLUnknownElement.
-    if (tag_name.is_one_of(HTML::TagNames::applet, HTML::TagNames::bgsound, HTML::TagNames::blink, HTML::TagNames::isindex, HTML::TagNames::keygen, HTML::TagNames::multicol, HTML::TagNames::nextid, HTML::TagNames::spacer))
-        return true;
-
-    // 2. If name is acronym, basefont, big, center, nobr, noembed, noframes, plaintext, rb, rtc, strike, or tt, then return HTMLElement.
-    // 3. If name is listing or xmp, then return HTMLPreElement.
-    // 4. Otherwise, if this specification defines an interface appropriate for the element type corresponding to the local name name, then return that interface.
-    // 5. If other applicable specifications define an appropriate interface for name, then return the interface they define.
-    switch (tag_name.raw_identity()) {
-#define __ENUMERATE_HTML_TAG(name, tag) case HTML::TagNames::name.raw_identity():
-        ENUMERATE_HTML_TAGS
-#undef __ENUMERATE_HTML_TAG
-        return false;
-    }
-
-    // 6. If name is a valid custom element name, then return HTMLElement.
-    if (HTML::is_valid_custom_element_name(tag_name))
-        return false;
-
-    // 7. Return HTMLUnknownElement.
-    return true;
 }
 
 // https://dom.spec.whatwg.org/#concept-create-element

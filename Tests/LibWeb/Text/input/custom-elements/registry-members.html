@@ -38,6 +38,8 @@
         attempt("define with an extends getter", () => customElements.define("x-extends-getter", class extends HTMLElement {}, { get extends() { log.push("options.extends"); return "p"; } }));
         attempt("define extending a custom name", () => customElements.define("x-extends-custom", class extends HTMLElement {}, { extends: "x-other" }));
         attempt("define extending an unknown element", () => customElements.define("x-extends-unknown", class extends HTMLElement {}, { extends: "bogus" }));
+        for (const name of ["image", "math", "menuitem", "path", "svg"])
+            attempt(`define extending ${name}`, () => customElements.define(`x-extends-${name}`, class extends HTMLElement {}, { extends: name }));
         println(`log: ${log.splice(0).join(" ")}`);
 
         // The lookups that define() does on the constructor and its prototype.

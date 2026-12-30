@@ -27,18 +27,12 @@ GC::Ref<CustomElementRegistry> CustomElementRegistry::create_global(DOM::Documen
 extern "C" {
 
 WEB_API EnvironmentSettingsObject* web_custom_element_registry_relevant_settings_object(DOM::Document&);
-WEB_API bool web_custom_element_registry_is_unknown_html_element(FlatPtr name);
 
 EnvironmentSettingsObject* web_custom_element_registry_relevant_settings_object(DOM::Document& document)
 {
     if (auto window = document.window())
         return &window->relevant_settings_object();
     return nullptr;
-}
-
-bool web_custom_element_registry_is_unknown_html_element(FlatPtr name)
-{
-    return DOM::is_unknown_html_element(Utf16FlyString::from_raw(name));
 }
 }
 

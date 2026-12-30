@@ -46,9 +46,6 @@ use libweb_rust::html::custom_element_registry::{self as engine, LifecycleCallba
 unsafe extern "C" {
     /// The realm of the relevant global object of the global custom element registry of the Document, or null.
     fn web_custom_element_registry_relevant_settings_object(document: *mut c_void) -> *mut c_void;
-
-    /// Whether the name is one that DOM::is_unknown_html_element() says the HTMLUnknownElement interface is for.
-    fn web_custom_element_registry_is_unknown_html_element(name: usize) -> bool;
 }
 
 const LIFECYCLE_CALLBACK_COUNT: usize = 9;
@@ -402,8 +399,7 @@ impl CustomElementRegistry {
             // 3. If the element interface for extends and the HTML namespace is HTMLUnknownElement (e.g., if extends
             //    does not indicate an element definition in this specification), then throw a "NotSupportedError"
             //    DOMException.
-            // SAFETY: The name is live for the call.
-            if unsafe { web_custom_element_registry_is_unknown_html_element(extends.raw_identity()) } {
+            if dom_bindings::is_unknown_html_element(&extends) {
                 return Err(Exception::Dom(
                     "NotSupportedError",
                     message("'", &extends.to_utf16(), "' is an unknown HTML element"),
