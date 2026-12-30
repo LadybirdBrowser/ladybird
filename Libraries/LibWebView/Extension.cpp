@@ -22,9 +22,11 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionIdle.h>
+#include <LibWebView/ExtensionMenus.h>
 #include <LibWebView/ExtensionOmnibox.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/ExtensionToolbarIcons.h>
 #include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/URL.h>
 #include <LibWebView/ViewImplementation.h>
@@ -312,6 +314,13 @@ void Extension::read_resource_in_background(StringView url_path, ExtensionResour
             on_complete(resource_with_contents(move(response_headers), contents.release_value()));
         });
     });
+}
+
+ExtensionToolbarIcons& Extension::menu_icons() const
+{
+    if (!m_menu_icons)
+        m_menu_icons = make<ExtensionToolbarIcons>([this] { ExtensionMenus::icons_did_change(*this); }, ExtensionToolbarIcons::Use::Menu);
+    return *m_menu_icons;
 }
 
 Optional<String> const& Extension::action_icon_url_path(Web::CSS::PreferredColorScheme color_scheme) const
@@ -1709,6 +1718,7 @@ void Extension::fire_due_alarms()
 void Extension::did_unload(Badge<ExtensionRegistry>)
 {
     m_is_unloading = true;
+    m_menu_icons = nullptr;
     ExtensionIdle::extension_did_unload(*this);
     ExtensionOmnibox::extension_did_unload(*this);
     if (m_alarm_timer)

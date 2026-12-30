@@ -39,6 +39,9 @@ WEBVIEW_API Vector<ExtensionMenu> bookmark_menu_for(ViewImplementation&, u64 req
 // Rebuild the extension's part of an open menu for menus.refresh().
 void refresh(Extension const&);
 
+// Fill in newly decoded icons without picking up edits made since the menu opened.
+void icons_did_change(Extension const&);
+
 // The user clicked the item with the ID in the last context menu of the view, with the keyboard modifiers as the bits of
 // Web::UIEvents::KeyModifier, which fires menus.onClicked in the pages of its extension.
 WEBVIEW_API void click(ViewImplementation&, u64 item_id, u32 modifiers);
