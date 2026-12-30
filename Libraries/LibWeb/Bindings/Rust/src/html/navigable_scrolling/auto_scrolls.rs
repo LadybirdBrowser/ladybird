@@ -11,6 +11,7 @@ use core::ptr::NonNull;
 
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelSize};
 use libjs_rust::api::Trace;
+use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::cssom_view::{self, AutoScrollStep, ScrollBox, ScrollLayoutUpdate};
 use libweb_rust::dom::node::NodeCell;
 
@@ -21,6 +22,7 @@ use super::{
     scrolling_of_document, subtract,
 };
 use crate::bindings::cpp_cell::CppCell;
+use crate::dom::document::{CppDocument, document_from};
 
 const AUTO_SCROLL_INTERVAL_MS: i64 = 16;
 const DEAD_ZONE_RADIUS: f64 = 15.0;
@@ -63,15 +65,8 @@ fn node(cell: &CppCell) -> &NodeCell {
     unsafe { &*cell.as_ptr().cast::<NodeCell>() }
 }
 
-fn document_of(element: &CppCell) -> CppCell {
-    // SAFETY: The document of a live node is live.
-    unsafe {
-        CppCell::from_raw(
-            cssom_view::node_document(on_main_thread(), node(element))
-                .as_ptr()
-                .cast(),
-        )
-    }
+fn document_of(element: &CppCell) -> CppDocument {
+    document_from(dom_bindings::node_document(on_main_thread(), node(element)))
 }
 
 fn scrolling_element_of(document: &NodeCell) -> Option<NonNull<NodeCell>> {
@@ -143,8 +138,8 @@ fn find_scroller_along(document: &NodeCell, start: ScrollBox<'_>, vertical: bool
     let container = cssom_view::navigable_container_of(on_main_thread(), document)?;
     // SAFETY: The container is live.
     let container = unsafe { container.as_ref() };
-    // SAFETY: The document of a live node is live.
-    let parent_document = unsafe { cssom_view::node_document(on_main_thread(), container).as_ref() };
+    let parent_document = dom_bindings::node_document(on_main_thread(), container);
+    let parent_document = parent_document.cell();
     cssom_view::update_layout_for_scroll(on_main_thread(), parent_document, ScrollLayoutUpdate::MiddleButtonPress);
     let container_box = ScrollBox::of_node(on_main_thread(), parent_document, container)?;
     find_scroller_along(parent_document, container_box, vertical)
@@ -244,8 +239,8 @@ impl NavigableScrolling {
             auto_scroll.mouse_position = mouse;
         }
         let document = document_of(&container);
-        cssom_view::update_layout_for_scroll(on_main_thread(), node(&document), ScrollLayoutUpdate::AutoScroll);
-        let Some(step) = auto_scroll_box(node(&document), node(&container))
+        cssom_view::update_layout_for_scroll(on_main_thread(), document.cell(), ScrollLayoutUpdate::AutoScroll);
+        let Some(step) = auto_scroll_box(document.cell(), node(&container))
             .and_then(|scrolling_box| self.auto_scroll_step(scrolling_box, mouse))
         else {
             return mouse;
@@ -272,7 +267,7 @@ impl NavigableScrolling {
         let container = self.auto_scroll_container()?;
         let mouse = self.auto_scroll.borrow().as_ref()?.mouse_position;
         let document = document_of(&container);
-        let scrolling_box = auto_scroll_box(node(&document), node(&container))?;
+        let scrolling_box = auto_scroll_box(document.cell(), node(&container))?;
         Some(self.auto_scroll_step(scrolling_box, mouse)?.scrollport.into())
     }
 
@@ -437,11 +432,11 @@ impl NavigableScrolling {
     /// Scrolls the scroller of the axis `axis` of the middle button scroll, which can be in an ancestor's document.
     fn middle_button_scroll_scroller(&self, scroller: &CppCell, axis: usize, delta_x: i32, delta_y: i32) {
         let document = document_of(scroller);
-        cssom_view::update_layout_for_scroll(on_main_thread(), node(&document), ScrollLayoutUpdate::AutoScroll);
-        let Some(scrolling_box) = auto_scroll_box(node(&document), node(scroller)) else {
+        cssom_view::update_layout_for_scroll(on_main_thread(), document.cell(), ScrollLayoutUpdate::AutoScroll);
+        let Some(scrolling_box) = auto_scroll_box(document.cell(), node(scroller)) else {
             return;
         };
-        let Some(scrolling) = scrolling_of_document(node(&document)) else {
+        let Some(scrolling) = scrolling_of_document(document.cell()) else {
             return;
         };
         // Middle button scrolling is one scroll gesture that runs until the mode it belongs to is exited, rather than

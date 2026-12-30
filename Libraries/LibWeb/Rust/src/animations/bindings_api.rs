@@ -37,7 +37,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::stage::{MainThread, OnMainThread};
 use libcompositing_rust::easing::{Easing, FfiEasingKind};
 
-pub use super::ffi::{FfiHostEffect as HostEffect, HostEffectPerformer, element_node_document};
+pub use super::ffi::{FfiHostEffect as HostEffect, HostEffectPerformer};
 pub use super::keyframes::CompositeOperationOrAuto;
 pub use crate::css::animation::FfiCompositeOperation as CompositeOperation;
 pub use libcompositing_rust::animation_timing::{AnimationPlayState, AnimationReplaceState};
@@ -656,9 +656,9 @@ pub enum TimelineInterfaceKind {
 pub struct TimelineRecordRef(TimelineHandle);
 
 impl TimelineRecordRef {
-    /// A new timeline associated with the host's `DOM::Document` `document`, which keeps it alive.
+    /// A new timeline associated with `document`, which keeps it alive.
     #[must_use]
-    pub fn new(document: NonNull<c_void>, description: TimelineDescription) -> Self {
+    pub fn new(document: &NodeCell, description: TimelineDescription) -> Self {
         let scroll = |source, axis| super::timeline::ScrollTimelineState {
             source,
             axis,
@@ -692,14 +692,19 @@ impl TimelineRecordRef {
                 time_for_observation: None,
             },
         };
-        Self(super::timeline_host::create_timeline(document, kind))
+        Self(super::timeline_host::create_timeline(
+            NonNull::from(document).cast(),
+            kind,
+        ))
     }
 
     /// https://www.w3.org/TR/web-animations-1/#document-default-document-timeline
-    /// The default document timeline of the host's `DOM::Document` `document`.
+    /// The default document timeline of `document`.
     #[must_use]
-    pub fn default_of_document(document: NonNull<c_void>) -> Self {
-        Self(super::timeline_host::default_document_timeline(document))
+    pub fn default_of_document(document: &NodeCell) -> Self {
+        Self(super::timeline_host::default_document_timeline(
+            NonNull::from(document).cast(),
+        ))
     }
 
     /// https://drafts.csswg.org/web-animations-1/#dom-animationtimeline-currenttime

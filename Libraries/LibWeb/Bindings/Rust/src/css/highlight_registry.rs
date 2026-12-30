@@ -32,6 +32,7 @@ use crate::bindings::maplike::{Maplike, WritableMaplike};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::abstract_range::AnyAbstractRange;
+use crate::dom::document::CppDocument;
 
 /// The dictionary HighlightsFromPointOptions of CSS/HighlightRegistry.idl.
 pub(crate) struct HighlightsFromPointOptions<'vm> {
@@ -115,20 +116,18 @@ impl HighlightRegistry {
     }
 
     /// The registry of `document`, which is made the first time it is asked for.
-    pub(crate) fn of_document(cx: &BrandedCallContext<'_>, document: CppCell) -> Ref<Self> {
-        // SAFETY: The document is live.
-        let node = unsafe { document.as_ptr().cast::<NodeCell>().as_ref() }.expect("a document is not null");
-        if let Some(registry) = document_highlights::highlight_registry(cx, node) {
+    pub(crate) fn of_document(cx: &BrandedCallContext<'_>, document: CppDocument) -> Ref<Self> {
+        if let Some(registry) = document_highlights::highlight_registry(cx, document.cell()) {
             return interface_cell(&registry).object();
         }
-        let registry = Self::create(cx.vm(), document);
-        document_highlights::set_highlight_registry(cx, node, interface_object_ref(registry));
+        let registry = Self::create(cx.vm(), &document);
+        document_highlights::set_highlight_registry(cx, document.cell(), interface_object_ref(registry));
         registry
     }
 
-    fn create(vm: &Vm, document: CppCell) -> Ref<Self> {
+    fn create(vm: &Vm, document: &CppDocument) -> Ref<Self> {
         let registry = allocate(vm, |_| Self {
-            document,
+            document: document.as_cell().clone(),
             this: RecordedCell::new(None),
             highlights: GcRefCell::new(Vec::new()),
             map_entries: WorldEntries::default(),

@@ -41,8 +41,7 @@ use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{Ref, cell_into_abi};
-use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
+use crate::bindings::interface::{Ref, cell_into_abi, settings_object_of_node_document};
 use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::canvas_2d::compositor_memory::CompositorMemory;
@@ -302,12 +301,8 @@ impl Canvas {
     /// its global object and its fonts.
     pub(crate) fn settings_object(self) -> CppEnvironmentSettingsObject {
         match self {
-            // SAFETY: LibWeb returns the live relevant settings object of the node document of the canvas.
-            Self::Element(cell) => unsafe {
-                CppEnvironmentSettingsObject::from_raw(web_bindings_relevant_settings_object_of_node_document(
-                    cell.as_ptr(),
-                ))
-            },
+            // SAFETY: The canvas is live, and a node.
+            Self::Element(cell) => settings_object_of_node_document(unsafe { cell.cast::<NodeCell>().as_ref() }),
             Self::Offscreen(canvas) => canvas.environment_settings_object(),
         }
     }

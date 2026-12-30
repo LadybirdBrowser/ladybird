@@ -2670,7 +2670,7 @@ unsafe extern "C" {
 /// The host's `DOM::Document` that is the node document of the host's `DOM::Element` `element`, which something the
 /// caller holds keeps alive.
 /// https://dom.spec.whatwg.org/#concept-node-document
-pub fn element_node_document(element: NonNull<c_void>) -> NonNull<c_void> {
+pub(crate) fn element_node_document(element: NonNull<c_void>) -> NonNull<c_void> {
     if cfg!(test) {
         return element;
     }

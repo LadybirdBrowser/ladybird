@@ -55,9 +55,8 @@ impl FoundRange {
     }
 
     /// The node document of the range's start node.
-    pub fn document(&self, cx: impl OnMainThread) -> NonNull<NodeCell> {
-        let main_thread = main_thread(cx);
-        NonNull::from(self.boundary_points(&main_thread).0.0.document().cell())
+    pub fn document(&self, cx: impl OnMainThread) -> NodeRef {
+        self.boundary_points(&main_thread(cx)).0.0.document()
     }
 
     pub fn has_boundary_points_of(&self, cx: impl OnMainThread, other: &Self) -> bool {

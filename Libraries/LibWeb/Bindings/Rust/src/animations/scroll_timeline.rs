@@ -10,15 +10,14 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{Trace, Visitor, Vm};
 use libweb_rust::dom::cssom_view;
-use libweb_rust::dom::node::NodeCell;
 use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef};
 
 use super::animation_timeline::{
     AnimationTimeline, did_create_timeline, element_of_wrapper, element_wrapper, finalize_timeline,
 };
-use super::document_timeline::document_of_realm;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
+use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi, inherits};
 use crate::bindings::world::BrandedCallContext;
 
@@ -86,7 +85,7 @@ impl ScrollTimeline {
 
     // https://drafts.csswg.org/scroll-animations-1/#dom-scrolltimeline-scrolltimeline
     pub(crate) fn construct(cx: &BrandedCallContext<'_>, options: ScrollTimelineOptions) -> WebIdlResult<Ref<Self>> {
-        let document = document_of_realm(cx.realm());
+        let document = realm_window_associated_document(cx.realm());
 
         // 1. Let timeline be the new ScrollTimeline object.
         // 2. Set the source of timeline to:
@@ -97,15 +96,13 @@ impl ScrollTimeline {
             // Otherwise,
             //     The scrollingElement of the Document associated with the Window that is the current global object.
             None => {
-                // SAFETY: The document is live, and a node.
-                let document = unsafe { document.cast::<NodeCell>().as_ref() };
-                cssom_view::scrolling_element(cx, document).map(|element| NonNull::from(element.cell()).cast())
+                cssom_view::scrolling_element(cx, document.cell()).map(|element| NonNull::from(element.cell()).cast())
             }
         };
 
         // 3. Set the axis property of timeline to the corresponding value from options.
         let record = TimelineRecordRef::new(
-            document,
+            document.cell(),
             TimelineDescription::Scroll {
                 source,
                 axis: options.axis as u8,

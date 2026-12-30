@@ -33,10 +33,11 @@ use crate::bindings::dom_node::{
     DomNode, check_validity, hook_exception, kept_object, validate_and_extract_exception, validity_exception,
 };
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Ref, allocate, cell_from_abi, interface_cell, realm_of_node_document};
+use crate::bindings::interface::{
+    Ref, allocate, cell_from_abi, interface_cell, realm_of_node_document, settings_object_of_node_document,
+};
 use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
-    web_bindings_relevant_settings_object_of_node_document,
 };
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
@@ -197,12 +198,7 @@ impl CppElement {
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object
     pub(crate) fn relevant_settings_object(&self) -> CppEnvironmentSettingsObject {
-        // SAFETY: The element is live, and LibWeb returns the live relevant settings object of its node document.
-        unsafe {
-            CppEnvironmentSettingsObject::from_raw(web_bindings_relevant_settings_object_of_node_document(
-                self.0.as_ptr(),
-            ))
-        }
+        settings_object_of_node_document(self.cell())
     }
 }
 

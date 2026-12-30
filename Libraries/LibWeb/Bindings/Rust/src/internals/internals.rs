@@ -54,7 +54,7 @@ use crate::bindings::world_realms::{principal_realm_of_window, realm_execution_c
 use crate::bindings::wrapper_world::extension_world;
 use crate::css::font_computer::FontComputerRef;
 use crate::css::font_face::FontFace;
-use crate::dom::document::{CppDocument, document_of};
+use crate::dom::document::CppDocument;
 use crate::dom::document_or_shadow_root::query_selector_all_nodes;
 use crate::dom::element::CppElement;
 use crate::dom::event::AnyEvent;
@@ -871,11 +871,7 @@ pub(crate) fn define_internals_property(realm: Gc<Realm>) {
 /// The associated Document of the window of the Internals object.
 fn associated_document<'c>(cx: &'c BrandedCallContext<'_>) -> &'c NodeCell {
     // SAFETY: The window keeps its associated Document alive across the call.
-    unsafe {
-        &*realm_window_associated_document(cx.realm())
-            .cast_const()
-            .cast::<NodeCell>()
-    }
+    unsafe { &*core::ptr::from_ref(document(cx).cell()) }
 }
 
 pub(super) fn node_of(node: &CppInterface) -> &NodeCell {
@@ -884,8 +880,7 @@ pub(super) fn node_of(node: &CppInterface) -> &NodeCell {
 }
 
 pub(super) fn document(cx: &BrandedCallContext<'_>) -> CppDocument {
-    // SAFETY: The window keeps its associated Document alive.
-    unsafe { CppDocument::from_raw(realm_window_associated_document(cx.realm())) }
+    realm_window_associated_document(cx.realm())
 }
 
 fn font_computer(cx: &BrandedCallContext<'_>) -> FontComputerRef {
@@ -1424,7 +1419,7 @@ impl Internals {
                 ak::Utf16View::from(url.as_units()).to_utf8()
             ))
         };
-        let document = document_of(cx.vm(), associated_document(cx));
+        let document = document(cx);
         let parsed_url = document
             .encoding_parse_url(&url)
             .ok_or_else(|| type_error("Invalid URL"))?;
@@ -1856,10 +1851,7 @@ impl Internals {
         &self,
         cx: &BrandedCallContext<'_>,
     ) -> WebIdlResult<Ref<InternalAnimationTimeline>> {
-        let record = TimelineRecordRef::new(
-            NonNull::from(associated_document(cx)).cast(),
-            TimelineDescription::Internal,
-        );
+        let record = TimelineRecordRef::new(associated_document(cx), TimelineDescription::Internal);
         let AnyAnimationTimeline::InternalAnimationTimeline(timeline) = timeline_object_of_record(cx.vm(), &record)
         else {
             unreachable!("the record is of an internal timeline");
@@ -4053,7 +4045,7 @@ impl Internals {
 
     pub(crate) fn has_pending_image_loads(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // NB: A shared resource request stays in its fetching state until its image has decoded.
-        let document = document_of(cx.vm(), associated_document(cx));
+        let document = document(cx);
         let mut is_fetching = false;
         for_each_shared_resource_request_of(&document, |request| is_fetching |= request.is_fetching());
         // NB: An image that is decoded once it is drawn is shown once it is decoded.

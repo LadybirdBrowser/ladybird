@@ -16,9 +16,9 @@ use libweb_rust::web_animations::{
 use super::animation_timeline::{
     AnimationTimeline, did_create_timeline, element_of_wrapper, element_wrapper, finalize_timeline,
 };
-use super::document_timeline::document_of_realm;
 use super::scroll_timeline::{ScrollAxis, ScrollTimeline};
 use crate::bindings::conversions::CppInterface;
+use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -141,9 +141,7 @@ impl ViewTimeline {
 
     // https://drafts.csswg.org/scroll-animations-1/#dom-viewtimeline-viewtimeline
     pub(crate) fn construct(cx: &BrandedCallContext<'_>, options: ViewTimelineOptions<'_>) -> WebIdlResult<Ref<Self>> {
-        let document = document_of_realm(cx.realm());
-        // SAFETY: The document of a Window is live, and a node.
-        let document_node = unsafe { document.cast::<libweb_rust::dom::node::NodeCell>().as_ref() };
+        let document = realm_window_associated_document(cx.realm());
 
         // 1. Let timeline be the new ViewTimeline object.
         // 2. Set the subject and axis properties of timeline to the corresponding values from options.
@@ -159,7 +157,7 @@ impl ViewTimeline {
         //    contains a CSSKeywordValue whose value is not "auto", throw a TypeError.
         let inset = match options.inset {
             DOMStringOrCSSNumericValueOrCSSKeywordValueOrDOMStringSequence::DOMString(string) => {
-                parse_inset(cx, document_node, &string)?
+                parse_inset(cx, document.cell(), &string)?
             }
             DOMStringOrCSSNumericValueOrCSSKeywordValueOrDOMStringSequence::Sequence(values) => {
                 if values.is_empty() || values.len() > 2 {
@@ -169,7 +167,7 @@ impl ViewTimeline {
                 for value in values.values().iter() {
                     edges.push(match value {
                         CSSNumericValueOrCSSKeywordValueOrDOMString::CSSNumericValue(numeric) => {
-                            parse_inset(cx, document_node, &numeric.to_css_string())?.into_start()
+                            parse_inset(cx, document.cell(), &numeric.to_css_string())?.into_start()
                         }
                         CSSNumericValueOrCSSKeywordValueOrDOMString::CSSKeywordValue(keyword) => {
                             parse_auto(&keyword.raw_value())?
@@ -186,7 +184,7 @@ impl ViewTimeline {
 
         // These insets define the ViewTimeline’s view progress visibility range.
         let record = TimelineRecordRef::new(
-            document,
+            document.cell(),
             TimelineDescription::View {
                 subject,
                 axis: options.axis as u8,

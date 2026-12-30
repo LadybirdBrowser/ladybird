@@ -21,9 +21,10 @@ use libjs_rust::api::{
 
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
-use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
+use crate::bindings::interface::{
+    settings_object_of_node_document, with_temporary_execution_context, with_temporary_execution_context_and_callbacks,
+};
 use crate::bindings::realm_data::is_of_another_world;
-use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::{BrandedCallContext, StoredValue, value_for_world_of_realm};
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
@@ -915,15 +916,14 @@ pub(crate) fn queue_an_element_task<C: Trace + Clone + 'static>(
     // 1. Let global be element's relevant global object.
     // NB: The relevant settings object of the node document only names the global object that the task is queued for,
     //     which every world shares.
-    // SAFETY: The element is live, and LibWeb returns the live relevant settings object of its node document.
-    let global_settings_object = unsafe { web_bindings_relevant_settings_object_of_node_document(element.as_ptr()) };
+    let global_settings_object = settings_object_of_node_document(element.cell());
 
     // 2. Queue a global task given source, global, and steps.
     let cell = pending_steps(vm, captures, steps);
     // SAFETY: The settings object and the cell are live.
     unsafe {
         web_bindings_queue_a_global_task(
-            global_settings_object,
+            global_settings_object.as_ptr(),
             task_source as u8,
             TaskPriority::Normal,
             cell,

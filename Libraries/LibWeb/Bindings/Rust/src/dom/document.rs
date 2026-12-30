@@ -77,9 +77,8 @@ use crate::bindings::dom_node::{
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::realm_of_node_document;
-use crate::bindings::interface::{Ref, cell_from_abi};
+use crate::bindings::interface::{Ref, cell_from_abi, settings_object_of_node_document};
 use crate::bindings::lent_string::LentUtf16FlyString;
-use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
@@ -604,12 +603,7 @@ impl CppDocument {
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object
     pub(crate) fn relevant_settings_object(&self) -> CppEnvironmentSettingsObject {
-        // SAFETY: The Document is live, and LibWeb returns its live relevant settings object.
-        unsafe {
-            CppEnvironmentSettingsObject::from_raw(web_bindings_relevant_settings_object_of_node_document(
-                self.0.as_ptr(),
-            ))
-        }
+        settings_object_of_node_document(self.cell())
     }
 
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-policy-container
@@ -665,8 +659,7 @@ pub(crate) fn is_a_registrable_domain_suffix_of_or_is_equal_to(
 /// https://drafts.csswg.org/web-animations-1/#dom-document-timeline
 pub(crate) fn timeline(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DocumentTimeline>> {
     // The DocumentTimeline object representing the default document timeline.
-    let document = NonNull::from(this.cell()).cast();
-    let record = TimelineRecordRef::default_of_document(document);
+    let record = TimelineRecordRef::default_of_document(this.cell());
     let AnyAnimationTimeline::DocumentTimeline(timeline) = timeline_object_of_record(cx.vm(), &record) else {
         unreachable!("the default document timeline is a document timeline");
     };
