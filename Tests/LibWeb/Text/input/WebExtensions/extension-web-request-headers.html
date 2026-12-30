@@ -3,7 +3,9 @@
 <script>
     // The background page of the test extension changes the headers of requests and responses to the hosts that it has
     // the host permission for, and cancels and redirects requests once their response headers arrived.
-    promiseTest(async () => {
+    promiseTest(() => httpTestServer().withLock("extension-http-cache", runTest));
+
+    async function runTest() {
         const server = httpTestServer();
         const echo = async (path, body, headers = {}) => {
             const url = new URL(
@@ -207,5 +209,5 @@
         await echo("/credentialed/target", "target", credentialed);
         const redirected = await echo("/credentialed/redirected", "not redirected", credentialed);
         println(`redirected with credentials: ${await describe(redirected, { credentials: "include" })}`);
-    });
+    }
 </script>

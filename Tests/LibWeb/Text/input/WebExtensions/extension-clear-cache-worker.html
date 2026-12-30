@@ -1,0 +1,62 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="browsing-data-helpers.js"></script>
+<script>
+    promiseTest(() => httpTestServer().withLock("extension-http-cache", runTest));
+
+    async function runTest() {
+        const { nextMessage } = messageQueue();
+        const extension = await loadBrowsingDataExtension(nextMessage);
+        const source = `
+            const flag = new Int32Array(new SharedArrayBuffer(4));
+            postMessage(flag);
+            Atomics.wait(flag, 0, 0);
+            Atomics.store(flag, 0, 2);
+        `;
+        const script = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+        const worker = new Worker(script);
+        const previous = internals.setHttpMemoryCacheEnabled(false);
+        let flag;
+        try {
+            flag = await new Promise(resolve => (worker.onmessage = event => resolve(event.data)));
+            const server = httpTestServer();
+            const url = await server.createEcho("GET", `/worker-clear-${crypto.randomUUID()}`, {
+                status: 200,
+                body: "cacheable",
+                headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=3600" },
+            });
+            const load = async () => (await fetch(url, { headers: { "X-Ladybird-Enable-Disk-Cache": "1" } })).text();
+            const count = async () => (await fetch(server.recordedRequestCountURL(url), { cache: "no-store" })).json();
+            await load();
+            await load();
+            println(`cached before clear: ${(await count()) === 1}`);
+
+            let pending = true;
+            const clearing = extension.remove("removeCache", {}).then(result => {
+                pending = false;
+                return result;
+            });
+
+            // Wait for RequestServer to clear its copy. The worker still can't
+            // process the clear until we release it from its current task.
+            while (pending && (await count()) === 1) {
+                await timeout(10);
+                await load();
+            }
+            await load();
+            println(`cached again while blocked: ${(await count()) === 2}`);
+            println(`pending while worker blocked: ${pending}`);
+            Atomics.store(flag, 0, 1);
+            Atomics.notify(flag, 0);
+            println(`cleared: ${await clearing}`);
+            println(`worker finished task: ${Atomics.load(flag, 0) === 2}`);
+        } finally {
+            internals.setHttpMemoryCacheEnabled(previous);
+            if (flag && Atomics.compareExchange(flag, 0, 0, 1) === 0) Atomics.notify(flag, 0);
+            worker.terminate();
+            URL.revokeObjectURL(script);
+            await internals.unloadExtension(extension.id);
+        }
+    }
+</script>

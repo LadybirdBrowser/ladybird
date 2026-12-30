@@ -17,6 +17,7 @@
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/IndexedDBRegistry.h>
+#include <LibWebView/RequestServerManager.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/StorageJar.h>
 #include <LibWebView/ViewImplementation.h>
@@ -98,10 +99,14 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
 {
     auto removal = MUST(JsonValue::from_string(options_json));
     auto const& options = removal.as_object();
+    // A shared disk cache cannot tell website entries from those of extension pages.
+    bool cache = options.get_bool("cache"sv).value();
+    if (cache && !RequestServerManager::the().uses_site_request_servers())
+        return reply("Cannot clear only website caches with a shared RequestServer"_string, {});
     bool history = options.get_bool("history"sv).value();
     bool site_data = options.get_bool("cookies"sv).value() || options.get_bool("localStorage"sv).value() || options.get_bool("indexedDB"sv).value()
         || options.get_bool("serviceWorkers"sv).value() || options.get_bool("cacheStorage"sv).value();
-    if (!options.get_bool("downloads"sv).value() && !site_data) {
+    if (!cache && !options.get_bool("downloads"sv).value() && !site_data) {
         if (history)
             return ExtensionPlaces::clear_history(extension, move(reply));
         return reply({}, "null"_string);
@@ -131,7 +136,24 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
         }
         if (data.get_bool("downloads"sv).value() && !Application::the().file_downloader().remove_inactive_downloads_created_since(start_time, selected))
             return reply("Could not clear download history"_string, {});
-        reply({}, "null"_string);
+        if (!data.get_bool("cache"sv).value())
+            return reply({}, "null"_string);
+
+        struct PendingClear : RefCounted<PendingClear> {
+            explicit PendingClear(ExtensionAPIReply reply)
+                : reply(move(reply))
+            {
+            }
+            ExtensionAPIReply reply;
+        };
+        auto pending = adopt_ref(*new PendingClear(move(reply)));
+        selected.websites_only = true;
+        auto promise = RequestServerManager::the().clear_cache(start_time, selected);
+        promise->when_resolved([pending](Empty) { pending->reply({}, "null"_string); })
+            .when_rejected([pending](Error const& error) {
+                warnln("Unable to clear the HTTP cache: {}", error);
+                pending->reply("Could not clear the HTTP cache"_string, {});
+            });
     };
     if (history)
         ExtensionPlaces::clear_history(extension, move(reply), move(clear_data));

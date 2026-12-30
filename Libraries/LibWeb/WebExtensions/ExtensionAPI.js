@@ -4477,6 +4477,7 @@
             };
             api.browsingData = {
                 remove: removal("remove"),
+                removeCache: removal("removeCache", "cache"),
                 removeCacheStorage: removal("removeCacheStorage", "cacheStorage"),
                 removeCookies: removal("removeCookies", "cookies"),
                 removeDownloads: removal("removeDownloads", "downloads"),

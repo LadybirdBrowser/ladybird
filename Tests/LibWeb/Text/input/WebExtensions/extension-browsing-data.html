@@ -1,0 +1,140 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="browsing-data-helpers.js"></script>
+<script>
+    // Clearing the HTTP cache affects all the tests that are checking for a cache hit.
+    promiseTest(() => httpTestServer().withLock("extension-http-cache", runTest));
+
+    async function runTest() {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("browsing-data"));
+        await internals.setExtensionPrivateBrowsingAllowed(id, true);
+        const { nextMessage } = messageQueue();
+        const regular = await loadBrowsingDataExtension(nextMessage);
+        const previous = internals.setHttpMemoryCacheEnabled(false);
+        try {
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(frame);
+            await nextMessage(message => message.ready);
+            const run = async command => {
+                frame.contentWindow.postMessage(command, "*");
+                for (const line of (await nextMessage(message => message.lines)).lines) println(line);
+            };
+
+            // The broad request listeners of concurrent tests bypass the HTTP memory cache
+            // in normal windows. They can't observe the requests of this private tab.
+            const { tabs: [privateTab] } = JSON.parse(
+                await internals.reportWindowForTesting(JSON.stringify({ private: true, tabs: ["private"], current: 0 }))
+            );
+            // Use the same extension document under two different top-level sites.
+            const server = httpTestServer();
+            const website = await server.createEcho("GET", `/site-${crypto.randomUUID()}`, {
+                status: 200,
+                body: `<iframe src="moz-extension://${uuid}/cache.html"></iframe>`,
+                headers: { "Content-Type": "text/html" },
+            });
+            await run({ cacheTab: privateTab, website });
+            const make = async () => await server.createEcho("GET", `/clear-${crypto.randomUUID()}`, {
+                status: 200,
+                body: "cacheable",
+                headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=3600" },
+            });
+            const memory = await make();
+            const worker = await make();
+            const loadMemory = async () => {
+                await run({ fetch: memory });
+                await run({ fetch: { worker } });
+            };
+            const count = async url => await (await fetch(server.recordedRequestCountURL(url), { cache: "no-store" })).json();
+            const loadDisk = async disk =>
+                (await fetch(disk, { headers: { "X-Ladybird-Enable-Disk-Cache": "1" } })).text();
+            const check = async clear => {
+                // A clear must leave the live cache directory usable for new entries.
+                const disk = await make();
+                await loadDisk(disk);
+                await loadDisk(disk);
+                if ((await count(disk)) !== 1) println("disk cache miss before clearing");
+                await clear();
+                await loadMemory();
+                await loadDisk(disk);
+                await loadDisk(disk);
+                println(
+                    `server requests: memory ${await count(memory)}, worker ${await count(worker)}, disk ${await count(disk)}`
+                );
+            };
+            await loadMemory();
+            await check(() => run("filtered"));
+            await check(() => run("clear"));
+            await check(() => run("callback"));
+            await check(() => run("remove"));
+            await check(async () => println(`normal windows only: ${await regular.remove("removeCache", {})}`));
+            await run({ cacheTab: privateTab });
+            const extensionMemory = await make();
+            await run({ fetch: extensionMemory });
+            const other = await loadBrowsingDataExtension(nextMessage, { allowPrivate: true });
+            try {
+                const options = { originTypes: { unprotectedWeb: true } };
+                println(`websites only: ${await other.remove("removeCache", options)}`);
+                await run({ fetch: extensionMemory });
+                await run("clear");
+                await run({ fetch: extensionMemory });
+                println(`requests under an extension: ${await count(extensionMemory)}`);
+            } finally {
+                await internals.unloadExtension(other.id);
+            }
+            await run({ closeTab: privateTab });
+
+            const { tabs: [normalTab] } = JSON.parse(
+                await internals.reportWindowForTesting(JSON.stringify({ tabs: ["new"], current: 0 }))
+            );
+            await run({ cacheTab: normalTab, disk: true });
+            const extensionDisk = await make();
+            await run({ fetch: extensionDisk });
+            await run({ fetch: extensionDisk });
+            println(`cleared from another extension: ${await regular.remove("removeCache", {})}`);
+            await run({ fetch: extensionDisk });
+            println(`disk requests under an extension: ${await count(extensionDisk)}`);
+            await run({ closeTab: normalTab });
+
+            // Hold the response to a conditional request across the clear. It can still
+            // satisfy the fetch, but must not put the entry back in the cache.
+            const token = crypto.randomUUID();
+            const path = `/revalidate-${token}`;
+            const disk = await server.createEcho("GET", path, {
+                status: 200,
+                body: "before",
+                headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-cache", ETag: '"v1"' },
+            });
+            await loadDisk(disk);
+            await server.createEcho("GET", path, {
+                replace: true,
+                status: 200,
+                body: "after",
+                headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=3600" },
+                wait_for_unblock: token,
+            });
+            const pending = loadDisk(disk);
+            try {
+                while ((await count(disk)) < 2) await timeout(10);
+                const headers = new Headers(await (await fetch(server.recordedRequestHeadersURL(disk))).json());
+                println(
+                    `clear during revalidation of ${headers.get("If-None-Match")}: ${await regular.remove("removeCache", {})}`
+                );
+            } finally {
+                await fetch(`${server.baseURL}/unblock/${token}`);
+            }
+            println(`replacement response: ${await pending}`);
+            await loadDisk(disk);
+            println(`server requests after revalidation: ${await count(disk)}`);
+
+            const otherSite = new URL(await make());
+            otherSite.hostname = `${crypto.randomUUID()}.localhost`;
+            await run({ closeWhileClearing: otherSite.href });
+        } finally {
+            internals.setHttpMemoryCacheEnabled(previous);
+            await internals.unloadExtension(regular.id);
+            await internals.unloadExtension(id);
+        }
+    }
+</script>

@@ -1,0 +1,19 @@
+checked cache filters
+server requests: memory 1, worker 1, disk 1
+cleared with a promise
+server requests: memory 2, worker 2, disk 2
+cleared with a callback
+server requests: memory 3, worker 3, disk 2
+cleared with remove
+server requests: memory 4, worker 4, disk 2
+normal windows only: resolved
+server requests: memory 4, worker 4, disk 2
+websites only: resolved
+cleared with a promise
+requests under an extension: 1
+cleared from another extension: resolved
+disk requests under an extension: 1
+clear during revalidation of "v1": resolved
+replacement response: after
+server requests after revalidation: 3
+clear while closing a tab: ok
