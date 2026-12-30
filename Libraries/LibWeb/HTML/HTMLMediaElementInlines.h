@@ -85,11 +85,6 @@ void set_media_playback_rate_from_user(HTMLMediaElement&, double);
 bool is_media_muted(HTMLMediaElement const&);
 void set_media_muted(HTMLMediaElement&, bool);
 
-// When a media element is created by an HTML or XML parser, and when it is popped off the stack of open elements of
-// one: https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
-void set_media_blocked_on_parser(HTMLMediaElement&);
-void media_element_did_pop_off_parser_stack_of_open_elements(HTMLMediaElement&);
-
 void toggle_media_fullscreen(HTMLMediaElement&);
 
 bool is_media_playing_audio(HTMLMediaElement const&);

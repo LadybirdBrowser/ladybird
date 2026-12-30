@@ -109,6 +109,8 @@ pub(crate) const HOOKS: MediaElementOps = MediaElementOps {
     has_video_track,
     remove_all_audio_and_video_tracks,
     time_marches_on: |element, reason| text_track_list(element).time_marches_on(Vm::of_this_thread(), reason),
+    set_blocked_on_parser: |element| text_track_list(element).set_blocked_on_parser(),
+    popped_off_parser_stack: |element| text_track_list(element).popped_off_parser_stack(Vm::of_this_thread()),
     unset_active_flag_of_cues: |element| text_track_list(element).unset_active_flag_of_cues(),
     text_track_tasks_removed: |element| {
         TextTrackList::media_element_tasks_removed(Vm::of_this_thread(), text_track_list(element));

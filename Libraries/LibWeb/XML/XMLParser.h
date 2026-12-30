@@ -17,9 +17,6 @@
 namespace Web {
 
 extern "C" {
-void web_xml_parser_did_create_media_element(HTML::HTMLMediaElement&);
-void web_xml_parser_media_element_popped(HTML::HTMLMediaElement&);
-void web_xml_parser_perform_a_microtask_checkpoint();
 void web_xml_parser_spin_the_event_loop_until_script_is_ready(DOM::Document&, DOM::Element& script);
 }
 

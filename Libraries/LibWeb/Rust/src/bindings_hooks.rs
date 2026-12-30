@@ -80,6 +80,23 @@ pub(crate) fn script_hooks(_main_thread: &mut MainThread<'_>) -> &'static Script
     &bindings_hooks().scripts
 }
 
+/// How the bindings perform a microtask checkpoint, which can run script.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint
+pub struct MicrotaskHooks {
+    pub perform_a_checkpoint: fn(),
+    /// Performs a microtask checkpoint if the JavaScript execution context stack is empty.
+    pub perform_a_checkpoint_if_no_script_runs: fn(),
+    /// Performs a microtask checkpoint with the JavaScript execution context stack set aside, as spinning the event
+    /// loop does.
+    pub perform_a_checkpoint_outside_of_script: fn(),
+}
+
+/// How the bindings perform a microtask checkpoint. The hooks can run script, so nothing borrowed from the tree may be
+/// held across a call.
+pub(crate) fn microtask_hooks(_main_thread: &mut MainThread<'_>) -> &'static MicrotaskHooks {
+    &bindings_hooks().microtasks
+}
+
 pub struct BindingsHooks {
     pub clipboard: ClipboardHooks,
     pub close_watchers: CloseWatcherScriptOps,
@@ -91,6 +108,7 @@ pub struct BindingsHooks {
     pub highlight_registries: HighlightRegistryOps,
     pub images: ImageHooks,
     pub media_elements: MediaElementOps,
+    pub microtasks: MicrotaskHooks,
     pub mutation_observers: MutationObserverHooks,
     pub navigation: NavigationHooks,
     pub node_objects: NodeObjectHooks,

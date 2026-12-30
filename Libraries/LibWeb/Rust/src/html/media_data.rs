@@ -213,6 +213,12 @@ pub struct MediaElementOps {
     pub has_video_track: fn(element: &NodeCell) -> bool,
     pub remove_all_audio_and_video_tracks: fn(element: &NodeCell),
     pub time_marches_on: fn(element: &NodeCell, reason: TimeMarchesOnReason),
+    /// Sets the blocked-on-parser flag of the element, as an HTML or XML parser creates it.
+    /// https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+    pub set_blocked_on_parser: fn(element: &NodeCell),
+    /// Runs the steps for the element as an HTML or XML parser pops it off its stack of open elements, which unset the
+    /// flag.
+    pub popped_off_parser_stack: fn(element: &NodeCell),
     /// Unsets the text track cue active flag of the cues of the text tracks of the element.
     pub unset_active_flag_of_cues: fn(element: &NodeCell),
     /// Queues the task again that performs automatic text track selection, if the load algorithm removed it.

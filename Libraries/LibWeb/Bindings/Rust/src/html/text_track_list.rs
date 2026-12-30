@@ -255,6 +255,21 @@ impl TextTrackList {
         }
     }
 
+    // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+    pub(crate) fn set_blocked_on_parser(&self) {
+        self.blocked_on_parser.set(true);
+    }
+
+    // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+    pub(crate) fn popped_off_parser_stack(&self, vm: &Vm) {
+        // When a media element is popped off the stack of open elements of an HTML parser or XML parser, the user agent
+        // must honor user preferences for automatic text track selection, populate the list of pending text tracks, and
+        // set the element's blocked-on-parser flag to false.
+        self.honor_user_preferences_for_automatic_text_track_selection(vm);
+        // FIXME: Populate the list of pending text tracks.
+        self.blocked_on_parser.set(false);
+    }
+
     // https://html.spec.whatwg.org/multipage/media.html#honor-user-preferences-for-automatic-text-track-selection
     fn honor_user_preferences_for_automatic_text_track_selection(&self, vm: &Vm) {
         // INTEROP: Engines do not use up the automatic text track selection of a media element whose list of text
@@ -640,27 +655,6 @@ pub extern "C" fn web_rust_text_track_list_create(media_element: Option<&LentCpp
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_text_track_list_event_target(list: &InterfaceCell) -> *mut c_void {
     list.implementation::<TextTrackList>().event_target.as_ptr()
-}
-
-/// Sets the blocked-on-parser flag of the media element whose list of text tracks this is, which an HTML or XML parser
-/// created. https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_list_set_blocked_on_parser(list: &InterfaceCell) {
-    list.implementation::<TextTrackList>().blocked_on_parser.set(true);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_list_media_element_popped_off_parser_stack(list: &InterfaceCell) {
-    let vm = list.vm();
-    let list = list.implementation::<TextTrackList>();
-
-    // When a media element is popped off the stack of open elements of an HTML parser or XML parser, the user agent
-    // must honor user preferences for automatic text track selection, populate the list of pending text tracks, and set
-    // the element's blocked-on-parser flag to false.
-    list.honor_user_preferences_for_automatic_text_track_selection(vm);
-    // FIXME: Populate the list of pending text tracks.
-    list.blocked_on_parser.set(false);
 }
 
 /// The node that a cell that is a node is.

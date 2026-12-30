@@ -13,7 +13,6 @@ use crate::dom::clone::Cloning;
 use crate::dom::clone::clone_a_node;
 use crate::dom::element::as_element;
 use crate::dom::element_core::SELECTEDCONTENT_DISABLED;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::HookException;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
@@ -303,13 +302,4 @@ pub(crate) fn maybe_clone_an_option_into_selectedcontent(main_thread: &mut MainT
     if let Some(selectedcontent) = a_selects_enabled_selectedcontent(main_thread, select) {
         clone_an_option_into_a_selectedcontent(main_thread, option, selectedcontent);
     }
-}
-
-/// Runs maybe clone an option into selectedcontent given `option`, for the HTML parser, which runs it as it pops the
-/// option off the stack of open elements.
-/// https://html.spec.whatwg.org/multipage/form-elements.html#the-option-element:clone-an-option-into-a-selectedcontent
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_option_maybe_clone_into_selectedcontent(option: EntryNode<'_>) {
-    let (mut main_thread, option) = option.enter();
-    maybe_clone_an_option_into_selectedcontent(&mut main_thread, option);
 }
