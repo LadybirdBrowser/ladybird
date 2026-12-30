@@ -15,17 +15,11 @@ use super::presentational_hints::attribute;
 use super::{iframe, image};
 use crate::dom::element::as_element;
 use crate::dom::hooks;
+use crate::dom::intersection_observation::intersection_observer_hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::stage::{MainThread, OnMainThread};
-
-unsafe extern "C" {
-    /// `element` must be an img or iframe element whose node document is `document`.
-    fn web_dom_document_start_intersection_observing_a_lazy_loading_element(document: RawNodeRef, element: RawNodeRef);
-    /// `document` must have a lazy load intersection observer.
-    fn web_dom_document_stop_intersection_observing_a_lazy_loading_element(document: RawNodeRef, element: RawNodeRef);
-}
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-loading-attributes
 pub(super) fn is_lazy(value: Option<Utf16StringUnits<'_>>) -> bool {
@@ -49,20 +43,19 @@ pub(crate) fn will_lazy_load_element(main_thread: &mut MainThread<'_>, element: 
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#start-intersection-observing-a-lazy-loading-element
-pub(super) fn start_intersection_observing_a_lazy_loading_element(_: &mut MainThread<'_>, element: NodeRef) {
-    // SAFETY: The element and its node document are live.
-    unsafe { web_dom_document_start_intersection_observing_a_lazy_loading_element(element.document(), element) };
+pub(super) fn start_intersection_observing_a_lazy_loading_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let hooks = intersection_observer_hooks(main_thread);
+    (hooks.observe_a_lazy_loading_element)(element.document().cell(), element.cell());
 }
 
 /// `document` is the node document that `element` had as it started being observed.
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#stop-intersection-observing-a-lazy-loading-element
 pub(super) fn stop_intersection_observing_a_lazy_loading_element(
-    _: &mut MainThread<'_>,
+    main_thread: &mut MainThread<'_>,
     document: NodeRef,
     element: NodeRef,
 ) {
-    // SAFETY: The document and the element are live.
-    unsafe { web_dom_document_stop_intersection_observing_a_lazy_loading_element(document, element) };
+    (intersection_observer_hooks(main_thread).unobserve_a_lazy_loading_element)(document.cell(), element.cell());
 }
 
 /// The steps that the callback of the lazy load intersection observer of `document` runs for each entry. Can run script.

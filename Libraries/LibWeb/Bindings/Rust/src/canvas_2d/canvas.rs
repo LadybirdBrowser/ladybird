@@ -27,7 +27,6 @@ use libweb_rust::canvas_values::{
     self, CanvasColorStyle, CanvasEnvironment, CanvasFilterEntry, CanvasFontEnvironment, CanvasFontMetrics,
     CanvasFontSelection, CanvasParsedFont, CanvasStyleValue, FfiColorResolutionStyle,
 };
-use libweb_rust::compositor::active_video_sink::ActiveVideoSink;
 use libweb_rust::compositor::connection::CompositorConnection;
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::hooks::{IMAGE_REQUEST_STATE_BROKEN, IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE};
@@ -94,8 +93,6 @@ unsafe extern "C" {
         premultiply_alpha: bool,
         out_rasterized: *mut bool,
     ) -> *mut c_void;
-    #[expect(improper_ctypes, reason = "C++ holds the sink opaque, by pointer")]
-    fn web_canvas_2d_video_sink_to_capture(source: *mut c_void) -> *const ActiveVideoSink;
     #[expect(improper_ctypes, reason = "C++ holds the connection opaque, by pointer")]
     fn web_canvas_2d_video_transport(source: *mut c_void, out_transport: *mut TransportAbi) -> bool;
 }
@@ -771,8 +768,9 @@ impl CanvasImageSourceKind {
 
 /// The frame of the video that its element shows, if it shows one.
 pub(crate) fn capture_video_frame(video: CppInterface) -> Option<Rc<VideoFrameHold>> {
-    // SAFETY: The wrapper is a live HTMLVideoElement, which keeps its sink until the frame is captured.
-    unsafe { web_canvas_2d_video_sink_to_capture(video.cell_ptr().as_ptr()).as_ref() }?.capture_current_frame()
+    // SAFETY: The wrapper is a live HTMLVideoElement.
+    let video = DomNode::from(unsafe { video.cell_ptr().cast().as_ref() });
+    dom_bindings::capture_video_frame(video.on_main_thread(), video.cell())
 }
 
 /// A transport to a new context in the Compositor of the page of the video, if the page has a Compositor.

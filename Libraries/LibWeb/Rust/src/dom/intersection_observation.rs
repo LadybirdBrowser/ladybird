@@ -12,6 +12,7 @@
 use core::cell::RefCell;
 use core::ptr::NonNull;
 
+use crate::bindings_hooks::bindings_hooks;
 use crate::css::css_pixels::{CssPixelFraction, CssPixelRect, CssPixels};
 use crate::css::parser::value_parser::IntersectionObserverMargin;
 use crate::dom::cssom_view::{forced_read, host_of, layout_node, principal_box};
@@ -828,4 +829,21 @@ impl<'l> CompositorObservations<'l> {
         }
         false
     }
+}
+
+/// What the bindings do with the IntersectionObserver objects that a document creates for itself. Runs no script.
+pub struct IntersectionObserverHooks {
+    /// Start intersection-observing a lazy loading element.
+    pub observe_a_lazy_loading_element: fn(document: &NodeCell, element: &NodeCell),
+    /// Stop intersection-observing a lazy loading element. The document must have observed one.
+    pub unobserve_a_lazy_loading_element: fn(document: &NodeCell, element: &NodeCell),
+    /// Has the document observe whether the video is in or near the viewport.
+    pub observe_a_video: fn(document: &NodeCell, video: &NodeCell),
+    pub unobserve_a_video: fn(document: &NodeCell, video: &NodeCell),
+    /// Whether the video is in or near the viewport, or none if no rendering update has observed it yet.
+    pub video_is_near_the_viewport: fn(document: &NodeCell, video: &NodeCell) -> Option<bool>,
+}
+
+pub(crate) fn intersection_observer_hooks(_: &mut MainThread<'_>) -> &'static IntersectionObserverHooks {
+    &bindings_hooks().intersection_observers
 }

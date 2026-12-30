@@ -246,6 +246,7 @@ pub extern "C" fn web_rust_create_agent_vm() {
         form_submission: form_submission::HOOKS,
         highlight_registries: highlight_registry::HOOKS,
         images: html_image_element::HOOKS,
+        intersection_observers: crate::intersection_observer::observers_of_documents::HOOKS,
         media_elements: html_media_element::HOOKS,
         microtasks: microtask_queue::HOOKS,
         mutation_observers: mutation_observer::HOOKS,

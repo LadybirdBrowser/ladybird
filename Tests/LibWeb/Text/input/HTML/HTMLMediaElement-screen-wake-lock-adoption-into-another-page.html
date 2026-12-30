@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    internals.setAutoplayPolicy("allow-audio-and-video");
+</script>
+<video loop src="../../../Assets/test-webm.webm"></video>
+<script>
+    promiseTest(async () => {
+        internals.setTestTimeout(15_000);
+        const video = document.querySelector("video");
+        const popup = window.open("about:blank", "_blank");
+        const report = label => {
+            println(
+                `${label}: opener: ${internals.screenWakeLockActive}, popup: ${popup.internals.screenWakeLockActive}`
+            );
+        };
+
+        const sawPlaying = new Promise(resolve => video.addEventListener("playing", resolve, { once: true }));
+        await video.play();
+        await sawPlaying;
+        report("playing in the opener");
+
+        // The document is of the popup's page, and not fully active, so the video pauses.
+        popup.document.implementation.createHTMLDocument().adoptNode(video);
+        println(`paused: ${video.paused}`);
+        report("adopted into an inactive document of the popup");
+
+        popup.close();
+    });
+</script>

@@ -382,17 +382,6 @@ impl DecodedImageDataRef {
     }
 }
 
-/// The decoded image data of the poster frame of the video element `video`, if it has one.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-pub(crate) unsafe fn poster_frame_of(video: &NodeCell) -> Option<DecodedImageDataRef> {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    html_video_element::poster_frame(NodeRef::from_cell(video, &main_thread))
-}
-
 /// The C++ HTML::DecodedImageData that the element `element` shows in its image box, or none, and the natural size it
 /// shows it at, which the current pixel density of the current request of an img element corrects. None for an
 /// element that shows no image in an image box.

@@ -102,6 +102,7 @@ pub(crate) mod marquee;
 pub(crate) mod media;
 pub mod media_controls;
 pub(crate) mod media_data;
+pub mod media_presentation;
 pub(crate) mod media_statistics;
 pub(crate) mod meta;
 pub(crate) mod microsyntaxes;

@@ -426,7 +426,6 @@ unsafe extern "C" {
         transitions: *mut c_void,
         append: unsafe extern "C" fn(*mut c_void, usize),
     );
-    fn web_internals_media_element_video_sink_is_ticking(element: *mut c_void) -> bool;
     safe fn web_internals_disconnect_media_server();
     safe fn web_internals_disconnect_audio_server();
     fn web_internals_dump_layout_tree(node: *mut c_void) -> usize;
@@ -3338,11 +3337,10 @@ impl Internals {
 
     pub(crate) fn media_element_video_sink_is_ticking(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         element: CppInterface,
     ) -> WebIdlResult<bool> {
-        // SAFETY: The element is live.
-        Ok(unsafe { web_internals_media_element_video_sink_is_ticking(element.cell().as_ptr()) })
+        Ok(dom_bindings::video_sink_is_ticking(cx, node_of(&element)))
     }
 
     pub(crate) fn set_media_element_ready_state(

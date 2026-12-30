@@ -61,7 +61,6 @@
 #include <LibWeb/Loader/FileRequest.h>
 #include <LibWeb/MediaClient/Forward.h>
 #include <LibWeb/Page/PageCursor.h>
-#include <LibWeb/Page/ScreenWakeLockHandle.h>
 #include <LibWeb/Painting/ChromeMetrics.h>
 #include <LibWebCommon/Bindings/Navigation.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
@@ -104,6 +103,7 @@
 #include <LibWebCommon/Page/PendingDialog.h>
 #include <LibWebCommon/Page/PointerLockResponse.h>
 #include <LibWebCommon/Page/QueuedInputEvent.h>
+#include <LibWebCommon/Page/ScreenWakeLockState.h>
 #include <LibWebCommon/Page/SpellingError.h>
 #include <LibWebCommon/Page/TextEditingCommand.h>
 #include <LibWebCommon/Page/TextReplacement.h>
@@ -170,8 +170,8 @@ public:
 
     PageClient& client() { return m_client; }
     PageClient const& client() const { return m_client; }
-    void acquire_screen_wake_lock();
-    void release_screen_wake_lock();
+    // Counts one more or one fewer screen wake lock that the elements of the page hold.
+    void hold_screen_wake_lock(bool holds);
     bool is_screen_wake_lock_active() const { return m_active_screen_wake_lock_count > 0; }
     bool has_compositor_host() const;
     void ensure_compositor_host();

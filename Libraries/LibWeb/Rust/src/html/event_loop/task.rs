@@ -11,11 +11,14 @@
 
 use crate::dom::entry_node::EntryNode;
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
 use crate::stage::MainThread;
 
 unsafe extern "C" {
+    fn web_html_create_unique_task_source() -> NonNull<c_void>;
+    fn web_html_destroy_unique_task_source(task_source: NonNull<c_void>);
     /// Queues a global task on the relevant global object of `node`, and answers the id of the task.
     ///
     /// Takes ownership of `steps` and `discard_steps`, a `Box<NodeTaskSteps>` each, where the latter may be null.
@@ -58,6 +61,29 @@ pub enum TaskSource {
     NavigationAndTraversal = 12,
     /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#embed-task-source
     Embed = 30,
+}
+
+/// A task source that is unlike all others, which C++ allocates.
+#[repr(transparent)]
+pub struct UniqueTaskSource(NonNull<c_void>);
+
+impl UniqueTaskSource {
+    #[expect(clippy::new_without_default, reason = "each one is another task source")]
+    pub fn new() -> Self {
+        // SAFETY: The function only allocates.
+        Self(unsafe { web_html_create_unique_task_source() })
+    }
+
+    pub fn as_ptr(&self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+}
+
+impl Drop for UniqueTaskSource {
+    fn drop(&mut self) {
+        // SAFETY: Only this holds the task source, which nothing uses after this.
+        unsafe { web_html_destroy_unique_task_source(self.0) };
+    }
 }
 
 // NB: The garbage collector does not trace these, so they must not capture a cell.

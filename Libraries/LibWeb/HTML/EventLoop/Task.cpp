@@ -205,6 +205,16 @@ void web_html_queue_a_task_without_a_document(Node* node, TaskSource task_source
     }));
 }
 
+void* web_html_create_unique_task_source()
+{
+    return new HTML::UniqueTaskSource;
+}
+
+void web_html_destroy_unique_task_source(void* task_source)
+{
+    delete static_cast<HTML::UniqueTaskSource*>(task_source);
+}
+
 // https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
 void web_html_queue_a_media_element_task(Node* element, TaskRetention retention, void* steps)
 {

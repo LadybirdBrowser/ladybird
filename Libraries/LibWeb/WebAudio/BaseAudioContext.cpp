@@ -21,8 +21,6 @@
 namespace Web::WebAudio {
 
 extern "C" void web_rust_audio_context_document_inactive(void*);
-extern "C" HTML::UniqueTaskSource* web_audio_context_create_task_source();
-extern "C" void web_audio_context_destroy_task_source(HTML::UniqueTaskSource*);
 extern "C" void web_audio_context_queue_task(HTML::UniqueTaskSource*, DOM::EventTarget*, GC::Cell*, void (*)(void*));
 extern "C" DOM::DocumentObserver* web_audio_context_observe_document(DOM::EventTarget*, Bindings::RustInterfaceCell*);
 extern "C" HTML::EnvironmentSettingsObject* web_audio_context_global_settings_object(DOM::EventTarget*);
@@ -33,8 +31,6 @@ void RustFFI::web_audio_deferred_invoke(void* event_loop, void* task, void (*inv
 {
     static_cast<Core::EventLoop*>(event_loop)->deferred_invoke([task, invoke] { invoke(task); });
 }
-HTML::UniqueTaskSource* web_audio_context_create_task_source() { return new HTML::UniqueTaskSource; }
-void web_audio_context_destroy_task_source(HTML::UniqueTaskSource* source) { delete source; }
 void web_audio_context_queue_task(HTML::UniqueTaskSource* source, DOM::EventTarget* global, GC::Cell* cell, void (*invoke)(void*))
 {
     auto& settings = HTML::relevant_settings_object_of_global_scope(*global);

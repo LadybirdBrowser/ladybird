@@ -265,3 +265,12 @@ GC::Ref<Navigation> Window::navigation() const
 }
 
 }
+
+namespace Web {
+
+bool DOM::RustFFI::web_html_window_in_test_mode()
+{
+    return HTML::Window::in_test_mode();
+}
+
+}

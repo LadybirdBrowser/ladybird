@@ -123,17 +123,18 @@ void Page::reset_hover_link_for_testing()
     DOM::RustFFI::rust_page_hover_link_reset_for_testing(m_hover_link);
 }
 
-void Page::acquire_screen_wake_lock()
+void DOM::RustFFI::web_dom_document_hold_screen_wake_lock(DOM::Node* document, bool holds)
 {
-    if (m_active_screen_wake_lock_count++ == 0)
-        client().page_did_change_screen_wake_lock_state(ScreenWakeLockState::Acquired);
+    document->document().page().hold_screen_wake_lock(holds);
 }
 
-void Page::release_screen_wake_lock()
+void Page::hold_screen_wake_lock(bool holds)
 {
-    VERIFY(m_active_screen_wake_lock_count > 0);
-    if (--m_active_screen_wake_lock_count == 0)
-        client().page_did_change_screen_wake_lock_state(ScreenWakeLockState::Released);
+    VERIFY(holds || m_active_screen_wake_lock_count > 0);
+    auto was_active = is_screen_wake_lock_active();
+    m_active_screen_wake_lock_count += holds ? 1 : -1;
+    if (was_active != is_screen_wake_lock_active())
+        client().page_did_change_screen_wake_lock_state(holds ? ScreenWakeLockState::Acquired : ScreenWakeLockState::Released);
 }
 
 bool Page::has_compositor_host() const
@@ -1666,7 +1667,7 @@ void Page::sync_media_element_video_sink_ticking(ReadonlySpan<GC::Root<DOM::Docu
 {
     for_each_media_element([&](auto& media_element) {
         auto document_was_laid_out = any_of(laid_out_documents, [&](auto const& document) { return document.ptr() == &media_element.document(); });
-        HTML::sync_video_sink_ticking(media_element, document_was_laid_out ? HTML::DocumentWasLaidOut::Yes : HTML::DocumentWasLaidOut::No);
+        DOM::RustFFI::rust_html_media_sync_video_sink_ticking(&media_element, document_was_laid_out);
     });
 }
 
@@ -1737,14 +1738,14 @@ void Page::did_finish_reconnecting_compositor()
 void Page::restore_all_media_element_video_sinks()
 {
     for_each_media_element([&](auto& media_element) {
-        HTML::add_current_video_sink(media_element);
+        DOM::RustFFI::rust_html_media_register_video_sink(&media_element);
     });
 }
 
 void Page::detach_all_media_element_video_sinks_after_compositor_lost()
 {
     for_each_media_element([&](auto& media_element) {
-        HTML::detach_video_sink_edge(media_element);
+        DOM::RustFFI::rust_html_media_unregister_video_sink(&media_element);
     });
 }
 

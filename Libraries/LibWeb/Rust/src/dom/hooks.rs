@@ -626,14 +626,10 @@ pub enum MediaStep {
     NodeDocumentAllowsAutoplay,
     /// Marks the media session state of the page of the element as needing an update.
     MarkMediaSessionDirty,
-    /// Updates whether the element counts as playing audio.
-    UpdateAudioPlayState,
-    /// Takes or releases the screen wake lock of the element as it now needs.
-    UpdateScreenWakeLock,
+    /// Tells the page and the document of the element that it counts as playing audio now, or no longer does.
+    AudioPlayStateChanged,
     /// Updates whether the element keeps itself alive.
     UpdatePendingActivity,
-    // The argument is the interval in milliseconds, or zero to stop the timer.
-    SetPlaybackPositionUpdateTimer,
     /// Invalidates the style of the element after its paused attribute changed to the argument.
     InvalidateStyleAfterPausedChange,
     /// Invalidates the style of the element after its seeking attribute changed to the argument.
@@ -647,28 +643,16 @@ pub enum MediaStep {
     UponHasEndedPlaybackPossiblyChanged,
     /// Tells the page of the element that its duration changed.
     DurationChanged,
-    /// Repaints the element.
-    SetNeedsRepaint,
     /// Removes the tasks of the media element event task source of the element from their task queues, as the media
     /// element load algorithm does.
     RemovePendingTasks,
     /// Creates the playback manager of the element, which plays a live source where the argument is not zero.
     CreatePlaybackManager,
-    /// Lets go of the video sink that the element shows, if any.
-    ReleaseActiveVideoSink,
     /// Whether the node document of the element has completely loaded: its readiness is "complete".
     NodeDocumentIsCompletelyLoaded,
     /// Tells the page of the element, the player of a Picture-in-Picture window, whether its controls show, which the
     /// argument says.
     PictureInPicturePlayerControlsVisibilityChanged,
-    /// Publishes what the box of the video element paints.
-    PushVideoPaintFacts,
-    /// Decides whether the video sink of the element ticks, in the next rendering update of a visible document.
-    VideoSinkTickingInputsChanged,
-    /// Decides whether the video sink of the element ticks.
-    SyncVideoSinkTicking,
-    /// Lets go of the video frame that the element holds for its video frame request callbacks, if any.
-    ReleasePresentedVideoFrameHeldForCallbacks,
     /// Asks for a rendering update.
     RequestFrame,
     /// Tells the Picture-in-Picture window that shows the video element, if any, that the size of the video changed.

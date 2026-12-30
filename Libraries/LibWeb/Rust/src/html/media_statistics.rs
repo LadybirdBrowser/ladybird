@@ -139,7 +139,7 @@ pub(super) fn describe(main_thread: &mut MainThread<'_>, element: NodeRef) -> Ve
         error,
         playback_rate: core.effective_playback_rate(),
         video_frame_counts: is_video.then(|| {
-            let values = playback_quality_values(main_thread, element);
+            let values = playback_quality_values(element);
             VideoFrameCounts {
                 presented: values.presented_frames,
                 dropped: values.dropped_frames,
