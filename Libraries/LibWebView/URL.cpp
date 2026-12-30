@@ -211,7 +211,7 @@ ClassifiedUserInput classify_user_input_ignoring_local_files(StringView location
 
     if (url.has_value() && is_url_handled_internally(*url)) {
         // Continue below to apply the existing domain and public suffix checks.
-    } else if (url.has_value() && ExternalURLRequestPolicy::is_denied_scheme(url->scheme())) {
+    } else if (url.has_value() && ExternalURLRequestPolicy::is_denied_scheme(url->scheme()) && !has_valid_explicit_port(location)) {
         return {};
     } else if (has_known_external_scheme) {
         return { UserInputClassification::ExternalURL, move(url) };
