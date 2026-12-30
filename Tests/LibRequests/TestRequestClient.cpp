@@ -148,6 +148,33 @@ TEST_CASE(requests_made_after_request_server_dies_end)
         EXPECT(error == Requests::NetworkError::RequestServerDied);
 }
 
+TEST_CASE(websockets_made_after_request_server_dies_fail)
+{
+    Core::EventLoop event_loop;
+
+    auto connected = connect_client(1);
+    auto died = false;
+    connected.client->on_request_server_died = [&] { died = true; };
+    (void)MUST(connected.request_server.create_transport());
+    event_loop.spin_until([&] { return died; });
+
+    auto url = URL::Parser::basic_parse("ws://example.com/"sv);
+    VERIFY(url.has_value());
+    auto websocket = connected.client->websocket_connect(*url, {}, "https://example.com"sv, {}, {}, HTTP::HeaderList::create(), 0, HTTP::Cookie::SameSiteContext {});
+    VERIFY(websocket);
+    Optional<Requests::WebSocket::Error> websocket_error;
+    Optional<bool> closed_cleanly;
+    websocket->on_error = [&](Requests::WebSocket::Error error) { websocket_error = error; };
+    websocket->on_close = [&](u16, ByteString, bool was_clean) { closed_cleanly = was_clean; };
+
+    event_loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+
+    EXPECT(websocket_error == Requests::WebSocket::Error::CouldNotEstablishConnection);
+    EXPECT(closed_cleanly == false);
+    EXPECT(websocket->ready_state() == Requests::WebSocket::ReadyState::Closed);
+    EXPECT_EQ(Requests::RequestClient::count_with_unfinished_websockets(), 0u);
+}
+
 // LeakSanitizer reports what a joined thread allocated to read a response body and did not free.
 TEST_CASE(a_thread_that_read_a_response_body_can_exit)
 {
