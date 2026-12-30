@@ -354,11 +354,7 @@ public:
     }
     u64 generation_of_current_content() const { return m_needs_repaint ? m_committed_generation + 1 : m_committed_generation; }
     bool needs_to_record_display_list() const { return m_needs_to_record_display_list; }
-    void set_needs_to_record_display_list()
-    {
-        m_needs_to_record_display_list = true;
-        invalidate_cached_background_darkness();
-    }
+    void set_needs_to_record_display_list() { m_needs_to_record_display_list = true; }
     void invalidate_cached_background_darkness() { m_cached_document_is_already_dark = {}; }
     void repaint_after_compositor_process_reconnect();
 

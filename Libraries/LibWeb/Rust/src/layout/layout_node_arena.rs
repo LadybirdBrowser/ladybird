@@ -1569,6 +1569,7 @@ pub(crate) struct LayoutNodeArena {
     pub(crate) suppresses_viewport_scrolling: bool,
     /// Whether the document is an SVG file decoded as an image, which is fixed for its lifetime.
     document_is_decoded_svg: bool,
+    pub(crate) force_dark_enabled: bool,
     /// Depth of synchronous layout passes, including their commits, on the stack.
     active_layout_pass_depth: u32,
     /// The viewport the last layout tree build placed, invalid once that box is freed.
@@ -1851,6 +1852,7 @@ impl LayoutNodeArena {
             queued_box_presence: None,
             suppresses_viewport_scrolling: false,
             document_is_decoded_svg: (false),
+            force_dark_enabled: false,
             active_layout_pass_depth: 0,
             layout_root: (NodeSlotId::INVALID),
             pending_rebuilt_subtree_roots: Vec::new(),

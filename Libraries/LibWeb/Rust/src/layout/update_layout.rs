@@ -226,6 +226,7 @@ pub struct FfiLayoutUpdateDocumentFacts {
     pub document_in_quirks_mode: bool,
     pub document_in_limited_quirks_mode: bool,
     pub suppresses_viewport_scrolling: bool,
+    pub force_dark_enabled: bool,
     pub viewport_inline_size_raw: i32,
     pub viewport_block_size_raw: i32,
     /// Whether layout measures the inline size of the document's content, as for a page that is as big as its content.
@@ -990,6 +991,7 @@ impl LayoutRoundJob {
     fn run_with(mut self, state: &mut ArenaHandle, work: &OwedHostWork) -> LayoutRoundAnswer {
         let facts = self.facts;
         state.arena_mut().suppresses_viewport_scrolling = facts.suppresses_viewport_scrolling;
+        state.arena_mut().force_dark_enabled = facts.force_dark_enabled;
         if self.build.is_none()
             && state.arena().layout_tree_update_marks_need_build()
             && let Some(document) = state.arena().document_style_node()
@@ -1569,6 +1571,7 @@ mod tests {
             document_in_quirks_mode: false,
             document_in_limited_quirks_mode: false,
             suppresses_viewport_scrolling: false,
+            force_dark_enabled: false,
             viewport_inline_size_raw: 0,
             viewport_block_size_raw: 0,
             measures_content_inline_size: false,

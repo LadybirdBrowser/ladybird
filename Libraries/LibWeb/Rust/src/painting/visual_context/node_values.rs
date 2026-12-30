@@ -1356,7 +1356,7 @@ pub(crate) fn overflow_clips_both_axes(layout_arena: &impl PaintRead, slot: Node
 }
 
 /// The overflow-x and overflow-y values a box clips its content with, after paint containment.
-fn used_overflow(
+pub(crate) fn used_overflow(
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
     style: crate::css::computed_value_views::ComputedValuesView<'_>,
