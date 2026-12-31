@@ -7,7 +7,7 @@
 
 #![allow(clippy::needless_range_loop, clippy::manual_memcpy)]
 
-use std::cell::UnsafeCell;
+use std::cell::{RefCell, UnsafeCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,7 +16,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use super::render_graph::RenderGraph;
 use super::render_node::RenderContext;
 use crate::control_message_queue::ControlMessageQueue;
-use crate::control_thread::{ControlThread, ControlThreadCell};
+use libcore_rust::core_event_loop::CoreEventLoop;
+use libcore_rust::event_loop_handle::{EventLoopHandle, ThreadBound};
 
 pub trait OfflineAudioRendererClient {
     fn rendering_suspended(&self, suspend_time: f64);
@@ -47,8 +48,8 @@ pub struct OfflineAudioRenderer {
     length: usize,
     sample_rate: f32,
     quantum_size: usize,
-    control_thread: ControlThread,
-    client: ControlThreadCell<Option<Rc<dyn OfflineAudioRendererClient>>>,
+    control_thread: EventLoopHandle,
+    client: ThreadBound<RefCell<Option<Rc<dyn OfflineAudioRendererClient>>>>,
     thread: UnsafeCell<Option<std::thread::Thread>>,
     graph: UnsafeCell<RenderGraph>,
     rendered_channels: UnsafeCell<Vec<Vec<f32>>>,
@@ -87,8 +88,8 @@ impl OfflineAudioRenderer {
             length,
             sample_rate,
             quantum_size,
-            control_thread: ControlThread::current(),
-            client: ControlThreadCell::new(None),
+            control_thread: CoreEventLoop::current(),
+            client: ThreadBound::new(RefCell::new(None)),
             thread: UnsafeCell::new(None),
             graph: UnsafeCell::new(RenderGraph::default()),
             rendered_channels: UnsafeCell::new(rendered_channels),
@@ -101,7 +102,7 @@ impl OfflineAudioRenderer {
     /// The callbacks below are set on the control thread before rendering starts and are always invoked on the control
     /// thread. They are cleared once rendering completes to break the reference cycle with the context.
     pub fn set_client(&self, client: Option<Rc<dyn OfflineAudioRendererClient>>) {
-        self.client.replace(client);
+        self.client.get().replace(client);
     }
 
     pub fn start_rendering(self: &Arc<Self>) {
@@ -150,8 +151,8 @@ impl OfflineAudioRenderer {
 
     fn post_to_control_thread(self: &Arc<Self>, notification: Notification) {
         let renderer = Arc::clone(self);
-        self.control_thread.post(move || {
-            let Some(client) = renderer.client.get() else {
+        self.control_thread.deferred_invoke(move || {
+            let Some(client) = renderer.client.get().borrow().clone() else {
                 return;
             };
             match notification {

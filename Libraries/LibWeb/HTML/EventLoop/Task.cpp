@@ -214,14 +214,14 @@ void web_html_defer_steps_of_document(Node* document, void* steps)
     }));
 }
 
-void* web_html_create_unique_task_source()
+int web_html_allocate_unique_task_source()
 {
-    return new HTML::UniqueTaskSource;
+    return HTML::unique_task_source_allocator().allocate();
 }
 
-void web_html_destroy_unique_task_source(void* task_source)
+void web_html_deallocate_unique_task_source(int task_source)
 {
-    delete static_cast<HTML::UniqueTaskSource*>(task_source);
+    HTML::unique_task_source_allocator().deallocate(task_source);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task

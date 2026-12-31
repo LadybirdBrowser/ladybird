@@ -13,7 +13,6 @@ pub mod audio_param_timeline;
 mod audio_server_connection;
 pub mod control_message;
 pub mod control_message_queue;
-pub mod control_thread;
 pub mod rendering;
 
 pub const MAX_NUMBER_OF_CHANNELS: usize = 32;

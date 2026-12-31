@@ -6,13 +6,13 @@
  */
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
-use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::Duration;
+
+use libcore_rust::test_support::ManuallyPumpedEventLoop;
 
 use super::audio_worklet_pipe::{
     AudioWorkletPipe, AudioWorkletPipeClient, Config, WorkletPipeState, ring_sizing_for_device_latency,
@@ -23,47 +23,8 @@ const RING_CAPACITY: usize = 64;
 const PRIME_LEVEL: usize = 48;
 const BURST_QUANTA: usize = 38;
 
-struct PostedTask {
-    task: usize,
-    invoke: unsafe extern "C" fn(*mut c_void),
-}
-
-type EventLoop = Mutex<VecDeque<PostedTask>>;
-
-thread_local! {
-    static EVENT_LOOP: &'static EventLoop = Box::leak(Box::default());
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn web_audio_current_event_loop() -> *mut c_void {
-    EVENT_LOOP.with(|event_loop| std::ptr::from_ref::<EventLoop>(event_loop).cast_mut().cast())
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn web_audio_deferred_invoke(
-    event_loop: *mut c_void,
-    task: *mut c_void,
-    invoke: unsafe extern "C" fn(*mut c_void),
-) {
-    let event_loop = unsafe { &*event_loop.cast::<EventLoop>() };
-    event_loop.lock().unwrap().push_back(PostedTask {
-        task: task as usize,
-        invoke,
-    });
-}
-
-fn run_posted_tasks() {
-    loop {
-        let task = EVENT_LOOP.with(|event_loop| event_loop.lock().unwrap().pop_front());
-        let Some(task) = task else {
-            return;
-        };
-        unsafe { (task.invoke)(task.task as *mut c_void) };
-    }
-}
-
-fn test_pipe() -> Arc<AudioWorkletPipe> {
-    AudioWorkletPipe::new(Config {
+fn test_pipe(event_loop: &Arc<ManuallyPumpedEventLoop>) -> Arc<AudioWorkletPipe> {
+    let config = Config {
         quantum_size: QUANTUM_SIZE,
         input_count: 1,
         output_count: 1,
@@ -74,7 +35,8 @@ fn test_pipe() -> Arc<AudioWorkletPipe> {
         param_is_a_rate: vec![true, false],
         ring_capacity: RING_CAPACITY,
         prime_level: PRIME_LEVEL,
-    })
+    };
+    AudioWorkletPipe::new(config, event_loop.handle())
 }
 
 struct InputSlotWriter<'a> {
@@ -161,7 +123,7 @@ fn ring_sizing_matches_renderer_defaults() {
 
 #[test]
 fn pops_on_empty_rings_fail() {
-    let pipe = test_pipe();
+    let pipe = test_pipe(&ManuallyPumpedEventLoop::create());
 
     assert!(!unsafe { pipe.try_read_input(|_| unreachable!()) });
     assert!(!try_pop_output(&pipe, |_| unreachable!()));
@@ -174,7 +136,7 @@ fn pops_on_empty_rings_fail() {
 
 #[test]
 fn input_ring_roundtrip_fill_to_capacity_and_overrun() {
-    let pipe = test_pipe();
+    let pipe = test_pipe(&ManuallyPumpedEventLoop::create());
 
     for i in 0..RING_CAPACITY {
         let pushed = try_push_input(&pipe, |slot| {
@@ -251,7 +213,7 @@ fn input_ring_roundtrip_fill_to_capacity_and_overrun() {
 
 #[test]
 fn output_ring_roundtrip() {
-    let pipe = test_pipe();
+    let pipe = test_pipe(&ManuallyPumpedEventLoop::create());
 
     for i in 0..5 {
         assert!(unsafe {
@@ -286,7 +248,7 @@ fn output_ring_roundtrip() {
 
 #[test]
 fn priming_and_discard_down_to() {
-    let pipe = test_pipe();
+    let pipe = test_pipe(&ManuallyPumpedEventLoop::create());
 
     unsafe { pipe.prime_outputs_with_silence(PRIME_LEVEL) };
     assert_eq!(pipe.output_occupancy(), PRIME_LEVEL);
@@ -315,7 +277,7 @@ fn priming_and_discard_down_to() {
 
 #[test]
 fn state_transitions() {
-    let pipe = test_pipe();
+    let pipe = test_pipe(&ManuallyPumpedEventLoop::create());
 
     assert_eq!(pipe.state(), WorkletPipeState::Running);
     pipe.set_state(WorkletPipeState::Failed);
@@ -336,7 +298,8 @@ impl AudioWorkletPipeClient for CountingClient {
 
 #[test]
 fn wakeup_coalescing() {
-    let pipe = test_pipe();
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let pipe = test_pipe(&event_loop);
     let client = Rc::new(CountingClient {
         pump_runs: Cell::new(0),
     });
@@ -347,18 +310,18 @@ fn wakeup_coalescing() {
     pipe.request_wakeup();
 
     // Give any (incorrectly) duplicated wakeups a chance to run.
-    run_posted_tasks();
+    event_loop.pump();
     assert_eq!(client.pump_runs.get(), 1);
 
     pipe.clear_wakeup_flag();
     pipe.request_wakeup();
-    run_posted_tasks();
+    event_loop.pump();
     assert_eq!(client.pump_runs.get(), 2);
 
     pipe.clear_wakeup_flag();
     pipe.set_state(WorkletPipeState::ShutDown);
     pipe.request_wakeup();
-    run_posted_tasks();
+    event_loop.pump();
     assert_eq!(client.pump_runs.get(), 2);
 
     pipe.set_client(None);
@@ -404,12 +367,12 @@ struct ProducerResults {
     successful_input_pushes: u64,
 }
 
-fn run_event_loop_until(done: &AtomicBool) {
+fn run_event_loop_until(event_loop: &ManuallyPumpedEventLoop, done: &AtomicBool) {
     while !done.load(Ordering::SeqCst) {
-        run_posted_tasks();
+        event_loop.pump();
         thread::sleep(Duration::from_millis(5));
     }
-    run_posted_tasks();
+    event_loop.pump();
 }
 
 #[test]
@@ -419,7 +382,8 @@ fn two_thread_stress() {
     // Primed slots are stamped 0; real quanta start one quantum in.
     const FIRST_STAMP: u64 = QUANTUM_SIZE as u64;
 
-    let pipe = test_pipe();
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let pipe = test_pipe(&event_loop);
     unsafe { pipe.prime_outputs_with_silence(PRIME_LEVEL) };
     let client = Rc::new(GainClient {
         pipe: Arc::downgrade(&pipe),
@@ -481,7 +445,7 @@ fn two_thread_stress() {
         })
     };
 
-    run_event_loop_until(&producer_done);
+    run_event_loop_until(&event_loop, &producer_done);
     let results = producer.join().unwrap();
 
     let mut pending_input = 0_u64;
@@ -545,7 +509,8 @@ impl AudioWorkletPipeClient for SilentClient {
 
 #[test]
 fn teardown_when_producer_drops_its_reference_mid_run() {
-    let pipe = test_pipe();
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let pipe = test_pipe(&event_loop);
     unsafe { pipe.prime_outputs_with_silence(PRIME_LEVEL) };
     let client = Rc::new(SilentClient {
         pipe: RefCell::new(Some(Arc::clone(&pipe))),
@@ -579,7 +544,7 @@ fn teardown_when_producer_drops_its_reference_mid_run() {
         })
     };
 
-    run_event_loop_until(&producer_done);
+    run_event_loop_until(&event_loop, &producer_done);
     producer.join().unwrap();
 
     assert_eq!(pipe.state(), WorkletPipeState::ShutDown);

@@ -18,9 +18,12 @@ use libjs_rust::api::{
     PromiseCapability, PromiseState, PropertyKey, Realm, RejectionOperation, Trace, Value, Visitor, Vm, call,
     new_promise_capability, safe_promise_resolve,
 };
+use libweb_rust::dom::bindings::UniqueTaskSource;
 
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
+use crate::bindings::environment_settings_object::{
+    CppEnvironmentSettingsObject, relevant_settings_object, settings_object_of_realm,
+};
 use crate::bindings::interface::{
     settings_object_of_node_document, with_temporary_execution_context, with_temporary_execution_context_and_callbacks,
 };
@@ -45,7 +48,7 @@ unsafe extern "C" {
     /// the task's HTML::TaskID.
     fn web_bindings_queue_a_global_task(
         global_settings_object: *mut c_void,
-        task_source: u8,
+        task_source: i32,
         priority: TaskPriority,
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),
@@ -910,12 +913,34 @@ pub(crate) fn queue_a_global_task_with_priority<C: Trace + Clone + 'static>(
     TaskId(unsafe {
         web_bindings_queue_a_global_task(
             global_settings_object.as_ptr(),
-            task_source as u8,
+            task_source as i32,
             priority,
             cell,
             run_pending_steps,
         )
     })
+}
+
+/// Queues a global task on the unique task source, given the global object of the settings object, that performs the
+/// steps with the captures as queue_a_global_task() does.
+pub(crate) fn queue_a_global_task_on_unique_task_source<C: Trace + Clone + 'static>(
+    vm: &Vm,
+    global_settings_object: &CppEnvironmentSettingsObject,
+    task_source: &UniqueTaskSource,
+    captures: C,
+    steps: fn(&Vm, C),
+) {
+    let cell = pending_steps(vm, captures, steps);
+    // SAFETY: The settings object and the cell are live.
+    unsafe {
+        web_bindings_queue_a_global_task(
+            global_settings_object.as_ptr(),
+            task_source.id(),
+            TaskPriority::Normal,
+            cell,
+            run_pending_steps,
+        )
+    };
 }
 
 /// Queues an element task on the task source given the element, that performs the steps with the captures,
@@ -939,7 +964,7 @@ pub(crate) fn queue_an_element_task<C: Trace + Clone + 'static>(
     unsafe {
         web_bindings_queue_a_global_task(
             global_settings_object.as_ptr(),
-            task_source as u8,
+            task_source as i32,
             TaskPriority::Normal,
             cell,
             run_pending_steps,

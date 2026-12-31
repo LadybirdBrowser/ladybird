@@ -70,13 +70,11 @@ use crate::bindings::callback::CallbackFunction;
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::EmptyDictionary;
 use crate::bindings::conversions::ToJs;
-use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::interface::{Ref, Wrappable, Wrapped};
-use crate::bindings::promise::{exception_value, pending_steps, run_pending_steps};
+use crate::bindings::promise::{exception_value, queue_a_global_task_on_unique_task_source};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::CppDocument;
@@ -97,7 +95,7 @@ pub(crate) struct BaseAudioContext {
     next_node_id: Cell<u64>,
     sample_rate: Cell<f32>,
     pub(crate) listener: RecordedCell<Option<Ref<AudioListener>>>,
-    global_object: CppCell,
+    window: CppWindow,
     state: Cell<AudioContextState>,
     control_thread_state: Cell<AudioContextState>,
     rendering_thread_state: Cell<AudioContextState>,
@@ -121,7 +119,7 @@ unsafe impl Trace for BaseAudioContext {
         self.destination.trace(visitor);
         self.pending_promises.trace(visitor);
         self.listener.trace(visitor);
-        self.global_object.trace(visitor);
+        self.window.trace(visitor);
         self.audio_worklet.trace(visitor);
         self.playing_sources.trace(visitor);
         self.this.trace(visitor);
@@ -160,17 +158,6 @@ impl Wrappable for BaseAudioContext {
     }
 }
 
-unsafe extern "C" {
-    fn web_audio_context_queue_task(
-        source: *mut c_void,
-        global: *mut c_void,
-        cell: *mut c_void,
-        invoke: unsafe extern "C" fn(*mut c_void),
-    );
-    fn web_audio_context_global_settings_object(global: *mut c_void) -> *mut c_void;
-    fn web_audio_context_navigable_is_destroyed(global: *mut c_void) -> bool;
-}
-
 impl BaseAudioContext {
     // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createbuffer-numberofchannels
     // > An implementation MUST support at least 32 channels.
@@ -186,7 +173,7 @@ impl BaseAudioContext {
     // https://webaudio.github.io/web-audio-api/#render-quantum-size
     pub(crate) const RENDER_QUANTUM_SIZE: u32 = 128;
 
-    pub(crate) fn new(_defer_gc: &DeferGc<'_>, global_object: CppCell, sample_rate: f32) -> Self {
+    pub(crate) fn new(_defer_gc: &DeferGc<'_>, window: CppWindow, sample_rate: f32) -> Self {
         Self {
             event_target: CppEventTarget::new(),
             destination: RecordedCell::new(None),
@@ -194,7 +181,7 @@ impl BaseAudioContext {
             next_node_id: Cell::new(0),
             sample_rate: Cell::new(sample_rate),
             listener: RecordedCell::new(None),
-            global_object,
+            window,
             state: Cell::new(AudioContextState::Suspended),
             control_thread_state: Cell::new(AudioContextState::Suspended),
             rendering_thread_state: Cell::new(AudioContextState::Suspended),
@@ -240,25 +227,17 @@ impl BaseAudioContext {
         &self.event_target
     }
 
-    pub(crate) fn global_event_target(&self) -> &CppCell {
-        &self.global_object
+    pub(crate) fn window(&self) -> &CppWindow {
+        &self.window
     }
 
     pub(crate) fn realm(&self) -> Gc<Realm> {
-        // SAFETY: The global object is live, and LibWeb returns its live relevant settings object.
-        unsafe {
-            CppEnvironmentSettingsObject::from_raw(web_audio_context_global_settings_object(
-                self.global_object.as_ptr(),
-            ))
-        }
-        .realm()
+        self.window.realm()
     }
 
     /// The associated Document of the relevant global object.
     pub(crate) fn document(&self) -> CppDocument {
-        // SAFETY: The global object of an audio context is a live Window.
-        let window = unsafe { CppWindow::from_raw(self.global_object.as_ptr()) };
-        window.associated_document()
+        self.window.associated_document()
     }
 
     pub(crate) fn document_is_fully_active(&self) -> bool {
@@ -266,7 +245,9 @@ impl BaseAudioContext {
     }
 
     pub(crate) fn navigable_is_destroyed(&self) -> bool {
-        unsafe { web_audio_context_navigable_is_destroyed(self.global_object.as_ptr()) }
+        self.document()
+            .navigable()
+            .is_some_and(|navigable| navigable.as_navigable_ref().has_been_destroyed())
     }
 
     pub(crate) fn sample_rate_value(&self) -> f32 {
@@ -379,15 +360,13 @@ impl BaseAudioContext {
         // Rendering completion callbacks run from the audio thread, outside any
         // JavaScript execution context. Resolve the task target from this context's
         // associated global rather than consulting the thread-local current ESO.
-        let cell = pending_steps(vm, captures, steps);
-        unsafe {
-            web_audio_context_queue_task(
-                self.media_element_event_task_source.as_ptr(),
-                self.global_object.as_ptr(),
-                cell,
-                run_pending_steps,
-            );
-        };
+        queue_a_global_task_on_unique_task_source(
+            vm,
+            &self.window.relevant_settings_object(),
+            &self.media_element_event_task_source,
+            captures,
+            steps,
+        );
     }
 
     pub(crate) fn dispatch_statechange(&self) {

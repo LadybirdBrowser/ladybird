@@ -6,6 +6,7 @@
  */
 
 #![allow(clippy::needless_range_loop, clippy::manual_memcpy)]
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering, fence};
 use std::sync::{Arc, Mutex};
@@ -19,8 +20,8 @@ use super::audio_bus::AudioBus;
 use super::render_graph::RenderGraph;
 use super::render_node::RenderContext;
 use crate::control_message_queue::ControlMessageQueue;
-use crate::control_thread::{ControlThread, ControlThreadCell};
 use libcore_rust::core_event_loop::CoreEventLoop;
+use libcore_rust::event_loop_handle::{EventLoopHandle, ThreadBound};
 
 const TARGET_LATENCY_MS: u32 = 100;
 
@@ -97,8 +98,8 @@ pub struct RealtimeAudioRenderer {
     quantum_size: usize,
     output_session: Arc<OutputSession>,
     playback_stream: Mutex<Option<Arc<dyn PlaybackStream>>>,
-    control_thread: ControlThread,
-    client: ControlThreadCell<Option<Rc<dyn RealtimeAudioRendererClient>>>,
+    control_thread: EventLoopHandle,
+    client: ThreadBound<RefCell<Option<Rc<dyn RealtimeAudioRendererClient>>>>,
     frames_rendered: AtomicU64,
     suspended: AtomicBool,
     shutting_down: AtomicBool,
@@ -122,8 +123,8 @@ impl RealtimeAudioRenderer {
             quantum_size,
             output_session: OutputSession::create(CoreEventLoop::current(), playback_group),
             playback_stream: Mutex::new(None),
-            control_thread: ControlThread::current(),
-            client: ControlThreadCell::new(None),
+            control_thread: CoreEventLoop::current(),
+            client: ThreadBound::new(RefCell::new(None)),
             frames_rendered: AtomicU64::new(0),
             suspended: AtomicBool::new(false),
             shutting_down: AtomicBool::new(false),
@@ -145,7 +146,7 @@ impl RealtimeAudioRenderer {
     /// The callback is set on the control thread before rendering starts and is always invoked on the control thread. It
     /// is cleared when the context is suspended, closes, or its document becomes inactive.
     pub fn set_client(&self, client: Option<Rc<dyn RealtimeAudioRendererClient>>) {
-        self.client.replace(client);
+        self.client.get().replace(client);
     }
 
     pub fn start_rendering(self: &Arc<Self>) {
@@ -353,8 +354,9 @@ impl RealtimeAudioRenderer {
         let ended_nodes = state.graph.take_ended_nodes();
         if !ended_nodes.is_empty() {
             let renderer = Arc::clone(self);
-            self.control_thread.post(move || {
-                if let Some(client) = renderer.client.get() {
+            self.control_thread.deferred_invoke(move || {
+                let client = renderer.client.get().borrow().clone();
+                if let Some(client) = client {
                     client.sources_ended(&ended_nodes);
                 }
             });

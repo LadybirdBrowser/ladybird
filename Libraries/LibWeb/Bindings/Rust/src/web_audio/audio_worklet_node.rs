@@ -13,6 +13,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ak::Utf16String;
+use libcore_rust::core_event_loop::CoreEventLoop;
 use libjs_rust::api::{
     Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, GcWeak, MarkedVec, Object, PropertyKey, RecordedCell,
     TypedArrayBase, TypedArrayKind, Value, Vm, call, construct, create_typed_array,
@@ -358,7 +359,7 @@ impl AudioWorkletNode {
             context.sample_rate_value(),
             BaseAudioContext::RENDER_QUANTUM_SIZE as usize,
         );
-        let pipe = AudioWorkletPipe::new(Config {
+        let config = Config {
             quantum_size: BaseAudioContext::RENDER_QUANTUM_SIZE as usize,
             input_count: options.number_of_inputs as usize,
             output_count: options.number_of_outputs as usize,
@@ -369,7 +370,8 @@ impl AudioWorkletNode {
             param_is_a_rate,
             ring_capacity: sizing.ring_capacity,
             prime_level: sizing.prime_level,
-        });
+        };
+        let pipe = AudioWorkletPipe::new(config, CoreEventLoop::current());
         unsafe { pipe.prime_outputs_with_silence(sizing.prime_level) };
         *node.pipe.borrow_mut() = Some(Arc::clone(&pipe));
         pipe.set_client(Some(Rc::new(PumpClient {

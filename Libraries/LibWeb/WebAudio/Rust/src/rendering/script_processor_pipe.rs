@@ -5,12 +5,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::cell::UnsafeCell;
+use std::cell::{RefCell, UnsafeCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
-use crate::control_thread::{ControlThread, ControlThreadCell};
+use libcore_rust::core_event_loop::CoreEventLoop;
+use libcore_rust::event_loop_handle::{EventLoopHandle, ThreadBound};
 
 pub trait ScriptProcessorPipeClient {
     fn process(&self, block: usize, start_frame: u64);
@@ -36,8 +37,8 @@ pub struct ScriptProcessorPipe {
     input_samples: Box<[UnsafeCell<f32>]>,
     output_samples: Box<[UnsafeCell<f32>]>,
     blocks: Box<[Block]>,
-    control_thread: ControlThread,
-    client: ControlThreadCell<Option<Rc<dyn ScriptProcessorPipeClient>>>,
+    control_thread: EventLoopHandle,
+    client: ThreadBound<RefCell<Option<Rc<dyn ScriptProcessorPipeClient>>>>,
     mutex: Mutex<()>,
     block_returned: Condvar,
     is_shut_down: AtomicBool,
@@ -63,8 +64,8 @@ impl ScriptProcessorPipe {
                 .map(|_| UnsafeCell::new(0.))
                 .collect(),
             blocks: (0..config.block_count).map(|_| Block::default()).collect(),
-            control_thread: ControlThread::current(),
-            client: ControlThreadCell::new(None),
+            control_thread: CoreEventLoop::current(),
+            client: ThreadBound::new(RefCell::new(None)),
             mutex: Mutex::new(()),
             block_returned: Condvar::new(),
             is_shut_down: AtomicBool::new(false),
@@ -72,7 +73,7 @@ impl ScriptProcessorPipe {
     }
 
     pub fn set_client(&self, client: Option<Rc<dyn ScriptProcessorPipeClient>>) {
-        self.client.replace(client);
+        self.client.get().replace(client);
     }
 
     /// # Safety
@@ -108,8 +109,12 @@ impl ScriptProcessorPipe {
             .is_owned_by_control_thread
             .store(true, Ordering::Release);
         let pipe = Arc::clone(self);
-        self.control_thread.post(move || {
-            let client = if pipe.is_shut_down() { None } else { pipe.client.get() };
+        self.control_thread.deferred_invoke(move || {
+            let client = if pipe.is_shut_down() {
+                None
+            } else {
+                pipe.client.get().borrow().clone()
+            };
             match client {
                 Some(client) => client.process(block, start_frame),
                 None => unsafe { pipe.hand_block_back_to_rendering_thread(block, false) },

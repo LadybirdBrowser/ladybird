@@ -11,7 +11,6 @@ use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libjs_rust::api::{CellRoot, EmbedderCell, GcRefCell, Trace, Vm};
 use libweb_webaudio::rendering::realtime_audio_renderer::{RealtimeAudioRenderer, RealtimeAudioRendererClient};
 
@@ -23,7 +22,6 @@ use super::media_element_audio_source_node::MediaElementAudioSourceNode;
 use super::media_stream_audio_destination_node::MediaStreamAudioDestinationNode;
 use super::media_stream_audio_source_node::{MediaStreamAudioSourceNode, MediaStreamAudioSourceOptions};
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, inherits};
@@ -91,11 +89,6 @@ impl Wrappable for AudioContext {
     }
 }
 
-unsafe extern "C" {
-    fn web_audio_context_playback_group(global: *mut c_void) -> u64;
-    fn web_audio_realtime_context_performance_now(global: *mut c_void) -> f64;
-}
-
 struct RendererClient {
     vm: NonNull<Vm>,
     context: CellRoot<EmbedderCell<Wrapped<AudioContext>>>,
@@ -124,15 +117,9 @@ impl AudioContext {
     ) -> WebIdlResult<Ref<Self>> {
         let window =
             window_from_global_object(cx.realm().global_object()).expect("an AudioContext is constructed on a Window");
-        let global = unsafe { CppCell::from_raw(window.as_event_target().as_ptr()) };
 
         // If the current settings object’s responsible document is NOT fully active, throw an InvalidStateError and abort these steps.
-        // FIXME: Not all settings objects currently return a responsible document.
-        //        Therefore we only fail this check if responsible document is not null.
-        unsafe extern "C" {
-            fn web_audio_context_responsible_document_is_fully_active(global: *mut c_void) -> bool;
-        }
-        if !unsafe { web_audio_context_responsible_document_is_fully_active(global.as_ptr()) } {
+        if !window.associated_document().is_fully_active() {
             return Err(Exception::dom("InvalidStateError", "Document is not fully active"));
         }
 
@@ -144,7 +131,7 @@ impl AudioContext {
 
         // 1. Let context be a new AudioContext object.
         let context = allocate(cx.vm(), |defer_gc| Self {
-            context: BaseAudioContext::new(defer_gc, global, 0.),
+            context: BaseAudioContext::new(defer_gc, window, 0.),
             base_latency: 0.,
             output_latency: 0.,
             pending_resume_promises: GcRefCell::new(Vec::new()),
@@ -273,9 +260,12 @@ impl AudioContext {
         //        renderer produced that block, so the returned pair does not describe a single output instant.
         Ok(AudioTimestamp {
             context_time: Some(renderer.as_ref().unwrap().output_time_played()),
-            performance_time: Some(unsafe {
-                web_audio_realtime_context_performance_now(self.context.global_event_target().as_ptr())
-            }),
+            performance_time: Some(
+                self.context
+                    .window()
+                    .relevant_settings_object()
+                    .current_high_resolution_time(),
+            ),
         })
     }
 
@@ -570,14 +560,13 @@ impl AudioContext {
             return true;
         }
 
-        // SAFETY: The context's global event target is a live Window.
-        let playback_group = unsafe { web_audio_context_playback_group(self.context.global_event_target().as_ptr()) };
+        let playback_group = self.context.window().page_client().audio_context_playback_group();
         let renderer = RealtimeAudioRenderer::new(
             Arc::clone(self.context.control_message_queue()),
             self.context.destination_value().node_id(),
             self.context.sample_rate_value(),
             BaseAudioContext::RENDER_QUANTUM_SIZE as usize,
-            PlaybackGroupId::new(playback_group),
+            playback_group,
         );
         self.set_renderer_client(vm, &renderer);
         *self.renderer.borrow_mut() = Some(Arc::clone(&renderer));

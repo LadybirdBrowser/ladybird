@@ -2150,6 +2150,7 @@ void web_page_hosted_navigables(Page const&, void* navigables, void (*on_navigab
 u64 web_page_client_id(PageClient const&);
 void web_page_client_allocate_cross_process_id(PageClient&, HTML::CrossProcessId&);
 double web_page_client_device_pixels_per_css_pixel(PageClient const&);
+u64 web_page_client_audio_context_playback_group(PageClient&);
 double web_page_client_maximum_frames_per_second(PageClient const&);
 bool web_page_client_wait_for_display_tick(PageClient&);
 void web_page_client_page_did_report_worker_exception(PageClient&, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno);
@@ -2275,6 +2276,11 @@ void web_page_client_allocate_cross_process_id(PageClient& page_client, HTML::Cr
 double web_page_client_device_pixels_per_css_pixel(PageClient const& page_client)
 {
     return page_client.device_pixels_per_css_pixel();
+}
+
+u64 web_page_client_audio_context_playback_group(PageClient& page_client)
+{
+    return page_client.audio_context_playback_group().value();
 }
 
 double web_page_client_maximum_frames_per_second(PageClient const& page_client)

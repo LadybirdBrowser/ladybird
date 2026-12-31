@@ -11,6 +11,7 @@ libcore_rust = { path = "../../../LibCore/Rust" }
 libipc_rust = { path = "../../../LibIPC/Rust" }
 
 [dev-dependencies]
+libcore_rust = { path = "../../../LibCore/Rust", features = ["test-support"] }
 libweb_test_allocations = { path = "../../../../Tests/LibWeb/AllocationCount" }
 
 [lints]

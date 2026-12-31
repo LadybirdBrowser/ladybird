@@ -5,12 +5,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::cell::UnsafeCell;
+use std::cell::{RefCell, UnsafeCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 
-use crate::control_thread::{ControlThread, ControlThreadCell};
+use libcore_rust::event_loop_handle::{EventLoopHandle, ThreadBound};
 
 pub trait AudioWorkletPipeClient {
     fn pump(&self);
@@ -91,8 +91,8 @@ pub struct AudioWorkletPipe {
     arena: Box<[UnsafeCell<u64>]>,
     input_ring: Ring,
     output_ring: Ring,
-    control_thread: ControlThread,
-    client: ControlThreadCell<Option<Rc<dyn AudioWorkletPipeClient>>>,
+    control_thread: EventLoopHandle,
+    client: ThreadBound<RefCell<Option<Rc<dyn AudioWorkletPipeClient>>>>,
     pump_scheduled: AtomicBool,
     state: AtomicU8,
     underrun_count: AtomicU64,
@@ -107,7 +107,8 @@ const SLOT_CHANNEL_COUNTS_OFFSET: usize = 12;
 const SLOT_ALIGNMENT: usize = 64;
 
 impl AudioWorkletPipe {
-    pub fn new(config: Config) -> Arc<Self> {
+    /// The control thread is the one of the event loop, which the pipe must be created on.
+    pub fn new(config: Config, control_thread: EventLoopHandle) -> Arc<Self> {
         assert!(config.quantum_size > 0);
         assert_eq!(config.input_channel_capacity.len(), config.input_count);
         assert_eq!(config.output_channel_capacity.len(), config.output_count);
@@ -156,8 +157,8 @@ impl AudioWorkletPipe {
             arena: (0..arena_size / size_of::<u64>()).map(|_| UnsafeCell::new(0)).collect(),
             input_ring: Ring::default(),
             output_ring: Ring::default(),
-            control_thread: ControlThread::current(),
-            client: ControlThreadCell::new(None),
+            control_thread,
+            client: ThreadBound::new(RefCell::new(None)),
             pump_scheduled: AtomicBool::new(false),
             state: AtomicU8::new(WorkletPipeState::Running as u8),
             underrun_count: AtomicU64::new(0),
@@ -167,7 +168,7 @@ impl AudioWorkletPipe {
 
     // Accessed only on the control thread, including by deferred wakeups.
     pub fn set_client(&self, client: Option<Rc<dyn AudioWorkletPipeClient>>) {
-        self.client.replace(client);
+        self.client.get().replace(client);
     }
 
     fn input_slot(&self, counter: usize) -> *mut u8 {
@@ -307,11 +308,12 @@ impl AudioWorkletPipe {
             return;
         }
         let pipe = Arc::clone(self);
-        self.control_thread.post(move || {
+        self.control_thread.deferred_invoke(move || {
             if pipe.state() == WorkletPipeState::ShutDown {
                 return;
             }
-            if let Some(client) = pipe.client.get() {
+            let client = pipe.client.get().borrow().clone();
+            if let Some(client) = client {
                 client.pump();
             }
         });
