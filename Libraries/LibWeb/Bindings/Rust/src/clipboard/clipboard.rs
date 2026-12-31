@@ -12,8 +12,8 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, PrimitiveString, Promise, PromiseState,
-    Realm, Trace, Value, Vm, is_host_instance_of,
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, PrimitiveString, Realm, Trace, Value, Vm,
+    is_host_instance_of,
 };
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
@@ -24,7 +24,7 @@ use crate::bindings::interface::{
     Interface, Ref, Wrappable, allocate, implementation_if, with_temporary_execution_context,
     with_temporary_execution_context_and_callbacks, wrap,
 };
-use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task, spin_until_promise_is_settled};
+use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task, wait_for_all};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, StoredPromise};
@@ -430,7 +430,7 @@ impl EmbedderValue for WriteData {
 struct ItemList {
     realm: Gc<Realm>,
     promise: StoredPromise,
-    blobs: GcRefCell<Vec<AnyBlob>>,
+    blobs: GcRefCell<Vec<Option<AnyBlob>>>,
 }
 
 static ITEM_LIST_CLASS: EmbedderClass<ItemList> = EmbedderClass::new("ClipboardItemList");
@@ -605,7 +605,7 @@ impl Clipboard {
                 TaskSource::Clipboard,
                 data,
                 |vm, data| {
-                    with_temporary_execution_context_and_callbacks(data.realm, || write_task(vm, data));
+                    with_temporary_execution_context_and_callbacks(data.realm, || write_task(vm, data, 0));
                 },
             );
         });
@@ -901,7 +901,8 @@ fn read_text_steps_with_data(vm: &Vm, request: Gc<EmbedderCell<ReadTextRequest>>
 }
 
 // https://w3c.github.io/clipboard-apis/#dom-clipboard-write
-fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>) {
+// NB: Step 4 waits for the promises of each item, so these steps call themselves for the item after it.
+fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>, item_index: usize) {
     let realm = data.realm;
     let promise = data.promise;
 
@@ -917,17 +918,18 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>) {
     let data_list = data;
 
     // 4. For each clipboardItem in dataList:
-    for &clipboard_item in &data_list.data {
-        // NB: The reaction steps append to itemList, which these steps read after them, so it is a cell they share.
+    if let Some(&clipboard_item) = data_list.data.get(item_index) {
+        // 1. For each representation in clipboardItem’s clipboard item's list of representations:
+        let representations = clipboard_item.representations(vm);
+
+        // NB: itemList is in the order of the representations, not in the order that their promises settle in.
         let item_list = ITEM_LIST_CLASS.allocate(vm, |_| ItemList {
             realm,
             promise,
-            blobs: GcRefCell::new(Vec::new()),
+            blobs: GcRefCell::new(vec![None; representations.len()]),
         });
-        let clean_item_list = MarkedVec::new(vm);
 
-        // 1. For each representation in clipboardItem’s clipboard item's list of representations:
-        let representations = clipboard_item.representations(vm);
+        let reactions = MarkedVec::new(vm);
         for (index, representation) in representations.values().iter().enumerate() {
             // 1. Let representationDataPromise be the representation’s data.
             let representation_data_promise = representation.data;
@@ -955,13 +957,13 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>) {
                         let blob_data = allocate(vm, |_| Blob::new(data_as_bytes, mime_type));
 
                         // 3. Add blobData to itemList.
-                        item_list.blobs.borrow_mut(vm).push(AnyBlob::Blob(blob_data));
+                        item_list.blobs.borrow_mut(vm)[index] = Some(AnyBlob::Blob(blob_data));
                     }
                     // 2. If v is a Blob, then add v to itemList.
                     else if value.raw().is_object()
                         && let Some(blob) = clipboard_item_data_blob(value.raw())
                     {
-                        item_list.blobs.borrow_mut(vm).push(blob);
+                        item_list.blobs.borrow_mut(vm)[index] = Some(blob);
                     }
 
                     Ok(world::Value::UNDEFINED)
@@ -969,83 +971,86 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>) {
                 // 2. If representationDataPromise was rejected, then:
                 Some(|cx, (item_list, _, _), reason| {
                     let vm = cx.vm();
+                    let message = reason.raw().to_utf16_string_without_side_effects();
                     with_temporary_execution_context(item_list.realm, || {
                         // 1. Reject p with "NotAllowedError" DOMException in realm.
-                        let reason = reason.raw().to_utf16_string_without_side_effects();
                         item_list.promise.reject_with_exception(
                             vm,
                             Exception::dom(
                                 "NotAllowedError",
                                 &format!(
                                     "Writing to the clipboard failed: {}",
-                                    String::from_utf16_lossy(&reason.to_utf16())
+                                    String::from_utf16_lossy(&message.to_utf16())
                                 ),
                             ),
                         );
                     });
 
                     // 2. Abort these steps.
-                    // NOTE: This is handled below.
-
-                    Ok(world::Value::UNDEFINED)
+                    // NB: The steps below only run once every reaction is fulfilled.
+                    Err(Exception::type_error("Writing to the clipboard failed"))
                 }),
             );
-
-            // FIXME: Spec issue: The spec assumes the reaction steps above occur synchronously. This is never
-            //        the case; even if the promise is already settled, the reaction jobs are queued as microtasks.
-            //        https://github.com/w3c/clipboard-apis/issues/237
-            spin_until_promise_is_settled(reaction.raw());
-
-            // NB: The reaction promise is fulfilled even when the steps above abort, so check representationDataPromise.
-            if representation_data_promise
-                .raw()
-                .promise()
-                .downcast::<Promise>()
-                .expect("a representation's data is a Promise")
-                .state()
-                == PromiseState::Rejected
-            {
-                return;
-            }
+            reactions.push(reaction.raw());
         }
 
-        // 2. For each blob in itemList:
-        for blob in item_list.blobs.borrow().iter() {
-            // 1. Let type be the blob’s type.
-            let r#type = blob.type_string();
+        // FIXME: Spec issue: The spec assumes the reaction steps above occur synchronously. This is never
+        //        the case; even if the promise is already settled, the reaction jobs are queued as microtasks.
+        //        So the rest of the steps wait for all of them. See:
+        //        https://github.com/w3c/clipboard-apis/issues/237
+        wait_for_all(
+            vm,
+            realm,
+            &reactions.values(),
+            (data_list, item_index, clipboard_item, item_list),
+            |vm, (data_list, item_index, clipboard_item, item_list)| {
+                let realm = data_list.realm;
+                let promise = data_list.promise;
+                let clean_item_list = MarkedVec::new(vm);
 
-            // 2. If type is not in the mandatory data types or optional data types list, then reject p with
-            //    "NotAllowedError" DOMException in realm and abort these steps.
-            if !ClipboardItem::supports_type(r#type) {
-                promise.reject_with_exception(
-                    vm,
-                    Exception::dom(
-                        "NotAllowedError",
-                        &format!(
-                            "Clipboard item type {} is not allowed",
-                            String::from_utf16_lossy(&r#type.to_utf16())
-                        ),
-                    ),
-                );
-                return;
-            }
+                // 2. For each blob in itemList:
+                for blob in item_list.blobs.borrow().iter().flatten() {
+                    // 1. Let type be the blob’s type.
+                    let r#type = blob.type_string();
 
-            // 3. Let cleanItem be an optionally sanitized copy of blob.
-            let clean_item = blob.clone();
+                    // 2. If type is not in the mandatory data types or optional data types list, then reject p with
+                    //    "NotAllowedError" DOMException in realm and abort these steps.
+                    if !ClipboardItem::supports_type(r#type) {
+                        promise.reject_with_exception(
+                            vm,
+                            Exception::dom(
+                                "NotAllowedError",
+                                &format!(
+                                    "Clipboard item type {} is not allowed",
+                                    String::from_utf16_lossy(&r#type.to_utf16())
+                                ),
+                            ),
+                        );
+                        return;
+                    }
 
-            // FIXME: 4. If sanitization was attempted and was not successfully completed, then follow the below steps:
-            //     1. Reject p with "NotAllowedError" DOMException in realm.
-            //     2. Abort these steps.
+                    // 3. Let cleanItem be an optionally sanitized copy of blob.
+                    let clean_item = blob.clone();
 
-            // 5. Append cleanItem to cleanItemList.
-            clean_item_list.push(clean_item);
-        }
+                    // FIXME: 4. If sanitization was attempted and was not successfully completed, then follow the below steps:
+                    //     1. Reject p with "NotAllowedError" DOMException in realm.
+                    //     2. Abort these steps.
 
-        // 3. Let option be clipboardItem’s clipboard item's presentation style.
-        let option = clipboard_item.presentation_style.get().as_str();
+                    // 5. Append cleanItem to cleanItemList.
+                    clean_item_list.push(clean_item);
+                }
 
-        // 4. Write blobs and option to the clipboard with cleanItemList and option.
-        write_blobs_and_option_to_clipboard(&relevant_window(realm), &clean_item_list.values(), option);
+                // 3. Let option be clipboardItem’s clipboard item's presentation style.
+                let option = clipboard_item.presentation_style.get().as_str();
+
+                // 4. Write blobs and option to the clipboard with cleanItemList and option.
+                write_blobs_and_option_to_clipboard(&relevant_window(realm), &clean_item_list.values(), option);
+
+                write_task(vm, data_list, item_index + 1);
+            },
+            |_, _, _| {},
+        );
+        return;
     }
 
     // 5. Resolve p.

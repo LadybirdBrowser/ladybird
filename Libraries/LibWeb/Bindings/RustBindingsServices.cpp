@@ -41,7 +41,6 @@ u64 web_bindings_queue_a_global_task(HTML::EnvironmentSettingsObject& global_set
 void web_bindings_queue_a_timer_task(HTML::EnvironmentSettingsObject& global_settings_object, u32 timer_nesting_level, void* cell, void (*steps)(void*));
 void web_bindings_remove_tasks(HTML::EnvironmentSettingsObject*, ReadonlySpan<u64> task_ids);
 u64 web_bindings_currently_running_task(HTML::EnvironmentSettingsObject*);
-void web_bindings_spin_until(GC::Cell* cell, bool (*condition)(GC::Cell*));
 u8 web_navigator_compatibility_mode();
 bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentSettingsObject*, ReadonlyBytes name);
 void web_bindings_mime_type_for_upload(u8 const* name, size_t name_length, void* ctx, void (*on_mime_type)(void*, u8 const*, size_t));
@@ -245,14 +244,6 @@ void web_bindings_deferred_invoke(void* cell, void (*steps)(void*))
 {
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& cell, auto& steps) {
         steps(cell.ptr());
-    }));
-}
-
-void web_bindings_spin_until(GC::Cell* cell, bool (*condition)(GC::Cell*))
-{
-    // NB: The function's captures, which the collector traces, keep the cell alive while the event loop spins.
-    HTML::main_thread_event_loop().spin_until(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, condition), [](auto& cell, auto& condition) {
-        return condition(cell.ptr());
     }));
 }
 
