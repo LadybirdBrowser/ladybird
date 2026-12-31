@@ -24,7 +24,6 @@ set(SOURCES
     CSS/RustDeclarationBlock.cpp
     CSS/CSSStyleProperties.cpp
     CSS/CustomPropertyData.cpp
-    CSS/Invalidation/ElementStateInvalidator.cpp
     CSS/MediaList.cpp
     CSS/Screen.cpp
     CSS/StyleComputer.cpp
@@ -92,7 +91,6 @@ set(SOURCES
     Geometry/DOMRect.cpp
     Geometry/DOMRectReadOnly.cpp
     HighResolutionTime/TimeOrigin.cpp
-    HTML/AutoplaySettings.cpp
     HTML/BroadcastChannel.cpp
     HTML/BrowsingContext.cpp
     HTML/Canvas/Canvas2DContextBase.cpp

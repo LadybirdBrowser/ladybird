@@ -1819,6 +1819,13 @@ void Page::picture_in_picture_window_did_close(bool pause_video)
     web_page_picture_in_picture_window_did_close(state(), pause_video);
 }
 
+void Page::set_autoplay_settings(HTML::AutoplayPolicy policy, OrderedHashMap<String, HTML::AutoplayPolicy> const& site_policies)
+{
+    web_html_set_autoplay_policy(policy);
+    for (auto const& [site, site_policy] : site_policies)
+        web_html_add_autoplay_policy_of_site(Utf16String::from_utf8(site).raw_identity(), site_policy);
+}
+
 // The browser's controls over a Picture-in-Picture window keep the controls of the player that its page shows up while
 // they are hovered or pressed, as the player's own controls do.
 void Page::set_picture_in_picture_window_controls_in_use(bool in_use)

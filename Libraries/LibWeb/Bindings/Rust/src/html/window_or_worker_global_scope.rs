@@ -193,16 +193,6 @@ pub(crate) fn global_scope_objects_if_any(vm: &Vm, realm: Gc<Realm>) -> Option<G
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_html_set_has_pending_activity(
-    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    event_target: &LentCppCell<cpp_class::EventTarget>,
-    has_pending_activity: bool,
-) {
-    let (_, realm) = settings_object_argument(global_settings_object);
-    CppEventTarget::from_lent(event_target).set_has_pending_activity(realm, has_pending_activity);
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_html_has_pending_activity(
     global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     event_target: &LentCppCell<cpp_class::EventTarget>,

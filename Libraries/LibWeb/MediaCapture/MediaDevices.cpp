@@ -68,7 +68,6 @@ void web_rust_media_devices_end_tracks_without_permission(MediaDevices*);
 void web_rust_media_devices_track_was_cloned(MediaDevices*, MediaStreamTrack* clone);
 void web_rust_media_devices_track_source_ended(MediaDevices*, MediaStreamTrack*);
 void web_rust_media_devices_system_focus_changed(MediaDevices*);
-bool web_rust_media_devices_is_capturing(MediaDevices const*);
 void web_rust_media_devices_stop_all_sources(MediaDevices*);
 
 // Called by Bindings/Rust/src/media_capture/media_devices.rs.
@@ -118,11 +117,6 @@ void MediaDevices::track_source_ended(MediaStreamTrack& track)
 void MediaDevices::system_focus_changed()
 {
     web_rust_media_devices_system_focus_changed(this);
-}
-
-bool MediaDevices::is_capturing() const
-{
-    return web_rust_media_devices_is_capturing(this);
 }
 
 void MediaDevices::stop_all_sources()

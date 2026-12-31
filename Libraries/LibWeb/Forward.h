@@ -384,7 +384,6 @@ namespace Web::HTML {
 enum class CheckIfUnloadingIsCanceledResult;
 enum class HoverUpdatePoint : u8;
 
-class AutoplaySettings;
 class BrowsingContext;
 class CheckUnloadingCanceledState;
 class ClassicScript;

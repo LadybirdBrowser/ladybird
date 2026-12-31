@@ -157,7 +157,7 @@ public:
 
     virtual Optional<URL::URL> active_document_url() const override;
     virtual Optional<URL::Origin> active_document_origin() const override;
-    virtual bool active_window_has_sticky_activation() const override;
+    bool active_window_has_sticky_activation() const;
     virtual bool active_document_is_completely_loaded() const override;
     virtual bool active_document_is(DOM::Document const&) const override;
     virtual Optional<URL::URL> active_document_top_level_creation_url() const override;

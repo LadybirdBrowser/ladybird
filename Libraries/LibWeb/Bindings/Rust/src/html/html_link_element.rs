@@ -147,10 +147,7 @@ fn device_pixel_ratio(environment: &CppEnvironmentSettingsObject) -> f64 {
 }
 
 fn fire_an_event(element: &CppElement, name: &str) {
-    // SAFETY: The element is live, and is an EventTarget whose cell starts where the element's does, as EventTarget is
-    //         its primary base class.
-    let event_target = unsafe { CppEventTarget::from_raw(element.as_ptr()) };
-    event_target.dispatch_event(Event::create(name, false, false, false));
+    CppEventTarget::of_node(element.cell()).dispatch_event(Event::create(name, false, false, false));
 }
 
 fn fetch_generation_of(el: &CppElement) -> u64 {

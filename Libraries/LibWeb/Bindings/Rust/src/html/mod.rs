@@ -21,6 +21,7 @@ pub(crate) mod async_wait_hooks;
 pub(crate) mod audio_track;
 pub(crate) mod audio_track_list;
 pub(crate) mod autocomplete_element;
+pub(crate) mod autoplay;
 pub(crate) mod bar_prop;
 pub(crate) mod before_unload_event;
 pub(crate) mod broadcast_channel;

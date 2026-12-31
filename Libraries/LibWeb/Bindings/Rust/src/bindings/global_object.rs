@@ -240,6 +240,11 @@ impl CppWindow {
         self.state().media_devices(Vm::of_this_thread())
     }
 
+    /// Whether the window captures from a camera, a microphone or a display.
+    pub(crate) fn is_capturing_media(&self) -> bool {
+        self.state().is_capturing_media()
+    }
+
     /// https://html.spec.whatwg.org/multipage/interaction.html#sticky-activation
     pub(crate) fn has_sticky_activation(&self) -> bool {
         self.state().has_sticky_activation()

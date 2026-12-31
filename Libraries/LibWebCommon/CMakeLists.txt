@@ -22,7 +22,6 @@ set(SOURCES
     Gamepad/GamepadSharedState.cpp
     Gamepad/GamepadStateBuffer.cpp
     HighResolutionTime/Clocks.cpp
-    HTML/AutoplayPolicy.cpp
     IndexedDB/Backend.cpp
     HTML/BrowsingContext.cpp
     HTML/CORSSettingAttribute.cpp

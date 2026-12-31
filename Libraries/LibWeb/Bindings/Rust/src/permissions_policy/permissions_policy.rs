@@ -8,6 +8,7 @@
 #[derive(Clone, Copy)]
 #[repr(u8)]
 pub(crate) enum PolicyControlledFeature {
+    Autoplay = 0,
     Camera = 1,
     CrossOriginIsolated = 2,
     DisplayCapture = 3,

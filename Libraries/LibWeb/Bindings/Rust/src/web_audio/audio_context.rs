@@ -30,6 +30,7 @@ use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::html::autoplay::system_allows_media_playback;
 use crate::media_capture::media_stream::MediaStream;
 
 #[derive(Clone, Copy)]
@@ -91,7 +92,6 @@ impl Wrappable for AudioContext {
 }
 
 unsafe extern "C" {
-    fn web_audio_context_is_allowed_to_start(global: *mut c_void) -> bool;
     fn web_audio_context_playback_group(global: *mut c_void) -> u64;
     fn web_audio_realtime_context_performance_now(global: *mut c_void) -> f64;
 }
@@ -281,9 +281,10 @@ impl AudioContext {
 
     // https://webaudio.github.io/web-audio-api/#allowed-to-start
     pub(crate) fn allowed_to_start(&self) -> bool {
-        // NB: Autoplay permission governs the first start of this context.
+        // NB: Autoplay permission governs the first start of this context. A realtime audio graph can become audible at
+        //     any time.
         self.renderer.borrow().is_some()
-            || unsafe { web_audio_context_is_allowed_to_start(self.context.global_event_target().as_ptr()) }
+            || system_allows_media_playback(Vm::of_this_thread(), &self.context.document(), true)
     }
 
     // https://webaudio.github.io/web-audio-api/#dom-audiocontext-resume

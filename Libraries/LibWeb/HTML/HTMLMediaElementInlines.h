@@ -40,13 +40,11 @@ enum class MediaReadyState : u8 {
     HaveEnoughData = DOM::RustFFI::HAVE_ENOUGH_DATA,
 };
 MediaReadyState media_ready_state(HTMLMediaElement const&);
-bool is_media_blocked(HTMLMediaElement const&);
-
 
 CORSSettingAttribute media_cors_setting(HTMLMediaElement const&);
 bool media_data_is_cors_cross_origin(HTMLMediaElement const&);
 
 // NB: libweb_rust calls these, see Rust/src/dom/hooks.rs.
-bool run_media_step(DOM::Node*, DOM::RustFFI::MediaStep, double argument);
+void run_media_step(DOM::Node*, DOM::RustFFI::MediaStep, double argument);
 
 }

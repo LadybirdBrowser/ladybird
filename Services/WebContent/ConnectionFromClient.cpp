@@ -59,7 +59,6 @@
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/Gamepad/GamepadRegistry.h>
-#include <LibWeb/HTML/AutoplaySettings.h>
 #include <LibWeb/HTML/BroadcastChannel.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -3661,7 +3660,7 @@ void ConnectionFromClient::set_force_dark_for_local_roots(Web::PageId page_id, b
 
 void ConnectionFromClient::set_autoplay_settings(Web::PageId, Web::HTML::AutoplayPolicy policy, OrderedHashMap<String, Web::HTML::AutoplayPolicy> site_policies)
 {
-    Web::HTML::AutoplaySettings::the().set_policy(policy, site_policies);
+    Web::Page::set_autoplay_settings(policy, site_policies);
 }
 
 void ConnectionFromClient::render_svg_icon(Web::PageId page_id, Core::AnonymousBuffer data, Gfx::IntSize size, Web::CSS::PreferredColorScheme color_scheme, IPC::Reply<Optional<Gfx::ShareableBitmap>> reply)

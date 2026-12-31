@@ -21,7 +21,7 @@ use libmedia_rust::track_type::TrackType;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
 use libweb_rust::dom::bindings::{
     self as dom_bindings, HAVE_NOTHING, InterfaceObjectRef, MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps,
-    MediaException, MediaFlag, MediaNumber, MediaObject, MediaProviderKind, MediaStep, MediaSteps, MediaTrackLists,
+    MediaException, MediaFlag, MediaNumber, MediaObject, MediaProviderKind, MediaSteps, MediaTrackLists,
     RemoteFetchData, TaskRetention,
 };
 use libweb_rust::dom::node::NodeCell;
@@ -45,6 +45,7 @@ use crate::fetch::infrastructure::http::response_view::{CppResponseView, Infrast
 use crate::file_api::blob::AnyBlob;
 use crate::html::audio_track::AudioTrack;
 use crate::html::audio_track_list::AudioTrackList;
+use crate::html::autoplay::system_allows_media_playback;
 use crate::html::cors_setting_attribute::cors_setting_attribute_from_keyword;
 use crate::html::fetch_client::FetchClient;
 use crate::html::fetching::create_a_potential_cors_request;
@@ -67,6 +68,7 @@ use crate::media_source_extensions::media_source::{
 };
 use crate::page::media_elements;
 use crate::page::state::PageState;
+use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 
 /// https://html.spec.whatwg.org/multipage/media.html#mediaprovider
 pub(crate) enum MediaProvider {
@@ -110,7 +112,23 @@ unsafe extern "C" {
 pub(crate) const HOOKS: MediaElementOps = MediaElementOps {
     created: media_elements::media_element_created,
     finalized: media_elements::media_element_finalized,
-    adopted: media_elements::media_element_adopted,
+    adopted: |element, old_document| {
+        // NB: The element's relevant global follows its node document, so the old document's global stops keeping it
+        //     alive.
+        CppEventTarget::of_node(element).set_has_pending_activity(realm_of_node_document(old_document), false);
+        media_elements::media_element_adopted(element, old_document);
+    },
+    set_has_pending_activity: |element, has_pending_activity| {
+        CppEventTarget::of_node(element)
+            .set_has_pending_activity(realm_of_node_document(element), has_pending_activity);
+    },
+    system_allows_media_playback: |document, is_audible| {
+        let vm = Vm::of_this_thread();
+        system_allows_media_playback(vm, &document_of(vm, document), is_audible)
+    },
+    document_is_allowed_to_use_autoplay: |document| {
+        document_of(Vm::of_this_thread(), document).is_allowed_to_use_feature(PolicyControlledFeature::Autoplay)
+    },
     media_session_changed: |element| {
         let vm = Vm::of_this_thread();
         let page = PageState::of_document(&document_of(vm, element));
@@ -1190,7 +1208,7 @@ pub(crate) fn play_with_promise(vm: &Vm, this: &NodeCell, promise: StoredPromise
 
     // 1. If the media element is not allowed to play, then return a promise rejected with a "NotAllowedError"
     //    DOMException.
-    if !dom_bindings::media_step(on_main_thread, this, MediaStep::IsAllowedToPlay) {
+    if !dom_bindings::media_is_allowed_to_play(on_main_thread, this) {
         promise.reject_with_exception(
             vm,
             Exception::dom(

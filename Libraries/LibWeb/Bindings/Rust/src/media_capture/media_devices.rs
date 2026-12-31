@@ -954,7 +954,7 @@ impl MediaDevices {
         );
     }
 
-    fn is_capturing(&self) -> bool {
+    pub(crate) fn is_capturing(&self) -> bool {
         self.media_stream_track_sources
             .borrow()
             .iter()
@@ -2690,11 +2690,6 @@ pub extern "C" fn web_rust_media_devices_track_source_ended(media_devices: &Inte
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_media_devices_system_focus_changed(media_devices: &InterfaceCell) {
     MediaDevices::system_focus_changed(media_devices.object(), Vm::of_this_thread());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_devices_is_capturing(media_devices: &InterfaceCell) -> bool {
-    media_devices.implementation::<MediaDevices>().is_capturing()
 }
 
 #[unsafe(no_mangle)]
