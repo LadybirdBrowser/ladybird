@@ -1560,6 +1560,16 @@ void Page::accept_spelling_word(Utf16String const& word)
     web_page_accept_spelling_word(m_state, word.raw_identity());
 }
 
+void Page::set_spell_checking_available(bool available)
+{
+    web_page_set_editing_service_available(m_state, DOM::RustFFI::EDITING_SERVICE_SPELL_CHECKING, available);
+}
+
+void Page::set_writing_suggestions_available(bool available)
+{
+    web_page_set_editing_service_available(m_state, DOM::RustFFI::EDITING_SERVICE_WRITING_SUGGESTIONS, available);
+}
+
 void Page::forget_accepted_spelling_words()
 {
     web_page_forget_accepted_spelling_words(m_state);

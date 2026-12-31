@@ -28,17 +28,4 @@ void dismiss_writing_suggestion(DOM::Document& document)
         DOM::RustFFI::rust_editing_dismiss_writing_suggestion(&document);
 }
 
-u8 web_page_editing_services(DOM::Node* node)
-{
-    auto& document = as<DOM::Document>(*node);
-    u8 services = 0;
-    if (document.page().spell_checking_available())
-        services |= DOM::RustFFI::EDITING_SERVICE_SPELL_CHECKING;
-    if (document.page().writing_suggestions_available())
-        services |= DOM::RustFFI::EDITING_SERVICE_WRITING_SUGGESTIONS;
-    if (auto window = document.window(); window && window->has_transient_activation())
-        services |= DOM::RustFFI::EDITING_SERVICE_TRANSIENT_ACTIVATION;
-    return services;
-}
-
 }

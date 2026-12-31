@@ -471,8 +471,6 @@ public:
     // https://html.spec.whatwg.org/multipage/interaction.html#focused-area-of-the-document
     GC::Ptr<Node> focused_area() { return m_document_core.focused_area; }
     GC::Ptr<Node const> focused_area() const { return m_document_core.focused_area; }
-    void will_change_focused_area();
-    void did_change_focused_area();
 
     GC::Ptr<Node const> target_element() const { return m_document_core.target_element; }
 
@@ -926,8 +924,6 @@ private:
     {
         m_document_core.extra_flags = static_cast<u8>(value ? (m_document_core.extra_flags | flag) : (m_document_core.extra_flags & ~flag));
     }
-
-    void report_accessibility_focus();
 
     // Records the document's viewport for the host to publish, or, given `committed`, commits the recording.
     Optional<Painting::DisplayListRecording> start_recording(Layout::BegunRead const&, HTML::PaintConfig, Painting::PaintCommandCacheMode, Optional<Compositor::FlightPresentation>&& committed);

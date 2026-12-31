@@ -51,4 +51,5 @@ pub(crate) const HOOKS: PageHooks = PageHooks {
     request_writing_suggestion: text_services::request_writing_suggestion,
     replace_word_after_typing: text_services::replace_word_after_typing,
     schedule_translation_rescan: translation::schedule_translation_rescan,
+    editing_services: |document| text_services::editing_services(&document_of(Vm::of_this_thread(), document)),
 };

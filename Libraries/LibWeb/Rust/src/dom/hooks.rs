@@ -158,7 +158,6 @@ pub struct KeyInputHooks {
     pub event_handler_of_document: extern "C" fn(document: RawNodeRef) -> EventHandlerRef,
     /// See [`key_input_facts`].
     pub facts: extern "C" fn(document: RawNodeRef, facts: &mut KeyInputFacts) -> EventHandlerRef,
-    pub editing_services: extern "C" fn(document: RawNodeRef) -> u8,
     pub event_handler_step: extern "C" fn(document: RawNodeRef, step: EventHandlerStep, modifiers: u32) -> EventResult,
 }
 
@@ -1100,12 +1099,6 @@ pub(crate) fn key_input_facts(
     facts: &mut KeyInputFacts,
 ) -> EventHandlerRef {
     (hooks(main_thread).key_input.facts)(document, facts)
-}
-
-/// The editing services of `document`, as the EDITING_SERVICE_* flags of editing/document_editing.rs say them. Runs no
-/// script.
-pub(crate) fn editing_services(main_thread: &mut MainThread<'_>, document: NodeRef) -> u8 {
-    (hooks(main_thread).key_input.editing_services)(document)
 }
 
 /// Takes the step in the navigable of `document`, its active document, which answers as the step says. Can run script.

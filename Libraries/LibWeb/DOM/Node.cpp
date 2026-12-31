@@ -1329,7 +1329,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .key_input = {
         .event_handler_of_document = web_page_event_handler_of_document,
         .facts = web_page_key_input_facts,
-        .editing_services = Editing::web_page_editing_services,
         .event_handler_step = Web::EventHandler::key_input_step,
     },
 };

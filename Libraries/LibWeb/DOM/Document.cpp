@@ -1169,82 +1169,18 @@ void RustFFI::web_dom_document_request_rendering_update(Node* node)
 }
 
 // NB: What setting the focused area asks of C++, see Rust/src/html/focus.rs.
-void Document::will_change_focused_area()
+void RustFFI::web_dom_document_will_change_focused_area(Node* node)
 {
-    page().invalidate_compositor_keyboard_scroll_state_for_document(*this);
-    auto navigable = this->navigable();
+    auto& document = as<Document>(*node);
+    document.page().invalidate_compositor_keyboard_scroll_state_for_document(document);
+    auto navigable = document.navigable();
     if (auto pointers = navigable ? navigable->event_handler().pointers_if_created() : nullptr)
         web_page_pointers_forget_keyboard_activation_target(*pointers);
 }
 
-void RustFFI::web_dom_document_will_change_focused_area(Node* document)
+void RustFFI::web_dom_document_accessibility_focus_changed(Node* document, i64 node_id)
 {
-    as<Document>(*document).will_change_focused_area();
-}
-
-void RustFFI::web_dom_document_did_change_focused_area(Node* document)
-{
-    as<Document>(*document).did_change_focused_area();
-}
-
-void Document::did_change_focused_area()
-{
-    reset_cursor_blink_cycle();
-
-    set_needs_repaint(InvalidateDisplayList::PaintCommands);
-
-    report_accessibility_focus();
-
-    // NB: The spellchecker hears of focus only in a document with a navigable, and the writing suggestion only drops
-    //     what shows or is on its way.
-    if ((navigable() && page().spell_checking_available()) || editing_follows_caret()) {
-        auto services = Editing::web_page_editing_services(this);
-        if (!navigable())
-            services = static_cast<u8>(services & ~RustFFI::EDITING_SERVICE_SPELL_CHECKING);
-        web_page_did_focus(*this, focused_area().ptr(), services);
-    }
-
-    if (navigable())
-        page().client().page_did_change_input_method_context();
-}
-
-void Document::report_accessibility_focus()
-{
-    // Tell the accessibility tree which node has the focus — once an assistive technology reads the tree. The first
-    // tree it gets already marks the focused node (AccessibilityNodeData::is_focused), so staying quiet until then
-    // loses nothing. Gecko, WebKit, and Blink also skip this until an assistive technology turns accessibility on:
-    // nsFocusManager::FireFocusOrBlurEvent() checks GetAccService(), Document::setFocusedElement() checks
-    // existingAXObjectCache(), and Document::NotifyFocusedElementChanged() checks ExistingAXObjectCache().
-    if (!page().accessibility_interested())
-        return;
-
-    // The node with the focus is the focused element while an element has it (or the host of a user agent shadow root
-    // it's in, since the tree leaves those out), and the document element — the tree's root — once nothing does.
-    // activeElement falls back to body then, but body isn't focused; Gecko, WebKit, and Blink all put the focus on the
-    // document instead (FocusManager::FocusedDOMNode(), AXObjectCache::focusedObjectForPage(), AXObjectCacheImpl::
-    // FocusedNode()), and the bridges hand the AT the document root when no node is focused.
-    Element const* focused_node = document_element();
-    if (auto const* focused_element = as_if<Element>(focused_area().ptr())) {
-        focused_node = focused_element;
-        while (auto const* shadow_root = as_if<ShadowRoot>(focused_node->root())) {
-            if (!is_user_agent_internal(*shadow_root))
-                break;
-            focused_node = host_of(*shadow_root);
-        }
-    }
-    // Only the top-level traversable's active document reports: the accessibility tree is built from that document
-    // alone (it doesn't descend into iframes yet), so a same-process iframe document's focused element — or its
-    // root, once nothing in it is focused — would name a node the tree doesn't have, and the bridges would drop the
-    // focus altogether. Focus moving into an iframe reports the iframe element instead, which the focus update steps
-    // focus in the top-level document in the same pass. Gecko (FocusManager::FocusedDOMNode()) and WebKit
-    // (AXObjectCache::focusedObjectForPage() asks the focused frame) report the innermost focused node, since their
-    // trees include the child documents; Blink gives each document its own AXObjectCacheImpl, and the browser
-    // stitches the iframe's tree under the iframe element.
-    if (focused_node) {
-        auto navigable = this->navigable();
-        if (navigable && navigable->is_top_level_traversable() && navigable->active_document().ptr() == this)
-            page().client().page_did_change_accessibility_focus(focused_node->unique_id());
-    }
+    as<Document>(*document).page().client().page_did_change_accessibility_focus(node_id);
 }
 
 bool RustFFI::web_html_document_has_header_delivered_csp(Node* document)

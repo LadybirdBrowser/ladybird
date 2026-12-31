@@ -41,7 +41,7 @@ extern "C" {
 GC::ForeignCell* web_page_state_create(Page&, PageClient&);
 
 // Defined in Bindings/Rust/src/page/text_services.rs.
-void web_page_did_focus(DOM::Document&, DOM::Node* focused, u8 services);
+void web_page_set_editing_service_available(GC::ForeignCell&, u8 service, bool is_available);
 void web_page_replace_context_menu_misspelling(GC::ForeignCell&, FlatPtr replacement);
 void web_page_accept_spelling_word(GC::ForeignCell&, FlatPtr word);
 void web_page_forget_accepted_spelling_words(GC::ForeignCell&);
