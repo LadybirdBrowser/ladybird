@@ -110,3 +110,18 @@ TEST_CASE(documents_with_access_a_site_must_not_get_have_keys_of_their_own)
     auto extension_page = create_tab("moz-extension://c0ffee00-0000-4000-8000-000000000001/page.html"sv, IsOriginKeyed::Yes);
     EXPECT(IsolationKey::for_document(extension_page, {}, {}) == IsolationKey { IsolationKey::Extension { MUST(String::from_utf8(uuid)) } });
 }
+
+TEST_CASE(a_document_never_has_the_key_of_a_web_ui_or_extension_that_made_it)
+{
+    auto extension_origin = parse_url("moz-extension://c0ffee00-0000-4000-8000-000000000001/"sv).origin();
+    auto document = create_opaque_tab("data:text/html,page"sv, extension_origin);
+
+    IsolationKey web_ui { IsolationKey::WebUI { "settings"_string } };
+    IsolationKey extension { IsolationKey::Extension { extension_origin.host().serialize() } };
+    IsolationKey sandboxed { IsolationKey::SandboxedOrigin { extension_origin } };
+    for (auto const& key : { web_ui, extension, sandboxed })
+        EXPECT(IsolationKey::for_document(document, extension_origin, key) != key);
+
+    IsolationKey local_files { IsolationKey::LocalFiles {} };
+    EXPECT(IsolationKey::for_document(document, {}, local_files) == local_files);
+}
