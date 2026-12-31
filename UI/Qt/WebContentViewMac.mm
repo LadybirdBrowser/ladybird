@@ -71,15 +71,7 @@ void WebContentView::track_scroll_gesture_as_swipe(Web::MouseEvent const& wheel_
     if (swipes_back ? !can_navigate_back() : !can_navigate_forward())
         return;
 
-    // AppKit keeps the rest of the gesture's scroll events to itself, so nothing else ends the gesture for the
-    // compositor.
-    auto gesture_end = wheel_event.clone_without_browser_data();
-    gesture_end.wheel_delta_x = 0;
-    gesture_end.wheel_delta_y = 0;
-    gesture_end.wheel_tick_120ths_x = 0;
-    gesture_end.wheel_tick_120ths_y = 0;
-    gesture_end.scroll_gesture_phase = Web::ScrollGesturePhase::Ended;
-    enqueue_input_event(AK::move(gesture_end));
+    end_scroll_gesture_for_swipe(wheel_event);
 
     // The swipe navigates if the indicator is all the way in when the fingers lift, rather than when AppKit finds that
     // it succeeded, which it does for a quick flick however short it is and not for a slow swipe that went far enough.

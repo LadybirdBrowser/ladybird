@@ -73,7 +73,7 @@ public:
     {
         if (current == previous || (current != DIRECTMANIPULATION_READY && current != DIRECTMANIPULATION_ENABLED))
             return;
-        switch_to_gesture(Gesture::None);
+        switch_to_gesture(Gesture::None, FingersHaveLifted::Yes);
         if (!m_content_is_transformed || !m_viewport)
             return;
         m_content_is_transformed = false;
@@ -98,7 +98,8 @@ public:
             m_view = nullptr;
         }
 
-        if (m_gesture != Gesture::Pinch) {
+        // The fingers do not stay exactly as far apart during a swipe.
+        if (m_gesture != Gesture::Pinch && !(m_view && m_view->is_swiping())) {
             if (AK::abs(scale / m_scale - 1) > scale_change_that_starts_a_pinch)
                 switch_to_gesture(Gesture::Pinch);
             else if (m_gesture == Gesture::None && offset != m_offset)
@@ -297,14 +298,22 @@ private:
         m_offset = {};
     }
 
-    void switch_to_gesture(Gesture gesture)
+    enum class FingersHaveLifted : u8 {
+        No,
+        Yes,
+    };
+
+    void switch_to_gesture(Gesture gesture, FingersHaveLifted fingers_have_lifted = FingersHaveLifted::No)
     {
         if (gesture == m_gesture)
             return;
         if (m_gesture_has_sent_events) {
-            if (m_gesture == Gesture::Pan)
+            if (m_gesture == Gesture::Pan) {
+                // The view takes the end of a scroll for a lift of the fingers, which is what makes a swipe navigate.
+                if (m_view && fingers_have_lifted == FingersHaveLifted::No)
+                    m_view->cancel_swipe();
                 send_wheel_event(Qt::ScrollEnd, {});
-            else if (m_gesture == Gesture::Pinch)
+            } else if (m_gesture == Gesture::Pinch)
                 send_native_gesture_event(Qt::EndNativeGesture, 0);
         }
         m_gesture = gesture;

@@ -65,6 +65,13 @@ set(TEST_SOURCES
     TestWindowControlButton.cpp
 )
 
+# AppKit tracks swipes itself.
+if (NOT APPLE)
+    list(APPEND TEST_SOURCES
+        TestSwipeNavigation.cpp
+    )
+endif()
+
 # Crash reports are only saved on macOS and Linux.
 if (APPLE OR LINUX)
     list(APPEND TEST_SOURCES

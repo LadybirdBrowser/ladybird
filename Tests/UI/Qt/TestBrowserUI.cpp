@@ -6065,3 +6065,73 @@ TEST_CASE(changing_the_active_tab_during_a_strip_drag_cancels_the_move)
     EXPECT_EQ(window.tab_at(0), first_tab);
     EXPECT_EQ(window.current_tab(), first_tab);
 }
+
+#ifndef AK_OS_MACOS
+static QWidget* swipe_indicator(WebContentView& view)
+{
+    return view.findChild<QWidget*>("LadybirdSwipeIndicator");
+}
+
+static void send_touchpad_scroll(WebContentView& view, Qt::ScrollPhase phase, QPoint pixel_delta)
+{
+    auto position = view.rect().center();
+    QWheelEvent event { position, view.mapToGlobal(position), pixel_delta, {}, Qt::NoButton, Qt::NoModifier, phase, false };
+    QCoreApplication::sendEvent(&view, &event);
+}
+
+static void load_page_with_history_to_go_back_in(WebContentView& view, StringView html)
+{
+    load_html(view, MUST(String::formatted("{}<script>onpopstate = () => document.title = 'Went back'; onload = () => {{ history.pushState(null, '', ''); document.title = 'Ready'; }}</script>", html)));
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16 && view.can_navigate_back() && view.has_frame_at_viewport_size(); }));
+}
+
+TEST_CASE(a_touchpad_swipe_goes_back_once_the_indicator_is_all_the_way_in)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    auto& view = window.view();
+    load_page_with_history_to_go_back_in(view, "<body style='height: 5000px'>"sv);
+
+    // A swipe that turns around before the fingers lift navigates nowhere.
+    send_touchpad_scroll(view, Qt::ScrollBegin, { 40, 0 });
+    EXPECT(QTest::qWaitFor([&] { return swipe_indicator(view) != nullptr; }));
+    send_touchpad_scroll(view, Qt::ScrollUpdate, { 400, 0 });
+    send_touchpad_scroll(view, Qt::ScrollUpdate, { -40, 0 });
+    send_touchpad_scroll(view, Qt::ScrollEnd, {});
+    EXPECT(QTest::qWaitFor([&] { return swipe_indicator(view) == nullptr; }));
+    EXPECT(view.title() == "Ready"_utf16);
+
+    send_touchpad_scroll(view, Qt::ScrollBegin, { 40, 0 });
+    EXPECT(QTest::qWaitFor([&] { return swipe_indicator(view) != nullptr; }));
+    send_touchpad_scroll(view, Qt::ScrollUpdate, { 400, 0 });
+    send_touchpad_scroll(view, Qt::ScrollEnd, {});
+    EXPECT(QTest::qWaitFor([&] { return view.title() == "Went back"_utf16; }));
+}
+
+TEST_CASE(a_touchpad_swipe_does_not_fling_the_page)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    auto& view = window.view();
+    // The page is slow to let go of the gesture, so that the fingers go on for a while before the swipe starts.
+    load_page_with_history_to_go_back_in(view, R"(<body style='height: 50000px'><script>
+        addEventListener('wheel', () => { const start = performance.now(); while (performance.now() - start < 50); }, { once: true, passive: false });
+        onscroll = () => document.title = scrollY;
+    </script>)"sv);
+
+    int distance_sent = 20;
+    send_touchpad_scroll(view, Qt::ScrollBegin, { 30, -20 });
+    EXPECT(QTest::qWaitFor([&] {
+        if (swipe_indicator(view))
+            return true;
+        distance_sent += 20;
+        send_touchpad_scroll(view, Qt::ScrollUpdate, { 30, -20 });
+        return false;
+    }));
+
+    // The page may take a while to catch up with the steps from before the swipe, but only a fling goes farther.
+    auto scrolled_farther_than_the_fingers = [&] { return view.title().to_utf8().to_number<double>().value_or(0) > distance_sent; };
+    EXPECT(!QTest::qWaitFor(scrolled_farther_than_the_fingers, 200));
+    send_touchpad_scroll(view, Qt::ScrollEnd, {});
+}
+#endif
