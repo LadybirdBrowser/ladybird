@@ -58,3 +58,12 @@ test("Turkic ASCII casing at different positions and lengths", () => {
         }
     }
 });
+
+test("case mapping that shrinks or expands the text", () => {
+    for (const count of [1, 16, 1024]) {
+        expect("I\u0307ü".repeat(count).toLocaleLowerCase("tr")).toBe("iü".repeat(count));
+        expect("I\u0301".repeat(count).toLocaleLowerCase("lt")).toBe("i\u0307\u0301".repeat(count));
+        expect("J\u0307\u0301".repeat(count).toLocaleUpperCase("lt")).toBe("J\u0307\u0301".repeat(count));
+        expect("j\u0307\u0301".repeat(count).toLocaleUpperCase("lt")).toBe("J\u0301".repeat(count));
+    }
+});
