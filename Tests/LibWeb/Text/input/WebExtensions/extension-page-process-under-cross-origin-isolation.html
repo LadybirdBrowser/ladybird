@@ -1,17 +1,19 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
 <script>
-    // The pages of an extension share a process, even if a cross-origin isolated page embeds one of them.
+    // A page of an extension that a cross-origin isolated page embeds runs apart from the extension's other pages.
     promiseTest(async () => {
         println(`This page is cross-origin isolated: ${crossOriginIsolated}`);
 
         const pageUrl = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/reports-process.html";
-        const embeddedProcessId = await new Promise(resolve => {
-            addEventListener("message", event => resolve(event.data.processId), { once: true });
+        const { processId: embeddedProcessId, seesBackground } = await new Promise(resolve => {
+            addEventListener("message", event => resolve(event.data), { once: true });
             const frame = document.createElement("iframe");
             frame.src = pageUrl;
             document.body.appendChild(frame);
         });
+
+        println(`The embedded page sees its extension's background window: ${seesBackground}`);
 
         const httpServer = httpTestServer();
         const runId = crypto.randomUUID();

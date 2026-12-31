@@ -199,8 +199,8 @@ public:
     Optional<String> hosted_extension_uuid() const;
     RefPtr<Extension> hosted_extension() const;
     RefPtr<Extension> extension_of_hosted_sandboxed_documents() const;
-    // The process of the browsing session that hosts the pages of the extension with the UUID, if there is one.
-    static RefPtr<WebContentClient> process_hosting_extension(StringView extension_uuid, IsPrivate);
+    // The process of the browsing session that hosts the extension pages with the key, if there is one.
+    static RefPtr<WebContentClient> process_hosting_extension(IsolationKey const&, IsPrivate);
     // A process can take in a tab of an origin only if all it has ever hosted, and so may still hold, is tabs of that
     // origin with their same-site and data: URL iframes. An origin-keyed tab keeps apart from the other origins of
     // its site, so it only joins origin-keyed tabs of its origin, in a process that has not hosted iframes of those
@@ -392,6 +392,7 @@ private:
 
     bool can_host(CanonicalDocument const&, ProcessUse) const;
     void take_isolation_key(IsolationKey const&);
+    RefPtr<Extension> extension_of_hosted_pages() const;
 
     Optional<IsolationKey> m_isolation_key;
     // A process that has hosted local file content may read local files. Site isolation gives such content processes

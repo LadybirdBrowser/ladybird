@@ -47,7 +47,9 @@ struct WEBVIEW_API IsolationKey {
 
     bool operator==(IsolationKey const&) const = default;
 
-    Variant<URL::Site, URL::Origin, SandboxedOrigin, LocalFiles, WebUI, Extension> owner;
+    using Owner = Variant<URL::Site, URL::Origin, SandboxedOrigin, LocalFiles, WebUI, Extension>;
+    Owner owner;
+    bool is_cross_origin_isolated { false };
 };
 
 struct DocumentCreator {

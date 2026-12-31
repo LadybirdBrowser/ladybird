@@ -21,41 +21,52 @@ static bool is_for_a_web_ui_or_extension(IsolationKey const& key)
     return key.owner.has<IsolationKey::WebUI>() || key.owner.has<IsolationKey::Extension>();
 }
 
-Optional<IsolationKey> IsolationKey::for_document(CanonicalDocument const& document, Optional<DocumentCreator> const& creator)
+static Optional<IsolationKey::Owner> owner_for_document(CanonicalDocument const& document, Optional<DocumentCreator> const& creator)
 {
     auto const& url = document.creation_url();
     auto const& origin = document.origin();
     if (origin.is_opaque() && creator.has_value() && creator->isolation_key.has_value() && origin.is_same_origin(creator->origin))
-        return creator->isolation_key;
+        return creator->isolation_key->owner;
 
     auto precursor = origin.precursor_origin();
     if (origin.is_opaque() && !precursor.has_value() && (Web::HTML::url_matches_about_blank(url) || url == URL::about_error()))
         return {};
 
     if (auto const& web_ui_host = document.web_ui_host(); web_ui_host.has_value())
-        return IsolationKey { WebUI { *web_ui_host } };
+        return IsolationKey::WebUI { *web_ui_host };
     if (auto const& extension_uuid = document.extension_uuid(); extension_uuid.has_value())
-        return IsolationKey { Extension { *extension_uuid } };
+        return IsolationKey::Extension { *extension_uuid };
 
     if (document.is_sandboxed_with_content())
-        return IsolationKey { SandboxedOrigin { precursor.value_or(origin) } };
+        return IsolationKey::SandboxedOrigin { precursor.value_or(origin) };
 
     if (document.is_local_file_content() || origin.is_opaque_file_origin() || (!origin.is_opaque() && origin.is_file_origin()))
-        return IsolationKey { LocalFiles {} };
+        return IsolationKey::LocalFiles {};
 
     if (!origin.is_opaque()) {
         if (document.relevant_global_object().agent().agent_cluster_is_origin_keyed())
-            return IsolationKey { origin };
-        return IsolationKey { URL::Site::obtain(origin) };
+            return origin;
+        return URL::Site::obtain(origin);
     }
 
     if (creator.has_value() && creator->isolation_key.has_value() && !is_for_a_web_ui_or_extension(*creator->isolation_key))
-        return creator->isolation_key;
+        return creator->isolation_key->owner;
 
     // NB: An opaque origin doesn't tell us whether its creator was sandboxed.
     if (!precursor.has_value() || (creator.has_value() && creator->origin.is_opaque()))
-        return IsolationKey { origin };
-    return IsolationKey { URL::Site::obtain(*precursor) };
+        return origin;
+    return URL::Site::obtain(*precursor);
+}
+
+Optional<IsolationKey> IsolationKey::for_document(CanonicalDocument const& document, Optional<DocumentCreator> const& creator)
+{
+    auto owner = owner_for_document(document, creator);
+    if (!owner.has_value())
+        return {};
+
+    auto const& agent = document.relevant_global_object().agent();
+    bool const is_cross_origin_isolated = agent.agent_cluster_cross_origin_isolation_mode() != Web::HTML::CrossOriginIsolationMode::None;
+    return IsolationKey { owner.release_value(), is_cross_origin_isolated };
 }
 
 bool IsolationKey::allows_hosting(Optional<IsolationKey> const& key_of_process, CanonicalDocument const& document)

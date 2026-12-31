@@ -325,7 +325,7 @@ TEST_CASE(extension_popup_starts_in_the_process_of_its_extension)
 
     MUST(app->open_extension_sidebar(WebView::ExtensionTabs::window_id_of(*tab).value(), *extension));
     VERIFY(app->panel_id);
-    auto process_of_extension = [&] { return WebView::WebContentClient::process_hosting_extension(extension->uuid(), WebView::IsPrivate::No); };
+    auto process_of_extension = [&] { return WebView::WebContentClient::process_hosting_extension({ WebView::IsolationKey::Extension { extension->uuid() } }, WebView::IsPrivate::No); };
     Core::EventLoop::current().spin_until([&] { return process_of_extension() != nullptr; });
 
     MUST(app->open_extension_popup(*tab, extension->id()));
