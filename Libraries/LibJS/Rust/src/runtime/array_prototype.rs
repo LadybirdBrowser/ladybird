@@ -268,9 +268,8 @@ impl ArrayPrototype {
 
     // 23.1.3.2 Array.prototype.concat ( ...items ), https://tc39.es/ecma262/#sec-array.prototype.concat
     fn concat(vm: &Vm) -> ThrowCompletionOr<Value> {
-        if vm.argument_count() == 1
-            && let Some(result) = try_concat_arrays(vm, vm.this_value(), vm.argument(0))
-        {
+        let arguments = vm.running_execution_context_ref().arguments();
+        if let Some(result) = try_concat_arrays(vm, vm.this_value(), arguments.iter().map(core::cell::Cell::get)) {
             return Ok(result);
         }
 
@@ -278,43 +277,6 @@ impl ArrayPrototype {
         let result = array_species_create_result(vm, &this_object, 0)?;
         let new_array = result.object();
         let concat_spreadable_key = PropertyKey::from(vm.well_known_symbols().is_concat_spreadable);
-
-        // OPTIMIZATION: Reserve once for ordinary arrays and primitive arguments.
-        //               A species constructor could have returned one of the inputs.
-        if let ArraySpeciesResult::Fresh(result_array) = result
-            && can_spread_in_concat(vm, &this_object, &concat_spreadable_key)
-        {
-            let mut all_fast_path_arguments = true;
-            let mut total_length = u64::from(this_object.indexed_array_like_size());
-            for i in 0..vm.argument_count() {
-                let arg = vm.argument(i);
-                if !arg.is_object() {
-                    total_length += 1;
-                    continue;
-                }
-
-                let argument_array = arg.as_object();
-                if !can_spread_in_concat(vm, &argument_array, &concat_spreadable_key) {
-                    all_fast_path_arguments = false;
-                    break;
-                };
-                total_length += u64::from(argument_array.indexed_array_like_size());
-            }
-
-            if all_fast_path_arguments && total_length <= u64::from(value_storage::MAX_CAPACITY) {
-                result_array.reserve_packed_elements(total_length as u32);
-                result_array.indexed_append_dense_elements_of(&this_object);
-                for argument_index in 0..vm.argument_count() {
-                    let arg = vm.argument(argument_index);
-                    if arg.is_object() {
-                        result_array.indexed_append_dense_elements_of(&arg.as_object());
-                    } else {
-                        result_array.indexed_append(arg, DEFAULT_ATTRIBUTES);
-                    }
-                }
-                return Ok(Value::from_object(result_array));
-            }
-        }
 
         let mut n: u64 = 0;
 
@@ -1631,54 +1593,36 @@ pub(crate) fn has_unobservable_element_writes(array: &Object) -> bool {
     array.can_create_array_elements() && !array.has_unallocated_holes() && array.default_array_prototype_chain_intact()
 }
 
-fn is_simple_packed_or_empty_array(array: &Object) -> bool {
-    if !array.is_array_exotic_object()
-        || array.is_array_proxy_target()
-        || array.may_interfere_with_indexed_property_access()
-    {
-        return false;
-    }
-    match array.indexed_storage_kind() {
-        IndexedStorageKind::Packed => true,
-        IndexedStorageKind::None => array.indexed_array_like_size() == 0,
-        _ => false,
-    }
-}
-
-/// Whether concat can copy the elements of `array` directly into its result.
-fn can_spread_in_concat(vm: &Vm, array: &Object, concat_spreadable_key: &PropertyKey) -> bool {
-    if !array.is_simple_dense_array() || array.has_unallocated_holes() {
-        return false;
-    }
-    let realm = array.shape().realm();
-    let shape = array.shape();
-    shape.prototype() == Some(realm.array_prototype())
-        && realm_watchpoints::array_prototypes_have_no_is_concat_spreadable(vm, realm)
-        && (shape.property_count() == 0 || shape.lookup(concat_spreadable_key).is_none())
-}
-
-/// Concatenate two packed or empty arrays without invoking user code. The initial shape
-/// rules out own constructor and @@isConcatSpreadable properties and gives both arrays
+/// Concatenate dense arrays and primitives without invoking user code. The initial shape
+/// rules out own constructor and @@isConcatSpreadable properties and gives the arrays
 /// the current realm's %Array.prototype%.
-pub(crate) fn try_concat_arrays(vm: &Vm, receiver: Value, argument: Value) -> Option<Value> {
-    if !receiver.is_object() || !argument.is_object() {
+pub(crate) fn try_concat_arrays(
+    vm: &Vm,
+    receiver: Value,
+    arguments: impl Iterator<Item = Value> + Clone,
+) -> Option<Value> {
+    if !receiver.is_object() {
         return None;
     }
     let realm = vm.current_realm()?;
     let shape = realm.intrinsics().new_array_shape_if_created()?;
-    let left = receiver.as_object();
-    let right = argument.as_object();
-    if left.shape() != shape
-        || right.shape() != shape
-        || !is_simple_packed_or_empty_array(&left)
-        || !is_simple_packed_or_empty_array(&right)
-    {
-        return None;
+    let parts = core::iter::once(receiver).chain(arguments);
+    let mut length = 0u32;
+    let mut kind = IndexedStorageKind::Packed;
+    for part in parts.clone() {
+        if !part.is_object() {
+            length = length.checked_add(1)?;
+            continue;
+        }
+        let array = part.as_object();
+        if array.shape() != shape || !array.is_simple_dense_array() || array.has_unallocated_holes() {
+            return None;
+        }
+        if array.indexed_storage_kind() == IndexedStorageKind::Holey {
+            kind = IndexedStorageKind::Holey;
+        }
+        length = length.checked_add(array.indexed_array_like_size())?;
     }
-    // NB: The builtin makes the arrays that are too long.
-    let length = left
-        .indexed_array_like_size()
-        .checked_add(right.indexed_array_like_size())?;
     if length > value_storage::MAX_CAPACITY
         || !realm_watchpoints::array_species_is_unchanged(vm, realm)
         || !realm_watchpoints::array_prototypes_have_no_is_concat_spreadable(vm, realm)
@@ -1686,10 +1630,24 @@ pub(crate) fn try_concat_arrays(vm: &Vm, receiver: Value, argument: Value) -> Op
         return None;
     }
 
-    // SAFETY: Only the elements of the new array are written.
-    let result = Array::create_with_elements(vm, realm, |defer_gc| unsafe {
-        left.with_dense_elements(|left| {
-            right.with_dense_elements(|right| NewElements::packed(vm, defer_gc, &[left, right]))
+    let result = Array::create_with_elements(vm, realm, |defer_gc| {
+        NewElements::dense_with(vm, defer_gc, length as usize, |destination| {
+            let mut offset = 0;
+            for part in parts {
+                if part.is_object() {
+                    // SAFETY: Only the elements of the new array are written.
+                    unsafe {
+                        part.as_object().with_dense_elements(|values| {
+                            destination[offset..offset + values.len()].copy_from_slice(values);
+                            offset += values.len();
+                        });
+                    }
+                } else {
+                    destination[offset] = part;
+                    offset += 1;
+                }
+            }
+            kind
         })
     });
     Some(Value::from_object(result))
