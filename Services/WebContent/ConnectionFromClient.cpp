@@ -4041,52 +4041,16 @@ void ConnectionFromClient::copy_context_menu_image(Web::PageId page_id)
         page->page().copy_context_menu_image();
 }
 
-void ConnectionFromClient::toggle_media_play_state(Web::PageId page_id)
+void ConnectionFromClient::run_media_context_menu_action(Web::PageId page_id, Web::MediaContextMenuAction action)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().toggle_media_play_state();
+        page->page().run_media_context_menu_action(action);
 }
 
-void ConnectionFromClient::toggle_media_mute_state(Web::PageId page_id)
+void ConnectionFromClient::set_media_context_menu_playback_rate(Web::PageId page_id, double playback_rate)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().toggle_media_mute_state();
-}
-
-void ConnectionFromClient::toggle_media_loop_state(Web::PageId page_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().toggle_media_loop_state();
-}
-
-void ConnectionFromClient::toggle_media_statistics_state(Web::PageId page_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().toggle_media_statistics_state();
-}
-
-void ConnectionFromClient::set_media_playback_rate(Web::PageId page_id, double playback_rate)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().set_media_playback_rate(playback_rate);
-}
-
-void ConnectionFromClient::toggle_media_fullscreen_state(Web::PageId page_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().toggle_media_fullscreen_state();
-}
-
-void ConnectionFromClient::toggle_media_picture_in_picture_state(Web::PageId page_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().toggle_media_picture_in_picture_state();
-}
-
-void ConnectionFromClient::toggle_media_controls_state(Web::PageId page_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().toggle_media_controls_state();
+        page->page().set_media_context_menu_playback_rate(playback_rate);
 }
 
 void ConnectionFromClient::set_system_time_zone(Utf16String time_zone)

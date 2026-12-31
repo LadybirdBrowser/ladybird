@@ -105,11 +105,6 @@ public:
     void compositor_process_reconnected(bool replaced_another_connection);
     void compositor_process_lost();
 
-    void toggle_media_play_state();
-    void toggle_media_mute_state();
-    void toggle_media_loop_state();
-    void toggle_media_controls_state();
-
     void set_geolocation_emulated_position(WebView::GeolocationPositionData const&, Optional<u16> error_code);
     void geolocation_position_response(u64 request_id, WebView::GeolocationPositionData const&, Optional<u16> error_code);
     Optional<URL::URL> generate_text_fragment_url(u64 generation_id);

@@ -208,7 +208,7 @@ endpoint HubServer
     view_ignore_misspelling(u64 view_id, Utf16String word) =|
     view_learn_misspelling(u64 view_id, Utf16String word) =|
     view_do_context_menu_navigation_action(u64 view_id, u64 context_menu_id, WebView::ContextMenuNavigationTarget target, WebView::ContextMenuNavigationAction action) =|
-    view_do_context_menu_media_action(u64 view_id, WebView::ContextMenuMediaAction action) =|
+    view_do_context_menu_media_action(u64 view_id, Web::MediaContextMenuAction action) =|
     view_copy_context_menu_image(u64 view_id) =|
     view_bookmark_menu_items(u64 view_id, u64 request_id, String bookmark_id) => (Vector<WebView::ExtensionMenu> menus)
     view_tab_menu_items(u64 view_id, u64 request_id) => (Vector<WebView::ExtensionMenu> menus)

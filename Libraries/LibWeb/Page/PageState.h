@@ -20,6 +20,21 @@ struct TranslationLanguageSampleABI {
     FlatPtr text;
 };
 
+// What the context menu of a media element shows of it.
+struct MediaContextMenuABI {
+    bool is_video;
+    bool is_playing;
+    bool is_muted;
+    bool has_user_agent_controls;
+    bool is_looping;
+    bool is_showing_statistics;
+    bool is_fullscreen;
+    bool is_picture_in_picture;
+    bool can_enter_picture_in_picture;
+    bool ignores_playback_rate;
+    double playback_rate;
+};
+
 extern "C" {
 // Defined in Bindings/Rust/src/page/state.rs.
 GC::ForeignCell* web_page_state_create(Page&, PageClient&);
@@ -45,6 +60,11 @@ void web_page_container_unfullscreen_complete(GC::ForeignCell&, HTML::CrossProce
 // Defined in Bindings/Rust/src/page/geolocation.rs.
 void web_page_receive_geolocation_position(GC::ForeignCell&, u64 id, Geolocation::GeolocationPositionResult const*);
 void web_page_set_emulated_position_data(GC::ForeignCell&, Geolocation::GeolocationPositionResult const*);
+
+// Defined in Bindings/Rust/src/page/media_context_menu.rs.
+MediaContextMenuABI web_page_open_media_context_menu(DOM::Node&);
+void web_page_run_media_context_menu_action(GC::ForeignCell&, MediaContextMenuAction);
+void web_page_set_media_context_menu_playback_rate(GC::ForeignCell&, double playback_rate);
 
 // Defined in Bindings/Rust/src/page/media_elements.rs.
 bool web_html_document_is_playing_audio(DOM::Document&);

@@ -1154,18 +1154,11 @@ fn handle_event(main_thread: &mut MainThread<'_>, host: NodeRef, event: EventRef
     event.set_the_canceled_flag();
 }
 
-fn set_showing_statistics(main_thread: &mut MainThread<'_>, host: NodeRef, shows: bool) {
+pub(crate) fn set_showing_statistics(main_thread: &mut MainThread<'_>, host: NodeRef, shows: bool) {
     if shows_statistics(host) != shows {
         media_core(&host).set(MEDIA_SHOWS_STATISTICS, shows);
         update(main_thread, host);
     }
-}
-
-/// See [`set_showing_statistics`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_set_showing_statistics(element: EntryNode<'_>, shows: bool) {
-    let (mut main_thread, element) = element.enter();
-    set_showing_statistics(&mut main_thread, element, shows);
 }
 
 /// Notes whether the user uses the browser's controls over the Picture-in-Picture window whose player `player` is.

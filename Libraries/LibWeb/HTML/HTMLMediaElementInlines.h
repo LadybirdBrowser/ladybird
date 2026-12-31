@@ -42,23 +42,7 @@ enum class MediaReadyState : u8 {
 MediaReadyState media_ready_state(HTMLMediaElement const&);
 bool is_media_blocked(HTMLMediaElement const&);
 
-bool is_media_potentially_playing(HTMLMediaElement const&);
-void play_media_from_user_interaction(HTMLMediaElement&);
 void pause_media(HTMLMediaElement&);
-
-double media_playback_rate(HTMLMediaElement const&);
-bool can_change_media_playback_rate(HTMLMediaElement const&);
-void set_media_playback_rate_from_user(HTMLMediaElement&, double);
-
-bool is_media_muted(HTMLMediaElement const&);
-void set_media_muted(HTMLMediaElement&, bool);
-
-// Defined in Bindings/Rust/src/html/html_media_element.rs.
-extern "C" {
-bool web_rust_html_media_element_has_video_track(DOM::Node const&);
-}
-
-bool is_media_showing_statistics(HTMLMediaElement const&);
 
 CORSSettingAttribute media_cors_setting(HTMLMediaElement const&);
 bool media_data_is_cors_cross_origin(HTMLMediaElement const&);

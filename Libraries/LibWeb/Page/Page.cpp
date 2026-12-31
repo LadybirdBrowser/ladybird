@@ -1793,112 +1793,14 @@ void Page::copy_context_menu_image()
     client().page_did_insert_clipboard_item({ move(representations) }, "unspecified"sv, {});
 }
 
-void Page::did_request_media_context_menu(UniqueNodeID media_id, HTML::CrossProcessId local_root_id, HTML::CrossProcessId navigable_id, CSSPixelPoint position, ByteString const& target, unsigned modifiers, MediaContextMenu const& menu, Optional<HTML::PreparedNavigationDescriptor> navigation, HTML::ResourceRequestSettings const& request_settings, String extension_options)
+void Page::run_media_context_menu_action(MediaContextMenuAction action)
 {
-    m_media_context_menu_element_id = media_id;
-    client().page_did_request_media_context_menu(local_root_id, navigable_id, position, target, modifiers, menu, move(navigation), request_settings, move(extension_options));
+    web_page_run_media_context_menu_action(state(), action);
 }
 
-void Page::toggle_media_play_state()
+void Page::set_media_context_menu_playback_rate(double playback_rate)
 {
-    auto media_element = media_context_menu_element();
-    if (!media_element)
-        return;
-
-    if (HTML::is_media_potentially_playing(*media_element))
-        HTML::pause_media(*media_element);
-    else
-        HTML::play_media_from_user_interaction(*media_element);
-}
-
-void Page::toggle_media_mute_state()
-{
-    auto media_element = media_context_menu_element();
-    if (!media_element)
-        return;
-
-    // AD-HOC: An execution context is required for Promise creation hooks.
-    HTML::TemporaryExecutionContext execution_context { media_element->document().relevant_settings_object() };
-
-    HTML::set_media_muted(*media_element, !HTML::is_media_muted(*media_element));
-}
-
-void Page::toggle_media_loop_state()
-{
-    auto media_element = media_context_menu_element();
-    if (!media_element)
-        return;
-
-    // AD-HOC: An execution context is required for Promise creation hooks.
-    HTML::TemporaryExecutionContext execution_context { media_element->document().relevant_settings_object() };
-
-    if (media_element->has_attribute(HTML::AttributeNames::loop))
-        media_element->remove_attribute(HTML::AttributeNames::loop);
-    else
-        media_element->set_attribute_value(HTML::AttributeNames::loop, Utf16String {});
-}
-
-void Page::toggle_media_statistics_state()
-{
-    auto media_element = media_context_menu_element();
-    if (!media_element || !is<HTML::HTMLVideoElement>(*media_element))
-        return;
-
-    DOM::RustFFI::rust_html_media_set_showing_statistics(media_element.ptr(), !HTML::is_media_showing_statistics(*media_element));
-}
-
-void Page::set_media_playback_rate(double playback_rate)
-{
-    auto media_element = media_context_menu_element();
-    if (!media_element)
-        return;
-
-    HTML::set_media_playback_rate_from_user(*media_element, playback_rate);
-}
-
-void Page::toggle_media_fullscreen_state()
-{
-    auto media_element = media_context_menu_element();
-    if (!media_element)
-        return;
-
-    HTML::TemporaryExecutionContext execution_context { media_element->document().relevant_settings_object() };
-    DOM::RustFFI::rust_dom_toggle_fullscreen(media_element.ptr());
-}
-
-void Page::toggle_media_picture_in_picture_state()
-{
-    auto* video_element = as_if<HTML::HTMLVideoElement>(media_context_menu_element().ptr());
-    if (!video_element)
-        return;
-
-    auto& document = video_element->document();
-    if (video_element->is_picture_in_picture_element()) {
-        picture_in_picture_controller().enqueue_exit(document, nullptr);
-        return;
-    }
-
-    // AD-HOC: An execution context is required for Promise creation hooks.
-    HTML::TemporaryExecutionContext execution_context { document.relevant_settings_object() };
-
-    // The request is the page's own, so a page that has changed since the menu opened can still reject it.
-    auto promise = WebIDL::create_promise_for(document.relevant_settings_object());
-    WebIDL::mark_promise_as_handled(promise);
-    HTML::request_picture_in_picture(*video_element, promise);
-}
-
-void Page::toggle_media_controls_state()
-{
-    auto media_element = media_context_menu_element();
-    if (!media_element)
-        return;
-
-    HTML::TemporaryExecutionContext execution_context { media_element->document().relevant_settings_object() };
-
-    if (media_element->has_attribute(HTML::AttributeNames::controls))
-        media_element->remove_attribute(HTML::AttributeNames::controls);
-    else
-        media_element->set_attribute_value(HTML::AttributeNames::controls, Utf16String {});
+    web_page_set_media_context_menu_playback_rate(state(), playback_rate);
 }
 
 // The browser's controls over a Picture-in-Picture window keep the controls of the player that its page shows up while
@@ -1915,21 +1817,6 @@ void Page::set_picture_in_picture_window_controls_in_use(bool in_use)
         DOM::RustFFI::rust_html_media_set_picture_in_picture_window_controls_in_use(&media_element, in_use);
         return TraversalDecision::Continue;
     });
-}
-
-GC::Ptr<HTML::HTMLMediaElement> Page::media_context_menu_element()
-{
-    if (!m_media_context_menu_element_id.has_value())
-        return nullptr;
-
-    auto* dom_node = DOM::Node::from_unique_id(*m_media_context_menu_element_id);
-    if (dom_node == nullptr)
-        return nullptr;
-
-    if (!is<HTML::HTMLMediaElement>(dom_node))
-        return nullptr;
-
-    return static_cast<HTML::HTMLMediaElement*>(dom_node);
 }
 
 void Page::set_user_style(Utf16String source)

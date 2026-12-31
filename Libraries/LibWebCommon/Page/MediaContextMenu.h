@@ -25,6 +25,17 @@ struct MediaContextMenu {
     Optional<double> playback_rate;
 };
 
+// Mirrored in LibWeb's Bindings/Rust/src/page/media_context_menu.rs.
+enum class MediaContextMenuAction : u8 {
+    TogglePlay,
+    ToggleMute,
+    ToggleControls,
+    ToggleLoop,
+    ToggleStatistics,
+    TogglePictureInPicture,
+    ToggleFullscreen,
+};
+
 }
 
 #include <LibWebCommon/Page/MediaContextMenuCodecs.h>

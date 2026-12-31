@@ -6294,6 +6294,7 @@ pub enum MediaFlag {
     PlaysMediaStream,
     /// https://html.spec.whatwg.org/multipage/media.html#show-poster-flag
     ShowPoster,
+    ShowsStatistics,
 }
 
 impl MediaFlag {
@@ -6308,6 +6309,7 @@ impl MediaFlag {
             MediaFlag::HasSelectedPreferredVideoTrack => crate::html::media::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK,
             MediaFlag::PlaysMediaStream => crate::html::media::MEDIA_PLAYS_MEDIA_STREAM,
             MediaFlag::ShowPoster => crate::html::media::MEDIA_SHOW_POSTER,
+            MediaFlag::ShowsStatistics => crate::html::media::MEDIA_SHOWS_STATISTICS,
         }
     }
 }
@@ -6504,6 +6506,17 @@ pub fn queue_media_time_update_event_if_due(cx: impl OnMainThread, this: &NodeCe
 /// https://html.spec.whatwg.org/multipage/media.html#potentially-playing
 pub fn media_is_potentially_playing(cx: impl OnMainThread, this: &NodeCell) -> bool {
     media_core_of(cx, this).potentially_playing()
+}
+
+/// Whether the assigned media provider object of `this`, a media element, is a MediaStream.
+pub fn media_plays_a_media_stream(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    media_core_of(cx, this).has_media_stream_provider()
+}
+
+/// Shows or hides the statistics of `this`, a video element.
+pub fn set_shows_media_statistics(cx: impl OnMainThread, this: &NodeCell, shows: bool) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    crate::html::media_controls::set_showing_statistics(&mut main_thread, element, shows);
 }
 
 /// Decides whether the video sink of `this`, a media element, ticks in a rendering update, which may have laid its

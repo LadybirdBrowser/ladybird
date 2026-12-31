@@ -17,9 +17,6 @@
 namespace Web::HTML {
 
 extern "C" {
-// Defined in Bindings/Rust/src/html/html_video_element.rs.
-void web_rust_html_video_element_request_picture_in_picture(DOM::Node*, WebIDL::Promise*);
-
 // Declared in Bindings/Rust/src/html/html_video_element.rs.
 bool web_html_video_element_has_picture_in_picture_support(HTMLVideoElement*);
 void web_html_video_element_enqueue_picture_in_picture_request(HTMLVideoElement*, WebIDL::Promise*);
@@ -42,20 +39,6 @@ Optional<Gfx::Size<u32>> natural_video_media_size(HTMLVideoElement const& video)
     if (!DOM::RustFFI::rust_html_video_element_natural_media_size(&video, &width, &height))
         return {};
     return Gfx::Size<u32> { width, height };
-}
-
-void request_picture_in_picture(HTMLVideoElement& video, GC::Ref<WebIDL::Promise> promise)
-{
-    web_rust_html_video_element_request_picture_in_picture(&video, promise.ptr());
-}
-
-// NB: These are the checks of requestPictureInPicture() that come before the one for user activation.
-bool can_enter_picture_in_picture(HTMLVideoElement const& video)
-{
-    return video.document().picture_in_picture_enabled()
-        && media_ready_state(video) != MediaReadyState::HaveNothing
-        && web_rust_html_media_element_has_video_track(video)
-        && !video.has_attribute(AttributeNames::disablepictureinpicture);
 }
 
 GC::Ptr<PictureInPicture::PictureInPictureWindow> picture_in_picture_window(HTMLVideoElement const& video)

@@ -811,8 +811,7 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
         }
     } else if (is<HTML::HTMLMediaElement>(*context_menu_node)) {
         auto& media_element = as<HTML::HTMLMediaElement>(*context_menu_node);
-        auto* video_element = as_if<HTML::HTMLVideoElement>(*context_menu_node);
-        auto is_video = video_element != nullptr;
+        auto state = web_page_open_media_context_menu(media_element);
 
         // A media element without a source, or one whose source does not resolve against the document's base
         // URL, has no URL to open or copy.
@@ -822,19 +821,17 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
 
         Page::MediaContextMenu menu {
             .media_url = move(media_url),
-            .is_video = is_video,
-            .is_playing = HTML::is_media_potentially_playing(media_element),
-            .is_muted = HTML::is_media_muted(media_element),
-            .has_user_agent_controls = media_element.has_attribute(HTML::AttributeNames::controls),
-            .is_looping = media_element.has_attribute(HTML::AttributeNames::loop),
-            .is_showing_statistics = HTML::is_media_showing_statistics(media_element),
-            .is_fullscreen = is_video && media_element.is_fullscreen_element(),
-            .is_picture_in_picture = media_element.is_picture_in_picture_element(),
-            .can_enter_picture_in_picture = is_video && HTML::can_enter_picture_in_picture(*video_element),
-            .playback_rate = {},
+            .is_video = state.is_video,
+            .is_playing = state.is_playing,
+            .is_muted = state.is_muted,
+            .has_user_agent_controls = state.has_user_agent_controls,
+            .is_looping = state.is_looping,
+            .is_showing_statistics = state.is_showing_statistics,
+            .is_fullscreen = state.is_fullscreen,
+            .is_picture_in_picture = state.is_picture_in_picture,
+            .can_enter_picture_in_picture = state.can_enter_picture_in_picture,
+            .playback_rate = state.ignores_playback_rate ? Optional<double> {} : state.playback_rate,
         };
-        if (HTML::can_change_media_playback_rate(media_element))
-            menu.playback_rate = HTML::media_playback_rate(media_element);
 
         Optional<BlobURLForContextMenu> blob_url;
         if (auto fetched_url = HTML::media_fetched_url(media_element); fetched_url.has_value())
@@ -845,7 +842,7 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
             return HTML::prepare_navigation_from_document(media_element.document(), url.value_or(current_src), ReferrerPolicy::ReferrerPolicy::EmptyString);
         });
         m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Media, .target = media_element, .position = page_viewport_position, .media = menu });
-        m_navigable->page().did_request_media_context_menu(media_element.unique_id(), local_root_id, m_navigable->id(), page_viewport_position, "", modifiers, menu, move(navigation), { .cors_setting = HTML::media_cors_setting(media_element) }, move(extension_options));
+        m_navigable->page().client().page_did_request_media_context_menu(local_root_id, m_navigable->id(), page_viewport_position, "", modifiers, menu, move(navigation), { .cors_setting = HTML::media_cors_setting(media_element) }, move(extension_options));
     } else {
         ContextMenuText text;
         web_page_pointers_select_text_for_context_menu(pointers(), menu, nullptr, text);

@@ -7219,41 +7219,16 @@ void ViewImplementation::do_context_menu_navigation_action(u64 context_menu_id, 
     }
 }
 
-void ViewImplementation::do_context_menu_media_action(ContextMenuMediaAction action)
+void ViewImplementation::do_context_menu_media_action(Web::MediaContextMenuAction action)
 {
-    if (!m_media_context_menu_page || !m_media_context_menu_page->is_open())
-        return;
-
-    auto& page = *m_media_context_menu_page;
-    switch (action) {
-    case ContextMenuMediaAction::TogglePlay:
-        page.async_toggle_media_play_state();
-        break;
-    case ContextMenuMediaAction::ToggleMute:
-        page.async_toggle_media_mute_state();
-        break;
-    case ContextMenuMediaAction::ToggleControls:
-        page.async_toggle_media_controls_state();
-        break;
-    case ContextMenuMediaAction::ToggleLoop:
-        page.async_toggle_media_loop_state();
-        break;
-    case ContextMenuMediaAction::ToggleStatistics:
-        page.async_toggle_media_statistics_state();
-        break;
-    case ContextMenuMediaAction::TogglePictureInPicture:
-        page.async_toggle_media_picture_in_picture_state();
-        break;
-    case ContextMenuMediaAction::ToggleFullscreen:
-        page.async_toggle_media_fullscreen_state();
-        break;
-    }
+    if (m_media_context_menu_page && m_media_context_menu_page->is_open())
+        m_media_context_menu_page->async_run_media_context_menu_action(action);
 }
 
 void ViewImplementation::set_context_menu_media_playback_rate(double playback_rate)
 {
     if (m_media_context_menu_page && m_media_context_menu_page->is_open())
-        m_media_context_menu_page->async_set_media_playback_rate(playback_rate);
+        m_media_context_menu_page->async_set_media_context_menu_playback_rate(playback_rate);
 }
 
 void ViewImplementation::request_context_menu_dictionary_lookup(Function<void(Optional<DictionaryLookup> const&)> on_complete)

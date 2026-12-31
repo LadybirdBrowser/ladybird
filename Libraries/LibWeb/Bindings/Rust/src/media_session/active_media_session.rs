@@ -18,7 +18,7 @@ use libfetch_rust::infrastructure::http::request::{CredentialsMode, Destination,
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{CellRoot, GcRefCell, GcWeak, MarkedVec, Trace, Vm};
 use liburl_rust::Url;
-use libweb_rust::dom::bindings::{self as dom_bindings, MediaFlag, MediaNumber, MediaProviderKind, MediaSteps};
+use libweb_rust::dom::bindings::{self as dom_bindings, MediaFlag, MediaNumber, MediaSteps};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_directory::{live_node_from_unique_id, unique_id_of};
 use libweb_rust::domurl;
@@ -204,13 +204,6 @@ fn media_element(vm: &Vm, id: i64) -> Option<DomNode> {
     live_node_from_unique_id(on_main_thread(vm), id).map(DomNode::from)
 }
 
-fn has_media_stream_provider(vm: &Vm, element: &NodeCell) -> bool {
-    matches!(
-        dom_bindings::media_src_object(on_main_thread(vm), element),
-        Some((MediaProviderKind::MediaStream, _))
-    )
-}
-
 fn duration_of(vm: &Vm, element: &NodeCell) -> f64 {
     dom_bindings::media_number(on_main_thread(vm), element, MediaNumber::Duration)
 }
@@ -218,7 +211,7 @@ fn duration_of(vm: &Vm, element: &NodeCell) -> f64 {
 fn is_audible_and_controllable(vm: &Vm, element: &NodeCell) -> bool {
     dom_bindings::media_flag(on_main_thread(vm), element, MediaFlag::IsPlayingAudio)
         && duration_of(vm, element) >= 5.0
-        && !has_media_stream_provider(vm, element)
+        && !dom_bindings::media_plays_a_media_stream(on_main_thread(vm), element)
 }
 
 fn can_have_the_active_session(document: &CppDocument) -> bool {
@@ -341,7 +334,7 @@ fn update_active_document(vm: &Vm, active_session: &ActiveMediaSession) {
         entry.audible_and_controllable &= is_audible_and_controllable(vm, element.cell());
         unique_id_of(on_main_thread(vm), document.cell()) == entry.document
             && can_have_the_active_session(&document)
-            && !has_media_stream_provider(vm, element.cell())
+            && !dom_bindings::media_plays_a_media_stream(on_main_thread(vm), element.cell())
     });
 
     let document = controlled_elements

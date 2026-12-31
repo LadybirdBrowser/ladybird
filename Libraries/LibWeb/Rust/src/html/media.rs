@@ -3013,12 +3013,6 @@ fn release_playback(core: &MediaCore) {
     core.playback_manager.clear();
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_play_element(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    play_element(&mut main_thread, element);
-}
-
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-pause
 pub(crate) fn pause(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // 1. If the media element's networkState attribute has the value NETWORK_EMPTY, invoke the media element's
@@ -3036,13 +3030,6 @@ pub(crate) fn pause(main_thread: &mut MainThread<'_>, element: NodeRef) {
 pub extern "C" fn rust_html_media_pause(element: EntryNode<'_>) {
     let (mut main_thread, element) = element.enter();
     pause(&mut main_thread, element);
-}
-
-/// Sets the playback rate of `element` as the user asked for it, leaving it unchanged if the rate is unsupported.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_set_playback_rate_from_user(element: EntryNode<'_>, playback_rate: f64) {
-    let (mut main_thread, element) = element.enter();
-    let _ = set_playback_rate(&mut main_thread, element, playback_rate);
 }
 
 fn dispatch_time_update_event(main_thread: &mut MainThread<'_>, element: NodeRef) {
@@ -3071,12 +3058,6 @@ pub(crate) fn fast_seek(main_thread: &mut MainThread<'_>, element: NodeRef, time
 pub(super) fn seek_from_media_controls(main_thread: &mut MainThread<'_>, element: NodeRef, time: f64) {
     set_current_time(main_thread, element, time);
     media_core(&element).set(MEDIA_PREVENT_NEXT_LOOP_WHILE_PAUSED, true);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_set_muted(element: EntryNode<'_>, muted: bool) {
-    let (mut main_thread, element) = element.enter();
-    set_muted(&mut main_thread, element, muted);
 }
 
 #[unsafe(no_mangle)]
