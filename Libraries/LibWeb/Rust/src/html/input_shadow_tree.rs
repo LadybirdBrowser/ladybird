@@ -1051,7 +1051,7 @@ pub(crate) fn suggestions_source_element(main_thread: &MainThread<'_>, input: No
 
 // NB: A native slider marks the values its suggestions source element suggests with ticks below its track, at the
 //     positions the center of its thumb takes for them.
-fn update_slider_ticks(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn update_slider_ticks(main_thread: &mut MainThread<'_>, input: NodeRef) {
     let Some(parts) = shadow_parts(input) else {
         return;
     };
@@ -1074,11 +1074,14 @@ fn update_slider_ticks(main_thread: &mut MainThread<'_>, input: NodeRef) {
             if node.class_id() != NodeClassId::HTMLOptionElement || option::is_disabled(main_thread, node) {
                 continue;
             }
-            let value = input::convert_string_to_number(type_state, &option::value(main_thread, node).to_utf16());
+            let text = option::value(main_thread, node);
+            let text = text.to_utf16();
+            let value = input::convert_string_to_number(type_state, &text);
             if let Some(value) = value
                 && value >= minimum
                 && value <= maximum
                 && maximum > minimum
+                && !input::is_number_mismatching_step(main_thread, input, &text, value)
             {
                 positions.push((value - minimum) / (maximum - minimum) * 100.0);
             }
