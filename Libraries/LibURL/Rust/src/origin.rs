@@ -106,11 +106,16 @@ impl Origin {
     pub fn new_opaque(kind: OpaqueOriginKind) -> Self {
         let mut nonce = Nonce::default();
         ak::fill_with_random(&mut nonce);
-        Self::Opaque {
-            nonce,
-            kind,
-            precursor: None,
-        }
+
+        // NB: The precursor of a file: URL's opaque origin is the tuple origin that the URL would otherwise have.
+        let precursor = (kind == OpaqueOriginKind::File).then(|| Tuple {
+            scheme: "file".to_owned(),
+            host: empty_host(),
+            port: None,
+            domain: None,
+        });
+
+        Self::Opaque { nonce, kind, precursor }
     }
 
     fn new_tuple(scheme: &str, host: Host, port: Option<u16>) -> Self {

@@ -11,9 +11,9 @@
 
 namespace URL {
 
-Origin Origin::create_opaque(OpaqueData::Type type)
+Origin Origin::create_opaque()
 {
-    return Origin { OpaqueData { get_random<OpaqueData::Nonce>(), type } };
+    return Origin { OpaqueData { get_random<OpaqueData::Nonce>(), OpaqueData::Type::Standard } };
 }
 
 // https://whatpr.org/html/13110/browsers.html#create-an-opaque-origin
@@ -45,6 +45,8 @@ Origin::Origin(Optional<String> const& scheme, Host const& host, Optional<u16> p
 // https://whatpr.org/html/13110/browsers.html#concept-origin-precursor
 Optional<Origin> Origin::precursor_origin() const
 {
+    if (!is_opaque())
+        return {};
     auto const& precursor = opaque_data().precursor;
     if (!precursor.has_value())
         return {};

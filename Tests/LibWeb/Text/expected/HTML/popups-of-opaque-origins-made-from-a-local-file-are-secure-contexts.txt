@@ -1,0 +1,3 @@
+page: file: true
+popup of a data: iframe: true
+popup of a sandboxed srcdoc iframe: true
