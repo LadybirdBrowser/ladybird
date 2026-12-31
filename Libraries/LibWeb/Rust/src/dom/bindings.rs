@@ -321,7 +321,7 @@ use crate::html::navigable::{
     self as html_navigable, ActivateTab, LocalNavigableRef, NavigableRef, NavigateParams, OngoingNavigation,
     SecurityError, WindowType,
 };
-use crate::html::navigable_container::node_navigable;
+use crate::html::navigable_container::{content_navigable, node_navigable};
 use crate::html::option;
 pub use crate::html::option::OptionMember;
 use crate::html::options_collection;
@@ -2264,6 +2264,18 @@ pub fn document_support_light_and_dark_color_schemes(cx: impl OnMainThread, this
 /// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks
 pub fn document_set_ready_for_post_load_tasks(cx: impl OnMainThread, this: &NodeCell, ready: bool) {
     crate::dom::document::set_ready_for_post_load_tasks(node(cx, this), ready);
+}
+
+/// Runs `steps` with the active document of each navigable container in the document that this process hosts.
+pub fn for_each_content_document(cx: impl OnMainThread, this: &NodeCell, mut steps: impl FnMut(&NodeCell)) {
+    for container in node(cx, this).descendants() {
+        if let Some(document) = content_navigable(container)
+            .and_then(NavigableRef::as_local)
+            .and_then(LocalNavigableRef::active_document)
+        {
+            steps(document.cell());
+        }
+    }
 }
 
 /// Runs `steps` when the document becomes active, inactive, visible or hidden, for as long as the returned value lives.

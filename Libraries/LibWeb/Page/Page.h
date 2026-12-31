@@ -93,7 +93,6 @@
 #include <LibWebCommon/HTML/WebViewHints.h>
 #include <LibWebCommon/HTML/WindowType.h>
 #include <LibWebCommon/HTML/WorkerAgentForward.h>
-#include <LibWebCommon/IndexedDB/TransactionChanges.h>
 #include <LibWebCommon/Page/CompositorContextId.h>
 #include <LibWebCommon/Page/ContextMenuForInputEventsTarget.h>
 #include <LibWebCommon/Page/EventResult.h>
@@ -864,7 +863,7 @@ public:
     virtual void page_did_retain_blob_url_token([[maybe_unused]] HTML::CrossProcessId navigable_id, [[maybe_unused]] URL::BlobURLEntry::Token token) { }
     virtual Optional<FileAPI::SerializedBlobURLEntry> page_did_request_blob_url_entry([[maybe_unused]] Utf16String const& url, [[maybe_unused]] Optional<URL::BlobURLEntry::Token> token) { return {}; }
     virtual Optional<URL::Origin> page_did_request_blob_url_entry_origin([[maybe_unused]] Utf16String const& url) { return {}; }
-    virtual void page_did_update_indexed_database([[maybe_unused]] String const& url, [[maybe_unused]] IndexedDB::TransactionChanges const&) { }
+    virtual void page_did_update_indexed_database([[maybe_unused]] String const& update) { }
     struct NewWebViewResult {
         GC::Ptr<Page> page;
         String window_handle;

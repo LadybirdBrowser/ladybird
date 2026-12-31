@@ -70,6 +70,8 @@ unsafe extern "C" {
     );
     fn web_page_client_page_did_notify_about_user_activation(page_client: *mut c_void, document: *mut c_void);
     fn web_page_client_is_headless(page_client: *mut c_void) -> bool;
+    fn web_page_client_has_active_devtools_client(page_client: *mut c_void) -> bool;
+    fn web_page_client_page_did_update_indexed_database(page_client: *mut c_void, update: ak::Span<'_, u8>);
     fn web_page_client_page_did_change_favicon(
         page_client: *mut c_void,
         document: *mut c_void,
@@ -243,6 +245,19 @@ impl CppPageClient {
     pub(crate) fn is_headless(&self) -> bool {
         // SAFETY: The page client is live.
         unsafe { web_page_client_is_headless(self.0.as_ptr()) }
+    }
+
+    pub(crate) fn has_active_devtools_client(&self) -> bool {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_has_active_devtools_client(self.0.as_ptr()) }
+    }
+
+    /// Sends DevTools the update of what it shows of the databases of the page, which is JSON.
+    pub(crate) fn page_did_update_indexed_database(&self, update: &str) {
+        // SAFETY: The page client is live, and the update is lent for the call.
+        unsafe {
+            web_page_client_page_did_update_indexed_database(self.0.as_ptr(), ak::Span::new(update.as_bytes()));
+        }
     }
 
     /// Shows the icon at the URL for the document, or none.

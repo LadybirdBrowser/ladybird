@@ -26,8 +26,10 @@ use crate::bindings::interface::{Ref, Wrapped};
 use crate::indexed_db::client;
 use crate::indexed_db::idb_database::IDBDatabase;
 use crate::indexed_db::idb_request::AnyIDBRequest;
-use crate::indexed_db::idb_transaction::IDBTransaction;
-use crate::indexed_db::internal::algorithms::{KeyPath, fire_a_version_change_event, queue_a_database_task};
+use crate::indexed_db::idb_transaction::{IDBTransaction, TransactionState};
+use crate::indexed_db::internal::algorithms::{
+    KeyPath, abort_a_transaction, close_a_database_connection, fire_a_version_change_event, queue_a_database_task,
+};
 use crate::indexed_db::internal::database::{Database, DatabaseRef};
 use crate::indexed_db::internal::function::{Function, FunctionWith, NoCells, create_function};
 use crate::indexed_db::internal::index::Index;
@@ -156,6 +158,39 @@ fn forget_realm(vm: &Vm, realm: Gc<Realm>) {
         drop(clients);
         client::disconnect(id.0);
     }
+}
+
+/// Runs close a database connection with every connection of the realm's global object whose close pending flag is
+/// unset, and lets the realm's client go once what it started is done.
+pub(crate) fn close_all_connections(vm: &Vm, realm: Gc<Realm>) {
+    // AD-HOC: A transaction under way when its document unloads aborts, rather than committing without the writes that
+    //         its event handlers, which nothing will run any more, would have made. That includes an upgrade whose
+    //         connection script already closed. One that's committing already asked the backend to commit, which it
+    //         may have done.
+    let transactions = MarkedVec::new(vm);
+    for_each_transaction(vm, |transaction| {
+        if transaction.realm() == realm
+            && matches!(
+                transaction.state(),
+                TransactionState::Active | TransactionState::Inactive
+            )
+        {
+            transactions.push(transaction);
+        }
+    });
+    for transaction in transactions.values().iter().copied() {
+        abort_a_transaction(
+            vm,
+            transaction,
+            Some(AnyDOMException::create("AbortError", "The document unloaded")),
+        );
+    }
+    for connection in connections_of_realm(vm, realm).values().iter().copied() {
+        if !connection.close_pending() {
+            close_a_database_connection(vm, connection, None, false);
+        }
+    }
+    forget_realm_when_idle(vm, realm);
 }
 
 /// Disconnects the client of a realm whose environment unloaded, once its connections' transactions, and its open and

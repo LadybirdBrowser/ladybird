@@ -23,7 +23,6 @@
 #include <LibCore/Process.h>
 #include <LibCore/StatsLog.h>
 #include <LibCore/System.h>
-#include <LibDevTools/IndexedDBSerialization.h>
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Heap.h>
@@ -111,7 +110,6 @@
 #include <LibWebCommon/WebView/DictionaryLookup.h>
 #include <WebContent/ConnectionFromClient.h>
 #include <WebContent/DevToolsDebugger.h>
-#include <WebContent/DevToolsIndexedDB.h>
 #include <WebContent/PageClient.h>
 #include <WebContent/PageHost.h>
 #include <WebContent/TestConnection.h>
@@ -2083,7 +2081,7 @@ void ConnectionFromClient::inspect_current_flexbox(Web::PageId page_id, Web::Uni
     reply({});
 }
 
-void ConnectionFromClient::inspect_indexed_database_storage(Web::PageId page_id, IPC::Reply<JsonValue> reply)
+void ConnectionFromClient::inspect_indexed_databases(Web::PageId page_id, Web::IndexedDB::InspectionRequest request, String host, JsonValue names, JsonValue options, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
     if (!page.has_value())
@@ -2091,71 +2089,13 @@ void ConnectionFromClient::inspect_indexed_database_storage(Web::PageId page_id,
 
     auto document = page->page().local_top_level_document();
     if (!document) {
-        reply(JsonObject {});
+        if (request == Web::IndexedDB::InspectionRequest::InspectStorage || request == Web::IndexedDB::InspectionRequest::InspectObjects)
+            reply(JsonObject {});
         return;
     }
 
-    reply(DevToolsIndexedDB::serialize_storage(*document));
-}
-
-void ConnectionFromClient::inspect_indexed_database_objects(Web::PageId page_id, String host, JsonValue names, JsonValue options, IPC::Reply<JsonValue> reply)
-{
-    auto page = this->page(page_id);
-    if (!page.has_value())
-        return;
-
-    auto document = page->page().local_top_level_document();
-    if (!document) {
-        reply(JsonObject {});
-        return;
-    }
-
-    reply(DevToolsIndexedDB::serialize_objects(*document, host, names, options));
-}
-
-void ConnectionFromClient::delete_indexed_database(Web::PageId page_id, String host, String name, IPC::Reply<JsonValue> reply)
-{
-    auto page = this->page(page_id);
-    if (!page.has_value())
-        return;
-
-    auto document = page->page().local_top_level_document();
-    if (!document)
-        return;
-
-    auto result = DevToolsIndexedDB::delete_database(*document, host, name);
-    if (!result.is_error())
-        reply(result.release_value());
-}
-
-void ConnectionFromClient::clear_indexed_database_object_store(Web::PageId page_id, String host, String name, IPC::Reply<JsonValue> reply)
-{
-    auto page = this->page(page_id);
-    if (!page.has_value())
-        return;
-
-    auto document = page->page().local_top_level_document();
-    if (!document)
-        return;
-
-    auto result = DevToolsIndexedDB::clear_object_store(*document, host, name);
-    if (!result.is_error())
-        reply(result.release_value());
-}
-
-void ConnectionFromClient::delete_indexed_database_record(Web::PageId page_id, String host, String name, IPC::Reply<JsonValue> reply)
-{
-    auto page = this->page(page_id);
-    if (!page.has_value())
-        return;
-
-    auto document = page->page().local_top_level_document();
-    if (!document)
-        return;
-
-    auto result = DevToolsIndexedDB::delete_record(*document, host, name);
-    if (!result.is_error())
-        reply(result.release_value());
+    if (auto answer = Web::IndexedDB::answer_devtools(*document, request, host, names, options); answer.has_value())
+        reply(answer.release_value());
 }
 
 void ConnectionFromClient::clear_inspected_dom_node(Web::PageId page_id)

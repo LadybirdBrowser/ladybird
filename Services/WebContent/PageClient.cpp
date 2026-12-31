@@ -17,7 +17,6 @@
 #include <LibCamera/CaptureStream.h>
 #include <LibCore/Process.h>
 #include <LibCore/Timer.h>
-#include <LibDevTools/IndexedDBSerialization.h>
 #include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/Bitmap.h>
@@ -73,7 +72,6 @@
 #include <LibWebCommon/WebView/PageTitle.h>
 #include <LibWebCommon/WebView/ZoomLevel.h>
 #include <WebContent/ConnectionFromClient.h>
-#include <WebContent/DevToolsIndexedDB.h>
 #include <WebContent/PageClient.h>
 #include <WebContent/PageHost.h>
 #include <WebContent/TestConnection.h>
@@ -2106,16 +2104,9 @@ u64 PageClient::page_did_request_storage_usage(Web::HTML::EnvironmentId const& e
     return response->usage();
 }
 
-void PageClient::page_did_update_indexed_database(String const& url, Web::IndexedDB::TransactionChanges const& changes)
+void PageClient::page_did_update_indexed_database(String const& update)
 {
-    if (!has_devtools_client())
-        return;
-
-    auto update = DevTools::IndexedDB::serialize_update(url, changes);
-    if (update.is_empty())
-        return;
-
-    client().async_did_update_indexed_database(m_id, update.serialized());
+    client().async_did_update_indexed_database(m_id, update);
 }
 
 void PageClient::page_did_post_broadcast_channel_message(Web::HTML::PostedBroadcastChannelMessage const& message)

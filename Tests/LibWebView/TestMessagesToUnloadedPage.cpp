@@ -156,19 +156,19 @@ TEST_CASE(devtools_requests_to_a_page_whose_document_was_unloaded)
                      view.page().async_inspect_storage(Web::StorageAPI::StorageEndpointType::LocalStorage, expect_answer(move(replied)));
                  } },
         Message { "IndexedDB storage"sv, [](auto& view, auto replied) {
-                     view.page().async_inspect_indexed_database_storage(expect_answer(move(replied)));
+                     view.page().async_inspect_indexed_databases(Web::IndexedDB::InspectionRequest::InspectStorage, String {}, JsonValue {}, JsonValue {}, expect_answer(move(replied)));
                  } },
         Message { "IndexedDB objects"sv, [](auto& view, auto replied) {
-                     view.page().async_inspect_indexed_database_objects("host"_string, JsonValue {}, JsonValue {}, expect_answer(move(replied)));
+                     view.page().async_inspect_indexed_databases(Web::IndexedDB::InspectionRequest::InspectObjects, "host"_string, JsonValue {}, JsonValue {}, expect_answer(move(replied)));
                  } },
         Message { "IndexedDB database deletion"sv, [](auto& view, auto replied) {
-                     view.page().async_delete_indexed_database("host"_string, "name"_string, expect_failure(move(replied)));
+                     view.page().async_inspect_indexed_databases(Web::IndexedDB::InspectionRequest::DeleteDatabase, "host"_string, "name"_string, JsonValue {}, expect_failure(move(replied)));
                  } },
         Message { "IndexedDB object store clearing"sv, [](auto& view, auto replied) {
-                     view.page().async_clear_indexed_database_object_store("host"_string, "name"_string, expect_failure(move(replied)));
+                     view.page().async_inspect_indexed_databases(Web::IndexedDB::InspectionRequest::ClearObjectStore, "host"_string, "name"_string, JsonValue {}, expect_failure(move(replied)));
                  } },
         Message { "IndexedDB record deletion"sv, [](auto& view, auto replied) {
-                     view.page().async_delete_indexed_database_record("host"_string, "name"_string, expect_failure(move(replied)));
+                     view.page().async_inspect_indexed_databases(Web::IndexedDB::InspectionRequest::DeleteRecord, "host"_string, "name"_string, JsonValue {}, expect_failure(move(replied)));
                  } },
         Message { "style sheets"sv, [](auto& view, auto replied) {
                      view.page().async_list_style_sheets(expect_answer(move(replied)));

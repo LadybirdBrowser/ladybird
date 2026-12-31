@@ -5,38 +5,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::rc::Rc;
-
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
 
 use crate::bindings::interface::Ref;
+use crate::indexed_db::devtools::ObjectStoreChanges;
 use crate::indexed_db::idb_database::IDBDatabase;
 use crate::indexed_db::internal::database::{Database, DatabaseRef};
 use crate::indexed_db::internal::index::{Index, IndexRef};
-use crate::indexed_db::internal::key::Key;
 use crate::indexed_db::internal::object_store::ObjectStoreRef;
-
-// https://w3c.github.io/IndexedDB/ has no notion of these changes: they are what DevTools reports of a transaction
-// that commits, as Web::IndexedDB::TransactionChanges of LibWebCommon.
-pub(crate) struct TransactionChange {
-    pub(crate) database_name: Utf16String,
-    pub(crate) object_store_name: Utf16String,
-    pub(crate) key: Option<Rc<Key>>,
-}
-
-#[derive(Default)]
-pub(crate) struct TransactionChanges {
-    pub(crate) added: Vec<TransactionChange>,
-    pub(crate) changed: Vec<TransactionChange>,
-    pub(crate) deleted: Vec<TransactionChange>,
-}
-
-impl TransactionChanges {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.changed.is_empty() && self.deleted.is_empty()
-    }
-}
 
 #[derive(Trace)]
 enum Entry {
@@ -102,21 +79,15 @@ impl MutationLog {
         &self,
         database_name: &Utf16String,
         object_store_name: &Utf16String,
-        changes: &mut TransactionChanges,
+        changes: &mut ObjectStoreChanges,
     ) {
-        let change = |object_store_name: &Utf16String| TransactionChange {
-            database_name: database_name.clone(),
-            object_store_name: object_store_name.clone(),
-            key: None,
-        };
-
         for entry in self.entries.borrow().iter() {
             match entry {
-                Entry::ObjectStoreCreated => changes.added.push(change(object_store_name)),
-                Entry::ObjectStoreDeleted => changes.deleted.push(change(object_store_name)),
+                Entry::ObjectStoreCreated => changes.add(database_name, object_store_name),
+                Entry::ObjectStoreDeleted => changes.delete(database_name, object_store_name),
                 Entry::ObjectStoreRenamed { old_name } => {
-                    changes.deleted.push(change(old_name));
-                    changes.added.push(change(object_store_name));
+                    changes.delete(database_name, old_name);
+                    changes.add(database_name, object_store_name);
                 }
                 Entry::IndexCreated { .. } | Entry::IndexDeleted { .. } | Entry::IndexRenamed { .. } => {}
             }
