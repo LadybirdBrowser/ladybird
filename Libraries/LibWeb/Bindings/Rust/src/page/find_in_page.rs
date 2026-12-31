@@ -717,8 +717,8 @@ pub(super) fn clear_active_match(document: &CppDocument) {
 
 /// Tells the page that a document stopped highlighting the last of its matches, which ends the dim of the page once no
 /// document highlights any.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_find_in_page_did_drop_highlighted_matches(page: PageStateRef) {
+pub(super) fn did_drop_highlighted_matches(document: &CppDocument) {
+    let page = PageState::of_document(document);
     if session_if_any(page).is_some_and(|session| !session.has_highlighted_matches()) {
         web_page_find_in_page_stop_dimming(page);
     }
@@ -739,7 +739,7 @@ pub extern "C" fn web_page_find_in_page_stop_dimming(page: PageStateRef) {
 pub(crate) fn forget_document(document: &CppDocument) {
     if find_in_page::has_highlighted_matches(on_main_thread(), document.cell()) {
         find_in_page::set_highlighted_matches(on_main_thread(), document.cell(), &[]);
-        web_page_find_in_page_did_drop_highlighted_matches(PageState::of_document(document));
+        did_drop_highlighted_matches(document);
     }
 }
 

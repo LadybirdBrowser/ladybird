@@ -166,7 +166,6 @@ extern "C" {
 void rust_dom_document_populate_with_html_head_and_body(Document&);
 
 // Defined in Bindings/Rust/src/page/find_in_page.rs.
-void web_page_find_in_page_did_drop_highlighted_matches(GC::ForeignCell&);
 
 // Defined in Bindings/Rust/src/html/history_step_application.rs.
 void web_rust_update_document_for_history_step_application(Document*, HTML::SessionHistoryEntry*, bool do_not_reactivate, u64 script_history_length, u64 script_history_index, HTML::NavigationType const*, ReadonlySpan<HTML::SessionHistoryEntry*> const* entries_for_navigation_api, HTML::SessionHistoryEntry* previous_entry_for_activation, bool previous_entry_for_activation_document_is_initial_about_blank, URL::FFI::FfiOrigin const* initiator_origin, RustFFI::UserNavigationInvolvement const*);
@@ -456,7 +455,6 @@ Layout::NodeArena& Document::layout_node_arena()
         m_layout_node_arena = make_ref_counted<Layout::NodeArena>(style_computer().style_engine().render_document());
         m_layout_node_arena->set_document({}, this);
         Layout::RustFFI::document_host_set_document(m_layout_node_arena->host(), this);
-        Layout::RustFFI::document_host_set_layout_update_host_callbacks(m_layout_node_arena->host(), layout_update_host_callbacks());
         Layout::RustFFI::document_host_set_paint_preparation_host(m_layout_node_arena->host(), paint_preparation_host_callbacks());
         Layout::RustFFI::FfiStyleRecordHostCallbacks style_record_host_callbacks {
             .context = this,
@@ -831,26 +829,6 @@ void Document::invalidate_layout_tree(InvalidateLayoutTreeReason reason)
 bool Document::has_size_containers_needing_evaluation_after_layout(Layout::BegunRead const& read) const
 {
     return CSS::StyleEngineFFI::style_engine_has_size_containers_needing_evaluation_after_layout(style_computer().style_engine().host(), &read);
-}
-
-// Refreshes every structure derived from committed layout results, shared by the partial and
-// full layout paths so neither can forget one.
-void Document::after_layout_commit(Layout::BegunRead const& read, LayoutTreeChanged layout_tree_changed)
-{
-    // NB: Called during layout update.
-    set_needs_to_record_display_list();
-
-    if (RustFFI::rust_dom_update_highlights_after_layout_commit(this, &read))
-        web_page_find_in_page_did_drop_highlighted_matches(page().state());
-
-    // Broadcast the current viewport rect to any new committed boxes, so they know whether
-    // they're visible or not.
-    if (layout_tree_changed == LayoutTreeChanged::Yes)
-        RustFFI::rust_html_images_did_set_viewport_rect(this);
-
-    schedule_scroll_container_resnap();
-
-    document().set_needs_repaint();
 }
 
 void Document::update_layout(UpdateLayoutReason reason)

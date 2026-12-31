@@ -15,19 +15,19 @@ use crate::render_state::BegunRead;
 
 /// Runs the document's layout update to a fixed point: style, then the layout tree build, then
 /// either a partial relayout of the registered boundaries or a full pass, until nothing is
-/// pending. The document-side steps run through the registered layout update host.
+/// pending. Its first full round collects the data that DevTools inspects where `collects_inspection_data` says so.
 ///
-/// `host` must have registered layout and layout update hosts, with no layout update running.
+/// `host` must be that of a document with a layout arena, with no layout update running.
 pub(crate) fn run_layout_update(
     main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
     read: &BegunRead,
-    inputs: &FfiLayoutUpdateInputs,
+    collects_inspection_data: bool,
 ) {
     let running = &host.host_tables().update_layout_running;
     assert!(!running.replace(true), "a layout update is already running");
     relayout_position_options_after_scroll(host);
-    update_layout(main_thread, host, read, inputs);
+    update_layout(main_thread, host, read, collects_inspection_data);
     attach_owed_image_resources(main_thread, host, read);
     assert!(running.replace(false), "no layout update is running");
 }
@@ -42,7 +42,6 @@ pub(crate) fn run_layout_update(
 pub unsafe extern "C" fn render_state_let_first_layout_round_fly(
     host: EntryHost<'_>,
     read: &BegunRead,
-    inputs: &FfiLayoutUpdateInputs,
     blocker: crate::painting::ffi::FfiFlightBlocker,
 ) -> FfiFirstLayoutRoundFlight {
     let (mut main_thread, host) = host.enter();
@@ -54,7 +53,7 @@ pub unsafe extern "C" fn render_state_let_first_layout_round_fly(
         // NB: A read that finds the round unbegun has it skipped, but where an element may remember its size, that is the
         //     one this round gives it.
         let keeps_unbegun_round = crate::css::style::engine_calls::may_have_elements_remembering_size(host, read);
-        let flight = fly_first_round(&mut main_thread, host, read, inputs, &license);
+        let flight = fly_first_round(&mut main_thread, host, read, &license);
         if keeps_unbegun_round && !matches!(flight, FfiFirstLayoutRoundFlight::DoesNotFly) {
             host.keep_unbegun_round();
         }
@@ -66,7 +65,7 @@ pub unsafe extern "C" fn render_state_let_first_layout_round_fly(
 /// document laid out as of the frame. Answers whether it did; what the host wrote since the frame flew stays the next
 /// layout update's either way.
 ///
-/// `host` has registered layout and layout update hosts, and no layout update is running.
+/// The document of `host` has a layout arena, and no layout update is running.
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_take_flown_layout_in(host: EntryHost<'_>, read: &BegunRead) -> bool {
     let (mut main_thread, host) = host.enter();

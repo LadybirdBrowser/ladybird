@@ -190,7 +190,7 @@ unsafe fn write_and_pay(host: &DocumentHost, wait: impl crate::render_state::Ren
 ///
 /// # Safety
 ///
-/// `host` must be a live document host with registered layout and layout update hosts, on its document's thread.
+/// `host` must be the live document host of a document with a layout arena, on its document's thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_tear_down_layout_tree(
     host: &DocumentHost,

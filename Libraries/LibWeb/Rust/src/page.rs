@@ -75,6 +75,8 @@ pub struct PageHooks {
     pub video_size_did_change: fn(video: &NodeCell, width: u32, height: u32),
     /// See [`clear_active_find_in_page_match`].
     pub clear_active_find_in_page_match: fn(document: &NodeCell),
+    /// See [`did_drop_highlighted_find_in_page_matches`].
+    pub did_drop_highlighted_find_in_page_matches: fn(document: &NodeCell),
     /// See [`queue_editing_tasks`].
     pub queue_editing_tasks: fn(document: &NodeCell, tasks: u8),
     /// Asks the user interface to check the spelling of the text, and to hand the misspellings it finds to
@@ -102,6 +104,12 @@ pub(crate) fn hooks() -> &'static PageHooks {
 /// Has the search of the page of `document`, if there is one, have no active match.
 pub(crate) fn clear_active_find_in_page_match(document: NodeRef) {
     (hooks().clear_active_find_in_page_match)(document.cell());
+}
+
+/// Tells the page that `document` stopped highlighting the last of its find-in-page matches, which ends the dim of the
+/// page once no document highlights any.
+pub(crate) fn did_drop_highlighted_find_in_page_matches(document: NodeRef) {
+    (hooks().did_drop_highlighted_find_in_page_matches)(document.cell());
 }
 
 /// The editing services of `document`, as the EDITING_SERVICE_* flags of editing/document_editing.rs say them.

@@ -34,50 +34,37 @@ static bool is_shown_by_embed_or_object(HTML::LocalNavigable const& navigable)
     return local_name == HTML::TagNames::embed || local_name == HTML::TagNames::object;
 }
 
-// The document-side steps of the layout update, which the Rust loop drives through this table.
-Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callbacks()
+}
+
+namespace Web::Layout {
+
+RustFFI::FfiLayoutUpdateHostFacts RustFFI::web_dom_document_layout_update_host_facts(DOM::Node* node)
 {
+    auto& document = as<DOM::Document>(*node);
+    auto navigable = document.navigable();
+    bool document_is_active = navigable && navigable->active_document().ptr() == &document;
+    auto viewport_rect = document_is_active ? navigable->viewport_rect() : CSSPixelRect {};
     return {
-        .context = this,
-        .host_facts = [](void* context) -> Layout::RustFFI::FfiLayoutUpdateHostFacts {
-            auto& document = *static_cast<Document*>(context);
-            auto navigable = document.navigable();
-            bool document_is_active = navigable && navigable->active_document().ptr() == &document;
-            auto viewport_rect = document_is_active ? navigable->viewport_rect() : CSSPixelRect {};
-            return {
-                .document_is_active = document_is_active,
-                .should_collect_devtools_layout_data = document.page().client().has_active_devtools_client(),
-                .is_shown_by_embed_or_object = document_is_active && is_shown_by_embed_or_object(*navigable),
-                .suppresses_viewport_scrolling = document_is_active && navigable->container_suppresses_viewport_scrolling(),
-                .force_dark_enabled = document_is_active && navigable->force_dark_enabled(),
-                .viewport_inline_size_raw = viewport_rect.width().raw_value(),
-                .viewport_block_size_raw = viewport_rect.height().raw_value(),
-                // NB: The popup of an extension is as big as its content, which its layout measures.
-                .measures_content_inline_size = document_is_active && navigable->is_top_level_traversable() && document.page().is_extension_popup(),
-            }; },
-        .prepare_layout_tree_build = [](void* context, Layout::BegunRead const* read, bool may_create_viewport) -> u64 {
-            auto& document = *static_cast<Document*>(context);
-            // The viewport's style is the document's, which the style computer makes rather than publishes, so a build
-            // that may build the viewport is handed it before it starts.
-            CSS::StyleRecordID document_style_record;
-            if (may_create_viewport)
-                document_style_record = document.style_computer().intern_document_style(*read);
-            // The viewport's row holds what the navigable has scrolled the viewport to, which the navigable publishes as
-            // it scrolls. A new document has not heard from it yet.
-            if (auto navigable = document.navigable())
-                Layout::RustFFI::render_state_set_viewport_scroll_offset(document.layout_node_arena().host(), navigable->viewport_scroll_offset());
-            return document_style_record.value(); },
-        .after_layout_commit = [](void* context, Layout::BegunRead const* read, bool layout_tree_changed) { static_cast<Document*>(context)->after_layout_commit(*read, layout_tree_changed ? LayoutTreeChanged::Yes : LayoutTreeChanged::No); },
+        .document_is_active = document_is_active,
+        .should_collect_devtools_layout_data = document.page().client().has_active_devtools_client(),
+        .is_shown_by_embed_or_object = document_is_active && DOM::is_shown_by_embed_or_object(*navigable),
+        .suppresses_viewport_scrolling = document_is_active && navigable->container_suppresses_viewport_scrolling(),
+        .force_dark_enabled = document_is_active && navigable->force_dark_enabled(),
+        .viewport_inline_size_raw = viewport_rect.width().raw_value(),
+        .viewport_block_size_raw = viewport_rect.height().raw_value(),
+        // NB: The popup of an extension is as big as its content, which its layout measures.
+        .measures_content_inline_size = document_is_active && navigable->is_top_level_traversable() && document.page().is_extension_popup(),
     };
 }
 
-Layout::RustFFI::FfiLayoutUpdateInputs Document::first_layout_round_inputs() const
+u64 RustFFI::web_dom_document_intern_style(DOM::Node* document, BegunRead const* read)
 {
-    return {
-        .reason_is_inspect_devtools_layout_data = false,
-        .is_template_contents_document = created_for_appropriate_template_contents(),
-    };
+    return as<DOM::Document>(*document).style_computer().intern_document_style(*read).value();
 }
+
+}
+
+namespace Web::DOM {
 
 // The style a rendering update's layout lays out is brought up to date first, as the layout update would: the round then
 // reads it as it is, and what is written beside the round is the next layout update's. The round takes in the list items
@@ -168,8 +155,7 @@ Document::FirstLayoutRound Document::let_first_layout_round_fly()
     Layout::ForcedReadScope read { *this };
     update_highlight_states_if_needed(read);
     bool focus_fixup_rule_may_apply = DOM::RustFFI::rust_html_focus_fixup_rule_may_apply_after_layout(focused_area().ptr());
-    auto inputs = first_layout_round_inputs();
-    auto flight = Layout::RustFFI::render_state_let_first_layout_round_fly(m_layout_node_arena->host(), read, &inputs, blocker);
+    auto flight = Layout::RustFFI::render_state_let_first_layout_round_fly(m_layout_node_arena->host(), read, blocker);
     if (flight == Layout::RustFFI::FfiFirstLayoutRoundFlight::DoesNotFly)
         return FirstLayoutRound::DoesNotFly;
     // NB: Intersections are observed in the layout that flies, so no read has it skipped.

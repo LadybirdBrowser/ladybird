@@ -896,10 +896,6 @@ private:
     // Records the document's viewport for the host to publish, or, given `committed`, commits the recording.
     Optional<Painting::DisplayListRecording> start_recording(Layout::BegunRead const&, HTML::PaintConfig, Painting::PaintCommandCacheMode, Optional<Compositor::FlightPresentation>&& committed);
 
-    // Whether the first round of a rendering update's layout may be sealed: list items that wait to be renumbered and top
-    // layer work are the layout update's to do first.
-    Layout::RustFFI::FfiLayoutUpdateInputs first_layout_round_inputs() const;
-
     enum class FirstLayoutRound : u8 {
         DoesNotFly,
         Flies,
@@ -914,14 +910,7 @@ private:
     [[nodiscard]] bool has_layout_root() const { return has_layout_box(); }
     void tear_down_layout_tree();
 
-    Layout::RustFFI::FfiLayoutUpdateHostCallbacks layout_update_host_callbacks();
     Layout::RustFFI::FfiPaintPreparationHostCallbacks paint_preparation_host_callbacks();
-
-    enum class LayoutTreeChanged : u8 {
-        No,
-        Yes,
-    };
-    void after_layout_commit(Layout::BegunRead const& read, LayoutTreeChanged);
 
     void destroy_navigables_of_containers();
 

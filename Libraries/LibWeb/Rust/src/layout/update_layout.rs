@@ -34,26 +34,31 @@ use crate::css::style::engine_calls::{
     evaluate_size_containers_needing_evaluation_after_layout, has_size_containers_needing_evaluation_after_layout,
     may_have_styles_decided_by_size_containers, with_engine,
 };
+use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::css::style::style_update::update_style;
 use crate::css::style::transaction;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::StyleValueData;
+use crate::dom::document_highlights::update_highlights_after_layout_commit;
+use crate::dom::element_style::schedule_scroll_container_resnap;
 use crate::dom::list_item_renumbering::{
     has_pending_list_item_renumbers, has_stale_list_item_counters, process_pending_list_item_renumbers,
     reconcile_stale_list_item_counters_after_tree_build,
 };
 use crate::dom::node_core::PageDarkness;
-use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::top_layer::{has_pending_top_layer_changes, process_pending_top_layer_changes};
-use crate::html::navigable_container::is_top_level_document;
+use crate::html::html_image_element::images_did_set_viewport_rect;
+use crate::html::navigable_container::{is_top_level_document, node_navigable};
+use crate::html::scroll_into_view::viewport_scroll_offset;
 use crate::painting::host::FfiNodeIdentity;
+use crate::painting::paint_changes::render_state_set_viewport_scroll_offset;
 use crate::painting::recording_slot::FlightLicense;
 use crate::painting::style_queries::{handle_value, is_abstract_image};
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use crate::stage_thread::StopWord;
 use libweb_html_tokenizer::parser::QuirksMode;
-use std::ffi::c_void;
 
 mod main_thread_entries;
 pub(crate) use main_thread_entries::run_layout_update;
@@ -179,24 +184,12 @@ fn committed_layout_answers_read(
     })
 }
 
-/// The document-side steps of a layout update. Each callback receives the registered
-/// `context`, the owning document, first and answers synchronously; any of them may run the
-/// layout update of another document, so the loop holds no arena borrow across a call. The
-/// methods below, which take the main thread token, are the only way to call them.
-///
-/// NB: The callbacks are typed as safe functions because the table only comes from the host's
-///     `document_host_set_layout_update_host_callbacks`, whose contract keeps them callable with
-///     `context` until they are cleared, and the private fields let nothing else call them.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiLayoutUpdateHostCallbacks {
-    context: *mut c_void,
-    host_facts: extern "C" fn(*mut c_void) -> FfiLayoutUpdateHostFacts,
-    /// Readies the document for a layout tree build, and answers the document's style, interned as a
-    /// record, where the flag says the build may build the viewport, and 0 otherwise.
-    prepare_layout_tree_build: extern "C" fn(*mut c_void, &BegunRead, bool) -> u64,
-    /// Refreshes what derives from committed layout; the flag says whether the tree changed.
-    after_layout_commit: extern "C" fn(*mut c_void, &BegunRead, bool),
+// NB: Each of these may run the layout update of another document, so the loop holds no arena borrow across a call.
+#[expect(improper_ctypes, reason = "C++ holds the read opaque, by pointer")]
+unsafe extern "C" {
+    fn web_dom_document_layout_update_host_facts(document: RawNodeRef) -> FfiLayoutUpdateHostFacts;
+    /// The style of the document, interned as a record.
+    fn web_dom_document_intern_style(document: RawNodeRef, read: &BegunRead) -> u64;
 }
 
 /// What the loop needs to know of the navigable and the page of the document at one point in time.
@@ -238,10 +231,11 @@ struct DocumentFacts {
 }
 
 impl DocumentFacts {
-    fn of(_: &MainThread, document_host: &DocumentHost, host: &FfiLayoutUpdateHostCallbacks) -> Self {
+    fn of(_: &MainThread, document_host: &DocumentHost) -> Self {
         let document = document_of(document_host);
         let core = document.document_core();
-        let host = (host.host_facts)(host.context);
+        // SAFETY: The document is live.
+        let host = unsafe { web_dom_document_layout_update_host_facts(document) };
         Self {
             host,
             needs_layout_tree_build: render_state_layout_tree_update_marks_need_build(document_host),
@@ -260,44 +254,66 @@ impl DocumentFacts {
     }
 }
 
-/// What one layout update was asked for.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiLayoutUpdateInputs {
-    pub reason_is_inspect_devtools_layout_data: bool,
-    /// A document hosting template contents never needs layout.
-    pub is_template_contents_document: bool,
+/// Readies the document of `host` for a layout tree build, and answers its style, interned as a record, where the build
+/// may build the viewport.
+fn prepare_layout_tree_build(
+    _: &MainThread,
+    host: &DocumentHost,
+    read: &BegunRead,
+    may_create_viewport: bool,
+) -> Option<u64> {
+    let document = document_of(host);
+    // The viewport's style is the document's, which the style computer makes rather than publishes, so a build that may
+    // build the viewport is handed it before it starts.
+    let record = if may_create_viewport {
+        // SAFETY: The document is live.
+        unsafe { web_dom_document_intern_style(document, read) }
+    } else {
+        0
+    };
+    // The viewport's row holds what the navigable has scrolled the viewport to, which the navigable publishes as it
+    // scrolls. A new document has not heard from it yet.
+    if node_navigable(document).is_some() {
+        render_state_set_viewport_scroll_offset(host, viewport_scroll_offset(document).into());
+    }
+    (record != 0).then_some(record)
 }
 
-impl FfiLayoutUpdateHostCallbacks {
-    fn prepare_layout_tree_build(&self, _: &MainThread, read: &BegunRead, may_create_viewport: bool) -> Option<u64> {
-        let record = (self.prepare_layout_tree_build)(self.context, read, may_create_viewport);
-        (record != 0).then_some(record)
+/// Refreshes every structure derived from committed layout results, shared by the partial and full layout paths so
+/// neither can forget one. `layout_tree_changed` says whether the round built the tree.
+fn after_layout_commit(main_thread: &mut MainThread, host: &DocumentHost, read: &BegunRead, layout_tree_changed: bool) {
+    let document = document_of(host);
+    // The round that committed the layout prepared it for rendering, but for the visual contexts, which update next.
+    host.paint_preparation().visual_contexts_need_update.set(true);
+    // The host knows without asking right after the round that committed it.
+    let collects_boxes_with_auto_content_visibility = layout_tree_changed
+        && match host.known_arena_facts() {
+            Some(facts) => facts.may_have_auto_content_visibility,
+            None => read_arena(host, read, (), |arena, ()| arena.may_have_auto_content_visibility()),
+        };
+    super::layout_changes::queue(host, LayoutChange::InvalidateSearchableText);
+    update_highlights_after_layout_commit(main_thread, document, read);
+    // Broadcast the current viewport rect to any new committed boxes, so they know whether they're visible or not.
+    if layout_tree_changed {
+        images_did_set_viewport_rect(main_thread, document);
     }
-
-    fn after_layout_commit(&self, _: &MainThread, host: &DocumentHost, read: &BegunRead, layout_tree_changed: bool) {
-        // The round that committed the layout prepared it for rendering, but for the visual contexts, which update next.
-        host.paint_preparation().visual_contexts_need_update.set(true);
-        // The host knows without asking right after the round that committed it.
-        let collects_boxes_with_auto_content_visibility = layout_tree_changed
-            && match host.known_arena_facts() {
-                Some(facts) => facts.may_have_auto_content_visibility,
-                None => read_arena(host, read, (), |arena, ()| arena.may_have_auto_content_visibility()),
-            };
-        super::layout_changes::queue(host, LayoutChange::InvalidateSearchableText);
-        (self.after_layout_commit)(self.context, read, layout_tree_changed);
-        if collects_boxes_with_auto_content_visibility {
-            let boxes = read_arena(host, read, (), |arena, ()| {
-                let mut boxes = Vec::new();
-                crate::painting::content_visibility::for_each_box_with_auto_content_visibility(
-                    &arena.paintable_rows(),
-                    arena.bound_viewport_row(),
-                    |slot| boxes.push(slot),
-                );
-                boxes
-            });
-            *host.host_tables().boxes_with_auto_content_visibility.borrow_mut() = boxes;
-        }
+    schedule_scroll_container_resnap(document);
+    request_document_repaint(
+        main_thread,
+        document,
+        DisplayListInvalidation::PaintCommandsAndHitTestList,
+    );
+    if collects_boxes_with_auto_content_visibility {
+        let boxes = read_arena(host, read, (), |arena, ()| {
+            let mut boxes = Vec::new();
+            crate::painting::content_visibility::for_each_box_with_auto_content_visibility(
+                &arena.paintable_rows(),
+                arena.bound_viewport_row(),
+                |slot| boxes.push(slot),
+            );
+            boxes
+        });
+        *host.host_tables().boxes_with_auto_content_visibility.borrow_mut() = boxes;
     }
 }
 
@@ -459,11 +475,10 @@ impl StabilizationTrace {
         main_thread: &MainThread,
         document_host: &DocumentHost,
         read: &BegunRead,
-        host: &FfiLayoutUpdateHostCallbacks,
         document: NodeRef,
         passes: u64,
     ) -> String {
-        let facts = DocumentFacts::of(main_thread, document_host, host);
+        let facts = DocumentFacts::of(main_thread, document_host);
         let connected_elements = connected_element_count(document_host, read);
         let (root_is_invalid, root_needs_layout, needs_full_tree_update, boundary_roots, updates_escaped) =
             read_arena(document_host, read, (), |arena, ()| {
@@ -847,8 +862,10 @@ pub(crate) fn seal_clock_round(
     document_host: &DocumentHost,
     read: &BegunRead,
 ) -> Option<ClockRound> {
-    let host = document_host.host_tables().layout_update_host.get()?;
-    let facts = DocumentFacts::of(main_thread, document_host, &host);
+    if !document_host.host_tables().has_layout_arena() {
+        return None;
+    }
+    let facts = DocumentFacts::of(main_thread, document_host);
     if !facts.host.document_is_active || !host_layout_is_up_to_date(document_host, read, &facts) {
         return None;
     }
@@ -1143,7 +1160,6 @@ fn next_round(
     main_thread: &MainThread,
     document_host: &DocumentHost,
     read: &BegunRead,
-    host: &FfiLayoutUpdateHostCallbacks,
     facts: DocumentFacts,
     with_document_style: bool,
 ) -> SealedRound {
@@ -1159,7 +1175,7 @@ fn next_round(
             .expect("a document that lays out is named in the style mirror");
         TreeBuildJob::new(
             document_style_node,
-            host.prepare_layout_tree_build(main_thread, read, with_document_style),
+            prepare_layout_tree_build(main_thread, document_host, read, with_document_style),
         )
     });
     SealedRound {
@@ -1178,15 +1194,6 @@ fn next_round(
 
 fn connected_element_count(document_host: &DocumentHost, read: &BegunRead) -> u32 {
     with_engine(read, document_host, |engine| engine.connected_element_count())
-}
-
-/// The host that `document_host`'s document lays out through.
-fn layout_update_host(document_host: &DocumentHost) -> FfiLayoutUpdateHostCallbacks {
-    document_host
-        .host_tables()
-        .layout_update_host
-        .get()
-        .expect("the document has no layout update host")
 }
 
 /// The document of `document_host`, which made its layout arena.
@@ -1211,7 +1218,6 @@ fn fly_first_round(
     main_thread: &mut MainThread,
     document_host: &DocumentHost,
     read: &BegunRead,
-    inputs: &FfiLayoutUpdateInputs,
     license: &FlightLicense,
 ) -> FfiFirstLayoutRoundFlight {
     // A round that flew before is the layout update's first: the update takes it in and goes on from it here.
@@ -1220,18 +1226,18 @@ fn fly_first_round(
     }
     // Otherwise the round goes on from the style as the layout update's first round would: list items that wait to be
     // renumbered, and top layer changes, are the host's to take in first.
-    let host = layout_update_host(document_host);
     let document = document_of(document_host);
     process_pending_list_item_renumbers(main_thread, document, read);
     process_pending_top_layer_changes(main_thread, document);
-    let facts = DocumentFacts::of(main_thread, document_host, &host);
+    let facts = DocumentFacts::of(main_thread, document_host);
     if !facts.host.document_is_active
-        || inputs.is_template_contents_document
+        // A document hosting template contents never needs layout.
+        || document.document_core().created_for_appropriate_template_contents()
         || host_layout_is_up_to_date(document_host, read, &facts)
     {
         return FfiFirstLayoutRoundFlight::DoesNotFly;
     }
-    let round = next_round(main_thread, document_host, read, &host, facts, false);
+    let round = next_round(main_thread, document_host, read, facts, false);
     // A build may ask for another pass, for list item counters to be reconciled, or for the images of the boxes it
     // builds, and a size container that the round resizes restyles what its queries decide.
     let may_not_be_the_last = round.rebuilds_tree || may_have_styles_decided_by_size_containers(document_host, read);
@@ -1250,13 +1256,12 @@ fn fly_first_round(
 /// A read that waited for the frame since may have paid the round, or had it skipped. The document then is laid out as of
 /// that read: by the read's own layout update, or by the round, which runs here where it needs no tree build.
 fn take_flown_layout_in(main_thread: &mut MainThread, document_host: &DocumentHost, read: &BegunRead) -> bool {
-    let host = layout_update_host(document_host);
     let document = document_of(document_host);
     document_host.take_frame_in_with(read);
     let (mut answer, rebuilds_tree) = match document_host.take_flown_round() {
         Some(FlownRound { answer, rebuilds_tree }) => (answer, rebuilds_tree),
         None => {
-            let facts = DocumentFacts::of(main_thread, document_host, &host);
+            let facts = DocumentFacts::of(main_thread, document_host);
             if host_layout_is_up_to_date(document_host, read, &facts) {
                 return facts.host.document_is_active
                     && !has_size_containers_needing_evaluation_after_layout(document_host, read);
@@ -1264,7 +1269,7 @@ fn take_flown_layout_in(main_thread: &mut MainThread, document_host: &DocumentHo
             if facts.has_pending_layout_tree_changes() {
                 return false;
             }
-            let round = next_round(main_thread, document_host, read, &host, facts, false);
+            let round = next_round(main_thread, document_host, read, facts, false);
             if round.rebuilds_tree {
                 return false;
             }
@@ -1281,9 +1286,9 @@ fn take_flown_layout_in(main_thread: &mut MainThread, document_host: &DocumentHo
     }
     match answer.end {
         LayoutRoundEnd::Built { .. } | LayoutRoundEnd::NeedsDocumentStyle => return false,
-        LayoutRoundEnd::PartialLayout => host.after_layout_commit(main_thread, document_host, read, rebuilds_tree),
+        LayoutRoundEnd::PartialLayout => after_layout_commit(main_thread, document_host, read, rebuilds_tree),
         LayoutRoundEnd::FullLayout => {
-            host.after_layout_commit(main_thread, document_host, read, true);
+            after_layout_commit(main_thread, document_host, read, true);
             evaluate_size_containers_needing_evaluation_after_layout(document, document_host, read);
         }
     }
@@ -1296,9 +1301,8 @@ fn update_layout(
     main_thread: &mut MainThread,
     document_host: &DocumentHost,
     read: &BegunRead,
-    inputs: &FfiLayoutUpdateInputs,
+    collects_inspection_data: bool,
 ) {
-    let host = layout_update_host(document_host);
     let document = document_of(document_host);
 
     // Size-query dependencies point from a descendant to an ancestor query container. They are
@@ -1312,7 +1316,7 @@ fn update_layout(
     // no inspection data to collect. The passes after it settle as ordinary ones do: forcing each of them would never
     // settle a document whose full layout always leaves style to update, as one does where a container-relative unit
     // resolves against a container with no box.
-    let mut inspection_round_pending = inputs.reason_is_inspect_devtools_layout_data;
+    let mut inspection_round_pending = collects_inspection_data;
     let mut layout_pass: u64 = 0;
     let mut trace = StabilizationTrace::default();
     while layout_pass <= ORDINARY_STABILIZATION_ROUND_LIMIT
@@ -1334,7 +1338,7 @@ fn update_layout(
                 process_pending_list_item_renumbers(main_thread, document, read);
                 process_pending_top_layer_changes(main_thread, document);
 
-                let facts = DocumentFacts::of(main_thread, document_host, &host);
+                let facts = DocumentFacts::of(main_thread, document_host);
                 let force_devtools_layout_data_collection =
                     inspection_round_pending && facts.host.should_collect_devtools_layout_data;
                 inspection_round_pending = false;
@@ -1344,11 +1348,11 @@ fn update_layout(
                 }
 
                 // NOTE: If this is a document hosting <template> contents, layout is unnecessary.
-                if inputs.is_template_contents_document {
+                if document.document_core().created_for_appropriate_template_contents() {
                     return;
                 }
 
-                let round = next_round(main_thread, document_host, read, &host, facts, false);
+                let round = next_round(main_thread, document_host, read, facts, false);
                 (round.rebuilds_tree, NextRound::Job(round.job))
             }
         };
@@ -1361,8 +1365,8 @@ fn update_layout(
             rebuilds_tree |= answer.build.is_some();
             answer.pay(main_thread, document_host, read);
             if matches!(answer.end, LayoutRoundEnd::NeedsDocumentStyle) {
-                let facts = DocumentFacts::of(main_thread, document_host, &host);
-                next = NextRound::Job(next_round(main_thread, document_host, read, &host, facts, true).job);
+                let facts = DocumentFacts::of(main_thread, document_host);
+                next = NextRound::Job(next_round(main_thread, document_host, read, facts, true).job);
                 continue;
             }
             let built = matches!(answer.end, LayoutRoundEnd::Built { .. });
@@ -1386,7 +1390,7 @@ fn update_layout(
             // The round goes on to lay out what it built, as of the document's facts now: paying for the build may
             // have resized this document's viewport through its embedding document.
             next = NextRound::Job(LayoutRoundJob {
-                facts: DocumentFacts::of(main_thread, document_host, &host),
+                facts: DocumentFacts::of(main_thread, document_host),
                 build: None,
                 layout,
                 container_query_evaluation_is_pending: layout == RoundLayout::PartialIfPlanned
@@ -1406,16 +1410,12 @@ fn update_layout(
             Some(LayoutRoundEnd::NeedsDocumentStyle) => unreachable!("a round that needs the style runs again with it"),
             Some(LayoutRoundEnd::PartialLayout) => {
                 // A round that built the tree changed it, whichever of its jobs ran the build.
-                host.after_layout_commit(main_thread, document_host, read, rebuilds_tree);
+                after_layout_commit(main_thread, document_host, read, rebuilds_tree);
                 let leaves_style =
                     !inspection_round_pending && needs_style_update_after_layout(document, document_host, read);
                 let leaves_layout = !inspection_round_pending
                     && !leaves_style
-                    && !host_layout_is_up_to_date(
-                        document_host,
-                        read,
-                        &DocumentFacts::of(main_thread, document_host, &host),
-                    );
+                    && !host_layout_is_up_to_date(document_host, read, &DocumentFacts::of(main_thread, document_host));
                 if inspection_round_pending || leaves_style || leaves_layout {
                     trace.partial_layouts_leaving_style += u64::from(leaves_style);
                     trace.partial_layouts_leaving_layout += u64::from(leaves_layout);
@@ -1426,7 +1426,7 @@ fn update_layout(
             Some(LayoutRoundEnd::FullLayout) => {}
         }
 
-        host.after_layout_commit(main_thread, document_host, read, true);
+        after_layout_commit(main_thread, document_host, read, true);
 
         evaluate_size_containers_needing_evaluation_after_layout(document, document_host, read);
 
@@ -1435,7 +1435,7 @@ fn update_layout(
             continue;
         }
 
-        let facts = DocumentFacts::of(main_thread, document_host, &host);
+        let facts = DocumentFacts::of(main_thread, document_host);
         // A top layer membership change made during layout runs as another pass.
         if facts.top_layer_work_pending {
             trace.full_layouts_leaving_top_layer += 1;
@@ -1453,29 +1453,13 @@ fn update_layout(
     }
 
     if needs_style_update_after_layout(document, document_host, read)
-        || !host_layout_is_up_to_date(
-            document_host,
-            read,
-            &DocumentFacts::of(main_thread, document_host, &host),
-        )
+        || !host_layout_is_up_to_date(document_host, read, &DocumentFacts::of(main_thread, document_host))
     {
         unreachable!(
             "the layout update did not stabilize within its exact bound: {}",
-            trace.describe(main_thread, document_host, read, &host, document, layout_pass)
+            trace.describe(main_thread, document_host, read, document, layout_pass)
         );
     }
-}
-
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread. The callbacks must remain valid until they are
-/// cleared or the host is destroyed.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn document_host_set_layout_update_host_callbacks(
-    host: &DocumentHost,
-    callbacks: FfiLayoutUpdateHostCallbacks,
-) {
-    host.host_tables().layout_update_host.set(Some(callbacks));
 }
 
 #[unsafe(no_mangle)]

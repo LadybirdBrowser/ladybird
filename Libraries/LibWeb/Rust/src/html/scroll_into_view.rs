@@ -612,7 +612,7 @@ fn determine_the_scroll_into_view_position(
 }
 
 /// Where the viewport of the navigable of `document` is scrolled to.
-fn viewport_scroll_offset(document: NodeRef) -> CssPixelPoint {
+pub(crate) fn viewport_scroll_offset(document: NodeRef) -> CssPixelPoint {
     let viewport = viewport_rect(document);
     CssPixelPoint::new(viewport.x, viewport.y)
 }
