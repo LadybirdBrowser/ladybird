@@ -1339,8 +1339,9 @@ fn fake_object_layout() -> RuntimeLayout {
         primitive_string_storage: 24,
         primitive_string_is_interned: 9,
         primitive_string_interned_mask: 1,
-        primitive_string_deferred_kind_mask: 0b110,
-        primitive_string_deferred_kind_inline: 0b110,
+        primitive_string_deferred_kind_mask: 0b1110,
+        primitive_string_deferred_kind_inline: 0b1000,
+        primitive_string_deferred_kind_inline_utf16: 0b1100,
         primitive_string_inline_storage: 32,
         utf16_short_string_flag: 1,
         utf16_short_string_length_shift: 2,
@@ -3911,6 +3912,16 @@ fn get_by_value_of_string_characters() {
     assert_eq!(get(short, value::int32(2)), character(b'c'));
     assert_eq!(get(short, value::int32(3)), MARKER);
     assert_eq!(get(short, value::int32(-1)), MARKER);
+    // Inline Latin-1 and UTF-16 both start at byte 32 in the test layout.
+    let inline = |kind: u64, contents: u64| {
+        let memory = Box::leak(Box::new([0, kind << 8, 2, 0, contents]));
+        u64::from(STRING_TAG) << 48 | memory.as_ptr() as u64
+    };
+    assert_eq!(get(inline(0b1000, 0x6241), value::int32(1)), character(b'b'));
+    assert_eq!(get(inline(0b1010, 0xe941), value::int32(1)), character(0xe9));
+    assert_eq!(get(inline(0b1100, 0x00ff_abcd), value::int32(1)), character(0xff));
+    assert_eq!(get(inline(0b1100, 0x00ff_abcd), value::int32(0)), MARKER);
+    assert_eq!(get(inline(0b1100, 0x00ff_abcd), value::int32(2)), MARKER);
     // Long strings with ASCII and UTF-16 storage.
     let units: Vec<u16> = "hello world".encode_utf16().collect();
     let ascii = with_length(

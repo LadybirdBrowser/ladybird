@@ -607,8 +607,10 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.line("field PrimitiveString.utf16_data Utf16StringData PRIMITIVE_STRING_UTF16_STRING nullable scalar");
     w.constant("PRIMITIVE_STRING_DEFERRED_KIND_NONE", DeferredKind::None as u8);
     w.constant("PRIMITIVE_STRING_DEFERRED_KIND_INLINE", DeferredKind::Inline as u8);
+    w.constant("PRIMITIVE_STRING_DEFERRED_KIND_INLINE_UTF16", DeferredKind::InlineUtf16 as u8);
     offset!(w, "PRIMITIVE_STRING_INLINE_STRING_STORAGE", InlineString, characters);
     w.line("field PrimitiveString.inline_string_storage Sequence<u8> PRIMITIVE_STRING_INLINE_STRING_STORAGE embedded scalar");
+    w.line("field PrimitiveString.inline_utf16_storage Sequence<u16> PRIMITIVE_STRING_INLINE_STRING_STORAGE embedded scalar");
     w.constant("PRIMITIVE_STRING_DEFERRED_KIND_MASK", DEFERRED_KIND_MASK);
     w.constant("PRIMITIVE_STRING_INTERNED_FLAG", INTERNED_FLAG);
 

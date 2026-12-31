@@ -5360,11 +5360,17 @@ asm_handler_GetByValue:
     add rdx, r15
     movzx ecx, BYTE PTR [rdx + 11]
     and ecx, 7
-    cmp ecx, 3
-    jne .Lasm_GetByValue.ssa_block_39
-    mov ecx, DWORD PTR [rdx + 12]
-    cmp rcx, rax
+    cmp rcx, 4
+    jb .Lasm_GetByValue.ssa_block_39
+    mov esi, DWORD PTR [rdx + 12]
+    cmp rsi, rax
     jbe .Lasm_GetByValue.ssa_block_5
+    cmp ecx, 6
+    jne .Lasm_GetByValue.ssa_block_44
+    lea rcx, [rdx + 16]
+    movzx esi, WORD PTR [rcx + rax * 2]
+    jmp .Lasm_GetByValue.ssa_block_40
+.Lasm_GetByValue.ssa_block_44:
     lea rcx, [rdx + 16]
     movzx esi, BYTE PTR [rcx + rax]
     jmp .Lasm_GetByValue.ssa_block_40
@@ -5376,23 +5382,23 @@ asm_handler_GetByValue:
     jz .Lasm_GetByValue.ssa_block_1
     movzx esi, BYTE PTR [rdx]
     test esi, 1
-    jnz .Lasm_GetByValue.ssa_block_46
+    jnz .Lasm_GetByValue.ssa_block_49
     mov edx, DWORD PTR [rcx + 4]
     cmp rdx, rax
     jbe .Lasm_GetByValue.ssa_block_5
     mov edx, DWORD PTR [rcx + 12]
     test edx, 1
-    jz .Lasm_GetByValue.ssa_block_58
+    jz .Lasm_GetByValue.ssa_block_61
     lea rcx, [rcx + 16]
     movzx esi, WORD PTR [rcx + rax * 2]
     jmp .Lasm_GetByValue.ssa_block_40
-.Lasm_GetByValue.ssa_block_58:
+.Lasm_GetByValue.ssa_block_61:
     lea rcx, [rcx + 16]
     movzx esi, BYTE PTR [rcx + rax]
     jmp .Lasm_GetByValue.ssa_block_40
-.Lasm_GetByValue.ssa_block_46:
+.Lasm_GetByValue.ssa_block_49:
     test esi, 128
-    jz .Lasm_GetByValue.ssa_block_49
+    jz .Lasm_GetByValue.ssa_block_52
     mov rdx, QWORD PTR [rbp - 48]
     mov rdx, QWORD PTR [rdx + 216]
     test rdx, rdx
@@ -5404,26 +5410,26 @@ asm_handler_GetByValue:
     jbe .Lasm_GetByValue.ssa_block_5
     mov edx, DWORD PTR [rcx + 12]
     test edx, 1
-    jz .Lasm_GetByValue.ssa_block_63
+    jz .Lasm_GetByValue.ssa_block_66
     lea rcx, [rcx + 16]
     movzx esi, WORD PTR [rcx + rax * 2]
     jmp .Lasm_GetByValue.ssa_block_40
-.Lasm_GetByValue.ssa_block_63:
+.Lasm_GetByValue.ssa_block_66:
     lea rcx, [rcx + 16]
     movzx esi, BYTE PTR [rcx + rax]
     jmp .Lasm_GetByValue.ssa_block_40
-.Lasm_GetByValue.ssa_block_49:
+.Lasm_GetByValue.ssa_block_52:
     mov ecx, esi
     and ecx, 28
     shr ecx, 2
     cmp rax, rcx
     jae .Lasm_GetByValue.ssa_block_5
     test esi, 64
-    jz .Lasm_GetByValue.ssa_block_53
+    jz .Lasm_GetByValue.ssa_block_56
     lea rcx, [rdx + 2]
     movzx esi, WORD PTR [rcx + rax * 2]
     jmp .Lasm_GetByValue.ssa_block_40
-.Lasm_GetByValue.ssa_block_53:
+.Lasm_GetByValue.ssa_block_56:
     lea rcx, [rdx + 1]
     movzx esi, BYTE PTR [rcx + rax]
 .Lasm_GetByValue.ssa_block_40:

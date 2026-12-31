@@ -3134,13 +3134,12 @@ pub struct RuntimeLayout {
     /// in it: a string is interned if `byte & primitive_string_interned_mask` is not 0.
     pub primitive_string_is_interned: u32,
     pub primitive_string_interned_mask: u8,
-    /// The bits of the same byte that hold the kind of a deferred string
-    /// (a rope, a substring or an inline string), which has no storage yet:
-    /// 0 once resolved.
+    /// The bits of the same byte that hold the kind of a deferred string, zero once resolved.
     pub primitive_string_deferred_kind_mask: u8,
-    /// The deferred kind of inline strings, which keep their ASCII bytes in
-    /// the cell, at `primitive_string_inline_storage`.
+    /// Starting at this kind, strings keep their characters in the cell at
+    /// `primitive_string_inline_storage`, as bytes unless the kind is InlineUtf16.
     pub primitive_string_deferred_kind_inline: u8,
+    pub primitive_string_deferred_kind_inline_utf16: u8,
     pub primitive_string_inline_storage: u32,
     /// Short `Utf16String`s store a tag with their code unit count and
     /// width, followed by aligned Latin-1 or UTF-16 code units.

@@ -15,6 +15,9 @@ pub enum DeferredKind {
     None,
     Rope,
     Substring,
+    /// Repetitions of a non-empty flat pattern, with the total length in the string header.
+    Repeated,
+    // NB: The inline kinds come last. The interpreter and JIT recognize them with one comparison.
     /// The ASCII characters are stored in the string cell itself, and only copied into a UTF-16 string when something
     /// needs a string of its own.
     Inline,
@@ -22,8 +25,6 @@ pub enum DeferredKind {
     InlineLatin1,
     /// Native UTF-16 code units stored after the header.
     InlineUtf16,
-    /// Repetitions of a non-empty flat pattern, with the total length in the string header.
-    Repeated,
 }
 
 /// The bits of PrimitiveString::deferred_kind_and_flags that hold its DeferredKind.

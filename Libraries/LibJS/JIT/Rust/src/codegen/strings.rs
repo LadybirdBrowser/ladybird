@@ -374,7 +374,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .and32_imm(scratch, scratch, u32::from(layout.primitive_string_deferred_kind_mask));
         self.masm.branch32_imm(
-            Condition::Equal,
+            Condition::AboveOrEqual,
             scratch,
             i32::from(layout.primitive_string_deferred_kind_inline),
             inline,
@@ -407,11 +407,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.load16(code_unit, &unit);
         self.masm.jump(done);
 
-        // The bytes of inline strings are in the cell.
+        // Inline strings of either width store the characters at the same offset.
         self.masm.bind(inline);
-        let unit =
-            M::address_with_extended_index32(string, index, Scale::One, layout.primitive_string_inline_storage as i32);
+        let inline_wide = self.masm.new_label();
+        self.masm.branch32_imm(
+            Condition::Equal,
+            scratch,
+            i32::from(layout.primitive_string_deferred_kind_inline_utf16),
+            inline_wide,
+        );
+        let offset = layout.primitive_string_inline_storage as i32;
+        let unit = M::address_with_extended_index32(string, index, Scale::One, offset);
         self.masm.load8(code_unit, &unit);
+        self.masm.jump(done);
+        self.masm.bind(inline_wide);
+        let unit = M::address_with_extended_index32(string, index, Scale::Two, offset);
+        self.masm.load16(code_unit, &unit);
         self.masm.jump(done);
 
         // The data of static strings is in the table of static strings, at the offset in 8-byte words above their tag
@@ -461,7 +472,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .and32_imm(scratch, scratch, u32::from(layout.primitive_string_deferred_kind_mask));
         self.masm.branch32_imm(
-            Condition::Equal,
+            Condition::AboveOrEqual,
             scratch,
             i32::from(layout.primitive_string_deferred_kind_inline),
             yes,
