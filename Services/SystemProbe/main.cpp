@@ -11,6 +11,7 @@
 #include <LibMain/Main.h>
 #include <LibPlatformFeatures/Build.h>
 #include <LibPlatformFeatures/SystemFacts.h>
+#include <SystemProbe/Direct3DDescription.h>
 #include <SystemProbe/FFmpegDescription.h>
 #include <SystemProbe/OpenSSLDescription.h>
 #include <SystemProbe/VAAPIDescription.h>
@@ -43,6 +44,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     Optional<Gfx::DrmRenderNode> render_node;
     if constexpr (PlatformFeatures::this_build.paints_through_vulkan)
         facts.gpu = describe_gpu_through_vulkan(preferred_device, render_node);
+    if constexpr (PlatformFeatures::this_build.shares_direct3d_textures)
+        facts.direct3d = describe_gpu_through_direct3d(preferred_device);
     if constexpr (PlatformFeatures::this_build.decodes_video_through_vulkan() || PlatformFeatures::this_build.has_system_ffmpeg) {
         facts.bundled_ffmpeg = describe_bundled_ffmpeg();
         if (facts.bundled_ffmpeg.has_value())

@@ -149,7 +149,7 @@ static Optional<String> missing_codec(SystemFacts const& facts, VideoDecodeFacts
     return {};
 }
 
-static Optional<String> missing_vaapi_codec(SystemFacts const& facts, PlatformFeatures::VAAPIDecodeFacts PlatformFeatures::VAAPIFacts::* codec, StringView name)
+static Optional<String> missing_vaapi_codec(SystemFacts const& facts, PlatformFeatures::DecodableBitDepths PlatformFeatures::VAAPIFacts::* codec, StringView name)
 {
     if (!facts.vaapi.has_value() || !((*facts.vaapi).*codec).supported())
         return MUST(String::formatted("The GPU does not decode {} through VA-API", name));
@@ -160,8 +160,7 @@ static Optional<String> missing_capability(Feature feature, SystemFacts const& f
 {
     switch (feature) {
     case Feature::GpuPainting:
-        // The probe only describes the GPU through Vulkan, so otherwise the Compositor finds out for itself whether it
-        // can paint on it.
+        // Without Vulkan, the Compositor finds out for itself whether it can paint on the GPU.
         if (!build.paints_through_vulkan)
             return {};
         if (facts.probe_failure.has_value())
@@ -239,8 +238,8 @@ static Optional<String> missing_capability(Feature feature, SystemFacts const& f
     case Feature::D3D12VideoBundledFFmpeg:
     case Feature::D3D12VideoBundledFFmpegVP9:
     case Feature::D3D12VideoBundledFFmpegAV1:
-        // The probe describes no Direct3D device, so the Compositor and the decoders find out for themselves whether
-        // the GPU can decode a stream and show the frames.
+        // The Compositor and the decoders find out for themselves whether the GPU can decode a stream and show the
+        // frames.
         return {};
     case Feature::SystemFFmpegH265AlphaLayers:
         if (!facts.system_ffmpeg.has_value())
