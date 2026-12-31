@@ -1787,6 +1787,32 @@ mod disk_cache {
     }
 
     #[test]
+    fn an_index_that_was_never_written_to_the_disk_is_replaced() {
+        let root = TemporaryDirectory::new("an_index_that_was_never_written_to_the_disk_is_replaced");
+        let open = || DiskCache::create(Mode::Normal, &root.path, |_| {}).map(Option::unwrap);
+        let cache_directory = DiskCache::directory_for(Mode::Normal, &root.path);
+        std::fs::create_dir_all(&cache_directory).unwrap();
+        std::fs::write(cache_directory.join(format!("{INDEX_DATABASE}.db")), [0; 4096]).unwrap();
+
+        let (_, request) = create_request();
+        let request_headers = create_cacheable_request_headers();
+        let url = "https://example.com/stored";
+        let cache = open().unwrap();
+        store_cache_entry(
+            &cache,
+            &request,
+            url,
+            &request_headers,
+            &create_cacheable_response_headers(),
+            b"stored",
+        );
+        drop(cache);
+
+        let cache = open().unwrap();
+        assert!(open_cache_entry(&cache, &request, url, &request_headers).is_some());
+    }
+
+    #[test]
     fn opening_waits_for_a_locked_index() {
         let root = TemporaryDirectory::new("open_with_locked_index");
         let open = || DiskCache::create(Mode::Normal, &root.path, |_| {}).map(Option::unwrap);

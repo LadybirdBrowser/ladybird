@@ -25,6 +25,7 @@ struct Sqlite3Statement {
 }
 
 const SQLITE_OK: c_int = 0;
+const SQLITE_NOTADB: c_int = 26;
 const SQLITE_ROW: c_int = 100;
 const SQLITE_UTF8: u8 = 1;
 
@@ -80,6 +81,9 @@ unsafe extern "C" {
 }
 
 fn sql_error(error_code: c_int) -> Error {
+    if error_code == SQLITE_NOTADB {
+        return Error::NotADatabase;
+    }
     // SAFETY: SQLite has a string, which lives as long as the library does, for every error code.
     let message = unsafe { CStr::from_ptr(sqlite3_errstr(error_code)) };
     Error::Database(message.to_string_lossy().into_owned())
@@ -159,6 +163,17 @@ impl Database {
         Self::open(&path, Some(database_path))
     }
 
+    /// Removes the database `name` of a directory, which must not be open.
+    pub fn remove(directory: &Path, name: &str) -> Result<(), Error> {
+        for suffix in ["-wal", "-shm", ""] {
+            match std::fs::remove_file(directory.join(format!("{name}.db{suffix}"))) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
     fn open(filename: &CStr, database_path: Option<PathBuf>) -> Result<Self, Error> {
         let mut sql_database = ptr::null_mut();
         // SAFETY: The file name is a C string, and SQLite stores the connection through the pointer.
@@ -179,6 +194,9 @@ impl Database {
         sql_try(unsafe { sqlite3_busy_timeout(sql_database, BUSY_TIMEOUT_MS) })?;
 
         // https://www.sqlite.org/pragma.html#pragma_journal_mode
+        // The journal mode of a new database is set without waiting for the disk, which takes longer than opening the
+        // database does otherwise. Whoever opens one has to cope with a file that a power failure left unwritten.
+        database.execute_raw("PRAGMA synchronous=OFF;")?;
         database.set_journal_mode_pragma()?;
         // https://www.sqlite.org/pragma.html#pragma_synchronous
         database.execute_raw("PRAGMA synchronous=NORMAL;")?;
