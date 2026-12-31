@@ -1953,8 +1953,13 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         available: AvailableSize,
         constraints: ContainingBlockConstraints,
     ) -> bool {
+        let style = self.style(node);
+        // NB: A max-content limit is that of the measured size itself, unless the box has a size of its own.
+        if available == AvailableSize::MaxContent && style.max_width().is_max_content() && style.width().is_length() {
+            return false;
+        }
         Self::max_inline_size_value_is_treated_as_none(
-            self.style(node).max_width(),
+            style.max_width(),
             || self.facts(node).is_replaced_box(),
             available,
             constraints,
