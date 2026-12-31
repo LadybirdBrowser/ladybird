@@ -1787,7 +1787,7 @@ void TabBar::mousePressEvent(QMouseEvent* event)
     // NB: QTabBar finds the pressed tab without our scroll offset, so we select it ourselves.
     if (pressed_tab >= 0 && event->button() == Qt::LeftButton) {
         setCurrentIndex(pressed_tab);
-    } else if (event->button() == Qt::LeftButton && start_window_move()) {
+    } else if (event->button() == Qt::LeftButton && m_tab_widget && m_tab_widget->start_window_move()) {
         event->accept();
         return;
     }
@@ -3390,18 +3390,6 @@ void TabBar::toggle_window_maximized()
         top_level_window->showNormal();
     else
         top_level_window->showMaximized();
-}
-
-bool TabBar::start_window_move()
-{
-    auto* handle = window()->windowHandle();
-    if (!handle)
-        return false;
-#if defined(AK_OS_MACOS)
-    if (start_appkit_window_drag(*this))
-        return true;
-#endif
-    return handle->startSystemMove();
 }
 
 TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
@@ -5883,7 +5871,19 @@ bool TabWidget::start_window_move()
     if (start_appkit_window_drag(*this))
         return true;
 #endif
-    return handle->startSystemMove();
+    if (!handle->startSystemMove())
+        return false;
+    m_sidebar_reveal->window_drag_started();
+    return true;
+}
+
+bool TabWidget::start_window_resize(Qt::Edges edges)
+{
+    auto* handle = window()->windowHandle();
+    if (!handle || !handle->startSystemResize(edges))
+        return false;
+    m_sidebar_reveal->window_drag_started();
+    return true;
 }
 
 void TabBarButton::set_placement(Placement placement)

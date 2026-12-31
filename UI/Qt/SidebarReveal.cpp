@@ -34,6 +34,9 @@ static constexpr int CONCEAL_MARGIN = 16;
 // Not everything that keeps the sidebar in use tells when it ends, such as a menu that closes.
 static constexpr int USE_POLL_INTERVAL_MS = 100;
 
+// A Wayland compositor takes the pointer from the window soon after it is asked to move or resize it.
+static constexpr int WINDOW_DRAG_START_MS = 500;
+
 // A Wayland client only knows where the pointer is while it is over one of the client's windows.
 static bool pointer_is_only_known_over_windows()
 {
@@ -125,6 +128,11 @@ void SidebarReveal::set_held(bool held)
     reveal(Animate::Yes);
 }
 
+void SidebarReveal::window_drag_started()
+{
+    m_window_drag_takes_pointer.setRemainingTime(WINDOW_DRAG_START_MS);
+}
+
 void SidebarReveal::conceal()
 {
     m_revealed = false;
@@ -177,10 +185,15 @@ bool SidebarReveal::eventFilter(QObject* watched, QEvent* event)
     case QEvent::Leave:
     case QEvent::DragLeave:
         if (event_is_for_this_window(watched)) {
-            if (pointer_is_only_known_over_windows())
-                pointer_moved({}, false);
-            else
+            if (!pointer_is_only_known_over_windows()) {
                 pointer_moved(QCursor::pos(), QApplication::mouseButtons() != Qt::NoButton);
+            } else if (m_window_drag_takes_pointer.hasExpired()) {
+                pointer_moved({}, false);
+            } else {
+                // The window goes along with the pointer, which stays where it is in it. It enters the window again once
+                // the drag is over.
+                m_window_drag_takes_pointer.setRemainingTime(0);
+            }
         }
         break;
     default:
