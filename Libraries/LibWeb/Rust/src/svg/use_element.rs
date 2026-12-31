@@ -1142,7 +1142,7 @@ fn remove_from_use_elements_that_reference(main_thread: &mut MainThread<'_>, ele
 
 /// Has the element instances of `element`, an SVG element that changed, and the use elements that reference it, follow
 /// the change.
-pub(super) fn svg_element_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn svg_element_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     invalidate_element_instances(main_thread, element, ElementInstancesToInvalidate::All);
     update_use_elements_that_reference(main_thread, element);
 }

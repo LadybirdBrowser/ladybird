@@ -23,6 +23,7 @@ use super::mutation_observers::{
     MutationRecordFacts, MutationRecordType, attribute_mutation_reaches_an_observer, queue_a_mutation_record,
 };
 use super::node::NodeCell;
+use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
 use super::node_object_hooks::hooks;
 use super::node_ref::{NodeRef, RawNodeRef};
@@ -42,6 +43,7 @@ use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::editing::history;
 use crate::html::custom_element_registry::custom_element_definition;
 use crate::stage::{MainThread, OnMainThread};
+use crate::svg::use_element::svg_element_changed;
 
 unsafe extern "C" {
     /// Whether the page of `document` tells DevTools of each DOM mutation.
@@ -139,6 +141,10 @@ fn defer_style_attribute_update(main_thread: &mut MainThread<'_>, element: NodeR
     queue_a_mutation_record(main_thread, element, &facts, &[], &[], None, None);
 
     record_inline_style_changed(main_thread, element, was_dirty || old_value.is_some(), true);
+    // NB: The copies of an SVG element that use elements show have its inline style.
+    if element.class_id().is_a(NodeClassId::SVGElement) {
+        svg_element_changed(main_thread, element);
+    }
     bump_dom_tree_version(main_thread, element);
 }
 
