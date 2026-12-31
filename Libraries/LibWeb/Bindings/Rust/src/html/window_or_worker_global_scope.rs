@@ -203,11 +203,7 @@ pub extern "C" fn web_html_has_pending_activity(
         .is_some_and(|objects| objects.objects_with_pending_activity.borrow().contains_key(&address))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_clear_objects_with_pending_activity(
-    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) {
-    let (vm, realm) = settings_object_argument(global_settings_object);
+pub(super) fn clear_objects_with_pending_activity(vm: &Vm, realm: Gc<Realm>) {
     if let Some(objects) = global_scope_objects_if_any(vm, realm) {
         objects.objects_with_pending_activity.borrow_mut(vm).clear();
     }

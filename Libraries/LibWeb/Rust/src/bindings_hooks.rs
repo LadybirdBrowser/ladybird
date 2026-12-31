@@ -27,6 +27,7 @@ use crate::dom::promise::PromiseHooks;
 use crate::dom::scroll_hooks::ScrollHooks;
 use crate::html::close_watcher::CloseWatcherScriptOps;
 use crate::html::custom_element_registry::CustomElementHooks;
+use crate::html::document_lifecycle::DocumentLifecycleHooks;
 use crate::html::file_input::FileListOps;
 use crate::html::form_submission::EntryListOps;
 use crate::html::image_hooks::ImageHooks;
@@ -147,6 +148,7 @@ pub struct BindingsHooks {
     pub custom_elements: CustomElementHooks,
     /// Discards the fetches that the speculative HTML parser of the document started.
     pub discard_speculative_preloads: fn(document: &NodeCell),
+    pub document_lifecycle: DocumentLifecycleHooks,
     pub embedded_content: EmbeddedContentHooks,
     pub events: EventHooks,
     /// Fetches the style sheet that the import, which holds the document, imports into the style sheet, and answers

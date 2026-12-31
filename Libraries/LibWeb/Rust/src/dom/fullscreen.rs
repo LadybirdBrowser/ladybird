@@ -484,6 +484,12 @@ fn fully_exit_fullscreen(main_thread: &mut MainThread<'_>, document: NodeRef) {
     exit_fullscreen_without_promise(main_thread, document);
 }
 
+/// https://fullscreen.spec.whatwg.org/#fully-exit-fullscreen
+pub fn fully_exit_fullscreen_of_document(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    fully_exit_fullscreen(&mut main_thread, document);
+}
+
 /// Fully exits fullscreen the node document of `element` if the element is its fullscreen element.
 pub fn fully_exit_fullscreen_of_element(cx: impl OnMainThread, element: &NodeCell) {
     let (mut main_thread, element) = main_thread_and_node(cx, element);

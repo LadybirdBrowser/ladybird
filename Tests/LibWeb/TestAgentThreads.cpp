@@ -32,7 +32,6 @@
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -618,8 +617,7 @@ public:
     // What the host of a worker does once the worker's event loop is destroyed.
     void shut_down()
     {
-        Web::HTML::clear_map_of_active_timers(Web::HTML::relevant_settings_object(*m_global_scope));
-        Web::HTML::MessagePort::disentangle_ports_of_environment(Web::HTML::relevant_settings_object(*m_global_scope));
+        Web::HTML::run_closing_steps_of_worker(Web::HTML::relevant_settings_object(*m_global_scope));
         m_global_scope->clear_owner_set();
         Web::FileAPI::remove_entries_of_environment(*m_settings, *m_page);
 

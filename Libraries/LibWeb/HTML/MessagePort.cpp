@@ -17,7 +17,6 @@ void web_rust_message_port_entangle(void* port, void* remote_port);
 void web_rust_message_port_set_message_event_target(void* port, DOM::EventTarget*);
 void web_rust_message_port_enable(void* port);
 size_t web_rust_message_port_pending_outgoing_message_count(void* port);
-void web_rust_message_port_disentangle_ports_of_environment(EnvironmentSettingsObject&);
 bool web_rust_message_port_transfer_steps(EnvironmentSettingsObject&, void* port, bool may_leave_process, TransferDataEncoder** out_data_holder, u64* out_parked_end_token);
 void web_rust_message_port_give_up_on_parked_end(u64 token);
 void* web_rust_message_port_transfer_receiving_steps(EnvironmentSettingsObject&, TransferDataEncoder*);
@@ -31,11 +30,6 @@ GC::Ref<MessagePort> MessagePort::create(EnvironmentSettingsObject& settings_obj
 GC::Ref<MessagePort> MessagePort::create_from_transfer(EnvironmentSettingsObject& settings_object, TransferDataEncoder&& data_holder)
 {
     return *static_cast<MessagePort*>(web_rust_message_port_transfer_receiving_steps(settings_object, new TransferDataEncoder(move(data_holder))));
-}
-
-void MessagePort::disentangle_ports_of_environment(EnvironmentSettingsObject& environment)
-{
-    web_rust_message_port_disentangle_ports_of_environment(environment);
 }
 
 void MessagePort::entangle_with(MessagePort& remote_port)

@@ -5,12 +5,10 @@
  */
 
 #include <LibGC/Function.h>
-#include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/Window.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebLocks/AbstractOperations.h>
 
@@ -23,7 +21,6 @@ void web_locks_queue_notices_task(void (*steps)());
 
 u64 web_rust_web_locks_agent_id();
 void web_rust_web_locks_terminate_remaining_locks_and_requests_of_agent(u64 agent_id);
-void web_rust_web_locks_terminate_remaining_locks_and_requests_of_client(HTML::EnvironmentSettingsObject*);
 }
 
 // https://w3c.github.io/web-locks/#lock-task-queue
@@ -70,19 +67,6 @@ u64 lock_agent_id()
 void terminate_remaining_locks_and_requests(u64 lock_agent_id)
 {
     web_rust_web_locks_terminate_remaining_locks_and_requests_of_agent(lock_agent_id);
-}
-
-void run_unloading_cleanup_steps(DOM::Document& document)
-{
-    // Whenever the unloading document cleanup steps run with a document, terminate remaining locks and requests with its
-    // agent.
-    // NB: The documents of this process share one agent, so this terminates the locks and requests of the document's
-    //     environment only. A window that another document takes over keeps its environment, and so its locks.
-    auto window = document.window();
-    if (!window || &window->associated_document() != &document || document.window_is_taken_over_after_unload())
-        return;
-    auto& environment = HTML::relevant_settings_object(*window);
-    web_rust_web_locks_terminate_remaining_locks_and_requests_of_client(&environment);
 }
 
 }

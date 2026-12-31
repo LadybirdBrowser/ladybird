@@ -76,19 +76,11 @@ pub extern "C" fn web_rust_web_locks_terminate_remaining_locks_and_requests_of_a
 }
 
 /// Terminates the remaining locks and requests of the client, an environment of the agent of this thread.
-///
-/// # Safety
-///
-/// `environment` must be a live environment settings object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_web_locks_terminate_remaining_locks_and_requests_of_client(environment: *mut c_void) {
-    let vm = Vm::of_this_thread();
+pub(crate) fn terminate_remaining_locks_and_requests_of_client(vm: &Vm, environment: &CppEnvironmentSettingsObject) {
     // NB: An agent that never used Web Locks has nothing in the lock table.
     if !agent::has_agent_id() {
         return;
     }
-    // SAFETY: The caller passes a live environment settings object.
-    let environment = unsafe { CppEnvironmentSettingsObject::from_raw(environment) };
     let client_id = Utf16String::from_utf8(&environment.id());
     queue_web_locks_task(vm, environment.realm(), client_id, |vm, client_id| {
         agent::terminate_remaining_locks_and_requests_of_client(vm, &client_id);

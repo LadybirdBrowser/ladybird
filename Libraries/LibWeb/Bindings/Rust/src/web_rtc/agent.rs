@@ -19,7 +19,6 @@ use libwebrtcclient_rust::webrtc_client_client::{Handler, messages};
 use super::helper_connection::{ConnectionToHelper, HelperConnection, HostLookupReply, resolve_host_for_helper};
 use super::rtc_data_channel::{RTCDataChannel, RTCDataChannelTransportEvent};
 use super::rtc_peer_connection::RTCPeerConnection;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, Wrapped};
 
@@ -154,12 +153,7 @@ fn for_each_peer_connection(steps: impl Fn(Ref<RTCPeerConnection>)) {
 }
 
 /// Closes the connections whose relevant settings object this is, whose document is unloading.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_close_peer_connections(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) {
-    let vm = settings_object.vm();
-    let settings_object = CppEnvironmentSettingsObject::from_lent(settings_object);
+pub(crate) fn close_peer_connections(vm: &Vm, settings_object: &CppEnvironmentSettingsObject) {
     for_each_peer_connection(|connection| {
         if connection.settings_object(vm).as_ptr() == settings_object.as_ptr() {
             connection.close_for_document_destruction(vm);

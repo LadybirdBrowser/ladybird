@@ -26,8 +26,8 @@ use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 
 use crate::bindings::conversions::{DOMStringOrDOMStringSequence, UsvString};
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
+use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, allocate, cell_into_abi, wrap};
 use crate::bindings::promise::{TaskSource, queue_a_task};
@@ -649,7 +649,7 @@ impl WebSocket {
     }
 
     /// Makes disappear the WebSockets whose relevant realm is the realm, and answers whether there were any.
-    fn make_disappear_all(vm: &Vm, realm: Gc<Realm>) -> bool {
+    pub(crate) fn make_disappear_all(vm: &Vm, realm: Gc<Realm>) -> bool {
         let web_sockets = MarkedVec::new(vm);
         WEB_SOCKETS.with_borrow(|all_web_sockets| {
             for web_socket in all_web_sockets.web_sockets.iter().filter_map(GcWeak::get) {
@@ -755,15 +755,4 @@ pub extern "C" fn web_web_socket_on_close(web_socket: &InterfaceCell, code: u16,
     // SAFETY: C++ passes the reference to the string.
     let reason = unsafe { Utf16String::from_raw_owned(reason) };
     WebSocket::on_close(web_socket.object::<WebSocket>(), vm, code, reason, was_clean);
-}
-
-/// Makes disappear the WebSockets whose relevant global object is the global object of the realm, and answers whether
-/// there were any.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_web_socket_make_disappear_all(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) -> bool {
-    let vm = settings.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    WebSocket::make_disappear_all(vm, realm)
 }

@@ -17,7 +17,7 @@ use libweb_rust::dom::node::NodeCell;
 use libweb_rust::translation::{self, Run};
 
 use super::state::{PageState, PageStateRef, run_all};
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
+use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{OnceSteps, TaskSource, queue_an_element_task};
 use crate::bindings::world::on_main_thread;
@@ -214,17 +214,15 @@ pub extern "C" fn web_page_stop_translation(page: PageStateRef) {
 
 /// A document that finishes loading in a translated page is translated too, e.g. an iframe's. The tab's own document is
 /// translated only as the UI process asks, since the translation applies to the document it was asked for.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_did_completely_load_document(document: &LentCppCell<cpp_class::Document>) {
-    let document = CppDocument::from_lent(document);
-    let page = PageState::of_document(&document);
+pub(crate) fn did_completely_load_document(vm: &Vm, document: &CppDocument) {
+    let page = PageState::of_document(document);
     let is_nested = || {
         document
             .navigable()
             .is_some_and(|navigable| !navigable.is_top_level_traversable())
     };
     if page.is_translating() && is_nested() {
-        PageState::start_document_translation(page, Vm::of_this_thread(), &document);
+        PageState::start_document_translation(page, vm, document);
     }
 }
 

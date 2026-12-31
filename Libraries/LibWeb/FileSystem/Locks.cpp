@@ -31,7 +31,11 @@ void did_take_lock(HTML::EnvironmentSettingsObject const& environment)
     environments_that_took_locks().set(&environment);
 }
 
-void run_unloading_cleanup_steps(DOM::Document& document)
+// Releases the locks that the environment of the document holds. A FileSystemSyncAccessHandle or a
+// FileSystemWritableFileStream that was not closed would hold its lock until it is collected otherwise.
+// NB: Bindings/Rust/src/html/document_lifecycle.rs calls this.
+extern "C" void web_file_system_run_unloading_cleanup_steps(DOM::Document&);
+void web_file_system_run_unloading_cleanup_steps(DOM::Document& document)
 {
     // NB: A window that another document takes over keeps its environment, and so its locks.
     auto window = document.window();

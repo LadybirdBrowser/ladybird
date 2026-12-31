@@ -21,7 +21,6 @@ use libweb_rust::html::picture_in_picture_player;
 use super::picture_in_picture_event::fire_a_picture_in_picture_event;
 use super::picture_in_picture_window::{PictureInPictureWindow, window_of_video};
 use crate::bindings::Exception;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{
     Ref, interface_object_ref, settings_object_of_node_document, with_temporary_execution_context_and_callbacks,
@@ -494,13 +493,9 @@ impl PictureInPictureController {
 // AD-HOC: These are the unloading steps from the overhaul proposed in
 //         https://github.com/w3c/picture-in-picture/pull/260. The current text runs the exit algorithm, which throws
 //         when there is no Picture-in-Picture element.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_picture_in_picture_run_unloading_cleanup_steps(document: &LentCppCell<cpp_class::Document>) {
-    let vm = document.vm();
-    let document = CppDocument::from_lent(document);
-
+pub(crate) fn run_unloading_cleanup_steps(vm: &Vm, document: &CppDocument) {
     // 1. If doc's Picture-in-Picture element is null, return.
-    let Some(element) = picture_in_picture_element(vm, &document) else {
+    let Some(element) = picture_in_picture_element(vm, document) else {
         return;
     };
 
@@ -508,14 +503,14 @@ pub extern "C" fn web_picture_in_picture_run_unloading_cleanup_steps(document: &
     let window = window_of_video(&element).expect("the Picture-in-Picture element has a window");
 
     // 3. Set doc's Picture-in-Picture element to null.
-    set_picture_in_picture_element(vm, &document, None);
+    set_picture_in_picture_element(vm, document, None);
 
     // 4. Remove one item matching relevant settings object's origin from initiators of active Picture-in-Picture
     //    sessions.
     // NB: Nothing reads this list, and https://github.com/w3c/picture-in-picture/issues/263 proposes its removal.
 
     // 5. Enqueue the following steps to doc's picture-in-picture parallel queue:
-    enqueue(vm, PageState::of_document(&document), Operation::CloseWindow(window));
+    enqueue(vm, PageState::of_document(document), Operation::CloseWindow(window));
 }
 
 #[unsafe(no_mangle)]

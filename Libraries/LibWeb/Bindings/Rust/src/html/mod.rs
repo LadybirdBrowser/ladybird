@@ -68,6 +68,7 @@ pub(crate) mod dedicated_worker_global_scope;
 pub(crate) mod devtools_console;
 pub(crate) mod devtools_object_table;
 pub(crate) mod diagnostic_hooks;
+pub(crate) mod document_lifecycle;
 pub(crate) mod dom_parser;
 pub(crate) mod dom_string_list;
 pub(crate) mod dom_string_map;

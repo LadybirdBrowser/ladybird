@@ -48,7 +48,6 @@ struct ActionDetails {
 
 extern "C" {
 void web_page_handle_media_session_action(GC::ForeignCell& page, ActionDetails const&);
-void web_media_session_document_became_inactive(DOM::Document&);
 size_t web_rust_media_session_action_to_string(Bindings::MediaSessionAction);
 }
 

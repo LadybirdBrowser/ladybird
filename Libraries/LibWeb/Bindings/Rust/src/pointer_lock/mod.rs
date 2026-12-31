@@ -551,7 +551,7 @@ fn removing_steps(vm: &Vm, page_id: u64) {
 /// The pointer-lock target of an unloaded document is no longer on the screen.
 ///
 /// NB: Nor does an unloaded document keep its pending lock request. The chrome hears that it let go of it.
-fn unloading_cleanup_steps(vm: &Vm, page_id: u64, document: DomNode) {
+pub(crate) fn unloading_cleanup_steps(vm: &Vm, page_id: u64, document: DomNode) {
     let cx = on_main_thread(vm);
     if pending_request_document(page_id) == Some(document) {
         forget_pending_request(vm, page_id);
