@@ -378,6 +378,10 @@ impl<O: Observer> AssemblyHost for PaintRecorder<'_, O> {
         Some(chunk)
     }
 
+    fn verifies_kept_plans(&self) -> bool {
+        super::traversal::reused_output_is_verified()
+    }
+
     fn changes_of_row(&mut self, row: NodeSlotId) -> RowChanges {
         let Some(published) = &self.source_recording else {
             return RowChanges::NONE;

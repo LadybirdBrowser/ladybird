@@ -169,6 +169,11 @@ pub(crate) trait AssemblyHost {
         false
     }
 
+    /// Whether each plan kept of the published recording is required to be the one the scope has now.
+    fn verifies_kept_plans(&self) -> bool {
+        false
+    }
+
     fn observe(&mut self, _event: AssemblyEvent) {}
 }
 
@@ -389,6 +394,17 @@ impl<'a, H: AssemblyHost> Assembler<'a, H> {
         let published_plan = published
             .filter(|_| !owner_changes.order)
             .map(|published| &published.plan);
+        if let Some(kept) = published_plan
+            && self.host.verifies_kept_plans()
+        {
+            let planned = self.host.plan_scope(scope);
+            assert!(
+                kept.active == planned.active && *kept.items == *planned.items,
+                "A recording kept a plan of {scope:?} that is out of date: {:?} instead of {:?}",
+                kept.items,
+                planned.items
+            );
+        }
         let items_were_kept = published_plan.is_some();
         // Nothing changed of the owner or anything below it, and nothing moved it: every item is where it was.
         let cuts_were_kept = items_were_kept && !owner_changes.any() && !owner_moved;

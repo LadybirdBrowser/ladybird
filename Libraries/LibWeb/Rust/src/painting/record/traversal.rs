@@ -411,7 +411,7 @@ fn accumulated_scales_of(paint_state: &crate::painting::published_frame::Publish
     Some(digest.finish())
 }
 
-fn reused_output_is_verified() -> bool {
+pub(super) fn reused_output_is_verified() -> bool {
     static VERIFIED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *VERIFIED.get_or_init(|| cfg!(debug_assertions) || std::env::var_os("LIBWEB_VERIFY_PAINT_REUSE").is_some())
 }
