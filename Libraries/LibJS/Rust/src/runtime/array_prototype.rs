@@ -1835,7 +1835,7 @@ fn join_elements_without_running_code(
                 if !rest.is_empty() {
                     if let Some(unit) = single_unit {
                         builder.append_code_unit(unit);
-                    } else {
+                    } else if !separator.is_empty() {
                         builder.append(separator);
                     }
                 }
