@@ -133,6 +133,13 @@ TEST_CASE(origin_round_trips_opaque_with_extension_precursor)
     EXPECT(decoded_precursor->host().has<URL::OpaqueHost>());
 }
 
+TEST_CASE(origin_round_trips_file_url_origin)
+{
+    auto origin = URL::Parser::basic_parse("file:///home/user/page.html"sv)->origin();
+    expect_origin_round_trips(origin);
+    EXPECT(MUST(decode_origin(encode_origin(origin)))->precursor_origin() == origin.precursor_origin());
+}
+
 TEST_CASE(origin_decode_keeps_a_non_default_port)
 {
     auto decoded = MUST(decode_origin({ .kind = 3, .scheme = "https"_string, .host = "example.com"_string, .port = static_cast<u16>(8443) }));

@@ -50,7 +50,7 @@ public:
     {
     }
 
-    static Origin create_opaque(OpaqueData::Type = OpaqueData::Type::Standard);
+    static Origin create_opaque();
 
     // https://whatpr.org/html/13110/browsers.html#create-an-opaque-origin
     // NB: The nonce is generated unless one is given.
