@@ -80,9 +80,19 @@
             dispatchEvent(new PromiseRejectionEvent("rejectionhandled", { promise, reason: makeObject() }));
         });
         document.addEventListener("dispatch-with-callback", () => {
-            const get = Promise.prototype.then.bind(Promise.resolve({}), trappedFunction);
-            const detail = Object.defineProperty({}, "x", { enumerable: true, get });
-            dispatchEvent(new CustomEvent("with-callback", { detail }));
+            const results = [];
+            class RecordedPromise extends Promise {
+                constructor(executor) {
+                    super(executor);
+                    results.push(this);
+                }
+            }
+            for (const callback of [trappedFunction, revocableFunction.proxy]) {
+                const get = Promise.prototype.then.bind(RecordedPromise.resolve({}), callback);
+                const detail = Object.defineProperty({}, "x", { enumerable: true, get });
+                dispatchEvent(new CustomEvent("with-callback", { detail }));
+            }
+            for (const result of [...results]) result.then(() => {}, take);
         });
         document.addEventListener("call", () => {
             for (const f of [exported, cloned.f]) {
