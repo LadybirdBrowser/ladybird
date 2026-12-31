@@ -12,13 +12,15 @@ use super::commit::{CommitMessageKind, CommitNotifications};
 use super::commit_messages;
 use super::committed_layout_reads::CommittedRect;
 use super::formatting_context::{LayoutStageFacts, lay_out_boundaries, lay_out_root};
+use super::generated_image::attach_generated_image;
 use super::host_tables::ShellFacts;
 use super::layout_changes::{LayoutChange, LayoutWrite};
 use super::layout_node_arena::{OwedImageResources, sync_enrolled_content_for_layout};
-use super::node_data::{NodeFlag, NodeSlotId};
+use super::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use super::node_facts;
 use super::partial_relayout::FfiPartialRelayoutHostFacts;
 use super::row_reads::RowIdentities;
+use super::style_images::attach_style_images;
 use super::tree_builder::{TreeBuildAnswer, TreeBuildJob};
 use super::tree_mutation::{HostWorkDue, OwedHostWork};
 use super::tree_plan::GeneratedImage;
@@ -28,7 +30,6 @@ use super::tree_update_marks::{
 use super::{ArenaHandle, LayoutNodeArena};
 use crate::abort_on_panic;
 use crate::animations::animated_style_updates::{needs_animated_style_update, note_layout_tree_build};
-use crate::css::computed_value_views::StyleRecordGroups;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect};
 use crate::css::style::engine_calls::{
     evaluate_size_containers_needing_evaluation_after_layout, has_size_containers_needing_evaluation_after_layout,
@@ -42,7 +43,6 @@ use crate::dom::list_item_renumbering::{
     has_pending_list_item_renumbers, has_stale_list_item_counters, process_pending_list_item_renumbers,
     reconcile_stale_list_item_counters_after_tree_build,
 };
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::PageDarkness;
 use crate::dom::node_ref::NodeRef;
@@ -199,17 +199,8 @@ pub struct FfiLayoutUpdateHostCallbacks {
     prepare_layout_tree_build: extern "C" fn(*mut c_void, &BegunRead, bool) -> u64,
     /// Refreshes what derives from committed layout; the flag says whether the tree changed.
     after_layout_commit: extern "C" fn(*mut c_void, &BegunRead, bool),
-    /// Whether a box is still owed the image resources a tree build came to owe it: not where the node it stands for
-    /// left the tree since, nor where the element named by the StyleNodeID, the generator of a generated image box where
-    /// it is not 0, went away. The box goes with the next build.
-    owes_image_resources: extern "C" fn(*mut c_void, &BegunRead, NodeSlotId, u32) -> bool,
-    /// Gives an image box the provider of the image of generated content it shows, the `<image>` style value, which
-    /// the box owns.
-    attach_generated_image: extern "C" fn(*mut c_void, NodeSlotId, *const c_void),
     /// Attaches the image resources a box's style asks for.
     attach_style_resources: extern "C" fn(*mut c_void, &BegunRead, NodeSlotId, FfiStyleImageFacts),
-    /// Loads the style images of an element's box directly when the row needs no layout node.
-    attach_style_images: extern "C" fn(*mut c_void, NodeSlotId, *const StyleRecordGroups, &NodeCell),
 }
 
 /// What the loop needs to know of the navigable and the page of the document at one point in time.
@@ -317,7 +308,7 @@ impl FfiLayoutUpdateHostCallbacks {
     /// holds images. The row owns its image observers, and a layout node made later binds to the same row.
     fn try_attach_style_resources_without_shell(
         &self,
-        main_thread: &MainThread,
+        main_thread: &mut MainThread,
         host: &DocumentHost,
         read: &BegunRead,
         identities: &super::row_reads::RowIdentities,
@@ -358,14 +349,17 @@ impl FfiLayoutUpdateHostCallbacks {
         let Some(style) = styles.style(row) else {
             return false;
         };
-        (self.attach_style_images)(self.context, row, style.as_ptr(), element.cell());
+        // SAFETY: The box's style outlives the host's reads of the update.
+        let style = unsafe { style.view() };
+        attach_style_images(main_thread, host, row, Some(style), element.document(), Some(element));
         true
     }
 
     /// Hands the boxes the tree builds of the update stamped the image resources they are owed,
     /// in the order the builds came to owe them. Until now a box that owns its image's provider
     /// had no image; one handed a provider whose image is already there lays out again.
-    fn attach_owed_image_resources(&self, main_thread: &MainThread, host: &DocumentHost, read: &BegunRead) {
+    fn attach_owed_image_resources(&self, main_thread: &mut MainThread, host: &DocumentHost, read: &BegunRead) {
+        let document = document_of(host);
         let owed = host.host_tables().owed_images.take();
         if owed.is_empty() {
             return;
@@ -379,8 +373,11 @@ impl FfiLayoutUpdateHostCallbacks {
             if owed.owns_provider() {
                 host.queue_change(ArenaChange::Layout(LayoutChange::HandOverOwnedProvider { node: row }));
             }
-            let generator = match owed {
-                OwedImageResources::GeneratedImage { generator, .. } => generator.raw(),
+            // A box is no longer owed them where the node it stands for left the tree since, nor where the generator of
+            // a generated image box went away. The box goes with the next build.
+            let node_is_live = |node| host.engine_memo().style_nodes.node(node).is_some();
+            let is_still_owed = match owed {
+                OwedImageResources::GeneratedImage { generator, .. } => node_is_live(generator),
                 OwedImageResources::StyleResources {
                     owns_content_replacement_image,
                 } => {
@@ -396,17 +393,22 @@ impl FfiLayoutUpdateHostCallbacks {
                     {
                         continue;
                     }
-                    0
+                    // The viewport stands for the document, which has no StyleNodeID there.
+                    facts.kind == NodeKind::Viewport
+                        || identities.identity_flags(row) & NodeFlag::Anonymous as u32 != 0
+                        || identities.style_node(row).is_some_and(node_is_live)
                 }
             };
-            if !(self.owes_image_resources)(self.context, read, row, generator) {
+            if !is_still_owed {
                 continue;
             }
             // A box that replaces its element's contents with a single image owns the provider that answers for it. The
             // image is named by the same style record the box was stamped from, and it loads before the resources the
             // rest of that style asks for.
-            if let Some(image) = owned_image(host, read, &identities, row, owed) {
-                (self.attach_generated_image)(self.context, row, core::ptr::from_ref(image).cast());
+            if let Some(image) = owned_image(host, read, &identities, row, owed)
+                && attach_generated_image(main_thread, host, row, document, image)
+            {
+                document.document_core().owed_image_arrived.set(true);
             }
             (self.attach_style_resources)(self.context, read, row, images);
         }

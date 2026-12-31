@@ -69,24 +69,10 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
                 Layout::RustFFI::render_state_set_viewport_scroll_offset(document.layout_node_arena().host(), navigable->viewport_scroll_offset());
             return document_style_record.value(); },
         .after_layout_commit = [](void* context, Layout::BegunRead const* read, bool layout_tree_changed) { static_cast<Document*>(context)->after_layout_commit(*read, layout_tree_changed ? LayoutTreeChanged::Yes : LayoutTreeChanged::No); },
-        .owes_image_resources = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, u32 generator) -> bool {
-            auto& document = *static_cast<Document*>(context);
-            if (generator)
-                return document.style_computer().element_for_style_node(CSS::StyleNodeID { generator }) != nullptr;
-            auto* layout_node = static_cast<Layout::Node*>(Layout::RustFFI::render_state_node_shell_if_live(document.layout_node_arena().host(), read, slot));
-            VERIFY(layout_node);
-            return layout_node->is_anonymous() || layout_node->dom_node(); },
-        .attach_generated_image = [](void* context, Compositing::RustFFI::NodeSlotId slot, void const* image) {
-            auto& document = *static_cast<Document*>(context);
-            if (Layout::RustFFI::layout_attach_generated_image(document.layout_node_arena().host(), slot, &document, image, document.page().client().device_pixels_per_css_pixel_for_style()))
-                document.m_owed_image_provider_arrived_with_image = true; },
         .attach_style_resources = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, Layout::RustFFI::FfiStyleImageFacts images) {
             auto& document = *static_cast<Document*>(context);
             auto& layout_node = as<Layout::NodeWithStyle>(*static_cast<Layout::Node*>(Layout::RustFFI::render_state_node_shell_if_live(document.layout_node_arena().host(), read, slot)));
             layout_node.attach_style_resources(CSS::StyleRecordID { images.style_record }, images.holds_image_values ? Painting::StyleHoldsImageValues::Yes : Painting::StyleHoldsImageValues::No, layout_node.dom_node()); },
-        .attach_style_images = [](void* context, Compositing::RustFFI::NodeSlotId slot, CSS::ComputedValuesFFI::StyleRecordGroups const* style, DOM::Node const* element) {
-            auto& document = *static_cast<Document*>(context);
-            Layout::RustFFI::layout_attach_style_images(document.layout_node_arena().host(), slot, style, &document, document.page().client().device_pixels_per_css_pixel_for_style(), element); },
     };
 }
 
@@ -222,7 +208,7 @@ Document::FlownLayout Document::take_flown_layout_in(StyleLeftNothingToLayOut st
     // lay the document out.
     if (CSS::web_css_request_wanted_pending_faces())
         m_requested_wanted_font_faces = true;
-    if (!laid_out || m_owed_image_provider_arrived_with_image)
+    if (!laid_out || m_document_core.owed_image_arrived)
         return FlownLayout::GoesOn;
     // As after a layout update, the scroll offsets follow the layout before intersections are observed in it.
     navigable->clamp_viewport_scroll_offset();

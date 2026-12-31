@@ -1275,6 +1275,9 @@ pub struct DocumentCore {
     pub(crate) may_have_scroll_snap_areas: Cell<bool>,
     /// Whether a layout tree was built since the document last had none.
     pub(crate) has_paint_state: Cell<bool>,
+    /// Whether an image box of the last layout update was handed an image that was already there, so that it lays out
+    /// again.
+    pub(crate) owed_image_arrived: Cell<bool>,
     /// The DOCUMENT_STYLE_UPDATE_* flags.
     style_update_flags: Cell<u8>,
     /// The viewport axes whose readers were invalidated since the last style update, as StyleEnvironmentChange.
@@ -1451,6 +1454,7 @@ impl DocumentCore {
             page_darkness: Cell::new(PageDarkness::Unknown),
             may_have_scroll_snap_areas: Cell::new(false),
             has_paint_state: Cell::new(false),
+            owed_image_arrived: Cell::new(false),
             internal_ancestor_origin_objects_list: OptionalOriginListField::default(),
             node_navigable: WeakNavigableMember::null(),
             navigable_awaiting_activation: WeakNavigableMember::null(),

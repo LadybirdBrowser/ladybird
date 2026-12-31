@@ -1017,9 +1017,6 @@ private:
     u64 m_timeline_declarations_generation { 0 };
 
     bool m_needs_scroll_container_resnap { false };
-    // Whether an image box handed the provider it owns after a layout update found its image already there, so it lays
-    // out again with it.
-    bool m_owed_image_provider_arrived_with_image { false };
     // Whether a layout update requested web faces its layout wanted, which may have resolved at once.
     bool m_requested_wanted_font_faces { false };
     u64 m_wheel_event_listener_state_generation { 0 };

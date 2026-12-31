@@ -895,8 +895,8 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
         if (CSS::web_css_request_wanted_pending_faces())
             m_requested_wanted_font_faces = true;
         return false;
-    case RustFFI::DocumentLayoutStep::TakeOwedImageOrFontFace:
-        return exchange(m_owed_image_provider_arrived_with_image, false) || exchange(m_requested_wanted_font_faces, false);
+    case RustFFI::DocumentLayoutStep::TakeRequestedFontFace:
+        return exchange(m_requested_wanted_font_faces, false);
     case RustFFI::DocumentLayoutStep::HandSvgRootNaturalSizeToContainer:
         hand_svg_root_natural_size_to_container(begun_read());
         return false;
@@ -2697,6 +2697,11 @@ void web_dom_document_viewport_and_page_facts(Node* node, ViewportAndPageFacts* 
     facts->viewport_y = viewport.y().raw_value();
     facts->viewport_width = viewport.width().raw_value();
     facts->viewport_height = viewport.height().raw_value();
+}
+
+double web_dom_document_device_pixels_per_css_pixel_for_style(Node* document)
+{
+    return as<Document>(*document).page().client().device_pixels_per_css_pixel_for_style();
 }
 
 bool web_dom_document_cancel_navigation_fetch(Node* document)
