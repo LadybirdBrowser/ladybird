@@ -6,6 +6,7 @@
 
 //! The CORS-preflight cache, https://fetch.spec.whatwg.org/#concept-cache
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::Mutex;
@@ -15,7 +16,6 @@ use ak::time::{Duration, MonotonicTime};
 /// How much memory the entries of a cache may take up. Those of the responses that were used longest ago go first.
 const MAXIMUM_SIZE: usize = 8 * 1024 * 1024;
 
-/// A network partition key.
 pub trait PartitionKey: Eq + Hash {
     /// How much memory the key has allocated, besides its own size.
     fn allocated_size(&self) -> usize;
@@ -33,7 +33,7 @@ pub struct PreflightRequest<'a, K> {
     pub credentials_mode_is_include: bool,
 }
 
-/// What the cache entries for one resource have in common.
+// https://fetch.spec.whatwg.org/#cache-entry
 #[derive(PartialEq, Eq, Hash)]
 struct ResourceKey<K> {
     // key (a network partition key)
@@ -46,10 +46,26 @@ struct ResourceKey<K> {
     url: Vec<u8>,
 }
 
-/// The cache entries for one resource that have a method, or those that have a header name (in lowercase), and the time
-/// at which each one expires. The entries come in two maps: First those without credentials, then those with them.
 #[derive(Default)]
-struct EntriesByName([HashMap<Vec<u8>, MonotonicTime>; 2]);
+struct ResourceEntries {
+    // method (null, `*`, or a method)
+    methods: EntriesByName,
+
+    // header name (null, `*`, or a header name)
+    header_names: EntriesByName,
+
+    last_use: u64,
+}
+
+#[derive(Default)]
+struct EntriesByName {
+    // credentials (a boolean)
+    with_credentials: HashMap<Vec<u8>, ExpiryTime>,
+    without_credentials: HashMap<Vec<u8>, ExpiryTime>,
+}
+
+// max-age (a number of seconds)
+type ExpiryTime = Cell<MonotonicTime>;
 
 /// A table has a byte for each of its slots, besides the entry.
 const fn size_of_slot<K, V>() -> usize {
@@ -58,80 +74,117 @@ const fn size_of_slot<K, V>() -> usize {
 
 impl EntriesByName {
     // https://fetch.spec.whatwg.org/#concept-cache-match
-    fn matching_entry(
-        &mut self,
-        name: &[u8],
-        wildcard_matches: bool,
-        credentials_mode_is_include: bool,
-        now: MonotonicTime,
-    ) -> Option<&mut MonotonicTime> {
-        // There is a cache entry match for a cache entry entry with request if [..] one of
+    fn cache_entry_match(&self, name: &[u8], credentials: bool, now: MonotonicTime) -> Option<&ExpiryTime> {
+        let is_live = |expires_at: &&ExpiryTime| expires_at.get() > now;
+
+        // There is a cache entry match for a cache entry entry with request if entry’s key equals the result of
+        // determining the network partition key given request, entry’s byte-serialized origin is the result of
+        // byte-serializing a request origin with request, entry’s URL equals request’s current URL, and one of
         //  * entry’s credentials is true
         //  * entry’s credentials is false and request’s credentials mode is not "include".
-        let first = usize::from(credentials_mode_is_include);
-        for name in [Some(name), wildcard_matches.then_some(b"*")].into_iter().flatten() {
-            for credentials in first..self.0.len() {
-                if self.0[credentials]
-                    .get(name)
-                    .is_some_and(|expires_at| *expires_at > now)
-                {
-                    return self.0[credentials].get_mut(name);
-                }
-            }
-        }
-        None
+        // is true.
+        // NB: The key, byte-serialized origin and URL were compared by looking up the resource.
+        let entry_without_credentials = if credentials {
+            None
+        } else {
+            self.without_credentials.get(name).filter(is_live)
+        };
+        entry_without_credentials.or_else(|| self.with_credentials.get(name).filter(is_live))
     }
 
-    fn update_or_create_entry(
-        &mut self,
-        name: &[u8],
-        wildcard_matches: bool,
-        credentials_mode_is_include: bool,
-        now: MonotonicTime,
-        max_age: Duration,
-    ) {
-        if let Some(expires_at) = self.matching_entry(name, wildcard_matches, credentials_mode_is_include, now) {
-            *expires_at = now + max_age;
-        } else if max_age > Duration::zero() {
-            self.0[usize::from(credentials_mode_is_include)].insert(name.to_vec(), now + max_age);
+    // https://fetch.spec.whatwg.org/#concept-cache-create-entry
+    fn create_a_new_cache_entry(&mut self, name: Vec<u8>, credentials: bool, now: MonotonicTime, max_age: Duration) {
+        if max_age <= Duration::zero() {
+            return;
         }
+
+        // 1. Let entry be a cache entry, initialized as follows:
+        // NB: resource_key() initializes the key, byte-serialized origin and URL.
+        // max-age
+        //     max-age
+        let entry = Cell::new(now + max_age);
+
+        // credentials
+        //     True if request’s credentials mode is "include", and false otherwise
+        let entries = if credentials {
+            &mut self.with_credentials
+        } else {
+            &mut self.without_credentials
+        };
+
+        // method
+        //     method
+        // header name
+        //     headerName
+        // 2. Append entry to the user agent’s CORS-preflight cache.
+        entries.insert(name, entry);
     }
 
     fn remove_expired_entries(&mut self, now: MonotonicTime) {
-        for entries in &mut self.0 {
-            if entries.values().any(|expires_at| *expires_at <= now) {
+        for entries in [&mut self.with_credentials, &mut self.without_credentials] {
+            if entries.values().any(|expires_at| expires_at.get() <= now) {
                 // A table that entries are removed from doesn't tell how many slots it still has, so this builds another.
                 *entries = std::mem::take(entries)
                     .into_iter()
-                    .filter(|(_, expires_at)| *expires_at > now)
+                    .filter(|(_, expires_at)| expires_at.get() > now)
                     .collect();
             }
         }
     }
 
     fn is_empty(&self) -> bool {
-        self.0.iter().all(HashMap::is_empty)
+        self.with_credentials.is_empty() && self.without_credentials.is_empty()
     }
 
     fn size(&self) -> usize {
-        self.0
-            .iter()
+        [&self.with_credentials, &self.without_credentials]
+            .into_iter()
             .map(|entries| {
                 // A table can fill 7/8 of its slots, and an allocation is a multiple of 16 bytes.
                 let slot_count = (entries.capacity() * 8).div_ceil(7);
                 let size_of_names: usize = entries.keys().map(|name| name.capacity().next_multiple_of(16)).sum();
-                slot_count * size_of_slot::<Vec<u8>, MonotonicTime>() + size_of_names
+                slot_count * size_of_slot::<Vec<u8>, ExpiryTime>() + size_of_names
             })
             .sum()
     }
 }
 
-/// The cache entries for one resource.
-#[derive(Default)]
-struct ResourceEntries {
-    methods: EntriesByName,
-    header_names: EntriesByName,
-    last_use: u64,
+impl ResourceEntries {
+    // https://fetch.spec.whatwg.org/#concept-cache-match-method
+    fn method_cache_entry_match(&self, method: &[u8], credentials: bool, now: MonotonicTime) -> Option<&ExpiryTime> {
+        // AD-HOC: Like a live preflight, a cached `*` covers any method only for requests which do not include credentials.
+        let wildcard_matches = !credentials;
+
+        // There is a method cache entry match for method using request when there is a cache entry in the user agent’s
+        // CORS-preflight cache for which there is a cache entry match with request and its method is method or `*`.
+        let entry_match = |name: &[u8]| self.methods.cache_entry_match(name, credentials, now);
+        entry_match(method).or_else(|| if wildcard_matches { entry_match(b"*") } else { None })
+    }
+
+    // https://fetch.spec.whatwg.org/#concept-cache-match-header
+    fn header_name_cache_entry_match(
+        &self,
+        lowercase_header_name: &[u8],
+        is_cors_non_wildcard: bool,
+        credentials: bool,
+        now: MonotonicTime,
+    ) -> Option<&ExpiryTime> {
+        // AD-HOC: CORS.cpp allows a wildcard to cover `Authorization` for web compatibility. This remains limited to
+        //         requests which do not include credentials, matching the wildcard handling during a live preflight.
+        let wildcard_matches = !credentials && !is_cors_non_wildcard;
+
+        // There is a header-name cache entry match for headerName using request when there is a cache entry in the user
+        // agent’s CORS-preflight cache for which there is a cache entry match with request and one of
+        //  * its header name is a byte-case-insensitive match for headerName
+        //  * its header name is `*` and headerName is not a CORS non-wildcard request-header name
+        // is true.
+        let entry_match = |name: &[u8]| self.header_names.cache_entry_match(name, credentials, now);
+        entry_match(lowercase_header_name).or_else(|| if wildcard_matches { entry_match(b"*") } else { None })
+    }
+
+    fn is_empty(&self) -> bool {
+        self.methods.is_empty() && self.header_names.is_empty()
+    }
 }
 
 struct Resources<K> {
@@ -167,7 +220,7 @@ impl<K: PartitionKey> Resources<K> {
         self.entries.retain(|_, entries| {
             entries.methods.remove_expired_entries(now);
             entries.header_names.remove_expired_entries(now);
-            !entries.methods.is_empty() || !entries.header_names.is_empty()
+            !entries.is_empty()
         });
         self.shrink_table();
     }
@@ -191,12 +244,11 @@ impl<K: PartitionKey> Resources<K> {
         }
     }
 
-    /// Lets the callback change the entries for the resource of a request.
     fn update(
         &mut self,
         request: PreflightRequest<'_, K>,
         now: MonotonicTime,
-        callback: impl FnOnce(&mut ResourceEntries),
+        callback: impl Fn(&mut ResourceEntries),
     ) {
         self.remove_expired_entries(now);
 
@@ -207,11 +259,17 @@ impl<K: PartitionKey> Resources<K> {
 
         let mut entries = self.entries.remove(&key).unwrap_or_default();
         callback(&mut entries);
-        entries.last_use = self.next_use();
 
-        // NB: Any one response that RequestServer accepts fits. But if the names of several responses pile up for one
-        //     resource until they don't fit, only that resource loses its entries.
-        if size_of_resource(&key, &entries) <= MAXIMUM_SIZE {
+        // NB: If the names of several responses don't fit for one resource, only those of this response stay.
+        let mut size = size_of_resource(&key, &entries);
+        if size > MAXIMUM_SIZE {
+            entries = ResourceEntries::default();
+            callback(&mut entries);
+            size = size_of_resource(&key, &entries);
+        }
+
+        entries.last_use = self.next_use();
+        if !entries.is_empty() && size <= MAXIMUM_SIZE {
             self.entries.insert(key, entries);
             self.remove_least_recently_used_entries();
         }
@@ -258,82 +316,47 @@ impl<K> Default for PreflightCache<K> {
 /// A header name, and whether it's a CORS non-wildcard request-header name.
 pub type HeaderName<'a> = (&'a [u8], bool);
 
-// AD-HOC: Like a live preflight, a cached `*` covers any method only for requests which do not include credentials.
-fn wildcard_matches_method(credentials_mode_is_include: bool) -> bool {
-    !credentials_mode_is_include
-}
-
-// AD-HOC: CORS.cpp allows a wildcard to cover `Authorization` for web compatibility. This remains limited to requests
-//         which do not include credentials, matching the wildcard handling during a live preflight.
-fn wildcard_matches_header_name(
-    credentials_mode_is_include: bool,
-    is_cors_non_wildcard_request_header_name: bool,
-) -> bool {
-    !credentials_mode_is_include && !is_cors_non_wildcard_request_header_name
-}
-
 impl<K: PartitionKey> PreflightCache<K> {
     fn resources(&self) -> std::sync::MutexGuard<'_, Resources<K>> {
         self.resources.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Updates the max-age of the entry that matches each method, or creates one.
-    pub fn cache_methods<'a>(
+    pub fn cache_methods_and_header_names<'a>(
         &self,
         request: PreflightRequest<'_, K>,
-        methods: impl Iterator<Item = &'a [u8]>,
+        methods: impl Iterator<Item = &'a [u8]> + Clone,
+        header_names: impl Iterator<Item = HeaderName<'a>> + Clone,
         max_age: Duration,
     ) {
         let now = MonotonicTime::now();
         let credentials = request.credentials_mode_is_include;
         self.resources().update(request, now, |entries| {
-            for method in methods {
-                let wildcard_matches = wildcard_matches_method(credentials);
-                entries
-                    .methods
-                    .update_or_create_entry(method, wildcard_matches, credentials, now, max_age);
+            for method in methods.clone() {
+                match entries.method_cache_entry_match(method, credentials, now) {
+                    Some(expires_at) => expires_at.set(now + max_age),
+                    None => entries
+                        .methods
+                        .create_a_new_cache_entry(method.to_vec(), credentials, now, max_age),
+                }
             }
-        });
-    }
-
-    /// Updates the max-age of the entry that matches each header name, or creates one.
-    pub fn cache_header_names<'a>(
-        &self,
-        request: PreflightRequest<'_, K>,
-        header_names: impl Iterator<Item = HeaderName<'a>>,
-        max_age: Duration,
-    ) {
-        let now = MonotonicTime::now();
-        let credentials = request.credentials_mode_is_include;
-        self.resources().update(request, now, |entries| {
-            for (header_name, is_cors_non_wildcard_request_header_name) in header_names {
-                let wildcard_matches =
-                    wildcard_matches_header_name(credentials, is_cors_non_wildcard_request_header_name);
-                entries.header_names.update_or_create_entry(
-                    &header_name.to_ascii_lowercase(),
-                    wildcard_matches,
-                    credentials,
-                    now,
-                    max_age,
-                );
+            for (header_name, is_cors_non_wildcard) in header_names.clone() {
+                let name = header_name.to_ascii_lowercase();
+                match entries.header_name_cache_entry_match(&name, is_cors_non_wildcard, credentials, now) {
+                    Some(expires_at) => expires_at.set(now + max_age),
+                    None => entries
+                        .header_names
+                        .create_a_new_cache_entry(name, credentials, now, max_age),
+                }
             }
         });
     }
 
     // https://fetch.spec.whatwg.org/#concept-cache-match-method
     pub fn is_a_method_cache_entry_match(&self, request: PreflightRequest<'_, K>, method: &[u8]) -> bool {
-        // There is a method cache entry match for method using request when there is a cache entry in the user agent’s
-        // CORS-preflight cache for which there is a cache entry match with request and its method is method or `*`.
         let credentials = request.credentials_mode_is_include;
         self.resources().entries_for(request).is_some_and(|entries| {
             entries
-                .methods
-                .matching_entry(
-                    method,
-                    wildcard_matches_method(credentials),
-                    credentials,
-                    MonotonicTime::now(),
-                )
+                .method_cache_entry_match(method, credentials, MonotonicTime::now())
                 .is_some()
         })
     }
@@ -344,22 +367,16 @@ impl<K: PartitionKey> PreflightCache<K> {
         request: PreflightRequest<'_, K>,
         mut header_names: impl Iterator<Item = HeaderName<'a>>,
     ) -> bool {
-        // There is a header-name cache entry match for headerName using request when there is a cache entry in the user
-        // agent’s CORS-preflight cache for which there is a cache entry match with request and one of:
-        //  * its header name is a byte-case-insensitive match for headerName
-        //  * its header name is `*` and headerName is not a CORS non-wildcard request-header name
-        // is true
         let credentials = request.credentials_mode_is_include;
         let mut resources = self.resources();
         let mut entries = resources.entries_for(request);
         let now = MonotonicTime::now();
-        header_names.all(|(header_name, is_cors_non_wildcard_request_header_name)| {
+        header_names.all(|(header_name, is_cors_non_wildcard)| {
             entries.as_mut().is_some_and(|entries| {
                 entries
-                    .header_names
-                    .matching_entry(
+                    .header_name_cache_entry_match(
                         &header_name.to_ascii_lowercase(),
-                        wildcard_matches_header_name(credentials, is_cors_non_wildcard_request_header_name),
+                        is_cors_non_wildcard,
                         credentials,
                         now,
                     )
@@ -370,9 +387,9 @@ impl<K: PartitionKey> PreflightCache<K> {
 
     // https://fetch.spec.whatwg.org/#concept-cache-clear
     pub fn clear_cache_entries(&self, request: PreflightRequest<'_, K>) {
-        // To clear cache entries, given a request, remove any cache entries in the user agent’s CORS-preflight cache
-        // whose key is the result of determining the network partition key given request, byte-serialized origin is the
-        // result of byte-serializing a request origin with request, and URL is request’s current URL.
+        // To clear cache entries, given request, remove any cache entries in the user agent’s CORS-preflight cache whose
+        // key equals the result of determining the network partition key given request, byte-serialized origin is the
+        // result of byte-serializing a request origin with request, and URL equals request’s current URL.
         if let Some(key) = resource_key(request) {
             let mut resources = self.resources();
             resources.entries.remove(&key);
@@ -399,6 +416,26 @@ mod tests {
             byte_serialized_origin: origin.as_bytes(),
             url: url.as_bytes(),
             credentials_mode_is_include: credentials,
+        }
+    }
+
+    impl PreflightCache<u32> {
+        fn cache_methods<'a>(
+            &self,
+            request: PreflightRequest<'_, u32>,
+            methods: impl Iterator<Item = &'a [u8]> + Clone,
+            max_age: Duration,
+        ) {
+            self.cache_methods_and_header_names(request, methods, std::iter::empty(), max_age);
+        }
+
+        fn cache_header_names<'a>(
+            &self,
+            request: PreflightRequest<'_, u32>,
+            header_names: impl Iterator<Item = HeaderName<'a>> + Clone,
+            max_age: Duration,
+        ) {
+            self.cache_methods_and_header_names(request, std::iter::empty(), header_names, max_age);
         }
     }
 
@@ -475,6 +512,7 @@ mod tests {
             [b"PATCH".as_slice()].into_iter(),
             Duration::from_seconds(-1),
         );
+        assert!(cache.resources().entries.is_empty());
         let mut without_key = plain_request();
         without_key.key = None;
         cache.cache_methods(without_key, [b"DELETE".as_slice()].into_iter(), AN_HOUR);
@@ -612,6 +650,7 @@ mod tests {
         cache_names_of_response(2);
         cache_names_of_response(3);
         assert!(!is_cached(b"x1-49999"));
+        assert!(is_cached(b"x3-49999"));
         assert!(cache.is_a_method_cache_entry_match(plain_request(), b"PUT"));
     }
 
@@ -624,7 +663,10 @@ mod tests {
                 last_use: resources.next_use(),
                 ..Default::default()
             };
-            entries.methods.0[0].insert(b"PUT".to_vec(), expires_at);
+            entries
+                .methods
+                .without_credentials
+                .insert(b"PUT".to_vec(), Cell::new(expires_at));
             resources.entries.insert(key, entries);
         }
         drop(resources);
@@ -682,7 +724,7 @@ mod tests {
         let now = MonotonicTime::now();
         let entries_with_names = |names: std::ops::Range<u32>, max_age: Duration, entries: &mut EntriesByName| {
             for index in names {
-                entries.update_or_create_entry(&index.to_be_bytes(), false, false, now, max_age);
+                entries.create_a_new_cache_entry(index.to_be_bytes().to_vec(), false, now, max_age);
             }
         };
         let mut entries = EntriesByName::default();

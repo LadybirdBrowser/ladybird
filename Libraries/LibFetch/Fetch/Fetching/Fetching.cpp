@@ -3241,14 +3241,12 @@ NonnullRefPtr<PendingResponse> cors_preflight_fetch(Infrastructure::FetchParams 
             //     to max-age.
             // 13. For each method in methods for which there is no method cache entry match using request, create a new cache entry
             //     with request, max-age, method, and null.
-            auto& preflight_cache = preflight_fetch_params->engine_record()->preflight_cache();
-            preflight_cache.cache_methods(request, methods, max_age);
-
             // 14. For each headerName in headerNames for which there is a header-name cache entry match using request, set matching
             //     entry's max-age to max-age.
             // 15. For each headerName in headerNames for which there is no header-name cache entry match using request, create a
             //     new cache entry with request, max-age, null, and headerName.
-            preflight_cache.cache_header_names(request, header_names, max_age);
+            auto& preflight_cache = preflight_fetch_params->engine_record()->preflight_cache();
+            preflight_cache.cache_methods_and_header_names(request, methods, header_names, max_age);
 
             // 16. Return response.
             returned_pending_response->resolve(response);
