@@ -20,11 +20,11 @@ use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{float, keyword, positioning, user_select, visibility, white_space_collapse};
 use crate::css::property_metadata::{property_id, property_name};
 use crate::css::serialize::serialize_style_value_to_utf16;
+use crate::dom::adopt::adopt;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::editability::{editing_host, is_editing_host};
 use crate::dom::element_core::Attribute;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
-use crate::dom::hooks;
 use crate::dom::html_serialization::html_fragment_serialization;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_IS_HTML_DOCUMENT, NodeType};
@@ -34,7 +34,6 @@ use crate::dom::range::{
     RangeCell, RelativeBoundaryPointPosition, position_of_boundary_point, range_boundary_points, range_collapsed,
     range_common_ancestor,
 };
-use crate::dom::remove::remove;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::{BorrowedString, push_units};
 use crate::dom::xml_serialization::xml_serialization_of_children;
@@ -44,7 +43,7 @@ use crate::editing::algorithms::{
     is_text, is_void_element, next_in_pre_order, resolved_keyword, resolved_value,
 };
 use crate::editing::exec_command::is_mutable;
-use crate::editing::formatting::child_count;
+use crate::editing::formatting::{boundary_points_of, child_count};
 use crate::editing::history;
 use crate::editing::replacement::{
     InterchangeWhitespaceToken, materialize_single_run_legacy_font_style_in_color,
@@ -54,7 +53,9 @@ use crate::editing::visible_position::VisiblePosition;
 use crate::html::focus::is_inert;
 use crate::html::input_state;
 use crate::html::offset_parent::flat_tree_parent_element;
+use crate::html::parser::{ParserScriptingMode, parse_html_fragment_without_adopting};
 use crate::html::presentational_hints::attribute;
+use crate::html::sanitizer_configuration::{HTML, MATHML, SVG, SanitizerConfiguration, SanitizerName};
 use crate::html::text_control::{active_text_control, selected_text_of_active_text_control};
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::query::inline_cursor::InlineCursor;
@@ -1756,15 +1757,23 @@ pub extern "C" fn rust_editing_selected_text(document: EntryNode<'_>) -> usize {
     selected_text(&mut main_thread, document).into_raw()
 }
 
-/// Whether `element` is one that clipboard markup must not bring into the document, as it would load, run or apply
-/// something.
-fn is_active_element(element: NodeRef) -> bool {
-    has_local_name(
-        element,
-        &[
-            "base", "embed", "iframe", "link", "meta", "object", "script", "style", "template",
-        ],
-    )
+/// The sanitizer configuration for clipboard markup. It leaves out the elements that would load, run or apply something.
+fn clipboard_sanitizer_configuration() -> SanitizerConfiguration {
+    const ELEMENTS: [&str; 10] = [
+        "base", "embed", "frame", "iframe", "link", "meta", "object", "script", "style", "template",
+    ];
+    let names_in = |namespace_: &'static str| {
+        ELEMENTS.map(|name| SanitizerName {
+            name: Utf16String::from_utf8(name),
+            namespace_: Some(Utf16String::from_utf8(namespace_)),
+        })
+    };
+    SanitizerConfiguration {
+        remove_elements: Some([HTML, SVG, MATHML].into_iter().flat_map(names_in).collect()),
+        remove_attributes: Some(Vec::new()),
+        comments: Some(true),
+        ..Default::default()
+    }
 }
 
 /// Whether `attribute` of `element` runs script, embeds a document, or holds a javascript: URL.
@@ -1796,29 +1805,63 @@ fn is_unsafe_attribute(element: NodeRef, attribute: &Attribute) -> bool {
         .is_some_and(|url| url.scheme() == "javascript")
 }
 
+/// Steps 3 to 6 of the createContextualFragment() method steps, given `node`: the element that is the context of the
+/// fragment.
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-range-createcontextualfragment
+fn context_element_of_contextual_fragment(main_thread: &mut MainThread<'_>, node: NodeRef) -> NodeRef {
+    // 3. Let element be null.
+    // 4. If node implements Element, set element to node.
+    // 5. Otherwise, if node implements Text or Comment, set element to node's parent element.
+    let element = if node.is_element() {
+        Some(node)
+    } else if node.class_id().is_a(NodeClassId::Text) || node.class_id().is_a(NodeClassId::Comment) {
+        node.parent().filter(|parent| parent.is_element())
+    } else {
+        None
+    };
+
+    // 6. If element is null or all of the following are true:
+    //    - element's node document is an HTML document;
+    //    - element's local name is "html"; and
+    //    - element's namespace is the HTML namespace,
+    //    then set element to the result of creating an element given node's node document, "body", and the HTML
+    //    namespace.
+    element
+        .filter(|element| {
+            element.class_id() != NodeClassId::HTMLHtmlElement
+                || element.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT == 0
+        })
+        .unwrap_or_else(|| create_html_element(main_thread, node.document(), "body"))
+}
+
 /// The fragment that `html`, which the user pastes, parses to in the context of `range`, without the elements and
-/// attributes that would run script or load content, or none where parsing it throws.
+/// attributes that would run script or load content.
 pub(crate) fn sanitize_clipboard_html(
     main_thread: &mut MainThread<'_>,
     range: NonNull<RangeCell>,
     html: &Utf16String,
-) -> Option<NodeRef> {
+) -> NodeRef {
     // INTEROP: Blink and WebKit parse native clipboard markup in a staging document with scripting disabled before
     //          inserting it. Clipboard data is not TrustedHTML, even when it originated in another browser tab.
-    // NB: Parse inert so that a script the checks below miss cannot run once the fragment is inserted.
-    let fragment = hooks::create_contextual_fragment(main_thread, range, html, true)?;
-    with_rooted_nodes(main_thread, |main_thread, active_elements| {
-        active_elements.push(fragment);
+    // NB: The parser never inserts the elements that the configuration leaves out, so the copies that a select element
+    //     makes of an option's contents have none either. The attributes have to go before the fragment is adopted.
+    let ((node, _), _) = boundary_points_of(main_thread, range);
+    let document = node.document();
+    let context = context_element_of_contextual_fragment(main_thread, node);
+    let fragment = parse_html_fragment_without_adopting(
+        main_thread,
+        context,
+        html.as_units().into(),
+        false,
+        ParserScriptingMode::Inert,
+        false,
+        Some(Box::new(clipboard_sanitizer_configuration())),
+    );
+    with_rooted_nodes(main_thread, |main_thread, nodes| {
+        nodes.push(fragment);
         let mut node = next_in_pre_order(fragment, Some(fragment));
         while let Some(current) = node {
             node = next_in_pre_order(current, Some(fragment));
-            if current.element_core().is_none() {
-                continue;
-            }
-            if is_active_element(current) {
-                active_elements.push(current);
-                continue;
-            }
             let mut attributes_to_remove = Vec::new();
             for attribute in current
                 .element_core()
@@ -1833,12 +1876,7 @@ pub(crate) fn sanitize_clipboard_html(
                 remove_an_attribute_by_name(main_thread, current, BorrowedString::of(name));
             }
         }
-        for index in (1..active_elements.len()).rev() {
-            let element = active_elements.get(index);
-            if element.parent().is_some() {
-                remove(main_thread, element, false);
-            }
-        }
+        adopt(main_thread, fragment, document);
     });
-    Some(fragment)
+    fragment
 }

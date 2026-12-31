@@ -2390,6 +2390,41 @@ pub(crate) fn parse_html_fragment(
     target: NodeRef,
     input: Utf16View<'_>,
     allow_declarative_shadow_roots: bool,
+    scripting_mode: ParserScriptingMode,
+    allow_fast_path: bool,
+    configuration: Option<Box<SanitizerConfiguration>>,
+) -> NodeRef {
+    let has_configuration = configuration.is_some();
+    let document = target.document();
+
+    // NB: Steps 1 to 21 are in parse_html_fragment_without_adopting().
+    let fragment = parse_html_fragment_without_adopting(
+        main_thread,
+        target,
+        input,
+        allow_declarative_shadow_roots,
+        scripting_mode,
+        allow_fast_path,
+        configuration,
+    );
+
+    // 22. Adopt fragment into target's node document.
+    // NB: Without a sanitizer configuration, the fragment is already in the target's node document.
+    if has_configuration {
+        adopt(main_thread, fragment, document);
+    }
+
+    // 23. Return fragment.
+    fragment
+}
+
+/// Steps 1 to 21 of parsing HTML fragments. With a sanitizer configuration, the fragment is in a temporary document until
+/// the caller adopts it.
+pub(crate) fn parse_html_fragment_without_adopting(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    input: Utf16View<'_>,
+    allow_declarative_shadow_roots: bool,
     mut scripting_mode: ParserScriptingMode,
     allow_fast_path: bool,
     configuration: Option<Box<SanitizerConfiguration>>,
@@ -2534,13 +2569,6 @@ pub(crate) fn parse_html_fragment(
     //     stream.
     parser.run_until_completion(false);
 
-    // 22. Adopt fragment into target's node document.
-    // NB: Without a sanitizer configuration, the fragment is already in the target's node document.
-    if has_configuration {
-        adopt(main_thread, fragment, target.document());
-    }
-
-    // 23. Return fragment.
     fragment
 }
 
