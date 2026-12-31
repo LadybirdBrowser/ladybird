@@ -13,6 +13,7 @@ pub mod error;
 mod fast_hash;
 pub mod float_format;
 pub mod format;
+mod generation;
 mod generic_lexer;
 pub mod math;
 pub mod perf_map;
@@ -61,6 +62,7 @@ mod zone_map;
 
 pub use column::{Column, ColumnFull};
 pub use fast_hash::FastHasher;
+pub use generation::{Generation, GenerationCounter, SmallGeneration, SmallGenerationAdvance, SmallGenerationCounter};
 pub use generic_lexer::GenericLexer;
 pub use random::fill_with_random;
 pub use region::{ZeroedMemory, address_space_size};
