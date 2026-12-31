@@ -67,6 +67,18 @@ impl InternalValue {
     }
 }
 
+/// Whether the length that the attribute `name` holds has to be non-negative.
+fn attribute_forbids_negative_values(name: &Utf16FlyString) -> bool {
+    [
+        ak::fly_string!("width"),
+        ak::fly_string!("height"),
+        ak::fly_string!("r"),
+        ak::fly_string!("rx"),
+        ak::fly_string!("ry"),
+    ]
+    .contains(name)
+}
+
 fn read_only_error() -> Exception {
     Exception::dom(
         "NoModificationAllowedError",
@@ -220,6 +232,11 @@ impl SVGLength {
                     return InternalValue::Scalar(*default_value);
                 };
                 parse_css_length_value(&attribute_value.to_utf16())
+                    .filter(|value| {
+                        // NB: A negative value of an attribute that doesn't allow them is as invalid as in CSS.
+                        !attribute_forbids_negative_values(name)
+                            || LengthValue::from_style_value(value).is_none_or(|value| !value.is_negative())
+                    })
                     .map_or(InternalValue::Scalar(*default_value), InternalValue::from_style_value)
             }
             Source::Detached(value) => value.borrow().clone(),

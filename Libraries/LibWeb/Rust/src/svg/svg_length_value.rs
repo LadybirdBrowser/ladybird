@@ -69,6 +69,12 @@ impl LengthValue {
         }
     }
 
+    pub fn is_negative(self) -> bool {
+        match self {
+            Self::Number(value) | Self::Length { value, .. } | Self::Percentage(value) => value < 0.0,
+        }
+    }
+
     pub fn to_style_value(self) -> CssLengthValue {
         RetainedStyleValueData::from_owned(match self {
             Self::Number(value) => StyleValueData::Number { value },
@@ -110,8 +116,6 @@ pub fn parse_css_length_value(value: &[u16]) -> Option<CssLengthValue> {
     // FIXME: This is implemented by the parser for <length> but is incomplete as it only supports literal numbers and
     //        immediately converts them to the equivalent length value in pixels (we should support all <number> values,
     //        including math and tree-counting functions) so we implement this again here until that is fixed.
-
-    // FIXME: Respect attribute specific range restrictions (e.g. <circle>/r must be non-negative)
 
     parse_svg_presentation_attribute_as_css_type(&[VALUE_TYPE_NUMBER, VALUE_TYPE_LENGTH_PERCENTAGE], value)
         .map(RetainedStyleValueData::from_arc)
