@@ -1065,6 +1065,9 @@ static char const* syscall_name(long syscall_number)
 #ifdef __NR_sched_getaffinity
         CASE_SYSCALL_NAME(sched_getaffinity);
 #endif
+#ifdef __NR_sched_getparam
+        CASE_SYSCALL_NAME(sched_getparam);
+#endif
 #ifdef __NR_sched_getscheduler
         CASE_SYSCALL_NAME(sched_getscheduler);
 #endif
@@ -2972,6 +2975,10 @@ void SeccompPolicy::allow_process_metadata()
     SECCOMP_APPEND_ALLOW_SYSCALL_IF_DEFINED(*this, uname);
     SECCOMP_APPEND_ALLOW_SYSCALL_IF_DEFINED(*this, umask);
 
+#ifdef __NR_sched_getparam
+    append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_sched_getparam, 0, 1));
+    append(SECCOMP_ALLOW);
+#endif
 #ifdef __NR_sched_getscheduler
     append(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_sched_getscheduler, 0, 1));
     append(SECCOMP_ALLOW);
