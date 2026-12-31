@@ -196,7 +196,8 @@ pub(super) fn adjust_element_style(
     if input.hide_audio_without_controls {
         new_display = FfiDisplay::none();
     }
-    if input.force_symbol_display_inline {
+    // NB: A symbol that is not displayed stays so in the shadow tree of a use element.
+    if input.force_symbol_display_inline && !new_display.is_none() {
         new_display = FfiDisplay::inline();
     }
 
