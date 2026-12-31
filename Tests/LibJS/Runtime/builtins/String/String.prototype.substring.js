@@ -44,3 +44,21 @@ test("large slices of repetitions share the source storage", () => {
         expect(second.charCodeAt(0)).toBe(pattern.charCodeAt(30 % pattern.length));
     }
 });
+
+test("reading a substring follows the offset into a deferred source", () => {
+    for (const pattern of ["abc", "é¥", "雪", "😀"]) {
+        const source = pattern.repeat(2048);
+        const slice = source.substring(53, 1800);
+        const first = slice.substring(93).charCodeAt(21);
+        expect(first).toBe(pattern.charCodeAt(167 % pattern.length));
+        expect(getStringExternalMemorySize(source)).toBe(0);
+        expect(getStringExternalMemorySize(slice)).toBe(0);
+        expect(slice.charCodeAt(1724)).toBe(pattern.charCodeAt(1777 % pattern.length));
+    }
+
+    const left = "x".repeat(4096);
+    const right = "é".repeat(4096);
+    const rope = left + right;
+    expect(rope.substring(2, 6000).charCodeAt(4094)).toBe(0xe9);
+    expect(getStringExternalMemorySize(rope)).toBe(0);
+});

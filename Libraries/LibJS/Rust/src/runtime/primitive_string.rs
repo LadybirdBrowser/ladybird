@@ -941,8 +941,18 @@ impl PrimitiveString {
         // OPTIMIZATION: A single read only needs one leaf. Descend iteratively, so a deep
         //               rope cannot overflow the stack. Resolve on repeated access so scans
         //               can read the remaining code units from flat storage.
+        debug_assert!(index < self.length_in_utf16_code_units());
         let mut string = Gc::from_ref(self);
-        while string.has_deferred_kind(DeferredKind::Rope) && string.note_deferred_access() {
+        loop {
+            if string.has_deferred_kind(DeferredKind::Substring) {
+                let (source, offset) = string.as_substring().source_and_offset();
+                index += offset;
+                string = source;
+                continue;
+            }
+            if !string.has_deferred_kind(DeferredKind::Rope) || !string.note_deferred_access() {
+                break;
+            }
             let (left, right) = string.as_rope_string().halves();
             let left_length = left.length_in_utf16_code_units();
             if index < left_length {
