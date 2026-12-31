@@ -5561,8 +5561,7 @@ Messages::WebContentClient::DidAddBlobUrlEntryResponse WebContentPage::did_add_b
     if (!document.has_value())
         return { {}, 0 };
 
-    auto added_by_local_file_content = client().may_read_local_files() ? AddedByLocalFileContent::Yes : AddedByLocalFileContent::No;
-    auto added_entry = client().session().blob_url_store->add_an_entry(move(entry), document->origin(), WeakPtr<WebContentClient> { client() }, added_by_local_file_content);
+    auto added_entry = client().session().blob_url_store->add_an_entry(move(entry), document->as_creator(), WeakPtr<WebContentClient> { client() });
     return { move(added_entry.url), added_entry.token };
 }
 

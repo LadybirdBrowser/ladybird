@@ -16,14 +16,15 @@
 #include <LibWebCommon/FileAPI/SerializedBlobURLEntry.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/IsolationKey.h>
 
 namespace WebView {
 
 using BlobURLEntryOwner = Variant<WeakPtr<WebContentClient>, WeakPtr<WebWorkerClient>>;
 
-enum class AddedByLocalFileContent : u8 {
-    No,
-    Yes,
+struct BlobURLSource {
+    DocumentCreator creator;
+    bool is_local_file_content { false };
 };
 
 // https://w3c.github.io/FileAPI/#BlobURLStore
@@ -31,17 +32,19 @@ class WEBVIEW_API BlobURLStore : public Weakable<BlobURLStore> {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    Web::FileAPI::AddedBlobURLEntry add_an_entry(Web::FileAPI::SerializedBlobURLEntry, URL::Origin const& settings_origin, BlobURLEntryOwner added_by, AddedByLocalFileContent = AddedByLocalFileContent::No);
+    Web::FileAPI::AddedBlobURLEntry add_an_entry(Web::FileAPI::SerializedBlobURLEntry, DocumentCreator, BlobURLEntryOwner added_by);
     void remove_entries(Vector<Utf16String> const& urls, URL::Origin const& environment_origin, BlobURLEntryOwner const& removed_by);
     void remove_entries_added_by(BlobURLEntryOwner const&);
     void remove_entries_added_by(Vector<Utf16String> const& urls, BlobURLEntryOwner const&);
 
-    Optional<Web::FileAPI::SerializedBlobURLEntry> resolve(URL::URL const&) const;
+    struct ResolvedEntry {
+        Web::FileAPI::SerializedBlobURLEntry entry;
+        BlobURLSource source;
+    };
+    Optional<ResolvedEntry> resolve(URL::URL const&) const;
     Optional<Web::FileAPI::SerializedBlobURLEntry> resolve(Utf16String const& url_string, Optional<URL::BlobURLEntry::Token>) const;
 
     Optional<URL::Origin> origin_of_entry(URL::BlobURLEntry::Token) const;
-
-    bool is_entry_of_local_file_content(Utf16String const& url, URL::Origin const&) const;
 
     // A revoked entry, or one whose process exited, is kept for as long as handles are held on its token, and is dropped
     // with the last of them. Session history holds none, so a blob URL cannot be traversed back to once it is revoked.
@@ -52,7 +55,8 @@ private:
     struct Entry {
         Web::FileAPI::SerializedBlobURLEntry entry;
         BlobURLEntryOwner added_by;
-        AddedByLocalFileContent added_by_local_file_content { AddedByLocalFileContent::No };
+        Optional<IsolationKey> creator_isolation_key;
+        bool is_local_file_content { false };
         bool revoked { false };
         size_t handles { 0 };
     };
@@ -65,7 +69,7 @@ private:
 };
 
 // NB: A renderer-supplied blob URL entry may have an incorrect origin.
-WEBVIEW_API Optional<Web::FileAPI::SerializedBlobURLEntry> rebind_blob_url_entry(BlobURLStore const*, URL::URL& url);
+WEBVIEW_API Optional<BlobURLStore::ResolvedEntry> rebind_blob_url_entry(BlobURLStore const*, URL::URL& url);
 
 // Rebinds a URL that a process named. The token it names the entry by, which can be of a revoked entry, counts only where
 // `may_have_entries_of` says that the process may have the entries of the entry's origin.

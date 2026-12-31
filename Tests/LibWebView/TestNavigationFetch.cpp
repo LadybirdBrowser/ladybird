@@ -788,7 +788,7 @@ TEST_CASE(a_blob_url_is_fetched_from_the_sessions_store)
         .origin = origin,
         .environment_policy_container = {},
     };
-    auto url_string = session.blob_url_store->add_an_entry(move(entry), origin, WeakPtr<WebView::WebContentClient> {}).url.to_utf8();
+    auto url_string = session.blob_url_store->add_an_entry(move(entry), { origin }, WeakPtr<WebView::WebContentClient> {}).url.to_utf8();
     auto url = url_string.bytes_as_string_view();
 
     Clients clients;
@@ -841,7 +841,7 @@ TEST_CASE(the_hub_bounds_shared_worker_files_and_leaves_blobs_in_their_entries)
             .origin = origin,
             .environment_policy_container = {},
         };
-        auto url = session.blob_url_store->add_an_entry(move(entry), origin, WeakPtr<WebView::WebContentClient> {}).url.to_utf8();
+        auto url = session.blob_url_store->add_an_entry(move(entry), { origin }, WeakPtr<WebView::WebContentClient> {}).url.to_utf8();
         auto blob_response = fetch_script(url.bytes_as_string_view());
         EXPECT(!blob_response->is_network_error());
         EXPECT(!blob_response->body().has_value());
@@ -1700,7 +1700,7 @@ TEST_CASE(an_iframe_navigation_that_passes_the_timing_allow_check_clears_its_con
     EXPECT_EQ(clears_after({}), 0u);
 }
 
-TEST_CASE(a_blob_responses_policy_container_is_its_entrys_after_the_entry_is_revoked)
+TEST_CASE(a_blob_response_keeps_its_policy_container_and_creator_after_revocation)
 {
     Test::HeadlessTestEnvironment environment { "TestNavigationParamsBlobPolicy"sv };
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
@@ -1718,7 +1718,9 @@ TEST_CASE(a_blob_responses_policy_container_is_its_entrys_after_the_entry_is_rev
         .origin = origin_of("http://a.test/"sv),
         .environment_policy_container = move(environment_policy_container),
     };
-    auto url_string = session.blob_url_store->add_an_entry(move(entry), origin_of("http://a.test/"sv), WeakPtr<WebView::WebContentClient> {}).url.to_utf8();
+    auto creator_origin = origin_of("http://a.test/"sv);
+    WebView::IsolationKey creator_key { creator_origin };
+    auto url_string = session.blob_url_store->add_an_entry(move(entry), { creator_origin, creator_key }, WeakPtr<WebView::WebContentClient> {}).url.to_utf8();
     auto url = url_string.bytes_as_string_view();
 
     WebView::CanonicalTraversable traversable { { 1, 1 }, initial_history_entry() };
@@ -1736,4 +1738,10 @@ TEST_CASE(a_blob_responses_policy_container_is_its_entrys_after_the_entry_is_rev
     auto const* params = results[0].navigation_params.get_pointer<WebView::NavigationParams>();
     VERIFY(params);
     EXPECT(has_flag(params->final_sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxedScripts));
+
+    auto const& source = results[0].blob_url_source;
+    VERIFY(source.has_value());
+    EXPECT(source->creator.origin.is_same_origin(creator_origin));
+    EXPECT(source->creator.isolation_key == creator_key);
+    EXPECT(!source->is_local_file_content);
 }

@@ -186,6 +186,25 @@ TEST_CASE(origin_agent_cluster_uses_the_reserved_environments_secure_context_fla
     }
 }
 
+TEST_CASE(a_sandboxed_blob_does_not_inherit_local_file_access)
+{
+    using namespace Web::HTML;
+    auto url = URL::Parser::basic_parse("blob:null/abc"sv).release_value();
+    auto file_origin = URL::Origin::create_an_opaque_origin({}, URL::Origin::OpaqueData::Type::File);
+    NavigationPopulationRequest request {};
+    request.history_entry.url = url;
+    auto loader = WebView::NavigationLoader::create(move(request));
+    auto params = navigation_params_for(url);
+    params.origin = URL::Origin::create_an_opaque_origin(file_origin);
+    loader->did_finish_navigation_params_creation({
+                                                      .navigation_params = move(params),
+                                                      .blob_url_source = WebView::BlobURLSource { .creator = { file_origin }, .is_local_file_content = true },
+                                                  },
+        {});
+    auto placement = loader->choose_the_document(html_document(), WebView::NavigationLoader::IsNavigationFailure::No);
+    EXPECT(!placement.is_local_file_blob);
+}
+
 TEST_CASE(a_pdf_viewer_uses_its_own_origin_and_policy_for_placement)
 {
     using namespace Web::HTML;

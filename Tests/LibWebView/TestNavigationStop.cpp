@@ -461,7 +461,7 @@ TEST_CASE(a_navigation_waiting_for_a_handoff_keeps_its_revoked_blob)
     auto data = MUST(Core::AnonymousBuffer::create_with_size(body.length()));
     body.bytes().copy_to(Bytes { data.data<u8>(), data.size() });
     auto origin = URL::Parser::basic_parse("http://a.test/"sv)->origin();
-    auto [url_in_store, token] = store.add_an_entry({ .object = Web::FileAPI::SerializedBlobURLEntry::Blob { .token = 0, .type = "text/html"_string, .data = move(data) }, .origin = origin, .environment_policy_container = {} }, origin, WeakPtr<WebView::WebContentClient> {});
+    auto [url_in_store, token] = store.add_an_entry({ .object = Web::FileAPI::SerializedBlobURLEntry::Blob { .token = 0, .type = "text/html"_string, .data = move(data) }, .origin = origin, .environment_policy_container = {} }, { origin }, WeakPtr<WebView::WebContentClient> {});
     auto url = URL::Parser::basic_parse(url_in_store.to_utf8()).release_value();
     url.set_blob_url_entry(URL::BlobURLEntry { .object = URL::BlobURLEntry::Blob { .token = token, .object = nullptr }, .environment = { .origin = origin } });
 

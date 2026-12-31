@@ -25,15 +25,15 @@ static Optional<URL::BlobURLEntry::Token> token_of(Web::FileAPI::SerializedBlobU
 }
 
 // https://w3c.github.io/FileAPI/#add-an-entry
-Web::FileAPI::AddedBlobURLEntry BlobURLStore::add_an_entry(Web::FileAPI::SerializedBlobURLEntry entry, URL::Origin const& settings_origin, BlobURLEntryOwner added_by, AddedByLocalFileContent added_by_local_file_content)
+Web::FileAPI::AddedBlobURLEntry BlobURLStore::add_an_entry(Web::FileAPI::SerializedBlobURLEntry entry, DocumentCreator creator, BlobURLEntryOwner added_by)
 {
     // 1. Let store be the user agent’s blob URL store.
 
     // 2. Let url be the result of generating a new blob URL.
-    auto url = Web::FileAPI::generate_a_new_blob_url(settings_origin);
+    auto url = Web::FileAPI::generate_a_new_blob_url(creator.origin);
 
     // 3. Let entry be a new blob URL entry consisting of object and the current settings object.
-    entry.origin = settings_origin;
+    entry.origin = move(creator.origin);
 
     // NB: The token is unguessable and assigned here so that a process cannot name an entry it was not given.
     URL::BlobURLEntry::Token token = 0;
@@ -44,7 +44,8 @@ Web::FileAPI::AddedBlobURLEntry BlobURLStore::add_an_entry(Web::FileAPI::Seriali
     }
 
     // 4. Set store[url] to entry.
-    m_entries.set(url, Entry { move(entry), move(added_by), added_by_local_file_content });
+    bool is_local_file_content = entry.origin.is_file_origin() && added_by.visit([](auto const& client) { return client && client->may_read_local_files(); });
+    m_entries.set(url, Entry { move(entry), move(added_by), move(creator.isolation_key), is_local_file_content });
 
     // 5. Return url.
     return { .url = move(url), .token = token };
@@ -178,7 +179,7 @@ static Optional<URL::BlobURLEntry::Token> held_token(URL::URL const& url)
 }
 
 // https://w3c.github.io/FileAPI/#blob-url-resolve
-Optional<Web::FileAPI::SerializedBlobURLEntry> BlobURLStore::resolve(URL::URL const& url) const
+Optional<BlobURLStore::ResolvedEntry> BlobURLStore::resolve(URL::URL const& url) const
 {
     // 1. Assert: url’s scheme is "blob".
     VERIFY(url.scheme() == "blob"sv);
@@ -190,7 +191,13 @@ Optional<Web::FileAPI::SerializedBlobURLEntry> BlobURLStore::resolve(URL::URL co
 
     // 4. If store[url string] exists, return store[url string]; otherwise return failure.
     // NB: A previously parsed URL retains its blob URL entry after revocation.
-    return resolve(url_string, held_token(url));
+    auto const* entry = entry_for(url_string, held_token(url));
+    if (!entry)
+        return {};
+    return ResolvedEntry {
+        .entry = entry->entry,
+        .source = { { entry->entry.origin, entry->creator_isolation_key }, entry->is_local_file_content },
+    };
 }
 
 Optional<Web::FileAPI::SerializedBlobURLEntry> BlobURLStore::resolve(Utf16String const& url_string, Optional<URL::BlobURLEntry::Token> token) const
@@ -209,18 +216,8 @@ Optional<URL::Origin> BlobURLStore::origin_of_entry(URL::BlobURLEntry::Token tok
     return m_entries.get(*url).map([](auto const& entry) { return entry.entry.origin; });
 }
 
-bool BlobURLStore::is_entry_of_local_file_content(Utf16String const& url, URL::Origin const& origin) const
-{
-    auto entry = m_entries.get(url);
-    return entry.has_value()
-        && !entry->revoked
-        && entry->added_by_local_file_content == AddedByLocalFileContent::Yes
-        && entry->entry.origin.is_file_origin()
-        && entry->entry.origin.is_same_origin(origin);
-}
-
 // https://url.spec.whatwg.org/#concept-url-parser
-Optional<Web::FileAPI::SerializedBlobURLEntry> rebind_blob_url_entry(BlobURLStore const* store, URL::URL& url)
+Optional<BlobURLStore::ResolvedEntry> rebind_blob_url_entry(BlobURLStore const* store, URL::URL& url)
 {
     // 3. If url’s scheme is not "blob", return url.
     if (url.scheme() != "blob"sv) {
@@ -230,20 +227,20 @@ Optional<Web::FileAPI::SerializedBlobURLEntry> rebind_blob_url_entry(BlobURLStor
 
     // 4. Set url’s blob URL entry to the result of resolving the blob URL url, if that did not return failure, and null
     //    otherwise.
-    auto entry = store ? store->resolve(url) : Optional<Web::FileAPI::SerializedBlobURLEntry> {};
-    if (!entry.has_value()) {
+    auto resolved = store ? store->resolve(url) : Optional<BlobURLStore::ResolvedEntry> {};
+    if (!resolved.has_value()) {
         url.set_blob_url_entry({});
         return {};
     }
-    auto object = entry->object.visit(
+    auto object = resolved->entry.object.visit(
         [](Web::FileAPI::SerializedBlobURLEntry::Blob const& blob) -> URL::BlobURLEntry::Object {
             return URL::BlobURLEntry::Blob { .token = blob.token, .object = nullptr };
         },
         [](Web::FileAPI::SerializedBlobURLEntry::MediaSource const&) -> URL::BlobURLEntry::Object {
             return URL::BlobURLEntry::MediaSource {};
         });
-    url.set_blob_url_entry(URL::BlobURLEntry { .object = move(object), .environment = { .origin = entry->origin } });
-    return entry;
+    url.set_blob_url_entry(URL::BlobURLEntry { .object = move(object), .environment = { .origin = resolved->entry.origin } });
+    return resolved;
 }
 
 Optional<Web::FileAPI::SerializedBlobURLEntry> rebind_blob_url_entry_named_by_process(BlobURLStore const* store, URL::URL& url, Function<bool(URL::Origin const&)> const& may_have_entries_of)
@@ -253,7 +250,10 @@ Optional<Web::FileAPI::SerializedBlobURLEntry> rebind_blob_url_entry_named_by_pr
         if (!entry_origin.has_value() || !may_have_entries_of(*entry_origin))
             url.set_blob_url_entry({});
     }
-    return rebind_blob_url_entry(store, url);
+    auto resolved = rebind_blob_url_entry(store, url);
+    if (!resolved.has_value())
+        return {};
+    return move(resolved->entry);
 }
 
 BlobURLHandle::BlobURLHandle(BlobURLStore& store, URL::BlobURLEntry::Token token)

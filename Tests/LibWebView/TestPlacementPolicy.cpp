@@ -66,7 +66,6 @@ TEST_CASE(a_replacement_state_records_only_the_document_it_takes)
     VERIFY(original->held_extension_uuid.has_value());
 
     auto file = create_tab("file:///page.html"sv);
-    file->determine_whether_it_is_local_file_content(nullptr, file->origin());
     navigable.populate_document(original, file);
     EXPECT(original->held_local_file_content);
     EXPECT(original->held_extension_uuid == extension->extension_uuid());
@@ -127,7 +126,6 @@ TEST_CASE(a_sandboxed_document_shares_no_key_with_its_origin)
 TEST_CASE(documents_with_access_a_site_must_not_get_have_keys_of_their_own)
 {
     auto file = create_opaque_tab("file:///page.html"sv, {});
-    file->determine_whether_it_is_local_file_content(nullptr, file->origin());
     EXPECT(IsolationKey::for_document(file, {}, {}) == IsolationKey { IsolationKey::LocalFiles {} });
 
     EXPECT(IsolationKey::for_document(create_opaque_tab("about:settings"sv, {}), {}, {}) == IsolationKey { IsolationKey::WebUI { "settings"_string } });
@@ -167,7 +165,6 @@ TEST_CASE(a_privileged_document_joins_only_a_process_of_its_key)
 {
     auto extension_page = "moz-extension://c0ffee00-0000-4000-8000-000000000001/page.html"sv;
     auto local_file = create_opaque_tab("file:///page.html"sv, {});
-    local_file->determine_whether_it_is_local_file_content(nullptr, local_file->origin());
     Document const documents[] {
         local_file,
         create_opaque_tab("about:settings"sv, {}),

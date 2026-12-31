@@ -568,10 +568,11 @@ NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web
 
     auto& url_list = request->url_list();
     for (size_t i = 0; i < url_list.size(); ++i) {
-        if (i == 0)
-            fetch_params->set_blob_url_entry(rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i]));
-        else
-            (void)rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i]);
+        auto resolved = rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i]);
+        if (i == 0 && resolved.has_value()) {
+            controller->m_blob_url_source = move(resolved->source);
+            fetch_params->set_blob_url_entry(move(resolved->entry));
+        }
     }
 
     // 17. Run main fetch given fetchParams.

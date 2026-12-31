@@ -6,7 +6,6 @@
 
 #include <LibURL/ExtensionScheme.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
-#include <LibWebView/BlobURLStore.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalBrowsingContextGroup.h>
 #include <LibWebView/CanonicalDocument.h>
@@ -134,7 +133,7 @@ URL::Origin CanonicalDocument::site_for_cookies() const
 
 bool CanonicalDocument::may_share_a_process_with_tabs_of_its_origin() const
 {
-    if (!is_top_level() || m_origin.is_opaque() || m_web_ui_host.has_value() || m_is_local_file_content)
+    if (!is_top_level() || m_origin.is_opaque() || m_web_ui_host.has_value() || is_local_file_content())
         return false;
 
     auto const& scheme = m_origin.scheme();
@@ -160,15 +159,6 @@ void CanonicalDocument::set_host(RefPtr<WebContentPage> host)
 void CanonicalDocument::set_navigation_client(RefPtr<PartitionedRequestServerClient> client)
 {
     m_navigation_client = move(client);
-}
-
-// NB: Only a navigation the UI process admitted to a file: URL creates a document from one.
-void CanonicalDocument::determine_whether_it_is_local_file_content(BlobURLStore const* blob_url_store, URL::Origin const& resource_origin)
-{
-    m_is_local_file_content = m_creation_url.scheme() == "file"sv
-        || (m_creation_url.scheme() == "blob"sv
-            && blob_url_store
-            && blob_url_store->is_entry_of_local_file_content(Utf16String::from_utf8(m_creation_url.serialize(URL::ExcludeFragment::Yes)), resource_origin));
 }
 
 void CanonicalDocument::determine_isolation_key(Optional<URL::Origin> const& creator_origin, WebContentClient const* creators_process)
