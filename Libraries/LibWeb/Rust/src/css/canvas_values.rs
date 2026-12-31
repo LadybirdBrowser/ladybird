@@ -38,10 +38,10 @@ use crate::css::style::bridge::{
     FONT_RESOLUTION_FEATURE_INPUT_COUNT, FfiHostHandle, FontResolutionFeatureInput, FontResolutionRequest,
     FontSizeAdjustKind,
 };
-use crate::css::style::computed_style_read::{handle_value, is_in_display_none_subtree};
+use crate::css::style::computed_style_read::handle_value;
 use crate::css::style::reaction_application::FfiStyleUpdateMode;
 use crate::css::style::style_computer::DEFAULT_USER_FONT_SIZE;
-use crate::css::style::style_update::update_style_for_element;
+use crate::css::style::style_update::{update_style_even_if_hidden, update_style_for_element};
 use crate::css::style::{FontRequest, PublishedFontFaces, ResolvedFor};
 use crate::css::style_compute::{
     FfiComputedNumber, FfiFontMetrics, FfiLengthResolutionContext, collect_external_value_dependencies,
@@ -405,8 +405,8 @@ pub fn default_font_metrics() -> CanvasFontMetrics {
     }
 }
 
-/// What the font of a canvas context inherits: from a canvas element that is connected and has a navigable, its computed
-/// style, and otherwise the initial values with a font size of 10px.
+/// What the font of a canvas context inherits: from a canvas element that is connected and has a navigable, its
+/// computed style, and otherwise the initial values with a font size of 10px.
 pub struct CanvasFontEnvironment {
     font_size: CssPixels,
     math_depth: i32,
@@ -432,22 +432,13 @@ impl CanvasFontEnvironment {
         if collect_external_value_dependencies(font.value.data()).container_relative_length_unit_mask != 0 {
             update_layout(&mut main_thread, canvas.document(), UpdateLayoutReason::CanvasFont);
         }
-        // NB: Once pending style work is settled, the canvas's installed style is current, unless it is below
-        //     display:none, where style updates leave it stale. Only then is its style computed again.
-        let element = AbstractElement::of_element(canvas);
-        update_style_for_element(&mut main_thread, element, FfiStyleUpdateMode::OnlyIfNeeded);
-        if element
-            .installed_style(&main_thread)
-            .is_none_or(is_in_display_none_subtree)
-        {
-            update_style_for_element(&mut main_thread, element, FfiStyleUpdateMode::Normal);
-        }
+        update_style_even_if_hidden(&mut main_thread, canvas);
 
         if !canvas.is_connected() || node_navigable(canvas).is_none() {
             return Self::default();
         }
         // NOTE: The canvas itself is considered the inheritance parent
-        element
+        AbstractElement::of_element(canvas)
             .installed_style(&main_thread)
             .map_or_else(Self::default, |style| {
                 let font = style.computed_values().font();

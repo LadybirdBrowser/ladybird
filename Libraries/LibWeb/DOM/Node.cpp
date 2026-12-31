@@ -485,19 +485,6 @@ ParentNode* Node::parent_or_shadow_host()
     return static_cast<ParentNode*>(parent());
 }
 
-Element* Node::parent_or_shadow_host_element()
-{
-    if (is<ShadowRoot>(*this))
-        return host_of(static_cast<ShadowRoot&>(*this));
-    if (!parent())
-        return nullptr;
-    if (is<Element>(*parent()))
-        return static_cast<Element*>(parent());
-    if (is<ShadowRoot>(*parent()))
-        return host_of(static_cast<ShadowRoot&>(*parent()));
-    return nullptr;
-}
-
 // https://drafts.csswg.org/css-shadow-1/#flat-tree
 ParentNode* Node::flat_tree_parent()
 {

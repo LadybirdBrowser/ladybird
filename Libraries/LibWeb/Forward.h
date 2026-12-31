@@ -254,7 +254,6 @@ namespace Web::DOM {
 
 class AbortController;
 class AbortSignal;
-class AbstractElement;
 class AbstractRange;
 class Attr;
 class CDATASection;

@@ -50,7 +50,6 @@
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
-#include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/DocumentObserver.h>
@@ -2040,17 +2039,6 @@ bool Document::let_style_update_fly(Layout::RustFFI::FfiFlightBlocker blocker)
     auto flies = CSS::StyleEngineFFI::rust_css_let_style_update_fly(this, blocker);
     m_svg_paint_resource_changes_when_style_flew = m_svg_paint_resource_changes;
     return flies;
-}
-
-bool Document::update_style_for_element(AbstractElement const& abstract_element)
-{
-    return update_style_for_element(abstract_element, StyleUpdateMode::Normal);
-}
-
-bool Document::update_style_for_element(AbstractElement const& abstract_element, StyleUpdateMode mode)
-{
-    auto pseudo_element = abstract_element.pseudo_element().map([](auto pseudo_element) { return to_underlying(pseudo_element); });
-    return CSS::StyleEngineFFI::rust_css_update_style_for_element(&abstract_element.element(), pseudo_element.value_or(NumericLimits<u8>::max()), mode);
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#render-blocked

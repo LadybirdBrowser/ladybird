@@ -131,16 +131,6 @@ impl AbstractElement {
         unsafe { retain_host_record(std::ptr::from_ref(record).cast()) }
     }
 
-    // NB: C++ passes the pseudo-element in 32 bits. rustc takes the upper bits of a narrower parameter to be zero, which
-    //     GCC does not hold to.
-    pub(crate) fn from_host(element: NodeRef, pseudo_element: u32) -> Self {
-        let pseudo_element = u8::try_from(pseudo_element).expect("a pseudo-element fits in a byte");
-        Self {
-            element,
-            pseudo_element: (pseudo_element != NO_PSEUDO_ELEMENT).then_some(pseudo_element),
-        }
-    }
-
     /// The custom properties of an element-reference pseudo-element are held by the element it stands for.
     pub(super) fn custom_property_data_holder(self) -> Option<Self> {
         match self.pseudo_element {

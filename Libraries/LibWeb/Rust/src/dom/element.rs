@@ -195,6 +195,11 @@ impl<'a> Element<'a> {
 
     /// The element's style inherits from the slot the element is assigned to, or else from its parent or the host of
     /// the shadow root it is a child of.
+    ///
+    /// The slot case is specified in https://drafts.csswg.org/css-shadow-1/#slots-in-shadow-tree:
+    /// NOTE: A non-obvious result of assigning elements to slots is that they inherit from the slot they're assigned
+    ///       to. Their original light tree parent, and any deeper slots that their slot gets assigned to, don't affect
+    ///       inheritance.
     pub(crate) fn element_to_inherit_style_from(self) -> Option<Element<'a>> {
         if let Some(slot) = self.node.follow(self.core().assigned_slot()) {
             return slot.as_element();

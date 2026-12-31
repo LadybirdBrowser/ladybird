@@ -687,15 +687,23 @@ pub(crate) fn update_style_for_element(
     has_style
 }
 
+/// As [`update_style_for_element`] for a read of the style of `element` that a style update may have left stale, as it
+/// does below display: none.
+pub(crate) fn update_style_even_if_hidden(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let target = AbstractElement::of_element(element);
+    update_style_for_element(main_thread, target, FfiStyleUpdateMode::OnlyIfNeeded);
+    if target
+        .installed_style(main_thread)
+        .is_none_or(is_in_display_none_subtree)
+    {
+        update_style_for_element(main_thread, target, FfiStyleUpdateMode::Normal);
+    }
+}
+
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_css_update_style_for_element(
-    element: EntryNode<'_>,
-    pseudo_element: u32,
-    mode: FfiStyleUpdateMode,
-) -> bool {
+pub extern "C" fn rust_css_update_style_even_if_hidden(element: EntryNode<'_>) {
     let (mut main_thread, element) = element.enter();
-    let target = AbstractElement::from_host(element, pseudo_element);
-    update_style_for_element(&mut main_thread, target, mode)
+    update_style_even_if_hidden(&mut main_thread, element);
 }
 
 fn has_style_after_read(main_thread: &MainThread<'_>, target: AbstractElement, answer: TargetedStyleAnswer) -> bool {
