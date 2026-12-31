@@ -1,0 +1,4 @@
+No policy: Script ran
+script-src 'none': Blocked
+frame-ancestors 'none': Blocked
+X-Frame-Options: DENY: Blocked

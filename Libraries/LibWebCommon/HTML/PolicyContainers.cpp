@@ -40,8 +40,9 @@ NonnullRefPtr<PolicyContainer> determine_navigation_params_policy_container(URL:
     RefPtr<PolicyContainer const> response_policy_container)
 {
     // 1. If historyPolicyContainer is not null, then:
-    if (history_policy_container) {
-        // FIXME: 1. Assert: responseURL requires storing the policy container in history.
+    // AD-HOC: The entry's URL can have changed since it stored one, and a response from the network brings its own.
+    if (history_policy_container && url_requires_storing_the_policy_container_in_history(response_url)) {
+        // 1. Assert: responseURL requires storing the policy container in history.
 
         // 2. Return a clone of historyPolicyContainer.
         return history_policy_container->clone();
