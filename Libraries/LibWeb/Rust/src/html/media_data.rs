@@ -17,8 +17,8 @@
 
 use crate::bindings_hooks::bindings_hooks;
 use crate::dom::entry_node::EntryNode;
-use crate::html::media::fire_media_event;
 use crate::html::media::pause_element;
+use crate::html::media::{fire_media_event, is_allowed_to_play, node_document_allows_autoplay};
 use crate::html::media_controls;
 use crate::html::media_presentation::{register_video_sink, unregister_video_sink};
 use core::cell::Cell;
@@ -44,6 +44,7 @@ use crate::dom::document::is_fully_active;
 use crate::dom::hooks;
 use crate::dom::hooks::MediaStep;
 use crate::dom::node::NodeCell;
+use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::dom::strings::equals_ignoring_ascii_case;
@@ -207,6 +208,11 @@ pub struct MediaElementOps {
     pub created: fn(element: &NodeCell),
     pub finalized: fn(element: &NodeCell),
     pub adopted: fn(element: &NodeCell, old_document: &NodeCell),
+    /// Has the relevant global object of the element keep it alive, or no longer do so.
+    pub set_has_pending_activity: fn(element: &NodeCell, has_pending_activity: bool),
+    /// Whether the user agent and the system allow media playback in the document.
+    pub system_allows_media_playback: fn(document: &NodeCell, is_audible: bool) -> bool,
+    pub document_is_allowed_to_use_autoplay: fn(document: &NodeCell) -> bool,
     /// Has the page update the state of the media session that the element may control.
     pub media_session_changed: fn(element: &NodeCell),
     /// As media_session_changed, where the element may meet the conditions now to activate the session.
@@ -308,8 +314,8 @@ fn autoplay_attribute_overrides_preload_attribute(main_thread: &mut MainThread<'
     // The autoplay attribute can override the preload attribute (since if the media plays, it naturally has to buffer
     // first, regardless of the hint given by the preload attribute).
     has_content_attribute(main_thread, element, ak::fly_string_raw!("autoplay"))
-        && step(main_thread, element, MediaStep::NodeDocumentAllowsAutoplay)
-        && step(main_thread, element, MediaStep::IsAllowedToPlay)
+        && node_document_allows_autoplay(element)
+        && is_allowed_to_play(element)
 }
 
 /// Whether the download of the media resource of `element` should be suspended.
@@ -537,7 +543,7 @@ pub(crate) fn continue_fetching_the_resource_after_an_implementation_defined_eve
 
     // 6. Set the element's delaying-the-load-event flag back to true (this delays the load event again, in case it
     //    hasn't been fired yet).
-    if !step(main_thread, element, MediaStep::NodeDocumentIsCompletelyLoaded) {
+    if element.document_core().readiness() != DocumentReadyState::Complete {
         set_delaying_the_load_event(main_thread, element, true);
     }
 
@@ -862,7 +868,7 @@ pub(crate) fn load_local_resource(
 
                 (ops().media_source_set_assigned_to_media_element)(media_provider, element.cell());
                 media_core(&element).attached_media_source.set(media_provider);
-                step(main_thread, element, MediaStep::UpdatePendingActivity);
+                update_pending_activity(main_thread, element);
                 set_up_playback_manager_for_local(main_thread, element);
 
                 // 4. Set the readyState attribute to "open".
@@ -1008,7 +1014,7 @@ pub(crate) fn on_media_stream_active_change(main_thread: &mut MainThread<'_>, el
         // Once playback has ended, it won't resume if new MediaStreamTracks are added to the MediaStream unless
         // autoplay is true or the element is restarted, e.g., by the web application calling play().
         // NB: Resuming by itself is autoplaying, which the user agent has to allow as it would at first.
-        if step(main_thread, element, MediaStep::IsAllowedToPlay) {
+        if is_allowed_to_play(element) {
             play_element(main_thread, element);
         }
     }
@@ -1669,6 +1675,12 @@ pub(crate) fn dedicated_media_source_failure_steps(
     set_delaying_the_load_event(main_thread, element, false);
 }
 
+/// Updates whether `element` keeps itself alive.
+pub(crate) fn update_pending_activity(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let should_be_kept_alive = should_be_kept_alive(main_thread, element);
+    (ops().set_has_pending_activity)(element.cell(), should_be_kept_alive);
+}
+
 /// Whether `element` keeps itself alive.
 /// https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource
 fn should_be_kept_alive(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
@@ -1788,7 +1800,7 @@ pub extern "C" fn rust_html_media_document_became_inactive(element: EntryNode<'_
     }
 
     unregister_video_sink(element);
-    step(&mut main_thread, element, MediaStep::UpdatePendingActivity);
+    update_pending_activity(&mut main_thread, element);
 }
 
 /// Goes on with the load of `element` now that its node document is fully active.
@@ -1813,7 +1825,7 @@ pub extern "C" fn rust_html_media_document_became_active(element: EntryNode<'_>)
     );
 
     register_video_sink(&mut main_thread, element);
-    step(&mut main_thread, element, MediaStep::UpdatePendingActivity);
+    update_pending_activity(&mut main_thread, element);
 }
 
 pub(super) fn preload_or_autoplay_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
@@ -1825,19 +1837,5 @@ pub(super) fn preload_or_autoplay_attribute_changed(main_thread: &mut MainThread
         continue_fetching_the_resource_after_an_implementation_defined_event(main_thread, element);
     }
     update_download_suspension(main_thread, element);
-    step(main_thread, element, MediaStep::UpdatePendingActivity);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_should_be_kept_alive(element: EntryNode<'_>) -> bool {
-    let (mut main_thread, element) = element.enter();
-    should_be_kept_alive(&mut main_thread, element)
-}
-
-/// The effective media volume of `element`.
-/// https://html.spec.whatwg.org/multipage/media.html#effective-media-volume
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_effective_media_volume(element: EntryNode<'_>) -> f64 {
-    let (_main_thread, element) = element.enter();
-    media_core(&element).effective_media_volume()
+    update_pending_activity(main_thread, element);
 }

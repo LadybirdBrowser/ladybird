@@ -27,8 +27,6 @@ public:
     void track_source_ended(MediaStreamTrack&);
     // getUserMedia() waits while the page lacks system focus, and the Window sees no event when that changes.
     void system_focus_changed();
-    // Whether a track of the camera, the microphone or a display is live.
-    bool is_capturing() const;
     void stop_all_sources();
 };
 

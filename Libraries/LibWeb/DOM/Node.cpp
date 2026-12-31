@@ -22,7 +22,6 @@
 #include <LibJS/Runtime/ExternalMemory.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/CharacterData.h>

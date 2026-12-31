@@ -6,10 +6,7 @@
 
 #pragma once
 
-#include <AK/Optional.h>
 #include <AK/Types.h>
-#include <AK/Utf16View.h>
-#include <LibWebCommon/Export.h>
 
 namespace Web::HTML {
 
@@ -18,7 +15,5 @@ enum class AutoplayPolicy : u8 {
     BlockAudio,
     BlockAudioAndVideo,
 };
-
-WEBCOMMON_API Optional<AutoplayPolicy> autoplay_policy_from_string(Utf16View);
 
 }

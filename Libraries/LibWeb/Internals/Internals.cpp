@@ -48,7 +48,6 @@
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Geometry/DOMRect.h>
-#include <LibWeb/HTML/AutoplaySettings.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -604,12 +603,6 @@ static WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> create_encod
     });
     player->timer->start();
     return track;
-}
-
-static void set_autoplay_policy(Utf16String const& policy)
-{
-    if (auto parsed = HTML::autoplay_policy_from_string(policy.utf16_view()); parsed.has_value())
-        HTML::AutoplaySettings::the().set_policy(*parsed, {});
 }
 
 static void set_accessibility_focus_target(DOM::Element& element)
@@ -1233,7 +1226,6 @@ bool web_internals_set_hsts_policy(DOM::RustFFI::HookException*, HTML::Window&, 
 bool web_internals_ingest_hsts_header(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr url, FlatPtr header_value);
 WebIDL::Promise* web_internals_is_known_hsts_host(HTML::Window&, FlatPtr domain);
 void web_internals_copy_context_menu_image(HTML::Window&);
-void web_internals_set_autoplay_policy(FlatPtr policy);
 bool web_internals_audio_capture_is_pending();
 bool web_internals_media_element_is_fetching(GC::Cell& element);
 u32 web_internals_camera_capture_stream_count();
@@ -1622,11 +1614,6 @@ WebIDL::Promise* web_internals_is_known_hsts_host(HTML::Window& window, FlatPtr 
 void web_internals_copy_context_menu_image(HTML::Window& window)
 {
     window.page().copy_context_menu_image();
-}
-
-void web_internals_set_autoplay_policy(FlatPtr policy)
-{
-    set_autoplay_policy(Utf16String::from_raw(policy));
 }
 
 bool web_internals_audio_capture_is_pending()

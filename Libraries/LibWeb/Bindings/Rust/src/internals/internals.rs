@@ -67,6 +67,7 @@ use crate::geolocation::geolocation_position_error_code::GeolocationPositionErro
 use crate::geometry::dom_point_read_only::DOMPointReadOnly;
 use crate::geometry::dom_rect::DOMRect;
 use crate::html::animation_frame_callbacks::web_html_global_scope_has_animation_frame_callbacks;
+use crate::html::autoplay::{AutoplayPolicy, set_autoplay_policy};
 use crate::html::console_input_completion;
 use crate::html::decoded_image_data::{animated_facts_for_testing, data_from_ref};
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
@@ -420,7 +421,6 @@ unsafe extern "C" {
     ) -> bool;
     fn web_internals_is_known_hsts_host(window: *mut c_void, domain: usize) -> *mut c_void;
     fn web_internals_copy_context_menu_image(window: *mut c_void);
-    fn web_internals_set_autoplay_policy(policy: usize);
     safe fn web_internals_audio_capture_is_pending() -> bool;
     fn web_internals_media_element_is_fetching(element: *mut c_void) -> bool;
     safe fn web_internals_camera_capture_stream_count() -> u32;
@@ -3259,8 +3259,9 @@ impl Internals {
     }
 
     pub(crate) fn set_autoplay_policy(&self, _: &BrandedCallContext<'_>, policy: Utf16String) -> WebIdlResult<()> {
-        // SAFETY: The policy is lent for the call.
-        unsafe { web_internals_set_autoplay_policy(policy.raw_identity()) };
+        if let Some(policy) = AutoplayPolicy::from_name(&policy) {
+            set_autoplay_policy(policy);
+        }
         Ok(())
     }
 

@@ -32,8 +32,11 @@ use libmediaclient_rust::client::Client;
 use libmediaclient_rust::ffi::playback_manager_from_facade;
 use libmediaclient_rust::ffi::release_playback_manager_of_facade;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
+use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::dispatch::fire_an_event;
 use crate::dom::document::is_fully_active;
@@ -69,7 +72,6 @@ use crate::html::event_loop::task::queue_a_media_element_task;
 use crate::html::event_loop::task::queue_a_task_without_a_document;
 use crate::html::html_video_element;
 use crate::html::link::code_points;
-use crate::html::media_data::FailureSteps;
 use crate::html::media_data::RemoteFetchData;
 use crate::html::media_data::TimeMarchesOnReason;
 use crate::html::media_data::cancel_the_fetching_process;
@@ -84,6 +86,7 @@ use crate::html::media_data::remote_buffered_ranges_changed;
 use crate::html::media_data::stop_suspending_the_download_after_first_frame;
 use crate::html::media_data::update_download_suspension;
 use crate::html::media_data::update_ready_state;
+use crate::html::media_data::{FailureSteps, update_pending_activity};
 use crate::html::media_presentation;
 use crate::html::media_presentation::{
     ElementTimer, Repeats, VideoSinkState, release_active_video_sink, release_screen_wake_lock,
@@ -742,8 +745,8 @@ pub(super) fn has_content_attribute(main_thread: &mut MainThread<'_>, element: N
 }
 
 #[inline(always)]
-pub(crate) fn step(main_thread: &mut MainThread<'_>, element: NodeRef, step: MediaStep) -> bool {
-    hooks::media_step(main_thread, element, step, 0.0)
+pub(crate) fn step(main_thread: &mut MainThread<'_>, element: NodeRef, step: MediaStep) {
+    hooks::media_step(main_thread, element, step, 0.0);
 }
 
 /// Queues a media element task given `element` to fire an event of the type `event_type`, the raw word of an interned
@@ -777,12 +780,12 @@ fn queue_time_update_event(main_thread: &mut MainThread<'_>, element: NodeRef) {
 
 pub(crate) fn set_network_state(main_thread: &mut MainThread<'_>, element: NodeRef, network_state: u8) {
     media_core(&element).network_state.set(network_state);
-    step(main_thread, element, MediaStep::UpdatePendingActivity);
+    update_pending_activity(main_thread, element);
 }
 
 fn set_can_autoplay(main_thread: &mut MainThread<'_>, element: NodeRef, can_autoplay: bool) {
     media_core(&element).set(MEDIA_CAN_AUTOPLAY, can_autoplay);
-    step(main_thread, element, MediaStep::UpdatePendingActivity);
+    update_pending_activity(main_thread, element);
 }
 
 pub(crate) fn set_delaying_the_load_event(main_thread: &mut MainThread<'_>, element: NodeRef, delaying: bool) {
@@ -794,7 +797,7 @@ pub(crate) fn set_delaying_the_load_event(main_thread: &mut MainThread<'_>, elem
             .delaying_the_load_event
             .replace(delayer),
     );
-    step(main_thread, element, MediaStep::UpdatePendingActivity);
+    update_pending_activity(main_thread, element);
 }
 
 pub(crate) fn is_delaying_the_load_event(element: NodeRef) -> bool {
@@ -829,7 +832,7 @@ pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, element: NodeRef,
         );
     }
 
-    step(main_thread, element, MediaStep::UpdatePendingActivity);
+    update_pending_activity(main_thread, element);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-currenttime
@@ -1048,10 +1051,6 @@ fn earliest_possible_position(main_thread: &mut MainThread<'_>, element: NodeRef
     current_playback_position(main_thread, element)
 }
 
-fn invalidate_style(main_thread: &mut MainThread<'_>, element: NodeRef, step: MediaStep, flag: bool) {
-    hooks::media_step(main_thread, element, step, f64::from(u8::from(flag)));
-}
-
 pub(crate) fn update_representation(main_thread: &mut MainThread<'_>, element: NodeRef) {
     if element.class_id() == NodeClassId::HTMLVideoElement {
         html_video_element::update_representation(main_thread, element);
@@ -1098,13 +1097,9 @@ pub(crate) fn set_paused(main_thread: &mut MainThread<'_>, element: NodeRef, pau
     update_screen_wake_lock(main_thread, element);
 
     update_representation(main_thread, element);
-    invalidate_style(
-        main_thread,
-        element,
-        MediaStep::InvalidateStyleAfterPausedChange,
-        paused,
-    );
-    step(main_thread, element, MediaStep::UpdatePendingActivity);
+    record_element_state_changed(element, FfiStateFact::Paused, paused);
+    record_element_state_changed(element, FfiStateFact::Playing, !paused);
+    update_pending_activity(main_thread, element);
 }
 
 fn set_ended(main_thread: &mut MainThread<'_>, element: NodeRef, ended: bool) {
@@ -1117,7 +1112,7 @@ fn set_ended(main_thread: &mut MainThread<'_>, element: NodeRef, ended: bool) {
     (ops().media_session_changed)(element.cell());
 
     update_screen_wake_lock(main_thread, element);
-    step(main_thread, element, MediaStep::UpdatePendingActivity);
+    update_pending_activity(main_thread, element);
 }
 
 pub(crate) fn set_seeking(main_thread: &mut MainThread<'_>, element: NodeRef, seeking: bool) {
@@ -1126,14 +1121,29 @@ pub(crate) fn set_seeking(main_thread: &mut MainThread<'_>, element: NodeRef, se
         return;
     }
     core.set(MEDIA_SEEKING, seeking);
-    invalidate_style(
-        main_thread,
-        element,
-        MediaStep::InvalidateStyleAfterSeekingChange,
-        seeking,
-    );
+    record_element_state_changed(element, FfiStateFact::Seeking, seeking);
     update_download_suspension(main_thread, element);
-    step(main_thread, element, MediaStep::UpdatePendingActivity);
+    update_pending_activity(main_thread, element);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#allowed-to-play
+pub(crate) fn is_allowed_to_play(element: NodeRef) -> bool {
+    // A media element is said to be allowed to play if the user agent and the system allow media playback in the
+    // current context.
+    let is_audible = media_core(&element).effective_media_volume() != 0.0;
+    (ops().system_allows_media_playback)(element.document().cell(), is_audible)
+}
+
+/// Whether the node document of `element` meets its conditions for the element to be eligible for autoplay.
+pub(crate) fn node_document_allows_autoplay(element: NodeRef) -> bool {
+    // Its node document's active sandboxing flag set does not have the sandboxed automatic features browsing
+    // context flag set.
+    !element
+        .document_core()
+        .active_sandboxing_flag_set()
+        .contains(SandboxingFlagSet::SANDBOXED_AUTOMATIC_FEATURES)
+        // Its node document is allowed to use the "autoplay" feature.
+        && (ops().document_is_allowed_to_use_autoplay)(element.document().cell())
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#eligible-for-autoplay
@@ -1146,10 +1156,7 @@ pub(crate) fn is_eligible_for_autoplay(main_thread: &mut MainThread<'_>, element
         && core.paused()
         // It has an autoplay attribute specified.
         && has_content_attribute(main_thread, element, ak::fly_string_raw!("autoplay"))
-        // Its node document's active sandboxing flag set does not have the sandboxed automatic features browsing
-        // context flag set.
-        // Its node document is allowed to use the "autoplay" feature.
-        && step(main_thread, element, MediaStep::NodeDocumentAllowsAutoplay)
+        && node_document_allows_autoplay(element)
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#ended-playback
@@ -1331,12 +1338,9 @@ pub(crate) fn set_ready_state(main_thread: &mut MainThread<'_>, element: NodeRef
     let old_ready_state = core.ready_state.get();
     core.ready_state.set(ready_state);
     (ops().media_session_changed)(element.cell());
-    invalidate_style(
-        main_thread,
-        element,
-        MediaStep::InvalidateStyleAfterReadyStateChange,
-        was_buffering,
-    );
+    if core.blocked() != was_buffering {
+        record_element_state_changed(element, FfiStateFact::Buffering, core.blocked());
+    }
     request_rendering_update_for_video_frame_callbacks(main_thread, element);
 
     // https://html.spec.whatwg.org/multipage/media.html#text-track-cue-active-flag
@@ -1356,7 +1360,7 @@ pub(crate) fn set_ready_state(main_thread: &mut MainThread<'_>, element: NodeRef
     update_screen_wake_lock(main_thread, element);
     update_representation(main_thread, element);
     update_download_suspension(main_thread, element);
-    step(main_thread, element, MediaStep::UpdatePendingActivity);
+    update_pending_activity(main_thread, element);
 }
 
 fn ready_state_change_steps(
@@ -1465,7 +1469,7 @@ fn ready_state_change_steps(
         }
 
         // The user agent may run the following substeps:
-        if step(main_thread, element, MediaStep::IsAllowedToPlay) {
+        if is_allowed_to_play(element) {
             // Set the paused attribute to false.
             set_paused(main_thread, element, false);
 
@@ -1789,7 +1793,7 @@ fn apply_audibility(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // AD-HOC: The spec runs the internal pause steps for a paused element too, where all they do is set the can
     //         autoplay flag to false. But pages unmute an element and mute it again before it has loaded, and expect it
     //         to autoplay.
-    if !media_core(&element).paused() && !step(main_thread, element, MediaStep::IsAllowedToPlay) {
+    if !media_core(&element).paused() && !is_allowed_to_play(element) {
         pause_element(main_thread, element);
     }
 
@@ -1841,7 +1845,7 @@ pub(crate) fn set_muted(main_thread: &mut MainThread<'_>, element: NodeRef, mute
     // 4. Queue a media element task given element to fire an event named volumechange at element.
     volume_or_muted_attribute_changed(main_thread, element);
     if was_muted != muted {
-        invalidate_style(main_thread, element, MediaStep::InvalidateStyleAfterMutedChange, muted);
+        record_element_state_changed(element, FfiStateFact::Muted, muted);
     }
 }
 
@@ -1876,7 +1880,7 @@ fn muted_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
         //        https://github.com/whatwg/html/pull/12473
         queue_a_media_element_task(main_thread, element, TaskRetention::KeptUntilRunnable, apply_audibility);
     }
-    invalidate_style(main_thread, element, MediaStep::InvalidateStyleAfterMutedChange, muted);
+    record_element_state_changed(element, FfiStateFact::Muted, muted);
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-defaultplaybackrate
@@ -2202,7 +2206,7 @@ pub(super) fn forget_media_resource_specific_tracks(main_thread: &mut MainThread
         media_core(&element).set(MEDIA_PLAYS_MEDIA_STREAM, false);
     }
     media_core(&element).playback_manager.clear();
-    step(main_thread, element, MediaStep::UpdatePendingActivity);
+    update_pending_activity(main_thread, element);
     media_core(&element).last_known_current_playback_position.set(f64::NAN);
     start_or_stop_playback_position_update_timer(main_thread, element);
     update_screen_wake_lock(main_thread, element);
@@ -2484,7 +2488,7 @@ pub(super) fn detach_attached_media_source(main_thread: &mut MainThread<'_>, ele
     };
     (ops().media_source_detach_from_media_element)(media_source);
     core.attached_media_source.clear();
-    step(main_thread, element, MediaStep::UpdatePendingActivity);
+    update_pending_activity(main_thread, element);
 }
 
 /// The first child of `element` that is a source element.
@@ -2891,7 +2895,7 @@ pub(super) fn listen_to_playback_manager(
     let weak = weak_element(element);
     playback_manager.set_on_playback_state_settled_change(Some(Rc::new(move || {
         with_live_element(&weak, |main_thread, element| {
-            step(main_thread, element, MediaStep::UpdatePendingActivity);
+            update_pending_activity(main_thread, element);
         });
     })));
 

@@ -21,7 +21,7 @@ use libmediaclient_rust::remote_live_audio_source::RemoteLiveAudioSource;
 use libmediaclient_rust::remote_live_picture_source::RemoteLivePictureSource;
 use libmediaclient_rust::remote_live_source::RemoteLiveSource;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
-use libweb_rust::dom::bindings::{self as dom_bindings, MediaStep};
+use libweb_rust::dom::bindings::{self as dom_bindings};
 
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::DomNode;
@@ -255,11 +255,7 @@ impl MediaStreamPlayback {
         }
         self.was_adding_tracks.set(adding_tracks);
         if let Some(element) = self.element() {
-            dom_bindings::media_step(
-                element.on_main_thread(),
-                element.cell(),
-                MediaStep::UpdatePendingActivity,
-            );
+            dom_bindings::update_media_pending_activity(element.on_main_thread(), element.cell());
         }
     }
 

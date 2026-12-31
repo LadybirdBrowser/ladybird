@@ -10,6 +10,7 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWebCommon/Fullscreen/FullscreenRequestType.h>
+#include <LibWebCommon/HTML/AutoplayPolicy.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 
 namespace Web {
@@ -90,6 +91,10 @@ void web_page_did_completely_load_document(DOM::Document&);
 void web_page_start_translation(GC::ForeignCell&, ReadonlyBytes source_language, ReadonlyBytes target_language);
 void web_page_stop_translation(GC::ForeignCell&);
 TranslationLanguageSampleABI web_page_translation_language_sample(GC::ForeignCell&);
+
+// Defined in Bindings/Rust/src/html/autoplay.rs.
+void web_html_set_autoplay_policy(HTML::AutoplayPolicy);
+void web_html_add_autoplay_policy_of_site(FlatPtr site, HTML::AutoplayPolicy);
 
 // Defined in Bindings/Rust/src/html/favicon.rs.
 void web_html_load_fallback_favicon_if_needed(DOM::Document&);

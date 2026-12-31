@@ -8,7 +8,6 @@
 
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
-#include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
@@ -18,7 +17,6 @@
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
-#include <LibWeb/HTML/AutoplaySettings.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLTrackElement.h>
@@ -48,8 +46,6 @@ static bool has_media_flag(HTMLMediaElement const& element, u32 flag)
     return media_core(element).flags & flag;
 }
 
-static void update_media_pending_activity(HTMLMediaElement&);
-static bool is_media_allowed_to_play(HTMLMediaElement const&);
 static void upon_has_ended_playback_possibly_changed(HTMLMediaElement&);
 
 static bool has_playback_manager(HTMLMediaElement const& element)
@@ -76,12 +72,6 @@ Utf16String const& media_current_src(HTMLMediaElement const& element)
 MediaReadyState media_ready_state(HTMLMediaElement const& element)
 {
     return static_cast<MediaReadyState>(media_core(element).ready_state);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#blocked-media-element
-bool is_media_blocked(HTMLMediaElement const& element)
-{
-    return media_ready_state(element) <= MediaReadyState::HaveCurrentData;
 }
 
 Task::Source media_element_event_task_source(HTMLMediaElement const& element)
@@ -131,9 +121,6 @@ static void run_adopting_steps(HTMLMediaElement& element, DOM::Document& old_doc
 {
     auto& document = element.document();
 
-    // NB: The element's relevant global follows its node document, so the old document's global stops keeping it alive.
-    set_has_pending_activity(old_document.relevant_settings_object(), element, false);
-
     // NB: The became-inactive transition synthesized when moving into a document that is not fully active stops any
     //     in-flight fetch, and the became-active transition synthesized when moving back into a fully active document
     //     resumes it. Without the former, the latter would find a fetch controller that is still live and start a
@@ -145,52 +132,30 @@ static void run_adopting_steps(HTMLMediaElement& element, DOM::Document& old_doc
         document.page().client().rebind_media_playback_manager(playback_manager_of(element));
 }
 
-bool run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argument)
+void run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argument)
 {
     using Step = DOM::RustFFI::MediaStep;
     auto& self = as<HTMLMediaElement>(*node);
     switch (step) {
-    case Step::IsAllowedToPlay:
-        return is_media_allowed_to_play(self);
-    case Step::NodeDocumentAllowsAutoplay:
-        return !has_flag(self.document().active_sandboxing_flag_set(), SandboxingFlagSet::SandboxedAutomaticFeatures)
-            && self.document().is_allowed_to_use_feature(DOM::PolicyControlledFeature::Autoplay);
-    case Step::UpdatePendingActivity:
-        update_media_pending_activity(self);
-        return false;
-    case Step::InvalidateStyleAfterPausedChange:
-        CSS::Invalidation::invalidate_style_after_media_paused_state_change(self, argument != 0);
-        return false;
-    case Step::InvalidateStyleAfterSeekingChange:
-        CSS::Invalidation::invalidate_style_after_media_seeking_state_change(self, argument != 0);
-        return false;
-    case Step::InvalidateStyleAfterMutedChange:
-        CSS::Invalidation::invalidate_style_after_media_muted_state_change(self, argument != 0);
-        return false;
-    case Step::InvalidateStyleAfterReadyStateChange:
-        CSS::Invalidation::invalidate_style_after_media_ready_state_change(self, argument != 0);
-        return false;
     case Step::UponHasEndedPlaybackPossiblyChanged:
         upon_has_ended_playback_possibly_changed(self);
-        return false;
+        return;
     case Step::RemovePendingTasks:
         main_thread_event_loop().task_queue().remove_tasks_matching([&](auto& task) {
             return task.source() == media_element_event_task_source(self);
         });
-        return false;
+        return;
     case Step::CreatePlaybackManager: {
         auto mode = argument != 0 ? MediaClient::PlaybackMode::Live : MediaClient::PlaybackMode::Default;
         DOM::RustFFI::rust_html_media_adopt_playback_manager(&media_core(self), self.document().page().client().create_media_playback_manager(mode).leak());
-        return false;
+        return;
     }
-    case Step::NodeDocumentIsCompletelyLoaded:
-        return self.document().readiness() == DocumentReadyState::Complete;
     case Step::PictureInPicturePlayerControlsVisibilityChanged:
         self.document().page().client().page_did_change_picture_in_picture_player_controls_visibility(argument != 0);
-        return false;
+        return;
     case Step::RequestFrame:
         self.document().page().client().request_frame();
-        return false;
+        return;
     }
     VERIFY_NOT_REACHED();
 }
@@ -211,20 +176,6 @@ bool media_data_is_cors_cross_origin(HTMLMediaElement const& element)
 {
     // NB: Media data from a MediaSource or a MediaStream is provided by the page itself.
     return has_media_flag(element, DOM::RustFFI::MEDIA_DATA_IS_CORS_CROSS_ORIGIN);
-}
-
-static void update_media_pending_activity(HTMLMediaElement& element)
-{
-    set_has_pending_activity(element.document().relevant_settings_object(), element, DOM::RustFFI::rust_html_media_should_be_kept_alive(&element));
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#allowed-to-play
-static bool is_media_allowed_to_play(HTMLMediaElement const& element)
-{
-    // A media element is said to be allowed to play if the user agent and the system allow media playback in the
-    // current context.
-    auto is_audible = DOM::RustFFI::rust_html_media_effective_media_volume(&element) == 0.0 ? IsAudible::No : IsAudible::Yes;
-    return system_allows_media_playback(element.document(), is_audible);
 }
 
 static void upon_has_ended_playback_possibly_changed(HTMLMediaElement& element)

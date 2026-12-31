@@ -73,6 +73,7 @@
 #include <LibWebCommon/Fullscreen/FullscreenRequestType.h>
 #include <LibWebCommon/Gamepad/GamepadSnapshot.h>
 #include <LibWebCommon/HTML/ActivateTab.h>
+#include <LibWebCommon/HTML/AutoplayPolicy.h>
 #include <LibWebCommon/HTML/ColorPickerUpdateState.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/HTML/FaviconChangeCause.h>
@@ -498,6 +499,8 @@ public:
     void run_media_context_menu_action(MediaContextMenuAction);
     void set_media_context_menu_playback_rate(double);
     void set_picture_in_picture_window_controls_in_use(bool);
+
+    static void set_autoplay_settings(HTML::AutoplayPolicy, OrderedHashMap<String, HTML::AutoplayPolicy> const& site_policies);
 
     Optional<Utf16String> const& user_style() const { return m_user_style_sheet_source; }
     void set_user_style(Utf16String source);

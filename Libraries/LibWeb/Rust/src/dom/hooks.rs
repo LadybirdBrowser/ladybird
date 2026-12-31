@@ -222,7 +222,7 @@ pub struct ElementStepHooks {
         label_at: TypeAheadLabelAt,
         context: *const c_void,
     ) -> i64,
-    pub media_step: extern "C" fn(element: RawNodeRef, step: MediaStep, argument: f64) -> bool,
+    pub media_step: extern "C" fn(element: RawNodeRef, step: MediaStep, argument: f64),
     pub rendered_text_box:
         unsafe extern "C" fn(read: *const c_void, node: RawNodeRef, rendered_box: &mut RenderedTextBox),
     pub offset_parent_step:
@@ -601,22 +601,6 @@ pub(crate) fn marquee_step(main_thread: &mut MainThread<'_>, marquee: NodeRef, s
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaStep {
-    /// https://html.spec.whatwg.org/multipage/media.html#allowed-to-play
-    IsAllowedToPlay,
-    /// Whether the node document of the element lets it autoplay: its active sandboxing flag set does not have the
-    /// sandboxed automatic features browsing context flag set, and it is allowed to use the "autoplay" feature.
-    NodeDocumentAllowsAutoplay,
-    /// Updates whether the element keeps itself alive.
-    UpdatePendingActivity,
-    /// Invalidates the style of the element after its paused attribute changed to the argument.
-    InvalidateStyleAfterPausedChange,
-    /// Invalidates the style of the element after its seeking attribute changed to the argument.
-    InvalidateStyleAfterSeekingChange,
-    /// Invalidates the style of the element after its muted attribute changed to the argument.
-    InvalidateStyleAfterMutedChange,
-    /// Invalidates the style of the element after its readyState changed, where the argument says whether the element
-    /// was buffering before.
-    InvalidateStyleAfterReadyStateChange,
     /// Updates the ended attribute of the element when the event loop next reaches step 1.
     UponHasEndedPlaybackPossiblyChanged,
     /// Removes the tasks of the media element event task source of the element from their task queues, as the media
@@ -624,8 +608,6 @@ pub enum MediaStep {
     RemovePendingTasks,
     /// Creates the playback manager of the element, which plays a live source where the argument is not zero.
     CreatePlaybackManager,
-    /// Whether the node document of the element has completely loaded: its readiness is "complete".
-    NodeDocumentIsCompletelyLoaded,
     /// Tells the page of the element, the player of a Picture-in-Picture window, whether its controls show, which the
     /// argument says.
     PictureInPicturePlayerControlsVisibilityChanged,
@@ -633,13 +615,12 @@ pub enum MediaStep {
     RequestFrame,
 }
 
-/// Runs `step` for `element`, a media element, with `argument` where it takes one, and answers what the step asks, or
-/// false.
+/// Runs `step` for `element`, a media element, with `argument` where it takes one.
 ///
 /// Can allocate. Runs no script but where the step says so, and leaves the tree as it is.
 #[inline]
-pub(crate) fn media_step(main_thread: &mut MainThread<'_>, element: NodeRef, step: MediaStep, argument: f64) -> bool {
-    (hooks(main_thread).element_steps.media_step)(element, step, argument)
+pub(crate) fn media_step(main_thread: &mut MainThread<'_>, element: NodeRef, step: MediaStep, argument: f64) {
+    (hooks(main_thread).element_steps.media_step)(element, step, argument);
 }
 
 /// Tells the page that the editability of `document` may have changed for keyboard scrolling.

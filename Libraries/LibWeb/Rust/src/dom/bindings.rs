@@ -224,7 +224,6 @@ use super::tree::shadow_including_inclusive_descendants;
 pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
 use crate::css::state_invalidation::invalidate_after_validity_change;
-pub use crate::dom::hooks::MediaStep;
 use crate::dom::node_core::DocumentLifecycleFlag;
 pub use crate::dom::trace::InterfaceObjectRef;
 use crate::html::accessibility_testing;
@@ -6555,10 +6554,15 @@ pub fn release_video_frame_held_for_callbacks(cx: impl OnMainThread, this: &Node
     media_presentation::release_presented_video_frame_held_for_callbacks(node(cx, this));
 }
 
-/// Runs the step `step` of `this`, a media element, and answers what it asks, or false.
-pub fn media_step(cx: impl OnMainThread, this: &NodeCell, step: MediaStep) -> bool {
+/// https://html.spec.whatwg.org/multipage/media.html#allowed-to-play
+pub fn media_is_allowed_to_play(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    crate::html::media::is_allowed_to_play(node(cx, this))
+}
+
+/// Updates whether `this`, a media element, keeps itself alive.
+pub fn update_media_pending_activity(cx: impl OnMainThread, this: &NodeCell) {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
-    crate::html::media::step(&mut main_thread, element, step)
+    crate::html::media_data::update_pending_activity(&mut main_thread, element);
 }
 
 /// Updates what `this`, a media element, represents where it is a video element.

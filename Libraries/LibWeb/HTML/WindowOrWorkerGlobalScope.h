@@ -30,7 +30,6 @@ enum class AffectedAnyWebSockets : u8 {
 };
 AffectedAnyWebSockets make_disappear_all_web_sockets(EnvironmentSettingsObject&);
 
-void set_has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget&, bool has_pending_activity);
 bool has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget const&);
 void clear_objects_with_pending_activity(EnvironmentSettingsObject&);
 

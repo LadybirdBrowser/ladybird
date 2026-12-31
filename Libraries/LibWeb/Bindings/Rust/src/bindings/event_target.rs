@@ -18,6 +18,7 @@ use libweb_rust::dom::event_handlers;
 use libweb_rust::dom::event_target::{
     EVENT_TARGET_IS_RUST_EVENT_TARGET, EventTargetCell, EventTargetOwnerSteps, RustEventTargetCore,
 };
+use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::callback::{CallbackInterface, event_handler_value};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
@@ -98,6 +99,10 @@ impl CppEventTarget {
     pub(crate) fn new() -> Self {
         // SAFETY: LibWeb returns a new, live EventTarget.
         Self(unsafe { CppCell::from_raw(web_bindings_create_event_target()) })
+    }
+
+    pub(crate) fn of_node(node: &NodeCell) -> Self {
+        Self(CppCell::of_node(node))
     }
 
     /// An EventTarget of LibWeb's C++ code, which this keeps alive.

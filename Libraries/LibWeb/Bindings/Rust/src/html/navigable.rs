@@ -383,6 +383,15 @@ impl CppNavigable {
         self.as_navigable_ref().active_document_origin()
     }
 
+    pub(crate) fn active_window_has_sticky_activation(&self) -> bool {
+        if !self.is_local() {
+            return self.as_navigable_ref().remote_active_window_has_sticky_activation();
+        }
+        self.active_document()
+            .and_then(|document| document.window())
+            .is_some_and(|window| window.has_sticky_activation())
+    }
+
     /// Whether the has cross-site ancestor of the relevant settings object of the active document is true.
     pub(crate) fn active_document_has_cross_site_ancestor(&self) -> bool {
         self.as_navigable_ref().active_document_has_cross_site_ancestor()

@@ -23,7 +23,6 @@ use std::sync::Arc;
 
 use super::RelationalArrivalKeys;
 use super::boundary::StyleChange;
-use super::bridge::FfiStateFact;
 use super::document_style::is_in_style_stabilization_epoch;
 use super::engine_calls::with_engine;
 use super::host_atoms;
@@ -1028,17 +1027,6 @@ pub(crate) fn record_element_input_changed(
         ElementInputChange::Part => element_parts::record_part_attribute_changed(main_thread, element),
         ElementInputChange::ExportParts => element_parts::record_exportparts_changed(main_thread, element),
     }
-}
-
-/// Records that `element` took the value `new_value` of the state `fact`.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_element_state_changed(
-    element: EntryNode<'_>,
-    fact: FfiStateFact,
-    new_value: bool,
-) {
-    let (_, element) = element.enter();
-    super::dom_inputs::record_element_state_changed(element, fact, new_value);
 }
 
 /// Whether a state that `element`, which waits to arrive, takes may release the children waiting with it.

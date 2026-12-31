@@ -139,6 +139,7 @@ unsafe extern "C" {
     fn web_html_remote_navigable_active_document_sandboxing_flag_set(navigable: RawNavigableRef) -> SandboxingFlagSet;
     /// `navigable` must be an HTML::RemoteNavigable.
     fn web_html_remote_navigable_active_document_has_cross_site_ancestor(navigable: RawNavigableRef) -> bool;
+    fn web_html_remote_navigable_active_window_has_sticky_activation(navigable: RawNavigableRef) -> bool;
     /// `navigable` must be an HTML::RemoteNavigable.
     fn web_html_remote_navigable_active_document_is_fully_active(navigable: RawNavigableRef) -> bool;
     /// The one permitted sandboxed navigator of the active browsing context of `navigable`, which must be an
@@ -668,6 +669,12 @@ impl NavigableRef {
             // SAFETY: The navigable is live, and another process hosts it.
             None => unsafe { web_html_remote_navigable_active_document_sandboxing_flag_set(self) },
         }
+    }
+
+    /// Whether the active window of the navigable, which another process hosts, has sticky activation.
+    pub fn remote_active_window_has_sticky_activation(self) -> bool {
+        // SAFETY: The navigable is live, and another process hosts it.
+        unsafe { web_html_remote_navigable_active_window_has_sticky_activation(self) }
     }
 
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#script-settings-for-window-objects:concept-settings-object-has-cross-site-ancestor

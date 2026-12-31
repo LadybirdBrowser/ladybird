@@ -437,6 +437,11 @@ bool web_html_remote_navigable_active_document_has_cross_site_ancestor(HTML::Nav
     return as<HTML::RemoteNavigable>(*navigable).active_document_has_cross_site_ancestor();
 }
 
+bool web_html_remote_navigable_active_window_has_sticky_activation(HTML::Navigable* navigable)
+{
+    return as<HTML::RemoteNavigable>(*navigable).active_window_has_sticky_activation();
+}
+
 HTML::Navigable* web_html_remote_navigable_one_permitted_sandboxed_navigator(HTML::Navigable* navigable)
 {
     return as<HTML::RemoteNavigable>(*navigable).active_browsing_context_one_permitted_sandboxed_navigator().ptr();

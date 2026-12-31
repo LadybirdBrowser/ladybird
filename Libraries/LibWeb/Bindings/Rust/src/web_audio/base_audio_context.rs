@@ -79,6 +79,7 @@ use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, cell_in
 use crate::bindings::promise::{exception_value, pending_steps, run_pending_steps};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::document::CppDocument;
 use crate::dom::event::Event;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -241,10 +242,15 @@ impl BaseAudioContext {
         .realm()
     }
 
-    pub(crate) fn document_is_fully_active(&self) -> bool {
+    /// The associated Document of the relevant global object.
+    pub(crate) fn document(&self) -> CppDocument {
         // SAFETY: The global object of an audio context is a live Window.
         let window = unsafe { CppWindow::from_raw(self.global_object.as_ptr()) };
-        window.associated_document().is_fully_active()
+        window.associated_document()
+    }
+
+    pub(crate) fn document_is_fully_active(&self) -> bool {
+        self.document().is_fully_active()
     }
 
     pub(crate) fn navigable_is_destroyed(&self) -> bool {

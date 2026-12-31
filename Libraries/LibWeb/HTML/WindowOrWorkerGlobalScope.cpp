@@ -136,14 +136,8 @@ void close_all_idb_connections(EnvironmentSettingsObject& global_settings_object
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/window_or_worker_global_scope.rs.
-void web_html_set_has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget&, bool has_pending_activity);
 bool web_html_has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget const&);
 void web_html_clear_objects_with_pending_activity(EnvironmentSettingsObject&);
-}
-
-void set_has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget& event_target, bool has_pending_activity)
-{
-    web_html_set_has_pending_activity(global_settings_object, event_target, has_pending_activity);
 }
 
 bool has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget const& event_target)
