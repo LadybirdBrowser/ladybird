@@ -12,7 +12,7 @@ use crate::ffi_bytes::{FfiBytes, OnBytes};
 use crate::rust_panic::abort_on_panic;
 
 use super::ReportDetail;
-use super::crash_report::{CapturedCrash, Crash, Frame, ModuleFile, SignalContext, TerminationKind};
+use super::crash_report::{CapturedCrash, Crash, Frame, ModuleFile, SignalContext, SymbolServerKeys, TerminationKind};
 use super::crash_report_list::{CrashReportList, FailedAttempt, PendingReport};
 use super::diagnostics::CrashReportDiagnostics;
 use super::submission::{
@@ -62,6 +62,10 @@ impl FfiCrashFrame {
 pub struct FfiCrashModuleFile {
     pub binary: FfiBytes,
     pub path: FfiBytes,
+    /// These three are empty and zero except on Windows.
+    pub pdb_name: FfiBytes,
+    pub timestamp: u32,
+    pub image_size: u32,
 }
 
 #[repr(C)]
@@ -158,6 +162,11 @@ pub unsafe extern "C" fn webview_write_crash_report(crash: &FfiCrash, context: *
                     .map(|file| ModuleFile {
                         binary: file.binary.as_slice(),
                         path: file.path.as_slice(),
+                        symbol_server_keys: (file.image_size != 0).then(|| SymbolServerKeys {
+                            timestamp: file.timestamp,
+                            image_size: file.image_size,
+                            pdb_name: file.pdb_name.as_slice(),
+                        }),
                     })
                     .collect(),
             }

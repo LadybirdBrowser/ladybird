@@ -177,7 +177,7 @@ static bool read_record(Core::File& file, void* data, size_t size, u64 offset)
     return !file.read_until_filled({ data, size }).is_error();
 }
 
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) || defined(AK_OS_WINDOWS)
 static Vector<ModuleFile> read_module_files(Core::File& file)
 {
     u64 count = 0;
@@ -189,12 +189,17 @@ static Vector<ModuleFile> read_module_files(Core::File& file)
         return {};
     for (auto& module_file : module_files) {
         module_file.path.last() = '\0';
+#    if defined(AK_OS_WINDOWS)
+        module_file.pdb_name.last() = '\0';
+#    endif
         if (module_file.binary.size > module_file.binary.bytes.size())
             module_file.binary.size = 0;
     }
     return module_files;
 }
+#endif
 
+#if defined(AK_OS_LINUX)
 static ModuleFile const* module_file_for(ReadonlySpan<ModuleFile> module_files, BinaryID const& binary)
 {
     for (auto const& module_file : module_files) {
@@ -365,8 +370,10 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
         if (frame_fits_its_record(frame) && !frame.description_length && frame.binary.size)
             symbolicate_frame(frame);
     }
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) || defined(AK_OS_WINDOWS)
     auto module_files = read_module_files(*m_file);
+#endif
+#if defined(AK_OS_LINUX)
     name_frames_with_module_files(frames, module_files);
 #endif
 
@@ -377,10 +384,23 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
     auto stack = ffi_frames.span().slice(first_stack_frame);
 
     Vector<FFI::FfiCrashModuleFile> ffi_module_files;
-#if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX) || defined(AK_OS_WINDOWS)
     ffi_module_files.ensure_capacity(module_files.size());
-    for (auto const& module_file : module_files)
-        ffi_module_files.unchecked_append({ ffi_binary(module_file.binary), ffi_text(module_file.path) });
+    for (auto const& module_file : module_files) {
+        FFI::FfiCrashModuleFile ffi_module_file {
+            .binary = ffi_binary(module_file.binary),
+            .path = ffi_text(module_file.path),
+            .pdb_name = {},
+            .timestamp = 0,
+            .image_size = 0,
+        };
+#    if defined(AK_OS_WINDOWS)
+        ffi_module_file.pdb_name = ffi_text(module_file.pdb_name);
+        ffi_module_file.timestamp = module_file.timestamp;
+        ffi_module_file.image_size = module_file.image_size;
+#    endif
+        ffi_module_files.unchecked_append(ffi_module_file);
+    }
 #endif
 
     FFI::FfiCapturedCrash captured {};
