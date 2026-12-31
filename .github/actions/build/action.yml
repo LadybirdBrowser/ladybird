@@ -140,6 +140,16 @@ runs:
         echo "CC=${{ steps.build-parameters.outputs.host_cc }}" >> "$GITHUB_ENV"
         echo "CXX=${{ steps.build-parameters.outputs.host_cxx }}" >> "$GITHUB_ENV"
 
+    - name: Use only the vcpkg of the build
+      shell: bash
+      env:
+        USE_CACHES: ${{ inputs.use_caches }}
+      run: |
+        echo "VCPKG_ROOT=" >> "${GITHUB_ENV}"
+        if [[ "${USE_CACHES}" != "true" ]]; then
+          echo "VCPKG_BINARY_SOURCES=" >> "${GITHUB_ENV}"
+        fi
+
     - name: Create Build Environment
       if: ${{ inputs.os != 'Windows' && inputs.build_preset != 'Fuzzers' }}
       working-directory: ${{ github.workspace }}
