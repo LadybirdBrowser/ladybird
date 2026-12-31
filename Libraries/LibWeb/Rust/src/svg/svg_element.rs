@@ -596,12 +596,6 @@ pub(crate) fn is_referenceable_in_display_none_subtree(element: NodeRef) -> bool
         .any(is_resource_element)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_element_is_referenceable_in_display_none_subtree(element: EntryNode<'_>) -> bool {
-    let (_, element) = element.enter();
-    is_referenceable_in_display_none_subtree(element)
-}
-
 /// Notes that the layout subtree of `referencing_element` holds a resource box built from `element`.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_svg_element_register_resource_box_referencing_element(

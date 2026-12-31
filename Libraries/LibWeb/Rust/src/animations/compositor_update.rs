@@ -1283,7 +1283,7 @@ fn svg_box_uses_its_bounding_box(
     style.transform().transform_box != transform_box::VIEW_BOX
 }
 
-fn next_in_subtree(rows: &impl PaintRead, slot: NodeSlotId, root: NodeSlotId) -> Option<NodeSlotId> {
+pub(super) fn next_in_subtree(rows: &impl PaintRead, slot: NodeSlotId, root: NodeSlotId) -> Option<NodeSlotId> {
     if let Some(child) = rows.node_first_child_if_live(slot) {
         return Some(child);
     }

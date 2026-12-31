@@ -842,6 +842,8 @@ pub struct IntersectionObserverHooks {
     pub unobserve_a_video: fn(document: &NodeCell, video: &NodeCell),
     /// Whether the video is in or near the viewport, or none if no rendering update has observed it yet.
     pub video_is_near_the_viewport: fn(document: &NodeCell, video: &NodeCell) -> Option<bool>,
+    /// Whether an intersection observer observes the element.
+    pub is_intersection_observation_target: fn(element: &NodeCell) -> bool,
 }
 
 pub(crate) fn intersection_observer_hooks(_: &mut MainThread<'_>) -> &'static IntersectionObserverHooks {

@@ -15,6 +15,7 @@ use libweb_rust::html::lazy_loading_element::process_lazy_load_intersection_obse
 use super::document_intersection_observers::{
     DocumentIntersectionObservers, ensure_intersection_observers_of, intersection_observers_of,
 };
+use super::element_registrations::is_intersection_observation_target;
 use super::intersection_observer::IntersectionObserver;
 use super::intersection_observer_entry::IntersectionObserverEntry;
 use crate::bindings::callback::CallbackFunction;
@@ -30,6 +31,7 @@ pub(crate) const HOOKS: IntersectionObserverHooks = IntersectionObserverHooks {
     observe_a_video,
     unobserve_a_video,
     video_is_near_the_viewport,
+    is_intersection_observation_target,
 };
 
 /// Which of its own observers a document observes with.

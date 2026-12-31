@@ -17,6 +17,7 @@ use crate::css::animation::{FfiCompositeOperation, IterationCompositeOperation};
 use crate::css::ffi_support::RcRef;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::effect_descriptions::{EffectAnimation, EffectDescription};
+use crate::layout::node_data::NodeSlotId;
 use crate::painting::visual_animation_builder::CompositorAnimationEffectState;
 use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::ffi::c_void;
@@ -67,14 +68,13 @@ impl EffectFlag {
 }
 
 /// What the host found whether a frame can skip the style update of an effect from, besides the effect itself: the
-/// generations of the style of its target and of the target's subtree, the identity of the target's layout node, and
+/// generations of the style of its target and of the target's subtree, the row of the target's layout node, and
 /// whether the target was connected and rendered.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PerFrameStyleUpdateSkipKey {
     pub target_style_generation: u64,
     pub target_subtree_style_generation: u64,
-    pub layout_node: usize,
+    pub layout_node: Option<NodeSlotId>,
     pub target_is_connected: bool,
     pub target_is_rendered: bool,
 }
@@ -85,7 +85,7 @@ pub struct PerFrameStyleUpdateSkipKey {
 struct RememberedPerFrameStyleUpdateSkipDecision {
     target_style_generation: u64,
     target_subtree_style_generation: u64,
-    layout_node: usize,
+    layout_node: Option<NodeSlotId>,
     target_is_connected: bool,
     target_is_rendered: bool,
     can_skip: bool,

@@ -77,6 +77,7 @@ use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::StringField;
 use super::trace::InterfaceObjectRef;
+use crate::bindings_hooks::bindings_hooks;
 use crate::bindings_hooks::security_hooks;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::declaration_block::SharedDeclarationBlock;
@@ -819,6 +820,21 @@ pub fn registered_intersection_observers(cx: impl OnMainThread, element: &NodeCe
     rare_core(&element).and_then(|core| core.registered_intersection_observers.get())
 }
 
+/// Whether an intersection observer observes `element`. Runs no script.
+pub(crate) fn is_intersection_observation_target(element: NodeRef) -> bool {
+    // OPTIMIZATION: Hardly any element was ever observed.
+    rare_core(&element).is_some_and(|core| core.registered_intersection_observers.get().is_some())
+        && (bindings_hooks()
+            .intersection_observers
+            .is_intersection_observation_target)(element.cell())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_is_intersection_observation_target(element: EntryNode<'_>) -> bool {
+    let (_, element) = element.enter();
+    is_intersection_observation_target(element)
+}
+
 pub fn set_registered_intersection_observers(cx: impl OnMainThread, element: &NodeCell, observers: NonNull<c_void>) {
     let (mut main_thread, element) = main_thread_and_node(cx, element);
     ensure_rare_core(&mut main_thread, &element)
@@ -997,14 +1013,23 @@ fn next_animation_style_generation() -> u64 {
 //               is a smaller cell. An element that nothing read the generation of needs none, as no reader holds an
 //               earlier one to compare with. A generation is a stamp that no other element and no other moment takes,
 //               so a stamp read before equals one read later exactly where the element's style did not move in between.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_animation_style_generation(element: EntryNode<'_>) -> u64 {
-    let (mut main_thread, element) = element.enter();
-    let generation = &ensure_style_extras(&mut main_thread, element).animation_style_generation;
+pub(crate) fn animation_style_generation(main_thread: &mut MainThread<'_>, element: NodeRef) -> u64 {
+    let generation = &ensure_style_extras(main_thread, element).animation_style_generation;
     if generation.get() == 0 {
         generation.set(next_animation_style_generation());
     }
     generation.get()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_animation_style_generation(element: EntryNode<'_>) -> u64 {
+    let (mut main_thread, element) = element.enter();
+    animation_style_generation(&mut main_thread, element)
+}
+
+/// A stamp of the style of `element` and its flat tree descendants, which moves on as any of theirs does.
+pub(crate) fn animation_subtree_style_generation(element: NodeRef) -> u64 {
+    element_prefix(&element).core.animation_subtree_style_generation().get()
 }
 
 pub(super) fn note_style_moved_for_animations(element: NodeRef) {

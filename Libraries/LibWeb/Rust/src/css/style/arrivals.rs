@@ -269,7 +269,7 @@ pub(super) fn set(node: NodeRef, flag: u8, value: bool) {
     node.cpp_flags().set(flag, value);
 }
 
-pub(super) fn has_associated_animations(element: NodeRef) -> bool {
+pub(crate) fn has_associated_animations(element: NodeRef) -> bool {
     element
         .element_animations()
         .is_some_and(|animations| !animations.associated().is_empty())
