@@ -341,9 +341,10 @@ RefPtr<Extension> WebContentClient::hosted_extension() const
 
 RefPtr<Extension> WebContentClient::extension_of_hosted_pages() const
 {
-    // A page of the extension that a cross-origin isolated page embeds is kept apart from the extension's own pages.
+    // A standalone worker hosts none of the extension's windows, and a page of the extension that a cross-origin
+    // isolated page embeds is kept apart from them.
     auto extension = hosted_extension();
-    if (!extension || m_isolation_key->is_cross_origin_isolated)
+    if (!extension || m_pages.is_empty() || m_isolation_key->is_cross_origin_isolated)
         return nullptr;
     return extension;
 }
@@ -360,7 +361,8 @@ RefPtr<WebContentClient> WebContentClient::process_hosting_extension(IsolationKe
     VERIFY(key.owner.has<IsolationKey::Extension>());
     RefPtr<WebContentClient> process;
     for_each_client([&](WebContentClient& client) {
-        if (client.is_available_for_reuse() && client.is_private() == is_private && client.isolation_key() == key && client.hosted_extension()) {
+        // NB: A standalone worker with the key hosts no pages.
+        if (client.is_available_for_reuse() && client.is_private() == is_private && client.isolation_key() == key && !client.m_pages.is_empty() && client.hosted_extension()) {
             process = client;
             return IterationDecision::Break;
         }

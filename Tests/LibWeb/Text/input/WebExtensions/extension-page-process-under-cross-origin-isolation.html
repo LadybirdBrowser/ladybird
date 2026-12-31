@@ -6,13 +6,14 @@
         println(`This page is cross-origin isolated: ${crossOriginIsolated}`);
 
         const pageUrl = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/reports-process.html";
-        const { processId: embeddedProcessId, seesBackground } = await new Promise(resolve => {
+        const { processId: embeddedProcessId, seesBackground, workerStatus } = await new Promise(resolve => {
             addEventListener("message", event => resolve(event.data), { once: true });
             const frame = document.createElement("iframe");
             frame.src = pageUrl;
             document.body.appendChild(frame);
         });
 
+        println(`The embedded page's shared worker: ${workerStatus}`);
         println(`The embedded page sees its extension's background window: ${seesBackground}`);
 
         const httpServer = httpTestServer();

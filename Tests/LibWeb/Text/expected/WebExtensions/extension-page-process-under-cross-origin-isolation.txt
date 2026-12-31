@@ -1,3 +1,4 @@
 This page is cross-origin isolated: true
+The embedded page's shared worker: loaded
 The embedded page sees its extension's background window: false
 The extension page in a tab shares the process of the embedded one: false
