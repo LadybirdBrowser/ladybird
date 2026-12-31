@@ -3458,7 +3458,9 @@ fn composite_scalar_value(
         (StyleValueData::Ratio { .. }, StyleValueData::Ratio { .. }) => {
             // https://drafts.csswg.org/css-values-4/#combine-ratio
             // Addition of <ratio>s is not possible.
-            return None;
+            // INTEROP: The result of such an addition is VB in the specification, but VA in other engines, as WPT
+            //          css/css-sizing/animation/aspect-ratio-interpolation.html expects.
+            return Some(RetainedStyleValueData::from_owned(underlying.clone()));
         }
         (
             StyleValueData::ValueList {
@@ -7285,6 +7287,11 @@ fn accumulate_iterations<'a>(
     count: f64,
     value: BatchAnimationValue<'a>,
 ) -> BatchAnimationValue<'a> {
+    // NB: Ratios are not additive. Composing two of them results in the underlying one, which is `last` here.
+    if property_id == property_id::ASPECT_RATIO {
+        return value;
+    }
+
     let is_transform = property_id == property_id::TRANSFORM
         || property_id == property_id::CUSTOM && custom_property_transform_list(last).is_some();
     if (is_transform || matches!(last, StyleValueData::Integer { .. }))

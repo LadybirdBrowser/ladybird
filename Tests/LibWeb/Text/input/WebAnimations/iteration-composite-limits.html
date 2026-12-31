@@ -56,6 +56,9 @@
         at("zIndex", ["2147483647", "-2147483647"], { iterationStart: 2 });
         at("transform", ["matrix(3, 0, 0, 3, 0, 0)", "matrix(0.5, 0, 0, 0.5, 0, 0)"], { iterationStart: 3 });
 
+        // Ratios are not additive, so they do not accumulate.
+        at("aspectRatio", ["1 / 2", "2 / 1"], { iterationStart: 1 });
+
         // An infinite sum is as large as the property allows.
         at("flexGrow", ["0", "10"], { iterationStart: 1e308 });
 
