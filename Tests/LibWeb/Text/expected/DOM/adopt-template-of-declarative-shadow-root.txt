@@ -1,0 +1,56 @@
+rendered
+  adopted: true
+  the shadow tree is in the document of its host: true
+  HTML: <p>rendered</p>
+  XML: true
+  clone: <p>rendered</p>
+  import: <p>rendered</p>
+rendered
+  adopted: true
+  the shadow tree is in the document of its host: true
+  HTML: <p>rendered!</p>
+  XML: true
+  clone: <p>rendered!</p>
+  import: <p>rendered!</p>
+rendered
+  adopted: true
+  the shadow tree is in the document of its host: true
+  HTML: <p>rendered!!</p>
+  XML: true
+  clone: <p>rendered!!</p>
+  import: <p>rendered!!</p>
+  the shadow tree is in the document of its host: true
+  height: true
+  the shadow tree is in the document of its host: true
+  height: true
+  the shadow tree is in the document of its host: true
+  HTML: <p><b>set</b></p>
+  the shadow tree is in the document of its host: true
+hidden
+  adopted: true
+  the shadow tree is in the document of its host: true
+  HTML: <p>hidden</p>
+  XML: true
+  clone: <p>hidden</p>
+  import: <p>hidden</p>
+hidden
+  adopted: true
+  the shadow tree is in the document of its host: true
+  HTML: <p>hidden!</p>
+  XML: true
+  clone: <p>hidden!</p>
+  import: <p>hidden!</p>
+hidden
+  adopted: true
+  the shadow tree is in the document of its host: true
+  HTML: <p>hidden!!</p>
+  XML: true
+  clone: <p>hidden!!</p>
+  import: <p>hidden!!</p>
+  the shadow tree is in the document of its host: true
+  height: false
+  the shadow tree is in the document of its host: true
+  height: false
+  the shadow tree is in the document of its host: true
+  HTML: <p><b>set</b></p>
+  the shadow tree is in the document of its host: true

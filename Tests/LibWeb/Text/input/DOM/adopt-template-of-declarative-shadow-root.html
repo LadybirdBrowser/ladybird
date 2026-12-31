@@ -1,0 +1,78 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    let lastTemplate;
+    customElements.define(
+        "kept-template",
+        class extends HTMLTemplateElement {
+            constructor() {
+                super();
+                lastTemplate = this;
+            }
+        },
+        { extends: "template" }
+    );
+    const templates = {};
+</script>
+<div id="rendered">
+    <template is="kept-template" shadowrootmode="open"><p>rendered</p></template>
+</div>
+<script>
+    templates.rendered = lastTemplate;
+</script>
+<div id="hidden" style="display: none">
+    <template is="kept-template" shadowrootmode="open"><p>hidden</p></template>
+</div>
+<script>
+    templates.hidden = lastTemplate;
+</script>
+<iframe></iframe>
+<script>
+    function check(host, hostDocument) {
+        const root = host.shadowRoot;
+        const all = [host, root, root.firstChild, root.firstChild.firstChild];
+        println(
+            `  the shadow tree is in the document of its host: ${all.every(n => n.ownerDocument === hostDocument)}`
+        );
+    }
+
+    test(() => {
+        const frameDocument = document.querySelector("iframe").contentDocument;
+        for (const [name, template] of Object.entries(templates)) {
+            const host = document.getElementById(name);
+            for (const other of [document.implementation.createHTMLDocument(), frameDocument, document]) {
+                document.body.offsetWidth;
+                println(name);
+                other.adoptNode(template);
+                println(`  adopted: ${template.ownerDocument === other}`);
+                check(host, document);
+                internals.gc();
+                println(`  HTML: ${template.innerHTML}`);
+                println(`  XML: ${new XMLSerializer().serializeToString(template).includes(template.innerHTML)}`);
+                println(`  clone: ${template.cloneNode(true).innerHTML}`);
+                println(`  import: ${document.importNode(template, true).innerHTML}`);
+                other.body.append(template);
+                document.body.offsetWidth;
+                template.remove();
+                host.shadowRoot.firstChild.append("!");
+            }
+
+            frameDocument.adoptNode(template);
+            frameDocument.body.append(host);
+            check(host, frameDocument);
+            println(`  height: ${host.offsetHeight > 0}`);
+            document.body.append(host);
+            check(host, document);
+            println(`  height: ${host.offsetHeight > 0}`);
+
+            template.innerHTML = "<p><b>set</b></p>";
+            check(host, document);
+            println(`  HTML: ${host.shadowRoot.innerHTML}`);
+
+            host.shadowRoot.append(template);
+            frameDocument.adoptNode(host);
+            check(host, frameDocument);
+            template.remove();
+        }
+    });
+</script>
