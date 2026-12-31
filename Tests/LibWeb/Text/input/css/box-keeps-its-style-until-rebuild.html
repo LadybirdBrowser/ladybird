@@ -1,0 +1,185 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    .pseudo::before {
+        content: "before";
+        display: var(--pseudo-display, block);
+        color: inherit;
+        font-size: inherit;
+    }
+    .pseudo-table::before {
+        content: "before";
+        display: var(--pseudo-display, table);
+    }
+    .pseudo-contents::before {
+        content: "before";
+        display: var(--pseudo-display, contents);
+    }
+</style>
+<div id="container"></div>
+<script>
+    // The element with the id "target" changes. Its "data-display" is its display before that, if not the default one.
+    const cases = {
+        legend: `<fieldset><legend id="target">Legend</legend>Text</fieldset>`,
+        "inline-block legend": `<fieldset><legend id="target" data-display="inline-block">Legend</legend>Text</fieldset>`,
+        "list item legend": `<fieldset><legend id="target" data-display="list-item">Legend</legend>Text</fieldset>`,
+        "flex legend": `<fieldset><legend id="target" data-display="flex">Legend</legend>Text</fieldset>`,
+        "inline grid legend": `<fieldset><legend id="target" data-display="inline-grid">Legend</legend>Text</fieldset>`,
+        "table legend": `<fieldset><legend id="target" data-display="table">Legend</legend>Text</fieldset>`,
+        "table cell legend": `<fieldset><legend id="target" data-display="table-cell">Legend</legend>Text</fieldset>`,
+        "floated legend": `<fieldset><legend id="target" style="float: left">Legend</legend>Text</fieldset>`,
+        "first of two legends": `<fieldset><legend id="target">Legend</legend><legend>Second</legend>Text</fieldset>`,
+        "legend outside a fieldset": `<div><legend id="target">Legend</legend>Text</div>`,
+        fieldset: `<fieldset id="target"><legend>Legend</legend>Text</fieldset>`,
+        "inline fieldset": `<fieldset id="target" data-display="inline"><legend>Legend</legend>Text</fieldset>`,
+        "flex fieldset": `<fieldset id="target" data-display="flex"><legend>Legend</legend>Text</fieldset>`,
+        block: `<div id="target">Text</div>`,
+        inline: `<span id="target">Text</span>`,
+        "inline with a block inside": `<span id="target">Text<div>Block</div></span>`,
+        "list item": `<ul><li id="target">Text</li></ul>`,
+        "flex item": `<div style="display: flex"><span id="target">Text</span></div>`,
+        "grid item": `<div style="display: grid"><span id="target">Text</span></div>`,
+        float: `<span id="target" style="float: left">Text</span>`,
+        "absolutely positioned": `<span id="target" style="position: absolute">Text</span>`,
+        table: `<table id="target"><tr><td>Text</table>`,
+        "inline table": `<table id="target" data-display="inline-table"><tr><td>Text</table>`,
+        caption: `<table><caption id="target">Caption</caption><tr><td>Text</table>`,
+        "row group": `<table><tbody id="target"><tr><td>Text</table>`,
+        row: `<table><tr id="target"><td>Text</table>`,
+        cell: `<table><tr><td id="target">Text</table>`,
+        column: `<table><col id="target"><tr><td>Text</table>`,
+        "block with a first letter": `<style>#target::first-letter { font-size: 2em; }</style><div id="target">Text</div>`,
+        image: `<img id="target" width="20" height="10">`,
+        "table image": `<img id="target" data-display="table" width="20" height="10">`,
+        canvas: `<canvas id="target" width="20" height="10"></canvas>`,
+        video: `<video id="target" width="20" height="10"></video>`,
+        "text field": `<input id="target">`,
+        "submit button": `<input id="target" type="submit">`,
+        "table submit button": `<input id="target" type="submit" data-display="table">`,
+        "floated inline table submit button": `<input id="target" type="submit" data-display="inline-table" style="float: left">`,
+        "table file input": `<input id="target" type="file" data-display="table">`,
+        "table progress bar": `<progress id="target" data-display="table"></progress>`,
+        "table checkbox without a widget": `<input id="target" type="checkbox" data-display="table" style="appearance: none; width: 2em">`,
+        "table cell text field without a widget": `<input id="target" data-display="table-cell" style="appearance: none; width: 2em">`,
+        checkbox: `<input id="target" type="checkbox">`,
+        "text area": `<textarea id="target"></textarea>`,
+        button: `<button id="target">Text</button>`,
+        select: `<select id="target"><option>Text</select>`,
+        svg: `<svg id="target" width="20" height="10"><rect width="5" height="5"/></svg>`,
+        "svg shape": `<svg width="20" height="10"><rect id="target" width="5" height="5"/></svg>`,
+        "svg group": `<svg width="20" height="10"><g id="target"><rect width="5" height="5"/></g></svg>`,
+        "svg text": `<svg width="20" height="10"><text id="target" y="8">Text</text></svg>`,
+        math: `<math><mrow id="target"><mi>x</mi></mrow></math>`,
+        ruby: `<ruby id="target">Text<rt>Annotation</rt></ruby>`,
+    };
+    const pseudoElementCases = {
+        "block pseudo-element": `<div id="target" class="pseudo">Text</div>`,
+        "table pseudo-element": `<div id="target" class="pseudo-table">Text</div>`,
+        "contents pseudo-element": `<div id="target" class="pseudo-contents">Text</div>`,
+    };
+
+    const container = document.getElementById("container");
+
+    function build(markup) {
+        container.innerHTML = markup;
+        const target = document.getElementById("target") ?? document.body;
+        for (const property of ["color", "font-size", "opacity"]) target.style.removeProperty(property);
+        if (target.dataset.display) target.style.display = target.dataset.display;
+        return target;
+    }
+
+    function restyle(target) {
+        target.style.color = "rgb(0, 128, 0)";
+        internals.updateStyle();
+        target.style.fontSize = "30px";
+        internals.updateStyle();
+        target.style.opacity = "0.5";
+        internals.updateStyle();
+    }
+
+    function measure() {
+        return Array.from(container.querySelectorAll("*"), element => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return [x, y, width, height].join(" ");
+        }).join(", ");
+    }
+
+    const displays = ["none", "contents", "inline", "flex"];
+
+    function check(name, markup, setDisplay, restoreDisplay) {
+        // Lays out the markup only once it has its final styles.
+        function expected(display, fontSize) {
+            const target = build(markup);
+            if (display) setDisplay(target, display);
+            target.style.opacity = "0.5";
+            target.style.fontSize = fontSize;
+            return measure();
+        }
+
+        function expect(step, display, fontSize, actual) {
+            if (actual !== expected(display, fontSize)) println(`FAIL: ${name}, ${display}: ${step}`);
+        }
+
+        function buildAndLayOut() {
+            const target = build(markup);
+            measure();
+            internals.updateStyle();
+            return target;
+        }
+
+        restyle(buildAndLayOut());
+        expect("restyled with the same display", null, "30px", measure());
+
+        for (const display of displays) {
+            let target = buildAndLayOut();
+            setDisplay(target, display);
+            internals.updateStyle();
+            restyle(target);
+            const changed = measure();
+            target.style.fontSize = "40px";
+            const restyled = measure();
+            restoreDisplay(target);
+            const restored = measure();
+            expect("changed", display, "30px", changed);
+            expect("changed, then restyled", display, "40px", restyled);
+            expect("restored", null, "40px", restored);
+
+            target = buildAndLayOut();
+            setDisplay(target, display);
+            internals.updateStyle();
+            restyle(target);
+            restoreDisplay(target);
+            expect("restored before a layout", null, "30px", measure());
+        }
+        println(`${name}: done`);
+    }
+
+    test(() => {
+        for (const [name, markup] of Object.entries(cases)) {
+            check(
+                name,
+                markup,
+                (target, display) => (target.style.display = display),
+                target => (target.style.display = target.dataset.display ?? "")
+            );
+        }
+        for (const [name, markup] of Object.entries(pseudoElementCases)) {
+            check(
+                name,
+                markup,
+                (target, display) => target.style.setProperty("--pseudo-display", display),
+                target => target.style.removeProperty("--pseudo-display")
+            );
+        }
+        document.body.style.overflow = "hidden";
+        document.body.dataset.display = "grid";
+        check(
+            "body with an overflow that applies to the viewport",
+            `<div>Text</div><div>Text</div>`,
+            (target, display) => (target.style.display = display),
+            target => (target.style.display = "grid")
+        );
+        document.body.removeAttribute("style");
+        container.remove();
+    });
+</script>

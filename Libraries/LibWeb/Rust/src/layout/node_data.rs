@@ -246,7 +246,8 @@ pub enum NodeFlag {
 
 impl NodeFlag {
     /// The flags that say what node a row stands for. A row is built with them, and installing a style changes none.
-    pub(crate) const IDENTITY: u32 = Self::Anonymous as u32 | Self::IsBody as u32 | Self::IsDocumentElement as u32;
+    pub(crate) const IDENTITY: u32 =
+        Self::Anonymous as u32 | Self::IsReplacedElement as u32 | Self::IsBody as u32 | Self::IsDocumentElement as u32;
     /// The flags a box is built with from what its element is, which no style change changes: see
     /// `node_facts::construction_flags`.
     pub(crate) const CONSTRUCTION: u32 = Self::Anonymous as u32
