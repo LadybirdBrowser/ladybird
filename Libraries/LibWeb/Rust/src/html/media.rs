@@ -230,7 +230,6 @@ pub(crate) static AUDIO_PAYLOAD: PayloadClass = payload_class::<MediaCore>();
 
 unsafe extern "C" {
     fn web_html_media_element_creation_steps(element: RawNodeRef);
-    fn web_html_media_element_finalize(element: RawNodeRef);
     fn web_html_media_element_adopting_steps(element: RawNodeRef, old_document: RawNodeRef);
 }
 
@@ -605,7 +604,7 @@ impl MediaCore {
 
     /// https://html.spec.whatwg.org/multipage/media.html#potentially-playing
     #[inline(always)]
-    pub(super) fn potentially_playing(&self) -> bool {
+    pub(crate) fn potentially_playing(&self) -> bool {
         // A media element is said to be potentially playing when its paused attribute is false, the element has not
         // ended playback, playback has not stopped due to errors, and the element is not a blocked media element.
         !self.paused() && !self.has(MEDIA_ENDED) && self.error_code.get() == MEDIA_ERROR_NONE && !self.blocked()
@@ -634,6 +633,7 @@ pub(crate) fn creation_steps(_: &mut MainThread<'_>, element: NodeRef) {
 
     // SAFETY: The element is live.
     unsafe { web_html_media_element_creation_steps(element) };
+    (ops().created)(element.cell());
 }
 
 pub(crate) fn finalize(element: NodeRef) {
@@ -641,8 +641,7 @@ pub(crate) fn finalize(element: NodeRef) {
     stop_listening_to_playback_manager(core);
     // SAFETY: The collector finalizes on the main thread.
     media_presentation::finalize(&mut unsafe { main_thread() }, element);
-    // SAFETY: The element stays intact until the collector destroys it.
-    unsafe { web_html_media_element_finalize(element) };
+    (ops().finalized)(element.cell());
     release_playback(core);
 }
 
@@ -812,6 +811,7 @@ pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, element: NodeRef,
 
     // SAFETY: The element and the document are live.
     unsafe { web_html_media_element_adopting_steps(element, old_document) };
+    (ops().adopted)(element.cell(), old_document.cell());
     media_presentation::adopting_steps(main_thread, element, old_document);
 
     // https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
@@ -1082,7 +1082,7 @@ pub(crate) fn set_paused(main_thread: &mut MainThread<'_>, element: NodeRef, pau
     }
 
     core.set(MEDIA_PAUSED, paused);
-    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+    (ops().media_session_changed)(element.cell());
     request_rendering_update_for_video_frame_callbacks(main_thread, element);
 
     if paused {
@@ -1114,7 +1114,7 @@ fn set_ended(main_thread: &mut MainThread<'_>, element: NodeRef, ended: bool) {
     }
 
     core.set(MEDIA_ENDED, ended);
-    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+    (ops().media_session_changed)(element.cell());
 
     update_screen_wake_lock(main_thread, element);
     step(main_thread, element, MediaStep::UpdatePendingActivity);
@@ -1330,7 +1330,7 @@ pub(crate) fn set_ready_state(main_thread: &mut MainThread<'_>, element: NodeRef
     let was_buffering = core.blocked();
     let old_ready_state = core.ready_state.get();
     core.ready_state.set(ready_state);
-    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+    (ops().media_session_changed)(element.cell());
     invalidate_style(
         main_thread,
         element,
@@ -1734,7 +1734,7 @@ fn seek_decided(main_thread: &mut MainThread<'_>, element: NodeRef, seek: bool) 
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-seek
 fn finish_seeking_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+    (ops().media_session_changed)(element.cell());
 
     // 14. ⌛ Set the seeking IDL attribute to false.
     set_seeking(main_thread, element, false);
@@ -1835,7 +1835,7 @@ pub(crate) fn set_muted(main_thread: &mut MainThread<'_>, element: NodeRef, mute
     let was_muted = core.has(MEDIA_MUTED);
     core.set(MEDIA_MUTED_STATE_IS_SET, true);
     core.set(MEDIA_MUTED, muted);
-    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+    (ops().media_session_changed)(element.cell());
 
     // 3. If element is not allowed to play, then run the internal pause steps for element.
     // 4. Queue a media element task given element to fire an event named volumechange at element.
@@ -1865,7 +1865,7 @@ fn muted_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
         return;
     }
     core.set(MEDIA_MUTED, muted);
-    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+    (ops().media_session_changed)(element.cell());
     if muted {
         apply_audibility(main_thread, element);
     } else {
@@ -1924,7 +1924,7 @@ pub(crate) fn set_playback_rate(main_thread: &mut MainThread<'_>, element: NodeR
 
     // 2. Set playbackRate to the new value, and if the element is potentially playing, change the playback speed.
     media_core(&element).playback_rate.set(new_value);
-    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+    (ops().media_session_changed)(element.cell());
     // AD-HOC: Set the playback rate even when not potentially playing. The spec mandates that the media time advances
     //         by playbackRate units of media time per unit time on the clock. There's no reason this shouldn't be set
     //         always.
@@ -1966,7 +1966,7 @@ pub(crate) fn set_duration(
 
     media_core(&element).duration.set(duration);
 
-    step(main_thread, element, MediaStep::DurationChanged);
+    (ops().may_have_become_audible)(element.cell());
 
     upon_has_ended_playback_possibly_changed(main_thread, element);
 
@@ -2170,7 +2170,7 @@ fn load_element(main_thread: &mut MainThread<'_>, element: NodeRef) -> MediaExce
     let core = media_core(&element);
     core.error.clear();
     core.error_code.set(MEDIA_ERROR_NONE);
-    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+    (ops().media_session_changed)(element.cell());
     set_can_autoplay(main_thread, element, true);
 
     // 10. Invoke the media element's resource selection algorithm.
@@ -3045,12 +3045,6 @@ pub extern "C" fn rust_html_media_set_playback_rate_from_user(element: EntryNode
     let _ = set_playback_rate(&mut main_thread, element, playback_rate);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_current_time(element: EntryNode<'_>) -> f64 {
-    let (mut main_thread, element) = element.enter();
-    current_time(&mut main_thread, element)
-}
-
 fn dispatch_time_update_event(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let core = media_core(&element);
     core.set(MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER, true);
@@ -3058,12 +3052,6 @@ fn dispatch_time_update_event(main_thread: &mut MainThread<'_>, element: NodeRef
         .set(MonotonicTime::now().nanoseconds());
     fire_media_event(main_thread, element, ak::fly_string_raw!("timeupdate"));
     core.set(MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER, false);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_set_current_time(element: EntryNode<'_>, current_time: f64) {
-    let (mut main_thread, element) = element.enter();
-    set_current_time(&mut main_thread, element, current_time);
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-fastseek
@@ -3076,13 +3064,6 @@ pub(crate) fn fast_seek(main_thread: &mut MainThread<'_>, element: NodeRef, time
 
     // The fastSeek(time) method must seek to the time given by time, with the approximate-for-speed flag set.
     seek_element(main_thread, element, time, SeekMode::ApproximateForSpeed);
-}
-
-/// See [`fast_seek`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_fast_seek(element: EntryNode<'_>, time: f64) {
-    let (mut main_thread, element) = element.enter();
-    fast_seek(&mut main_thread, element, time);
 }
 
 /// Sets the current time of `element` to `time` as the media controls do, which keeps the loop attribute from seeking

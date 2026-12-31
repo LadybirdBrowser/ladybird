@@ -624,10 +624,6 @@ pub enum MediaStep {
     /// Whether the node document of the element lets it autoplay: its active sandboxing flag set does not have the
     /// sandboxed automatic features browsing context flag set, and it is allowed to use the "autoplay" feature.
     NodeDocumentAllowsAutoplay,
-    /// Marks the media session state of the page of the element as needing an update.
-    MarkMediaSessionDirty,
-    /// Tells the page and the document of the element that it counts as playing audio now, or no longer does.
-    AudioPlayStateChanged,
     /// Updates whether the element keeps itself alive.
     UpdatePendingActivity,
     /// Invalidates the style of the element after its paused attribute changed to the argument.
@@ -641,8 +637,6 @@ pub enum MediaStep {
     InvalidateStyleAfterReadyStateChange,
     /// Updates the ended attribute of the element when the event loop next reaches step 1.
     UponHasEndedPlaybackPossiblyChanged,
-    /// Tells the page of the element that its duration changed.
-    DurationChanged,
     /// Removes the tasks of the media element event task source of the element from their task queues, as the media
     /// element load algorithm does.
     RemovePendingTasks,

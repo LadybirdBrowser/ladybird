@@ -34,9 +34,10 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, interface_cell, interface_object_ref, realm_of_node_document};
-use crate::bindings::promise::{pending_steps, promise_from_abi, run_pending_steps};
+use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::document::document_of;
 use crate::dom::event::Event;
 use crate::fetch::body::{ProcessBodyIncrementally, incrementally_read};
 use crate::fetch::infrastructure::http::requests::{Destination, InitiatorType, materialize};
@@ -58,11 +59,14 @@ use crate::html::track_event::{VideoTrackOrAudioTrackOrTextTrack, create_track_e
 use crate::html::video_track::VideoTrack;
 use crate::html::video_track_list::VideoTrackList;
 use crate::media_capture::media_stream::MediaStream;
+use crate::media_session::active_media_session;
 use crate::media_source_extensions::media_source::{
     AnyMediaSource, TrackListKind, media_element_track_list, media_source_detach_from_media_element,
     media_source_ready_state_is_closed, media_source_set_assigned_to_media_element,
     media_source_set_has_ever_been_attached, media_source_set_ready_state_to_open_and_fire_sourceopen_event,
 };
+use crate::page::media_elements;
+use crate::page::state::PageState;
 
 /// https://html.spec.whatwg.org/multipage/media.html#mediaprovider
 pub(crate) enum MediaProvider {
@@ -98,6 +102,18 @@ unsafe extern "C" {
 
 /// What libweb_rust has the bindings do for media elements.
 pub(crate) const HOOKS: MediaElementOps = MediaElementOps {
+    created: media_elements::media_element_created,
+    finalized: media_elements::media_element_finalized,
+    adopted: media_elements::media_element_adopted,
+    media_session_changed: |element| {
+        let vm = Vm::of_this_thread();
+        let page = PageState::of_document(&document_of(vm, element));
+        active_media_session::session_state_changed(page, vm);
+    },
+    may_have_become_audible: |element| {
+        active_media_session::media_element_may_have_become_audible(Vm::of_this_thread(), element);
+    },
+    audio_play_state_changed: media_elements::media_element_audio_play_state_changed,
     create_track_lists,
     fetch_media_resource,
     media_source_ready_state_is_closed,
@@ -1152,7 +1168,7 @@ pub(crate) fn play(this: &DomNode, cx: &BrandedCallContext<'_>, promise: StoredP
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-play
-fn play_with_promise(vm: &Vm, this: &NodeCell, promise: StoredPromise) {
+pub(crate) fn play_with_promise(vm: &Vm, this: &NodeCell, promise: StoredPromise) {
     let on_main_thread = world::on_main_thread(vm);
 
     // 1. If the media element is not allowed to play, then return a promise rejected with a "NotAllowedError"
@@ -1183,14 +1199,6 @@ fn play_with_promise(vm: &Vm, this: &NodeCell, promise: StoredPromise) {
 
     // 4. Run the internal play steps for the media element.
     dom_bindings::media_steps(on_main_thread, this, MediaSteps::InternalPlaySteps, 0.0);
-}
-
-/// The steps of play(), for C++, with a promise that it made.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_media_element_play(element: &NodeCell, promise: *mut c_void) {
-    // SAFETY: C++ lends a live promise.
-    let promise = unsafe { promise_from_abi(promise) };
-    play_with_promise(Vm::of_this_thread(), element, promise.into());
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-pause

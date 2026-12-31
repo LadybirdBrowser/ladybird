@@ -19,7 +19,7 @@ use liburl_rust::{BasicParseOptions, basic_parse};
 use crate::bindings::conversions::{FromJs, ToJs};
 use crate::bindings::conversions::{FrozenArray, UsvString, WorldArrays};
 use crate::bindings::environment_settings_object::current_settings_object;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, wrap};
+use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
 use crate::bindings::world::{BrandedCallContext, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::media_session::chapter_information::{ChapterInformation, ChapterInformationInit};
@@ -182,6 +182,23 @@ impl MediaMetadata {
         }))
     }
 
+    pub(super) fn title_artist_and_album(&self) -> (Utf16String, Utf16String, Utf16String) {
+        (
+            self.title.borrow().clone(),
+            self.artist.borrow().clone(),
+            self.album.borrow().clone(),
+        )
+    }
+
+    /// How many times the artwork has been set.
+    pub(super) fn artwork_version(&self) -> u64 {
+        self.artwork_version.get()
+    }
+
+    pub(super) fn artwork_images(&self) -> core::cell::Ref<'_, Vec<MediaImage>> {
+        self.artwork_images.borrow()
+    }
+
     pub(crate) fn set_media_session(&self, vm: &Vm, session: Option<Ref<MediaSession>>) {
         *self.media_session.borrow_mut(vm) = session;
     }
@@ -295,66 +312,5 @@ impl MediaMetadata {
         // NB: The deferred update reads the active session's metadata, so metadata detached before it runs isn't
         //     reported.
         session.state_changed();
-    }
-}
-
-/// The title of the MediaMetadata that `metadata` is, with a reference of its own.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_metadata_title(metadata: &InterfaceCell) -> usize {
-    metadata
-        .implementation::<MediaMetadata>()
-        .title
-        .borrow()
-        .clone()
-        .into_raw()
-}
-
-/// The artist of the MediaMetadata that `metadata` is, with a reference of its own.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_metadata_artist(metadata: &InterfaceCell) -> usize {
-    metadata
-        .implementation::<MediaMetadata>()
-        .artist
-        .borrow()
-        .clone()
-        .into_raw()
-}
-
-/// The album of the MediaMetadata that `metadata` is, with a reference of its own.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_metadata_album(metadata: &InterfaceCell) -> usize {
-    metadata
-        .implementation::<MediaMetadata>()
-        .album
-        .borrow()
-        .clone()
-        .into_raw()
-}
-
-/// How many times the artwork of the MediaMetadata that `metadata` is has been set.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_metadata_artwork_version(metadata: &InterfaceCell) -> u64 {
-    metadata.implementation::<MediaMetadata>().artwork_version.get()
-}
-
-/// Calls back with the src and the sizes of each of the artwork images of the MediaMetadata that `metadata` is, each
-/// with a reference of its own.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_metadata_for_each_artwork_image(
-    metadata: &InterfaceCell,
-    context: *mut core::ffi::c_void,
-    callback: unsafe extern "C" fn(context: *mut core::ffi::c_void, src: usize, sizes: usize),
-) {
-    // NB: The callback only copies the strings out, so it never re-enters this object.
-    let images = metadata.implementation::<MediaMetadata>().artwork_images.borrow();
-    for image in images.iter() {
-        // SAFETY: The caller passes a callback that takes over the strings, and the context it expects.
-        unsafe {
-            callback(
-                context,
-                image.src.as_utf16_string().clone().into_raw(),
-                image.sizes.clone().into_raw(),
-            );
-        };
     }
 }

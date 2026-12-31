@@ -7,44 +7,49 @@
 #pragma once
 
 #include <AK/Optional.h>
-#include <AK/Utf16String.h>
-#include <AK/Vector.h>
-#include <LibWeb/Bindings/RustInterface.h>
+#include <AK/Types.h>
+#include <LibGC/Forward.h>
+#include <LibGfx/Forward.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/Bindings/MediaSession.h>
 #include <LibWebCommon/MediaSession/MediaSessionState.h>
 
+// Media sessions are implemented in Bindings/Rust/src/media_session/, which shares the layouts of these types.
 namespace Web::MediaSession {
 
-// https://w3c.github.io/mediasession/#mediasession
-// MediaSession is implemented in Bindings/Rust/src/media_session/media_session.rs.
-class MediaSession final : public Bindings::RustInterfaceCell {
-    WEB_RUST_INTERFACE(MediaSession, media_session)
-
-public:
-    static GC::Ref<MediaSession> of_window(HTML::Window&);
-
-    GC::Ptr<MediaMetadata> metadata() const;
-    Bindings::MediaSessionPlaybackState playback_state() const;
-    Optional<MediaSessionPositionState> position_state() const;
-    // The handler of the action in the supported media session actions, if any.
-    GC::Ptr<WebIDL::CallbackType> action_handler(Bindings::MediaSessionAction) const;
-
-    // The members of a MediaSessionActionDetails, each with whether it is present. Bindings/Rust/src/media_session
-    // shares this layout.
-    struct ActionDetails {
-        Bindings::MediaSessionAction action;
-        bool has_seek_offset;
-        bool has_seek_time;
-        bool has_fast_seek;
-        bool fast_seek;
-        double seek_offset;
-        double seek_time;
-    };
-    void run_action_handler(ActionDetails const&) const;
-    static Utf16String action_to_string(Bindings::MediaSessionAction);
-    // The actions of the supported media session actions.
-    Vector<Bindings::MediaSessionAction> supported_actions() const;
+struct StateABI {
+    u64 activation_counter;
+    FlatPtr title;
+    FlatPtr artist;
+    FlatPtr album;
+    Gfx::DecodedImageFrame const* artwork;
+    // A bit for each action.
+    u32 supported_actions;
+    Bindings::MediaSessionPlaybackState playback_state;
+    bool has_position;
+    double duration;
+    double playback_rate;
+    double position;
+    i64 last_position_updated_time_ns;
 };
+
+Optional<MediaSessionState> state_from_abi(StateABI const*);
+
+// The members of a MediaSessionActionDetails, each with whether it is present.
+struct ActionDetails {
+    Bindings::MediaSessionAction action;
+    bool has_seek_offset;
+    bool has_seek_time;
+    bool has_fast_seek;
+    bool fast_seek;
+    double seek_offset;
+    double seek_time;
+};
+
+extern "C" {
+void web_page_handle_media_session_action(GC::ForeignCell& page, ActionDetails const&);
+void web_media_session_document_became_inactive(DOM::Document&);
+size_t web_rust_media_session_action_to_string(Bindings::MediaSessionAction);
+}
 
 }

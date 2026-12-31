@@ -74,6 +74,13 @@ promiseTest(async () => {
     session.metadata.artwork = [broken, image(65, 100)];
     await internals.waitForMediaSessionArtwork();
     println(`replaced fallback: ${JSON.stringify(state().artwork)}`);
+    const fallback = image(75, 100);
+    fallback.src = URL.createObjectURL(await (await fetch(fallback.src)).blob());
+    session.metadata.artwork = [broken, fallback];
+    const revoked = internals.waitForMediaSessionArtwork();
+    URL.revokeObjectURL(fallback.src);
+    await revoked;
+    println(`fallback revoked before its fetch: ${JSON.stringify(state().artwork)}`);
     session.metadata = null;
     println(`cleared metadata: ${state().artwork}`);
     await internals.waitForMediaSessionArtwork();

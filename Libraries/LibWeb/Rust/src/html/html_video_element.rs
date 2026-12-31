@@ -739,7 +739,7 @@ pub(crate) fn cancel_video_frame_callback(main_thread: &mut MainThread<'_>, vide
 }
 
 /// https://wicg.github.io/video-rvfc/#run-the-video-frame-request-callbacks
-fn run_the_video_frame_request_callbacks(main_thread: &mut MainThread<'_>, video: NodeRef, now: f64) {
+pub(crate) fn run_the_video_frame_request_callbacks(main_thread: &mut MainThread<'_>, video: NodeRef, now: f64) {
     let core = video_core(&video);
 
     // 1. If video's list of video frame request callbacks is empty, abort these steps.
@@ -922,10 +922,4 @@ pub extern "C" fn rust_html_video_element_clear_visual_clones(video: EntryNode<'
     for clone in clones.iter().filter_map(WeakNode::get) {
         set_visual_source(&mut main_thread, clone, None);
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_run_the_video_frame_request_callbacks(video: EntryNode<'_>, now: f64) {
-    let (mut main_thread, video) = video.enter();
-    run_the_video_frame_request_callbacks(&mut main_thread, video, now);
 }

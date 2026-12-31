@@ -83,11 +83,6 @@ void clear_visual_clones(HTMLVideoElement& video)
     DOM::RustFFI::rust_html_video_element_clear_visual_clones(&video);
 }
 
-void run_the_video_frame_request_callbacks(HTMLVideoElement& video, double now)
-{
-    DOM::RustFFI::rust_html_video_element_run_the_video_frame_request_callbacks(&video, now);
-}
-
 bool web_html_video_element_has_picture_in_picture_support(HTMLVideoElement* video)
 {
     return video->document().page().picture_in_picture_controller().has_picture_in_picture_support();

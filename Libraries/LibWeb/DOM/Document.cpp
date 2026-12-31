@@ -135,7 +135,7 @@
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
-#include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
+#include <LibWeb/MediaSession/MediaSession.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/NavigationTiming/PerformanceNavigationTiming.h>
 #include <LibWeb/Page/EventHandler.h>
@@ -195,7 +195,6 @@ bool web_rust_paint_timing_has_reported_paint(Document const&, bool contentful);
 
 // Defined in Bindings/Rust/src/html/timers.rs.
 void web_html_window_timers_document_visibility_state_changed(HTML::Window&);
-void web_html_window_timers_document_audio_play_state_changed(HTML::Window&);
 
 // Defined in Bindings/Rust/src/web_rtc/agent.rs.
 void web_rust_rtc_close_peer_connections(HTML::EnvironmentSettingsObject&);
@@ -2061,19 +2060,6 @@ bool Document::has_reported_first_contentful_paint() const
     return web_rust_paint_timing_has_reported_paint(*this, true);
 }
 
-bool Document::is_playing_audio() const
-{
-    return page().has_media_element_playing_audio(*this);
-}
-
-// A hidden document playing audio keeps its timers on their own deadlines (see Bindings/Rust/src/html/timers.rs), so
-// the Window has to hear when that starts or stops.
-void Document::media_element_audio_play_state_changed()
-{
-    if (auto window = this->window(); window && &window->associated_document() == this)
-        web_html_window_timers_document_audio_play_state_changed(*window);
-}
-
 // https://html.spec.whatwg.org/multipage/interaction.html#update-the-visibility-state
 void Document::update_the_visibility_state(HTML::VisibilityState visibility_state)
 {
@@ -2106,18 +2092,6 @@ void Document::run_marquee_frames(double now)
 }
 
 // https://drafts.csswg.org/cssom-view-1/#document-run-the-scroll-steps
-void Document::run_the_video_frame_request_callbacks(double now)
-{
-    for (auto& video_element : page().video_elements_of(*this))
-        HTML::run_the_video_frame_request_callbacks(*video_element, now);
-}
-
-void Document::release_video_frames_held_for_callbacks()
-{
-    for (auto& video_element : page().video_elements_of(*this))
-        RustFFI::rust_html_media_release_video_frame_held_for_callbacks(video_element.ptr());
-}
-
 void Document::run_the_scroll_steps(double frame_timestamp)
 {
     // AD-HOC: Process auto-scroll ticks before dispatching scroll events. This is tied to the rendering update to
@@ -2517,7 +2491,7 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         WebExtensions::document_is_going_away(*this);
         WebExtensions::document_stopped_being_active(*this);
 
-        page().active_media_session_tracker().document_became_inactive(*this);
+        MediaSession::web_media_session_document_became_inactive(*this);
         page().client().page_did_cancel_web_authentication_requests_of_document(id());
         return;
     case StopActivity:
@@ -2828,7 +2802,7 @@ bool Document::is_allowed_to_use_feature(PolicyControlledFeature feature) const
 
 void Document::did_stop_being_active_document_in_navigable()
 {
-    page().active_media_session_tracker().document_became_inactive(*this);
+    MediaSession::web_media_session_document_became_inactive(*this);
 
     stop_compositor_animation_timers();
     tear_down_layout_tree();

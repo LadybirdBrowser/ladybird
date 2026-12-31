@@ -78,7 +78,6 @@
 #include <LibWeb/MediaCapture/EncodedVideoSource.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/MediaClient/Client.h>
-#include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
 #include <LibWeb/MediaSession/MediaSession.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
@@ -925,7 +924,7 @@ static JsonValue media_session_state_report(Optional<Web::MediaSession::MediaSes
 
     JsonArray actions;
     for (auto action : state->supported_actions)
-        actions.must_append(MediaSession::MediaSession::action_to_string(action).to_utf8());
+        actions.must_append(Utf16String::adopt_raw(MediaSession::web_rust_media_session_action_to_string(action)).to_utf8());
     object.set("supportedActions"sv, move(actions));
     return object;
 }
@@ -1065,7 +1064,7 @@ extern "C" {
 void web_internals_compositor_scroll_state(HTML::Window&, GC::Cell* scroller, void* context, WebDriver::JSONNodeSteps);
 void web_internals_take_context_menu_request(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
 void web_internals_image_animation_state(HTML::Window&, DOM::RustFFI::AnimatedImageFactsForTesting const&, void* context, WebDriver::JSONNodeSteps);
-void web_internals_active_media_session_state(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
+void web_internals_media_session_state(MediaSession::StateABI const*, void* context, WebDriver::JSONNodeSteps);
 void web_internals_now_playing_state_for_testing(HTML::Window&, void* context, WebDriver::JSONNodeSteps);
 FlatPtr web_internals_json_text(void* context, WebDriver::JSONCloneSteps);
 FlatPtr web_internals_devtools_properties_text(void* context, DevToolsPropertiesSteps, bool with_prototype);
@@ -1154,9 +1153,9 @@ void web_internals_image_animation_state(HTML::Window& window, DOM::RustFFI::Ani
     WebDriver::lend_json_nodes(object, context, steps);
 }
 
-void web_internals_active_media_session_state(HTML::Window& window, void* context, WebDriver::JSONNodeSteps steps)
+void web_internals_media_session_state(MediaSession::StateABI const* state, void* context, WebDriver::JSONNodeSteps steps)
 {
-    WebDriver::lend_json_nodes(media_session_state_report(window.page().active_media_session_tracker().compute_state()), context, steps);
+    WebDriver::lend_json_nodes(media_session_state_report(MediaSession::state_from_abi(state)), context, steps);
 }
 
 void web_internals_now_playing_state_for_testing(HTML::Window& window, void* context, WebDriver::JSONNodeSteps steps)
@@ -1251,8 +1250,6 @@ void web_internals_set_autoplay_policy(FlatPtr policy);
 FlatPtr web_internals_picture_in_picture_window_state(HTML::Window&);
 bool web_internals_audio_capture_is_pending();
 bool web_internals_media_element_is_fetching(GC::Cell& element);
-WebIDL::Promise* web_internals_wait_for_media_session_artwork(HTML::Window&);
-bool web_internals_document_is_playing_audio(GC::Cell& document);
 u32 web_internals_camera_capture_stream_count();
 u64 web_internals_picture_in_picture_window_page_id(HTML::Window&);
 u64 web_internals_audio_capture_stream_count();
@@ -1671,18 +1668,6 @@ bool web_internals_audio_capture_is_pending()
 bool web_internals_media_element_is_fetching(GC::Cell& element)
 {
     return HTML::is_media_fetching(as<HTML::HTMLMediaElement>(element));
-}
-
-WebIDL::Promise* web_internals_wait_for_media_session_artwork(HTML::Window& window)
-{
-    auto promise = WebIDL::create_promise_for(window);
-    window.page().active_media_session_tracker().when_artwork_settled(promise);
-    return promise.ptr();
-}
-
-bool web_internals_document_is_playing_audio(GC::Cell& document)
-{
-    return as<DOM::Document>(document).is_playing_audio();
 }
 
 u32 web_internals_camera_capture_stream_count()

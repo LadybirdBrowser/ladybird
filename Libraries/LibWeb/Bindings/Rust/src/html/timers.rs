@@ -31,6 +31,7 @@ use crate::bindings::world::StoredValue;
 use crate::content_security_policy::blocking_algorithms::{
     policies_block_string_compilation, world_allows_compilation,
 };
+use crate::dom::document::CppDocument;
 use crate::fetch::infrastructure::http::requests::ParserMetadata;
 use crate::fetch::request::RequestPriority;
 use crate::html::environments::with_settings_prepared_to_run_a_callback;
@@ -1138,12 +1139,13 @@ pub extern "C" fn web_html_window_timers_document_visibility_state_changed(windo
     GlobalTimers::document_visibility_state_changed(timers, vm);
 }
 
-/// Re-arms the timers of the Window as its associated Document starts or stops playing audio, which a hidden document
-/// that does keeps its timers for, for C++. The grace period keeps running either way.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_window_timers_document_audio_play_state_changed(window: &LentCppCell<cpp_class::Window>) {
-    let vm = window.vm();
-    if let Some(timers) = timers_of_window_if_any(vm, &CppWindow::from_lent(window)) {
+/// Re-arms the timers of the Window of the document as the document starts or stops playing audio, which a hidden
+/// document that does keeps its timers for. The grace period keeps running either way.
+pub(crate) fn document_audio_play_state_changed(vm: &Vm, document: &CppDocument) {
+    let window = document
+        .window()
+        .filter(|window| window.associated_document().as_ptr() == document.as_ptr());
+    if let Some(timers) = window.and_then(|window| timers_of_window_if_any(vm, &window)) {
         timers.realign_timers();
     }
 }

@@ -553,13 +553,6 @@ class MathMLMspaceElement;
 
 }
 
-namespace Web::MediaSession {
-
-class MediaMetadata;
-class MediaSession;
-
-}
-
 namespace Web::MediaSourceExtensions {
 
 class MediaSource;

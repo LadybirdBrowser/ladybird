@@ -55,7 +55,7 @@ use crate::bindings::world_realms::{principal_realm_of_window, realm_execution_c
 use crate::bindings::wrapper_world::extension_world;
 use crate::css::font_computer::FontComputerRef;
 use crate::css::font_face::FontFace;
-use crate::dom::document::CppDocument;
+use crate::dom::document::{CppDocument, document_of};
 use crate::dom::document_or_shadow_root::query_selector_all_nodes;
 use crate::dom::element::CppElement;
 use crate::dom::event::AnyEvent;
@@ -83,9 +83,11 @@ use crate::internals::internal_gamepad::InternalGamepad;
 use crate::internals::session_history;
 use crate::loader::source_highlighter::highlight_source;
 use crate::media_capture::media_stream_track::AnyMediaStreamTrack;
+use crate::media_session::active_media_session::{self, FfiMediaSessionState};
 use crate::media_session::media_session::MediaSessionAction;
 use crate::notifications_api::notification::Notification;
 use crate::page::geolocation::EmulatedPositionData;
+use crate::page::media_elements::document_is_playing_audio;
 use crate::page::state::{PageState, PageStateRef};
 use crate::page::text_services::{TextService, editing_services};
 use crate::service_worker::service_worker::ServiceWorker;
@@ -272,7 +274,11 @@ unsafe extern "C" {
     );
 
     fn web_internals_take_context_menu_request(window: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
-    fn web_internals_active_media_session_state(window: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
+    fn web_internals_media_session_state(
+        state: Option<&FfiMediaSessionState>,
+        context: *mut c_void,
+        steps: JsonNodeSteps,
+    );
     fn web_internals_now_playing_state_for_testing(window: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
 
     fn web_internals_image_animation_state(
@@ -416,8 +422,6 @@ unsafe extern "C" {
     fn web_internals_picture_in_picture_window_state(window: *mut c_void) -> usize;
     safe fn web_internals_audio_capture_is_pending() -> bool;
     fn web_internals_media_element_is_fetching(element: *mut c_void) -> bool;
-    fn web_internals_wait_for_media_session_artwork(window: *mut c_void) -> *mut c_void;
-    fn web_internals_document_is_playing_audio(document: *mut c_void) -> bool;
     safe fn web_internals_camera_capture_stream_count() -> u32;
     fn web_internals_picture_in_picture_window_page_id(window: *mut c_void) -> u64;
     safe fn web_internals_audio_capture_stream_count() -> u64;
@@ -728,8 +732,7 @@ fn report_of_numbers<'a>(cx: &BrandedCallContext<'_>, numbers: impl IntoIterator
 /// The node with the unique ID, or null if it is gone.
 fn node_with_id_or_null(cx: &BrandedCallContext<'_>, node_id: i64) -> Value {
     match live_node_from_unique_id(cx, node_id) {
-        // SAFETY: The node directory names only live nodes.
-        Some(node) => Value::from_object(wrap_node_in_realm(cx.realm(), unsafe { node.as_ref() })),
+        Some(node) => Value::from_object(wrap_node_in_realm(cx.realm(), node.cell())),
         None => Value::NULL,
     }
 }
@@ -1357,12 +1360,14 @@ impl Internals {
         &self,
         cx: &mut BrandedCallContext<'w>,
     ) -> WebIdlResult<world::Value<'w>> {
-        let window = self.window.as_ptr();
-        // SAFETY: The window is live, and the steps outlive the call.
-        Ok(media_session_state(cx, |context, steps| unsafe {
-            web_internals_active_media_session_state(window, context, steps);
-        })
-        .to_world_value(cx))
+        let page = PageState::of_document(&self.window.associated_document());
+        // SAFETY: The state and the steps outlive the call.
+        let report = active_media_session::with_state(page, cx.vm(), |state| {
+            media_session_state(cx, |context, steps| unsafe {
+                web_internals_media_session_state(state, context, steps);
+            })
+        });
+        Ok(report.to_world_value(cx))
     }
 
     pub(crate) fn now_playing_state_for_testing<'w>(
@@ -3295,18 +3300,19 @@ impl Internals {
         &self,
         cx: &mut BrandedCallContext<'w>,
     ) -> WebIdlResult<world::Promise<'w>> {
-        // SAFETY: The window is live.
-        let promise = unsafe { web_internals_wait_for_media_session_artwork(self.window.as_ptr()) };
-        Ok(cpp_promise(cx, promise))
+        let promise = StoredPromise::create(cx.vm(), cx.realm());
+        let page = PageState::of_document(&self.window.associated_document());
+        active_media_session::when_artwork_settled(page, cx.vm(), promise);
+        Ok(promise.load_as_operation_result(cx))
     }
 
     pub(crate) fn document_is_playing_audio(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         document: CppInterface,
     ) -> WebIdlResult<bool> {
-        // SAFETY: The document is live.
-        Ok(unsafe { web_internals_document_is_playing_audio(document.cell().as_ptr()) })
+        let document = document_of(cx.vm(), node_of(&document));
+        Ok(document_is_playing_audio(cx.vm(), &document))
     }
 
     pub(crate) fn camera_capture_stream_count(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {

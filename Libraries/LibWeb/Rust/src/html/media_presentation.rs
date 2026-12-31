@@ -356,7 +356,8 @@ fn video_sink_should_tick(
     Some(true)
 }
 
-/// Decides whether the video sink of `element`, if any, ticks.
+/// Decides whether the video sink of `element`, if any, ticks in a rendering update, which may have laid its document
+/// out.
 pub(crate) fn sync_video_sink_ticking(main_thread: &mut MainThread<'_>, element: NodeRef, document_was_laid_out: bool) {
     let Some(sink) = active_video_sink(&element) else {
         return;
@@ -476,7 +477,7 @@ pub(super) fn release_screen_wake_lock(element: NodeRef, document: NodeRef) {
 }
 
 /// Updates whether `element` counts as playing audio.
-pub(crate) fn update_audio_play_state(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn update_audio_play_state(_: &mut MainThread<'_>, element: NodeRef) {
     // AD-HOC: The element counts as playing audio for its document's timer exemption only while it can produce audible
     //         output.
     let core = media_core(&element);
@@ -487,32 +488,7 @@ pub(crate) fn update_audio_play_state(main_thread: &mut MainThread<'_>, element:
         return;
     }
     core.set(MEDIA_IS_PLAYING_AUDIO, is_playing_audio);
-    step(main_thread, element, MediaStep::AudioPlayStateChanged);
-}
-
-/// Decides whether the video sink of `element` ticks in a rendering update, which may have laid its document out.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_sync_video_sink_ticking(element: EntryNode<'_>, document_was_laid_out: bool) {
-    let (mut main_thread, element) = element.enter();
-    sync_video_sink_ticking(&mut main_thread, element, document_was_laid_out);
-}
-
-/// Has the compositor that the page of `element` connected to present the frames of its video sink, if it has one.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_register_video_sink(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    register_video_sink(&mut main_thread, element);
-}
-
-/// Notes that the page of `element` lost its compositor.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_unregister_video_sink(element: EntryNode<'_>) {
-    unregister_video_sink(element.enter().1);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_release_video_frame_held_for_callbacks(video: EntryNode<'_>) {
-    release_presented_video_frame_held_for_callbacks(video.enter().1);
+    (ops().audio_play_state_changed)(element.cell());
 }
 
 #[unsafe(no_mangle)]
