@@ -158,7 +158,14 @@ impl<V: Version> RenderingContext<V> {
         if ContextState::is_context_lost(self) {
             return Ok(None);
         }
-        Ok(Some(self.actual_context_parameters))
+        let antialias = self.is_drawing_buffer_antialiased();
+        if ContextState::is_context_lost(self) {
+            return Ok(None);
+        }
+        Ok(Some(WebGLContextAttributes {
+            antialias,
+            ..self.actual_context_parameters
+        }))
     }
 
     pub(crate) fn is_context_lost(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {

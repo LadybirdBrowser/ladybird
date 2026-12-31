@@ -191,7 +191,7 @@ fn restore_drawing_buffer_if_wanted(vm: &Vm, context: ContextRef) -> bool {
         restore_context_after(vm, context, time_until_restoring);
         return false;
     }
-    let is_restored = create_remote_context(state.canvas(), state.is_webgl2(), &state.actual_context_parameters)
+    let is_restored = create_remote_context(state.canvas(), state.is_webgl2(), &state.context_creation_parameters)
         .is_some_and(|(remote_context, extensions)| state.restore(vm, remote_context, extensions));
     if !is_restored {
         let delay = state.delay_after_failed_restore.get();
