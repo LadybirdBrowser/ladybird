@@ -176,6 +176,12 @@ void CanonicalDocument::determine_whether_it_is_local_file_content(BlobURLStore 
             && blob_url_store->is_entry_of_local_file_content(Utf16String::from_utf8(m_creation_url.serialize(URL::ExcludeFragment::Yes)), resource_origin));
 }
 
+void CanonicalDocument::determine_isolation_key(Optional<URL::Origin> const& creator_origin, WebContentClient const* creators_process)
+{
+    auto key_of_creators_process = creators_process ? creators_process->isolation_key() : Optional<IsolationKey> {};
+    m_isolation_key = IsolationKey::for_document(*this, creator_origin, key_of_creators_process);
+}
+
 bool CanonicalDocument::is_sandboxed_with_content() const
 {
     return m_origin.is_opaque()

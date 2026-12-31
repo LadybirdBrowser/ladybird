@@ -123,6 +123,7 @@ set(TEST_SOURCES
     TestNowPlayingInfo.cpp
     TestOmnibox.cpp
     TestPictureInPictureWindow.cpp
+    TestPlacementPolicy.cpp
     TestPlatformFeatures.cpp
     TestProfile.cpp
     TestRecentLossCounter.cpp

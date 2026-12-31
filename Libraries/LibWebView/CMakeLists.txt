@@ -71,6 +71,7 @@ set(SOURCES
     HSTSStore.cpp
     ImageDecoderControlClient.cpp
     ImageDecoderManager.cpp
+    IsolationKey.cpp
     LingeringIndicator.cpp
     MediaSessionCoordinator.cpp
     NavigationLoader.cpp
