@@ -5,7 +5,6 @@
  */
 
 #include <AK/ScopeGuard.h>
-#include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>
@@ -41,9 +40,6 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
 {
     return {
         .context = this,
-        .update_style = [](void* context, Layout::BegunRead const*) { static_cast<Document*>(context)->update_style(); },
-        .process_pending_list_item_renumbers = [](void* context, Layout::BegunRead const* read) { RustFFI::rust_dom_document_process_pending_list_item_renumbers(static_cast<Document*>(context), read); },
-        .process_pending_top_layer_layout_changes = [](void* context, Layout::BegunRead const*) { RustFFI::rust_dom_document_process_pending_top_layer_changes(static_cast<Document*>(context)); },
         .document_facts = [](void* context, Layout::BegunRead const*) -> Layout::RustFFI::FfiLayoutUpdateDocumentFacts {
             auto& document = *static_cast<Document*>(context);
             auto navigable = document.navigable();
@@ -66,7 +62,6 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
                 .document_style_node = document.style_node_id().value(),
                 .has_stale_list_item_counters = RustFFI::rust_dom_document_has_stale_list_item_counters(&document),
             }; },
-        .needs_style_update_after_layout = [](void* context, Layout::BegunRead const* read) -> bool { return static_cast<Document*>(context)->needs_style_update_after_layout(*read); },
         .prepare_layout_tree_build = [](void* context, Layout::BegunRead const* read, bool may_create_viewport) -> u64 {
             auto& document = *static_cast<Document*>(context);
             // The viewport's style is the document's, which the style computer makes rather than publishes, so a build
@@ -79,27 +74,7 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
             if (auto navigable = document.navigable())
                 Layout::RustFFI::render_state_set_viewport_scroll_offset(document.layout_node_arena().host(), navigable->viewport_scroll_offset());
             return document_style_record.value(); },
-        .finish_layout_tree_build = [](void* context, bool replaced_tree) {
-            auto& document = *static_cast<Document*>(context);
-            document.forget_page_darkness();
-            Animations::RustFFI::animations_document_note_layout_tree_build(&document);
-            if (replaced_tree)
-                document.m_has_paint_state = true; },
-        .reconcile_stale_list_item_counters_after_tree_build = [](void* context, Layout::RustFFI::FfiNodeIdentity const* rebuilt_roots, size_t count) -> bool { return RustFFI::rust_dom_document_reconcile_stale_list_item_counters_after_tree_build(static_cast<Document*>(context), rebuilt_roots, count); },
         .after_layout_commit = [](void* context, Layout::BegunRead const* read, bool layout_tree_changed) { static_cast<Document*>(context)->after_layout_commit(*read, layout_tree_changed ? LayoutTreeChanged::Yes : LayoutTreeChanged::No); },
-        .evaluate_pending_container_queries = [](void* context, Layout::BegunRead const* read) { static_cast<Document*>(context)->style_computer().style_engine().evaluate_size_containers_needing_evaluation_after_layout(*read); },
-        .record_stabilization_bound_failure = [](void* context, Layout::BegunRead const* read) -> Layout::RustFFI::FfiStabilizationBoundFailureHostFacts {
-            auto& document = *static_cast<Document*>(context);
-            auto navigable = document.navigable();
-            return {
-                .document_is_top_level = navigable && navigable->is_top_level_traversable(),
-                .needs_animated_style_update = document.needs_animated_style_update(),
-                .has_pending_style_update = document.style_computer().style_engine().has_pending_transaction(*read),
-                .has_flown_style_update = document.has_flown_style_update(),
-                .list_items_await_renumbering = RustFFI::rust_dom_document_has_pending_list_item_renumbers(&document),
-                .top_layer_membership_changes_pending = RustFFI::rust_dom_document_has_pending_top_layer_changes(&document),
-                .document_needs_layout_tree_update = document.needs_layout_tree_update(),
-            }; },
         .owes_image_resources = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, u32 generator) -> bool {
             auto& document = *static_cast<Document*>(context);
             if (generator)

@@ -54,7 +54,7 @@ pub unsafe extern "C" fn render_state_let_first_layout_round_fly(
     inputs: &FfiLayoutUpdateInputs,
     blocker: crate::painting::ffi::FfiFlightBlocker,
 ) -> FfiFirstLayoutRoundFlight {
-    let (main_thread, host) = host.enter();
+    let (mut main_thread, host) = host.enter();
     abort_on_panic(|| {
         relayout_position_options_after_scroll(host);
         let Some(license) = FlightLicense::for_blocker(blocker) else {
@@ -63,7 +63,7 @@ pub unsafe extern "C" fn render_state_let_first_layout_round_fly(
         // NB: A read that finds the round unbegun has it skipped, but where an element may remember its size, that is the
         //     one this round gives it.
         let keeps_unbegun_round = crate::css::style::engine_calls::may_have_elements_remembering_size(host, read);
-        let flight = fly_first_round(&main_thread, host, read, inputs, &license);
+        let flight = fly_first_round(&mut main_thread, host, read, inputs, &license);
         if keeps_unbegun_round && !matches!(flight, FfiFirstLayoutRoundFlight::DoesNotFly) {
             host.keep_unbegun_round();
         }

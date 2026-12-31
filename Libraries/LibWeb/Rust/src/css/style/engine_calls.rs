@@ -1159,6 +1159,25 @@ pub(crate) fn has_deferred_element_style_input(host: &DocumentHost, read: &Begun
     with_engine(read, host, |engine| engine.has_deferred_element_style_input(style_node))
 }
 
+/// Has the style engine record the dependents of the size containers that waited for a layout to commit their boxes, if
+/// any did.
+pub(crate) fn evaluate_size_containers_needing_evaluation_after_layout(
+    document: NodeRef,
+    host: &DocumentHost,
+    read: &BegunRead,
+) {
+    if !has_size_containers_needing_evaluation_after_layout(host, read) {
+        return;
+    }
+    // SAFETY: The document is live.
+    unsafe { super::arrivals::web_css_request_frame_for_first_recorded_input(document.cell(), true) };
+    // NB: The change reads the projection rows as the host wrote them.
+    host.publish_element_writes();
+    host.queue_change(ArenaChange::Style(
+        super::boundary::StyleChange::EvaluateSizeContainersNeedingEvaluationAfterLayout,
+    ));
+}
+
 /// Whether a size container waits for layout to be evaluated, which the host knows without asking where it wrote
 /// nothing since its last job.
 pub(crate) fn has_size_containers_needing_evaluation_after_layout(host: &DocumentHost, read: &BegunRead) -> bool {
