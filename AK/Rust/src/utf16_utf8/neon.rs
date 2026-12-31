@@ -21,6 +21,35 @@ fn surrogate_tags(units: &[u16; 16]) -> uint8x16_t {
 
 #[inline]
 #[target_feature(enable = "neon")]
+pub(super) fn skip_valid_blocks(input: &[u16]) -> &[u16] {
+    let mut previous = vdupq_n_u8(0);
+    let mut offset = 0;
+    for block in input.as_chunks::<64>().0 {
+        // A low surrogate must be preceded by a high surrogate, and
+        // vice versa. Check four vectors before reducing to a scalar.
+        let mut mismatch = vdupq_n_u8(0);
+        let mut last = previous;
+        for chunk in block.as_chunks::<16>().0 {
+            let tags = surrogate_tags(chunk);
+            let high = vceqq_u8(tags, vdupq_n_u8(0x36));
+            let low = vceqq_u8(tags, vdupq_n_u8(0x37));
+            let expected = vextq_u8::<15>(last, high);
+            mismatch = vorrq_u8(mismatch, veorq_u8(expected, low));
+            last = high;
+        }
+        if vmaxvq_u8(mismatch) != 0 {
+            break;
+        }
+        previous = last;
+        offset += block.len();
+    }
+    // Include a high surrogate whose following unit is still unchecked.
+    let pending = vgetq_lane_u8::<15>(previous) != 0;
+    &input[offset - usize::from(pending)..]
+}
+
+#[inline]
+#[target_feature(enable = "neon")]
 pub(super) fn count_surrogate_pairs(input: &[u16]) -> usize {
     let (blocks, tail) = input.as_chunks::<16>();
     let masks = |block, previous| {

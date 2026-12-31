@@ -688,6 +688,17 @@ mod tests {
         check_utf16(&[0xdc00; 257]);
         check_utf16(&[0xd800; 257]);
 
+        // A successful block can end in a high surrogate. Check where
+        // validation stops when the following block has a broken pair.
+        let mut units = vec![0x61; 129];
+        units.extend([0xd800, 0xdc00].repeat(128));
+        for index in 190..=260 {
+            let original = units[index];
+            units[index] = 0x800;
+            check_utf16(&units);
+            units[index] = original;
+        }
+
         // Cross a reduction boundary with a pair, and exceed the range of
         // a single 16-bit accumulator.
         let mut units = vec![0x400];
