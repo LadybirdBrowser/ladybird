@@ -1,0 +1,21 @@
+Harness status: OK
+
+Found 16 tests
+
+16 Pass
+Pass	Overall test to make sure there are no exceptions
+Pass	Basic table
+Pass	Basic caption
+Pass	Table and narrower caption
+Pass	Table and wider caption
+Pass	Table with padding
+Pass	Table with padding and content-box sizing
+Pass	Table with separated border
+Pass	Table with collapsed border
+Pass	Table with content overflowing to the right
+Pass	RTL table with content overflowing to the left
+Pass	Table with content overflowing to the bottom
+Pass	Caption with padding
+Pass	Caption with border
+Pass	Caption with margin
+Pass	Bottom caption

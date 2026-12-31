@@ -1,6 +1,6 @@
 Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: not-inline
-  BlockContainer <html> at [0,0] [0+0+0 800 0+0+0] [0+0+0 50 0+0+0] [BFC] children: not-inline
-    BlockContainer <body> at [8,8] [8+0+0 784 0+0+8] [8+0+0 34 0+0+8] children: not-inline
+  BlockContainer <html> at [0,0] [0+0+0 800 0+0+0] [0+0+0 48 0+0+0] [BFC] children: not-inline
+    BlockContainer <body> at [8,8] [8+0+0 784 0+0+8] [8+0+0 32 0+0+8] children: not-inline
       BlockContainer <div.cv> at [8,8] [0+0+0 784 0+0+0] [0+0+0 0 0+0+0] [BFC] children: inline
         TextNode <#text> (not painted)
         InlineNode <span> (not painted)
@@ -16,21 +16,21 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
         TextNode <#text> (not painted)
         InlineNode <(anonymous)> (not painted)
           GeneratedTextNode <(anonymous)> (not painted)
-      TableWrapper <(anonymous)> at [8,40] [0+0+0 2 0+0+782] [0+0+0 2 0+0+0] [BFC] children: not-inline
-        Box <table.cv> at [8,40] table-box [0+0+0 2 0+0+0] [0+0+0 2 0+0+0] [TFC] children: not-inline
+      TableWrapper <(anonymous)> at [8,40] [0+0+0 2 0+0+782] [0+0+0 0 0+0+0] [BFC] children: not-inline
+        Box <table.cv> at [8,40] table-box [0+0+0 2 0+0+0] [0+0+0 0 0+0+0] [TFC] children: not-inline
           Box <tbody> (not painted) table-row-group children: not-inline
             Box <tr> (not painted) table-row children: not-inline
               BlockContainer <td> (not painted) table-cell [BFC] children: inline
                 TextNode <#text> (not painted)
-      Box <div.cv> at [8,42] flex-container(row) [0+0+0 784 0+0+0] [0+0+0 0 0+0+0] [FFC] children: not-inline
+      Box <div.cv> at [8,40] flex-container(row) [0+0+0 784 0+0+0] [0+0+0 0 0+0+0] [FFC] children: not-inline
         BlockContainer <div> (not painted) flex-item [BFC] children: inline
           TextNode <#text> (not painted)
 
 SC for Viewport<#document> [0,0 800x600] (z-index: auto)
- SC for BlockContainer<HTML> [0,0 800x50] (z-index: auto)
+ SC for BlockContainer<HTML> [0,0 800x48] (z-index: auto)
   SC for BlockContainer<DIV>.cv [8,8 784x0] (z-index: auto)
   SC for ListItemBox<LI>.cv [48,24 744x0] (z-index: auto)
   SC for BlockContainer<DIV>.cv.pseudo [8,40 784x0] (z-index: auto)
-  SC for TableWrapper(anonymous) [8,40 2x2] (z-index: auto)
-   SC for Box<TABLE>.cv [8,40 2x2] (z-index: auto)
-  SC for Box<DIV>.cv [8,42 784x0] (z-index: auto)
+  SC for TableWrapper(anonymous) [8,40 2x0] (z-index: auto)
+   SC for Box<TABLE>.cv [8,40 2x0] (z-index: auto)
+  SC for Box<DIV>.cv [8,40 784x0] (z-index: auto)

@@ -42,7 +42,7 @@ margin of a later box collapses through an empty first box: 0,20 800x10 0,20 800
 tall box left of the scroll origin, and the page gets shorter: 0,2000 800x10 scrolled to 1000 -> 0,2000 800x10 scrolled to 1000 (same)
 tall box wholly left of the scroll origin, and the box that made the page long shrinks: 0,-400 800x10 scrolled to 400 -> 0,-400 800x10 scrolled to 400 (same)
 tall box in a box of fixed height, and the page gets shorter: 0,-1000 800x10 scrolled to 4000 -> 0,590 800x10 scrolled to 2410 (same)
-table with a caption, and a later text changes: 59x50 20 0,0 59.046875x50 -> 59x50 20 0,0 59.046875x50 (same)
+table with a caption, and a later text changes: 59x50 50 0,0 59.046875x50 -> 59x50 50 0,0 59.046875x50 (same)
 relative box with a percentage offset in a box that grows past its height: 0,50 200x20 -> 0,100 200x20 (same)
 float with a percentage height in a box that grows past its height: 50 0,0 20x50 -> 90 0,0 20x90 (same)
 float with a percentage minimum height in a box that grows past its height: 50 0,0 20x50 -> 90 0,0 20x90 (same)

@@ -475,6 +475,8 @@ fn scroll_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
                     return paintable_geometry::page_scrollable_overflow_rect(rows, scrolling_slot)
                         .map(|rect| unscaled(size_of(rect) + beside, effective_zoom(rows, slot)));
                 }
+                // NB: The scrolling area of a table is that of its wrapper box, which contains its captions.
+                let slot = principal_box(rows, slot);
                 paintable_geometry::page_scrollable_overflow_rect(rows, slot)
                     .map(|rect| unscaled(size_of(rect), effective_zoom(rows, slot)))
             });
@@ -543,6 +545,9 @@ fn client_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
     };
 
     host.read_rows(forced_read(), false, |rows| {
+        // NB: The CSS layout box of a table is its wrapper box, which has the borders of the table inside it.
+        let slot = principal_box(rows, slot);
+
         // 1. If the element has no associated CSS layout box or if the CSS layout box is inline, return zero.
         if rows.node(slot).is_none_or(|row| row.is_fragmented_inline()) || !rows.paintable_row_is_populated(slot) {
             return 0;
