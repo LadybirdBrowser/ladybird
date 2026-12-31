@@ -8,10 +8,11 @@
 #include <LibWebView/PlatformFeatureDecisions.h>
 
 using PlatformFeatures::Build;
+using PlatformFeatures::DecodableBitDepths;
+using PlatformFeatures::Direct3DFacts;
 using PlatformFeatures::FFmpegFacts;
 using PlatformFeatures::GpuFacts;
 using PlatformFeatures::ProcessFeatures;
-using PlatformFeatures::VAAPIDecodeFacts;
 using PlatformFeatures::VAAPIFacts;
 using PlatformFeatures::VideoDecodeFacts;
 using WebView::BlocklistRule;
@@ -26,7 +27,7 @@ static constexpr FFmpegFacts ffmpeg_9_0 { .avcodec_version = FFmpegFacts::versio
 
 static VAAPIFacts vaapi_facts_decoding_everything(String vendor)
 {
-    VAAPIDecodeFacts eight_and_ten_bit { .decodes_8_bit = true, .decodes_10_bit = true };
+    DecodableBitDepths eight_and_ten_bit { .decodes_8_bit = true, .decodes_10_bit = true };
     return {
         .vendor = move(vendor),
         .h264 = { .decodes_8_bit = true, .decodes_10_bit = false },
@@ -536,6 +537,20 @@ TEST_CASE(system_facts_round_trip_through_json)
 {
     auto facts = facts_with_a_separate_dpb();
     facts.gpu->cannot_decode_video_because = "Nothing, this is a test"_string;
+    EXPECT(MUST(SystemFacts::from_json(facts.to_json().serialized())) == facts);
+
+    facts.direct3d = Direct3DFacts {
+        .vendor_id = 0x10de,
+        .device_id = 0x2204,
+        .device_name = "NVIDIA GeForce RTX 3090"_string,
+        .driver_version = "32.0.16.1088"_string,
+        .is_software_rasterizer = false,
+        .shares_memory_with_cpu = true,
+        .h264 = { .decodes_8_bit = true, .decodes_10_bit = false },
+        .h265 = { .decodes_8_bit = true, .decodes_10_bit = true },
+        .vp9 = { .decodes_8_bit = false, .decodes_10_bit = true },
+        .av1 = {},
+    };
     EXPECT(MUST(SystemFacts::from_json(facts.to_json().serialized())) == facts);
 
     facts.gpu.clear();

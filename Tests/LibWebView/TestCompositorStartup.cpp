@@ -248,6 +248,26 @@ static ByteString read_facts_cache()
     return ByteString::copy(MUST(cache->read_until_eof()));
 }
 
+TEST_CASE(reports_describe_the_gpu_that_direct3d_found)
+{
+    Test::HeadlessTestEnvironment environment { "TestCompositorStartup"sv };
+    Array arguments { "--temporary-profile"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>(arguments));
+    auto output = SystemProbeTestAccess::replace_probe(*app);
+    PlatformFeatures::SystemFacts facts;
+    facts.direct3d.emplace();
+    facts.direct3d->vendor_id = 0x10de;
+    facts.direct3d->device_id = 0x2204;
+    facts.direct3d->device_name = "Test GPU"_string;
+    facts.direct3d->driver_version = "32.0.16.1088"_string;
+    auto json = facts.to_json().serialized();
+    TRY_OR_FAIL(output->write_until_depleted(json.bytes()));
+    output->close();
+
+    SystemProbeTestAccess::wait_for_probe(*app);
+    EXPECT(app->describe_platform_features_for_report({}).contains("GPU device: Test GPU (10de:2204)\nGPU driver: 32.0.16.1088\n"sv));
+}
+
 TEST_CASE(a_late_probe_report_updates_the_compositor_and_the_cache)
 {
     Test::HeadlessTestEnvironment environment { "TestCompositorStartup"sv };
