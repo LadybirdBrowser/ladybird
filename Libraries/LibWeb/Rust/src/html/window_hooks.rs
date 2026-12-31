@@ -24,6 +24,10 @@ use libgc_api::WeakImpl;
 
 /// The event targets are Windows. None of these runs script.
 pub struct WindowHooks {
+    /// Sets the [[Window]] internal slot value of the WindowProxy of the document's browsing context to the Window.
+    pub set_active_window: fn(document: &NodeCell, &EventTargetCell),
+    /// https://html.spec.whatwg.org/multipage/interaction.html#sticky-activation
+    pub has_sticky_activation: fn(&EventTargetCell) -> bool,
     /// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
     pub has_transient_activation: fn(&EventTargetCell) -> bool,
     /// https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
@@ -90,6 +94,13 @@ pub(crate) fn request_animation_frame(
 
 pub(crate) fn hooks(_main_thread: &mut MainThread<'_>) -> &'static WindowHooks {
     &bindings_hooks().windows
+}
+
+/// Whether the relevant global object of `node` has sticky activation.
+/// https://html.spec.whatwg.org/multipage/interaction.html#sticky-activation
+pub(crate) fn has_sticky_activation(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+    relevant_window(main_thread, node.into())
+        .is_some_and(|window| (hooks(main_thread).has_sticky_activation)(window.cell()))
 }
 
 /// Whether the relevant global object of `node` has transient activation.

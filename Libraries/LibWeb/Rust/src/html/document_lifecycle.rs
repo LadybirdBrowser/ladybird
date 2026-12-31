@@ -48,8 +48,8 @@ use crate::dom::document::descendant_navigables;
 use crate::dom::document::did_change_whether_it_delays_its_container;
 use crate::dom::document::document_tree_child_navigables;
 use crate::dom::document::invalidate_full_activity;
-use crate::dom::document::is_fully_active;
 use crate::dom::document::release_held_parser_start;
+use crate::dom::document::{is_active, is_fully_active};
 use crate::dom::element::unblock_rendering;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
@@ -65,6 +65,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::dom::node_ref::RawNullableNodeRef;
 use crate::dom::visual_viewport::record_initial_viewport_sizes;
+use crate::page;
 use crate::stage::MainThread;
 
 use DocumentLifecycleOperation as Operation;
@@ -75,8 +76,6 @@ use DocumentLifecycleQuery as Query;
 #[derive(Clone, Copy)]
 pub enum DocumentLifecycleOperation {
     // Making active.
-    AssociateWindow,
-    SetActiveWindowOfBrowsingContext,
     TellBrowserDocumentIsActiveInNavigable,
     SetExecutionReadyFlag,
     ReportDeferredFinishedLoading,
@@ -87,10 +86,6 @@ pub enum DocumentLifecycleOperation {
     ReportHostedNavigableState,
     ReportCompletelyFinishedLoading,
     TellObserversDocumentCompletelyLoaded,
-
-    // Both unloading and firing beforeunload.
-    IncrementTerminationNestingLevel,
-    DecrementTerminationNestingLevel,
 
     // Unloading.
     DidStopBeingActiveDocumentInNavigable,
@@ -122,9 +117,18 @@ pub enum DocumentLifecycleOperation {
 #[derive(Clone, Copy)]
 pub enum DocumentLifecycleQuery {
     NavigableHasOngoingNavigation,
-    WindowHasStickyActivation,
-    ShowingAnUnloadPromptIsUnlikelyToBeAnnoyingDeceptiveOrPointless,
     WasFetchedByPost,
+}
+
+thread_local! {
+    /// The termination nesting level of the event loop of the thread that has the documents.
+    static TERMINATION_NESTING_LEVEL: Cell<u32> = const { Cell::new(0) };
+}
+
+/// The termination nesting level of the event loop.
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#termination-nesting-level
+pub fn termination_nesting_level() -> u32 {
+    TERMINATION_NESTING_LEVEL.get()
 }
 
 /// What the bindings do as a document is hidden, shown, unloaded or destroyed. The steps can run script.
@@ -407,7 +411,7 @@ fn unload(
 
     // 6. Let eventLoop be oldDocument's relevant agent's event loop.
     // 7. Increase eventLoop's termination nesting level by 1.
-    run(main_thread, old_document, Operation::IncrementTerminationNestingLevel);
+    TERMINATION_NESTING_LEVEL.set(TERMINATION_NESTING_LEVEL.get() + 1);
 
     // 8. Increase oldDocument's unload counter by 1.
     core.increment_unload_counter();
@@ -470,7 +474,7 @@ fn unload(
     }
 
     // 14. Decrease eventLoop's termination nesting level by 1.
-    run(main_thread, old_document, Operation::DecrementTerminationNestingLevel);
+    TERMINATION_NESTING_LEVEL.set(TERMINATION_NESTING_LEVEL.get() - 1);
 
     // FIXME: 15. Set oldDocument's suspension time to the current high resolution time given document's relevant global object.
 
@@ -1011,6 +1015,19 @@ pub struct StepsToFireBeforeunloadResult {
     pub unload_prompt_canceled: bool,
 }
 
+fn showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless(document: NodeRef) -> bool {
+    // FIXME: Propagate enough WebDriver session information to test for exactly one active HTTP-only,
+    //        non-BiDi session instead of treating any active WebDriver session as equivalent.
+    if (page::hooks().is_webdriver_active)(document.cell()) {
+        return false;
+    }
+
+    // FIXME: Revisit this approximation of "unlikely to be annoying, deceptive, or pointless".
+    is_active(document)
+        && is_fully_active(document)
+        && document.document_core().visibility_state() == DOCUMENT_VISIBILITY_STATE_VISIBLE
+}
+
 /// Runs script.
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#steps-to-fire-beforeunload
 pub(super) fn steps_to_fire_beforeunload(
@@ -1029,7 +1046,7 @@ pub(super) fn steps_to_fire_beforeunload(
     invalidate_full_activity();
 
     // 3. Increase document's relevant agent's event loop's termination nesting level by 1.
-    run(main_thread, document, Operation::IncrementTerminationNestingLevel);
+    TERMINATION_NESTING_LEVEL.set(TERMINATION_NESTING_LEVEL.get() + 1);
 
     // 4. Let eventFiringResult be the result of firing an event named beforeunload at document's relevant global object,
     //    using BeforeUnloadEvent, with the cancelable attribute initialized to true.
@@ -1037,7 +1054,7 @@ pub(super) fn steps_to_fire_beforeunload(
     let may_unload = fire_beforeunload_event(main_thread, document);
 
     // 5. Decrease document's relevant agent's event loop's termination nesting level by 1.
-    run(main_thread, document, Operation::DecrementTerminationNestingLevel);
+    TERMINATION_NESTING_LEVEL.set(TERMINATION_NESTING_LEVEL.get() - 1);
 
     let sandboxing_flags = document.document_core().active_sandboxing_flag_set();
 
@@ -1047,11 +1064,11 @@ pub(super) fn steps_to_fire_beforeunload(
         //    - document's active sandboxing flag set does not have its sandboxed modals flag set;
         && !sandboxing_flags.contains(SandboxingFlagSet::SANDBOXED_MODALS)
         //    - document's relevant global object has sticky activation;
-        && query(main_thread, document, Query::WindowHasStickyActivation)
+        && window_hooks::has_sticky_activation(main_thread, document)
         //    - eventFiringResult is false, or the returnValue attribute of event is not the empty string; and
         && !may_unload
         //    - showing an unload prompt is unlikely to be annoying, deceptive, or pointless,
-        && query(main_thread, document, Query::ShowingAnUnloadPromptIsUnlikelyToBeAnnoyingDeceptiveOrPointless)
+        && showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless(document)
     {
         // 1. Set unloadPromptShown to true.
         unload_prompt_shown = true;

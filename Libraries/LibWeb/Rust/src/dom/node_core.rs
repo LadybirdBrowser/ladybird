@@ -33,7 +33,7 @@ use super::direct_getters::Field;
 use super::document_highlights::DocumentHighlightsField;
 use super::document_shadow_roots::ShadowRootLists;
 use super::element_tree_positions::ElementTreePositionsField;
-use super::event_target::EventTargetMember;
+use super::event_target::{EventTargetMember, EventTargetRef};
 use super::id_map::IdMapField;
 use super::node_ref::NodeRef;
 use super::selector_query::SelectorQueryCacheField;
@@ -2321,6 +2321,10 @@ impl DocumentCore {
     #[inline(always)]
     pub(super) fn ids(&self) -> &IdMapField {
         &self.ids
+    }
+
+    pub(crate) fn set_window(&self, window: EventTargetRef) {
+        self.window.0.set(Some(window));
     }
 
     /// The document's Window, or none.

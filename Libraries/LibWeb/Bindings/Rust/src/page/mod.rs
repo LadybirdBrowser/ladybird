@@ -30,6 +30,7 @@ use crate::picture_in_picture::picture_in_picture_controller;
 
 /// What the page does for the algorithms of libweb_rust.
 pub(crate) const HOOKS: PageHooks = PageHooks {
+    is_webdriver_active: |document| document_of(Vm::of_this_thread(), document).page().is_webdriver_active(),
     show_picker: pickers::show_picker,
     close_input_picker: pickers::close_input_picker,
     request_select_dropdown: pickers::request_select_dropdown,

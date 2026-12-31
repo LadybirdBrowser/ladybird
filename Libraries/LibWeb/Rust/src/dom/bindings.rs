@@ -5155,7 +5155,6 @@ pub fn document_is_cookie_averse(cx: impl OnMainThread, document: &NodeCell) -> 
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
-/// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
 pub fn document_browsing_context(cx: impl OnMainThread, document: &NodeCell) -> Option<BrowsingContextRef> {
     node(cx, document).document_core().browsing_context()
 }

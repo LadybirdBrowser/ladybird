@@ -189,13 +189,6 @@ HTML::Window* BrowsingContext::active_window()
     return m_core.window_proxy->window().ptr();
 }
 
-// https://html.spec.whatwg.org/multipage/browsers.html#active-window
-HTML::Window const* BrowsingContext::active_window() const
-{
-    // A browsing context's active window is its WindowProxy object's [[Window]] internal slot value.
-    return m_core.window_proxy->window().ptr();
-}
-
 HTML::WindowProxy* BrowsingContext::window_proxy()
 {
     return m_core.window_proxy.ptr();
@@ -204,11 +197,6 @@ HTML::WindowProxy* BrowsingContext::window_proxy()
 HTML::WindowProxy const* BrowsingContext::window_proxy() const
 {
     return m_core.window_proxy.ptr();
-}
-
-void BrowsingContext::set_active_window(GC::Ref<HTML::Window> window)
-{
-    m_core.window_proxy->set_window(window);
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#determining-the-creation-sandboxing-flags

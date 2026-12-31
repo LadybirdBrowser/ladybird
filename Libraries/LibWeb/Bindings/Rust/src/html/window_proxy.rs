@@ -27,7 +27,8 @@ use libjs_rust::api::{
 };
 use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
-use libweb_rust::dom::event_target::EVENT_TARGET_IS_WINDOW;
+use libweb_rust::dom::event_target::{EVENT_TARGET_IS_WINDOW, EventTargetCell};
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::window_proxy::WindowProxyCore;
 
 use crate::bindings::conversions::{
@@ -42,7 +43,7 @@ use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::bindings::world_realms::realm_of_world_for_window;
 use crate::bindings::wrapper::{main_world_wrapper, preserve_wrapper, wrap_wrappable_in_realm};
 use crate::bindings::wrapper_world::WrapperWorld;
-use crate::dom::document::CppDocument;
+use crate::dom::document::{CppDocument, document_of};
 use crate::html::cross_origin::{
     CrossOriginObject, cross_origin_get, cross_origin_get_own_property_helper, cross_origin_own_property_keys,
     cross_origin_property_fallback, cross_origin_security_error, cross_origin_set, is_platform_object_same_origin,
@@ -278,6 +279,17 @@ pub unsafe extern "C" fn web_html_create_window_proxy_object_in_no_realm(window_
     let object = create_window_proxy_object(vm, vm.empty_realm(), window_proxy);
     // SAFETY: Guaranteed by the caller, and the object is a live cell.
     unsafe { WindowProxyCore::of(window_proxy).set_object(object.as_non_null().cast()) };
+}
+
+/// Sets the [[Window]] of the WindowProxy of the document's browsing context.
+pub(super) fn set_active_window(document: &NodeCell, window: &EventTargetCell) {
+    let window_proxy = document_of(Vm::of_this_thread(), document)
+        .browsing_context()
+        .and_then(|browsing_context| browsing_context.as_browsing_context_ref().window_proxy())
+        .expect("the document has a browsing context, which has a WindowProxy");
+    // SAFETY: The browsing context keeps its WindowProxy alive, and the event target is a live Window, whose cell
+    //         starts where its EventTarget does.
+    unsafe { web_html_window_proxy_set_window(window_proxy, Some(NonNull::from(window).cast()), None) };
 }
 
 /// Sets the [[Window]] of the WindowProxy and of those of the other wrapper worlds, and retargets their exotic objects at

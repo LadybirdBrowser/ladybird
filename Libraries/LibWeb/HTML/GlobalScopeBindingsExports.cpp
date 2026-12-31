@@ -30,8 +30,6 @@ static Window& as_window(DOM::EventTarget* target)
 }
 
 extern "C" {
-bool web_html_window_associated_document_is_sandboxed_from_modals(DOM::EventTarget*);
-size_t web_html_event_loop_termination_nesting_level();
 void web_html_window_page_did_request_alert(DOM::EventTarget*, FlatPtr message);
 bool web_html_window_page_did_request_confirm(DOM::EventTarget*, FlatPtr message);
 bool web_html_window_page_did_request_prompt(DOM::EventTarget*, FlatPtr message, FlatPtr default_, FlatPtr* result);
@@ -50,16 +48,6 @@ void web_html_remote_window_origin(RemoteWindow const&, void* origin, void (*on_
 void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
-}
-
-bool web_html_window_associated_document_is_sandboxed_from_modals(DOM::EventTarget* target)
-{
-    return has_flag(as_window(target).associated_document().active_sandboxing_flag_set(), SandboxingFlagSet::SandboxedModals);
-}
-
-size_t web_html_event_loop_termination_nesting_level()
-{
-    return main_thread_event_loop().termination_nesting_level();
 }
 
 void web_html_window_page_did_request_alert(DOM::EventTarget* target, FlatPtr message)
