@@ -26,6 +26,11 @@ fn decodes_aac_lc() {
 }
 
 #[test]
+fn aac_output_stops_at_the_mp4_edit_end() {
+    with_decoder(platform_aac_decoding::aac_output_stops_at_the_mp4_edit_end);
+}
+
+#[test]
 fn discarded_output_is_dropped() {
     with_decoder(platform_aac_decoding::discarded_output_is_dropped);
 }

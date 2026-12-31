@@ -9,6 +9,7 @@
 use super::*;
 use crate::tests::read_test_file;
 use crate::tests::streams::*;
+use ak::time::Duration;
 use libaudio_rust::channel_map::ChannelMap;
 use libmedia_rust::incrementally_populated_stream::IncrementallyPopulatedStream;
 
@@ -114,4 +115,65 @@ fn decoding_an_entire_stream_refuses_audio_past_the_size_limit() {
 
     let refused = decode_with_limit(DECODED_BYTE_COUNT - size_of::<f32>());
     assert_eq!(refused.err().unwrap().category(), DecoderErrorCategory::Memory);
+}
+
+#[test]
+fn mp4_sample_table_already_excludes_the_final_mp3_padding() {
+    // stts gives the final 1152-sample packet only 1006 ticks, ending exactly at the edit boundary.
+    let stream = load_test_file("mp3-short-final-sample.mp4");
+    let demuxer = crate::tests::streams::create_demuxer(&stream);
+    let track = demuxer.get_tracks_for_type(TrackType::Audio).unwrap().remove(0);
+    let mut reader = demuxer.create_context_for_track(&track).unwrap();
+    let first = reader.get_next_sample_for_track().unwrap();
+    assert_eq!(first.presentation_timestamp().to_time_units(1, 44100), -1105);
+    assert_eq!(first.presented_duration().to_time_units(1, 44100), 47);
+    let middle = reader.get_next_sample_for_track().unwrap();
+    assert_eq!(middle.presented_duration(), middle.duration());
+    let last = reader.get_next_sample_for_track().unwrap();
+    assert_eq!(last.duration().to_time_units(1, 44100), 1006);
+    assert_eq!(last.presented_end_timestamp(), Duration::from_milliseconds(50));
+    let _installed_decoders = install_audio_decoders_for_test();
+    let stream: Arc<dyn MediaStream> = stream;
+    let decoded = decode_entire_audio_stream(&stream, None, usize::MAX).unwrap();
+    assert_eq!(decoded.channels[0].len(), 2205);
+}
+
+#[test]
+fn aac_edit_excludes_priming_and_the_unused_part_of_the_final_packet() {
+    let path = "aac-priming.m4a";
+    let stream = load_test_file(path);
+    let demuxer = crate::tests::streams::create_demuxer(&stream);
+    assert_eq!(
+        demuxer.total_duration().unwrap(),
+        ak::time::Duration::from_milliseconds(50)
+    );
+    let track = demuxer.get_tracks_for_type(TrackType::Audio).unwrap().remove(0);
+    let mut reader = demuxer.create_context_for_track(&track).unwrap();
+    let first = reader.get_next_sample_for_track().unwrap();
+    assert_eq!(first.presentation_timestamp().to_time_units(1, 44100), -1024);
+    assert_eq!(first.presented_duration(), Duration::zero());
+    for _ in 0..2 {
+        assert_eq!(
+            reader
+                .get_next_sample_for_track()
+                .unwrap()
+                .duration()
+                .to_time_units(1, 44100),
+            1024
+        );
+    }
+    let last = reader.get_next_sample_for_track().unwrap();
+    assert_eq!(last.presented_duration().to_time_units(1, 44100), 157);
+    assert_eq!(last.presented_end_timestamp(), Duration::from_milliseconds(50));
+
+    let _installed_decoders = install_audio_decoders_for_test();
+    if crate::decoders::registry::audio_decoder_capabilities(track.parsed_codec()).is_none() {
+        libmedia_rust::test_support::skip_unless_decoders_are_required("No system AAC decoder");
+        return;
+    }
+    let stream: Arc<dyn MediaStream> = stream;
+    let decoded = decode_entire_audio_stream(&stream, None, usize::MAX).unwrap();
+    assert_eq!(decoded.channels[0].len(), 2205);
+    assert!(decoded.channels[0][..32].iter().any(|sample| sample.abs() > 0.08));
+    crate::tests::streams::decode_audio(path, 44100, 1, 2205, None, None);
 }
