@@ -24,12 +24,15 @@ use libwebcommon_rust::fetch::mime::extract_mime_type;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::Event;
 use crate::fetch::body::{ProcessBodyIncrementally, incrementally_read};
+use crate::fetch::fetching::{
+    BodyIntent, FetchAlgorithms, ProcessResponse, ProcessResponseSteps, UseParallelQueue, fetch,
+};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::requests::{CppRequest, InitiatorType, materialize};
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
@@ -38,14 +41,6 @@ use crate::html::fetch_client::FetchClient;
 use crate::html::fetching::create_a_potential_cors_request;
 use crate::html::message_event::{MessageEvent, MessageEventInit};
 use crate::platform::timer::CppTimer;
-
-unsafe extern "C" {
-    fn web_html_event_source_fetch(
-        settings_object: *mut c_void,
-        request: *mut c_void,
-        event_source: *mut c_void,
-    ) -> *mut c_void;
-}
 
 /// The processBodyChunk, the processEndOfBody and the processBodyError with which an EventSource reads the body of
 /// its response.
@@ -63,6 +58,28 @@ impl ProcessBodyIncrementally for ResponseBodySteps {
     fn process_end_of_body(&self, _: &Vm) {}
 
     fn process_body_error(&self, _: &Vm) {}
+}
+
+/// The processResponse of the fetch of an EventSource.
+#[derive(Trace)]
+struct EventSourceResponse(Ref<EventSource>);
+
+impl ProcessResponse for EventSourceResponse {
+    fn process_response(&self, vm: &Vm, response: &CppResponseView) {
+        // FIXME: If the response is CORS cross-origin, we must use its internal response to query any of its data. See:
+        //        https://github.com/whatwg/html/issues/9355
+        EventSource::process_response(self.0, vm, &response.unsafe_response());
+    }
+}
+
+/// The processEventSourceEndOfBody of the fetch of an EventSource.
+#[derive(Trace)]
+struct EventSourceEndOfBody(Ref<EventSource>);
+
+impl ProcessResponse for EventSourceEndOfBody {
+    fn process_response(&self, vm: &Vm, response: &CppResponseView) {
+        EventSource::process_event_source_end_of_body(self.0, vm, response);
+    }
 }
 
 /// The dictionary EventSourceInit of HTML/EventSource.idl.
@@ -302,26 +319,26 @@ impl EventSource {
     }
 
     fn fetch(this: Ref<Self>, request: &CppRequest) {
-        // SAFETY: The settings object, the request and this are live, and LibWeb returns a live fetch controller.
-        let fetch_controller = unsafe {
-            CppFetchController::from_raw(web_html_event_source_fetch(
-                settings_object_of_realm(Vm::of_this_thread(), this.realm).as_ptr(),
-                request.as_ptr(),
-                cell_into_abi(this),
-            ))
+        let vm = Vm::of_this_thread();
+        let algorithms = FetchAlgorithms {
+            process_response: Some(ProcessResponseSteps::new(vm, EventSourceResponse(this))),
+            process_response_end_of_body: Some(ProcessResponseSteps::new(vm, EventSourceEndOfBody(this))),
+            ..FetchAlgorithms::new(BodyIntent::DeliverStreamToConsumerAgent)
         };
+        let settings_object = settings_object_of_realm(vm, this.realm);
+        let fetch_controller = fetch(&settings_object, request, &algorithms, UseParallelQueue::No);
         this.fetch_controller.replace(Some(fetch_controller));
     }
 
     // https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource
-    pub(crate) fn process_event_source_end_of_body(this: Ref<Self>, vm: &Vm, response: CppResponseView) {
+    fn process_event_source_end_of_body(this: Ref<Self>, vm: &Vm, response: &CppResponseView) {
         if !response.describe().is_network_error() {
             Self::reestablish_the_connection(this, vm);
         }
     }
 
     // https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource
-    pub(crate) fn process_response(this: Ref<Self>, vm: &Vm, response_view: CppResponseView) {
+    fn process_response(this: Ref<Self>, vm: &Vm, response_view: &CppResponseView) {
         let response = response_view.describe();
         let content_type_is_text_event_stream = || {
             extract_mime_type(&*response.header_list.borrow()).is_some_and(|content_type| {

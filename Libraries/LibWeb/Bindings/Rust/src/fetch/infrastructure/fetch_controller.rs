@@ -28,6 +28,11 @@ unsafe extern "C" {
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),
     );
+    fn web_fetch_controller_set_fetch_ended_steps(
+        controller: *mut c_void,
+        cell: *mut c_void,
+        steps: unsafe extern "C" fn(*mut c_void),
+    );
     fn web_fetch_controller_report_timing(controller: *mut c_void, global_settings_object: *mut c_void);
     fn web_fetch_controller_response_arrived(controller: *mut c_void) -> bool;
     fn web_fetch_controller_did_read_body_to_end(controller: *mut c_void) -> bool;
@@ -161,6 +166,13 @@ impl CppFetchController {
         let cell = pending_steps(vm, captures, steps);
         // SAFETY: The fetch controller and the cell are live.
         unsafe { web_fetch_controller_set_stop_steps(self.as_ptr(), cell, run_pending_steps) };
+    }
+
+    /// Sets the steps to run, once, when the fetch engine is done with the fetch, if there is nothing left to stop.
+    pub(crate) fn set_fetch_ended_steps<C: Trace + Clone + 'static>(&self, vm: &Vm, captures: C, steps: fn(&Vm, C)) {
+        let cell = pending_steps(vm, captures, steps);
+        // SAFETY: The fetch controller and the cell are live.
+        unsafe { web_fetch_controller_set_fetch_ended_steps(self.as_ptr(), cell, run_pending_steps) };
     }
 
     pub(crate) fn has_report_timing_steps(&self) -> bool {

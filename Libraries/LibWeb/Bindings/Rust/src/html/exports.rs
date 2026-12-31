@@ -20,7 +20,6 @@ use liburl_rust::FfiOrigin;
 use libweb_rust::bindings_hooks::{BindingsHooks, SecurityHooks, register_bindings_hooks};
 
 use super::broadcast_channel::{BROADCAST_CHANNEL_MESSAGE_CLASS, BroadcastChannel, BroadcastChannelMessage};
-use super::event_source::EventSource;
 use super::image_bitmap::ImageBitmap;
 use super::message_port::MessagePort;
 use super::navigable;
@@ -45,7 +44,6 @@ use crate::css::highlight_registry;
 use crate::dom::event::EventInit;
 use crate::dom::event_hooks;
 use crate::dom::mutation_observer;
-use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::html::port_channel::give_up_on_parked_end;
 use crate::html::structured_serialize::cpp::SerializedTransferRecord;
 use crate::html::structured_serialize::message_record::MessageRecord;
@@ -405,34 +403,4 @@ pub unsafe extern "C" fn web_window_queue_posted_message(
         };
         queue_posted_message(vm, posted_message);
     }
-}
-
-/// The Gfx::DecodedImageFrame of the output bitmap of the context, which stays valid until the output bitmap changes,
-/// or null for none.
-/// https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_event_source_process_response(
-    event_source: &InterfaceCell,
-    response: &LentCppCell<cpp_class::ResponseView>,
-) {
-    let vm = event_source.vm();
-    let (event_source, response) = (
-        event_source.object::<EventSource>(),
-        CppResponseView::from_lent(response),
-    );
-    EventSource::process_response(event_source, vm, response);
-}
-
-/// https://html.spec.whatwg.org/multipage/server-sent-events.html#dom-eventsource
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_event_source_process_response_end_of_body(
-    event_source: &InterfaceCell,
-    response: &LentCppCell<cpp_class::ResponseView>,
-) {
-    let vm = event_source.vm();
-    let (event_source, response) = (
-        event_source.object::<EventSource>(),
-        CppResponseView::from_lent(response),
-    );
-    EventSource::process_event_source_end_of_body(event_source, vm, response);
 }

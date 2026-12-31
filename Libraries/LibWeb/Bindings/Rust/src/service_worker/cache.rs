@@ -12,24 +12,27 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
+use libfetch_rust::infrastructure::http::request::ServiceWorkersMode;
 use libfetch_rust::infrastructure::http::response::ResponseType;
 use libhttp_rust::header_list::HeaderList;
 use libjs_rust::api::{
     Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, PropertyKey, Realm, Throw,
-    Trace, Value, Visitor, Vm,
+    Trace, Value, Vm,
 };
 
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::interface::{
-    Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap,
-};
+use crate::bindings::global_object::is_service_worker_global_scope;
+use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{deferred_invoke, get_promise_for_wait_for_all};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
+use crate::fetch::body::{ProcessBody, fully_read};
+use crate::fetch::fetching::{
+    self, BodyIntent, FetchAlgorithms, ProcessResponse, ProcessResponseSteps, UseParallelQueue,
+};
 use crate::fetch::headers::Guard;
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::bodies::CppBody;
@@ -45,10 +48,6 @@ use crate::streams::readable_stream_default_reader::ReadableStreamDefaultReader;
 use crate::webidl::quota_exceeded_error;
 
 unsafe extern "C" {
-    fn web_service_worker_request_method_is_get(request: *mut c_void) -> bool;
-    fn web_service_worker_request_url_is_http_or_https(request: *mut c_void) -> bool;
-    fn web_service_worker_request_opt_out_of_service_workers_if_needed(request: *mut c_void);
-    fn web_service_worker_fetch(settings_object: *mut c_void, request: *mut c_void, fetch: *mut c_void) -> *mut c_void;
     fn web_service_worker_cache_query(
         settings_object: *mut c_void,
         callback: NonNull<c_void>,
@@ -59,14 +58,11 @@ unsafe extern "C" {
         ignore_method: bool,
         ignore_vary: bool,
     );
-    /// `cache_object` is the Cache object of the request response list, which LibWeb keeps alive until the Hub has the
-    /// operations.
     fn web_service_worker_cache_batch(
         settings_object: *mut c_void,
         callback: NonNull<c_void>,
         cache_id: u64,
-        cache_object: *mut c_void,
-        operations: *const FfiCacheBatchOperation,
+        operations: *const FfiCacheBatchOperation<'_>,
         operation_count: usize,
     );
     /// Has the Hub told that the Cache object is gone, so that it can let go of a request response list that no name
@@ -74,15 +70,17 @@ unsafe extern "C" {
     safe fn web_service_worker_cache_object_was_collected(object_id: u64);
 }
 
-/// A cache batch operation, as LibWeb takes it. Its response is null for a "delete" operation.
+/// A cache batch operation, as LibWeb takes it. Its response is null for a "delete" operation, and its body for a
+/// response without one.
 #[repr(C)]
-struct FfiCacheBatchOperation {
+struct FfiCacheBatchOperation<'a> {
     r#type: u8,
     ignore_search: bool,
     ignore_method: bool,
     ignore_vary: bool,
     request: *mut c_void,
     response: *mut c_void,
+    body: Option<&'a ak::Span<'a, u8>>,
 }
 
 // https://w3c.github.io/ServiceWorker/#dictdef-cachequeryoptions
@@ -93,21 +91,19 @@ pub(crate) struct CacheQueryOptions {
     pub(crate) ignore_vary: bool,
 }
 
-/// The associated request of the result of invoking the initial value of Request as constructor with the request info
-/// as its argument, or what that throws.
-pub(crate) fn construct_request(vm: &Vm, realm: Gc<Realm>, request_info: &RequestInfo) -> WebIdlResult<CppRequest> {
-    Request::new_object(vm, realm, request_info, RequestInit::default())
-        .map(|request_object| materialize(request_object.request()))
+/// The result of invoking the initial value of Request as constructor with the request info as its argument, or what
+/// that throws.
+pub(crate) fn construct_request(vm: &Vm, realm: Gc<Realm>, request_info: &RequestInfo) -> WebIdlResult<Ref<Request>> {
+    let request_object = Request::new_object(vm, realm, request_info, RequestInit::default())?;
+    Ok(allocate(vm, |_| request_object))
 }
 
-fn method_is_get(request: &CppRequest) -> bool {
-    // SAFETY: The request is live.
-    unsafe { web_service_worker_request_method_is_get(request.as_ptr()) }
+fn method_is_get(request: Ref<Request>) -> bool {
+    request.request().method == b"GET"
 }
 
-fn url_is_http_or_https(request: &CppRequest) -> bool {
-    // SAFETY: The request is live.
-    unsafe { web_service_worker_request_url_is_http_or_https(request.as_ptr()) }
+fn url_is_http_or_https(request: Ref<Request>) -> bool {
+    matches!(request.request().url().scheme(), "http" | "https")
 }
 
 /// Calls `callback` with each field-value of the Vary headers of the header list until it returns false, and returns
@@ -162,29 +158,13 @@ enum CacheBatchOperationType {
     Put,
 }
 
-/// The request of a cache batch operation: that of a Request object, which the batch reads when it runs, or one of
-/// LibFetch's C++ fetch engine.
-#[derive(Clone)]
-enum CacheBatchOperationRequest {
-    Object(Ref<Request>),
-    Engine(CppRequest),
-}
-
-// SAFETY: The Request object is the only cell this refers to.
-unsafe impl Trace for CacheBatchOperationRequest {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        if let Self::Object(request) = self {
-            request.trace(visitor);
-        }
-    }
-}
-
 // https://w3c.github.io/ServiceWorker/#dfn-cache-batch-operation
 #[derive(Clone, Trace)]
 struct CacheBatchOperation {
     #[gc(untraced)]
     r#type: CacheBatchOperationType,
-    request: CacheBatchOperationRequest,
+    /// The Request object of the request, which the batch reads when it runs.
+    request: Ref<Request>,
     response: Option<CppResponseView>,
     options: CacheQueryOptions,
 }
@@ -340,16 +320,14 @@ impl Cache {
             // 1. If request is a Request object, then:
             Some(RequestInfo::Request(request)) => {
                 // 1. Set r to request’s request.
-                let inner_request = materialize(request.request());
-
                 // 2. If r’s method is not `GET` and options.ignoreMethod is false, return a promise resolved with an
                 //    empty array.
-                if !method_is_get(&inner_request) && !options.ignore_method {
+                if !method_is_get(request) && !options.ignore_method {
                     promise.resolve(vm, empty_array(vm, realm));
                     return;
                 }
 
-                Some(inner_request)
+                Some(request)
             }
             // 2. Else if request is a string, then:
             Some(request @ RequestInfo::USVString(_)) => {
@@ -368,15 +346,7 @@ impl Cache {
 
         // 5. Run these substeps in parallel:
         // NB: The Hub runs the substeps.
-        query(
-            vm,
-            realm,
-            cache.cache_id,
-            promise,
-            query_kind,
-            inner_request.as_ref(),
-            options,
-        );
+        query(vm, realm, cache.cache_id, promise, query_kind, inner_request, options);
     }
 
     // https://w3c.github.io/ServiceWorker/#cache-add
@@ -440,11 +410,9 @@ impl Cache {
         for request in requests.values().iter() {
             if let RequestInfo::Request(request) = request {
                 // 1. Let r be request’s request.
-                let inner_request = materialize(request.request());
-
                 // 2. If r’s url’s scheme is not one of "http" and "https", or r’s method is not `GET`, return a
                 //    promise rejected with a TypeError.
-                if !url_is_http_or_https(&inner_request) || !method_is_get(&inner_request) {
+                if !url_is_http_or_https(*request) || !method_is_get(*request) {
                     promise.reject_with_exception(
                         vm,
                         Exception::type_error("Request must be a GET request with an HTTP(S) URL"),
@@ -461,7 +429,7 @@ impl Cache {
             promise,
             fetch_controllers: GcRefCell::new(Vec::new()),
             fetches_were_aborted: Cell::new(false),
-            request_list: RefCell::new(Vec::with_capacity(requests.len())),
+            request_list: GcRefCell::new(Vec::with_capacity(requests.len())),
             responses: GcRefCell::new(Vec::with_capacity(requests.len())),
         });
 
@@ -470,8 +438,8 @@ impl Cache {
             // 1. Let r be the associated request of the result of invoking the initial value of Request as constructor
             //    with request as its argument. If this throws an exception, return a promise rejected with that
             //    exception.
-            let inner_request = match construct_request(vm, realm, &request) {
-                Ok(inner_request) => inner_request,
+            let request_object = match construct_request(vm, realm, &request) {
+                Ok(request_object) => request_object,
                 Err(exception) => {
                     promise.reject_with_exception(vm, exception);
                     return;
@@ -479,7 +447,7 @@ impl Cache {
             };
 
             // 2. If r’s url’s scheme is not one of "http" and "https", then:
-            if !url_is_http_or_https(&inner_request) {
+            if !url_is_http_or_https(request_object) {
                 // 1. For each fetchController of fetchControllers, abort fetchController.
                 add_all.abort_fetches(realm);
 
@@ -490,15 +458,19 @@ impl Cache {
 
             // 3. If r’s client’s global object is a ServiceWorkerGlobalScope object, set request’s service-workers
             //    mode to "none".
-            // SAFETY: The request is live.
-            unsafe { web_service_worker_request_opt_out_of_service_workers_if_needed(inner_request.as_ptr()) };
+            // NB: The client of the request of a new Request object is the relevant settings object of this.
+            let inner_request = materialize(request_object.request());
+            if is_service_worker_global_scope(realm.global_object()) {
+                inner_request.set_service_workers_mode(ServiceWorkersMode::None);
+            }
 
             // 4. Add r to requestList.
-            // AD-HOC: A clone of r is added, matching other engines. Fetching r appends `Accept` and `Accept-Language`
-            //         headers to it, which a request that is later matched against the stored one does not have.
+            // AD-HOC: r is added as it was before the fetch, matching other engines. Fetching r appends `Accept` and
+            //         `Accept-Language` headers to it, which a request that is later matched against the stored one
+            //         does not have.
             let index = {
-                let mut request_list = add_all.request_list.borrow_mut();
-                request_list.push(inner_request.clone_request());
+                let mut request_list = add_all.request_list.borrow_mut(vm);
+                request_list.push(request_object);
                 add_all.responses.borrow_mut(vm).push(None);
                 request_list.len() - 1
             };
@@ -519,18 +491,15 @@ impl Cache {
                 }
 
                 // * Append the result of fetching r.
-                // NB: The fetch creates the response's body streams in the realm of the call, with
-                //     web_rust_service_worker_cache_create_body_stream().
-                let settings_object = settings_object_of_realm(vm, fetch.add_all.realm);
-                // SAFETY: The settings object, the request and the cell are live, and LibWeb returns a live fetch
-                //         controller.
-                let fetch_controller = unsafe {
-                    CppFetchController::from_raw(web_service_worker_fetch(
-                        settings_object.as_ptr(),
-                        fetch.request.as_ptr(),
-                        fetch.as_ptr().cast(),
-                    ))
+                let realm = fetch.add_all.realm;
+                let algorithms = FetchAlgorithms {
+                    process_response: Some(ProcessResponseSteps::new(vm, AddAllResponse(fetch))),
+                    body_stream_realm: Some(realm),
+                    ..FetchAlgorithms::new(BodyIntent::DeliverStreamToConsumerAgent)
                 };
+                let settings_object = settings_object_of_realm(vm, realm);
+                let fetch_controller =
+                    fetching::fetch(&settings_object, &fetch.request, &algorithms, UseParallelQueue::No);
                 fetch.add_all.fetch_controllers.borrow_mut(vm).push(fetch_controller);
 
                 // Note: The cache commit is allowed when the response’s body is fully received.
@@ -581,7 +550,7 @@ impl Cache {
                             // 2. Set operation’s type to "put".
                             r#type: CacheBatchOperationType::Put,
                             // 3. Set operation’s request to requestList[index].
-                            request: CacheBatchOperationRequest::Engine(request.clone()),
+                            request: *request,
                             // 4. Set operation’s response to response.
                             response: Some(response.clone()),
                             options: CacheQueryOptions::default(),
@@ -617,20 +586,17 @@ impl Cache {
         let realm = cx.realm();
 
         // 1. Let innerRequest be null.
-        // NB: The operation reads the request of a Request object when the batch runs, so that it has the headers that
-        //     script may change while the body of the response is read.
-        let (inner_request, operation_request) = match request {
+        // NB: The operation reads the request of the Request object when the batch runs, so that it has the headers
+        //     that script may change while the body of the response is read.
+        let inner_request = match request {
             // 2. If request is a Request object, then set innerRequest to request’s request.
-            RequestInfo::Request(request) => (
-                materialize(request.request()),
-                CacheBatchOperationRequest::Object(request),
-            ),
+            RequestInfo::Request(request) => request,
             // 3. Else:
             request @ RequestInfo::USVString(_) => {
                 // 1. Let requestObj be the result of invoking Request’s constructor with request as its argument. If
                 //    this throws an exception, return a promise rejected with exception.
                 match construct_request(vm, realm, &request) {
-                    Ok(inner_request) => (inner_request.clone(), CacheBatchOperationRequest::Engine(inner_request)),
+                    Ok(inner_request) => inner_request,
                     Err(exception) => {
                         promise.reject_with_exception(vm, exception);
                         return Ok(());
@@ -641,7 +607,7 @@ impl Cache {
 
         // 4. If innerRequest’s url’s scheme is not one of "http" and "https", or innerRequest’s method is not `GET`,
         //    return a promise rejected with a TypeError.
-        if !url_is_http_or_https(&inner_request) || !method_is_get(&inner_request) {
+        if !url_is_http_or_https(inner_request) || !method_is_get(inner_request) {
             promise.reject_with_exception(
                 vm,
                 Exception::type_error("Request must be a GET request with an HTTP(S) URL"),
@@ -705,7 +671,7 @@ impl Cache {
             // 14. Set operation’s type to "put".
             r#type: CacheBatchOperationType::Put,
             // 15. Set operation’s request to innerRequest.
-            request: operation_request,
+            request: inner_request,
             // 16. Set operation’s response to clonedResponse.
             // NB: The Hub caches responses of LibFetch's C++ fetch engine.
             response: Some(CppResponseView::materialize(&cloned_response)),
@@ -753,16 +719,14 @@ impl Cache {
             // 2. If request is a Request object, then:
             RequestInfo::Request(request) => {
                 // 1. Set r to request’s request.
-                let inner_request = materialize(request.request());
-
                 // 2. If r’s method is not `GET` and options.ignoreMethod is false, return a promise resolved with
                 //    false.
-                if !method_is_get(&inner_request) && !options.ignore_method {
+                if !method_is_get(request) && !options.ignore_method {
                     promise.resolve(vm, Value::from_bool(false));
                     return Ok(());
                 }
 
-                inner_request
+                request
             }
             // 3. Else if request is a string, then:
             request @ RequestInfo::USVString(_) => {
@@ -785,7 +749,7 @@ impl Cache {
             // 6. Set operation’s type to "delete".
             r#type: CacheBatchOperationType::Delete,
             // 7. Set operation’s request to r.
-            request: CacheBatchOperationRequest::Engine(inner_request),
+            request: inner_request,
             response: None,
             // 8. Set operation’s options to options.
             options,
@@ -822,16 +786,14 @@ impl Cache {
             // 1. If request is a Request object, then:
             Some(RequestInfo::Request(request)) => {
                 // 1. Set r to request’s request.
-                let inner_request = materialize(request.request());
-
                 // 2. If r’s method is not `GET` and options.ignoreMethod is false, return a promise resolved with an
                 //    empty array.
-                if !method_is_get(&inner_request) && !options.ignore_method {
+                if !method_is_get(request) && !options.ignore_method {
                     promise.resolve(vm, empty_array(vm, realm));
                     return Ok(());
                 }
 
-                Some(inner_request)
+                Some(request)
             }
             // 2. Else if request is a string, then:
             Some(request @ RequestInfo::USVString(_)) => {
@@ -856,7 +818,7 @@ impl Cache {
             self.cache_id,
             promise,
             QueryKind::Keys,
-            inner_request.as_ref(),
+            inner_request,
             options,
         );
         Ok(())
@@ -879,7 +841,7 @@ fn query(
     cache_id: u64,
     promise: StoredPromise,
     query_kind: QueryKind,
-    request: Option<&CppRequest>,
+    request: Option<Ref<Request>>,
     options: CacheQueryOptions,
 ) {
     let kind = match query_kind {
@@ -887,6 +849,7 @@ fn query(
         QueryKind::MatchAll | QueryKind::FirstMatch => ServiceWorkerRequestKind::CacheMatchAll,
     };
     let callback = add_pending_request(vm, promise, kind);
+    let request = request.map(|request| materialize(request.request()));
     // SAFETY: The realm is live, and so is the request, if there is one.
     unsafe {
         web_service_worker_cache_query(
@@ -894,7 +857,7 @@ fn query(
             callback.as_non_null().cast(),
             cache_id,
             query_kind as u8,
-            request.map_or(core::ptr::null_mut(), CppRequest::as_ptr),
+            request.as_ref().map_or(core::ptr::null_mut(), CppRequest::as_ptr),
             options.ignore_search,
             options.ignore_method,
             options.ignore_vary,
@@ -923,40 +886,118 @@ fn run_cache_job(vm: &Vm, job: CacheJobRef, result: CacheJobResult) {
         CacheJobResult::Undefined => ServiceWorkerRequestKind::CachePut,
         CacheJobResult::RemovedAnyItems => ServiceWorkerRequestKind::CacheDelete,
     };
-    let callback = add_pending_request(vm, job.promise, kind);
     let operations = job.operations.borrow();
-    let requests: Vec<CppRequest> = operations
-        .iter()
-        .map(|operation| match &operation.request {
-            CacheBatchOperationRequest::Object(request) => materialize(request.request()),
-            CacheBatchOperationRequest::Engine(request) => request.clone(),
-        })
-        .collect();
-    let ffi_operations: Vec<FfiCacheBatchOperation> = operations
-        .iter()
-        .zip(&requests)
-        .map(|(operation, request)| FfiCacheBatchOperation {
-            r#type: u8::from(operation.r#type == CacheBatchOperationType::Put),
-            ignore_search: operation.options.ignore_search,
-            ignore_method: operation.options.ignore_method,
-            ignore_vary: operation.options.ignore_vary,
-            request: request.as_ptr(),
-            response: operation
-                .response
-                .as_ref()
-                .map_or(core::ptr::null_mut(), CppResponseView::as_ptr),
-        })
-        .collect();
-    // SAFETY: The realm is live, and the requests and responses of the operations are live for the call.
-    unsafe {
-        web_service_worker_cache_batch(
-            settings_object_of_realm(Vm::of_this_thread(), job.realm).as_ptr(),
-            callback.as_non_null().cast(),
-            job.cache.cache_id,
-            job.cache.as_ptr().cast(),
-            ffi_operations.as_ptr(),
-            ffi_operations.len(),
-        );
+    let batch = CACHE_BATCH_CLASS.allocate(vm, |_| CacheBatch {
+        job,
+        kind,
+        requests: operations
+            .iter()
+            .map(|operation| materialize(operation.request.request()))
+            .collect(),
+        bodies: RefCell::new(vec![None; operations.len()]),
+        bodies_to_read: Cell::new(0),
+    });
+
+    // https://w3c.github.io/ServiceWorker/#cache-put
+    // 11.3. Set bodyReadPromise to the result of reading all bytes from reader.
+    // NB: The Hub holds the bytes of a cached response's body, so the body is read to its end here. An opaque filtered
+    //     response has no body, and the body of its internal response is cached.
+    for (index, operation) in operations.iter().enumerate() {
+        let response = operation.response.as_ref();
+        if let Some(body) = response.and_then(|response| response.unsafe_response().body()) {
+            batch.bodies_to_read.set(batch.bodies_to_read.get() + 1);
+            fully_read(vm, job.realm, &body, CacheBatchBody { batch, index }, job.realm);
+        }
+    }
+    if batch.bodies_to_read.get() == 0 {
+        batch.send(vm);
+    }
+}
+
+/// The operations of a cache job, whose response bodies are read before the Hub gets them.
+#[derive(Trace)]
+struct CacheBatch {
+    /// NB: The Cache object of the job is collected no earlier than the Hub has the batch.
+    job: CacheJobRef,
+    kind: ServiceWorkerRequestKind,
+    /// The request of each operation, as it was when the batch ran.
+    #[gc(untraced)]
+    requests: Vec<CppRequest>,
+    /// The bytes of the body of each operation's response, once they are read.
+    #[gc(untraced)]
+    bodies: RefCell<Vec<Option<Vec<u8>>>>,
+    #[gc(untraced)]
+    bodies_to_read: Cell<usize>,
+}
+
+static CACHE_BATCH_CLASS: EmbedderClass<CacheBatch> = EmbedderClass::new("CacheBatch");
+
+impl EmbedderValue for CacheBatch {
+    const CLASS: &'static EmbedderClass<Self> = &CACHE_BATCH_CLASS;
+}
+
+impl CacheBatch {
+    fn send(&self, vm: &Vm) {
+        let callback = add_pending_request(vm, self.job.promise, self.kind);
+        let operations = self.job.operations.borrow();
+        let bodies = self.bodies.take();
+        let bodies: Vec<Option<ak::Span<'_, u8>>> =
+            bodies.iter().map(|body| body.as_deref().map(ak::Span::new)).collect();
+        let ffi_operations: Vec<FfiCacheBatchOperation<'_>> = operations
+            .iter()
+            .zip(&self.requests)
+            .zip(&bodies)
+            .map(|((operation, request), body)| FfiCacheBatchOperation {
+                r#type: u8::from(operation.r#type == CacheBatchOperationType::Put),
+                ignore_search: operation.options.ignore_search,
+                ignore_method: operation.options.ignore_method,
+                ignore_vary: operation.options.ignore_vary,
+                request: request.as_ptr(),
+                response: operation
+                    .response
+                    .as_ref()
+                    .map_or(core::ptr::null_mut(), CppResponseView::as_ptr),
+                body: body.as_ref(),
+            })
+            .collect();
+        // SAFETY: The realm is live, and the requests, responses and bodies of the operations are live for the call.
+        unsafe {
+            web_service_worker_cache_batch(
+                settings_object_of_realm(vm, self.job.realm).as_ptr(),
+                callback.as_non_null().cast(),
+                self.job.cache.cache_id,
+                ffi_operations.as_ptr(),
+                ffi_operations.len(),
+            );
+        }
+    }
+}
+
+/// The processBody and the processBodyError of the body of the response of an operation of a batch.
+#[derive(Trace)]
+struct CacheBatchBody {
+    batch: Gc<EmbedderCell<CacheBatch>>,
+    #[gc(untraced)]
+    index: usize,
+}
+
+impl ProcessBody for CacheBatchBody {
+    fn process_body(&self, vm: &Vm, bytes: Vec<u8>) {
+        let batch = self.batch;
+        batch.bodies.borrow_mut()[self.index] = Some(bytes);
+        batch.bodies_to_read.set(batch.bodies_to_read.get() - 1);
+        if batch.bodies_to_read.get() == 0 {
+            batch.send(vm);
+        }
+    }
+
+    fn process_body_error(&self, vm: &Vm, _: Value) {
+        // NB: The Hub does not get the batch then, as this body is never read.
+        let job = self.batch.job;
+        with_temporary_execution_context_and_callbacks(job.realm, || {
+            job.promise
+                .reject_with_exception(vm, Exception::type_error("The body of the response could not be read"));
+        });
     }
 }
 
@@ -969,8 +1010,7 @@ struct AddAll {
     fetch_controllers: GcRefCell<Vec<CppFetchController>>,
     #[gc(untraced)]
     fetches_were_aborted: Cell<bool>,
-    #[gc(untraced)]
-    request_list: RefCell<Vec<CppRequest>>,
+    request_list: GcRefCell<Vec<Ref<Request>>>,
     /// The response that each fetch of requestList hands to processResponse, by index.
     responses: GcRefCell<Vec<Option<CppResponseView>>>,
 }
@@ -1011,35 +1051,17 @@ impl EmbedderValue for AddAllFetch {
     const CLASS: &'static EmbedderClass<Self> = &ADD_ALL_FETCH_CLASS;
 }
 
-/// A new ReadableStream in the realm of the addAll() call, for a body of the response of one of its fetches.
-///
-/// # Safety
-///
-/// `fetch` must be the live cell that web_service_worker_fetch() was given.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_cache_create_body_stream(fetch: NonNull<c_void>) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let fetch = unsafe { ADD_ALL_FETCH_CLASS.downcast(fetch) }.expect("LibWeb passes the cell of a fetch of addAll()");
-    cell_into_abi(allocate(Vm::of_this_thread(), |_| {
-        ReadableStream::new(fetch.add_all.realm)
-    }))
+#[derive(Trace)]
+struct AddAllResponse(Gc<EmbedderCell<AddAllFetch>>);
+
+impl ProcessResponse for AddAllResponse {
+    fn process_response(&self, vm: &Vm, response: &CppResponseView) {
+        process_response(vm, self.0, response);
+    }
 }
 
 /// processResponse of a fetch of addAll(), https://w3c.github.io/ServiceWorker/#cache-addAll
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_service_worker_cache_process_response(
-    fetch: *mut c_void,
-    response: &LentCppCell<cpp_class::ResponseView>,
-) {
-    let vm = response.vm();
-    let Some(fetch) = NonNull::new(fetch) else {
-        return;
-    };
-    // SAFETY: LibWeb passes the live cell that web_service_worker_fetch() was given.
-    let Some(fetch) = (unsafe { ADD_ALL_FETCH_CLASS.downcast(fetch) }) else {
-        return;
-    };
-    let response = CppResponseView::from_lent(response);
+fn process_response(vm: &Vm, fetch: Gc<EmbedderCell<AddAllFetch>>, response: &CppResponseView) {
     let add_all = fetch.add_all;
     let realm = add_all.realm;
     let response_promise = fetch.response_promise;
@@ -1087,7 +1109,7 @@ pub extern "C" fn web_rust_service_worker_cache_process_response(
         // NB: The response goes to the addAll() state, by the index of its request, and the promise is resolved
         //     with undefined.
         if let Some(slot) = add_all.responses.borrow_mut(vm).get_mut(fetch.index) {
-            *slot = Some(response);
+            *slot = Some(response.clone());
         }
         response_promise.resolve(vm, world::Value::UNDEFINED);
     });

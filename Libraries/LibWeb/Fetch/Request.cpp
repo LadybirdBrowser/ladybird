@@ -33,7 +33,7 @@ bool web_fetch_request_has_body(InfrastructureRequest const*);
 
 // Called by the Rust-started fetches of Bindings/Rust/src/html and Bindings/Rust/src/service_worker.
 void web_fetch_request_parsed_url(InfrastructureRequest const*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
-InfrastructureRequest* web_fetch_request_clone(InfrastructureRequest const*);
+void web_fetch_give_request_origin_of_wrapper_world(InfrastructureRequest&, URL::FFI::FfiOrigin const& world_origin);
 bool web_fetch_body_has_source(Infrastructure::Body*);
 Infrastructure::Body* web_fetch_body_create_with_stream(Infrastructure::Body*, Streams::ReadableStream*);
 Infrastructure::Body* web_fetch_body_clone(HTML::EnvironmentSettingsObject*, Infrastructure::Body*);
@@ -43,6 +43,14 @@ Infrastructure::Body* web_fetch_body_clone(HTML::EnvironmentSettingsObject*, Inf
 GC::Ref<Request> Request::create(NonnullRefPtr<InfrastructureRequest> request, Headers::Guard guard, GC::Ref<DOM::AbortSignal> signal, GC::Ptr<Infrastructure::Body> body)
 {
     return *web_rust_fetch_request_create(request.ptr(), to_underlying(guard), signal.ptr(), body.ptr());
+}
+
+// AD-HOC: See WrapperWorld::origin() in Bindings/Rust/src/bindings/wrapper_world.rs.
+void web_fetch_give_request_origin_of_wrapper_world(InfrastructureRequest& request, URL::FFI::FfiOrigin const& ffi_world_origin)
+{
+    auto world_origin = URL::RustIntegration::origin_from_ffi(ffi_world_origin);
+    if (request.origin().has<InfrastructureRequest::Origin>() && request.url().origin().is_same_origin(world_origin))
+        request.set_origin(move(world_origin));
 }
 
 using FFI::FfiRequest;
@@ -265,11 +273,6 @@ void web_fetch_request_parsed_url(InfrastructureRequest const* request, void* ur
     auto const& request_url = request->url();
     auto rust_url = request_url.to_rust();
     on_url(url, &rust_url);
-}
-
-InfrastructureRequest* web_fetch_request_clone(InfrastructureRequest const* request)
-{
-    return &request->clone().leak_ref();
 }
 
 bool web_fetch_body_has_source(Infrastructure::Body* body)

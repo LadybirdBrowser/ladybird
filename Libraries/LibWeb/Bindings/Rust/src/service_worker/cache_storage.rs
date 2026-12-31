@@ -99,7 +99,7 @@ impl CacheStorage {
             //    2. If r's method is not `GET` and options.ignoreMethod is false, return a promise resolved with an
             //       empty array.
             // NB: The Hub finds no response for such a request.
-            RequestInfo::Request(request) => materialize(request.request()),
+            RequestInfo::Request(request) => request,
             // 2. Else if request is a string, then:
             //    1. Set r to the associated request of the result of invoking the initial value of Request as
             //       constructor with request as its argument. If this throws an exception, return a promise rejected
@@ -133,6 +133,7 @@ impl CacheStorage {
         //             the [[Call]] internal method of match(request, options).)
         //    3. Return promise.
         let callback = add_pending_request(vm, promise, ServiceWorkerRequestKind::CacheStorageMatch);
+        let inner_request = materialize(inner_request.request());
         let cache_name = options.cache_name.as_ref().map(Utf16String::to_utf16);
         let (cache_name_pointer, cache_name_length) =
             cache_name.as_ref().map_or((core::ptr::null(), 0), |cache_name| {

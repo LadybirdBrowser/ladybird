@@ -30,10 +30,9 @@ enum class CreateResponseBodyTransferLease {
     No,
 };
 
-WEB_API GC::Ref<Infrastructure::FetchController> fetch(HTML::EnvironmentSettingsObject&, Infrastructure::Request&, Infrastructure::FetchAlgorithms const&, UseParallelQueue use_parallel_queue = UseParallelQueue::No, CreateResponseBodyTransferLease = CreateResponseBodyTransferLease::No);
-// Fetch, started by script, whose realm the steps create the response's body streams in. It may be that of another
-// world than the main one, which the settings object of its principal realm does not tell apart.
-WEB_API GC::Ref<Infrastructure::FetchController> fetch(HTML::EnvironmentSettingsObject&, Infrastructure::Request&, Infrastructure::FetchAlgorithms const&, GC::Ref<GC::Function<GC::Ref<Streams::ReadableStream>()>> create_body_stream_steps);
+// Script may see the response in the realm of another world than the main one, which the settings object does not tell
+// apart. The body streams of the response are created in the body stream realm then.
+WEB_API GC::Ref<Infrastructure::FetchController> fetch(HTML::EnvironmentSettingsObject&, Infrastructure::Request&, Infrastructure::FetchAlgorithms const&, UseParallelQueue use_parallel_queue = UseParallelQueue::No, CreateResponseBodyTransferLease = CreateResponseBodyTransferLease::No, GC::Ptr<GC::Cell> body_stream_realm = {});
 using ProcessResponseConsumeBodyFunction = GC::Function<Infrastructure::FetchAlgorithms::ProcessResponseConsumeBodyFunction::FunctionType>;
 // Runs the steps, the cell of a ProcessResponseConsumeBodySteps in Libraries/LibWeb/Bindings/Rust/src/fetch/fetching.rs.
 GC::Ref<ProcessResponseConsumeBodyFunction> create_process_response_consume_body(GC::Cell& steps);
