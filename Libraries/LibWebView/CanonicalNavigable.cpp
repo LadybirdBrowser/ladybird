@@ -1171,17 +1171,6 @@ void CanonicalNavigable::hand_pending_webdriver_commands_to(WebContentPage& new_
         view->move_pending_webdriver_commands_to_new_host({}, id(), *old_host, new_host);
 }
 
-static RefPtr<WebContentClient> lowest_process_hosting_only_tabs_like(CanonicalDocument const& document, BrowsingSession const& session)
-{
-    RefPtr<WebContentClient> process;
-    WebContentClient::for_each_client([&](WebContentClient& client) {
-        if (&client.session() == &session && client.is_available_for_reuse() && client.has_hosted_only_tabs_like(document) && (!process || client.child_id() < process->child_id()))
-            process = client;
-        return IterationDecision::Continue;
-    });
-    return process;
-}
-
 RefPtr<WebContentClient> CanonicalNavigable::preferred_process_for(CanonicalDocument const& document, Optional<DocumentCreator> const& creator) const
 {
     RefPtr<WebContentPage> page_holding_navigable = parent() ? reporting_page() : top_level_traversable().page_hosting(*this);
@@ -1216,7 +1205,7 @@ RefPtr<WebContentClient> CanonicalNavigable::preferred_process_for(CanonicalDocu
         && document.browsing_context().top_level_browsing_context().group()->browsing_context_set().size() == 1
         && !top_level_traversable().has_page_standing_in_for_lost_document()
         && Application::the().tabs_may_share_processes()) {
-        if (auto process = lowest_process_hosting_only_tabs_like(document, process_holding_navigable->session()))
+        if (auto process = WebContentClient::process_to_share_tabs_with(document, process_holding_navigable->session()))
             return process;
     }
 
@@ -1239,7 +1228,8 @@ RefPtr<WebContentClient> CanonicalNavigable::preferred_process_for(CanonicalDocu
     // initial about:blank's group. A noopener popup's initial about:blank came with the process of the document that
     // opened it, which hosts the popup only if all that it has hosted is tabs like it.
     if (!parent() && active_document().is_initial_about_blank() && active_document().origin().is_opaque() && !active_browsing_context().is_auxiliary() && &document.browsing_context() == &active_browsing_context()) {
-        return process_holding_navigable && !process_holding_navigable->has_hosted_documents_unlike(document) ? process_holding_navigable : nullptr;
+        if (process_holding_navigable && process_holding_navigable->can_reuse_for_first_document_of_tab(document))
+            return process_holding_navigable;
     }
 
     return nullptr;

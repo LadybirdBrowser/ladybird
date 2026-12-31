@@ -115,74 +115,6 @@ void WebContentClient::close_worker_agent(Web::PageId page_id, Web::HTML::Worker
         WorkerAgentManager::the().close_worker_agent(*this, agent_id, owner_token);
 }
 
-void WebContentClient::note_hosted_document(CanonicalDocument const& document)
-{
-    // NB: An about:blank document starts out empty, and its origin is that of a document the process already hosts or
-    //     an opaque one that nothing else can script.
-    if (m_has_hosted_more_than_tabs_of_one_origin || Web::HTML::url_matches_about_blank(document.creation_url()))
-        return;
-
-    auto const& origin = document.origin();
-    if (document.may_share_a_process_with_tabs_of_its_origin()) {
-        if (!m_origin_of_hosted_tabs.has_value()) {
-            m_origin_of_hosted_tabs = origin;
-            m_hosted_tabs_are_origin_keyed = document.relevant_global_object().agent().agent_cluster_is_origin_keyed();
-        }
-        if (has_hosted_only_tabs_of_the_site_of(document)) {
-            if (origin != *m_origin_of_hosted_tabs)
-                m_has_hosted_tabs_of_more_than_one_origin_of_a_site = true;
-            return;
-        }
-    } else if (!document.is_top_level() && m_origin_of_hosted_tabs.has_value()) {
-        // NB: A data: URL iframe is hosted in the process of the document that made it, and holds only what that
-        //     document already had.
-        if (origin.is_opaque()) {
-            if (document.creation_url().scheme() == "data"sv)
-                return;
-        } else if (m_hosted_tabs_are_origin_keyed ? origin.is_same_origin(*m_origin_of_hosted_tabs) : origin.is_same_site(*m_origin_of_hosted_tabs)) {
-            return;
-        }
-    }
-
-    m_has_hosted_more_than_tabs_of_one_origin = true;
-    m_origin_of_hosted_tabs.clear();
-}
-
-static bool tabs_of_a_site_share_processes()
-{
-    return Application::settings().tab_settings().tab_processes == TabProcesses::PerSite;
-}
-
-bool WebContentClient::has_hosted_only_tabs_like(CanonicalDocument const& document) const
-{
-    if (tabs_of_a_site_share_processes())
-        return has_hosted_only_tabs_of_the_site_of(document);
-    return !m_has_hosted_tabs_of_more_than_one_origin_of_a_site && m_origin_of_hosted_tabs == document.origin()
-        && m_hosted_tabs_are_origin_keyed == document.relevant_global_object().agent().agent_cluster_is_origin_keyed();
-}
-
-bool WebContentClient::has_hosted_documents_unlike(CanonicalDocument const& document) const
-{
-    if (m_has_hosted_more_than_tabs_of_one_origin)
-        return true;
-    // NB: The user may want no tabs to share a process, which makes every other tab unlike the tabs of a process.
-    if (Application::settings().tab_settings().tab_processes == TabProcesses::PerTab)
-        return m_origin_of_hosted_tabs.has_value();
-    if (tabs_of_a_site_share_processes())
-        return m_origin_of_hosted_tabs.has_value() && !has_hosted_only_tabs_of_the_site_of(document);
-    return m_origin_of_hosted_tabs.has_value() && !has_hosted_only_tabs_like(document);
-}
-
-// NB: An origin-keyed tab keeps apart from the other origins of its site, so its site is just its origin.
-bool WebContentClient::has_hosted_only_tabs_of_the_site_of(CanonicalDocument const& document) const
-{
-    if (!m_origin_of_hosted_tabs.has_value() || m_hosted_tabs_are_origin_keyed != document.relevant_global_object().agent().agent_cluster_is_origin_keyed())
-        return false;
-    if (m_hosted_tabs_are_origin_keyed)
-        return *m_origin_of_hosted_tabs == document.origin();
-    return m_origin_of_hosted_tabs->is_same_site(document.origin());
-}
-
 bool WebContentClient::hosts_an_environment_with_storage_key(Web::StorageAPI::StorageKey const& storage_key)
 {
     bool hosts_one = false;
@@ -329,6 +261,11 @@ Optional<WebContentClient&> WebContentClient::client_for_compositor_context_id(W
     return client;
 }
 
+bool WebContentClient::may_read_local_files() const
+{
+    return m_has_hosted_local_file_content;
+}
+
 bool WebContentClient::can_host(CanonicalDocument const& document, ProcessUse process_use) const
 {
     if (process_use == ProcessUse::New && !m_isolation_key.has_value())
@@ -428,6 +365,61 @@ RefPtr<WebContentClient> WebContentClient::process_hosting_extension(IsolationKe
             process = client;
             return IterationDecision::Break;
         }
+        return IterationDecision::Continue;
+    });
+    return process;
+}
+
+void WebContentClient::did_host_document(CanonicalDocument const& document)
+{
+    VERIFY(IsolationKey::allows_hosting(m_isolation_key, document));
+
+    // The process makes the document's requests through the RequestServer of the document's top-level site.
+    m_request_server_site_bindings.bind_sites_of(document);
+    if (auto site = URL::Site::serialize_for_partitioning(document.origin()); site.has_value())
+        did_host_document_of_site(site.release_value());
+
+    if (m_tab_sharing.has<CannotShareTabs>() || Web::HTML::url_matches_about_blank(document.creation_url()))
+        return;
+    if (document.may_share_a_process_with_tabs_of_its_origin()) {
+        if (m_tab_sharing.has<OnlyBlankDocuments>())
+            m_tab_sharing = document.origin();
+        else if (auto const* origin = m_tab_sharing.get_pointer<URL::Origin>(); origin && *origin != document.origin())
+            m_tab_sharing = TabsOfSeveralOrigins {};
+        return;
+    }
+
+    // NB: The key already accounts for the site of a frame, including a data: frame made by the tab.
+    if (!m_tab_sharing.has<OnlyBlankDocuments>() && !document.is_top_level() && (!document.origin().is_opaque() || document.creation_url().scheme() == "data"sv))
+        return;
+    m_tab_sharing = CannotShareTabs {};
+}
+
+bool WebContentClient::can_share_tabs_with(CanonicalDocument const& document) const
+{
+    if (!m_isolation_key.has_value() || m_isolation_key != document.isolation_key() || !document.may_share_a_process_with_tabs_of_its_origin())
+        return false;
+
+    auto const setting = Application::settings().tab_settings().tab_processes;
+    auto const* origin = m_tab_sharing.get_pointer<URL::Origin>();
+    if (setting == TabProcesses::PerSite)
+        return origin || m_tab_sharing.has<TabsOfSeveralOrigins>();
+    return setting == TabProcesses::PerOrigin && origin && *origin == document.origin();
+}
+
+bool WebContentClient::can_reuse_for_first_document_of_tab(CanonicalDocument const& document) const
+{
+    return m_tab_sharing.has<OnlyBlankDocuments>() ? can_reuse_for(document) : can_share_tabs_with(document);
+}
+
+RefPtr<WebContentClient> WebContentClient::process_to_share_tabs_with(CanonicalDocument const& document, BrowsingSession const& session)
+{
+    RefPtr<WebContentClient> process;
+    for_each_client([&](WebContentClient& client) {
+        if (&client.session() != &session || !client.is_available_for_reuse())
+            return IterationDecision::Continue;
+        if (client.can_share_tabs_with(document) && (!process || client.child_id() < process->child_id()))
+            process = client;
         return IterationDecision::Continue;
     });
     return process;
@@ -1226,11 +1218,6 @@ bool WebContentClient::renderers_may_synthesize_input_for_testing()
     // The internals object dispatches input as though the user produced it.
     return Application::web_content_options().is_test_mode == IsTestMode::Yes
         || Application::web_content_options().expose_internals_object == ExposeInternalsObject::Yes;
-}
-
-bool WebContentClient::may_read_local_files() const
-{
-    return m_has_hosted_local_file_content;
 }
 
 Messages::WebContentClient::DidRequestAllCookiesWebdriverResponse WebContentClient::did_request_all_cookies_webdriver(URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context)
@@ -2539,17 +2526,6 @@ void WebContentClient::request_webrtc_client_connection(IPC::ChannelEnd<WebRTCCl
     if (auto result = launch_webrtc_client_process(*this, client); result.is_error())
         warnln("Unable to launch a WebRTCClient: {}", result.error());
     did_change_activity();
-}
-
-void WebContentClient::did_host_document(CanonicalDocument const& document)
-{
-    VERIFY(IsolationKey::allows_hosting(m_isolation_key, document));
-
-    // The process makes the document's requests through the RequestServer of the document's top-level site.
-    m_request_server_site_bindings.bind_sites_of(document);
-    if (auto site = URL::Site::serialize_for_partitioning(document.origin()); site.has_value())
-        did_host_document_of_site(site.release_value());
-    note_hosted_document(document);
 }
 
 void WebContentClient::did_host_document_of_site(Utf16String site)
