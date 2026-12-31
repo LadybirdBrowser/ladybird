@@ -30,6 +30,7 @@
 #include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
+#include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/NavigationLoader.h>
 #include <LibWebView/NavigationParamsCreation.h>
 #include <LibWebView/RequestServerManager.h>
@@ -281,7 +282,6 @@ bool NavigationLoader::attempt_to_populate_the_history_entrys_document(Canonical
         m_source_origin = source->client_context->origin;
     else if (m_request.source_snapshot_params.fetch_client.has_value())
         m_source_origin = m_request.history_entry.document_state.initiator_origin;
-    m_creator_origin = m_request.history_entry.document_state.initiator_origin;
     m_population_completion_steps = move(completion_steps);
     m_navigation_params_creation = population_page.start_creating_navigation_params(navigable, m_request, m_expected_ongoing_navigation, initiator, allow_POST, may_read_local_file, entry.document_state->held_extension_uuid, [weak_this = make_weak_ptr()](NavigationPopulationResult result) {
         if (weak_this)
@@ -1022,6 +1022,8 @@ Web::HTML::NavigationPopulation NavigationLoader::take_population()
             .about_base_url = move(params.about_base_url),
             .content = content.release_value(),
         };
+        if (m_populated_document)
+            ExtensionContentScripts::add_to_document(*m_populated_document, document->initialization, m_document_state->initiator);
         if (m_response_body_request)
             m_response_body_was_handed_off = true;
         if (!document->content.has<Web::HTML::NavigationErrorPage>())

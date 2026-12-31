@@ -20,7 +20,6 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionRegistry.h>
-#include <LibWebView/NavigationLoader.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
@@ -59,30 +58,27 @@ static Optional<URL::Origin> fallback_origin(Web::HTML::DocumentInitialization c
     return document.origin.is_opaque() ? document.origin.precursor_origin() : document.origin;
 }
 
-void add_to_population(WebContentPage& page, NavigationLoader const& loader, CanonicalDocument* populated_document, Web::HTML::NavigationPopulation& population)
+void add_to_document(CanonicalDocument& document, Web::HTML::DocumentInitialization& initialization, Optional<DocumentCreator> const& initiator)
 {
-    if (!population.document.has_value() || !populated_document || populated_document->id() != population.document->initialization.document_id)
+    if (document.is_the_browsers_own() || document.id() != initialization.document_id)
         return;
-    auto& document = *population.document;
-    if (populated_document->is_the_browsers_own())
-        return;
-    auto& initialization = document.initialization;
 
     auto const& extensions = Application::extension_registry().extensions();
     if (extensions.is_empty())
         return;
-    auto navigable = page.traversable().find(population.navigable_id);
-    if (!navigable.has_value())
+    auto* navigable = document.navigable();
+    if (!navigable || !document.host())
         return;
+    auto& page = *document.host();
 
     auto principal_url = principal_url_of(*navigable, initialization.origin);
     if (!navigable->parent() && Web::HTML::url_matches_about_blank(initialization.creation_url)
-        && !initialization.origin.is_opaque() && loader.creator_origin() == initialization.origin)
+        && !initialization.origin.is_opaque() && initiator.has_value() && initiator->origin == initialization.origin)
         principal_url = URL::Parser::basic_parse(initialization.origin.serialize());
     auto fallback_url = fallback_origin(initialization).map([](auto const& origin) { return origin.serialize(); }).value_or(String {});
     HashTable<u64> extensions_with_content_scripts;
     for (auto const& extension : extensions) {
-        if (!may_put_content_into(*extension, page, *populated_document))
+        if (!may_put_content_into(*extension, page, document))
             continue;
         if (auto scripts = extension->content_scripts_of_document(initialization.creation_url, principal_url, fallback_url, !navigable->parent(), page.client().is_private()); scripts.has_value()) {
             initialization.content_scripts.append(scripts.release_value());
@@ -95,7 +91,7 @@ void add_to_population(WebContentPage& page, NavigationLoader const& loader, Can
                 extensions_with_content_scripts.set(extension->user_script_serial());
         }
     }
-    populated_document->did_get_content_scripts(move(extensions_with_content_scripts));
+    document.did_get_content_scripts(move(extensions_with_content_scripts));
 }
 
 // The documents that extensions put scripts into, with the load serials of those extensions. A document that went away

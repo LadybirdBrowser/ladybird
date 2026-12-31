@@ -83,16 +83,11 @@ public:
     Optional<URL::URL const&> url_awaited_from_server() const;
     RefPtr<WebContentPage> const& page_to_populate() const { return m_page_to_populate; }
     RefPtr<CanonicalDocument> take_populated_document();
-    CanonicalDocument const* populated_document() const { return m_populated_document; }
-    CanonicalDocument* populated_document() { return m_populated_document; }
     // Whether the completed population left historyEntry's document null.
     bool creates_no_document() const { return !m_document_content.has_value(); }
     void cancel();
     // The origin of the document that started the navigation, if any.
     Optional<URL::Origin> const& source_origin() const { return m_source_origin; }
-    // The origin of the document that created the history entry, which stays the same however often the entry is
-    // populated.
-    Optional<URL::Origin> const& creator_origin() const { return m_creator_origin; }
 
     // Building the response's descriptor left the end of its WebDriver BiDi events, in the context given, to the
     // process that takes the result. The loader reports that end as a fetch error if it lets go of the response first.
@@ -197,7 +192,6 @@ private:
     bool m_source_snapshot_has_transient_activation { false };
     Optional<Web::PageId> m_source_page_id;
     Optional<URL::Origin> m_source_origin;
-    Optional<URL::Origin> m_creator_origin;
     RefPtr<CanonicalDocumentState> m_document_state;
     RefPtr<CanonicalDocument> m_populated_document;
     RefPtr<WebContentPage> m_page_to_populate;
