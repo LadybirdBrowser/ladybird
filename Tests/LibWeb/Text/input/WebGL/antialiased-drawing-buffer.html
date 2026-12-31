@@ -131,5 +131,19 @@
         gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
         gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, 1, 1, 0);
         println(`copyTexImage2D without a read buffer: ${names[gl.getError()]}`);
+
+        for (const version of ["webgl", "webgl2"]) {
+            const canvas = document.createElement("canvas");
+            const gl = canvas.getContext(version, { antialias: true });
+            const matchesSamples = isAntialiased => gl.getContextAttributes().antialias === isAntialiased;
+            const isAntialiased = gl.getParameter(gl.SAMPLES) > 0;
+            gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+            println(`${version}: antialias matches SAMPLES: ${matchesSamples(isAntialiased)}`);
+            const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+            println(`framebuffer still bound: ${status === gl.FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT}`);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            canvas.width = 8;
+            println(`after a resize: ${matchesSamples(gl.getParameter(gl.SAMPLES) > 0)}, ${names[gl.getError()]}`);
+        }
     });
 </script>

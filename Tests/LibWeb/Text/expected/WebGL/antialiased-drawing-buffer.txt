@@ -24,3 +24,9 @@ drawImage of the canvas: partly covered pixels: false
 getError: NO_ERROR
 readPixels without a read buffer: INVALID_OPERATION
 copyTexImage2D without a read buffer: INVALID_OPERATION
+webgl: antialias matches SAMPLES: true
+framebuffer still bound: true
+after a resize: true, NO_ERROR
+webgl2: antialias matches SAMPLES: true
+framebuffer still bound: true
+after a resize: true, NO_ERROR

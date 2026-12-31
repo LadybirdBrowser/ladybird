@@ -19,12 +19,12 @@ use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, Realm, RecordedCe
 use super::buffer_source::{NumberList, list_bytes};
 use super::canvas::texture_image_frame;
 use super::constants::{
-    GL_BROWSER_DEFAULT_WEBGL, GL_BYTE, GL_CONTEXT_LOST_WEBGL, GL_DRAW_FRAMEBUFFER, GL_FLOAT, GL_HALF_FLOAT,
-    GL_HALF_FLOAT_OES, GL_INT, GL_INT_2_10_10_10_REV, GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE,
-    GL_MAX_3D_TEXTURE_SIZE, GL_MAX_ARRAY_TEXTURE_LAYERS, GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,
+    GL_BROWSER_DEFAULT_WEBGL, GL_BYTE, GL_CONTEXT_LOST_WEBGL, GL_DRAW_FRAMEBUFFER, GL_FLOAT, GL_FRAMEBUFFER,
+    GL_HALF_FLOAT, GL_HALF_FLOAT_OES, GL_INT, GL_INT_2_10_10_10_REV, GL_INVALID_ENUM, GL_INVALID_OPERATION,
+    GL_INVALID_VALUE, GL_MAX_3D_TEXTURE_SIZE, GL_MAX_ARRAY_TEXTURE_LAYERS, GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,
     GL_MAX_CUBE_MAP_TEXTURE_SIZE, GL_MAX_DRAW_BUFFERS, GL_MAX_TEXTURE_SIZE, GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS,
-    GL_MAX_UNIFORM_BUFFER_BINDINGS, GL_MAX_VERTEX_ATTRIBS, GL_NO_ERROR, GL_READ_FRAMEBUFFER, GL_SHORT, GL_TEXTURE_2D,
-    GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_NEGATIVE_Z,
+    GL_MAX_UNIFORM_BUFFER_BINDINGS, GL_MAX_VERTEX_ATTRIBS, GL_NO_ERROR, GL_READ_FRAMEBUFFER, GL_SAMPLES, GL_SHORT,
+    GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_NEGATIVE_Z,
     GL_TEXTURE_CUBE_MAP_POSITIVE_X, GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, GL_UNSIGNED_BYTE, GL_UNSIGNED_INT,
     GL_UNSIGNED_INT_2_10_10_10_REV, GL_UNSIGNED_SHORT,
 };
@@ -220,6 +220,8 @@ pub(crate) struct ContextState {
     #[gc(untraced)]
     pub(crate) actual_context_parameters: WebGLContextAttributes,
     #[gc(untraced)]
+    antialiasing_of_drawing_buffer: Cell<Option<bool>>,
+    #[gc(untraced)]
     pub(crate) supported_opengl_extensions: RefCell<Vec<Vec<u8>>>,
 
     #[gc(untraced)]
@@ -340,6 +342,7 @@ impl ContextState {
             dropped_objects: RefCell::new(Vec::new()),
             context_creation_parameters: parameters.context_attributes,
             actual_context_parameters: parameters.context_attributes,
+            antialiasing_of_drawing_buffer: Cell::new(None),
             supported_opengl_extensions: RefCell::new(parameters.supported_opengl_extensions),
             error: Cell::new(GL_NO_ERROR),
             context_lost: Cell::new(false),
@@ -406,9 +409,40 @@ impl ContextState {
             drawing_buffer_dimension(canvas_size.width),
             drawing_buffer_dimension(canvas_size.height),
         );
+        self.antialiasing_of_drawing_buffer.set(None);
         if !self.context_lost.get() {
             self.count_drawing_buffer(canvas_size);
         }
+    }
+
+    /// GL decides this each time that it creates a drawing buffer.
+    pub(crate) fn is_drawing_buffer_antialiased(&self) -> bool {
+        if !self.context_creation_parameters.antialias {
+            return false;
+        }
+        if let Some(is_antialiased) = self.antialiasing_of_drawing_buffer.get() {
+            return is_antialiased;
+        }
+        let target = if self.is_webgl2() {
+            GL_DRAW_FRAMEBUFFER
+        } else {
+            GL_FRAMEBUFFER
+        };
+        let bound_framebuffer = self
+            .draw_framebuffer_binding
+            .get()
+            .and_then(|framebuffer| framebuffer.parent().handle(self).ok());
+        if bound_framebuffer.is_some() {
+            self.proxy.bind_framebuffer(target, 0);
+        }
+        let mut samples = [0];
+        self.proxy.get_integerv_robust_angle(GL_SAMPLES, 1, &mut samples);
+        if let Some(framebuffer) = bound_framebuffer {
+            self.proxy.bind_framebuffer(target, framebuffer);
+        }
+        let is_antialiased = samples[0] > 0;
+        self.antialiasing_of_drawing_buffer.set(Some(is_antialiased));
+        is_antialiased
     }
 
     /// Counts the memory of a drawing buffer for a canvas of the size towards the next collection.
@@ -1072,6 +1106,7 @@ impl ContextState {
             self.proxy.destroy_context();
             return false;
         }
+        self.antialiasing_of_drawing_buffer.set(None);
         self.count_drawing_buffer(self.canvas.bitmap_size());
         self.supported_opengl_extensions.replace(supported_opengl_extensions);
         self.enabled_extensions
