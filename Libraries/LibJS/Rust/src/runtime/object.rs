@@ -5486,7 +5486,7 @@ impl Object {
             self.set_indexed_array_like_size_field(new_size);
         } else if new_size < old_size {
             if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
-                let length = self.indexed_dictionary().truncate(new_size);
+                let length = self.indexed_dictionary().truncate(old_size, new_size);
                 self.set_indexed_array_like_size_field(length);
                 return length == new_size;
             }
