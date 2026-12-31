@@ -207,7 +207,7 @@ fn note_membership_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
         .push(element);
 }
 
-pub(super) fn has_pending_top_layer_changes(document: NodeRef) -> bool {
+pub(crate) fn has_pending_top_layer_changes(document: NodeRef) -> bool {
     top_layer_lists(document).is_some_and(|lists| !lists.pending_membership_changes.is_empty())
 }
 

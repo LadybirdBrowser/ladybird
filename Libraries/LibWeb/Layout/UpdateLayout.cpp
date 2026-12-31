@@ -40,27 +40,21 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
 {
     return {
         .context = this,
-        .document_facts = [](void* context, Layout::BegunRead const*) -> Layout::RustFFI::FfiLayoutUpdateDocumentFacts {
+        .host_facts = [](void* context) -> Layout::RustFFI::FfiLayoutUpdateHostFacts {
             auto& document = *static_cast<Document*>(context);
             auto navigable = document.navigable();
             bool document_is_active = navigable && navigable->active_document().ptr() == &document;
             auto viewport_rect = document_is_active ? navigable->viewport_rect() : CSSPixelRect {};
             return {
                 .document_is_active = document_is_active,
-                .document_needs_layout_tree_build = document.layout_node_arena_if_created() && Layout::RustFFI::render_state_layout_tree_update_marks_need_build(document.layout_node_arena_if_created()->host()),
-                .top_layer_work_pending = RustFFI::rust_dom_document_has_pending_top_layer_changes(&document),
                 .should_collect_devtools_layout_data = document.page().client().has_active_devtools_client(),
-                .document_in_quirks_mode = document.in_quirks_mode(),
-                .document_in_limited_quirks_mode = document.in_limited_quirks_mode(),
-                .document_svg_fills_viewport = document.is_decoded_svg() || (document_is_active && is_shown_by_embed_or_object(*navigable)),
+                .is_shown_by_embed_or_object = document_is_active && is_shown_by_embed_or_object(*navigable),
                 .suppresses_viewport_scrolling = document_is_active && navigable->container_suppresses_viewport_scrolling(),
                 .force_dark_enabled = document_is_active && navigable->force_dark_enabled(),
                 .viewport_inline_size_raw = viewport_rect.width().raw_value(),
                 .viewport_block_size_raw = viewport_rect.height().raw_value(),
                 // NB: The popup of an extension is as big as its content, which its layout measures.
                 .measures_content_inline_size = document_is_active && navigable->is_top_level_traversable() && document.page().is_extension_popup(),
-                .document_style_node = document.style_node_id().value(),
-                .has_stale_list_item_counters = RustFFI::rust_dom_document_has_stale_list_item_counters(&document),
             }; },
         .prepare_layout_tree_build = [](void* context, Layout::BegunRead const* read, bool may_create_viewport) -> u64 {
             auto& document = *static_cast<Document*>(context);

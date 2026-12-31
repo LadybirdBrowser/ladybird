@@ -113,10 +113,14 @@ pub extern "C" fn rust_dom_document_has_pending_list_item_renumbers(document: En
     has_pending_list_item_renumbers(document)
 }
 
+pub(crate) fn has_stale_list_item_counters(document: NodeRef) -> bool {
+    list_item_renumbers(document).is_some_and(|renumbers| !renumbers.stale.borrow().is_empty())
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_has_stale_list_item_counters(document: EntryNode<'_>) -> bool {
     let (_, document) = document.enter();
-    list_item_renumbers(document).is_some_and(|renumbers| !renumbers.stale.borrow().is_empty())
+    has_stale_list_item_counters(document)
 }
 
 fn is_list_owner(node: NodeRef) -> bool {
@@ -433,8 +437,7 @@ pub(super) fn pending_tree_build_may_reconcile_stale_list_above(
     };
     let stale = renumbers.stale.borrow();
     if stale.is_empty()
-        || !layout_node_arena_host(document, false)
-            .is_some_and(|host| render_state_layout_tree_update_marks_need_build(host))
+        || !layout_node_arena_host(document, false).is_some_and(render_state_layout_tree_update_marks_need_build)
     {
         return false;
     }
