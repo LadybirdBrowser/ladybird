@@ -405,7 +405,15 @@ function iterateCharacters(string) {
     }
     return count;
 }
-for (const string of ["hello", "éÆ", "雪", "\ud800", "😃a\udc00é", "a".repeat(2048)]) {
+for (const string of [
+    "hello",
+    "éÆ",
+    "雪",
+    "\ud800",
+    "😃a\udc00é",
+    "雪\ud83d😃\udc00\uffff".repeat(12),
+    "a".repeat(2048),
+]) {
     for (let i = 0; i < 100; ++i) {
         if (iterateCharacters(string) !== string.length) throw new Error("length");
     }

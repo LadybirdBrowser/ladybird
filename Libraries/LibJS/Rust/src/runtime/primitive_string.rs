@@ -362,7 +362,7 @@ impl PrimitiveString {
         if let Ok(byte) = u8::try_from(unit) {
             return vm.single_latin1_character_string(byte);
         }
-        Self::create(vm, Utf16String::from_utf16(&[unit]))
+        Self::create_from_nontrivial_fly_string(vm, &Utf16FlyString::from_utf16(&[unit]))
     }
 
     /// Creates a string of ASCII characters.
@@ -929,7 +929,15 @@ impl PrimitiveString {
             .cmp(&other.utf16_string_view().as_ak_view())
     }
 
-    pub fn code_unit_at(&self, mut index: usize) -> u16 {
+    #[inline]
+    pub fn code_unit_at(&self, index: usize) -> u16 {
+        if let Some(string) = self.resolved_utf16_string() {
+            return Utf16View::of_string(string).code_unit_at(index);
+        }
+        self.unresolved_code_unit_at(index)
+    }
+
+    fn unresolved_code_unit_at(&self, mut index: usize) -> u16 {
         // OPTIMIZATION: A single read only needs one leaf. Descend iteratively, so a deep
         //               rope cannot overflow the stack. Resolve on repeated access so scans
         //               can read the remaining code units from flat storage.
