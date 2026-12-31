@@ -217,18 +217,23 @@ impl Array {
         Self::create_from(vm, realm, &elements.values())
     }
 
-    /// CreateArrayFromList for the `count` elements from index `start` of `source`, which is packed or has none.
-    pub(crate) fn create_from_packed_range(
+    /// Copy the `count` dense elements from index `start` of `source`, preserving holes.
+    pub(crate) fn create_from_dense_range(
         vm: &Vm,
         realm: Gc<Realm>,
         source: &Object,
         start: u32,
         count: u32,
     ) -> Gc<Array> {
+        if source.indexed_storage_kind() == IndexedStorageKind::Holey {
+            let array = Self::create(vm, realm, 0, None).must();
+            array.set_dense_slice(source, start, count);
+            return array;
+        }
         Self::create_with_elements(vm, realm, |defer_gc| {
             // SAFETY: Only the elements of the new array are written.
             unsafe {
-                source.with_packed_or_no_elements(|elements| {
+                source.with_dense_elements(|elements| {
                     let range = start as usize..(start + count) as usize;
                     NewElements::packed(vm, defer_gc, &[&elements[range]])
                 })
@@ -737,7 +742,7 @@ pub(crate) fn sort_items_with_comparator<'vm>(
 pub(crate) fn copy_packed_array_abstract_operation(vm: &Vm) -> ThrowCompletionOr<Value> {
     let realm = vm.current_realm().expect("a builtin runs in a realm");
     let array = vm.argument(0).as_object();
-    Ok(Value::from_object(Array::create_from_packed_range(
+    Ok(Value::from_object(Array::create_from_dense_range(
         vm,
         realm,
         &array,

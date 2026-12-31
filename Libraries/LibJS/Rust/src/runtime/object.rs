@@ -5561,41 +5561,29 @@ impl Object {
         self.set_indexed_array_like_size_field(new_size);
     }
 
-    pub fn indexed_append_packed_elements_of(&self, source: &Object) {
-        self.append_packed_range(source, 0, source.indexed_packed_elements_span_size());
-    }
-
     /// Replace the elements of a distinct result object with a slice of dense storage.
     pub(crate) fn set_dense_slice(&self, source: &Object, start: u32, count: u32) {
         assert!(!core::ptr::eq(self, source));
         self.free_indexed_elements();
-        if source.indexed_storage_kind() == IndexedStorageKind::Packed {
-            self.append_packed_range(source, start, count);
-            return;
-        }
-
-        // Deletions can leave a mostly empty buffer. Let the usual growth rules pick the
-        // representation of the copy, and skip any holes beyond the allocated elements.
-        let end = start.checked_add(count).expect("a slice fits in the source array");
-        for index in start..end.min(source.indexed_packed_element_count()) {
-            let value = source.indexed_element(index);
-            if !value.is_empty() {
-                self.indexed_put(index - start, value, DEFAULT_ATTRIBUTES);
-            }
+        // NB: Unallocated indices are all holes. Copy only the part that exists.
+        let available = source.indexed_packed_element_count().saturating_sub(start);
+        if available > 0 {
+            self.append_dense_range(source, start, count.min(available));
         }
         self.set_indexed_array_like_size(count as usize);
     }
 
-    fn append_packed_range(&self, source: &Object, start: u32, values_size: u32) {
+    pub fn indexed_append_dense_elements_of(&self, source: &Object) {
+        self.append_dense_range(source, 0, source.indexed_array_like_size());
+    }
+
+    fn append_dense_range(&self, source: &Object, start: u32, values_size: u32) {
         assert!(
             start
                 .checked_add(values_size)
-                .is_some_and(|end| end <= source.indexed_packed_elements_span_size())
+                .is_some_and(|end| end <= source.indexed_packed_element_count())
         );
-        assert!(matches!(
-            self.indexed_storage_kind(),
-            IndexedStorageKind::None | IndexedStorageKind::Packed
-        ));
+        assert_ne!(self.indexed_storage_kind(), IndexedStorageKind::Dictionary);
         assert!(values_size <= u32::MAX - self.indexed_array_like_size());
 
         if values_size == 0 {
@@ -5606,7 +5594,7 @@ impl Object {
         let new_size = old_size + values_size;
         self.ensure_indexed_elements(new_size);
 
-        // SAFETY: The source range is within its packed elements and the destination has room
+        // SAFETY: The source range is within its allocated elements and the destination has room
         // for the whole range. Even for a self-append the destination starts past the source.
         unsafe {
             core::ptr::copy_nonoverlapping(
@@ -5616,7 +5604,9 @@ impl Object {
             );
             value_storage::remember_range(self.indexed_elements.get().add(old_size as usize), values_size as usize);
         }
-        self.indexed_storage_kind.set(IndexedStorageKind::Packed);
+        if self.indexed_storage_kind() != IndexedStorageKind::Holey {
+            self.indexed_storage_kind.set(source.indexed_storage_kind());
+        }
         self.set_indexed_array_like_size_field(new_size);
     }
 
@@ -5830,7 +5820,7 @@ impl Object {
         let elements = MarkedVec::new(vm);
         // SAFETY: Copying the elements runs no code.
         unsafe {
-            self.with_indexed_packed_elements_from(0, |values| elements.extend_from_slice(&values[..count as usize]));
+            self.with_dense_elements(|values| elements.extend_from_slice(&values[..count as usize]));
         }
         elements
     }
@@ -5841,31 +5831,19 @@ impl Object {
         self.indexed_packed_element_count()
     }
 
-    /// Calls `visit` with the elements of the packed storage from `start` on.
+    /// Visit the allocated part of dense storage. Empty values represent holes.
     ///
     /// # Safety
-    /// `visit` must not run code that could write the indexed storage of the object.
-    pub(crate) unsafe fn with_indexed_packed_elements_from<R>(
-        &self,
-        start: u32,
-        visit: impl FnOnce(&[Value]) -> R,
-    ) -> R {
-        let count = self.indexed_packed_elements_span_size();
-        // SAFETY: The count is within the elements buffer, which the caller does not write while it visits it.
-        let elements = unsafe { ak::slice_from_raw_parts(self.indexed_elements.get(), count as usize) };
-        visit(&elements[start.min(count) as usize..])
-    }
-
-    /// with_indexed_packed_elements_from() for all elements, also of an object that has none.
-    ///
-    /// # Safety
-    /// As for with_indexed_packed_elements_from().
-    pub(crate) unsafe fn with_packed_or_no_elements<R>(&self, visit: impl FnOnce(&[Value]) -> R) -> R {
-        if self.indexed_storage_kind() == IndexedStorageKind::None {
+    /// `visit` must not write the storage or run code that might do so.
+    pub(crate) unsafe fn with_dense_elements<R>(&self, visit: impl FnOnce(&[Value]) -> R) -> R {
+        assert_ne!(self.indexed_storage_kind(), IndexedStorageKind::Dictionary);
+        let count = self.indexed_packed_element_count();
+        if count == 0 {
             return visit(&[]);
         }
-        // SAFETY: The caller guarantees what this requires.
-        unsafe { self.with_indexed_packed_elements_from(0, visit) }
+        // SAFETY: The count is within the buffer, which the caller does not write.
+        let elements = unsafe { ak::slice_from_raw_parts(self.indexed_elements.get(), count as usize) };
+        visit(elements)
     }
 
     /// Calls `change` with the allocated elements of dense storage to change in place, and remembers them all for the
@@ -5949,12 +5927,9 @@ impl Object {
         self.set_indexed_element(index, value);
     }
 
-    /// Splices packed storage, or that of an empty object without storage
-    /// yet, which starts packed like a first append makes it, whose ordinary
-    /// property operations the caller has established have no observable
-    /// effects. Storage growth never collects, and `items` must come from
-    /// outside this object's storage.
-    pub(crate) fn splice_packed_indexed_elements(
+    /// Move the tail of a dense array and insert items from outside its storage.
+    /// The caller has ruled out observable property operations.
+    pub(crate) fn splice_indexed_elements(
         &self,
         start: u32,
         delete_count: u32,
@@ -5968,8 +5943,9 @@ impl Object {
             self.make_room_for_indexed_storage();
             self.indexed_storage_kind.set(IndexedStorageKind::Packed);
         }
-        assert_eq!(self.indexed_storage_kind(), IndexedStorageKind::Packed);
+        assert_ne!(self.indexed_storage_kind(), IndexedStorageKind::Dictionary);
         let old_size = self.indexed_array_like_size();
+        assert_eq!(self.indexed_packed_element_count(), old_size);
         assert!(start <= old_size && delete_count <= old_size - start);
         let item_count = items.len();
         let new_size = u32::try_from(u64::from(old_size - delete_count) + item_count as u64)

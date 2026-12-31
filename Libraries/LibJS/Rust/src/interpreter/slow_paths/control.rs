@@ -194,7 +194,7 @@ pub fn array_append(
                     || is_packed_unmapped_arguments(realm, &source))
                 && source.indexed_packed_element_count() <= u32::MAX - lhs_size
             {
-                lhs_array.indexed_append_packed_elements_of(&source);
+                lhs_array.indexed_append_dense_elements_of(&source);
                 return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
             }
 
