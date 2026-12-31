@@ -658,8 +658,7 @@ impl StringPrototype {
         let end = clamp_to_index(position, string_length);
 
         // 9. Let searchLength be the length of searchStr.
-        let search_view = search_string.utf16_string_view();
-        let search_length = search_view.length_in_code_units();
+        let search_length = search_string.length_in_utf16_code_units();
 
         // 10. If searchLength = 0, return true.
         if search_length == 0 {
@@ -675,11 +674,9 @@ impl StringPrototype {
         let start = end - search_length;
 
         // 13. Let substring be the substring of S from start to end.
-        let substring_view = string.utf16_string_view().substring_view(start, end - start);
-
         // 14. If substring is searchStr, return true.
         // 15. Return false.
-        substring_view == search_view
+        string.substring_equals(start, &search_string)
     }
 
     // 22.1.3.8 String.prototype.includes ( searchString [ , position ] ), https://tc39.es/ecma262/#sec-string.prototype.includes
@@ -2139,8 +2136,7 @@ impl StringPrototype {
         let start = clamp_to_index(position, string_length);
 
         // 9. Let searchLength be the length of searchStr.
-        let search_view = search_string.utf16_string_view();
-        let search_length = search_view.length_in_code_units();
+        let search_length = search_string.length_in_utf16_code_units();
 
         // 10. If searchLength = 0, return true.
         if search_length == 0 {
@@ -2156,11 +2152,9 @@ impl StringPrototype {
         }
 
         // 13. Let substring be the substring of S from start to end.
-        let substring_view = string.utf16_string_view().substring_view(start, end - start);
-
         // 14. If substring is searchStr, return true.
         // 15. Return false.
-        substring_view == search_view
+        string.substring_equals(start, &search_string)
     }
 
     // 22.1.3.25 String.prototype.substring ( start, end ), https://tc39.es/ecma262/#sec-string.prototype.substring

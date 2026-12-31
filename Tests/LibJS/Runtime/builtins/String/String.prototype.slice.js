@@ -45,3 +45,19 @@ test("UTF-16", () => {
     expect(s.slice(0, 1)).toBe("\ud83d");
     expect(s.slice(0, 2)).toBe("😀");
 });
+
+test("slicing across repetitions and concatenations", () => {
+    const pattern = "abc雪\udc00\ud800";
+    const string = pattern.repeat(1024);
+    expect(string.slice(600, 606)).toBe(pattern);
+    expect(string.substring(607, 604)).toBe("\udc00\ud800a");
+    expect(string.substr(605, 14)).toBe("\ud800" + pattern + pattern + "a");
+    expect(string.slice(600, 3600)).toBe(pattern.repeat(500));
+    expect(string.slice(603, 3603)).toBe((pattern.slice(3) + pattern.slice(0, 3)).repeat(500));
+
+    const left = "hello".repeat(256);
+    const right = "world".repeat(256);
+    expect(left.concat(right).slice(3, 10)).toBe("lohello");
+    expect(left.concat(right).slice(-8)).toBe("rldworld");
+    expect(left.concat(right).slice(left.length - 2, left.length + 2)).toBe("lowo");
+});

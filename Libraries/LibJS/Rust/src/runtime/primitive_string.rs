@@ -706,6 +706,38 @@ impl PrimitiveString {
         Self::create_from_part_of_string(vm, string, code_unit_offset, code_unit_length)
     }
 
+    /// Return the part that contains this entire range, if there is one.
+    #[inline(never)]
+    fn containing_piece(&self, offset: usize, length: usize) -> Option<(Gc<Self>, usize)> {
+        if self.has_deferred_kind(DeferredKind::Repeated) {
+            let pattern = self.repeated_pattern();
+            let period = pattern.length_in_utf16_code_units();
+            let start = offset % period;
+            return (length <= period - start).then_some((pattern, start));
+        }
+        let (left, right) = self.halves_without_ropes()?;
+        let boundary = left.length_in_utf16_code_units();
+        if offset >= boundary {
+            return Some((right, offset - boundary));
+        }
+        (length <= boundary - offset).then_some((left, offset))
+    }
+
+    pub(super) fn substring_equals(&self, offset: usize, other: &Self) -> bool {
+        let length = other.length_in_utf16_code_units();
+        let piece;
+        let (source, offset) = if matches!(self.deferred_kind(), DeferredKind::Rope | DeferredKind::Repeated)
+            && let Some((part, start)) = self.containing_piece(offset, length)
+        {
+            piece = part;
+            (&*piece, start)
+        } else {
+            (self, offset)
+        };
+        core::ptr::eq(source, other)
+            || source.utf16_string_view().substring_view(offset, length) == other.utf16_string_view()
+    }
+
     /// The part of `string` that create_from_substring() did not copy out of it. It is neither empty nor all of it.
     #[inline(never)]
     fn create_from_part_of_string(
@@ -727,6 +759,29 @@ impl PrimitiveString {
         if string.has_deferred_kind(DeferredKind::Substring) {
             let (source, offset) = string.as_substring().source_and_offset();
             return Self::create_from_substring(vm, source, offset + code_unit_offset, code_unit_length);
+        }
+
+        // OPTIMIZATION: Reuse the containing part rather than keeping a whole concatenation
+        //               or repetition alive. Don't follow chains of substrings and ropes.
+        if let Some((part, offset)) = string.containing_piece(code_unit_offset, code_unit_length)
+            && !part.has_deferred_kind(DeferredKind::Substring)
+        {
+            return Self::create_from_substring(vm, part, offset, code_unit_length);
+        }
+        // NB: Large substrings share the source storage, including when a
+        //     later operation needs a contiguous view of the repetition.
+        if code_unit_length <= INLINE_STRING_CAPACITY && string.has_deferred_kind(DeferredKind::Repeated) {
+            let pattern = string.repeated_pattern();
+            let period = pattern.length_in_utf16_code_units();
+            let start = code_unit_offset % period;
+            let first_length = period - start;
+            let remainder = code_unit_length - first_length;
+            let pattern = pattern.utf16_string_view();
+            let mut builder = Utf16StringBuilder::with_capacity(code_unit_length);
+            builder.append(pattern.substring_view(start, first_length));
+            builder.append_repeated(pattern, remainder / period);
+            builder.append(pattern.substring_view(0, remainder % period));
+            return Self::create_from_builder(vm, builder);
         }
 
         vm.heap()
