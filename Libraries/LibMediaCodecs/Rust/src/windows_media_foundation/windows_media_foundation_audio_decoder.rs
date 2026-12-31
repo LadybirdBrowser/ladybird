@@ -8,7 +8,7 @@ use crate::audio_discard_intervals::AudioDiscardIntervals;
 use crate::ffi::{FfiError, result_from_ffi};
 use crate::windows_media_foundation::{
     OutputStreamInfo, ProcessedOutput, create_decoder_transform, create_input_sample, duration_from_sample_time,
-    output_stream_info, process_output, set_first_acceptable_output_type,
+    output_stream_info, process_output, set_first_acceptable_output_type, start_media_foundation,
 };
 use ak::ScopeGuard;
 use ak::time::Duration;
@@ -297,6 +297,7 @@ impl WindowsMediaFoundationAudioDecoder {
             return None;
         }
 
+        start_media_foundation().ok()?;
         // Activating a transform to answer this costs enough that the answer is worth keeping.
         static TRANSFORM_IS_AVAILABLE: OnceLock<bool> = OnceLock::new();
         let transform_is_available = *TRANSFORM_IS_AVAILABLE.get_or_init(|| {
@@ -349,6 +350,7 @@ impl WindowsMediaFoundationAudioDecoder {
             ));
         }
 
+        start_media_foundation()?;
         let codec_configuration = try_copy_bytes(codec_initialization_data)?;
         Ok(WindowsMediaFoundationAudioDecoder::new(
             codec_id,

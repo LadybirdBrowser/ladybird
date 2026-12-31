@@ -133,8 +133,20 @@ fn total_frame_count(blocks: &[DecodedBlock]) -> usize {
     blocks.iter().map(|block| block.frame_count).sum()
 }
 
+fn media_foundation_is_available() -> bool {
+    if crate::windows_media_foundation::ladybird_media_load_mfplat() {
+        return true;
+    }
+    crate::tests::skip_unless_decoders_are_required("Media Foundation is unavailable");
+    false
+}
+
 #[test]
 fn decodes_aac_lc() {
+    if !media_foundation_is_available() {
+        return;
+    }
+
     let stream = read_coded_stream("./aac_lc_in_matroska.mka");
     let mut decoder = create_decoder(&stream.track);
 
@@ -152,6 +164,10 @@ fn decodes_aac_lc() {
 
 #[test]
 fn discarded_output_is_dropped() {
+    if !media_foundation_is_available() {
+        return;
+    }
+
     let mut stream = read_coded_stream("./aac_lc_in_matroska.mka");
     let mut baseline_decoder = create_decoder(&stream.track);
     let baseline_blocks = decode_entire_stream(&mut baseline_decoder, &stream, None);
@@ -183,6 +199,10 @@ fn discarded_output_is_dropped() {
 
 #[test]
 fn he_aac_output_stays_contiguous_across_the_frames_that_sbr_delays() {
+    if !media_foundation_is_available() {
+        return;
+    }
+
     let stream = read_coded_stream("./he_aac_in_matroska.mka");
     let mut decoder = create_decoder(&stream.track);
 
@@ -201,6 +221,10 @@ fn he_aac_output_stays_contiguous_across_the_frames_that_sbr_delays() {
 
 #[test]
 fn flushing_restarts_output_at_the_next_packet() {
+    if !media_foundation_is_available() {
+        return;
+    }
+
     let stream = read_coded_stream("./he_aac_in_matroska.mka");
     let mut decoder = create_decoder(&stream.track);
 
@@ -230,6 +254,10 @@ fn flushing_restarts_output_at_the_next_packet() {
 
 #[test]
 fn a_new_configuration_takes_over_once_the_previous_output_is_written() {
+    if !media_foundation_is_available() {
+        return;
+    }
+
     const HE_AAC_SAMPLE_COUNT: usize = 4;
 
     let he_aac_stream = read_coded_stream("./he_aac_in_matroska.mka");
@@ -267,6 +295,10 @@ fn a_new_configuration_takes_over_once_the_previous_output_is_written() {
 
 #[test]
 fn surround_channels_are_written_in_the_order_of_their_channel_map() {
+    if !media_foundation_is_available() {
+        return;
+    }
+
     let stream = read_coded_stream("./aac_5_1_in_matroska.mka");
     let mut decoder = create_decoder(&stream.track);
 
@@ -300,6 +332,10 @@ fn surround_channels_are_written_in_the_order_of_their_channel_map() {
 
 #[test]
 fn aac_without_a_configuration_is_left_to_another_decoder() {
+    if !media_foundation_is_available() {
+        return;
+    }
+
     let mut decoder = WindowsMediaFoundationAudioDecoder::try_create_windows_media_foundation(
         CodecID::AAC,
         &SampleSpecification::new(48_000, ChannelMap::stereo()),
@@ -323,6 +359,10 @@ fn aac_without_a_configuration_is_left_to_another_decoder() {
 
 #[test]
 fn input_after_the_end_of_stream_is_rejected_until_flushed() {
+    if !media_foundation_is_available() {
+        return;
+    }
+
     let stream = read_coded_stream("./aac_lc_in_matroska.mka");
     let mut decoder = create_decoder(&stream.track);
 
