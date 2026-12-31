@@ -64,6 +64,7 @@ use super::tree_version::dom_tree_version;
 use super::tree_version::last_garbage_collection_stamp;
 use super::tree_version::last_stamp;
 use super::tree_version::take_next_stamp;
+use crate::css::thin_slice::ThinSlice;
 use crate::html::all_collection;
 use crate::html::all_collection::non_empty_id;
 use crate::html::all_collection::non_empty_name;
@@ -299,6 +300,9 @@ impl CollectionAttributeType {
     }
 }
 
+// NB: Compiled code reads the list as a pointer to its nodes, or null.
+const _: () = assert!(size_of::<Cell<Option<ThinSlice<NodeMember>>>>() == size_of::<*const NodeMember>());
+
 const _: () = assert!(CollectionAttributeType::OptionSelectedness.index() + 1 == COLLECTION_ATTRIBUTE_TYPE_COUNT);
 
 /// How childNodes or children was last indexed.
@@ -339,9 +343,10 @@ pub struct CollectionCore {
     /// The COLLECTION_* flags.
     flags: u8,
     child_walk: Cell<ChildWalk>,
-    /// The nodes the collection represents, as many as its length, or null where it remembers no list of them. The
-    /// collection owns the list, and holds its nodes weakly unless it is static, see the module.
-    list: Cell<*mut NodeMember>,
+    /// The nodes the collection represents, or null where it remembers no list of them or represents none. The list
+    /// knows how many nodes it has, whatever `length` says. The collection holds its nodes weakly unless it is static,
+    /// see the module.
+    list: Cell<Option<ThinSlice<NodeMember>>>,
 }
 
 // SAFETY: Visits the root in place, and the nodes of a static collection in the list that it owns, which never changes.
@@ -363,12 +368,6 @@ unsafe impl Trace for CollectionCore {
         //         keep the nodes of theirs alive.
         let list = unsafe { EdgeStores::assume_immutable() };
         EdgeStores::of_parts([EdgeStores::of_field(|core: &Self| &core.root), list])
-    }
-}
-
-impl Drop for CollectionCore {
-    fn drop(&mut self) {
-        self.free_list();
     }
 }
 
@@ -462,7 +461,7 @@ impl Collection {
     /// How much memory the list of a static collection takes. A live collection forgets its list as the tree changes.
     pub fn external_memory_size(&self) -> usize {
         match self.core.is_static() {
-            true => self.core.length.get() as usize * size_of::<NodeMember>(),
+            true => self.core.stored_list().map_or(0, ThinSlice::heap_bytes),
             false => 0,
         }
     }
@@ -478,6 +477,7 @@ impl CollectionCore {
     // The fields the direct indexed getters use, relative to the collection's cell.
     pub const LENGTH_OFFSET: usize = COLLECTION_OFFSET + offset_of!(Self, length);
     pub const ITEMS_OFFSET: usize = COLLECTION_OFFSET + offset_of!(Self, list);
+    pub const ITEMS_LENGTH_OFFSET: i32 = ThinSlice::<NodeMember>::LENGTH_OFFSET_FROM_ELEMENTS;
     pub const CURSOR_OFFSET: usize = COLLECTION_OFFSET + offset_of!(Self, cursor);
     pub const CURSOR_INDEX_OFFSET: usize = COLLECTION_OFFSET + offset_of!(Self, cursor_index);
     pub const STAMP_OFFSET: usize = COLLECTION_OFFSET + offset_of!(Self, stamp);
@@ -505,7 +505,7 @@ impl CollectionCore {
             attribute_type: filter.attribute_type(),
             flags,
             child_walk: Cell::new(ChildWalk::None),
-            list: Cell::new(core::ptr::null_mut()),
+            list: Cell::new(None),
         }
     }
 
@@ -539,25 +539,33 @@ impl CollectionCore {
         self.cursor_index.set(index);
     }
 
+    /// The list the collection keeps, if it keeps one, which it never does for no nodes.
+    #[inline(always)]
+    fn stored_list(&self) -> Option<&ThinSlice<NodeMember>> {
+        // SAFETY: Only set_list() and free_list() write the list, and no caller holds on to it across either.
+        unsafe { &*self.list.as_ptr() }.as_ref()
+    }
+
     /// The nodes the collection represents, where it remembers the list of them.
     #[inline(always)]
     fn list(&self) -> Option<&[NodeMember]> {
-        let list = self.list.get();
-        // SAFETY: A list that is not null holds as many nodes as the length, see the field.
-        (!list.is_null()).then(|| unsafe { ak::slice_from_raw_parts(list, self.length.get() as usize) })
+        match self.stored_list() {
+            Some(list) => Some(list),
+            None if self.length.get() == 0 => Some(&[]),
+            None => None,
+        }
     }
 
     /// Remembers `nodes` as the list of the nodes the collection represents, and their number as its length.
     fn set_list(&self, nodes: Vec<NodeMember>) {
-        debug_assert!(self.list.get().is_null());
         self.child_walk.set(ChildWalk::None);
         let length = u32::try_from(nodes.len())
             .ok()
             .filter(|&length| length != COLLECTION_LENGTH_UNKNOWN)
             .expect("a collection represents fewer nodes than COLLECTION_LENGTH_UNKNOWN");
         self.length.set(length);
-        self.list
-            .set(Box::into_raw(nodes.into_boxed_slice()).cast::<NodeMember>());
+        // NB: Compiled code finds the length of the list next to its nodes, which a list of none does not have.
+        self.list.set((length != 0).then(|| nodes.into_iter().collect()));
     }
 
     /// Forgets the cursor, the length and the list, which no longer hold.
@@ -590,14 +598,7 @@ impl CollectionCore {
     /// Frees the list of nodes, and answers whether there was one.
     #[inline(always)]
     fn free_list(&self) -> bool {
-        let list = self.list.replace(core::ptr::null_mut());
-        if list.is_null() {
-            return false;
-        }
-        let length = self.length.get() as usize;
-        // SAFETY: set_list() made the list from a boxed slice as long as the length.
-        drop(unsafe { Box::from_raw(core::ptr::slice_from_raw_parts_mut(list, length)) });
-        true
+        self.list.take().is_some()
     }
 
     /// The versions a collection's nodes would be found at now, see CollectionValidity.
@@ -1045,7 +1046,7 @@ fn walk_to_item(main_thread: &mut MainThread<'_>, collection: &Collection, index
         return None;
     }
 
-    if core.list.get().is_null() {
+    if core.list().is_none() {
         if core.filter.finds_nodes_in_own_order() {
             remember_nodes_in_own_order(main_thread, collection);
         } else if let Some((cursor, cursor_index)) = core.cursor() {
@@ -1188,10 +1189,13 @@ pub(crate) fn for_each_label(main_thread: &mut MainThread<'_>, element: NodeRef,
         if labels.core.list().is_none() {
             remember_nodes(main_thread, labels);
         }
-        for label in labels.core.list().expect("the document remembers its labels") {
+        let mut index = 0;
+        // NB: This reads the list anew for each label, so that nothing borrows it while is_label_of_element() runs.
+        while let Some(label) = labels.core.list().and_then(|list| list.get(index)) {
             // SAFETY: The versions are current, and were so found since the last garbage collection, so
             //         the nodes of the list are alive, see the module.
             let label = unsafe { NodeRef::from_member(label) }.expect("a list holds no null");
+            index += 1;
             if is_label_of_element(main_thread, label) {
                 push(label);
             }
