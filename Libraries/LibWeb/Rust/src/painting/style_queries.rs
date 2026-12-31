@@ -693,6 +693,12 @@ pub(crate) fn auto_outline_width() -> CssPixels {
 }
 
 pub(crate) fn outline_geometry(style: ComputedValuesView<'_>) -> Option<OutlineGeometry> {
+    // https://drafts.csswg.org/css-tables-3/#global-style-overrides
+    // NB: Table columns and column groups only take a few properties, and those of an outline aren't among them.
+    let display = style.display();
+    if display.is_table_column() || display.is_table_column_group() {
+        return None;
+    }
     let misc = style.misc_layout();
     let (line_style, width) = if misc.outline_style == outline_style::AUTO {
         (line_style::SOLID, auto_outline_width())
