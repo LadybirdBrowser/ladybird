@@ -3622,17 +3622,26 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_vertical_tabs_hover_expand_timer->setTimerType(Qt::PreciseTimer);
     connect(m_vertical_tabs_hover_expand_timer, &QTimer::timeout, this, [this]() {
         if (cursor_is_over_vertical_tabs())
-            set_vertical_tabs_hover_expanded(true);
+            set_vertical_tabs_hover_expanded(true, SidebarReveal::Animate::Yes);
     });
 
     m_vertical_tabs_hover_expand_animation = new QVariantAnimation(this);
-    m_vertical_tabs_hover_expand_animation->setEasingCurve(QEasingCurve::OutCubic);
-    m_vertical_tabs_hover_expand_animation->setStartValue(0.0);
-    m_vertical_tabs_hover_expand_animation->setEndValue(1.0);
+    m_vertical_tabs_hover_expand_animation->setObjectName("LadybirdSidebarHoverAnimation");
     connect(m_vertical_tabs_hover_expand_animation, &QVariantAnimation::valueChanged, this, [this](QVariant const& value) {
+        // Setting up the next run can report a value as of where the last run ended.
+        if (m_vertical_tabs_hover_expand_animation->state() != QAbstractAnimation::Running)
+            return;
         m_vertical_tabs_hover_expand_progress = value.toReal();
         update_tab_layout();
         update_vertical_tabs_content_overlay();
+    });
+    connect(m_vertical_tabs_hover_expand_animation, &QVariantAnimation::finished, this, [this] {
+        if (!m_vertical_tabs_hover_collapse_pending)
+            return;
+        // The pointer can return so late that the sidebar has narrowed before the check that this defers. No other event
+        // may follow while the pointer rests there, so this is the last chance to widen the sidebar again.
+        auto pointer_returned = cursor_is_over_vertical_tabs();
+        set_vertical_tabs_hover_expanded(pointer_returned, pointer_returned ? SidebarReveal::Animate::Yes : SidebarReveal::Animate::No);
     });
 
     m_vertical_tabs_hover_collapse_timer = new QTimer(this);
@@ -3931,7 +3940,7 @@ void TabWidget::set_tab_bar_visible(bool visible)
     m_tab_bar_visible = visible;
 
     if (!m_tab_bar_visible)
-        set_vertical_tabs_hover_expanded(false);
+        set_vertical_tabs_hover_expanded(false, SidebarReveal::Animate::No);
     if (m_sidebar_hidden || sidebar_is_sliding()) {
         m_sidebar_reveal->set_enabled(m_sidebar_hidden && m_tab_bar_visible);
         slide_sidebar(SidebarReveal::Animate::No);
@@ -4022,7 +4031,7 @@ void TabWidget::set_vertical_tabs_enabled(bool enabled)
 
     m_vertical_tabs_enabled = enabled;
     if (!m_vertical_tabs_enabled)
-        set_vertical_tabs_hover_expanded(false);
+        set_vertical_tabs_hover_expanded(false, SidebarReveal::Animate::No);
     m_toolbar->set_vertical_tabs_enabled(enabled);
     apply_sidebar_layout();
 }
@@ -4075,7 +4084,7 @@ void TabWidget::set_sidebar_narrowed(bool narrowed, SidebarReveal::Animate anima
 
     if (animate == SidebarReveal::Animate::No || !m_vertical_tabs_enabled || !m_tab_bar_visible || !isVisible() || SystemAppearance::prefers_reduced_motion()) {
         m_vertical_tabs_expanded = expanded;
-        set_vertical_tabs_hover_expanded(false);
+        set_vertical_tabs_hover_expanded(false, SidebarReveal::Animate::No);
         rebuild_layout();
         float_sidebar_buttons_while_toggling();
         slide_page_with_toggling_sidebar();
@@ -4087,7 +4096,7 @@ void TabWidget::set_sidebar_narrowed(bool narrowed, SidebarReveal::Animate anima
     m_vertical_tabs_toggle_from_width = current_vertical_tabs_width();
     m_vertical_tabs_toggle_layout_width = vertical_tabs_layout_width();
     m_vertical_tabs_toggle_to_width = expanded ? vertical_tabs_expanded_width() : VERTICAL_TABS_COLLAPSED_WIDTH;
-    set_vertical_tabs_hover_expanded(false);
+    set_vertical_tabs_hover_expanded(false, SidebarReveal::Animate::No);
     if (expanded)
         m_vertical_tabs_expanded = true;
     else
@@ -4430,7 +4439,7 @@ void TabWidget::set_vertical_tabs_expand_on_hover(bool expand_on_hover)
 
     m_vertical_tabs_expand_on_hover = expand_on_hover;
     if (!m_vertical_tabs_expand_on_hover)
-        set_vertical_tabs_hover_expanded(false);
+        set_vertical_tabs_hover_expanded(false, SidebarReveal::Animate::No);
     rebuild_layout();
 }
 
@@ -4440,7 +4449,7 @@ void TabWidget::set_vertical_tabs_position(WebView::VerticalTabsPosition positio
         return;
 
     m_vertical_tabs_position = position;
-    set_vertical_tabs_hover_expanded(false);
+    set_vertical_tabs_hover_expanded(false, SidebarReveal::Animate::No);
     rebuild_layout();
 }
 
@@ -4634,7 +4643,10 @@ bool TabWidget::eventFilter(QObject* watched, QEvent* event)
 
     if (is_vertical_tabs_hover_target) {
         if (event->type() == QEvent::Enter) {
-            if (can_expand_vertical_tabs_on_hover() && !m_vertical_tabs_hover_expanded && !m_vertical_tabs_hover_expand_timer->isActive()) {
+            // A pointer that catches the sidebar as it narrows widens it again without a delay.
+            if (m_vertical_tabs_hover_collapse_pending) {
+                defer_update_vertical_tabs_hover_expanded();
+            } else if (can_expand_vertical_tabs_on_hover() && !m_vertical_tabs_hover_expanded && !m_vertical_tabs_hover_expand_timer->isActive()) {
                 auto delay = Application::settings().config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverExpandDelay);
                 m_vertical_tabs_hover_expand_timer->start(delay);
             }
@@ -5932,20 +5944,25 @@ void TabWidget::update_vertical_tabs_overlay_geometry()
 #endif
 }
 
-void TabWidget::set_vertical_tabs_hover_expanded(bool expanded)
+void TabWidget::set_vertical_tabs_hover_expanded(bool expanded, SidebarReveal::Animate animate)
 {
     m_vertical_tabs_hover_expand_timer->stop();
     expanded &= can_expand_vertical_tabs_on_hover();
-    if (m_vertical_tabs_hover_expanded == expanded)
+
+    auto duration = animate == SidebarReveal::Animate::No || !isVisible() || SystemAppearance::prefers_reduced_motion()
+        ? 0
+        : Application::settings().config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverExpandAnimationDuration);
+
+    // The sidebar keeps its open layout while it narrows, and switches to the collapsed one at the end.
+    auto collapse_pending = !expanded && m_vertical_tabs_hover_expanded && duration > 0;
+    if (m_vertical_tabs_hover_expanded == (expanded || collapse_pending) && m_vertical_tabs_hover_collapse_pending == collapse_pending)
         return;
 
-    m_vertical_tabs_hover_expanded = expanded;
     m_vertical_tabs_hover_expand_animation->stop();
-
-    auto duration = m_vertical_tabs_hover_expanded && !SystemAppearance::prefers_reduced_motion()
-        ? Application::settings().config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverExpandAnimationDuration)
-        : 0;
-    m_vertical_tabs_hover_expand_progress = m_vertical_tabs_hover_expanded && duration == 0 ? 1.0 : 0.0;
+    m_vertical_tabs_hover_expanded = expanded || collapse_pending;
+    m_vertical_tabs_hover_collapse_pending = collapse_pending;
+    if (duration == 0)
+        m_vertical_tabs_hover_expand_progress = expanded ? 1.0 : 0.0;
 
     if (m_vertical_tabs_hover_expanded)
         m_vertical_tabs_hover_collapse_timer->start();
@@ -5955,7 +5972,10 @@ void TabWidget::set_vertical_tabs_hover_expanded(bool expanded)
     update_vertical_tabs_hover_layout();
     update_vertical_tabs_content_overlay();
 
-    if (m_vertical_tabs_hover_expanded && duration > 0) {
+    if (duration > 0) {
+        m_vertical_tabs_hover_expand_animation->setStartValue(m_vertical_tabs_hover_expand_progress);
+        m_vertical_tabs_hover_expand_animation->setEndValue(expanded ? 1.0 : 0.0);
+        m_vertical_tabs_hover_expand_animation->setEasingCurve(expanded ? Motion::enter_easing() : Motion::exit_easing());
         m_vertical_tabs_hover_expand_animation->setDuration(duration);
         m_vertical_tabs_hover_expand_animation->start();
     }
@@ -5993,7 +6013,9 @@ void TabWidget::update_vertical_tabs_hover_expanded()
         return;
 
     if (!cursor_is_over_vertical_tabs())
-        set_vertical_tabs_hover_expanded(false);
+        set_vertical_tabs_hover_expanded(false, SidebarReveal::Animate::Yes);
+    else if (m_vertical_tabs_hover_collapse_pending)
+        set_vertical_tabs_hover_expanded(true, SidebarReveal::Animate::Yes);
 }
 
 void TabWidget::update_window_button_icons()
