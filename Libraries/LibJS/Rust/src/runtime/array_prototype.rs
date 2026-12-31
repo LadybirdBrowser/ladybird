@@ -23,7 +23,7 @@ use crate::runtime::abstract_operations::{
     length_of_array_like, max_js_string_length,
 };
 use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array, Holes, sort_indexed_properties};
-use crate::runtime::array_iterator::ArrayIterator;
+use crate::runtime::array_iterator::{ArrayIterator, iterated_array_like_element};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
@@ -285,7 +285,7 @@ impl ArrayPrototype {
         if index < 0.0 || index >= length as f64 {
             return Ok(Value::UNDEFINED);
         }
-        this_object.get(vm, &property_key(index as u64))
+        iterated_array_like_element(vm, &this_object, index as u64)
     }
 
     // 23.1.3.2 Array.prototype.concat ( ...items ), https://tc39.es/ecma262/#sec-array.prototype.concat
@@ -619,7 +619,7 @@ impl ArrayPrototype {
             return Ok(Value::from_bool(index != Value::from_i32(-1)));
         }
         for i in from_index..length {
-            let element = this_object.get(vm, &property_key(i))?;
+            let element = iterated_array_like_element(vm, &this_object, i)?;
             if same_value_zero(element, value_to_find) {
                 return Ok(Value::TRUE);
             }
@@ -735,7 +735,7 @@ impl ArrayPrototype {
             //               an element may run code that changes the object, so this is checked for every element.
             let element = match own_plain_indexed_element(&this_object, k) {
                 Some(element) => element,
-                None => this_object.get(vm, &property_key(k))?,
+                None => iterated_array_like_element(vm, &this_object, k)?,
             };
 
             // c. If element is neither undefined nor null, then
@@ -879,7 +879,7 @@ impl ArrayPrototype {
             return Ok(Value::UNDEFINED);
         }
         let index = length - 1;
-        let element = this_object.get(vm, &property_key(index))?;
+        let element = iterated_array_like_element(vm, &this_object, index)?;
         this_object.delete_property_or_throw(vm, &property_key(index))?;
         this_object.set(vm, &NAMES.length, number(index), ShouldThrowExceptions::Yes)?;
         Ok(element)
@@ -971,7 +971,7 @@ impl ArrayPrototype {
             return Ok(Value::UNDEFINED);
         }
 
-        let first = this_object.get(vm, &property_key(0))?;
+        let first = iterated_array_like_element(vm, &this_object, 0)?;
         for k in 1..length {
             let from = k;
             let to = k - 1;
@@ -1392,7 +1392,7 @@ impl ArrayPrototype {
             }
 
             // b. Let nextElement be ? Get(array, ! ToString(k)).
-            let value = this_object.get(vm, &property_key(i))?;
+            let value = iterated_array_like_element(vm, &this_object, i)?;
 
             // c. If nextElement is not undefined or null, then
             if !value.is_nullish() {

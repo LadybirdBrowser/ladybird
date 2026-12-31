@@ -5045,18 +5045,11 @@ impl Object {
         }
     }
 
-    fn indexed_dictionary(&self) -> Gc<IndexedDictionary> {
+    #[inline]
+    pub(super) fn indexed_dictionary(&self) -> Gc<IndexedDictionary> {
         assert!(self.indexed_storage_kind() == IndexedStorageKind::Dictionary);
         if self.is_ecmascript_function_object() {
-            // NB: Marker threads read the dictionaries of functions while they trace them, all at once, so this reads
-            //     the map without touching its borrow count.
-            // SAFETY: Only the thread that owns the heap changes the map, and never while the map is read here: not
-            //         while its collections mark, nor while the map is borrowed mutably, which this checks.
-            let dictionaries = unsafe { self.vm().function_indexed_dictionaries.try_borrow_unguarded() }
-                .expect("the indexed dictionaries of functions are not being changed");
-            return *dictionaries
-                .get(&Gc::from_ref(self))
-                .expect("a function in dictionary mode has a dictionary");
+            return self.function_indexed_dictionary();
         }
         let dictionary = self.indexed_elements.get().cast::<IndexedDictionary>();
         // SAFETY: In dictionary mode the pointer is the object's dictionary cell, which the object traces.
@@ -5065,6 +5058,18 @@ impl Object {
                 core::ptr::NonNull::new(dictionary).expect("an object in dictionary mode has a dictionary"),
             )
         }
+    }
+
+    fn function_indexed_dictionary(&self) -> Gc<IndexedDictionary> {
+        // NB: Marker threads read the dictionaries of functions while they trace them, all at once, so this reads
+        //     the map without touching its borrow count.
+        // SAFETY: Only the thread that owns the heap changes the map, and never while the map is read here: not
+        //         while its collections mark, nor while the map is borrowed mutably, which this checks.
+        let dictionaries = unsafe { self.vm().function_indexed_dictionaries.try_borrow_unguarded() }
+            .expect("the indexed dictionaries of functions are not being changed");
+        *dictionaries
+            .get(&Gc::from_ref(self))
+            .expect("a function in dictionary mode has a dictionary")
     }
 
     fn set_indexed_dictionary(&self, dictionary: Gc<IndexedDictionary>) {

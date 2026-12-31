@@ -265,6 +265,7 @@ impl IndexedDictionary {
         self.find(index).is_some()
     }
 
+    #[inline]
     pub fn get(&self, index: u32) -> Option<ValueAndAttributes> {
         let entry = self.find(index)?;
         let (_, attributes) = decode_index(self.index_word(entry));

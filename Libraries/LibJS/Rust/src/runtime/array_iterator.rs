@@ -273,27 +273,16 @@ pub fn iterated_array_like_length(vm: &Vm, array: &Object) -> ThrowCompletionOr<
 
 /// Steps 14.a and 14.b of %ArrayIteratorPrototype%.next ( ): the element at `index` of the array-like that an array
 /// iterator iterates.
+#[inline]
 pub fn iterated_array_like_element(vm: &Vm, array: &Object, index: u64) -> ThrowCompletionOr<Value> {
     // a. Let elementKey be ! ToString(indexNumber).
     // b. Let elementValue be ? Get(array, elementKey).
-    // OPTIMIZATION: For objects that don't interfere with indexed property access, we try looking directly at storage.
-    // NB: The storage only has elements at indices of 32 bits. Properties past them have string keys.
-    if !array.may_interfere_with_indexed_property_access()
-        && let Ok(storage_index) = u32::try_from(index)
+    // OPTIMIZATION: Use the interpreter's indexed lookup for array indices. Keys from
+    //               2^32 - 1 onwards are named properties on ordinary objects.
+    if index < u64::from(u32::MAX)
+        && let Some(value) = array.try_get_indexed_property(index as u32)
     {
-        if let Some(element) = array.indexed_get(storage_index) {
-            if !element.value.is_accessor() {
-                return Ok(element.value);
-            }
-        }
-        // OPTIMIZATION: A hole of an array whose prototype chain has no elements reads as undefined.
-        else if array
-            .as_gc()
-            .downcast::<Array>()
-            .is_some_and(|array| array.default_prototype_chain_intact())
-        {
-            return Ok(Value::UNDEFINED);
-        }
+        return Ok(value);
     }
 
     // OPTIMIZATION: [[Get]] of a typed array goes right to TypedArrayGetElement for an integer index.
