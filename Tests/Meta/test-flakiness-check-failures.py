@@ -30,12 +30,14 @@ FAKE_TEST_WEB = """
 import json, pathlib, signal, sys
 results_dir = pathlib.Path(sys.argv[sys.argv.index("--results-dir") + 1])
 results_dir.mkdir(parents=True)
-(results_dir / "harness-status.txt").write_text({status!r})
-sys.stdout.buffer.write(b"\\xff")
-sys.stdout.flush()
-tests = json.loads({tests!r})
 if {waits_for_a_signal}:
     signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])
+sys.stdout.buffer.write(b"\\xff")
+sys.stdout.flush()
+# The check can stop this process as soon as the status says that a test timed out.
+(results_dir / "harness-status.txt").write_text({status!r})
+tests = json.loads({tests!r})
+if {waits_for_a_signal}:
     (results_dir.parent / "started").touch()
     signal.sigwait([signal.SIGTERM])
 if tests is None:
