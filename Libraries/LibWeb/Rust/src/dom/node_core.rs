@@ -10,6 +10,7 @@
 use crate::css::style::scope_sheets::{STYLE_SCOPE_INITIAL_FLAGS, StyleScopeField};
 use crate::dom::queries::hovered_element_of;
 use crate::html::available_images::AvailableImagesField;
+use ak::SmallGenerationCounter;
 use ak::time::Duration;
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -2752,9 +2753,10 @@ pub struct NodeCore {
     /// The NODE_* flags.
     flags: Cell<u8>,
     cpp_flags: CppNodeFlags,
-    /// The generation of the node's child list in which the child indices its element children remember hold, which
-    /// is never 0. See child_index.rs.
-    child_index_generation: Cell<u32>,
+    /// The generation of the node's child list in which the child indices its element children remember hold. See
+    /// child_index.rs.
+    #[gc(untraced)]
+    child_index_generation: SmallGenerationCounter,
 }
 
 impl NodeCore {
@@ -2981,13 +2983,8 @@ impl NodeCore {
     }
 
     #[inline(always)]
-    pub(super) fn child_index_generation(&self) -> u32 {
-        self.child_index_generation.get()
-    }
-
-    #[inline(always)]
-    pub(super) fn set_child_index_generation(&self, generation: u32) {
-        self.child_index_generation.set(generation);
+    pub(super) fn child_index_generation(&self) -> &SmallGenerationCounter {
+        &self.child_index_generation
     }
 }
 
@@ -3147,7 +3144,7 @@ impl NodeCore {
             node_type,
             flags: Cell::new(0),
             cpp_flags: CppNodeFlags(Cell::new(0)),
-            child_index_generation: Cell::new(1),
+            child_index_generation: SmallGenerationCounter::new(),
         }
     }
 

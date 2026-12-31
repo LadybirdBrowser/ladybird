@@ -22,10 +22,14 @@
 
 use core::cell::Cell;
 
+use ak::{SmallGeneration, SmallGenerationAdvance};
+
 use super::element::Element;
 use super::element_core::ElementCore;
 use super::node::Node;
 use super::node_ref::NodeRef;
+use super::tree_version::forget_weakly_held_nodes;
+use crate::stage::MainThread;
 
 /// Which of an element's siblings its child index counts.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,7 +61,7 @@ fn next_element_sibling(element: Element<'_>) -> Option<Element<'_>> {
 /// The index `among` that `sibling` remembers for `generation` of its parent's child list, after it forgets the ones it
 /// counted in another generation.
 #[inline(always)]
-fn remembered_index(sibling: Element<'_>, generation: u32, among: ChildIndexAmong) -> &Cell<u32> {
+fn remembered_index(sibling: Element<'_>, generation: SmallGeneration, among: ChildIndexAmong) -> &Cell<u32> {
     let core = sibling.core();
     if core.parent_child_index_generation().get() != generation {
         core.parent_child_index_generation().set(generation);
@@ -76,7 +80,7 @@ pub fn child_index(element: Element<'_>, among: ChildIndexAmong) -> u32 {
     let Some(parent) = element.node().parent() else {
         return 1;
     };
-    let generation = parent.core().child_index_generation();
+    let generation = parent.core().child_index_generation().current();
     let is_counted = |sibling: Element<'_>| among == ChildIndexAmong::Siblings || has_same_type(sibling, element);
 
     // Walk back to the nearest counted sibling that remembers its index...
@@ -135,19 +139,23 @@ pub fn child_index_from_end(element: Element<'_>, among: ChildIndexAmong) -> u32
 /// Makes `element` forget the child indices it remembers, as it leaves its parent's children.
 #[inline(always)]
 fn forget_child_indices(element: &ElementCore) {
-    element.parent_child_index_generation().set(0);
+    element.parent_child_index_generation().set(SmallGeneration::NEVER);
 }
 
 /// Begins a new generation of `parent`'s child list, in which no element child remembers a child index yet.
 #[inline]
-fn begin_child_index_generation(parent: NodeRef) {
-    let generation = parent.core().child_index_generation().wrapping_add(1);
-    if generation != 0 {
-        parent.core().set_child_index_generation(generation);
-        return;
+fn begin_child_index_generation(main_thread: &mut MainThread<'_>, parent: NodeRef) {
+    match parent.core().child_index_generation().advance() {
+        SmallGenerationAdvance::New => {}
+        SmallGenerationAdvance::StartedOver => forget_every_child_index_generation(main_thread, parent),
     }
-    // The generations have wrapped around, so no child may keep indices counted in the one that comes around again.
-    parent.core().set_child_index_generation(1);
+}
+
+/// Has everything that remembers a generation of `parent`'s child list forget it, as the generations started over: its
+/// element children, and the live collections, whose stamps have it in them.
+#[cold]
+fn forget_every_child_index_generation(main_thread: &mut MainThread<'_>, parent: NodeRef) {
+    forget_weakly_held_nodes(main_thread);
     let mut child = parent.first_child();
     while let Some(current) = child {
         if let Some(core) = current.element_core() {
@@ -160,30 +168,31 @@ fn begin_child_index_generation(parent: NodeRef) {
 /// Keeps the child indices of `parent`'s element children for `node`, which has just joined them before `child`, or
 /// after them where `child` is null.
 #[inline(always)]
-pub(super) fn child_linked(parent: NodeRef, node: NodeRef, child: Option<NodeRef>) {
+pub(super) fn child_linked(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef, child: Option<NodeRef>) {
     if child.is_some() && node.is_element() {
-        begin_child_index_generation(parent);
+        begin_child_index_generation(main_thread, parent);
     }
 }
 
 /// Keeps the child indices of `parent`'s element children for `node`, which is about to leave them.
 #[inline(always)]
-pub(super) fn child_about_to_unlink(parent: NodeRef, node: NodeRef) {
+pub(super) fn child_about_to_unlink(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef) {
     let Some(core) = node.element_core() else {
         return;
     };
     forget_child_indices(core);
-    begin_child_index_generation(parent);
+    begin_child_index_generation(main_thread, parent);
 }
 
 /// What tells whether the element children of `parent` changed: the generation of its child list, and its last element
-/// child, which are the same as long as no element joined or left its children, see the module.
+/// child, which are the same as long as no element joined or left its children, see the module. A collection forgets the
+/// stamps it remembers when the generations start over.
 #[inline(always)]
 pub(super) fn element_children_stamp(parent: NodeRef) -> u64 {
     let last_element_child = core::iter::successors(parent.last_child(), |node| node.previous_sibling())
         .find(|node| node.is_element())
         .map_or(0, |node| node.pointer().compressed());
-    (u64::from(parent.core().child_index_generation()) << 32) | u64::from(last_element_child)
+    (u64::from(parent.core().child_index_generation().current().to_bits()) << 32) | u64::from(last_element_child)
 }
 
 #[cfg(test)]
@@ -276,16 +285,15 @@ mod tests {
     }
 
     #[test]
-    fn a_wrapped_generation_forgets_every_index() {
+    fn indices_are_forgotten_when_the_generations_start_over() {
         let mut main_thread = MainThread::for_test();
         let parent = element(&main_thread, "div");
         let [a, b] = core::array::from_fn(|_| element(&main_thread, "div"));
         insert_child(&mut main_thread, parent, b, None);
         assert_eq!(indices(&main_thread, parent, ChildIndexAmong::Siblings), [(1, 1)]);
 
-        parent.core().set_child_index_generation(u32::MAX);
+        parent.core().child_index_generation().skip_to_last_for_test();
         insert_child(&mut main_thread, parent, a, Some(b));
-        assert_eq!(parent.core().child_index_generation(), 1);
         assert_eq!(
             indices(&main_thread, parent, ChildIndexAmong::Siblings),
             [(1, 2), (2, 1)]
