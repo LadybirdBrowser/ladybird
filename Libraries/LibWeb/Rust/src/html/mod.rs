@@ -85,7 +85,7 @@ pub(crate) mod image_button;
 pub mod image_hooks;
 pub mod image_provider;
 pub(crate) mod inertness;
-pub(crate) mod inner_text;
+pub mod inner_text;
 pub(crate) mod input;
 pub(crate) mod input_activation;
 pub(crate) mod input_attributes;

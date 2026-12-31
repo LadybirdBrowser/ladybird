@@ -6,44 +6,41 @@
 
 //! The innerText and outerText IDL attributes of HTML elements.
 //! https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
-//!
-//! Their getters ask C++ for what the layout nodes of the nodes they collect text from are, see
-//! [`hooks::rendered_text_box`].
 
 use crate::dom::entry_node::EntryNode;
 use ak::Utf16StringUnits;
 
 use crate::dom::character_data::replace_data;
-use core::ffi::c_void;
 
 use crate::css::css_enums;
+use crate::css::style::computed_style_read::has_inclusive_ancestor_hidden_by_display_none;
+use crate::dom::bindings::OnMainThread;
+use crate::dom::cssom_view::{forced_read, layout_node};
+use crate::dom::document::{UpdateLayoutReason, update_layout};
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
-use crate::dom::hooks;
-use crate::dom::hooks::RENDERED_TEXT_BOX_ATOMIC_INLINE;
-use crate::dom::hooks::RENDERED_TEXT_BOX_BLOCK_LEVEL_OR_TABLE_CAPTION;
-use crate::dom::hooks::RENDERED_TEXT_BOX_CONTENT_VISIBILITY_HIDDEN;
-use crate::dom::hooks::RENDERED_TEXT_BOX_HAS_LAYOUT_NODE;
-use crate::dom::hooks::RENDERED_TEXT_BOX_HAS_STYLE;
-use crate::dom::hooks::RENDERED_TEXT_BOX_NOT_LAST_TABLE_CELL;
-use crate::dom::hooks::RENDERED_TEXT_BOX_NOT_LAST_TABLE_ROW;
-use crate::dom::hooks::RENDERED_TEXT_BOX_TABLE_CELL;
-use crate::dom::hooks::RENDERED_TEXT_BOX_TABLE_ROW;
-use crate::dom::hooks::RENDERED_TEXT_BOX_TEXT;
-use crate::dom::hooks::RENDERED_TEXT_BOX_VISIBLE;
+use crate::dom::element_visibility::is_in_content_visibility_hidden_skipped_contents;
 use crate::dom::insert::with_nodes_to_insert;
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::create_document_fragment;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::pre_insert::PreInsertValidity;
 use crate::dom::pre_insert::pre_insert;
+use crate::dom::queries::descendant_text_content;
 use crate::dom::remove::remove;
 use crate::dom::replace::replace;
 use crate::dom::replace::replace_all_collecting;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::editing::algorithms::is_text;
 use crate::html::option;
+use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
+use crate::layout::node_facts::{NodeShape, kind_is_text, node_display};
+use crate::layout::script_entries::rendered_text_of_text_row;
+use crate::painting::paint_read::{GeometryRead, PaintRead, PaintRow, PaintSource};
+use crate::painting::style_queries::display;
+use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
 /// Appends `node`, a new node, to `fragment`, a new DocumentFragment node.
@@ -535,7 +532,7 @@ fn units_to_vec(units: Utf16StringUnits<'_>) -> Vec<u16> {
 /// A node whose child nodes the rendered text collection steps are running for.
 struct NodeCollectingFromChildren {
     node: NodeRef,
-    rendered_box: hooks::RenderedTextBox,
+    rendered_box: Option<RenderedTextBox>,
     /// Where the items of the node start.
     start: usize,
     next_sibling: Option<NodeRef>,
@@ -545,7 +542,7 @@ struct NodeCollectingFromChildren {
 /// Appends the items that the rendered text collection steps give for each child of `node` to `items`, in tree order.
 fn collect_rendered_text_of_children(
     main_thread: &mut MainThread<'_>,
-    read: *const c_void,
+    host: &DocumentHost,
     node: NodeRef,
     items: &mut Vec<RenderedTextItem>,
 ) {
@@ -559,7 +556,14 @@ fn collect_rendered_text_of_children(
             let Some(parent) = enclosing.pop() else {
                 return;
             };
-            finish_rendered_text_collection_steps(main_thread, &parent.rendered_box, parent.node, parent.start, items);
+            finish_rendered_text_collection_steps(
+                main_thread,
+                host,
+                parent.rendered_box,
+                parent.node,
+                parent.start,
+                items,
+            );
             child = parent.next_sibling;
             parent_has_shadow_root = parent.parent_has_shadow_root;
             continue;
@@ -573,9 +577,21 @@ fn collect_rendered_text_of_children(
             continue;
         }
         let start = items.len();
-        let Some(rendered_box) = begin_rendered_text_collection_steps(main_thread, read, current, items) else {
+        let rendered_box = rendered_text_box(main_thread, host, current);
+        if current.class_id() == NodeClassId::HTMLSelectElement
+            && let Some(rendered_box) = &rendered_box
+        {
+            if rendered_box.is_visible && !rendered_box.hides_contents {
+                if rendered_box.is_atomic_inline {
+                    items.push(RenderedTextItem::AtomicInlineStart);
+                }
+                collect_select_rendered_text(main_thread, current, items);
+                if rendered_box.is_atomic_inline {
+                    items.push(RenderedTextItem::AtomicInlineEnd);
+                }
+            }
             continue;
-        };
+        }
         // 1. Let items be the result of running the rendered text collection steps with each child node of node in tree
         //    order, and then concatenating the results to a single list.
         enclosing.push(NodeCollectingFromChildren {
@@ -590,43 +606,103 @@ fn collect_rendered_text_of_children(
     }
 }
 
-/// Begins the rendered text collection steps for `node`. Returns what the rest of the steps, which follow those of its
-/// child nodes, need to know about its box, or None if no steps are left.
-/// https://html.spec.whatwg.org/multipage/dom.html#rendered-text-collection-steps
-fn begin_rendered_text_collection_steps(
-    main_thread: &mut MainThread<'_>,
-    read: *const c_void,
-    node: NodeRef,
-    items: &mut Vec<RenderedTextItem>,
-) -> Option<hooks::RenderedTextBox> {
-    let rendered_box = hooks::rendered_text_box(main_thread, read, node);
-    let has = |flag: u16| rendered_box.flags & flag != 0;
-    if node.class_id() == NodeClassId::HTMLSelectElement && has(RENDERED_TEXT_BOX_HAS_LAYOUT_NODE) {
-        if has(RENDERED_TEXT_BOX_VISIBLE) && !has(RENDERED_TEXT_BOX_CONTENT_VISIBILITY_HIDDEN) {
-            if has(RENDERED_TEXT_BOX_ATOMIC_INLINE) {
-                items.push(RenderedTextItem::AtomicInlineStart);
+/// What the rendered text collection steps read from the box of a node.
+struct RenderedTextBox {
+    slot: NodeSlotId,
+    /// Whether the 'visibility' is 'visible'.
+    is_visible: bool,
+    /// Whether the 'content-visibility' is 'hidden'.
+    hides_contents: bool,
+    is_atomic_inline: bool,
+    kind: RenderedTextBoxKind,
+}
+
+enum RenderedTextBoxKind {
+    Text { white_space_collapse: u8 },
+    TableCell { is_last_of_row: bool },
+    TableRow { is_last_of_table: bool },
+    BlockLevelOrTableCaption,
+    Other,
+}
+
+/// What the rendered text collection steps read from the box of `node`, or none if it has no box. A text node reads the
+/// style of its parent box.
+fn rendered_text_box(main_thread: &MainThread<'_>, host: &DocumentHost, node: NodeRef) -> Option<RenderedTextBox> {
+    let slot = layout_node(main_thread, host, node)?;
+    host.read_rows(forced_read(), false, |rows| {
+        let row = rows.node(slot)?;
+        let is_text = kind_is_text(row.kind());
+        let style = if is_text {
+            rows.node_style_if_live(row.parent())?
+        } else {
+            row.style()?
+        };
+        let display = node_display(Some(style));
+        let kind = if is_text {
+            RenderedTextBoxKind::Text {
+                white_space_collapse: style.white_space_collapse(),
             }
-            collect_select_rendered_text(main_thread, node, items);
-            if has(RENDERED_TEXT_BOX_ATOMIC_INLINE) {
-                items.push(RenderedTextItem::AtomicInlineEnd);
+        } else if display.is_table_cell() {
+            RenderedTextBoxKind::TableCell {
+                is_last_of_row: !is_followed_by_table_cell_box(rows, slot),
             }
-        }
-        return None;
-    }
-    Some(rendered_box)
+        } else if display.is_table_row() {
+            RenderedTextBoxKind::TableRow {
+                is_last_of_table: !is_followed_by_table_row_box(rows, slot),
+            }
+        } else if display.is_block_outside() || display.is_table_caption() {
+            RenderedTextBoxKind::BlockLevelOrTableCaption
+        } else {
+            RenderedTextBoxKind::Other
+        };
+        Some(RenderedTextBox {
+            slot,
+            is_visible: style.visibility() == css_enums::visibility::VISIBLE,
+            hides_contents: style.content_visibility() == css_enums::content_visibility::HIDDEN,
+            is_atomic_inline: row.is_atomic_inline(),
+            kind,
+        })
+    })
+}
+
+fn following_siblings(rows: &PaintSource<'_>, slot: NodeSlotId) -> impl Iterator<Item = NodeSlotId> {
+    core::iter::successors(rows.node_next_sibling_if_live(slot), |&sibling| {
+        rows.node_next_sibling_if_live(sibling)
+    })
+}
+
+fn is_followed_by_table_cell_box(rows: &PaintSource<'_>, cell: NodeSlotId) -> bool {
+    // AD-HOC: The cells that complete a row shorter than its table hold no content, so they do not count, matching
+    //         other engines.
+    following_siblings(rows, cell).any(|sibling| {
+        display(rows, sibling).is_table_cell()
+            && rows.node_flags_if_live(sibling) & NodeFlag::IsMissingTableCell as u32 == 0
+    })
+}
+
+fn is_followed_by_table_row_box(rows: &PaintSource<'_>, row: NodeSlotId) -> bool {
+    let is_row = |slot| display(rows, slot).is_table_row();
+    let is_row_group = |slot| display(rows, slot).is_table_row_group_kind();
+    let has_later_row = |slot| {
+        following_siblings(rows, slot)
+            .any(|sibling| is_row(sibling) || (is_row_group(sibling) && rows.children(sibling).any(is_row)))
+    };
+    has_later_row(row)
+        || rows
+            .node_parent_if_live(row)
+            .is_some_and(|parent| is_row_group(parent) && has_later_row(parent))
 }
 
 /// Runs the rendered text collection steps for `node` that follow those of its child nodes, on the items from `start`.
 /// https://html.spec.whatwg.org/multipage/dom.html#rendered-text-collection-steps
 fn finish_rendered_text_collection_steps(
     main_thread: &mut MainThread<'_>,
-    rendered_box: &hooks::RenderedTextBox,
+    host: &DocumentHost,
+    rendered_box: Option<RenderedTextBox>,
     node: NodeRef,
     start: usize,
     items: &mut Vec<RenderedTextItem>,
 ) {
-    let has = |flag: u16| rendered_box.flags & flag != 0;
-
     // NOTE: Steps are re-ordered here a bit.
 
     // 3. If node is not being rendered, then return items.
@@ -638,13 +714,13 @@ fn finish_rendered_text_collection_steps(
     //      of option element descendant nodes; and
     //    - option elements have an associated non-replaced block-level CSS box whose child boxes are as normal for
     //      non-replaced block-level CSS boxes.
-    if !has(RENDERED_TEXT_BOX_HAS_LAYOUT_NODE) || !has(RENDERED_TEXT_BOX_HAS_STYLE) {
+    let Some(rendered_box) = rendered_box else {
         return;
-    }
+    };
 
     // AD-HOC: If node's computed value of 'content-visibility' is 'hidden', then return items. Where node skips its
     //         contents, those are not rendered either, so that leaves out what its children added.
-    if has(RENDERED_TEXT_BOX_CONTENT_VISIBILITY_HIDDEN) {
+    if rendered_box.hides_contents {
         if node.is_element()
             && crate::dom::element_visibility::skips_contents_for_content_visibility_hidden(main_thread, node)
         {
@@ -654,7 +730,7 @@ fn finish_rendered_text_collection_steps(
     }
 
     // 2. If node's computed value of 'visibility' is not 'visible', then return items.
-    if !has(RENDERED_TEXT_BOX_VISIBLE) {
+    if !rendered_box.is_visible {
         return;
     }
 
@@ -673,12 +749,10 @@ fn finish_rendered_text_collection_steps(
     //    line of the block, or it ends with a br element. Soft hyphens should be preserved. [CSSTEXT]
     // NB: The 'white-space' processing rules are applied by apply_white_space_processing_rules() once the text of the
     //     whole inline formatting context has been collected.
-    if has(RENDERED_TEXT_BOX_TEXT) {
-        // SAFETY: C++ hands over the rendered text of a text box it fills in.
-        let text = unsafe { ak::Utf16String::from_raw_owned(rendered_box.text) };
+    if let RenderedTextBoxKind::Text { white_space_collapse } = rendered_box.kind {
         items.push(RenderedTextItem::UnprocessedText {
-            text: units_to_vec(text.as_units()),
-            white_space_collapse: rendered_box.white_space_collapse,
+            text: rendered_text_of_text_row(host, rendered_box.slot),
+            white_space_collapse,
         });
         return;
     }
@@ -691,7 +765,7 @@ fn finish_rendered_text_collection_steps(
 
     // NB: A box that establishes an independent formatting context without being block-level has its text processed
     //     as its own block. To the text around it, the box is content that whitespace does not collapse across.
-    if has(RENDERED_TEXT_BOX_ATOMIC_INLINE) || has(RENDERED_TEXT_BOX_TABLE_CELL) {
+    if rendered_box.is_atomic_inline || matches!(rendered_box.kind, RenderedTextBoxKind::TableCell { .. }) {
         apply_white_space_processing_rules(&mut items[start..], true);
         items.insert(start, RenderedTextItem::AtomicInlineStart);
         items.push(RenderedTextItem::AtomicInlineEnd);
@@ -699,13 +773,21 @@ fn finish_rendered_text_collection_steps(
 
     // 6. If node's computed value of 'display' is 'table-cell', and node's CSS box is not the last 'table-cell' box of
     //    its enclosing 'table-row' box, then append a string containing a single U+0009 TAB code point to items.
-    if has(RENDERED_TEXT_BOX_TABLE_CELL) && has(RENDERED_TEXT_BOX_NOT_LAST_TABLE_CELL) {
+    if matches!(
+        rendered_box.kind,
+        RenderedTextBoxKind::TableCell { is_last_of_row: false }
+    ) {
         items.push(RenderedTextItem::String(vec![u16::from(b'\t')]));
     }
 
     // 7. If node's computed value of 'display' is 'table-row', and node's CSS box is not the last 'table-row' box of
     //    the nearest ancestor 'table' box, then append a string containing a single U+000A LF code point to items.
-    if has(RENDERED_TEXT_BOX_TABLE_ROW) && has(RENDERED_TEXT_BOX_NOT_LAST_TABLE_ROW) {
+    if matches!(
+        rendered_box.kind,
+        RenderedTextBoxKind::TableRow {
+            is_last_of_table: false
+        }
+    ) {
         items.push(RenderedTextItem::String(vec![u16::from(b'\n')]));
     }
 
@@ -717,7 +799,7 @@ fn finish_rendered_text_collection_steps(
 
     // 9. If node's used value of 'display' is block-level or 'table-caption', then append 1 (a required line break
     //    count) at the beginning and end of items. [CSSDISPLAY]
-    if has(RENDERED_TEXT_BOX_BLOCK_LEVEL_OR_TABLE_CAPTION) {
+    if matches!(rendered_box.kind, RenderedTextBoxKind::BlockLevelOrTableCaption) {
         items.insert(start, RenderedTextItem::RequiredLineBreakCount(1));
         items.push(RenderedTextItem::RequiredLineBreakCount(1));
     }
@@ -725,15 +807,48 @@ fn finish_rendered_text_collection_steps(
     // 10. Return items.
 }
 
-/// Steps 2 to 7 of the get the text steps for `element`, which is being rendered, and whose 'content-visibility' is not
-/// 'hidden'.
 /// https://html.spec.whatwg.org/multipage/dom.html#get-the-text-steps
-fn get_the_text_steps(
-    main_thread: &mut MainThread<'_>,
-    read: *const c_void,
-    element: NodeRef,
-    element_is_inline: bool,
-) -> ak::Utf16String {
+pub fn get_the_text_steps(cx: impl OnMainThread, element: &NodeCell) -> ak::Utf16String {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    get_the_text_steps_of(&mut main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#get-the-text-steps
+fn get_the_text_steps_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+    // 1. If element is not being rendered or if the user agent is a non-CSS user agent, then return element's
+    //    descendant text content.
+    let document = element.document();
+    update_layout(main_thread, document, UpdateLayoutReason::HTMLElementGetTheTextSteps);
+
+    // NB: An element that display: none hides may still hold the style of an ancestor that skipped its contents.
+    let host = document.document_core().style_engine_host();
+    let slot = host.and_then(|host| layout_node(main_thread, host, element));
+    if slot.is_none() && has_inclusive_ancestor_hidden_by_display_none(main_thread, element) {
+        return descendant_text_content(main_thread, element);
+    }
+
+    // INTEROP: Skipped contents of a content-visibility: hidden element have no rendered text, though they are not
+    //          being rendered, in other engines too.
+    if is_in_content_visibility_hidden_skipped_contents(main_thread, element) {
+        return ak::Utf16String::default();
+    }
+
+    let (Some(host), Some(slot)) = (host, slot) else {
+        return descendant_text_content(main_thread, element);
+    };
+    let (hides_contents, element_is_inline) = host.read_rows(forced_read(), false, |rows| {
+        let hides_contents = rows
+            .node_style_if_live(slot)
+            .is_some_and(|style| style.content_visibility() == css_enums::content_visibility::HIDDEN);
+        (
+            hides_contents,
+            rows.node_kind_if_live(slot) == Some(NodeKind::InlineNode),
+        )
+    });
+    if hides_contents {
+        return ak::Utf16String::default();
+    }
+
     if element.class_id() == NodeClassId::HTMLOptionElement {
         return option::text(&*main_thread, element);
     }
@@ -748,7 +863,7 @@ fn get_the_text_steps(
         //    1. Let current be the list resulting in running the rendered text collection steps with node.
         //       Each item in results will either be a string or a positive integer (a required line break count).
         //    2. For each item item in current, append item to results.
-        collect_rendered_text_of_children(main_thread, read, element, &mut results);
+        collect_rendered_text_of_children(main_thread, host, element, &mut results);
     }
 
     // NB: Apply the CSS 'white-space' processing rules to the text that remains unprocessed. The start and the end of
@@ -789,20 +904,9 @@ fn get_the_text_steps(
     ak::Utf16String::from_utf16(&builder)
 }
 
-/// Steps 2 to 7 of the get the text steps for `element`, which is being rendered and whose 'content-visibility' is not
-/// 'hidden', where `read` is the C++ Layout::BegunRead that the caller holds, and `element_is_inline` whether the
-/// layout node of the element is inline-level. Returns the raw word of the text, owned. Runs no script.
-/// https://html.spec.whatwg.org/multipage/dom.html#get-the-text-steps
-///
-/// # Safety
-///
-/// The element must be live, `read` held for the call, and the call must be made on the main thread.
+/// Returns the raw word of the text that the get the text steps give for `element`, owned.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_get_the_text_steps(
-    element: EntryNode<'_>,
-    read: *const c_void,
-    element_is_inline: bool,
-) -> usize {
+pub extern "C" fn rust_html_get_the_text_steps(element: EntryNode<'_>) -> usize {
     let (mut main_thread, element) = element.enter();
-    get_the_text_steps(&mut main_thread, read, element, element_is_inline).into_raw()
+    get_the_text_steps_of(&mut main_thread, element).into_raw()
 }

@@ -106,11 +106,6 @@ pub extern "C" fn layout_row_style(
         .map_or(std::ptr::null(), |style| style.as_ptr())
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_is_atomic_inline(host: &DocumentHost, id: NodeSlotId) -> bool {
-    rows(host, node_read()).is_atomic_inline(id)
-}
-
 pub(crate) fn row_is_fragmented_inline(host: &DocumentHost, id: NodeSlotId) -> bool {
     rows(host, node_read()).is_fragmented_inline(id)
 }
@@ -195,36 +190,6 @@ pub extern "C" fn layout_row_containing_block_shell_if_live(host: &DocumentHost,
 /// The row of the box whose content box the row is laid out against, or the invalid slot. It makes no layout node.
 pub(crate) fn layout_row_containing_block_if_live(host: &DocumentHost, id: NodeSlotId) -> NodeSlotId {
     read_rows(host, |rows| rows.node_containing_block_if_live(id)).unwrap_or(NodeSlotId::INVALID)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_establishes_an_absolute_positioning_containing_block(
-    host: &DocumentHost,
-    id: NodeSlotId,
-) -> bool {
-    read_rows(host, |rows| {
-        crate::painting::style_queries::establishes_positioning_containing_blocks(rows, id).0
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_establishes_a_fixed_positioning_containing_block(
-    host: &DocumentHost,
-    id: NodeSlotId,
-) -> bool {
-    read_rows(host, |rows| {
-        crate::painting::style_queries::establishes_positioning_containing_blocks(rows, id).1
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_any_ancestor_establishes_a_fixed_position_containing_block(
-    host: &DocumentHost,
-    id: NodeSlotId,
-) -> bool {
-    read_rows(host, |rows| {
-        crate::painting::style_queries::any_ancestor_establishes_a_fixed_position_containing_block(rows, id)
-    })
 }
 
 /// The layout node of the row whose paintable row `slot` is, or null when the row has none.

@@ -224,10 +224,6 @@ public:
     Node& root() { return *m_core.root; }
     Node const& root() const { return *m_core.root; }
 
-    // https://dom.spec.whatwg.org/#concept-closed-shadow-hidden
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/queries.rs.
-    bool is_closed_shadow_hidden_from(Node const& other) const { return RustFFI::rust_dom_is_closed_shadow_hidden_from(this, &other); }
-
     bool is_connected() const { return m_core.flags & RustFFI::NODE_IS_CONNECTED; }
 
     // The node's identity in its document's style engine, which only an element, a text node, a shadow root or a
