@@ -24,13 +24,14 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell,
 use libweb_rust::dom::bindings::{self as dom_bindings, KeptObject, OnMainThreadByContract};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::dom::document::CppDocument;
+use crate::dom::document::{CppDocument, document_of};
 use crate::fetch::infrastructure::http::requests::{CppRequest, describe};
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::infrastructure::http::responses::{CppResponse, ImmutableBytes};
 use crate::fetch::response::is_ok_status;
 use crate::html::preload_entry::{OnResponseAvailable, PreloadKey};
 use crate::html::request_fields::RequestFields;
+use libweb_rust::dom::node::NodeCell;
 
 /// How far the fetch of a shared response has come.
 enum State {
@@ -367,10 +368,9 @@ pub unsafe extern "C" fn web_html_shared_response_did_stop_fetch(entry: NonNull<
 }
 
 /// Lets go of the shared responses of a document whose load has ended.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_stop_sharing_responses(document: &LentCppCell<cpp_class::Document>) {
-    let vm = document.vm();
-    let document = CppDocument::from_lent(document);
+pub(crate) fn stop_sharing_responses(document: &NodeCell) {
+    let vm = Vm::of_this_thread();
+    let document = document_of(vm, document);
     let responses = if document.is_completely_loaded() {
         shared_responses_if_any(&document)
     } else {

@@ -51,7 +51,8 @@ use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::cell_from_abi;
 use crate::bindings::interface::{
-    Interface, Ref, cell_into_abi, implementation_of, with_temporary_execution_context_and_callbacks, wrap,
+    Interface, Ref, cell_into_abi, implementation_of, realm_of_node_document,
+    with_temporary_execution_context_and_callbacks, wrap,
 };
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
@@ -103,6 +104,7 @@ use crate::page::page::CppPage;
 use crate::request_idle_callback::idle_callbacks;
 use crate::request_idle_callback::idle_request::IdleRequestOptions;
 use crate::selection::selection::Selection;
+use crate::service_worker::service_worker_container::enable_client_message_queue;
 use crate::speech::speech_synthesis::SpeechSynthesis;
 use crate::storage_api::storage_area_mirror::StorageEndpointType;
 use crate::storage_api::storage_bottle::{obtain_a_local_storage_bottle_map, obtain_a_session_storage_bottle_map};
@@ -903,6 +905,10 @@ pub(crate) const HOOKS: WindowHooks = WindowHooks {
     request_animation_frame: crate::html::animation_frame_callbacks::request_animation_frame_for_steps,
     queue_visibility_state_entry,
     queue_navigation_timing_entry,
+    enable_client_message_queue: |document| {
+        let vm = Vm::of_this_thread();
+        enable_client_message_queue(vm, realm_of_node_document(document));
+    },
 };
 
 #[unsafe(no_mangle)]

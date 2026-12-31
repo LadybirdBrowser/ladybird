@@ -18,31 +18,38 @@
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
+use ak::time::Duration;
+use libcore_rust::core_event_loop::CoreEventLoop;
+use libcore_rust::event_loop_handle::{LoopBoundWeak, Timer};
 use libgc_api::Trace;
 use libgc_api::Visitor;
 
-use crate::bindings_hooks::microtask_hooks;
+use crate::bindings_hooks::{bindings_hooks, microtask_hooks};
+use crate::css::style::reaction_application::FfiStyleUpdateMode;
+use crate::css::style::style_update::update_style_for_element;
+use crate::dom::abstract_element::AbstractElement;
 use crate::dom::dispatch;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
-use crate::dom::document::is_fully_active;
-use crate::dom::document::set_ready_for_post_load_tasks;
+use crate::dom::document::{
+    UpdateLayoutReason, current_high_resolution_time, is_fully_active, set_ready_for_post_load_tasks, update_layout,
+};
 use crate::dom::document_load_event_delayer::{DocumentLoadEventDelayer, anything_is_delaying_the_load_event};
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_core::DocumentLoadingFlag;
-use crate::dom::node_core::DocumentReadyState;
+use crate::dom::node_core::{DocumentLoadTimingInfo, DocumentLoadingFlag, DocumentReadyState};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::html::document_activation::completely_finish_loading;
 use crate::html::document_lifecycle::run_the_printing_steps;
+use crate::html::event_loop::task::{TaskSource, defer_steps_of_document, queue_a_global_task};
 use crate::html::fragment_scrolling::{
     IndicatedPart, clear_pending_text_directives, determine_the_indicated_part, has_pending_text_directives,
     has_text_fragment_ranges, pending_text_directive_scroll_is_allowed,
     scroll_to_the_element_fragment_again_if_nothing_scrolled_since, scroll_to_the_fragment,
 };
+use crate::html::navigable_container::container_of_node_navigable;
 use crate::html::parser::HtmlParser;
 use crate::html::script;
 use crate::html::window::fire_a_page_transition_event;
@@ -79,49 +86,20 @@ const READY_STATE_CHANGE: usize = ak::fly_string_raw!("readystatechange");
 #[derive(Clone, Copy)]
 enum Operation {
     UpdateRenderingForReadiness,
-    SetDOMInteractiveTimeIfZero,
-    SetDOMCompleteTimeIfZero,
     ReportFinishedLoading,
     NotifyOfReadiness,
-    DiscardSpeculativePreloads,
-    StopSharingResponses,
-    UpdateLayoutIfContainerIsRendered,
-    SetDOMContentLoadedEventStartTime,
     LogDOMContentLoadedStatsEvent,
-    SetDOMContentLoadedEventEndTime,
+    QueueIdleContentScripts,
     ReleaseServiceWorkerJobs,
-    EnableClientMessageQueue,
     InvokeWebDriverBiDiDOMContentLoaded,
-    SetLoadEventStartTime,
     LogLoadStatsEvent,
     InvokeWebDriverBiDiLoadComplete,
-    SetLoadEventEndTime,
-}
-
-/// The tasks the steps queue, see web_html_the_end_queue_task().
-/// NB: Laid out as C++'s TheEndTask.
-#[repr(u8)]
-#[derive(Clone, Copy)]
-pub enum Task {
-    /// The task of step 6.
-    FireDOMContentLoaded,
-    /// The task of step 9.
-    CompleteLoading,
 }
 
 unsafe extern "C" {
     fn web_html_the_end_force_load_at_top(document: &NodeCell) -> bool;
     /// NB: Can run script.
     fn web_html_the_end_run(document: &NodeCell, operation: Operation);
-    /// Queues a global task on the DOM manipulation task source given the Document's relevant global object, which runs
-    /// rust_html_the_end_run_task() with `timer` and `task`, and keeps `timer` alive until then.
-    fn web_html_the_end_queue_task(document: &NodeCell, timer: NonNull<c_void>, task: Task);
-    /// Runs rust_html_the_end_run_progress_check() with `timer` from a deferred invocation, and keeps `timer` alive
-    /// until then.
-    fn web_html_the_end_defer_progress_check(document: &NodeCell, timer: NonNull<c_void>);
-    /// Starts a timer that runs rust_html_the_end_timed_out() once the steps have taken too long.
-    fn web_html_the_end_start_timeout(document: &NodeCell) -> NonNull<c_void>;
-    fn web_html_the_end_stop_timeout(timer: NonNull<c_void>);
 }
 
 /// The state of the steps of "the end" that spin the event loop, steps 5 to 11, which a Document keeps as its parser
@@ -136,9 +114,8 @@ pub struct EndState {
     /// The parser that stopped parsing the Document, or none if the user agent acts as if it had.
     parser: Option<NonNull<HtmlParser>>,
     parser_generation: u64,
-    /// The Platform::Timer that reports the steps as stuck. NB: It also tells this state apart from the others, which
-    ///     tasks and deferred invocations name it by. They keep it alive, so no other state can have it meanwhile.
-    timeout: NonNull<c_void>,
+    /// Reports the steps as stuck once they have taken too long.
+    timeout: Timer,
 }
 
 /// The field of a document's core that holds its parser end state, laid out as the pointer C++ sees it as.
@@ -178,7 +155,7 @@ impl EndStateField {
     }
 }
 
-// SAFETY: Visits the parser, the timer and the fragment target of the state, which are live cells that it keeps alive.
+// SAFETY: Visits the parser and the fragment target of the state, which are live cells that it keeps alive.
 unsafe impl Trace for EndStateField {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         // SAFETY: The document keeps its state alive while its edges are visited.
@@ -190,7 +167,6 @@ unsafe impl Trace for EndStateField {
             if let Some(parser) = state.parser {
                 visitor.visit_foreign_cell(parser.cast());
             }
-            visitor.visit_foreign_cell(state.timeout);
             if let Some(target) = state.fragment_target_awaiting_style_sheets.get() {
                 visitor.visit_foreign_cell(target.cast());
             }
@@ -211,6 +187,25 @@ fn node_of(document: &NodeCell) -> NodeRef {
 /// Whether `flag` of `document` is set.
 fn has_loading_flag(document: &NodeCell, flag: DocumentLoadingFlag) -> bool {
     node_of(document).document_core().has_loading_flag(flag)
+}
+
+/// Has `update` change the load timing info of `document` given the current high resolution time given its relevant global
+/// object.
+fn update_load_timing_info(document: NodeRef, update: impl FnOnce(&mut DocumentLoadTimingInfo, f64)) {
+    let core = document.document_core();
+    let mut timing_info = core.load_timing_info();
+    update(&mut timing_info, current_high_resolution_time(document));
+    core.set_load_timing_info(timing_info);
+}
+
+fn update_layout_if_container_is_rendered(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    if let Some(container) = container_of_node_navigable(document) {
+        let container = AbstractElement::of_element(container);
+        if !update_style_for_element(main_thread, container, FfiStyleUpdateMode::StopAtDisplayNone) {
+            return;
+        }
+    }
+    update_layout(main_thread, document, UpdateLayoutReason::DocumentReadinessComplete);
 }
 
 fn has_browsing_context(document: &NodeCell) -> bool {
@@ -246,16 +241,17 @@ pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readine
     // 3. If document is associated with an HTML parser:
     if node_of(document).document_core().parser().is_some() {
         // 1. Let now be the current high resolution time given document's relevant global object.
-        // NB: The operations below take the time.
-        match readiness {
+        update_load_timing_info(document_ref, |timing_info, now| match readiness {
             // 2. If readinessValue is "complete", and document's load timing info's DOM complete time is 0, then set
             //    document's load timing info's DOM complete time to now.
-            DocumentReadyState::Complete => run(document, Operation::SetDOMCompleteTimeIfZero),
+            DocumentReadyState::Complete if timing_info.dom_complete_time == 0.0 => timing_info.dom_complete_time = now,
             // 3. Otherwise, if readinessValue is "interactive", and document's load timing info's DOM interactive time
             //    is 0, then set document's load timing info's DOM interactive time to now.
-            DocumentReadyState::Interactive => run(document, Operation::SetDOMInteractiveTimeIfZero),
-            DocumentReadyState::Loading => {}
-        }
+            DocumentReadyState::Interactive if timing_info.dom_interactive_time == 0.0 => {
+                timing_info.dom_interactive_time = now;
+            }
+            _ => {}
+        });
     }
 
     // 4. Fire an event named readystatechange at document.
@@ -274,12 +270,12 @@ pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readine
 
 /// Discards the fetches the speculative HTML parser of the Document's parser started.
 pub(crate) fn discard_speculative_preloads(document: &NodeCell) {
-    run(document, Operation::DiscardSpeculativePreloads);
+    (bindings_hooks().discard_speculative_preloads)(document);
 }
 
 /// Lets go of the responses that the requests of the Document share while it loads, as its load has ended.
 pub(crate) fn stop_sharing_responses(document: &NodeCell) {
-    run(document, Operation::StopSharingResponses);
+    (bindings_hooks().stop_sharing_responses)(document);
 }
 
 /// Run Job holds a document's service worker jobs until it has dispatched DOMContentLoaded, which a document whose parser
@@ -378,39 +374,70 @@ fn indicated_element(main_thread: &mut MainThread<'_>, document: NodeRef) -> Opt
     }
 }
 
-/// The Document's parser end state if it is the one with the timer `timeout`, which the caller then keeps a reference
-/// to.
-fn state_with_timeout(document: &NodeCell, timeout: NonNull<c_void>) -> Option<Rc<EndState>> {
-    node_of(document)
-        .document_core()
-        .parser_end_state()
-        .get()
-        .filter(|state| state.timeout == timeout)
-}
-
 impl EndState {
+    fn create_timeout(state: Weak<Self>) -> Timer {
+        const TIMEOUT_IN_SECONDS: i64 = 15;
+        let event_loop = CoreEventLoop::current();
+        let state = LoopBoundWeak::new(event_loop.clone(), state);
+        Timer::create_single_shot(event_loop, Duration::from_seconds(TIMEOUT_IN_SECONDS), move || {
+            if let Some(state) = state.upgrade()
+                && !matches!(state.phase.get(), Phase::Completed | Phase::Cancelled)
+            {
+                ak::dbgln!("HTMLParserEndState: timed out in phase {}", state.phase.get() as u8);
+            }
+        })
+    }
+
     fn is_cancelled(&self) -> bool {
         self.phase.get() == Phase::Cancelled
     }
 
     fn cancel(&self) {
         self.phase.set(Phase::Cancelled);
-        // SAFETY: The state keeps the timer alive.
-        unsafe { web_html_the_end_stop_timeout(self.timeout) };
+        self.timeout.stop();
     }
 
-    fn schedule_progress_check(&self, document: &NodeCell) {
+    /// Steps for a task or a deferred invocation, which run `steps` if this is still the parser end state of the
+    /// document by then.
+    // NB: The steps hold a weak reference, as nothing visits the cells of a state that its document no longer has.
+    fn steps_unless_replaced(
+        self: &Rc<Self>,
+        steps: fn(&Rc<EndState>, &mut MainThread<'_>, NodeRef),
+    ) -> impl FnOnce(&mut MainThread<'_>, NodeRef) + use<> {
+        let expected_state = Rc::downgrade(self);
+        move |main_thread, document| {
+            if let Some(state) = document.document_core().parser_end_state().get()
+                && core::ptr::eq(Rc::as_ptr(&state), expected_state.as_ptr())
+            {
+                steps(&state, main_thread, document);
+            }
+        }
+    }
+
+    fn schedule_progress_check(self: &Rc<Self>, document: &NodeCell) {
         if matches!(self.phase.get(), Phase::Completed | Phase::Cancelled) {
             return;
         }
         if self.check_pending.replace(true) {
             return;
         }
-        // SAFETY: The document is live.
-        unsafe { web_html_the_end_defer_progress_check(document, self.timeout) };
+        // SAFETY: The document is live, and the steps run on the main thread.
+        let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+        // NB: This performs a microtask checkpoint even if the document has another state by then.
+        let check_progress = self.steps_unless_replaced(|state, _, document| {
+            state.check_progress(document.cell());
+            state.check_pending.set(false);
+        });
+        defer_steps_of_document(&mut main_thread, document, |main_thread, document| {
+            // Perform a microtask checkpoint matching spin_until's pre-check semantics: pending microtasks (e.g. image
+            // load-event delayer creation from update_the_image_data step 8) must be drained before checking parser
+            // progress.
+            (microtask_hooks(main_thread).perform_a_checkpoint_outside_of_script)();
+            check_progress(main_thread, document);
+        });
     }
 
-    fn check_progress(&self, document: &NodeCell) {
+    fn check_progress(self: &Rc<Self>, document: &NodeCell) {
         if self.is_cancelled() {
             return;
         }
@@ -488,7 +515,7 @@ impl EndState {
 
                     // AD-HOC: Update layout on entering this phase so the fetches that layout starts do not wait for
                     //         other delays.
-                    run(document, Operation::UpdateLayoutIfContainerIsRendered);
+                    update_layout_if_container_is_rendered(&mut main_thread, document_ref);
                 }
 
                 if self.phase.get() == Phase::WaitingForLoadEventDelay {
@@ -504,7 +531,7 @@ impl EndState {
         }
     }
 
-    fn advance_to_dom_content_loaded_phase(&self, main_thread: &mut MainThread<'_>, document: NodeRef) {
+    fn advance_to_dom_content_loaded_phase(self: &Rc<Self>, main_thread: &mut MainThread<'_>, document: NodeRef) {
         // AD-HOC: We need to scroll to the fragment on page load somewhere.
         // But a script that ran in step 5 above may have scrolled the page already,
         // so only do this if there is an actual fragment to avoid resetting the scroll position unexpectedly.
@@ -527,25 +554,29 @@ impl EndState {
 
         // 6. Queue a global task on the DOM manipulation task source given the Document's relevant global object to
         //    run the following substeps:
-        // SAFETY: The document is live.
-        unsafe { web_html_the_end_queue_task(document.cell(), self.timeout, Task::FireDOMContentLoaded) };
+        let steps = self.steps_unless_replaced(|state, main_thread, document| {
+            state.fire_dom_content_loaded(main_thread, document.cell());
+        });
+        queue_a_global_task(main_thread, document, TaskSource::DOMManipulation, steps);
     }
 
     // NB: The substeps of the task of step 6.
-    fn fire_dom_content_loaded(&self, main_thread: &mut MainThread<'_>, document: &NodeCell) {
+    fn fire_dom_content_loaded(self: &Rc<Self>, main_thread: &mut MainThread<'_>, document: &NodeCell) {
         if self.phase.get() != Phase::WaitingForDOMContentLoaded {
             return;
         }
 
         // 1. Set the Document's load timing info's DOM content loaded event start time to the current high resolution
         //    time given the Document's relevant global object.
-        run(document, Operation::SetDOMContentLoadedEventStartTime);
+        let document_ref = NodeRef::from_cell(document, main_thread);
+        update_load_timing_info(document_ref, |timing_info, now| {
+            timing_info.dom_content_loaded_event_start_time = now;
+        });
 
         run(document, Operation::LogDOMContentLoadedStatsEvent);
 
         // 2. Fire an event named DOMContentLoaded at the Document object, with its bubbles attribute initialized to
         //    true.
-        let document_ref = NodeRef::from_cell(document, main_thread);
         dispatch::fire_an_event(main_thread, document_ref, DOM_CONTENT_LOADED, EVENT_INIT_BUBBLES);
 
         // https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
@@ -559,7 +590,10 @@ impl EndState {
 
         // 3. Set the Document's load timing info's DOM content loaded event end time to the current high resolution
         //    time given the Document's relevant global object.
-        run(document, Operation::SetDOMContentLoadedEventEndTime);
+        update_load_timing_info(document_ref, |timing_info, now| {
+            timing_info.dom_content_loaded_event_end_time = now;
+        });
+        run(document, Operation::QueueIdleContentScripts);
 
         // NB: Run Job delays the service worker jobs that the document scheduled before this.
         release_service_worker_jobs(document);
@@ -570,7 +604,7 @@ impl EndState {
         //         document that replaces it enables the queue.
         //         https://github.com/w3c/ServiceWorker/issues/1091
         if !has_loading_flag(document, DocumentLoadingFlag::IsInitialAboutBlank) {
-            run(document, Operation::EnableClientMessageQueue);
+            (window_hooks::hooks(main_thread).enable_client_message_queue)(document);
         }
 
         // 5. Invoke WebDriver BiDi DOM content loaded with the Document's browsing context, and a new WebDriver BiDi
@@ -591,19 +625,21 @@ impl EndState {
         }
     }
 
-    fn complete(&self, document: &NodeCell) {
+    fn complete(self: &Rc<Self>, document: &NodeCell) {
         self.phase.set(Phase::Completed);
 
         // 9. Queue a global task on the DOM manipulation task source given the Document's relevant global object to run
         //    the following steps:
-        // SAFETY: The document is live.
-        unsafe { web_html_the_end_queue_task(document, self.timeout, Task::CompleteLoading) };
+        // SAFETY: The document is live, and the steps run on the main thread.
+        let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+        let steps = self.steps_unless_replaced(|state, _, document| state.complete_loading(document.cell()));
+        queue_a_global_task(&mut main_thread, document, TaskSource::DOMManipulation, steps);
 
         // NB: Step 11 (the Document is now ready for post-load tasks) runs inside the task queued above; see there.
     }
 
     // NB: The steps of the task of step 9.
-    fn complete_loading(&self, document: &NodeCell) {
+    fn complete_loading(self: &Rc<Self>, document: &NodeCell) {
         if self.phase.get() != Phase::Completed {
             return;
         }
@@ -622,7 +658,9 @@ impl EndState {
         // AD-HOC: Update layout first so font loads selected by text shaping can delay the load event.
         // INTEROP: Gecko also flushes layout before firing the load event — so lazily-started font loads hold it back.
         if is_fully_active(node_of(document)) {
-            run(document, Operation::UpdateLayoutIfContainerIsRendered);
+            // SAFETY: The document is live, and the steps run on the main thread.
+            let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+            update_layout_if_container_is_rendered(&mut main_thread, document);
         }
         if is_fully_active(node_of(document)) && anything_is_delaying_the_load_event(node_of(document)) {
             self.phase.set(Phase::WaitingForLoadEventDelay);
@@ -630,8 +668,7 @@ impl EndState {
             return;
         }
 
-        // SAFETY: The state keeps the timer alive.
-        unsafe { web_html_the_end_stop_timeout(self.timeout) };
+        self.timeout.stop();
         // NB: The caller keeps the state alive.
         node_of(document).document_core().parser_end_state().set(None);
 
@@ -683,7 +720,9 @@ impl EndState {
         //         layout otherwise wait for the next rendering update, and a load handler that
         //         changes style would fold its change into the document's very first style pass,
         //         where a transition it expects to start has no before-change style to start from.
-        run(document, Operation::UpdateLayoutIfContainerIsRendered);
+        // SAFETY: The document is live, and the steps run on the main thread.
+        let (mut main_thread, document_ref) = unsafe { main_thread_and_node(document) };
+        update_layout_if_container_is_rendered(&mut main_thread, document_ref);
 
         // 3. Let window be the Document's relevant global object.
         // NB: C++ finds the window for each operation below that takes it.
@@ -700,13 +739,11 @@ impl EndState {
 
         // 4. Set the Document's load timing info's load event start time to the current high resolution time given
         //    window.
-        run(document, Operation::SetLoadEventStartTime);
+        update_load_timing_info(document_ref, |timing_info, now| timing_info.load_event_start_time = now);
 
         run(document, Operation::LogLoadStatsEvent);
 
         // 5. Fire an event named load at window, with legacy target override flag set.
-        // SAFETY: The document is live, and the steps run on the main thread.
-        let (mut main_thread, document_ref) = unsafe { main_thread_and_node(document) };
         dispatch::fire_an_event_at_the_window(&mut main_thread, document_ref, ak::fly_string_raw!("load"));
 
         // INTEROP: A load event handler can call document.open(), which associates a replacement parser after the old
@@ -760,7 +797,7 @@ impl EndState {
 
         // 8. Set the Document's load timing info's load event end time to the current high resolution time given
         //    window.
-        run(document, Operation::SetLoadEventEndTime);
+        update_load_timing_info(document_ref, |timing_info, now| timing_info.load_event_end_time = now);
 
         // 9. Assert: Document's page showing is false.
         assert!(!has_loading_flag(document, DocumentLoadingFlag::PageShowing));
@@ -871,15 +908,15 @@ fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: 
     }
 
     // Steps 5-11 run as the state's progress checks find them ready to.
-    let state = Rc::new(EndState {
+    let state = Rc::new_cyclic(|state| EndState {
         phase: Cell::new(Phase::WaitingForDeferredScripts),
         check_pending: Cell::new(false),
         fragment_target_awaiting_style_sheets: Cell::new(None),
         parser: document_parser,
         parser_generation,
-        // SAFETY: The document is live.
-        timeout: unsafe { web_html_the_end_start_timeout(document) },
+        timeout: EndState::create_timeout(state.clone()),
     });
+    state.timeout.start();
     node_of(document)
         .document_core()
         .parser_end_state()
@@ -909,50 +946,6 @@ pub unsafe extern "C" fn rust_html_the_end(document: &NodeCell, parser: Option<&
         assert!(parser.document() == node_of(document));
     }
     the_end(document, parser, parser_generation);
-}
-
-/// The deferred invocation of a progress check that web_html_the_end_defer_progress_check() asks for.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_the_end_run_progress_check(document: EntryNode<'_>, timer: NonNull<c_void>) {
-    let (mut main_thread, document) = document.enter();
-    let document = document.cell();
-    // Perform a microtask checkpoint matching spin_until's pre-check semantics: pending microtasks (e.g. image
-    // load-event delayer creation from update_the_image_data step 8) must be drained before checking parser progress.
-    (microtask_hooks(&mut main_thread).perform_a_checkpoint_outside_of_script)();
-    if let Some(state) = state_with_timeout(document, timer) {
-        state.check_progress(document);
-        state.check_pending.set(false);
-    }
-}
-
-/// Runs `task`, which web_html_the_end_queue_task() queued.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_the_end_run_task(document: &NodeCell, timer: NonNull<c_void>, task: Task) {
-    let Some(state) = state_with_timeout(document, timer) else {
-        return;
-    };
-    match task {
-        Task::FireDOMContentLoaded => {
-            // SAFETY: Guaranteed by the caller.
-            let mut main_thread = unsafe { main_thread() };
-            state.fire_dom_content_loaded(&mut main_thread, document);
-        }
-        Task::CompleteLoading => state.complete_loading(document),
-    }
-}
-
-/// Reports the steps of the Document's parser end state as stuck, if they are.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_the_end_timed_out(document: &NodeCell) {
-    if let Some(state) = node_of(document).document_core().parser_end_state().get()
-        && !matches!(state.phase.get(), Phase::Completed | Phase::Cancelled)
-    {
-        ak::dbgln!("HTMLParserEndState: timed out in phase {}", state.phase.get() as u8);
-    }
 }
 
 /// Checks the progress of the parser end state of `document`, if it has one, once the current task is done.
