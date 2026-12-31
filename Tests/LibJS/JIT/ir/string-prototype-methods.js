@@ -196,3 +196,17 @@ jit.compile(transform);
 // CHECK: CallIntrinsic StringPrototypeNormalize
 // CHECK: CallIntrinsic StringPrototypeRepeat
 // CHECK-COUNT-0: CallNative
+
+// The answer is known after the string and index guards.
+function unchanged(s) {
+    return s.slice(0).substring().substr(0).padStart(0).padEnd(-1).repeat(1);
+}
+jit.prepare(unchanged);
+for (let i = 0; i < 10; ++i) unchanged("abc");
+jit.compile(unchanged);
+
+// CHECK-FUNCTION: unchanged
+// CHECK-PASS: graph building
+// CHECK-COUNT-0: CallIntrinsic StringPrototype
+
+console.log(unchanged("abc"));
