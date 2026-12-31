@@ -236,8 +236,7 @@ pub(crate) fn with_settings_prepared_to_run_a_callback<R>(
     result
 }
 
-/// Runs the steps with the realm as the current realm, once its settings object was prepared to run script, and with
-/// the script or module as that of the realm's execution context.
+/// Runs the steps with the realm as the current realm, once its settings object was prepared to run script.
 ///
 /// NB: The settings object of the realm of a wrapper world other than the main one is that of the realm of the main
 ///     world, whose realm execution context preparing to run script pushed. Such a realm gets an execution context of
@@ -263,6 +262,21 @@ pub(crate) fn run_in_realm<R>(vm: &Vm, realm: Gc<Realm>, steps: impl FnOnce() ->
     let result = steps();
     assert_eq!(vm.pop_execution_context(), context.as_non_null());
     result
+}
+
+/// Runs the steps, which use an object of the realm, with the realm as the current realm if it's isolated from the
+/// realm that's current.
+///
+/// NB: Most of what the engine throws before a function of the object runs is created in the current realm. So native
+///     code that uses an object which may be of another world has to make the realm of the object the current one first.
+pub(crate) fn run_in_realm_if_isolated<R>(vm: &Vm, realm: Gc<Realm>, steps: impl FnOnce() -> R) -> R {
+    if vm
+        .current_realm()
+        .is_some_and(|current| !realm.is_isolated_from(current))
+    {
+        return steps();
+    }
+    run_in_realm(vm, realm, steps)
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#topmost-script-having-execution-context
