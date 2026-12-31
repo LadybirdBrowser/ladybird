@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/float-wider-than-containing-block-beside-floats-ref.html">
+<style>
+    .root { display: flow-root; width: 500px; height: 50px; }
+    .other { width: 50px; height: 30px; background: orange; }
+    .float { height: 10px; background: blue; }
+    .left { float: left; }
+    .right { float: right; }
+</style>
+<!-- The float sticks out of its containing block, up to the float on the other side. -->
+<div class="root">
+    <div class="other right"></div>
+    <div style="margin-right: 100px"><div class="float left" style="width: 425px"></div></div>
+</div>
+<div class="root">
+    <div class="other left"></div>
+    <div style="margin-left: 100px"><div class="float right" style="width: 425px"></div></div>
+</div>
+<!-- It would overlap the float on the other side. -->
+<div class="root">
+    <div class="other right"></div>
+    <div style="margin-right: 100px"><div class="float left" style="width: 475px"></div></div>
+</div>
+<div class="root">
+    <div class="other left"></div>
+    <div style="margin-left: 100px"><div class="float right" style="width: 475px"></div></div>
+</div>
+<!-- The float on its own side is beside it. -->
+<div class="root">
+    <div class="other left"></div>
+    <div style="margin-left: 20px; margin-right: 100px"><div class="float left" style="width: 400px"></div></div>
+</div>

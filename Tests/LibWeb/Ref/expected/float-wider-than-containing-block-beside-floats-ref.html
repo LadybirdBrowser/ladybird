@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<style>
+    .root { position: relative; width: 500px; height: 50px; }
+    .other { position: absolute; width: 50px; height: 30px; background: orange; }
+    .float { position: absolute; height: 10px; background: blue; }
+</style>
+<div class="root">
+    <div class="other" style="right: 0"></div>
+    <div class="float" style="left: 0; width: 425px"></div>
+</div>
+<div class="root">
+    <div class="other" style="left: 0"></div>
+    <div class="float" style="right: 0; width: 425px"></div>
+</div>
+<div class="root">
+    <div class="other" style="right: 0"></div>
+    <div class="float" style="left: 0; top: 30px; width: 475px"></div>
+</div>
+<div class="root">
+    <div class="other" style="left: 0"></div>
+    <div class="float" style="right: 0; top: 30px; width: 475px"></div>
+</div>
+<div class="root">
+    <div class="other" style="left: 0"></div>
+    <div class="float" style="left: 20px; top: 30px; width: 400px"></div>
+</div>
