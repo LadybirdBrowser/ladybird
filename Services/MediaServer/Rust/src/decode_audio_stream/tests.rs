@@ -193,3 +193,25 @@ fn mp3_padding_can_span_more_than_one_packet() {
     assert_eq!(decoded.channels[0].len(), 1);
     crate::tests::streams::decode_audio(path, 44100, 1, 1, None, None);
 }
+
+#[test]
+fn offline_sequencing_starts_at_zero_and_charges_silence_to_the_limit() {
+    let mut data = DecodedAudioData::default();
+    let mut block = AudioBlock::default();
+    let spec = SampleSpecification::new(48000, ChannelMap::mono());
+    block.initialize_at_frame_index(spec, -1, 3);
+    block.channel_data_mut(0).copy_from_slice(&[1.0, 2.0, 3.0]);
+    let limit = 8 * size_of::<f32>();
+    append_block_samples(&block, &mut data, limit).unwrap();
+    append_block_samples(&block, &mut data, limit).unwrap();
+    block.set_first_frame_index(1);
+    append_block_samples(&block, &mut data, limit).unwrap();
+    block.set_first_frame_index(5);
+    append_block_samples(&block, &mut data, limit).unwrap();
+    assert_eq!(data.channels[0], [2.0, 3.0, 2.0, 3.0, 0.0, 1.0, 2.0, 3.0]);
+    block.set_first_frame_index(1000000);
+    assert_eq!(
+        append_block_samples(&block, &mut data, limit).unwrap_err().category(),
+        DecoderErrorCategory::Memory
+    );
+}

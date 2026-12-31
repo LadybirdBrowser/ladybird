@@ -423,16 +423,13 @@ impl AudioMixer {
                 continue;
             }
 
-            let first_frame_offset = current_block.first_frame_index();
-            if first_frame_offset >= frames_end_cap {
+            let placement = current_block.placement_at(input_data.next_frame);
+            let next_frame = input_data.next_frame.saturating_add(placement.silent_frames as i64);
+            if next_frame >= frames_end_cap {
                 input_data.next_frame = frames_end_cap;
                 continue;
             }
-
-            let next_frame = input_data.next_frame.max(first_frame_offset);
-
-            assert!(next_frame >= first_frame_offset);
-            let frame_index_in_block = next_frame.wrapping_sub(first_frame_offset) as usize;
+            let frame_index_in_block = placement.source_offset;
             assert!(frame_index_in_block < current_block.frame_count());
 
             assert!(next_frame >= buffer_start_frame);

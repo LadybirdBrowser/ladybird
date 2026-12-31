@@ -38,7 +38,20 @@ impl Default for AudioBlock {
     }
 }
 
+pub struct AudioBlockPlacement {
+    pub silent_frames: usize,
+    pub source_offset: usize,
+}
+
 impl AudioBlock {
+    pub fn placement_at(&self, next_frame: i64) -> AudioBlockPlacement {
+        let first = self.first_frame_index();
+        AudioBlockPlacement {
+            silent_frames: clamp_to::<usize, _>(first.saturating_sub(next_frame)),
+            source_offset: clamp_to::<usize, _>(next_frame.saturating_sub(first)).min(self.frame_count()),
+        }
+    }
+
     pub const SAMPLE_CAPACITY: usize = 4096;
 
     pub const fn max_frame_count(channel_count: usize) -> usize {
@@ -228,6 +241,16 @@ impl AudioBlock {
 mod tests {
     use super::*;
     use libaudio_rust::channel_map::ChannelMap;
+
+    #[test]
+    fn placement_accounts_for_gaps_overlaps_and_expired_blocks() {
+        let mut block = AudioBlock::default();
+        block.initialize_at_frame_index(SampleSpecification::new(48000, ChannelMap::stereo()), 10, 5);
+        for (next, gap, offset) in [(0, 10, 0), (10, 0, 0), (12, 0, 2), (15, 0, 5), (i64::MAX, 0, 5)] {
+            let placement = block.placement_at(next);
+            assert_eq!((placement.silent_frames, placement.source_offset), (gap, offset));
+        }
+    }
 
     #[test]
     fn channels_are_planar_and_interleave_on_request() {
