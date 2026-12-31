@@ -1126,7 +1126,6 @@ unsafe extern "C" {
         document: *mut c_void,
     );
     fn web_dom_document_set_was_initial_about_blank_opened(document: *mut c_void);
-    fn web_dom_document_set_page_showing(document: *mut c_void, value: bool);
     fn web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(document: *mut c_void);
 }
 
@@ -1927,8 +1926,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     // INTEROP: The HTML Standard does not reset the page showing flag in the document open steps. Browsers allow a
     //          completed Document to be reopened and complete loading again, so mark the replaced contents as no longer
     //          showing without firing pagehide or otherwise unloading the Document.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { web_dom_document_set_page_showing(document_pointer, false) };
+    dom_bindings::set_document_is_not_page_showing(cx, document.cell());
 
     // INTEROP: Cancel completion of the parser that document.open() is about to replace.
     dom_bindings::document_cancel_parser_completion_for_open(cx, document.cell());

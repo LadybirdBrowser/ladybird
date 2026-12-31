@@ -96,7 +96,6 @@ enum Operation {
     LogLoadStatsEvent,
     InvokeWebDriverBiDiLoadComplete,
     SetLoadEventEndTime,
-    SetPageShowing,
 }
 
 /// The tasks the steps queue, see web_html_the_end_queue_task().
@@ -767,7 +766,9 @@ impl EndState {
         assert!(!has_loading_flag(document, DocumentLoadingFlag::PageShowing));
 
         // 10. Set the Document's page showing to true.
-        run(document, Operation::SetPageShowing);
+        document_ref
+            .document_core()
+            .set_loading_flag(DocumentLoadingFlag::PageShowing, true);
 
         // 11. Fire a page transition event named pageshow at window with false.
         let window = dispatch::relevant_window(&mut main_thread, document_ref.into())

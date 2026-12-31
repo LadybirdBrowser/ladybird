@@ -2265,6 +2265,12 @@ pub fn document_set_ready_for_post_load_tasks(cx: impl OnMainThread, this: &Node
     crate::dom::document::set_ready_for_post_load_tasks(node(cx, this), ready);
 }
 
+pub fn set_document_is_not_page_showing(cx: impl OnMainThread, this: &NodeCell) {
+    node(cx, this)
+        .document_core()
+        .set_loading_flag(DocumentLoadingFlag::PageShowing, false);
+}
+
 pub fn document_reset_load_completion_for_open(cx: impl OnMainThread, this: &NodeCell) {
     crate::dom::document::reset_load_completion_for_open(node(cx, this));
 }

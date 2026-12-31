@@ -109,7 +109,6 @@ enum class TheEndOperation : u8 {
     LogLoadStatsEvent,
     InvokeWebDriverBiDiLoadComplete,
     SetLoadEventEndTime,
-    SetPageShowing,
 };
 
 enum class TheEndTask : u8 {
@@ -260,9 +259,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         return;
     case TheEndOperation::SetLoadEventEndTime:
         document.load_timing_info().load_event_end_time = current_high_resolution_time_of(relevant_window(document));
-        return;
-    case TheEndOperation::SetPageShowing:
-        document.set_page_showing(true);
         return;
     }
     VERIFY_NOT_REACHED();

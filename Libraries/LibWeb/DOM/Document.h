@@ -594,9 +594,6 @@ public:
     bool has_pending_style_sheet_requests() const { return m_document_core.number_of_pending_style_sheet_requests > 0; }
     size_t number_of_pending_style_sheets() const { return m_document_core.number_of_pending_style_sheet_requests; }
 
-    bool page_showing() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::PageShowing); }
-    void set_page_showing(bool);
-
     bool hidden() const;
     // https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
     HTML::VisibilityState visibility_state() const { return static_cast<HTML::VisibilityState>(m_document_core.visibility_state); }

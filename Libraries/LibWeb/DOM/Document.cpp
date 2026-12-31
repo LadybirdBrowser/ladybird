@@ -2244,19 +2244,6 @@ void Document::set_ready_for_post_load_tasks(bool ready)
     RustFFI::rust_dom_document_set_ready_for_post_load_tasks(this, ready);
 }
 
-void Document::set_page_showing(bool page_showing)
-{
-    if (this->page_showing() == page_showing)
-        return;
-
-    set_loading_flag(RustFFI::DocumentLoadingFlag::PageShowing, page_showing);
-
-    notify_each_document_observer([&](auto const& document_observer) {
-        return document_observer.document_page_showing_observer();
-    },
-        page_showing);
-}
-
 void Document::set_window(HTML::Window& window)
 {
     m_document_core.window = &window;
@@ -3911,7 +3898,6 @@ Document* web_dom_document_entry_document();
 void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document*);
 void web_dom_document_set_was_initial_about_blank_opened(Document*);
 void web_dom_document_set_mode(Document&, QuirksMode);
-void web_dom_document_set_page_showing(Document*, bool);
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document*);
 }
 
@@ -3939,11 +3925,6 @@ static_assert(to_underlying(QuirksMode::No) == 0 && to_underlying(QuirksMode::Li
 void web_dom_document_set_mode(Document& document, QuirksMode mode)
 {
     document.set_quirks_mode(mode);
-}
-
-void web_dom_document_set_page_showing(Document* document, bool value)
-{
-    document->set_page_showing(value);
 }
 
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document* document)
