@@ -376,17 +376,6 @@ void RustFFI::web_dom_document_did_change_timeline_declarations(Node* document)
     as<Document>(*document).did_change_timeline_declarations();
 }
 
-bool Element::rust_stays_at_scroll_origin(Node* node)
-{
-    auto& element = as<Element>(*node);
-    if (auto navigable = element.document().navigable();
-        navigable && HTML::web_navigable_scrolling_box_may_leave_its_offset(navigable->scrolling(), { .node_id = element.unique_id(), .kind = AsyncScrollNodeKind::Element }))
-        return false;
-    element.document().update_style();
-    auto const* misc_interaction_values = element.style_group<CSS::ComputedValues::MiscInteractionValues>();
-    return !misc_interaction_values || misc_interaction_values->scroll_snap_strictness_value() == CSS::ScrollSnapStrictness::None;
-}
-
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
 Optional<Utf16String> Element::outer_html() const
 {
@@ -405,14 +394,6 @@ bool Element::set_outer_html(Utf16String const& html)
 void Element::request_fullscreen_for_webdriver(GC::Ref<WebIDL::Promise> promise)
 {
     web_page_request_fullscreen_for_webdriver(*this, *promise);
-}
-
-// Whether the computed display is contents: the element then has no layout node of its own while its children are laid
-// out as its parent's — which tells it apart from an element that isn't displayed at all.
-bool Element::has_display_contents() const
-{
-    auto const* box_values = style_group<CSS::ComputedValues::BoxValues>();
-    return box_values && CSS::Display { box_values->display }.is_contents();
 }
 
 // https://dom.spec.whatwg.org/#concept-element-custom
@@ -480,28 +461,12 @@ ReadonlySpan<Element::Attribute> Element::attribute_list() const
     return m_element_core.data.span();
 }
 
-CSS::InstalledStyle const& Element::installed_style(Optional<CSS::PseudoElement> pseudo_element_type) const
-{
-    if (pseudo_element_type.has_value()) {
-        static NeverDestroyed<CSS::InstalledStyle const> none;
-        if (auto const* style = pseudo_element_style(*pseudo_element_type))
-            return *style;
-        return *none;
-    }
-    return m_element_core.installed_style;
-}
-
 Optional<CSS::PseudoElement> Element::associated_shadow_host_pseudo_element() const
 {
     auto pseudo_element_plus_one = rare_data() ? RustFFI::rust_dom_element_associated_shadow_host_pseudo_element_plus_one(this) : 0;
     if (pseudo_element_plus_one == 0)
         return {};
     return static_cast<CSS::PseudoElement>(pseudo_element_plus_one - 1);
-}
-
-CSS::InstalledStyle* Element::pseudo_element_style(CSS::PseudoElement type) const
-{
-    return rare_data() ? RustFFI::rust_dom_element_pseudo_element_style(this, to_underlying(type)) : nullptr;
 }
 
 bool Element::is_intersection_observation_target() const

@@ -2471,21 +2471,16 @@ unsafe fn group_with_values(
     }
 }
 
-/// The pixels of a computed size given as an absolute length, written to `pixels`. Returns false for any other size.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_computed_size_absolute_length_px(size: &ComputedSize, pixels: &mut f64) -> bool {
-    let Some(StyleValueData::Length { value, unit }) = size.value.style_value() else {
-        return false;
-    };
-    if size.kind != ComputedSizeKind::Length {
-        return false;
+impl ComputedSize {
+    /// The pixels of a size given as an absolute length.
+    pub(crate) fn absolute_length_px(&self) -> Option<f64> {
+        match self.value.style_value()? {
+            StyleValueData::Length { value, unit } if self.kind == ComputedSizeKind::Length => {
+                crate::css::style_compute::absolute_length_to_px(*value, *unit)
+            }
+            _ => None,
+        }
     }
-    let ratio = crate::css::style_compute::LENGTH_UNIT_CANONICAL_PX_RATIOS[*unit as usize];
-    if !ratio.is_finite() {
-        return false;
-    }
-    *pixels = value * ratio;
-    true
 }
 
 /// One field of a style group the generic builder can populate or check: a pokeable simple field

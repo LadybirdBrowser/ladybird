@@ -572,7 +572,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "LibWeb/CSS/StyleEngineIdentifiers.h".to_string(),
         "LibWeb/DOM/ElementData.h".to_string(),
         "LibWeb/DOM/ClassNames.h".to_string(),
-        "LibWeb/CSS/InstalledStyle.h".to_string(),
         "LibWeb/DOM/CppNodeFlags.h".to_string(),
         "LibWeb/DOM/NodeClassId.h".to_string(),
         "LibWeb/DOM/OpaqueCxx.h".to_string(),
@@ -648,7 +647,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "LocatedNamespaceKind".to_string(),
         "DecodedImageKind".to_string(),
         "DecodedImageDataFacts".to_string(),
-        "VectorSizing".to_string(),
         "VectorImagePaint".to_string(),
         "AnimatedImageFactsForTesting".to_string(),
     ];
@@ -789,7 +787,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("FfiNaturalSize", "Web::Layout::RustFFI::FfiNaturalSize"),
         ("FfiBoxMarks", "Web::Layout::RustFFI::FfiBoxMarks"),
         ("FfiNodeIdentity", "Web::Layout::RustFFI::FfiNodeIdentity"),
-        ("InstalledStyleField", "Web::CSS::InstalledStyle"),
+        ("InstalledStyleField", "void const*"),
         ("CppNodeFlags", "Web::DOM::CppNodeFlags"),
         ("QualifiedNameField", "Web::DOM::QualifiedName"),
         ("QualifiedNameImpl", "Web::DOM::QualifiedName::Impl"),
@@ -1331,18 +1329,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         );
     style_engine_config.export.exclude.push("FfiUtf16View".to_string());
 
-    // An element's style record and the sizer of a memory report are opaque to C++, which holds each by pointer, and so
-    // is an element's animation overlay, which crosses as the computed values header declares it.
-    style_engine_config.export.rename.insert(
-        "AnimatedOverlay".to_string(),
-        "Web::CSS::ComputedValuesFFI::AnimatedOverlay".to_string(),
-    );
-    style_engine_config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str(
-            "\nnamespace Web::CSS::StyleEngineFFI { struct Record; struct HeapSizer; }\nnamespace Web::CSS::ComputedValuesFFI { struct AnimatedOverlay; }",
-        );
     // A list style type is read as the style value header declares it.
     style_engine_config.export.rename.insert(
         "StyleValueData".to_string(),
@@ -1490,15 +1476,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             .insert(name.to_string(), "void".to_string());
         computed_values_config.export.exclude.push(name.to_string());
     }
-    // The style record a computed value is read from is the style engine header's.
-    computed_values_config
-        .export
-        .rename
-        .insert("Record".to_string(), "Web::CSS::StyleEngineFFI::Record".to_string());
-    computed_values_config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::StyleEngineFFI { struct Record; }");
     computed_values_config.export.rename.insert(
         "DeclarationBlockHeader".to_string(),
         "Web::CSS::Parser::ValueParserFFI::DeclarationBlockHeader".to_string(),

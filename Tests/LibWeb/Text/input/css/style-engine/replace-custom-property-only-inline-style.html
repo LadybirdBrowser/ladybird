@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<div id="parent"><div id="child" style="color: var(--paint, black)"></div></div>
+<script>
+    // Replacing a style attribute that holds only custom properties updates the descendants that read them.
+    test(() => {
+        const parent = document.getElementById("parent");
+        const child = document.getElementById("child");
+        for (const declarations of ["--paint: red", "--paint: blue", ""]) {
+            parent.setAttribute("style", declarations);
+            println(`"${declarations}": ${getComputedStyle(child).color}`);
+        }
+    });
+</script>

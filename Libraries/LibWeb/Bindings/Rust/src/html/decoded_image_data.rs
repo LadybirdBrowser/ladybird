@@ -33,14 +33,14 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, ExternalMemory
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::bindings::{
     DocumentFollower, DocumentStateChange, OnMainThreadByContract, svg_element_has_active_view_box,
-    svg_element_view_box_size, svg_image_forget_renderings,
+    svg_element_view_box_size, svg_image_forget_renderings, svg_image_kept_rendering, svg_image_specified_size,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::animated_image::AnimatedImage;
 use libweb_rust::html::bitmap_image::{self, BitmapImage};
 use libweb_rust::html::decoded_image::{
     AnimatedImageFactsForTesting, DECODED_IMAGE_DATA_FACTS_OFFSET, DecodedImageDataFacts, DecodedImageDataRef,
-    DecodedImageKind, ImageClients, VectorImagePaint, VectorSizing,
+    DecodedImageKind, ImageClients, VectorImagePaint,
 };
 use libweb_rust::html::image_hooks::{FfiNaturalSize, FfiVectorImageKey};
 
@@ -64,16 +64,8 @@ unsafe extern "C" {
     /// Gives the compositor of the document's page, if it has one, a channel of its own to the image decoder of the agent.
     fn web_html_connect_compositor_to_image_decoder(document: *mut c_void);
 
-    /// The sizing of the SVG image whose root element is `root`, from its style.
-    fn web_svg_image_sizing(root: NonNull<c_void>, sizing: &mut VectorSizing);
-    /// The host of the document of the SVG image, if it keeps a rendering of the image for the key already.
-    fn web_svg_image_kept_rendering(
-        root: NonNull<c_void>,
-        css_width: i32,
-        css_height: i32,
-        raster_scale: f32,
-        color_scheme: u8,
-    ) -> *const c_void;
+    /// Brings the style of the document of the SVG image up to date.
+    fn web_svg_image_update_style(root: NonNull<c_void>);
     /// Has the document of the SVG image lay the image out and record it for the key, after it takes in a color scheme
     /// that changed, and answers its host, which keeps the rendering, or null where the image has nothing to show.
     fn web_svg_image_render(
@@ -241,21 +233,18 @@ impl Vector {
         if let Some(natural_size) = self.natural_size.get() {
             return natural_size;
         }
-        let mut sizing = VectorSizing::default();
-        // SAFETY: The root element is live.
-        unsafe { web_svg_image_sizing(self.root(), &mut sizing) };
-        let width = sizing.has_width.then(|| CssPixels::from_raw(sizing.width));
-        let height = sizing.has_height.then(|| CssPixels::from_raw(sizing.height));
+        // SAFETY: The root element is live, and the image is sized on the main thread.
+        let (cx, root) = unsafe {
+            web_svg_image_update_style(self.root());
+            (OnMainThreadByContract::new(), self.root().cast::<NodeCell>().as_ref())
+        };
+        let (width, height) = svg_image_specified_size(cx, root);
         let zero = CssPixels::default();
         let aspect_ratio = width
             .zip(height)
             .filter(|&(width, height)| width > zero && height > zero)
             .or_else(|| {
-                // SAFETY: The root element is live, and the image is sized on the main thread.
-                let view_box = unsafe {
-                    svg_element_view_box_size(OnMainThreadByContract::new(), self.root().cast::<NodeCell>().as_ref())
-                };
-                view_box
+                svg_element_view_box_size(cx, root)
                     .map(|(width, height)| {
                         (
                             CssPixels::nearest_value_for(width),
@@ -288,18 +277,16 @@ impl Vector {
             raster_scale,
             color_scheme,
         } = key;
-        // SAFETY: The root element is live.
-        let host = unsafe {
-            web_svg_image_kept_rendering(
-                self.root(),
-                css_width.raw_value(),
-                css_height.raw_value(),
-                raster_scale,
-                color_scheme,
+        // SAFETY: The root element is live, and the image is rendered on the main thread.
+        let kept_rendering = unsafe {
+            svg_image_kept_rendering(
+                OnMainThreadByContract::new(),
+                self.root().cast::<NodeCell>().as_ref(),
+                &key,
             )
         };
-        if !host.is_null() {
-            return host;
+        if let Some(host) = kept_rendering {
+            return host.as_ptr();
         }
 
         // `prefers-color-scheme` inside the image answers with the embedding element's used scheme, so the media query

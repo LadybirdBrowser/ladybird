@@ -55,8 +55,8 @@ impl Drop for SyntheticPseudoElement {
 #[derive(Default)]
 pub(crate) struct PseudoElements {
     // NB: An element has few synthetic pseudo-elements, usually ::before or ::after, so they are kept in a short list
-    //     searched in order. They are boxed because C++ points at the style of one while others are made, and none is
-    //     removed.
+    //     searched in order. They are boxed because a style update points at the style of one while others are made, and
+    //     none is removed.
     synthetic: RefCell<Vec<(u8, Box<SyntheticPseudoElement>)>>,
     /// The elements that the element-reference pseudo-elements stand for, by their numbers.
     referenced_elements: OnceCell<Box<[ElementMember; ELEMENT_REFERENCE_COUNT]>>,
@@ -254,16 +254,6 @@ pub(super) fn ensure_synthetic_pseudo_element<'a>(
     }
     let synthetic = elements.synthetic(pseudo_element).expect("the pseudo-element was made");
     &synthetic.installed_style
-}
-
-/// The style of the pseudo-element `pseudo_element` of `element`, or null if it has no such pseudo-element.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_pseudo_element_style(
-    element: EntryNode<'_>,
-    pseudo_element: u8,
-) -> Option<NonNull<InstalledStyleField>> {
-    let (_, element) = element.enter();
-    installed_style(element, pseudo_element).map(NonNull::from)
 }
 
 #[unsafe(no_mangle)]

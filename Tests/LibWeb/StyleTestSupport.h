@@ -7,10 +7,11 @@
 #pragma once
 
 #include "TestPageClient.h"
-#include <LibGfx/RustFFI.h>
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/Dump.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/Page/Page.h>
@@ -18,7 +19,7 @@
 // NB: Each test file has its own copies of these, as it has of what TestPageClient.h defines.
 namespace {
 
-GC::Ref<Web::DOM::Document> create_document()
+[[maybe_unused]] GC::Ref<Web::DOM::Document> create_document()
 {
     install_font_plugin();
     (void)Web::Bindings::create_a_window_for_testing();
@@ -33,14 +34,12 @@ GC::Ref<Web::DOM::Document> create_document()
     return document;
 }
 
-Gfx::FFI::FontFacts const& first_available_font(Web::DOM::Element const& element)
+[[maybe_unused]] Utf16FlyString family_of_first_font(Web::DOM::Element const& element)
 {
-    return *static_cast<Gfx::FFI::FontFacts const*>(element.style_group<Web::CSS::ComputedValues::FontValues>()->resolved_first_available_font);
-}
-
-[[maybe_unused]] Utf16FlyString family_of_first_available_font(Web::DOM::Element const& element)
-{
-    return reinterpret_cast<Gfx::FFI::TypefaceFacts const*>(first_available_font(element).typeface)->family;
+    auto fonts = Web::inspect_element(element, {}, WebView::DOMNodeProperties::Type::UsedFonts, false, false);
+    if (fonts.as_array().is_empty())
+        return {};
+    return Utf16FlyString::from_utf8(fonts.as_array().at(0).as_object().get_string("name"sv).value());
 }
 
 }

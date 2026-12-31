@@ -114,6 +114,9 @@ pub(crate) const HOOKS: ScrollHooks = ScrollHooks {
             scrolling.re_snap_scroll_containers_after_layout_change();
         }
     },
+    box_may_leave_its_offset: |document, id| {
+        scrolling_of_document(document).is_some_and(|scrolling| scrolling.box_may_leave_its_offset(id))
+    },
     perform_a_scroll: perform_a_scroll_of_element,
     scroll_window: |window, x, y, behavior, relative_displacement, promise| {
         window_scroll::scroll(
