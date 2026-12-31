@@ -652,3 +652,35 @@ for (let i = 0; i < 512; ++i) {
     if (readPossiblySplitPair(pairText, 10, i & 1 ? 53 : 54) !== (i & 1 ? 0xd83d : 0x1f603))
         throw new Error("code point crossing substring boundary");
 }
+
+function stringRanges(string, start, end, size) {
+    return [string.slice(start, end), string.substring(start, end), string.substr(start, size)];
+}
+
+const viewAlphabet = "aBcd0123雪😃";
+const viewInput = viewAlphabet.repeat(32);
+viewInput.indexOf("absent");
+const savedRanges = [];
+for (let i = 0; i < 512; ++i) {
+    const start = i % 17;
+    const size = 32 + (i % 128);
+    const ranges = stringRanges(viewInput, start, start + size, size);
+    const [slice, substring, substr] = ranges;
+    if (
+        slice.length !== size ||
+        slice !== substring ||
+        slice !== substr ||
+        slice.charAt(0) !== viewInput.charAt(start) ||
+        slice.charAt(size - 1) !== viewInput.charAt(start + size - 1)
+    )
+        throw new Error("substring storage");
+    savedRanges.push(slice);
+}
+for (const part of savedRanges) {
+    if (!viewInput.includes(part)) throw new Error("lost substring source");
+}
+const [clipped, swapped, suffix] = stringRanges(viewInput, 100, 5, 2147483647);
+if (clipped !== "" || swapped !== viewInput.slice(5, 100) || suffix !== viewInput.slice(100))
+    throw new Error("range bounds");
+const [negativeSlice, negativeSubstring, negativeSubstr] = stringRanges(viewInput, -60, -8, 52);
+if (negativeSlice !== negativeSubstr || negativeSubstring !== "") throw new Error("negative range");

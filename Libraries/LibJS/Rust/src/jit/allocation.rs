@@ -6,7 +6,7 @@
 
 //! How JIT code allocates cells itself (the allocation contract of `libjs_jit::snapshot::ObjectAllocationInfo` and
 //! its siblings), and the runtime functions it calls when it cannot: plain objects in their size classes, arrays with
-//! packed elements in ValueStorage cells, rope strings and the function objects of closures.
+//! packed elements in ValueStorage cells, ropes, substrings and the function objects of closures.
 //!
 //! JIT code takes local free cells inline the same way the heap itself allocates. The contract's
 //! `allocator` is the address returned by gc_heap_allocator_local_free_list().
@@ -17,7 +17,7 @@ use libgc_api::layout::CELL_IDENTITY_HASH_STATE_OFFSET;
 use libjs_jit::snapshot::{
     ArrayAllocationInfo, CellId, CellSlot, CellSlotHolds, ClosureTemplateSnapshot, EnvironmentTemplateSnapshot,
     FunctionAllocationInfo, LexicalEnvironmentTemplateSnapshot, List, ObjectAllocationInfo, ObjectSizeClass,
-    RopeAllocationInfo, SampleSlot, SnapshotWriter, StorageSizeClass,
+    RopeAllocationInfo, SampleSlot, SnapshotWriter, StorageSizeClass, SubstringAllocationInfo,
 };
 use libjs_runtime_macros::{jit_abi, jit_function_address};
 
@@ -48,7 +48,8 @@ use crate::runtime::object::{
     EMPTY_PLAIN_OBJECT_INLINE_CAPACITY, PLAIN_OBJECT_INLINE_CAPACITIES, plain_object_size_classes,
 };
 use crate::runtime::primitive_string::{
-    ROPE_STRING_LHS_OFFSET, ROPE_STRING_MIN_LENGTH, ROPE_STRING_RHS_OFFSET, RopeString,
+    INLINE_STRING_CAPACITY, ROPE_STRING_LHS_OFFSET, ROPE_STRING_MIN_LENGTH, ROPE_STRING_RHS_OFFSET, RopeString,
+    SUBSTRING_SOURCE_OFFSET, Substring,
 };
 use crate::runtime::shared_function_instance_data::{ClosureCount, FunctionKind, SharedFunctionInstanceData};
 use crate::runtime::value_storage::{self, SIZE_CLASS_CAPACITIES, VALUES_OFFSET};
@@ -124,6 +125,7 @@ pub struct AllocationInfos<'d> {
     pub object: ObjectAllocationInfo,
     pub array: ArrayAllocationInfo,
     pub rope: RopeAllocationInfo,
+    pub substring: SubstringAllocationInfo,
     pub function: FunctionAllocationInfo,
     /// The cells the templates refer to that code embeds (the shape of new arrays).
     pub cells: Deferred<'d, Vec<Gc<CellHeader>>>,
@@ -225,6 +227,15 @@ pub fn allocation_infos<'d>(
         slow_path: jit_function_address!(libjs_jit_concatenate_strings),
     };
 
+    let substring_image = substring_image(vm, snapshot).unwrap_or_default();
+    let substring = SubstringAllocationInfo {
+        allocator: address(heap.local_free_list_of(Substring::CLASS)),
+        cell_size: size(size_of::<Substring>()),
+        template: substring_image.words,
+        template_slots: substring_image.slots,
+        inline_capacity: size(INLINE_STRING_CAPACITY),
+    };
+
     let function = FunctionAllocationInfo {
         allocator: address(heap.local_free_list_of(EcmascriptFunctionObject::CLASS)),
         cell_size: size(size_of::<EcmascriptFunctionObject>()),
@@ -235,6 +246,7 @@ pub fn allocation_infos<'d>(
         object,
         array,
         rope,
+        substring,
         function,
         cells: defer_gc.cover(vec![header_of(array_shape)]),
     }
@@ -253,6 +265,17 @@ fn rope_image(vm: &Vm, snapshot: &mut SnapshotWriter) -> Option<CellImage> {
     if snapshot.is_complete() {
         clear_bytes(&mut snapshot[image.words], ROPE_STRING_LHS_OFFSET, 4);
         clear_bytes(&mut snapshot[image.words], ROPE_STRING_RHS_OFFSET, 4);
+    }
+    Some(image)
+}
+
+/// The image of a new substring, with its source cleared.
+fn substring_image(vm: &Vm, snapshot: &mut SnapshotWriter) -> Option<CellImage> {
+    let source = vm.single_latin1_character_string(b' ');
+    let substring = vm.heap().allocate(|_| Substring::new(source, 0, 1));
+    let image = cell_image(snapshot, substring, size_of::<Substring>())?;
+    if snapshot.is_complete() {
+        clear_bytes(&mut snapshot[image.words], SUBSTRING_SOURCE_OFFSET, 4);
     }
     Some(image)
 }

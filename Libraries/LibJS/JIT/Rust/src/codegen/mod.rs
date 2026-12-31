@@ -2219,35 +2219,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::ToBoolean => {
                 self.masm.call_absolute(self.runtime.to_boolean);
             }
-            Op::CallIntrinsic {
-                intrinsic: Intrinsic::StringFromWideCodeUnit,
-            } if self.runtime.layout.fly_string_cache != 0 => {
-                let helper = (self.runtime.helper_calls.0)(Intrinsic::StringFromWideCodeUnit);
-                if helper == 0 {
-                    return Err(CompileFailure::MissingRuntimeHelper { opcode: None });
-                }
-                self.emit_wide_character_string(node_id, helper);
-            }
-            Op::CallIntrinsic {
-                intrinsic: Intrinsic::StringIteratorStep,
-            } if self.runtime.layout.string_iterator_class != 0
-                && self.runtime.layout.single_latin1_character_strings != 0 =>
-            {
-                let helper = (self.runtime.helper_calls.0)(Intrinsic::StringIteratorStep);
-                if helper == 0 {
-                    return Err(CompileFailure::MissingRuntimeHelper { opcode: None });
-                }
-                self.emit_string_iterator_step(node_id, helper);
-            }
-            Op::CallIntrinsic {
-                intrinsic: intrinsic @ (Intrinsic::StringPrototypeToLowerCase | Intrinsic::StringPrototypeToUpperCase),
-            } if self.runtime.layout.fly_string_cache != 0 && self.runtime.short_string_cache_miss != 0 => {
-                let helper = (self.runtime.helper_calls.0)(*intrinsic);
-                if helper == 0 {
-                    return Err(CompileFailure::MissingRuntimeHelper { opcode: None });
-                }
-                self.emit_short_ascii_case(node_id, *intrinsic == Intrinsic::StringPrototypeToUpperCase, helper);
-            }
             Op::PrimitiveToString | Op::CallIntrinsic { .. } | Op::ToObject | Op::ArrayCreate => {
                 let function = match node.op {
                     Op::PrimitiveToString => self.runtime.primitive_to_string,
@@ -2258,17 +2229,45 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 if function == 0 {
                     return Err(CompileFailure::MissingRuntimeHelper { opcode: None });
                 }
-                let values = match node.op {
-                    Op::CallIntrinsic { intrinsic } => intrinsic.helper_call().and_then(|call| call.values_input()),
+                let intrinsic = match node.op {
+                    Op::CallIntrinsic { intrinsic } => Some(intrinsic),
                     _ => None,
                 };
-                // NB: The values of a last `HelperOperand::Values` go on the native stack, and their address and count
-                //     in the argument registers after those of the inputs before them.
-                let bytes = values.map_or(0, |first| self.push_input_values(node_id, first, first + 1));
-                self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
-                self.masm.call_absolute(function);
-                if bytes != 0 {
-                    self.masm.add64_imm(M::STACK_POINTER, M::STACK_POINTER, bytes);
+                let layout = self.runtime.layout;
+                match intrinsic {
+                    Some(
+                        method @ (Intrinsic::StringPrototypeSlice
+                        | Intrinsic::StringPrototypeSubstring
+                        | Intrinsic::StringPrototypeSubstr),
+                    ) if self.can_allocate_substring(node_id) => {
+                        self.emit_substring(method, function)?;
+                    }
+                    Some(Intrinsic::StringFromWideCodeUnit) if layout.fly_string_cache != 0 => {
+                        self.emit_wide_character_string(node_id, function);
+                    }
+                    Some(Intrinsic::StringIteratorStep)
+                        if layout.string_iterator_class != 0 && layout.single_latin1_character_strings != 0 =>
+                    {
+                        self.emit_string_iterator_step(node_id, function);
+                    }
+                    Some(method @ (Intrinsic::StringPrototypeToLowerCase | Intrinsic::StringPrototypeToUpperCase))
+                        if layout.fly_string_cache != 0 && self.runtime.short_string_cache_miss != 0 =>
+                    {
+                        self.emit_short_ascii_case(node_id, method == Intrinsic::StringPrototypeToUpperCase, function);
+                    }
+                    _ => {
+                        // NB: The values of a last `HelperOperand::Values` go on the native stack, and their address and count
+                        //     in the argument registers after those of the inputs before them.
+                        let values = intrinsic
+                            .and_then(|method| method.helper_call())
+                            .and_then(|call| call.values_input());
+                        let bytes = values.map_or(0, |first| self.push_input_values(node_id, first, first + 1));
+                        self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
+                        self.masm.call_absolute(function);
+                        if bytes != 0 {
+                            self.masm.add64_imm(M::STACK_POINTER, M::STACK_POINTER, bytes);
+                        }
+                    }
                 }
             }
             Op::Generic {

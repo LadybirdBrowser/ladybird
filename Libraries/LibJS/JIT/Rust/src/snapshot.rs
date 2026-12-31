@@ -1951,6 +1951,8 @@ pub struct RuntimeInfo {
     pub object_allocation: ObjectAllocationInfo,
     /// How JIT code allocates rope strings itself; see `RopeAllocationInfo`.
     pub rope_allocation: RopeAllocationInfo,
+    /// How JIT code allocates substrings of flat strings.
+    pub substring_allocation: SubstringAllocationInfo,
     /// How JIT code allocates arrays itself; see `ArrayAllocationInfo`.
     pub array_allocation: ArrayAllocationInfo,
     /// How JIT code allocates closures itself; see `FunctionAllocationInfo`.
@@ -2440,6 +2442,20 @@ pub struct RopeAllocationInfo {
     /// The most code units a string can have.
     pub max_length: u32,
     pub slow_path: u64,
+}
+
+/// A substring allocated from the local free list uses the heap fields
+/// of ObjectAllocationInfo like a rope. Copy the template, replacing
+/// the length, start and compressed source at the offsets in the layout.
+/// Only use this for proper substrings of flat strings above the inline
+/// capacity, so the runtime can copy short results and fold nested views.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SubstringAllocationInfo {
+    pub allocator: u64,
+    pub cell_size: u32,
+    pub template: List<u64>,
+    pub template_slots: List<CellSlot>,
+    pub inline_capacity: u32,
 }
 
 /// The allocation contract for arrays with packed elements (`JS::Array`
