@@ -726,7 +726,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[string], true);
         let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
         let readable = self.branch_to_slow_path(&mut slow_paths, BranchCondition::ResolvedString, &[address], true);
-        let length = self.string_length_bounding_indices(&mut slow_paths, address);
+        let length = self.int32_string_length(&mut slow_paths, address);
         let index = self.branch_to_slow_path(&mut slow_paths, BranchCondition::IndexInBounds, &[index, length], true);
         let code_unit = self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32));
         let mask = self.int32_constant(SURROGATE_MASK);
@@ -785,7 +785,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let string = self.branch_to_slow_path(slow_paths, BranchCondition::String, &[string], true);
         let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
         let readable = self.branch_to_slow_path(slow_paths, BranchCondition::ResolvedString, &[address], true);
-        let length = self.string_length_bounding_indices(slow_paths, address);
+        let length = self.int32_string_length(slow_paths, address);
         let index = if relative {
             // NB: The length where the index is negative (all of whose bits its sign makes), and 0 otherwise. The sum
             //     of a negative int32 and a length below 2^31 is an int32.
@@ -802,21 +802,6 @@ impl<'a> GraphBuilder<'a, '_> {
         };
         let index = self.branch_to_slow_path(slow_paths, BranchCondition::IndexInBounds, &[index, length], true);
         self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32))
-    }
-
-    /// The length of the string at `address`, taking a slow path of
-    /// `slow_paths` for a length of 2^31 or more: The bounds check compares
-    /// the index as unsigned, so a negative int32 index passes it only
-    /// against a length that large.
-    fn string_length_bounding_indices(&mut self, slow_paths: &mut SlowPaths<'a>, address: NodeId) -> NodeId {
-        let length = self.emit(Op::StringLength, &[address], Some(Repr::Int32));
-        let zero = self.int32_constant(0);
-        self.branch_to_slow_path(
-            slow_paths,
-            BranchCondition::Int32(Comparison::GreaterThanEquals),
-            &[length, zero],
-            true,
-        )
     }
 
     /// The VM's string of `code_unit`, taking a slow path of `slow_paths`
