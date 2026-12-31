@@ -1128,7 +1128,14 @@ pub(crate) fn resolve_effects_data(
         establishes_stacking_context,
         filter.is_some() || backdrop_filter.is_some(),
     ) || (mix_blend_mode != effects_values.mix_blend_mode
-        && has_blending_descendants(layout_arena, slot));
+        && has_blending_descendants(layout_arena, slot))
+        // NB: SVG boxes don't establish stacking contexts, but isolation still makes groups of them.
+        || (effects_values.isolation == crate::css::css_enums::isolation::ISOLATE
+            && layout_arena.may_need_isolation_for_descendants()
+            && layout_arena
+                .node_kind_if_live(slot)
+                .is_some_and(crate::painting::node_painting::is_svg)
+            && has_blending_descendants(layout_arena, slot));
     let keeps_effects_node_for_later_values = layout_arena
         .node_has_compositor_animation_frame(slot, crate::layout::node_data::CompositorAnimationFrameKind::Opacity)
         || style_queries::will_change_promotes_effects_node(style);
