@@ -1771,31 +1771,6 @@ fn host_object_index_of(object: Gc<Object>, length: u64, search_element: Value, 
     object.index_of_object_without_reading(search_element.as_object(), indices)
 }
 
-/// `array.indexOf(search_element, from_index)` (with `includes` set, `array.includes(...)`) of an empty array or of a
-/// simple array, which runs no code, or `None` for other objects.
-#[cfg(feature = "jit")]
-pub(crate) fn try_search_array(
-    array: Gc<Object>,
-    search_element: Value,
-    from_index: i32,
-    includes: bool,
-) -> Option<Value> {
-    if !array.is_array_exotic_object() {
-        return None;
-    }
-    let length = array.indexed_array_like_size();
-    let from = clamp_array_index(from_index, length);
-    if from == length {
-        return Some(if includes { Value::FALSE } else { Value::from_i32(-1) });
-    }
-    let search = if includes {
-        ArraySearch::Includes
-    } else {
-        ArraySearch::IndexOf
-    };
-    search.try_search(&array, u64::from(length), search_element, u64::from(from))
-}
-
 /// The builder of the result of Array.prototype.join of `length` elements with `separator`.
 fn join_builder(length: u64, separator: Utf16View) -> Utf16StringBuilder {
     // NB: Most joins are of short strings and numbers, so start with room for a few code units of each.
