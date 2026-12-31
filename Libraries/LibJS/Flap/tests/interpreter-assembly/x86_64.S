@@ -5507,16 +5507,16 @@ asm_handler_GetLength:
     mov rax, rdx
     shr rax, 48
     cmp ax, 65529
-    jne .Lasm_GetLength.ssa_block_2
+    jne .Lasm_GetLength.ssa_block_3
     movabs r11, 34359738367
     and rdx, r11
     add rdx, r15
     movzx eax, WORD PTR [rdx + 12]
     test eax, 4
-    jz .Lasm_GetLength.ssa_block_6
+    jz .Lasm_GetLength.ssa_block_7
     mov eax, DWORD PTR [rdx + 16]
     test eax, eax
-    js .Lasm_GetLength.ssa_block_3
+    js .Lasm_GetLength.ssa_block_4
     movabs r11, 9221683186994511872
     or rax, r11
     movzx r11d, BYTE PTR [r14 + r13 + 3]
@@ -5524,14 +5524,14 @@ asm_handler_GetLength:
     add r13d, 7
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_GetLength.ssa_block_6:
+.Lasm_GetLength.ssa_block_7:
     mov ecx, DWORD PTR [rdx + 20]
     test rcx, rcx
     jz .Lasm_GetLength.assert_failure_0
     lea rcx, [r15 + rcx * 8]
     mov rax, QWORD PTR [rbx - 48]
     test rax, rax
-    jz .Lasm_GetLength.assert_predicate_failure_22
+    jz .Lasm_GetLength.assert_predicate_failure_23
     mov rax, QWORD PTR [rax + 152]
     test rax, rax
     jz .Lasm_GetLength.assert_failure_1
@@ -5561,15 +5561,15 @@ asm_handler_GetLength:
     add r13d, 7
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_GetLength.ssa_block_2:
+.Lasm_GetLength.ssa_block_3:
     cmp ax, 65530
-    jne .Lasm_GetLength.ssa_block_1
+    jne .Lasm_GetLength.ssa_block_2
     movabs r11, 34359738367
     and rdx, r11
     add rdx, r15
     mov eax, DWORD PTR [rdx + 12]
     test eax, eax
-    js .Lasm_GetLength.ssa_block_1
+    js .Lasm_GetLength.ssa_block_2
     movabs r11, 9221683186994511872
     or rax, r11
     movzx r11d, BYTE PTR [r14 + r13 + 3]
@@ -12882,7 +12882,7 @@ asm_handler_PutBySpread_cold_end:
 
 asm_handler_GetLength_cold:
 # Cold paths for GetLength
-.Lasm_GetLength.ssa_block_3:
+.Lasm_GetLength.ssa_block_4:
     cvtsi2sd xmm0, rax
     movq rax, xmm0
     movzx r11d, BYTE PTR [r14 + r13 + 3]
@@ -12912,6 +12912,33 @@ asm_handler_GetLength_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetLength.scalar_result_done_4:
+    bt rax, 32
+    jnc .Lslow_path_transfer
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_GetLength.ssa_block_2:
+    mov DWORD PTR [rbx + -72], r13d
+    lea r11, [r14 + r13]
+    movzx r10d, BYTE PTR [r11 + 4]
+    mov rax, QWORD PTR [rbx + r10 * 8]
+.Lasm_GetLength.scalar_value_ready_5:
+    mov rcx, rax
+    mov rdi, QWORD PTR [rbp - 48]
+    mov esi, r13d
+    lea rdx, [r14 + r13]
+    call CSYM(asm_slow_path_get_length)
+    test rax, rax
+    js .Lasm_GetLength.scalar_result_done_6
+    bt rax, 32
+    jnc .Lasm_GetLength.scalar_result_done_6
+    lea rcx, [r14 + r13]
+    movzx r10d, BYTE PTR [rcx + 3]
+    mov QWORD PTR [rbx + r10 * 8], rdx
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+.Lasm_GetLength.scalar_result_done_6:
     bt rax, 32
     jnc .Lslow_path_transfer
     mov r13d, eax
@@ -16985,7 +17012,7 @@ asm_assertion_failure_traps:
     ud2
 .Lasm_GetLength.assert_failure_0:
     ud2
-.Lasm_GetLength.assert_predicate_failure_22:
+.Lasm_GetLength.assert_predicate_failure_23:
     ud2
 .Lasm_GetLength.assert_failure_1:
     ud2

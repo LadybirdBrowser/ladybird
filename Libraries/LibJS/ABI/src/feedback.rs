@@ -118,6 +118,8 @@ pub mod keyed_feedback_bits {
     pub const TYPED_ARRAY_MASK: u32 = MAGICAL_LENGTH - (1 << TYPED_ARRAY_SHIFT);
     /// GetLength receivers with the array's magical length property.
     pub const MAGICAL_LENGTH: u32 = 1 << 24;
+    /// GetLength on a primitive string. This instruction records no keys, so it can share a bit with STRING_KEY.
+    pub const STRING_LENGTH: u32 = STRING_KEY;
     pub const DIRECT_INDEXED_GETTER: u32 = 1 << 25;
 
     // The kinds of iterators that GetIterator got, in the keyed feedback slot it shares with the IteratorStep and

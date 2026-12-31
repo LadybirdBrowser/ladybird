@@ -773,3 +773,20 @@ try {
     delete iteratorPrototype.return;
 }
 if (closedIterator.next().value !== "x" || closedIterator.next().value !== "y") throw new Error("iterator close index");
+
+function lengthAfterStrings(value) {
+    return value.length + 1;
+}
+let lengthReads = 0;
+const customizedLength = {
+    get length() {
+        ++lengthReads;
+        return 6;
+    },
+};
+for (let i = 0; i < 512; ++i) {
+    if (lengthAfterStrings(i & 1 ? "雪😀" : "abc") !== 4) throw new Error("string length");
+}
+if (lengthAfterStrings(customizedLength) !== 7 || lengthReads !== 1) throw new Error("observable length");
+if (lengthAfterStrings([0]) !== 2 || lengthAfterStrings(new String("😀")) !== 3) throw new Error("object length");
+if (lengthAfterStrings("xy") !== 3) throw new Error("string length after objects");
