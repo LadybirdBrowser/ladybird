@@ -589,7 +589,7 @@ TEST_CASE(vertical_tabs_share_the_toolbar_background)
         tabs.set_vertical_tabs_expanded(expanded);
         auto* strip = tabs.findChild<QWidget*>("LadybirdFloatingSidebarButtons");
         VERIFY(strip && strip->isVisible());
-        auto* animation = tabs.findChild<QAbstractAnimation*>("LadybirdSidebarToggleAnimation");
+        auto* animation = tabs.findChild<QAbstractAnimation*>("LadybirdSidebarAnimation");
         VERIFY(animation && animation->state() == QAbstractAnimation::Running);
         for (int step : { 1, 3 }) {
             animation->setCurrentTime(animation->duration() * step / 4);
@@ -663,7 +663,7 @@ TEST_CASE(ladybird_button_keeps_its_place_as_the_sidebar_toggles)
 
     auto toggle = [&](bool expanded) {
         tabs.set_vertical_tabs_expanded(expanded);
-        auto* animation = tabs.findChild<QAbstractAnimation*>("LadybirdSidebarToggleAnimation");
+        auto* animation = tabs.findChild<QAbstractAnimation*>("LadybirdSidebarAnimation");
         if (animation && animation->state() == QAbstractAnimation::Running) {
             animation->setCurrentTime(animation->duration() - 1);
             auto navigation_x = navigation->mapTo(&tabs, QPoint()).x();
@@ -768,7 +768,7 @@ TEST_CASE(page_resizes_along_with_the_toggling_sidebar)
 
         // The page fills the rest of the window at every step, so what it centers never overshoots.
         auto check_steps = [&] {
-            auto& animation = sidebar.running_animation("LadybirdSidebarToggleAnimation");
+            auto& animation = sidebar.running_animation("LadybirdSidebarAnimation");
             for (int step : { 0, 1, 2, 3 }) {
                 animation.setCurrentTime(animation.duration() * step / 4);
                 EXPECT_EQ(sidebar.room_beside_page(), sidebar.column.width());
@@ -798,7 +798,7 @@ TEST_CASE(page_resizes_along_with_the_toggling_sidebar)
         // A toggle that is reversed midway goes back from where the sidebar is.
         for (int i = 0; i < 2; ++i) {
             window.toggle_sidebar();
-            auto& animation = sidebar.running_animation("LadybirdSidebarToggleAnimation");
+            auto& animation = sidebar.running_animation("LadybirdSidebarAnimation");
             animation.setCurrentTime(animation.duration() / 3);
             auto width = sidebar.column.width();
             EXPECT(width > sidebar.rail_width && width < open_width);
@@ -836,21 +836,21 @@ TEST_CASE(sidebar_expanded_on_hover_animates_both_ways)
         settings.set_config_variable(WebView::ConfigVariableID::VerticalTabsHoverExpandAnimationDuration, 2000);
 
         auto pause_midway = [&] {
-            auto& animation = sidebar.running_animation("LadybirdSidebarHoverAnimation");
+            auto& animation = sidebar.running_animation("LadybirdSidebarAnimation");
             animation.setCurrentTime(animation.duration() / 2);
             // Only the sidebar moves, over the page.
             EXPECT_EQ(sidebar.room_beside_page(), sidebar.rail_width);
             return sidebar.column.width();
         };
         auto finish = [&] {
-            auto& animation = sidebar.running_animation("LadybirdSidebarHoverAnimation");
+            auto& animation = sidebar.running_animation("LadybirdSidebarAnimation");
             animation.setCurrentTime(animation.duration());
             EXPECT_EQ(sidebar.room_beside_page(), sidebar.rail_width);
             return sidebar.column.width();
         };
         auto wait_for_motion = [&] {
             VERIFY(QTest::qWaitFor([&] {
-                auto* animation = sidebar.tabs.findChild<QAbstractAnimation*>("LadybirdSidebarHoverAnimation");
+                auto* animation = sidebar.tabs.findChild<QAbstractAnimation*>("LadybirdSidebarAnimation");
                 return animation && animation->state() == QAbstractAnimation::Running;
             }));
         };
@@ -894,7 +894,7 @@ TEST_CASE(sidebar_expanded_on_hover_animates_both_ways)
 
         // Opening the sidebar for good while it is over the page moves only the page.
         window.toggle_sidebar();
-        auto& toggle = sidebar.running_animation("LadybirdSidebarToggleAnimation");
+        auto& toggle = sidebar.running_animation("LadybirdSidebarAnimation");
         toggle.setCurrentTime(toggle.duration() / 2);
         EXPECT_EQ(sidebar.column.width(), open_width);
         EXPECT(sidebar.room_beside_page() > sidebar.rail_width && sidebar.room_beside_page() < open_width);
@@ -942,13 +942,13 @@ TEST_CASE(reversed_toggle_of_hovered_sidebar_keeps_pinned_tabs_in_place)
 
     sidebar.move_pointer_to_sidebar(true);
     VERIFY(QTest::qWaitFor([&] { return sidebar.column.width() > sidebar.rail_width; }));
-    auto& hover = sidebar.running_animation("LadybirdSidebarHoverAnimation");
+    auto& hover = sidebar.running_animation("LadybirdSidebarAnimation");
     hover.setCurrentTime(hover.duration());
 
     // The pinned tabs move from the rows they have in the hovered sidebar toward their grid. Each reversal has them turn
     // around where they are.
     window.toggle_sidebar();
-    auto& animation = sidebar.running_animation("LadybirdSidebarToggleAnimation");
+    auto& animation = sidebar.running_animation("LadybirdSidebarAnimation");
     for (int i = 0; i < 3; ++i) {
         for (int step : { 1, 2, 3 }) {
             animation.setCurrentTime(animation.duration() * step / 8);
@@ -998,8 +998,8 @@ struct HidingSidebar {
         window.view().setFocus();
     }
 
-    bool is_shown() const { return !tabs.sidebar_is_sliding() && column.x() == 0; }
-    bool is_out_of_window() const { return !tabs.sidebar_is_sliding() && column.geometry().right() < 0; }
+    bool is_shown() const { return !tabs.sidebar_is_moving() && column.x() == 0; }
+    bool is_out_of_window() const { return !tabs.sidebar_is_moving() && column.geometry().right() < 0; }
     bool wait_until_shown() const
     {
         return QTest::qWaitFor([&] { return is_shown(); });
@@ -1037,7 +1037,7 @@ TEST_CASE(hidden_sidebar_leaves_the_page_the_whole_window)
     auto check_slide = [&] {
         if (SystemAppearance::prefers_reduced_motion())
             return;
-        auto* animation = sidebar.tabs.findChild<QAbstractAnimation*>("LadybirdSidebarSlideAnimation");
+        auto* animation = sidebar.tabs.findChild<QAbstractAnimation*>("LadybirdSidebarAnimation");
         VERIFY(animation && animation->state() == QAbstractAnimation::Running);
         animation->setCurrentTime(animation->duration() / 2);
         EXPECT(sidebar.column.x() < 0 && sidebar.column.geometry().right() >= 0);
@@ -1119,7 +1119,7 @@ TEST_CASE(hidden_sidebar_shows_over_the_page_at_the_edge_of_the_window)
     EXPECT_EQ(sidebar.page_rect(), page_rect);
     EXPECT(!window.is_sidebar_expanded());
     if (!SystemAppearance::prefers_reduced_motion()) {
-        auto* animation = sidebar.tabs.findChild<QAbstractAnimation*>("LadybirdSidebarSlideAnimation");
+        auto* animation = sidebar.tabs.findChild<QAbstractAnimation*>("LadybirdSidebarAnimation");
         VERIFY(animation);
         EXPECT_EQ(animation->duration(), settings.config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverExpandAnimationDuration));
     }
@@ -1171,13 +1171,13 @@ TEST_CASE(pointer_catches_the_hidden_sidebar_as_it_leaves)
     auto middle = sidebar.tabs.rect().center();
     sidebar.move_pointer({ 1, middle.y() });
     VERIFY(sidebar.wait_until_shown());
-    auto* animation = sidebar.tabs.findChild<QAbstractAnimation*>("LadybirdSidebarSlideAnimation");
+    auto* animation = sidebar.tabs.findChild<QAbstractAnimation*>("LadybirdSidebarAnimation");
     VERIFY(animation);
 
     // The pointer returns to what is left of the sidebar, away from the window's edge.
     settings.set_config_variable(WebView::ConfigVariableID::VerticalTabsHoverExpandAnimationDuration, 2000);
     sidebar.move_pointer(middle);
-    VERIFY(QTest::qWaitFor([&] { return sidebar.tabs.sidebar_is_sliding(); }));
+    VERIFY(QTest::qWaitFor([&] { return sidebar.tabs.sidebar_is_moving(); }));
     animation->setCurrentTime(animation->duration() / 4);
     settings.set_config_variable(WebView::ConfigVariableID::VerticalTabsHoverExpandAnimationDuration, duration);
     EXPECT(sidebar.column.x() < 0 && sidebar.column.geometry().right() > 60);
@@ -1318,7 +1318,7 @@ TEST_CASE(collapsed_sidebar_follows_the_tab_layout)
     auto& tabs = sidebar.tabs;
     auto rail_width = browser_chrome_layout_policy().collapsed_sidebar_width;
     auto expect_rail = [&] {
-        EXPECT(!tabs.vertical_tabs_are_toggling() && !tabs.sidebar_is_sliding());
+        EXPECT(!tabs.vertical_tabs_are_toggling() && !tabs.sidebar_is_moving());
         EXPECT_EQ(sidebar.column.width(), rail_width);
         EXPECT_EQ(sidebar.column.x(), 0);
         EXPECT(sidebar.column.y() > 0);
@@ -1345,7 +1345,7 @@ TEST_CASE(collapsed_sidebar_follows_the_tab_layout)
     // A layout that is chosen while the sidebar is on its way settles it.
     tabs.set_vertical_tabs_expanded(true);
     tabs.set_everything_in_sidebar(false);
-    EXPECT(!tabs.sidebar_is_sliding());
+    EXPECT(!tabs.sidebar_is_moving());
     EXPECT_EQ(sidebar.page_rect().left(), sidebar.column.width());
     tabs.set_vertical_tabs_expanded(false);
     tabs.set_everything_in_sidebar(true);
