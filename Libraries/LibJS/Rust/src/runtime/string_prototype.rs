@@ -33,7 +33,7 @@ use crate::runtime::intl::collator::Collator;
 use crate::runtime::intl::collator_compare_function::compare_strings;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{NewElements, define_object_class};
-use crate::runtime::primitive_string::{INLINE_STRING_CAPACITY, PrimitiveString};
+use crate::runtime::primitive_string::{INLINE_STRING_CAPACITY, MIN_SHARED_REPLACEMENT_LENGTH, PrimitiveString};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
@@ -1466,7 +1466,7 @@ impl StringPrototype {
         };
 
         // 8. Let position be StringIndexOf(string, searchString, 0).
-        let position = string_index_of(string.utf16_string_view(), search_string.utf16_string_view(), 0);
+        let position = find_in_string::<false>(&string, search_string.utf16_string_view(), 0);
 
         // 9. If position = -1, return string.
         let Some(position) = position else {
@@ -1489,26 +1489,15 @@ impl StringPrototype {
             let replacement = result.to_primitive_string(vm)?;
 
             // 10. Let preceding be the substring of string from 0 to position.
-            let string_view = string.utf16_string_view();
-            let preceding = string_view.substring_view(0, position);
-
             // 11. Let following be the substring of string from position + searchLength.
-            let following_start = position + search_length;
-            let following =
-                string_view.substring_view(following_start, string_view.length_in_code_units() - following_start);
-            let replacement_view = replacement.utf16_string_view();
-            checked_js_string_length_sum(
-                vm,
-                preceding.length_in_code_units() + following.length_in_code_units(),
-                replacement_view.length_in_code_units(),
-                ErrorType::StringSizeMustNotOverflow,
-            )?;
-
             // 14. Return the string-concatenation of preceding, replacement, and following.
-            return Ok(Value::from_string(PrimitiveString::create_from_views(
+            return Ok(Value::from_string(PrimitiveString::create_with_replacement(
                 vm,
-                &[preceding, replacement_view, following],
-            )));
+                string,
+                position,
+                position + search_length,
+                replacement,
+            )?));
         }
 
         // 13. Else,
@@ -1517,29 +1506,38 @@ impl StringPrototype {
             replace_primitive_string.expect("a replacement that is not a function was converted to a string");
 
         // 10. Let preceding be the substring of string from 0 to position.
-        let string_view = string.utf16_string_view();
-        let preceding = string_view.substring_view(0, position);
-
         // 11. Let following be the substring of string from position + searchLength.
         let following_start = position + search_length;
-        let following =
-            string_view.substring_view(following_start, string_view.length_in_code_units() - following_start);
         let replace_view = replace_primitive_string.utf16_string_view();
 
         // OPTIMIZATION: GetSubstitution returns replaceValue unchanged whenever it contains no '$'.
         let result = if !replace_view.contains_code_unit(u16::from(b'$')) {
-            if search_length == 0 && replace_view.is_empty() {
+            if search_string == replace_primitive_string {
                 return Ok(Value::from_string(string));
             }
-            checked_js_string_length_sum(
+            PrimitiveString::create_with_replacement(vm, string, position, following_start, replace_primitive_string)?
+        } else if string.length_in_utf16_code_units() >= MIN_SHARED_REPLACEMENT_LENGTH
+            && !replace_view.contains_code_unit(u16::from(b'`'))
+            && !replace_view.contains_code_unit(u16::from(b'\''))
+        {
+            // The substitution needs only the matching text, so expanding it
+            // does not require either side of the match to be contiguous.
+            let matched = TemplateMatch {
+                start: 0,
+                end: search_length,
+                capture_slots: &[],
+            };
+            let substitution = replace_with_template(
                 vm,
-                preceding.length_in_code_units() + following.length_in_code_units(),
-                replace_view.length_in_code_units(),
-                ErrorType::StringSizeMustNotOverflow,
+                search_string.utf16_string_view(),
+                replace_view,
+                core::iter::once(matched),
             )?;
-            PrimitiveString::create_from_views(vm, &[preceding, replace_view, following])
+            let replacement = PrimitiveString::create(vm, substitution);
+            PrimitiveString::create_with_replacement(vm, string, position, following_start, replacement)?
         } else {
             // OPTIMIZATION: Steps 13.b to 14 can append the pieces of the substitution directly to the result.
+            let string_view = string.utf16_string_view();
             let matched = TemplateMatch {
                 start: position,
                 end: following_start,
