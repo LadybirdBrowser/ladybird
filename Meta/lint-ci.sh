@@ -67,6 +67,13 @@ else
     ((FAILURES+=1))
 fi
 
+if Meta/Linters/check_rust_script_tokens.py ; then
+    echo -e "[${GREEN}OK${NC}]: Meta/Linters/check_rust_script_tokens.py"
+else
+    echo -e "[${BOLD_RED}FAIL${NC}]: Meta/Linters/check_rust_script_tokens.py"
+    ((FAILURES+=1))
+fi
+
 if Meta/Linters/lint_clang_format.py --overwrite-inplace "$@" && git diff --exit-code -- ':*.cpp' ':*.h' ':*.mm'; then
     echo -e "[${GREEN}OK${NC}]: Meta/Linters/lint_clang_format.py"
 else
