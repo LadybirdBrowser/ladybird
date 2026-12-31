@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #scroller { width: 130px; height: 80px; overflow: auto; }
+    span { padding: 1px 100px; }
+</style>
+<div id="scroller"><span>a<br>b</span></div>
+<script>
+    test(() => {
+        const scroller = document.getElementById("scroller");
+        println(`Padding of a wrapped inline box overflows: ${scroller.scrollWidth > scroller.clientWidth}`);
+    });
+</script>
