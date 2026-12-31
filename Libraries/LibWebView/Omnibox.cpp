@@ -562,58 +562,34 @@ void Omnibox::stabilize_automatic_default(Vector<AutocompleteSuggestion>& sugges
         move_suggestion_to_front(suggestions, *incumbent_index);
 }
 
-// Decides which row the popup should select for freshly received suggestions, and applies or clears the
-// inline completion accordingly. Row 0 drives both the highlight and (if its text prefix-matches the query)
-// the completion preview: the user-visible rule is "the top row is the default action".
+// The text with the rest of the top row's address, or nothing if the text is not completed to that row.
+String Omnibox::completion_to_top_row(Vector<AutocompleteSuggestion> const& suggestions) const
+{
+    auto const& top_row = suggestions.first();
+    if (!m_cursor_at_end || !top_row.can_be_automatically_selected || !top_row.can_be_inline_completed
+        || completion_is_suppressed()) {
+        return {};
+    }
+    return inline_completion_for_suggestion(m_query, top_row.text, is_navigation(top_row));
+}
+
+// Completes the text to the top row of freshly received suggestions if it can be, and decides which row the popup
+// should select. The user-visible rule is "the top row is the default action".
 Optional<size_t> Omnibox::update_completion_for_suggestions(Vector<AutocompleteSuggestion> const& suggestions)
 {
-    if (!m_cursor_at_end)
+    if (!m_cursor_at_end || suggestions.is_empty())
         return {};
 
-    if (suggestions.is_empty())
-        return {};
-
-    // NB: Return goes to the text as typed here, so its row is highlighted, if there is one.
-    if (return_goes_to_typed_text_regardless_of_suggestions() || !suggestions.first().can_be_automatically_selected) {
-        restore_query_display();
-        return index_of_typed_text_suggestion(m_query, suggestions);
-    }
-
-    // A literal URL always wins: no completion, restore the typed text.
-    if (suggestions.first().source == AutocompleteSuggestionSource::LiteralURL) {
-        restore_query_display();
-        return 0;
-    }
-
-    if (!suggestions.first().can_be_inline_completed) {
-        restore_query_display();
-        return 0;
-    }
-
-    // Backspace suppression: the user just deleted into this query, so don't re-apply a completion, but
-    // still honor the "highlight the top row" rule.
-    if (completion_is_suppressed()) {
-        restore_query_display();
-        return 0;
-    }
-
-    // stabilize_automatic_default() moves a preserved completion to row 0 so the displayed suffix and
-    // Enter action can never refer to different candidates.
-    if (m_completion_suggestion.has_value() && suggestions.first().text == *m_completion_suggestion) {
-        if (auto completion = inline_completion_for_suggestion(m_query, *m_completion_suggestion, is_navigation(suggestions.first())); !completion.is_empty()) {
-            apply_completion(*m_completion_suggestion, move(completion));
-            return 0;
-        }
-    }
-
-    if (auto completion = inline_completion_for_suggestion(m_query, suggestions.first().text, is_navigation(suggestions.first())); !completion.is_empty()) {
+    if (auto completion = completion_to_top_row(suggestions); !completion.is_empty()) {
         apply_completion(suggestions.first().text, move(completion));
         return 0;
     }
 
-    // Row 0 does not prefix-match the query: clear any stale completion, restore the typed text, and
-    // still highlight row 0.
     restore_query_display();
+
+    // NB: Return goes to the text as typed here, so its row is highlighted, if there is one.
+    if (return_goes_to_typed_text_regardless_of_suggestions() || !suggestions.first().can_be_automatically_selected)
+        return index_of_typed_text_suggestion(m_query, suggestions);
     return 0;
 }
 

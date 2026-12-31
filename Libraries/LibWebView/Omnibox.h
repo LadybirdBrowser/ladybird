@@ -196,6 +196,7 @@ private:
     void start_query();
     void received_suggestions(AutocompleteQueryID, Vector<AutocompleteSuggestion>, AutocompleteResultKind);
     void stabilize_automatic_default(Vector<AutocompleteSuggestion>&, bool is_same_generation_refresh) const;
+    String completion_to_top_row(Vector<AutocompleteSuggestion> const&) const;
     Optional<size_t> update_completion_for_suggestions(Vector<AutocompleteSuggestion> const&);
     bool select_adjacent_suggestion(StepDirection);
     void highlight_suggestion(size_t suggestion_index, Selection::Origin);
