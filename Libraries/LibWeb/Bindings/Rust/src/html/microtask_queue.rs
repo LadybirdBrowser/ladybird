@@ -29,7 +29,8 @@ use crate::html::async_wait_hooks::install_async_wait_hooks;
 use crate::html::diagnostic_hooks::install_diagnostic_hooks;
 use crate::html::environments::{
     agent_data, clean_up_after_running_a_callback, clean_up_after_running_script, incumbent_settings_object,
-    prepare_to_run_a_callback, prepare_to_run_script, run_in_realm_of_world, set_up_agent_data,
+    prepare_to_run_a_callback, prepare_to_run_script, run_in_realm_if_isolated, run_in_realm_of_world,
+    set_up_agent_data,
 };
 use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::finalization_registry_cleanup::host_enqueue_finalization_registry_cleanup_job;
@@ -406,10 +407,12 @@ fn host_enqueue_promise_job(vm: &Vm, job: PromiseJob, realm: Option<Gc<Realm>>) 
     // NB: The microtask finds the settings object for the realm when it runs.
     // AD-HOC: The spec leaves a job with a null realm without job settings, since no author code would run. But such a
     //         job can still run a getter for "then" or a resolving function of a Promise subclass. So, it gets the
-    //         realm of the active script, or the current realm if there is none.
+    //         realm of the active script, or the current realm if there is none or if the two are isolated.
     let explicit_or_current_realm = realm.or_else(|| vm.current_realm());
     let realm = realm
-        .or(active_script_realm)
+        .or(active_script_realm.filter(|script_realm| {
+            explicit_or_current_realm.is_none_or(|current_realm| !script_realm.is_isolated_from(current_realm))
+        }))
         .or(explicit_or_current_realm)
         .expect("a promise job is enqueued in a realm");
 
@@ -576,12 +579,10 @@ fn host_call_job_callback(
     }
 
     // 5. Let result be Call(callback.[[Callback]], V, argumentsList).
-    let result = call(
-        vm,
-        Value::from_object(callback.callback().upcast::<Object>()),
-        this_value,
-        arguments_list,
-    );
+    let function = callback.callback().upcast::<Object>();
+    let result = run_in_realm_if_isolated(vm, function.shape().realm(), || {
+        call(vm, Value::from_object(function), this_value, arguments_list)
+    });
 
     // 6. If script execution context is not null, then pop script execution context from the JavaScript execution
     //    context stack.
