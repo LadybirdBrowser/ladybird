@@ -74,6 +74,17 @@ test("non-overlapping replacements across block boundaries", () => {
     expect("😀".replaceAll("", "-")).toBe("-\ud83d-\ude00-");
 });
 
+test("inserting at code unit boundaries in Latin-1 and UTF-16 strings", () => {
+    for (const [pattern, separator, pair] of [
+        ["éx", "!", "é!x!"],
+        ["øx", "雪", "ø雪x雪"],
+        ["😀", "é", "\ud83dé\ude00é"],
+        ["ab", "\ud800", "a\ud800b\ud800"],
+    ]) {
+        expect(pattern.repeat(129).replaceAll("", separator)).toBe(separator + pair.repeat(129));
+    }
+});
+
 test("substitution templates with and without surrounding text", () => {
     const input = "a,b,".repeat(65);
     expect(input.replaceAll(",", "[$&$$$1]")).toBe("a[,$$1]b[,$$1]".repeat(65));

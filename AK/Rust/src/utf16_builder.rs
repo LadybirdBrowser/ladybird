@@ -250,6 +250,32 @@ impl Spare<'_> {
 }
 
 impl Utf16View<'_> {
+    /// Insert a unit before the first code unit, between every pair and after the last.
+    pub fn insert_at_code_unit_boundaries(self, unit: u16) -> Utf16String {
+        fn interleave<T: Copy, U: Copy + From<T>>(input: &[T], output: &mut [MaybeUninit<U>], unit: U) {
+            output[0].write(unit);
+            // OPTIMIZATION: Storing fixed-size pairs lets the compiler interleave a vector at a time.
+            for (&character, pair) in input.iter().zip(output[1..].as_chunks_mut::<2>().0) {
+                *pair = [MaybeUninit::new(U::from(character)), MaybeUninit::new(unit)];
+            }
+        }
+
+        let length = self.len().checked_mul(2).expect("UTF-16 string length overflow") + 1;
+        let mut result = if matches!(self, Self::Latin1(_)) && unit <= 0xff {
+            Utf16StringBuilder::with_capacity(length)
+        } else {
+            Utf16StringBuilder::wide(length)
+        };
+        match (self, result.spare()) {
+            (Self::Latin1(bytes), Spare::Latin1(output)) => interleave(bytes, output, unit as u8),
+            (Self::Latin1(bytes), Spare::Utf16(output)) => interleave(bytes, output, unit),
+            (Self::Utf16(units), Spare::Utf16(output)) => interleave(units, output, unit),
+            (Self::Utf16(_), Spare::Latin1(_)) => unreachable!(),
+        }
+        result.length = length as u32;
+        result.into_utf16_string()
+    }
+
     /// Replace all occurrences of one code unit, returning None if nothing changes.
     pub fn replace_code_unit(self, from: u16, to: u16) -> Option<Utf16String> {
         if from == to {
@@ -491,6 +517,24 @@ impl Utf16StringBuilder {
 mod tests {
     use super::*;
     use crate::{Utf16FlyString, Utf16StringUnits};
+
+    #[test]
+    fn insert_at_every_code_unit_boundary() {
+        for length in [0, 1, 3, 7, 8, 10, 11, 12, 21, 22, 23, 31, 32, 63, 64, 65, 257] {
+            let bytes: Vec<_> = (0..length).map(|i| (17 * i) as u8).collect();
+            let units: Vec<_> = (0..length).map(|i| if i % 2 == 0 { 0xd840 } else { 0xdc00 }).collect();
+            for source in [Utf16View::Latin1(&bytes), Utf16View::Utf16(&units)] {
+                for separator in [0, 0xff, 0x100, 0xd800] {
+                    let result = source.insert_at_code_unit_boundaries(separator);
+                    let result = Utf16View::from(result.as_units());
+                    assert_eq!(result.len(), 2 * length + 1);
+                    for i in 0..result.len() {
+                        assert_eq!(result.unit(i), if i % 2 == 0 { separator } else { source.unit(i / 2) });
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn replacing_units_preserves_or_changes_storage_width_as_needed() {

@@ -1656,6 +1656,12 @@ impl StringPrototype {
                     &[preceding, replace_view, following],
                 )));
             }
+            if search_length == 0 && replace_view.length_in_code_units() == 1 {
+                let result = string_view
+                    .as_ak_view()
+                    .insert_at_code_unit_boundaries(replace_view.code_unit_at(0));
+                return Ok(Value::from_utf16_string(vm, result));
+            }
             if let (Utf16View::Ascii(input), Utf16View::Ascii(replacement)) = (string_view, replace_view) {
                 let result = replace_ascii_matches(input, search_length, replacement, match_positions, length);
                 return Ok(Value::from_utf16_string(vm, result));
@@ -2795,16 +2801,6 @@ fn replace_ascii_matches(
     length: usize,
 ) -> Utf16String {
     Utf16String::from_ascii_with(length, |output| {
-        // OPTIMIZATION: Interleave the bytes and the separator in parallel.
-        if search_length == 0
-            && let [unit] = *replacement
-        {
-            output[0] = unit;
-            for (&byte, pair) in input.iter().zip(output[1..].as_chunks_mut::<2>().0) {
-                *pair = [byte, unit];
-            }
-            return;
-        }
         let mut start = 0;
         let mut written = 0;
         for position in match_positions {
