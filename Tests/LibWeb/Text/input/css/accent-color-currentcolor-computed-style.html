@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<div id="target" style="color: red"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const value of ["currentcolor", "auto", "lime"]) {
+            target.style.accentColor = value;
+            println(`${value}: ${getComputedStyle(target).accentColor}`);
+        }
+    });
+</script>

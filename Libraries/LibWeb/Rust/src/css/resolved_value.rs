@@ -863,6 +863,9 @@ impl ResolvedValueBox<'_> {
                 let shadows = unsafe { ak::slice_from_raw_parts(shadows.pointer.cast_const(), shadows.length) };
                 style_value_for_shadow(SHADOW_TYPE_NORMAL, shadows, current)
             }
+            property_id::ACCENT_COLOR if !style.inherited_ui().accent_color.is_auto => {
+                self.resolved_color(property, style.inherited_ui().accent_color.color.resolve(current_color))
+            }
             property_id::CARET_COLOR => {
                 self.resolved_color(property, style.inherited_ui().caret_color.color.resolve(current_color))
             }
@@ -1252,6 +1255,9 @@ pub(crate) fn resolved_value_of_style(record: &Record, boxless: BoxlessStyle, pr
         property_id::COLOR => resolve_color_style_value(&computed(), current, Some(&color_input)),
         property_id::FILL | property_id::FLOOD_COLOR | property_id::STOP_COLOR | property_id::STROKE => {
             resolve_svg_color_style_value(&computed(), &color_input)
+        }
+        property_id::ACCENT_COLOR if !ui.accent_color.is_auto => {
+            used_color(ui.accent_color.color.resolve(current_color))
         }
         property_id::CARET_COLOR => used_color(ui.caret_color.color.resolve(current_color)),
         property_id::BACKGROUND_COLOR => match handle_value(&background.background_color_style_value) {
