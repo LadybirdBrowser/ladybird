@@ -278,7 +278,17 @@ pub(crate) fn compute_offset_transform(
                             .path
                             .parsed()
                             .is_some_and(crate::svg::ParsedPath::ends_with_close_path);
-                        (shape.path.to_gfx_path(), closed, start)
+                        // NB: Zoom applies to an SVG element through the transform of the outermost svg element.
+                        let zoom = if crate::painting::style_queries::closest_css_box(arena, node) != node {
+                            1.0
+                        } else {
+                            style.effective_zoom()
+                        };
+                        (
+                            super::basic_shapes::zoomed_path(shape.path.to_gfx_path(), zoom),
+                            closed,
+                            start,
+                        )
                     } else {
                         // For all <basic-shape>s, if they accept an at <position> argument but that argument is omitted,
                         // and the element defines an offset starting position via offset-position, it uses the
@@ -298,7 +308,8 @@ pub(crate) fn compute_offset_transform(
                             _ => shape,
                         };
                         // All basic CSS shapes are closed loops.
-                        let (shape_path, _) = super::basic_shapes::basic_shape_device_path(shape, containing_box, 1.0);
+                        let (shape_path, _) =
+                            super::basic_shapes::basic_shape_device_path(shape, containing_box, 1.0, 1.0);
                         (shape_path, true, (0.0, 0.0))
                     }
                 }
@@ -307,7 +318,8 @@ pub(crate) fn compute_offset_transform(
                 // FIXME: Follow the corner-shape of the containing block.
                 None => {
                     let shape = containing_block_inset_shape(arena, node);
-                    let (shape_path, _) = super::basic_shapes::basic_shape_device_path(&shape, containing_box, 1.0);
+                    let (shape_path, _) =
+                        super::basic_shapes::basic_shape_device_path(&shape, containing_box, 1.0, 1.0);
                     (shape_path, true, (0.0, 0.0))
                 }
                 // <url>: If the URL does not reference a shape element this behaves as path("m 0 0") instead.

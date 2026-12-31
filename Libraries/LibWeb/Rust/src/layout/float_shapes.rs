@@ -303,7 +303,9 @@ pub(crate) fn float_shape(
         });
     let path = match (shape, linear_gradient) {
         (_, Some(gradient)) => linear_gradient_shape_path(style, gradient, reference_box, misc.shape_image_threshold),
-        (Some(shape), None) => basic_shapes::basic_shape_device_path(shape, reference_box, 1.0).0,
+        (Some(shape), None) => {
+            basic_shapes::basic_shape_device_path(shape, reference_box, style.effective_zoom(), 1.0).0
+        }
         (None, None) => {
             // https://drafts.csswg.org/css-shapes-1/#shapes-from-box-values
             // The shape is the box, with the corners its border-radius gives it.

@@ -243,6 +243,12 @@ impl BorderShape {
             }
         }
 
+        // NB: Zoom applies to an SVG element through the transform of the outermost svg element.
+        let zoom = if style_queries::closest_css_box(layout_arena, slot) != slot {
+            1.0
+        } else {
+            style.effective_zoom()
+        };
         let edge = relevant_side(style);
         let side = borders_data.for_edge(edge);
         let color = (side.width > 0).then(|| border_color(edge, borders_data));
@@ -264,7 +270,7 @@ impl BorderShape {
                     None,
                 )
                 .in_space(space);
-                let (path, fill_rule) = basic_shape_device_path(shape, reference, pixel_ratio);
+                let (path, fill_rule) = basic_shape_device_path(shape, reference, zoom, pixel_ratio);
                 let half_width = relevant_side_width(style, edge).scaled(0.5);
                 let inset_reference = |by: CssPixels| {
                     CssPixelRect::new(
@@ -276,8 +282,8 @@ impl BorderShape {
                 };
                 // FIXME: Moving the reference box by half the stroke width only offsets coordinates given as
                 //        percentages. Shapes with absolute lengths need the edges of the stroke's outline instead.
-                let (inner_edge, _) = basic_shape_device_path(shape, inset_reference(half_width), pixel_ratio);
-                let (outer_edge, _) = basic_shape_device_path(shape, inset_reference(-half_width), pixel_ratio);
+                let (inner_edge, _) = basic_shape_device_path(shape, inset_reference(half_width), zoom, pixel_ratio);
+                let (outer_edge, _) = basic_shape_device_path(shape, inset_reference(-half_width), zoom, pixel_ratio);
                 Some(Self::Stroke {
                     path,
                     fill_rule,
@@ -305,8 +311,8 @@ impl BorderShape {
                     None,
                 )
                 .in_space(space);
-                let (outer, _) = basic_shape_device_path(outer, outer_reference, pixel_ratio);
-                let (inner, inner_fill_rule) = basic_shape_device_path(inner, inner_reference, pixel_ratio);
+                let (outer, _) = basic_shape_device_path(outer, outer_reference, zoom, pixel_ratio);
+                let (inner, inner_fill_rule) = basic_shape_device_path(inner, inner_reference, zoom, pixel_ratio);
                 Some(Self::Fill {
                     outer,
                     inner,
