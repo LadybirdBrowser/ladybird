@@ -18,6 +18,7 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 use libwebcommon_rust::mime_sniff::resource::{SniffingContext, sniff};
 
 use super::box_kinds;
+use super::document_followers;
 use super::embed;
 use super::event_loop::task::{TaskSource, queue_an_element_task, queue_an_element_task_with_discard_steps};
 use super::image::CORS_SETTING_NO_CORS;
@@ -29,7 +30,7 @@ use super::navigable::{NavigateParams, NavigationHistoryBehavior, inclusive_ance
 use super::navigable_container::{
     self, can_load_document_with_type, content_navigable, content_navigable_completely_finished_loading,
     create_new_child_navigable, destroy_the_child_navigable, embedded_content_hooks, navigate_content_navigable,
-    observe_document_activity, url_matches_about_blank,
+    url_matches_about_blank,
 };
 use super::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use crate::css::style::bridge::ElementBoxKind;
@@ -47,7 +48,6 @@ use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
-use crate::dom::trace::WrappableMember;
 use crate::html::image_hooks::ImageElementFetchEnd;
 use crate::painting::host::FfiNaturalSize;
 use crate::stage::{MainThread, OnMainThread};
@@ -66,8 +66,6 @@ pub(crate) struct ObjectCore {
     image: ElementImage,
     representation: Cell<Representation>,
     natural_size_of_content_document: Cell<FfiNaturalSize>,
-    /// The C++ DOM::DocumentObserver, which is null only until the creation steps of the element ran.
-    document_observer: WrappableMember,
     /// The document of the last object representation task queued, while that task has not started yet.
     document_of_queued_representation_task: NodeMember,
     representation_task_count: Cell<u64>,
@@ -78,12 +76,11 @@ pub(crate) struct ObjectCore {
     last_resource_fetch_id: Cell<u64>,
 }
 
-// SAFETY: Visits the image, the observer and the document in place. The other fields hold no cells, as the delayers
+// SAFETY: Visits the image and the document in place. The other fields hold no cells, as the delayers
 //         hold their documents weakly.
 unsafe impl Trace for ObjectCore {
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
         self.image.trace(visitor);
-        self.document_observer.trace(visitor);
         self.document_of_queued_representation_task.trace(visitor);
     }
 }
@@ -96,7 +93,6 @@ impl RustPayload for ObjectCore {
             image: ElementImage::default(),
             representation: Cell::new(Representation::Unknown),
             natural_size_of_content_document: Cell::new(absent_natural_size()),
-            document_observer: WrappableMember::null(),
             document_of_queued_representation_task: NodeMember::null(),
             representation_task_count: Cell::new(0),
             load_event_delayers_for_representation_tasks: RefCell::default(),
@@ -146,13 +142,12 @@ pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, object: NodeRef) 
     // the following steps to (re)determine what the object element represents.
     queue_element_task_to_run_object_representation_steps(main_thread, object);
 
-    object_core(&object)
-        .document_observer
-        .set(observe_document_activity(main_thread, object));
+    document_followers::follow(main_thread, object);
 }
 
 pub(crate) fn finalize(object: NodeRef) {
     navigable_container::finalize(object);
+    document_followers::unfollow(object, object.document());
     object_core(&object).image.unregister_client(object);
 }
 
@@ -165,7 +160,7 @@ pub(crate) fn document_activity_changed(main_thread: &mut MainThread<'_>, object
     queue_element_task_to_run_object_representation_steps(main_thread, object);
 }
 
-pub(crate) fn adopting_steps(_: &mut MainThread<'_>, object: NodeRef, _old_document: NodeRef) {
+pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, object: NodeRef, old_document: NodeRef) {
     let core = object_core(&object);
     for delayers in [
         &core.load_event_delayers_for_representation_tasks,
@@ -177,6 +172,8 @@ pub(crate) fn adopting_steps(_: &mut MainThread<'_>, object: NodeRef, _old_docum
             .collect();
         delayers.replace(new_delayers);
     }
+
+    document_followers::adopting_steps(main_thread, object, old_document);
 }
 
 pub(crate) fn attribute_change_steps(

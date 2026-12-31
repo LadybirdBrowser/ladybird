@@ -32,8 +32,8 @@ pub use crate::painting::vector_image_cache::FfiVectorImageKey;
 /// until it continues, and then run html::image::continue_image() with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageContinuation {
-    /// Once the node document is fully active, queue a microtask to continue "update the image data".
-    UpdateTheImageDataWhenFullyActive,
+    /// A microtask that continues "update the image data" now that the node document is fully active.
+    UpdateTheImageDataOnceFullyActive,
     /// A microtask, the rest of "update the image data" from its step 9.
     RestOfUpdateTheImageData,
     /// An element task that finishes presenting an image from the list of available images.

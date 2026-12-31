@@ -48,7 +48,6 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
-use crate::dom::trace::WrappableMember;
 use crate::painting::host::FfiNaturalSize;
 use crate::stage::{MainThread, OnMainThread};
 
@@ -73,10 +72,6 @@ unsafe extern "C" {
     /// Runs steps 6 to 9 of destroy a child navigable.
     fn web_html_finish_destroying_the_child_navigable(navigable: RawNavigableRef);
     fn web_html_invoke_webdriver_bidi_navigable_destroyed(container: RawNodeRef, navigable: RawNavigableRef);
-    /// Returns a new DOM::DocumentObserver that calls rust_html_embed_or_object_document_activity_changed().
-    fn web_html_embed_or_object_observe_document_activity(element: RawNodeRef) -> NonNull<c_void>;
-    /// Has `observer`, a DOM::DocumentObserver, follow the node document of `element`.
-    fn web_html_element_retarget_document_observer(element: RawNodeRef, observer: NonNull<c_void>);
 }
 
 thread_local! {
@@ -574,32 +569,6 @@ pub extern "C" fn rust_html_navigable_container_content_navigable_completely_fin
 ) {
     let (mut main_thread, container) = container.enter();
     content_navigable_completely_finished_loading(&mut main_thread, container);
-}
-
-/// Returns the C++ DOM::DocumentObserver that tells `element`, an embed or object element, when its node document starts
-/// or stops being fully active, for as long as the element keeps it.
-pub(super) fn observe_document_activity(_: &mut MainThread<'_>, element: NodeRef) -> NonNull<c_void> {
-    // SAFETY: The element is live.
-    unsafe { web_html_embed_or_object_observe_document_activity(element) }
-}
-
-/// Has `observer`, the C++ DOM::DocumentObserver of `element`, follow the document that `element` was adopted into.
-pub(super) fn retarget_document_observer(element: NodeRef, observer: &WrappableMember) {
-    let observer = observer
-        .get()
-        .expect("the element has a document observer once it is created");
-    // SAFETY: The element is live, and keeps its observer alive.
-    unsafe { web_html_element_retarget_document_observer(element, observer) };
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_embed_or_object_document_activity_changed(element: EntryNode<'_>, became_active: bool) {
-    let (mut main_thread, element) = element.enter();
-    if element.class_id() == NodeClassId::HTMLEmbedElement {
-        embed::document_activity_changed(&mut main_thread, element, became_active);
-    } else {
-        object::document_activity_changed(&mut main_thread, element);
-    }
 }
 
 /// The natural size of the document that `container` shows in its content navigable, if it is an embed or object element

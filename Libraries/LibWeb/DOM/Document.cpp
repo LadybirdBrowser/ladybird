@@ -2212,12 +2212,6 @@ void Document::register_document_observer(Badge<DocumentObserver>, DocumentObser
     m_document_observers.set(document_observer);
 }
 
-void Document::unregister_document_observer(Badge<DocumentObserver>, DocumentObserver& document_observer)
-{
-    bool was_removed = m_document_observers.remove(document_observer);
-    VERIFY(was_removed);
-}
-
 void Document::schedule_html_parser_end_check()
 {
     if (has_html_parser_end_state())

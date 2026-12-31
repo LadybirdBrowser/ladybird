@@ -18,8 +18,8 @@ use libweb_rust::dom::hooks::{IMAGE_REQUEST_STATE_BROKEN, IMAGE_REQUEST_STATE_CO
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::decoded_image::DecodedImageDataRef;
 use libweb_rust::html::image::{
-    ImageDecodeFacts, continue_image, image_decode_facts, image_document_observer,
-    replacement_to_decode_before_it_is_shown, set_lazy_load_resumption_steps, wait_for_lazy_load,
+    ImageDecodeFacts, continue_image, image_decode_facts, replacement_to_decode_before_it_is_shown,
+    set_lazy_load_resumption_steps, wait_for_lazy_load,
 };
 use libweb_rust::html::image_hooks::{
     IMAGE_CONTINUATION_DELAYS_LOAD_EVENT, IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET, ImageContinuation,
@@ -57,14 +57,6 @@ use crate::html::speculative_html_parser;
 use crate::paint_timing::paint_timing;
 
 unsafe extern "C" {
-    /// Once the document that the DOM::DocumentObserver of an img element follows becomes fully active, runs the steps
-    /// with the cell, each time it does.
-    fn web_html_image_element_when_fully_active(
-        document_observer: NonNull<c_void>,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void),
-    );
-
     /// Queues a microtask with the node document of the img element, which runs the steps with the cell.
     fn web_html_image_element_queue_microtask(
         image: *mut c_void,
@@ -575,28 +567,7 @@ fn queue_continuation(img: &NodeCell, continuation: ImageContinuation, state: Im
         state,
     };
     match continuation {
-        ImageContinuation::UpdateTheImageDataWhenFullyActive => {
-            unsafe extern "C" fn queue(cell: *mut c_void) {
-                // SAFETY: The img element passes the cell it was given, which it keeps alive.
-                let (vm, captures) = unsafe {
-                    (
-                        crate::bindings::cpp_cell::vm_of_cell(cell),
-                        Gc::<EmbedderCell<ImageContinuationCaptures>>::from_non_null(NonNull::new_unchecked(
-                            cell.cast(),
-                        )),
-                    )
-                };
-                // 4. Queue a microtask to continue this algorithm.
-                queue_image_microtask(vm, ImageContinuationCaptures::clone(&captures));
-            }
-            // NB: The node document can become fully active more than once, and each time queues a microtask.
-            let cell = IMAGE_CONTINUATION_CLASS.allocate(vm, |_| captures);
-            let document_observer = image_document_observer(on_main_thread(vm), image.cell());
-            // SAFETY: The document observer and the cell are live.
-            unsafe { web_html_image_element_when_fully_active(document_observer, cell.as_ptr().cast(), queue) };
-            0
-        }
-        ImageContinuation::RestOfUpdateTheImageData => {
+        ImageContinuation::UpdateTheImageDataOnceFullyActive | ImageContinuation::RestOfUpdateTheImageData => {
             queue_image_microtask(vm, captures);
             0
         }

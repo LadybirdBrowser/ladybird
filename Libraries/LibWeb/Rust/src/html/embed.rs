@@ -19,6 +19,7 @@ use liburl_rust::Url;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::box_kinds;
+use super::document_followers;
 use super::event_loop::task::{TaskSource, queue_an_element_task, queue_an_element_task_with_discard_steps};
 use super::image_hooks::{self, ImageElementFetchEnd};
 use super::image_provider::{ElementImage, SharedResourceRequestRef, absent_natural_size, fetch_image};
@@ -26,7 +27,7 @@ use super::link::code_points;
 use super::navigable::{NavigateParams, NavigationHistoryBehavior, inclusive_ancestor_navigables_with_url};
 use super::navigable_container::{
     self, can_load_document_with_type, content_navigable, create_new_child_navigable, destroy_the_child_navigable,
-    embedded_content_hooks, navigate_content_navigable, observe_document_activity, retarget_document_observer,
+    embedded_content_hooks, navigate_content_navigable,
 };
 use super::object;
 use super::presentational_hints::{attribute, has_attribute};
@@ -65,19 +66,16 @@ pub(crate) struct EmbedCore {
     setup_generation: Cell<u64>,
     was_rendered: Cell<bool>,
     natural_size_of_content_document: Cell<FfiNaturalSize>,
-    /// The C++ DOM::DocumentObserver, which is null only until the creation steps of the element ran.
-    document_observer: WrappableMember,
     /// The C++ Fetch::Infrastructure::FetchController, or null.
     fetch_controller: WrappableMember,
     load_event_delayer: RefCell<Option<DocumentLoadEventDelayer>>,
 }
 
-// SAFETY: Visits the image, the observer and the fetch controller in place. The other fields hold no cells, as the
+// SAFETY: Visits the image and the fetch controller in place. The other fields hold no cells, as the
 //         delayer holds its document weakly.
 unsafe impl Trace for EmbedCore {
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
         self.image.trace(visitor);
-        self.document_observer.trace(visitor);
         self.fetch_controller.trace(visitor);
     }
 }
@@ -91,7 +89,6 @@ impl RustPayload for EmbedCore {
             setup_generation: Cell::new(0),
             was_rendered: Cell::new(false),
             natural_size_of_content_document: Cell::new(absent_natural_size()),
-            document_observer: WrappableMember::null(),
             fetch_controller: WrappableMember::null(),
             load_event_delayer: RefCell::new(None),
         }
@@ -144,13 +141,12 @@ fn src_attribute(main_thread: &MainThread<'_>, embed: NodeRef) -> Option<ak::Utf
 
 pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, embed: NodeRef) {
     navigable_container::creation_steps(main_thread, embed);
-    embed_core(&embed)
-        .document_observer
-        .set(observe_document_activity(main_thread, embed));
+    document_followers::follow(main_thread, embed);
 }
 
 pub(crate) fn finalize(embed: NodeRef) {
     navigable_container::finalize(embed);
+    document_followers::unfollow(embed, embed.document());
     embed_core(&embed).image.unregister_client(embed);
 }
 
@@ -162,8 +158,8 @@ pub(crate) fn document_activity_changed(main_thread: &mut MainThread<'_>, embed:
     }
 }
 
-pub(crate) fn adopting_steps(_: &mut MainThread<'_>, embed: NodeRef, _old_document: NodeRef) {
-    retarget_document_observer(embed, &embed_core(&embed).document_observer);
+pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, embed: NodeRef, old_document: NodeRef) {
+    document_followers::adopting_steps(main_thread, embed, old_document);
 }
 
 pub(crate) fn post_connection_steps(main_thread: &mut MainThread<'_>, embed: NodeRef) {

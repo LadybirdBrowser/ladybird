@@ -1784,14 +1784,11 @@ pub(crate) fn stop_suspending_the_download_after_a_track_change(main_thread: &mu
     stop_suspending_the_download_after_first_frame(main_thread, element);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_document_became_inactive(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-
+pub(super) fn document_became_inactive(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:media-element-82
     // If the media element's node document stops being a fully active document, then the playback will stop until
     // the document is active again.
-    pause_element(&mut main_thread, element);
+    pause_element(main_thread, element);
 
     // AD-HOC: Let the fetch stop while the document is inactive.
     // FIXME: Add a heuristic to also go idle when enough data is buffered ahead.
@@ -1800,32 +1797,30 @@ pub extern "C" fn rust_html_media_document_became_inactive(element: EntryNode<'_
     }
 
     unregister_video_sink(element);
-    update_pending_activity(&mut main_thread, element);
+    update_pending_activity(main_thread, element);
 }
 
 /// Goes on with the load of `element` now that its node document is fully active.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_document_became_active(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
+pub(super) fn document_became_active(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // AD-HOC: Now that the document is active again, let the stream notify us when to start fetching again, unless
     //         the download is suspended.
     if let Some(fetch_data) = remote_fetch_data(&element) {
         fetch_data.stream.set_may_idle(fetch_data.download_is_suspended.get());
     }
 
-    process_next_candidate(&mut main_thread, element);
+    process_next_candidate(main_thread, element);
 
     // NB: Make up for fetch and readiness updates that the event loop dropped while the window's document was
     //     destroyed. Both derive their state afresh, so they do nothing when none was dropped.
     queue_a_media_element_task(
-        &mut main_thread,
+        main_thread,
         element,
         TaskRetention::DroppedWithDocument,
         remote_buffered_ranges_changed,
     );
 
-    register_video_sink(&mut main_thread, element);
-    update_pending_activity(&mut main_thread, element);
+    register_video_sink(main_thread, element);
+    update_pending_activity(main_thread, element);
 }
 
 pub(super) fn preload_or_autoplay_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {

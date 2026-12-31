@@ -64,13 +64,13 @@ use crate::html::custom_element_registry::CustomElementFields;
 use crate::html::custom_states::CustomStatesField;
 use crate::html::date_time_fields::DateTimeFieldsField;
 use crate::html::dialog::DialogListsField;
+use crate::html::document_followers::DocumentFollowersField;
 use crate::html::focus::DocumentFocusField;
 use crate::html::form_associated_custom_element::FormValuesField;
 use crate::html::form_owner::FormAssociation;
 use crate::html::form_owner::FormListsField;
 use crate::html::fragment_scrolling::DocumentFragmentField;
 use crate::html::html_canvas_element::CanvasContextField;
-use crate::html::html_image_element::ImageElementsField;
 use crate::html::html_or_svg_element::NonceField;
 use crate::html::hyperlink::HyperlinkUrlField;
 use crate::html::input_extras::InputExtrasField;
@@ -213,8 +213,8 @@ pub(crate) struct RarerExtras {
     pub(crate) document_fragment: DocumentFragmentField,
     /// The list of speculative fetch URLs of a document.
     pub(crate) speculative_fetch_urls: SpeculativeFetchUrlsField,
-    /// The img elements whose node document a document is.
-    pub(crate) image_elements: ImageElementsField,
+    /// The elements that follow a document, see html/document_followers.rs.
+    pub(crate) document_followers: DocumentFollowersField,
     /// What an element has scrolled to.
     pub(crate) element_scroll: OnceCell<Box<ElementScrollState>>,
     /// The pending scroll events, the snapped areas and the scroll-state() query containers of a document.

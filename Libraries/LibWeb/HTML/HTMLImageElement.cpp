@@ -8,7 +8,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Layout/Node.h>
@@ -20,7 +19,6 @@
 namespace Web::HTML {
 
 extern "C" {
-void web_html_image_element_when_fully_active(DOM::DocumentObserver&, GC::Cell*, void (*steps)(void*));
 void web_html_image_element_queue_microtask(HTMLImageElement&, GC::Cell*, void (*steps)(void*));
 void web_html_image_element_queue_task(DOM::Document*, GC::Cell*, void (*steps)(void*));
 }
@@ -84,11 +82,6 @@ void repaint_images_associated_with_area(HTMLElement const& area)
     VERIFY_NOT_REACHED();
 }
 
-void web_html_image_element_when_fully_active(DOM::DocumentObserver& document_observer, GC::Cell* cell, void (*steps)(void*))
-{
-    document_observer.set_document_became_active(steps_with_cell(*cell, steps));
-}
-
 void web_html_image_element_queue_microtask(HTMLImageElement& image, GC::Cell* cell, void (*steps)(void*))
 {
     queue_a_microtask(&image.document(), steps_with_cell(*cell, steps));
@@ -97,15 +90,6 @@ void web_html_image_element_queue_microtask(HTMLImageElement& image, GC::Cell* c
 void web_html_image_element_queue_task(DOM::Document* document, GC::Cell* cell, void (*steps)(void*))
 {
     queue_image_task(document, steps_with_cell(*cell, steps));
-}
-
-}
-
-namespace Web::DOM::RustFFI {
-
-void* web_html_image_element_create_document_observer(Node* image)
-{
-    return DocumentObserver::create(image->document()).ptr();
 }
 
 }
