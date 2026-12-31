@@ -538,6 +538,24 @@ TEST_CASE(origin_keyed_agent_clusters)
     EXPECT_EQ(origin_keyed_agent.ptr(), first_origin_again.ptr());
 }
 
+TEST_CASE(an_extension_gets_a_new_agent_when_it_loads_again)
+{
+    auto origin = origin_for("moz-extension://c0ffee00-0000-4000-8000-000000000001/"sv);
+    auto other_origin = origin_for("https://example.com/"sv);
+    for (auto requests_oac : { false, true }) {
+        auto top_level = WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document({});
+        auto group = top_level.browsing_context->group();
+        auto previous = group->obtain_similar_origin_window_agent(origin, requests_oac);
+        auto other = group->obtain_similar_origin_window_agent(other_origin, false);
+
+        WebView::CanonicalBrowsingContextGroup::extension_did_unload(origin);
+        EXPECT(!group->similar_origin_window_agent_for(origin));
+        EXPECT_EQ(group->similar_origin_window_agent_for(other_origin).ptr(), other.ptr());
+        auto next = group->obtain_similar_origin_window_agent(origin, requests_oac);
+        EXPECT_NE(next.ptr(), previous.ptr());
+    }
+}
+
 TEST_CASE(cross_origin_isolated_group_keys_agent_clusters_by_origin)
 {
     auto group = WebView::CanonicalBrowsingContextGroup::create();

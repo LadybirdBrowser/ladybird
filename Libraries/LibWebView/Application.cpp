@@ -60,6 +60,7 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowserArguments.h>
+#include <LibWebView/CanonicalBrowsingContextGroup.h>
 #include <LibWebView/CompositorClient.h>
 #include <LibWebView/CompositorPresentationClient.h>
 #include <LibWebView/CookieJar.h>
@@ -1142,6 +1143,7 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
         if (m_extension_sidebars.get(view_id).value()->extension_id() == id)
             close_extension_sidebar_view(view_id);
     }
+    CanonicalBrowsingContextGroup::extension_did_unload(extension->base_url().origin());
     m_extension_registry->unload(*extension);
     // NB: The settings that the extension controlled go back to what they were without it.
     extension_settings_may_have_changed();

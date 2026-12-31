@@ -49,6 +49,7 @@ class WEBVIEW_API CanonicalBrowsingContextGroup : public RefCounted<CanonicalBro
 public:
     static NonnullRefPtr<CanonicalBrowsingContextGroup> create();
     static void append_to_user_agent_browsing_context_group_set(CanonicalBrowsingContextGroup&);
+    static void extension_did_unload(URL::Origin const&);
 
     u64 id() const { return m_id; }
 
