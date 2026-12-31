@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Test media.load() before appending data will trigger MediaSource detaching from a media element.
+Pass	Test media.load() after appending data will trigger MediaSource detaching from a media element.
