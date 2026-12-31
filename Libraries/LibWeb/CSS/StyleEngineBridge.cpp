@@ -10,7 +10,6 @@
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
@@ -50,11 +49,6 @@ void StyleEngineFFI::web_css_trim_style_scratch(DOM::Node const* document_node)
     auto* host = document.style_computer().style_engine().host();
     if (style_engine_scratch_trim_is_due(host))
         style_engine_trim_scratch(host, Layout::ForcedReadScope { document });
-}
-
-StyleNodeID StyleEngine::mint_style_node()
-{
-    return StyleNodeID { StyleEngineFFI::style_engine_mint_style_node(m_render_document->host()) };
 }
 
 Vector<StyleNodeID> StyleEngine::take_elements_awaiting_preparation_for_style_computation()

@@ -10,7 +10,7 @@
 use super::arrival_walk::has_elements_awaiting_initial_style_work;
 use super::arrivals::{
     HiddenChildArrivals, note_waiting_arrivals_if_keys_moved, pending_arrivals_cannot_affect_chain,
-    subtree_arrivals_may_be_due, take_in_pending_style_arrivals,
+    subtree_arrivals_may_be_due, take_in_pending_style_arrivals, track_document_tree,
 };
 use super::computed_style_read::{has_inclusive_ancestor_hidden_by_display_none, is_in_display_none_subtree};
 use super::document_style::{
@@ -789,9 +789,7 @@ fn update_style_for_read(
     if !element.is_connected() {
         return false;
     }
-    if document.document_core().style_engine_host().is_none() {
-        layout_step(main_thread, document, DocumentLayoutStep::EnsureStyleEngineTracksTree);
-    }
+    track_document_tree(main_thread, document);
 
     if mode != FfiStyleUpdateMode::Normal
         && (target.pseudo_element.is_none() || target.is_synthetic_pseudo_element())

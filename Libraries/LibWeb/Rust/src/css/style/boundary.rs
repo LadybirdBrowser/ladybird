@@ -178,12 +178,13 @@ style_boundary! {
 
     writes {
         set_fold_id_and_class_name_case => SetFoldIdAndClassNameCase { fold: bool };
-        mark_relation_only_style_node => MarkRelationOnlyStyleNode { node: StyleNodeID };
-        set_element_unique_node_id => SetElementUniqueNodeId { node: StyleNodeID, unique_node_id: i64 };
     }
 
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
+        MarkRelationOnlyStyleNode { node: StyleNodeID } => engine.mark_relation_only_style_node(node);
+        SetElementUniqueNodeId { node: StyleNodeID, unique_node_id: i64 } =>
+            engine.set_element_unique_node_id(node, unique_node_id);
         Flush => engine.flush_without_document_root();
         RecordEnvironmentChange { changes: u8 } => engine.record_environment_change(changes);
         RecordDerivedElementStyleInput { node: StyleNodeID, reaction: u8, inherited_style_groups: u8 } =>

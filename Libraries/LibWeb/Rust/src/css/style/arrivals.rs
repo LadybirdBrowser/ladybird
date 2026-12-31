@@ -24,10 +24,11 @@ use std::sync::Arc;
 use super::RelationalArrivalKeys;
 use super::boundary::StyleChange;
 use super::document_style::is_in_style_stabilization_epoch;
-use super::engine_calls::with_engine;
+use super::engine_calls::{mint_style_nodes, with_engine};
 use super::host_atoms;
 use super::input_types::StateFact;
 use super::pipeline::projection::StructuralFlags;
+use super::sheet_input::host_of;
 use super::style_computer::record_published_style_to_recompute;
 use super::{element_parts, language_inputs};
 use crate::css::selector::PseudoElementType;
@@ -38,11 +39,13 @@ use crate::dom::node_core::{
     CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, CPP_NODE_STYLE_ARRIVAL_PENDING,
     DOCUMENT_STYLE_NOTES_ARRIVALS_WITHOUT_WAITING_CHILDREN,
 };
+use crate::dom::node_directory::unique_id;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_before;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::weak_node::WeakNode;
 use crate::html::directionality::has_auto_directionality;
+use crate::layout::tree_update_marks::render_state_clear_layout_tree_update_marks;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 
@@ -906,11 +909,39 @@ pub(crate) fn record_connected_node_waits_to_arrive(main_thread: &MainThread<'_>
     }
 }
 
-/// See [`record_subtree_connecting`], for C++.
+/// Has the style engine of `document` track its tree from now on, where it does not already.
+///
+/// A document without a browsing context never updates style, so its tree is not tracked until the style of an element
+/// in it is asked for.
+pub(super) fn track_document_tree(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    if document.document_core().style_engine_host().is_some() {
+        return;
+    }
+    let host = host_of(document);
+    document.document_core().set_style_engine_host(host);
+    // The document is not an element and gets no style, but it is the parent the document element's place in the DOM
+    // child sequence names, and so the root the sequence can be walked from. It is deliberately kept out of the
+    // element-only relation columns: a selector that reaches for the document element's parent must still find nothing.
+    let node = mint_style_nodes(host, 1).only();
+    // The identity may have named a node that has since left, and the layout arena keys layout tree update marks by
+    // identity alone, so the document starts with none.
+    render_state_clear_layout_tree_update_marks(host, node);
+    document.set_style_node_id(Some(node));
+    host.queue_change(ArenaChange::Style(StyleChange::MarkRelationOnlyStyleNode { node }));
+    // The viewport's row answers by the document's name, which the document's identity carries.
+    host.queue_change(ArenaChange::Style(StyleChange::SetElementUniqueNodeId {
+        node,
+        unique_node_id: unique_id(main_thread, document),
+    }));
+    for child in document.children() {
+        record_subtree_connecting(child);
+    }
+}
+
 #[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_subtree_connecting(root: EntryNode<'_>) {
-    let (_, root) = root.enter();
-    record_subtree_connecting(root);
+pub extern "C" fn rust_css_track_document_tree(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    track_document_tree(&mut main_thread, document);
 }
 
 /// Notes that the subtree under `root`, which connects, waits to arrive.

@@ -329,11 +329,7 @@ pub(crate) fn render_state_merge_layout_tree_update_mark(
 
 /// Retires the layout tree update marks the node `style_node` names holds. An identity handed to a node holds none,
 /// whatever the node that held it before left behind.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_clear_layout_tree_update_marks(host: &DocumentHost, style_node: u32) {
-    let Some(style_node) = StyleNodeID::from_raw(style_node) else {
-        return;
-    };
+pub(crate) fn render_state_clear_layout_tree_update_marks(host: &DocumentHost, style_node: StyleNodeID) {
     write_marks(host, LayoutTreeUpdateMarkWrite::Clear(style_node));
 }
 

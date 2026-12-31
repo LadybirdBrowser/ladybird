@@ -8,7 +8,6 @@
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -25,24 +24,6 @@
 #include <LibWebCommon/CSS/SizeWithAspectRatio.h>
 
 namespace Web::CSS {
-
-static constexpr StyleNodeID no_style_node;
-
-// The document's identity, minted before anything connects under it.
-//
-// The document is not an element and gets no style, but it is the parent the document element's place in the DOM
-// child sequence names, and so the root the sequence can be walked from. It is deliberately kept out of the
-// element-only relation columns: a selector that reaches for the document element's parent must still find nothing.
-void record_document_tree_tracked(DOM::Document& document)
-{
-    if (document.style_node_id() != no_style_node)
-        return;
-    auto& style_engine = document.style_computer().style_engine();
-    document.set_style_node_id(style_engine.mint_style_node());
-    StyleEngineFFI::style_engine_mark_relation_only_style_node(style_engine.host(), document.style_node_id());
-    // The viewport's row answers by the document's name, which the document's identity carries.
-    StyleEngineFFI::style_engine_set_element_unique_node_id(style_engine.host(), document.style_node_id(), static_cast<u64>(document.unique_id().value()));
-}
 
 static DOM::Document& document_of(DOM::Node const* document)
 {

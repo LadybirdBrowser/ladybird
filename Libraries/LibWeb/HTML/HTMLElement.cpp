@@ -7,7 +7,6 @@
  */
 
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/ShadowRoot.h>
