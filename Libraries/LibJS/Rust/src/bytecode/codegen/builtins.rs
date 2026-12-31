@@ -59,6 +59,7 @@ impl BuiltinOperation {
             (utf16!("CreateDataPropertyOrThrow"), CreateDataPropertyOrThrow),
             (utf16!("Call"), Call),
             (utf16!("ArraySpeciesCreate"), Intrinsic(ArraySpeciesCreate)),
+            (utf16!("IsArray"), Intrinsic(IsArray)),
             (utf16!("AsyncIteratorClose"), Intrinsic(AsyncIteratorClose)),
             (
                 utf16!("CloseArrayIteratorAndThrow"),

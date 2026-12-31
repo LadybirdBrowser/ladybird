@@ -2254,6 +2254,9 @@ fn constant_value(vm: &Vm, constant: &ConstantValue) -> Value {
                 AbstractOperationKind::CopyPackedArray => {
                     return Value::from_object(intrinsics.copy_packed_array_abstract_operation_function(vm));
                 }
+                AbstractOperationKind::IsArray => {
+                    return Value::from_object(intrinsics.is_array_abstract_operation_function(vm));
+                }
                 AbstractOperationKind::TypedArraySpeciesCreate => {
                     return Value::from_object(intrinsics.typed_array_species_create_abstract_operation_function(vm));
                 }
