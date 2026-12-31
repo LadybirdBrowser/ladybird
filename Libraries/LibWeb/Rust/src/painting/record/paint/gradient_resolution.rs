@@ -216,59 +216,19 @@ fn has_degenerate_repeat_length(resolved_color_stops: &ResolvedColorStopData) ->
         .is_some_and(|repeat_length| !repeat_length.is_finite() || repeat_length <= 0.0)
 }
 
-fn average_color_for_degenerate_repeating_gradient(color_stop_list: &[GradientStop]) -> Color {
-    assert!(!color_stop_list.is_empty());
-
-    if color_stop_list.len() == 1 {
-        return color_stop_list[0].color;
-    }
-
-    // https://drafts.csswg.org/css-images-3/#repeating-gradients
-    // For zero-length repeating gradients, average a gradient with the same
-    // colors and equally-spaced stops over an arbitrary non-zero distance.
-    let mut premultiplied_red = 0.0f32;
-    let mut premultiplied_green = 0.0f32;
-    let mut premultiplied_blue = 0.0f32;
-    let mut alpha = 0.0f32;
-    let weight = 0.5f32 / (color_stop_list.len() - 1) as f32;
-
-    let mut add_weighted_color = |color: Color| {
-        let color_alpha = color.alpha() as f32 / 255.0;
-        alpha += color_alpha * weight;
-        premultiplied_red += color.red() as f32 / 255.0 * color_alpha * weight;
-        premultiplied_green += color.green() as f32 / 255.0 * color_alpha * weight;
-        premultiplied_blue += color.blue() as f32 / 255.0 * color_alpha * weight;
-    };
-
-    for i in 1..color_stop_list.len() {
-        add_weighted_color(color_stop_list[i - 1].color);
-        add_weighted_color(color_stop_list[i].color);
-    }
-
-    if alpha == 0.0 {
-        return Color::TRANSPARENT;
-    }
-
-    let normalized_to_u8 = |value: f32| -> u8 { ((value * 255.0).round() as i64).clamp(0, 255) as u8 };
-
-    Color::from_rgba(
-        normalized_to_u8(premultiplied_red / alpha),
-        normalized_to_u8(premultiplied_green / alpha),
-        normalized_to_u8(premultiplied_blue / alpha),
-        normalized_to_u8(alpha),
-    )
-}
-
 fn normalize_degenerate_repeating_gradient(resolved_color_stops: &mut ResolvedColorStopData) {
-    let average_color = average_color_for_degenerate_repeating_gradient(&resolved_color_stops.list);
+    // INTEROP: The spec asks for the average color of the gradient, but other engines use the color of the last stop,
+    //          and web platform tests expect it.
+    //          https://drafts.csswg.org/css-images-3/#repeating-gradients
+    let color = resolved_color_stops.list.last().expect("a gradient has a stop").color;
     resolved_color_stops.list = vec![
         GradientStop {
-            color: average_color,
+            color,
             position: 0.0,
             transition_hint: None,
         },
         GradientStop {
-            color: average_color,
+            color,
             position: 1.0,
             transition_hint: None,
         },
