@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/css/text-decoration-skip-ink-gap-width-ref.html">
+<style>
+    div {
+        position: relative;
+        width: max-content;
+        height: max-content;
+        margin: 20px;
+        font: 40px/1 Ahem;
+        color: transparent;
+        text-decoration: underline green;
+        text-underline-offset: -5px;
+        white-space: pre;
+    }
+    .vertical {
+        float: left;
+        writing-mode: vertical-rl;
+    }
+</style>
+<div style="text-decoration-thickness: 1px"> X </div>
+<div style="text-decoration-thickness: 2px"> X </div>
+<div style="text-decoration-thickness: 4px"> X </div>
+<div style="text-decoration-thickness: 8px"> X </div>
+<div style="text-decoration-thickness: 12px"> X </div>
+<div style="font-size: 20px; text-decoration-thickness: 1px"> X </div>
+<div style="font-size: 20px; text-decoration-thickness: 6px"> X </div>
+<div style="text-decoration-thickness: 2px; text-decoration-style: double"> X </div>
+<div class="vertical" style="text-decoration-thickness: 1px"> X </div>
+<div class="vertical" style="text-decoration-thickness: 2px"> X </div>
+<div class="vertical" style="text-decoration-thickness: 4px"> X </div>
+<div class="vertical" style="text-decoration-thickness: 8px"> X </div>
+<div class="vertical" style="text-decoration-thickness: 12px"> X </div>
+<div class="vertical" style="font-size: 20px; text-decoration-thickness: 1px"> X </div>
+<div class="vertical" style="font-size: 20px; text-decoration-thickness: 6px"> X </div>
+<div class="vertical" style="text-decoration-thickness: 2px; text-decoration-style: double"> X </div>

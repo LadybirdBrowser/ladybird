@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/css/text-decoration-skip-ink-gap-width-high-dpi-ref.html">
+<script>
+    if (window.internals)
+        internals.setDevicePixelRatio(2);
+</script>
+<style>
+    div {
+        position: relative;
+        width: max-content;
+        height: max-content;
+        margin: 20px;
+        font: 40px/1 Ahem;
+        color: transparent;
+        text-decoration: underline green;
+        text-underline-offset: -5px;
+        white-space: pre;
+    }
+    .vertical {
+        float: left;
+        writing-mode: vertical-rl;
+    }
+</style>
+<div style="text-decoration-thickness: 0.5px"> X </div>
+<div style="text-decoration-thickness: 1.5px"> X </div>
+<div style="text-decoration-thickness: 4px"> X </div>
+<div style="text-decoration-thickness: 12px"> X </div>
+<div style="font-size: 20px; text-decoration-thickness: 1px"> X </div>
+<div class="vertical" style="text-decoration-thickness: 0.5px"> X </div>
+<div class="vertical" style="text-decoration-thickness: 1.5px"> X </div>
+<div class="vertical" style="text-decoration-thickness: 4px"> X </div>
+<div class="vertical" style="text-decoration-thickness: 12px"> X </div>
+<div class="vertical" style="font-size: 20px; text-decoration-thickness: 1px"> X </div>

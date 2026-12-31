@@ -532,15 +532,17 @@ fn compute_skip_ink_segments<O: Observer>(
     let full_fragment_rect = recorder.converter.rounded_device_rect(fragment_absolute_rect);
     let fragment_start_x = full_fragment_rect.x;
 
-    // Convert intercepts from blob-local x to device pixels, and dilate to create visible gaps.
-    let dilation = (font_size / 20.0).max(2.0) * scale as f32;
+    // Leave as much room on either side of the ink as the line is thick: at most a fifth of the font size, so that a
+    // thick line still shows between glyphs, and at least a CSS pixel.
+    let scale = scale as f32;
+    let padding = (band_thickness as f32).min(font_size * 0.2 * scale).max(scale);
 
     let mut segments = Vec::new();
     let mut current_x = fragment_start_x;
     let mut i = 0;
     while i + 1 < intervals.len() {
-        let gap_start = (intervals[i] + blob_origin_x - dilation).floor() as i32;
-        let gap_end = (intervals[i + 1] + blob_origin_x + dilation).ceil() as i32;
+        let gap_start = (intervals[i] + blob_origin_x - padding).round() as i32;
+        let gap_end = (intervals[i + 1] + blob_origin_x + padding).round() as i32;
         let seg_start = current_x.max(span_start_x);
         let seg_end = gap_start.min(span_end_x);
         if seg_start < seg_end {
