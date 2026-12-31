@@ -155,6 +155,7 @@ fn expect_removing_ends_of_complete_file_produces_middle_time_range(fixture: &Fi
 }
 
 fn fixtures() -> [Fixture; 8] {
+    const MP3_DELAY: i64 = 576 + 529;
     [
         Fixture {
             path: "buffered-ranges/tone.wav",
@@ -163,8 +164,8 @@ fn fixtures() -> [Fixture; 8] {
         },
         Fixture {
             path: "buffered-ranges/tone.mp3",
-            first_split: SplitPoint::from_time_units(32 * KIB, 28449792, 338688, 14112000),
-            second_split: SplitPoint::from_time_units(72 * KIB, 64350720, 338688, 14112000),
+            first_split: SplitPoint::from_time_units(32 * KIB, 84 * 1152 - MP3_DELAY, 1152, 48000),
+            second_split: SplitPoint::from_time_units(72 * KIB, 190 * 1152 - MP3_DELAY, 1152, 48000),
         },
         Fixture {
             path: "buffered-ranges/tone.flac",

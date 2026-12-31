@@ -5,8 +5,9 @@
  */
 
 use crate::codecs::bit_reader::BitReader;
-use crate::containers::audio_frames::FrameHeader as _;
+use crate::containers::audio_frames::{AudioTiming, FrameHeader as _};
 use crate::containers::mp3::frame_header::{FrameHeader, MPEGVersion};
+use ak::time::Duration;
 
 // The Xing, Info and VBRI tags that encoders place in the first frame to describe the whole stream.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -160,6 +161,22 @@ impl StreamInfo {
         let frame_count = self.frame_count?;
 
         Some(u64::from(frame_count).wrapping_mul(u64::from(samples_per_frame)))
+    }
+
+    pub(super) fn audio_timing(&self, sample_count: u64, sample_rate: u32) -> Option<AudioTiming> {
+        // LAME counts the Layer III decoder's synthesis delay as trailing padding.
+        const DECODER_DELAY: u64 = 529;
+        let delay = u64::from(self.encoder_delay) + DECODER_DELAY;
+        let padding = u64::from(self.encoder_padding).checked_sub(DECODER_DELAY)?;
+        let samples = sample_count.checked_sub(delay)?.checked_sub(padding)?;
+        if samples == 0 {
+            return None;
+        }
+        Some(AudioTiming {
+            delay: Duration::from_time_units(delay as i64, 1, sample_rate),
+            output_end: Some(Duration::from_time_units(samples as i64, 1, sample_rate)),
+            ..AudioTiming::default()
+        })
     }
 }
 

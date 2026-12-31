@@ -165,7 +165,7 @@ pub fn expect_a_seek_to_find_the_frame_holding_a_timestamp(demuxer: &dyn Demuxer
         DemuxerSeekResult::MovedPosition
     );
     assert_eq!(
-        reader.get_next_sample_for_track().unwrap().presentation_timestamp(),
+        reader.get_next_sample_for_track().unwrap().presented_start_timestamp(),
         Duration::zero()
     );
 }

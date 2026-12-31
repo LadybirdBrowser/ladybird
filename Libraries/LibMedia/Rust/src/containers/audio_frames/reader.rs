@@ -4,9 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::containers::audio_frames::FrameHeader;
+use crate::containers::audio_frames::{AudioTiming, FrameHeader, StreamInfo};
 use crate::containers::id3;
-use crate::containers::mp3::stream_info::StreamInfo;
 use crate::decoder_error::{DecoderErrorOr, is_stream_control_flow};
 use crate::media_stream::MediaStreamCursor;
 use ak::time::Duration;
@@ -404,7 +403,7 @@ impl<Header: FrameHeader> Reader<Header> {
 
         let sample_rate = scan.header.sample_rate();
         if let Some(stream_info) = &reader.stream_info
-            && let Some(sample_count) = stream_info.total_sample_count(scan.header.sample_count())
+            && let Some(sample_count) = stream_info.sample_count
         {
             reader.duration = Duration::from_time_units(sample_count as i64, 1, sample_rate);
             return Ok(Some(reader));
@@ -454,6 +453,11 @@ impl<Header: FrameHeader> Reader<Header> {
 
     pub fn stream_info(&self) -> Option<&StreamInfo> {
         self.stream_info.as_ref()
+    }
+
+    pub fn timing(&self) -> AudioTiming {
+        self.stream_info
+            .map_or_else(|| self.frame_header.default_timing(), |info| info.timing)
     }
 
     pub fn duration(&self) -> Duration {

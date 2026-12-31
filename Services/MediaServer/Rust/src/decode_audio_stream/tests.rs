@@ -177,3 +177,19 @@ fn aac_edit_excludes_priming_and_the_unused_part_of_the_final_packet() {
     assert!(decoded.channels[0][..32].iter().any(|sample| sample.abs() > 0.08));
     crate::tests::streams::decode_audio(path, 44100, 1, 2205, None, None);
 }
+
+#[test]
+fn mp3_padding_can_span_more_than_one_packet() {
+    let path = "one-sample.mp3";
+    let stream = load_test_file(path);
+    let demuxer = crate::tests::streams::create_demuxer(&stream);
+    assert_eq!(
+        demuxer.total_duration().unwrap(),
+        ak::time::Duration::from_time_units(1, 1, 44100)
+    );
+    let _installed_decoders = install_audio_decoders_for_test();
+    let stream: Arc<dyn MediaStream> = stream;
+    let decoded = decode_entire_audio_stream(&stream, None, usize::MAX).unwrap();
+    assert_eq!(decoded.channels[0].len(), 1);
+    crate::tests::streams::decode_audio(path, 44100, 1, 1, None, None);
+}
