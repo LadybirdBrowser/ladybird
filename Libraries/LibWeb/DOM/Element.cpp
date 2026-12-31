@@ -191,7 +191,7 @@ Element::Element(RustMadePrefix prefix)
     // NB: libweb_rust reads an element as the ElementPrefix it starts with.
     static_assert(sizeof(Element) == sizeof(RustFFI::ElementPrefix));
     static_assert(offsetof(Element, m_element_core) == offsetof(RustFFI::ElementPrefix, core));
-    static_assert(sizeof(Animations::Animatable) == sizeof(void*) && offsetof(RustFFI::ElementPrefix, animations) == sizeof(ParentNode));
+    static_assert(offsetof(Element, m_animations) == offsetof(RustFFI::ElementPrefix, animations));
 
     // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
     //     its tail padding, where only the Itanium ABI could.
@@ -201,12 +201,6 @@ Element::Element(RustMadePrefix prefix)
 Element::~Element()
 {
     m_element_core.~ElementCore();
-}
-
-void Element::finalize()
-{
-    Base::finalize();
-    finalize_animations();
 }
 
 void Element::synchronize_all_attributes() const
@@ -250,12 +244,6 @@ Optional<size_t> Element::find_attribute_index_ns(Optional<Utf16FlyString> const
     if (index < 0)
         return {};
     return static_cast<size_t>(index);
-}
-
-void Element::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    Animatable::visit_edges(visitor);
 }
 
 size_t Element::external_memory_size() const

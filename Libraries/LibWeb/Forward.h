@@ -76,12 +76,6 @@ enum class PaintCommandCacheMode : u8;
 
 }
 
-namespace Web::Animations {
-
-class Animatable;
-
-}
-
 namespace Web::Bindings {
 
 class Intrinsics;

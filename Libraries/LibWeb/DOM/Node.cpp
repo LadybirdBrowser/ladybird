@@ -187,9 +187,8 @@ Node::RareData& Node::ensure_rare_data() const
     return *m_rare_data;
 }
 
-// NB: libweb_rust skips this for a node without a node directory slot, and DOM::Element::finalize() for an element
-//     without one and without animations (see Rust/src/dom/node_objects.rs and Rust/src/dom/prefix.rs). Anything
-//     added here must be added to those checks.
+// NB: libweb_rust skips this for a node without a node directory slot (see Rust/src/dom/node_objects.rs and
+//     Rust/src/dom/prefix.rs). Anything added here must be added to those checks.
 void Node::finalize()
 {
     Base::finalize();

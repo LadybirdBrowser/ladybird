@@ -162,9 +162,10 @@ fn can_skip_temporary_fragment(node: NodeRef) -> bool {
     {
         return false;
     }
-    // SAFETY: The caller holds the node alive and nothing changes it during this walk.
     if prefix.popover_is_showing()
-        || unsafe { prefix.element.has_animations() || prefix.element.installed_style().is_some() }
+        || prefix.element.has_animations()
+        // SAFETY: The caller holds the node alive and nothing changes it during this walk.
+        || unsafe { prefix.element.installed_style().is_some() }
     {
         return false;
     }
@@ -448,8 +449,7 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
     if core.has_bdi_local_name() || core.data().attribute_name_facts() & LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT != 0 {
         return false;
     }
-    // SAFETY: The prefix is that of a live element, and nothing calls into C++ while it is read.
-    if unsafe { prefix.element.has_animations() } {
+    if prefix.element.has_animations() {
         return false;
     }
     if mode == ConnectionMode::PlainPrefix && node != subtree_root {
@@ -535,7 +535,8 @@ pub(super) fn try_finish_element_removing_steps(
     // Anchor names come from the installed style. Leave animation cancellation to remove.rs.
     // SAFETY: The prefix belongs to a live HTML element, unchanged during the checks.
     if element.core.id().is_some()
-        || unsafe { element.has_rare_data() || element.has_animations() || element.installed_style().is_some() }
+        || element.has_animations()
+        || unsafe { element.has_rare_data() || element.installed_style().is_some() }
     {
         return false;
     }

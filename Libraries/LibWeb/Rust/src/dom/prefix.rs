@@ -26,7 +26,7 @@
 //! | WrappablePrefix | cell_header | GC::Cell's identity hash state, State and CellKind | the GC API crate |
 //! | WrappablePrefix | preservation_flags | GC::Cell's embedder flags, which Bindings::GCAllocatedWrappable keeps its wrapper preservation flags in, and DOM::EventTarget whether it is an event target that is no node | wrapper preservation in Rust |
 //! | WrappablePrefix | main_world_wrapper | Bindings::Wrappable::m_main_world_wrapper, a GC::Weak<JS::HostObject> | the GC API crate's weak references |
-//! | ElementPrefix | animations | Animations::Animatable::m_animations, a pointer to the element's animations in Rust | the animations kept in a typed field |
+//! | ElementPrefix | animations | DOM::Element::m_animations, a pointer to the element's animations in Rust | the animations kept in a typed field |
 //!
 //! Each level starts after all of the level above it, padding included, which is where #[repr(C)] places a nested
 //! struct's successor, and where every C++ ABI places the members of a derived class. The Itanium ABI could also place
@@ -65,6 +65,7 @@ use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_core::TreeVersions;
 use super::slots::ShadowRootCore;
+use crate::animations::element_animations::ElementAnimationsField;
 use crate::css::style::pipeline::Record;
 
 /// The prefix `P` of the object whose cell starts at `cell`, read for `'a`.
@@ -91,9 +92,8 @@ unsafe impl<T, const N: usize> Trace for OpaqueCxx<T, N> {
     fn trace(&self, _: &mut libgc_api::Visitor<'_>) {}
 
     fn edge_stores() -> EdgeStores {
-        // SAFETY: Three slots can reach cells. The wrapper records its stores in set_main_world_wrapper() and
-        //         set_preservation_flag(), the inline style is a GC::Member, and an element with animations stays
-        //         remembered, see trace_cxx_members() in element_objects.rs.
+        // SAFETY: Two slots can reach cells. The wrapper records its stores in set_main_world_wrapper() and
+        //         set_preservation_flag(), and the inline style is a GC::Member.
         unsafe { EdgeStores::assume_recorded() }
     }
 }
@@ -371,8 +371,7 @@ pub struct DocumentPrefix {
 #[repr(C)]
 pub struct ElementPrefix {
     pub(super) parent_node: ParentNodePrefix,
-    /// Animations::Animatable::m_animations, the element's lists of its animations, or null.
-    pub(super) animations: OpaqueCxx<u64, 1>,
+    pub(super) animations: ElementAnimationsField,
     pub(super) core: ElementCore,
 }
 
@@ -491,9 +490,9 @@ impl ElementPrefix {
     pub(super) fn new(parent_node: ParentNodePrefix, core: ElementCore) -> Self {
         Self {
             parent_node,
-            // NB: A null pointer, as Animations::Animatable's default member initializer makes it, which
+            // NB: A null pointer, as DOM::Element's default member initializer makes it, which
             //     holds_new_slots() checks against an element C++ constructs.
-            animations: OpaqueCxx::new([0]),
+            animations: ElementAnimationsField::null(),
             core,
         }
     }
@@ -505,8 +504,7 @@ impl ElementPrefix {
     ///
     /// The prefix must be that of an element C++ constructed, which it does not change during the call.
     pub(super) unsafe fn holds_new_slots(&self) -> bool {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { self.animations.holds([0]) }
+        self.animations.is_null()
     }
 
     /// The state that few elements have, or none where the element has no rare data.
@@ -527,8 +525,8 @@ impl ElementPrefix {
         unsafe { self.core.installed_style().get() }
     }
 
-    /// Whether C++ keeps cells in the slots of the element, which only it can visit: a preserved wrapper, its rare data
-    /// or its animations.
+    /// Whether C++ keeps cells in the slots of the element, which only it can visit: a preserved wrapper or its rare
+    /// data.
     ///
     /// # Safety
     ///
@@ -538,11 +536,7 @@ impl ElementPrefix {
         let node = &self.parent_node.node;
         let event_target = &node.event_target;
         // SAFETY: Guaranteed by the caller.
-        unsafe {
-            !event_target.wrappable.preservation_flags.holds([0])
-                || !node.rare_data.is_null()
-                || !self.animations.holds([0])
-        }
+        unsafe { !event_target.wrappable.preservation_flags.holds([0]) || !node.rare_data.is_null() }
     }
 
     /// Whether the element holds memory outside the heap that only C++ measures, on the main thread: its event target
@@ -560,23 +554,18 @@ impl ElementPrefix {
         has_event_target_data || !node.rare_data.is_null() || self.core.data().inline_declarations().is_some()
     }
 
-    /// Whether DOM::Element::finalize() has anything to do for the dead element: a node directory slot to free, or its
-    /// animations to destroy. NB: Those are all it does. DOM::Node::finalize() frees the slot, and the classes it
+    /// Whether DOM::Node::finalize() has anything to do for the dead element: a node directory slot to free.
+    /// NB: That is all it does. DOM::Node::finalize() frees the slot, and the classes it
     ///     derives from, DOM::EventTarget, Bindings::GCAllocatedWrappable, Bindings::Wrappable and JS::Cell, keep the
     ///     empty GC::Cell::finalize(). A preserved wrapper is only visited, so it needs no finalize, and a class whose
     ///     payload overrides finalize() says so with NODE_OBJECT_PAYLOAD_NEEDS_FINALIZE, which the caller tests.
-    ///
-    /// # Safety
-    ///
-    /// As for has_cxx_edges().
     #[inline(always)]
-    pub(super) unsafe fn needs_cxx_finalize(&self) -> bool {
-        // SAFETY: Guaranteed by the caller.
-        self.parent_node.node.node_directory_slot.get() != 0 || unsafe { !self.animations.holds([0]) }
+    pub(super) fn needs_cxx_finalize(&self) -> bool {
+        self.parent_node.node.node_directory_slot.get() != 0
     }
 
     /// Whether a C++ member in the slots of the finalized element holds anything its destructor has to release: its
-    /// event target data, its rare data or its animations. The caller releases the weak reference to its wrapper first,
+    /// event target data or its rare data. The caller releases the weak reference to its wrapper first,
     /// see WrappablePrefix::release_main_world_wrapper(), after which that member holds the null impl, whose destructor
     /// does nothing.
     ///
@@ -586,18 +575,12 @@ impl ElementPrefix {
     #[inline(always)]
     pub(super) unsafe fn needs_cxx_destroy(&self) -> bool {
         // SAFETY: Guaranteed by the caller.
-        unsafe { self.parent_node.node.needs_cxx_destroy() || !self.animations.holds([0]) }
+        unsafe { self.parent_node.node.needs_cxx_destroy() }
     }
 
-    /// Whether the element has animations, which C++ keeps as DOM::Element::element_animations_if_created().
-    ///
-    /// # Safety
-    ///
-    /// As for has_cxx_edges().
     #[inline(always)]
-    pub(super) unsafe fn has_animations(&self) -> bool {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { !self.animations.holds([0]) }
+    pub(super) fn has_animations(&self) -> bool {
+        !self.animations.is_null()
     }
 
     /// Whether the element has rare data, which C++ keeps.
@@ -758,7 +741,7 @@ impl ElementPrefix {
     pub(crate) fn for_test(parent_node: ParentNodePrefix, core: ElementCore) -> Self {
         Self {
             parent_node,
-            animations: OpaqueCxx::zeroed_for_test(),
+            animations: ElementAnimationsField::null(),
             core,
         }
     }

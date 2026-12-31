@@ -48,13 +48,12 @@ struct RustElementObjectHooks {
         element_of(node).visit_edges(*reinterpret_cast<GC::Cell::Visitor*>(gc_visitor));
     }
 
-    // What DOM::Element::visit_edges() visits beyond what libweb_rust traces of an element.
+    // What DOM::Node::visit_edges() visits beyond what libweb_rust traces of an element.
     static void visit_slot_edges(Node const* node, GCVisitor* gc_visitor)
     {
         auto& element = element_of(node);
         auto& visitor = *reinterpret_cast<GC::Cell::Visitor*>(gc_visitor);
         element.visit_cxx_slot_edges(visitor);
-        element.Animations::Animatable::visit_edges(visitor);
     }
 
     static void finalize(Node const* node)
@@ -111,11 +110,6 @@ struct RustElementObjectHooks {
     static RustFFI::ElementClassVtables vtables_of_probe()
     {
         auto const& element = probe<T>();
-        // NB: The Animations::Animatable base of an element holds only its animations, which ElementPrefix keeps in an
-        //     opaque slot.
-        static_assert(sizeof(Animations::Animatable) == sizeof(void*));
-        void const* animatable = static_cast<Animations::Animatable const*>(&element);
-        VERIFY(animatable == reinterpret_cast<u8 const*>(&element) + offsetof(RustFFI::ElementPrefix, animations));
         return {
             .vtable = vtable_pointer_of(element, element, 0),
             .probe = &element,
