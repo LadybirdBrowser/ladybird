@@ -27,6 +27,7 @@ use crate::html::worker_global_scope::{WorkerGlobalScope, WorkerGlobalScopeRef};
 use crate::html::{window_environment_settings_object, worker_environment_settings_object};
 
 unsafe extern "C" {
+    fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
     /// The steps of is_secure_context() that LibWebCommon runs. A null origin is null.
     fn web_html_is_secure_context_given_top_level(
         top_level_creation_url: &RustUrl,
@@ -143,6 +144,12 @@ impl CppEnvironmentSettingsObject {
         // An environment settings object's Realm then has a [[GlobalObject]] field, which contains the environment
         // settings object's global object.
         self.realm().global_object()
+    }
+
+    /// https://w3c.github.io/hr-time/#dfn-current-high-resolution-time
+    pub(crate) fn current_high_resolution_time(&self) -> f64 {
+        // SAFETY: The settings object is live.
+        unsafe { web_high_resolution_time_current_high_resolution_time(self.as_ptr()) }
     }
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#environment-settings-object's-realm

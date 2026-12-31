@@ -10,7 +10,6 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::node::NodeCell;
 
-use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::interface::{Wrappable, allocate, inherits};
 use crate::dom::document::document_of;
 use crate::html::visibility_state::VisibilityState;
@@ -56,7 +55,7 @@ pub(super) fn queue_visibility_state_entry(document: &NodeCell, timestamp: Optio
         return;
     };
     let realm = window.realm();
-    let timestamp = timestamp.unwrap_or_else(|| current_high_resolution_time(realm));
+    let timestamp = timestamp.unwrap_or_else(|| window.relevant_settings_object().current_high_resolution_time());
 
     // https://w3c.github.io/performance-timeline/#dfn-queue-a-performanceentry
     let entry = VisibilityStateEntry::create(vm, document.visibility_state(), timestamp);

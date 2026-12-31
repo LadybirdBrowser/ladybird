@@ -6,7 +6,6 @@
 
 use crate::bindings::interface::cell_from_abi;
 use crate::bindings::world::on_main_thread;
-use crate::gamepad::gamepad::current_high_resolution_time;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use libweb_rust::dom::bindings::EventTimingEntry;
@@ -17,7 +16,6 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell,
 use libweb_rust::dom::bindings::{self as dom_bindings, EventCell, EventTargetCell};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::Ref;
 use crate::dom::event::AnyEvent;
@@ -34,7 +32,6 @@ use crate::ui_events::pointer_event::{MOUSE_POINTER_ID, NON_POINTER_ID, PointerE
 
 unsafe extern "C" {
     fn web_event_timing_request_frame(window: *mut c_void);
-    fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
 }
 
 /// https://w3c.github.io/event-timing/#sec-modifications-HTML
@@ -698,12 +695,7 @@ fn dispatch_pending_event_timing_entries(vm: &Vm, window: &CppWindow) {
     }
 
     // 2. Let renderingTimestamp be the current high resolution time.
-    // SAFETY: The Window's global object is live.
-    let rendering_timestamp = unsafe {
-        web_high_resolution_time_current_high_resolution_time(
-            relevant_settings_object(window.realm().global_object()).as_ptr(),
-        )
-    };
+    let rendering_timestamp = window.relevant_settings_object().current_high_resolution_time();
 
     // AD-HOC: A keydown shares its interactionId with the keypress that follows it, see compute interactionId, and a
     //         keydown is handled after the keypress here, both as a pending keydown and as an entry queued by its
@@ -822,7 +814,7 @@ pub(crate) fn initialize_event_timing_of_dispatch(
     let vm = Vm::of_this_thread();
     let event = AnyEvent::of_cell(event);
     let window = CppWindow::of_event_target(on_main_thread(vm), window)?;
-    let processing_start = current_high_resolution_time(&window);
+    let processing_start = window.relevant_settings_object().current_high_resolution_time();
 
     // 1. Let interactionId be the result of computing interactionId given event.
     let interaction_id = compute_interaction_id(vm, event, &window);
@@ -852,7 +844,7 @@ pub(crate) fn finalize_event_timing_of_dispatch(
     ) else {
         return;
     };
-    let processing_end = current_high_resolution_time(&clock_window);
+    let processing_end = clock_window.relevant_settings_object().current_high_resolution_time();
     let target_node = dom_bindings::event_target_is_node(cx, target).then(|| {
         // SAFETY: The target is a live cell of LibWeb's C++ code.
         unsafe { CppCell::from_raw(core::ptr::from_ref(target).cast_mut().cast()) }

@@ -23,7 +23,6 @@ use crate::bindings::realm_data::realm_data;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::{CppDocument, WeakCppDocument, document_of};
 use crate::dom::element::CppElement;
-use crate::gamepad::gamepad::current_high_resolution_time;
 use crate::largest_contentful_paint::largest_contentful_paint::{
     LargestContentfulPaintCandidate, report_largest_contentful_paint,
 };
@@ -157,7 +156,7 @@ pub(crate) fn process_an_image_that_finished_loading(
 
     let natural_size = image_data.and_then(DecodedImageDataRef::natural_dimensions);
     // 3. Let now be the current high resolution time given element's relevant global object.
-    let now = current_high_resolution_time(&window);
+    let now = window.relevant_settings_object().current_high_resolution_time();
 
     // 4. Let record be a pending image record with element element, request imageRequest and loadTime now.
     // 5. Add record to root's images pending rendering.
@@ -208,7 +207,7 @@ fn mark_paint_timing(vm: &Vm, document: &CppDocument) {
     // 2. Let paintTimingInfo be a new paint timing info, whose rendering update end time is the current high
     //    resolution time given document's relevant global object.
     let paint_timing_info = PaintTimingInfo {
-        rendering_update_end_time: current_high_resolution_time(&window),
+        rendering_update_end_time: window.relevant_settings_object().current_high_resolution_time(),
         implementation_defined_presentation_time: None,
     };
 

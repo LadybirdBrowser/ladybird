@@ -9,14 +9,12 @@
 //! Gamepad, https://w3c.github.io/gamepad/#dom-gamepad
 
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Realm, RecordedCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{FrozenArray, WorldArrays};
-use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
@@ -114,7 +112,6 @@ impl GamepadState {
 }
 
 unsafe extern "C" {
-    fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
     fn web_gamepad_normalize_axis_value(logical_value: i16, logical_minimum: i16, logical_maximum: i16) -> f64;
     fn web_gamepad_normalize_button_value(logical_value: i16, logical_minimum: i16, logical_maximum: i16) -> f64;
     fn web_gamepad_is_button_pressed(logical_value: i16, logical_minimum: i16, logical_maximum: i16) -> bool;
@@ -131,15 +128,6 @@ pub(crate) enum GamepadMappingType {
     Standard,
     #[allow(dead_code, reason = "no gamepad uses the xr-standard mapping")]
     XrStandard,
-}
-
-pub(crate) fn current_high_resolution_time(window: &CppWindow) -> f64 {
-    // SAFETY: The Window's global object is live.
-    unsafe {
-        web_high_resolution_time_current_high_resolution_time(
-            relevant_settings_object(window.realm().global_object()).as_ptr(),
-        )
-    }
 }
 
 struct InitializedInputs {
@@ -456,7 +444,7 @@ impl Gamepad {
 
         //    4. Set gamepad.[[connected]] to true.
         //    5. Set gamepad.[[timestamp]] to the current high resolution time given gamepad's relevant global object.
-        let timestamp = current_high_resolution_time(window);
+        let timestamp = window.relevant_settings_object().current_high_resolution_time();
 
         //    6. Set gamepad.[[axes]] to the result of initializing axes for gamepad.
         let axes = initialize_axes(&description);
@@ -660,7 +648,7 @@ impl Gamepad {
     // https://w3c.github.io/gamepad/#dfn-update-gamepad-state
     pub(crate) fn update_gamepad_state(this: Ref<Self>, vm: &Vm) {
         // 1. Let now be the current high resolution time given gamepad's relevant global object.
-        let now = current_high_resolution_time(&this.window);
+        let now = this.window.relevant_settings_object().current_high_resolution_time();
         let window = &this.window;
 
         // 2. Set gamepad.[[timestamp]] to now.

@@ -22,7 +22,7 @@ use crate::bindings::realm_data::realm_data;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 use crate::dom::event::EventInit;
-use crate::gamepad::gamepad::{Gamepad, GamepadDescription, GamepadState, current_high_resolution_time};
+use crate::gamepad::gamepad::{Gamepad, GamepadDescription, GamepadState};
 use crate::gamepad::gamepad_event::{GamepadEvent, GamepadEventInit};
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 
@@ -146,7 +146,7 @@ pub(crate) fn get_gamepads<'vm>(
     }
 
     // 5. Let now be the current high resolution time given the current global object.
-    let now = current_high_resolution_time(current_window);
+    let now = current_window.relevant_settings_object().current_high_resolution_time();
 
     // 6. Let gamepads be an empty list.
     // NOTE: Already done.

@@ -49,7 +49,6 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::{current_settings_object, settings_object_of_realm};
-use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::cell_from_abi;
 use crate::bindings::interface::{
@@ -582,7 +581,7 @@ impl Window {
         const TRANSIENT_ACTIVATION_DURATION_MS: f64 = 5000.0;
 
         // When the current high resolution time given W
-        let current_time = current_high_resolution_time(self.window.realm());
+        let current_time = self.window.relevant_settings_object().current_high_resolution_time();
 
         // is greater than or equal to the last activation timestamp in W
         // and less than the last activation timestamp in W plus the transient activation duration
@@ -662,7 +661,7 @@ impl Window {
     fn notify_about_user_activation(&self) {
         // 5.1. Set window's last activation timestamp to the current high resolution time.
         self.last_activation_timestamp
-            .set(current_high_resolution_time(self.window.realm()));
+            .set(self.window.relevant_settings_object().current_high_resolution_time());
 
         // 5.2. Set window's has history-action activation to true.
         self.has_history_action_activation.set(true);
@@ -746,7 +745,7 @@ impl Window {
 
     pub(crate) fn give_transient_activation(&self) {
         self.last_activation_timestamp
-            .set(current_high_resolution_time(self.window.realm()));
+            .set(self.window.relevant_settings_object().current_high_resolution_time());
         self.has_sticky_activation.set(true);
     }
 

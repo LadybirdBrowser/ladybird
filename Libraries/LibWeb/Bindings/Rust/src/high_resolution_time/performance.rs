@@ -33,7 +33,6 @@ use crate::user_timing::performance_mark::{
 use crate::user_timing::performance_measure::{DOMStringOrDouble, PerformanceMeasure, PerformanceMeasureOptions};
 
 unsafe extern "C" {
-    fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
     fn web_high_resolution_time_get_time_origin_timestamp(settings_object: *mut c_void) -> f64;
 }
 
@@ -139,12 +138,7 @@ impl Performance {
     // https://w3c.github.io/hr-time/#now-method
     pub(crate) fn now(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         // The now() method MUST return the number of milliseconds in the current high resolution time given this's relevant global object (a duration).
-        // SAFETY: The global object is live.
-        Ok(unsafe {
-            web_high_resolution_time_current_high_resolution_time(
-                relevant_settings_object(self.realm.global_object()).as_ptr(),
-            )
-        })
+        Ok(relevant_settings_object(self.realm.global_object()).current_high_resolution_time())
     }
 
     // https://w3c.github.io/user-timing/#mark-method

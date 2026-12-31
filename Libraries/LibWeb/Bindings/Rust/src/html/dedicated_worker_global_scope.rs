@@ -19,7 +19,6 @@ use libweb_rust::html::dedicated_worker_global_scope::DedicatedWorkerGlobalScope
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::DomEventTarget;
-use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::html::animation_frame_callbacks::animation_frame_callbacks_if_any;
 use crate::html::event_loop::responsible_event_loop;
@@ -117,7 +116,10 @@ impl DedicatedWorkerGlobalScope {
         // its rendering updated at this time:
 
         // 1. Let now be the current high resolution time given the DedicatedWorkerGlobalScope.
-        let now = current_high_resolution_time(this.worker_global_scope.relevant_settings_object().realm());
+        let now = this
+            .worker_global_scope
+            .relevant_settings_object()
+            .current_high_resolution_time();
 
         // 2. Run the animation frame callbacks for that DedicatedWorkerGlobalScope, passing in now
         //    as the timestamp.
