@@ -229,7 +229,17 @@ fn parse(mut input: &[u16]) -> Vec<CueNode> {
 }
 
 pub(super) fn create_fragment(cx: &BrandedCallContext<'_>, text: &Utf16String) -> CppInterface {
-    let nodes = parse(&text.to_utf16());
+    let mut nodes = parse(&text.to_utf16());
+    // INTEROP: The specification gives an empty cue an empty fragment, but in other engines there is an empty Text node
+    //          in it.
+    if text.is_empty() {
+        nodes.push(CueNode {
+            kind: CueNodeKind::Text,
+            parent: 0,
+            value: Utf16String::default(),
+            classes: Utf16String::default(),
+        });
+    }
     // https://w3c.github.io/webvtt/#dom-vttcue-getcueashtml
     // AD-HOC: The spec uses the entry document. Use the cue's document so borrowing the method across windows
     // preserves the owner document of the fragment and all of its children.
