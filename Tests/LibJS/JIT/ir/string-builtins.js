@@ -95,3 +95,26 @@ jit.compile(readCodeUnit);
 // CHECK: CallIntrinsic StringCodeUnitAt
 
 console.log(readCodeUnit("abc".repeat(1024), 3001), readCodeUnit("x", -1));
+
+// The first code unit is also the default when no argument is passed.
+function firstCodeUnit(string) {
+    return string.charCodeAt();
+}
+jit.prepare(firstCodeUnit);
+for (let i = 0; i < 10; ++i) firstCodeUnit("abc");
+jit.compile(firstCodeUnit);
+
+// CHECK-FUNCTION: firstCodeUnit
+// CHECK-PASS: graph building
+// CHECK: BranchIndexInBounds (#i32:0,
+// CHECK: LoadStringCodeUnit
+
+console.log(
+    firstCodeUnit("hello"),
+    firstCodeUnit(""),
+    firstCodeUnit({
+        charCodeAt(...args) {
+            return args.length;
+        },
+    })
+);

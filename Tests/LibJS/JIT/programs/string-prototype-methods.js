@@ -463,3 +463,36 @@ for (let i = 0; i < 5000; ++i) {
 String.prototype[2] = "inherited";
 console.log(outOfBounds("ab", 2).join(":"));
 delete String.prototype[2];
+
+function initialCharacter(string) {
+    return [
+        string.at(),
+        string.charAt(),
+        string.charCodeAt(),
+        string.codePointAt(),
+        string.at(undefined),
+        string.charAt(undefined),
+        string.charCodeAt(undefined),
+        string.codePointAt(undefined),
+    ];
+}
+for (const string of ["hello", "é", "😃", "\ud800", ""]) {
+    for (let i = 0; i < 1000; ++i) {
+        const results = initialCharacter(string);
+        for (let j = 0; j < 4; ++j) {
+            if (!Object.is(results[j], results[j + 4])) throw new Error("default index");
+        }
+    }
+    console.log(initialCharacter(string).join(":"));
+}
+function argumentCount(...args) {
+    return args.length;
+}
+console.log(
+    initialCharacter({
+        at: argumentCount,
+        charAt: argumentCount,
+        charCodeAt: argumentCount,
+        codePointAt: argumentCount,
+    }).join(":")
+);

@@ -269,6 +269,22 @@ impl<'a> GraphBuilder<'a, '_> {
         if builtin == Builtin::AtomicsPause {
             return self.build_atomics_pause(dst, callee, call_feedback).map(Some);
         }
+        if arguments.len() <= 1
+            && let Some(&character) = STRING_CHARACTERS
+                .iter()
+                .find(|character| character.builtin() == builtin)
+        {
+            return self
+                .build_string_character(
+                    character,
+                    dst,
+                    callee,
+                    this_value,
+                    arguments.first().copied(),
+                    call_feedback,
+                )
+                .map(Some);
+        }
         let &[first] = arguments else {
             return Ok(None);
         };
@@ -284,14 +300,6 @@ impl<'a> GraphBuilder<'a, '_> {
         }
         if builtin == Builtin::MathClz32 {
             return self.build_math_clz32(dst, callee, first, call_feedback).map(Some);
-        }
-        if let Some(&character) = STRING_CHARACTERS
-            .iter()
-            .find(|character| character.builtin() == builtin)
-        {
-            return self
-                .build_string_character(character, dst, callee, this_value, first, call_feedback)
-                .map(Some);
         }
         if builtin == Builtin::ArrayPrototypeAt {
             return self
@@ -591,26 +599,23 @@ impl<'a> GraphBuilder<'a, '_> {
         }
     }
 
-    /// Builds `this_value.charCodeAt(argument)`, `.charAt(argument)` or
-    /// `.codePointAt(argument)`, a `Call` of the builtin, for
-    /// strings whose characters are readable and int32 indices in bounds,
-    /// if `callee` is the builtin of any realm. `charAt` uses the VM's
-    /// character strings and `codePointAt` reads the
-    /// code units of a surrogate pair. The instruction's slow path,
-    /// which calls the callee, handles everything else.
+    /// Build charAt, charCodeAt, codePointAt and at calls on strings.
+    /// A missing or constant undefined argument starts at zero. Other
+    /// indices use the int32 path or fall back to the original call,
+    /// preserving argument conversions and the actual argument count.
     pub(super) fn build_string_character(
         &mut self,
         character: StringCharacter,
         dst: Operand,
         callee: Operand,
         this_value: Operand,
-        argument: Operand,
+        argument: Option<Operand>,
         call_feedback: u16,
     ) -> Result<Flow, CompileFailure> {
         let builtin = character.builtin();
         let callee = self.read(callee)?;
         let string = self.read(this_value)?;
-        let index = self.read(argument)?;
+        let index = argument.map(|operand| self.read(operand)).transpose()?;
         // NB: A callee that is the constant the site saw is the builtin.
         let is_builtin = self
             .call_feedback(call_feedback)
@@ -625,7 +630,12 @@ impl<'a> GraphBuilder<'a, '_> {
         if !is_builtin {
             self.branch_to_slow_path(&mut slow_paths, BranchCondition::Builtin(builtin), &[callee], true);
         }
-        let index = self.int32_or_slow_path(&mut slow_paths, index);
+        let index = match index {
+            Some(index) if self.graph.constant_value(index) != Some(crate::ir::value::UNDEFINED) => {
+                self.int32_or_slow_path(&mut slow_paths, index)
+            }
+            _ => self.int32_constant(0),
+        };
         if character == StringCharacter::CodePoint {
             let result = self.string_code_point(slow_paths, string, index);
             self.write(dst, result)?;
