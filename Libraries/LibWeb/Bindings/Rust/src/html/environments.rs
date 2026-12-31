@@ -669,6 +669,7 @@ pub(crate) fn set_host_defined_of_new_realm(
     // SAFETY: The settings object is a live cell of the heap that the realm is in.
     unsafe { realm.set_host_defined(NonNull::new(settings_object.as_ptr())) };
     realm_data(vm, realm).wrapper_world.set(Some(wrapper_world));
+    realm.set_isolation_group(wrapper_world.isolation_group());
     remember_global_object_wrapper(vm, realm);
 }
 

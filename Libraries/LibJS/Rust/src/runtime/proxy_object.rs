@@ -34,7 +34,9 @@ use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, KnownOwnProperty,
     MayInterfereWithIndexedPropertyAccess, ObjectMethods, PropertyLookupPhase, SetResult, StackFrameInfo,
 };
-use crate::runtime::property_descriptor::{PropertyDescriptor, from_property_descriptor, to_property_descriptor};
+use crate::runtime::property_descriptor::{
+    PropertyDescriptor, from_property_descriptor_in_realm, to_property_descriptor,
+};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
@@ -157,6 +159,19 @@ impl Deref for ProxyObject {
     fn deref(&self) -> &FunctionObject {
         &self.base
     }
+}
+
+/// The realm that the objects a trap of the proxy is called with are created in.
+///
+/// AD-HOC: The spec creates them in the current realm. We use the realm of the proxy if that one is isolated from the
+///         current realm, since isolated realms share no objects.
+fn realm_for_trap_arguments(vm: &Vm, proxy: &Object) -> Gc<Realm> {
+    let current_realm = vm.current_realm().expect("there is a current realm");
+    let realm_of_proxy = proxy.shape().realm();
+    if realm_of_proxy.is_isolated_from(current_realm) {
+        return realm_of_proxy;
+    }
+    current_realm
 }
 
 /// The proxy an internal method of a proxy was called on.
@@ -690,7 +705,8 @@ impl ProxyObject {
         };
 
         // 7. Let descObj be FromPropertyDescriptor(Desc).
-        let descriptor_object = from_property_descriptor(vm, &Some(*property_descriptor));
+        let descriptor_object =
+            from_property_descriptor_in_realm(vm, realm_for_trap_arguments(vm, object), property_descriptor);
 
         // 8. Let booleanTrapResult be ToBoolean(? Call(trap, handler, « target, P, descObj »)).
         let trap_result = call_function_object(
@@ -1263,7 +1279,7 @@ impl ProxyObject {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
         let proxy = as_proxy_object(object);
 
-        let realm = vm.current_realm().expect("there is a current realm");
+        let realm = realm_for_trap_arguments(vm, object);
 
         // 1. Perform ? ValidateNonRevokedProxy(O).
         proxy.validate_non_revoked_proxy(vm)?;
@@ -1325,7 +1341,7 @@ impl ProxyObject {
         let _recursion_depth_updater = limit_proxy_recursion_depth(vm)?;
         let proxy = as_proxy_object(object);
 
-        let realm = vm.current_realm().expect("there is a current realm");
+        let realm = realm_for_trap_arguments(vm, object);
 
         // 1. Perform ? ValidateNonRevokedProxy(O).
         proxy.validate_non_revoked_proxy(vm)?;
