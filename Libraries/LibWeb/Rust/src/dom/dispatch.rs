@@ -1301,6 +1301,7 @@ pub(crate) fn dispatch(
 
     // 3. Let activationTarget be null.
     let mut activation_target: Option<ActivationTarget> = None;
+    let mut target_is_input_without_activation_behavior = false;
     // NB: Activation behaviors need the click target relative to their tree, even after dispatch retargets or clears event.target.
     let mut activation_event_target = target;
     let mut is_interactive_label_descendant = false;
@@ -1382,9 +1383,13 @@ pub(crate) fn dispatch(
         // NB: C++ tells whether it is, see DISPATCH_IS_ACTIVATION_EVENT.
 
         // 5. If isActivationEvent is true and target has activation behavior, then set activationTarget to target.
-        if is_activation_event && let Some(target_as_activation_target) = as_activation_target(main_thread, target) {
-            activation_target = Some(target_as_activation_target);
-            activation_event_target = target;
+        if is_activation_event {
+            if let Some(target_as_activation_target) = as_activation_target(main_thread, target) {
+                activation_target = Some(target_as_activation_target);
+                activation_event_target = target;
+            } else {
+                target_is_input_without_activation_behavior = target.class_id() == NodeClassId::HTMLInputElement;
+            }
         }
 
         // 6. Let slottable be target, if target is a slottable and is assigned, and null otherwise.
@@ -1619,6 +1624,21 @@ pub(crate) fn dispatch(
             forget_legacy_pre_activation_state(node);
         }
         activation_target = Some(new_activation_target);
+    }
+
+    // INTEROP: An input button has no activation behavior, so that what it is in can have it, but a click listener can
+    //          make it a submit button, for example, which then has its own.
+    // NB: For anything but a button, such as a checkbox, it is too late to run the legacy-pre-activation behavior.
+    if target_is_input_without_activation_behavior
+        && let Some(target_as_activation_target) = as_activation_target(main_thread, target)
+        && is_button(target_as_activation_target.node)
+    {
+        activation_target = Some(activation_target_after_listeners(
+            main_thread,
+            event,
+            target_as_activation_target,
+        ));
+        activation_event_target = target;
     }
 
     // NB: The last target of the event, which finalizing event timing uses, is cleared by the next steps.

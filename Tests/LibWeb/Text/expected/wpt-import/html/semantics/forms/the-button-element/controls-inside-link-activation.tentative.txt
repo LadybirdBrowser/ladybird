@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 49 tests
 
-33 Pass
-16 Fail
+35 Pass
+14 Fail
 Pass	<button>, no form follows the link
 Pass	<button type=button>, no form follows the link
 Pass	<button type=button>, in form follows the link
@@ -23,10 +23,10 @@ Pass	<button> type=reset in form, present before click
 Pass	<button> type=reset in form, added during click
 Pass	<button> type=reset in form, removed during click
 Pass	<input> type=submit in form, present before click
-Fail	<input> type=submit in form, added during click
+Pass	<input> type=submit in form, added during click
 Pass	<input> type=submit in form, removed during click
 Pass	<input> type=reset in form, present before click
-Fail	<input> type=reset in form, added during click
+Pass	<input> type=reset in form, added during click
 Pass	<input> type=reset in form, removed during click
 Pass	<input type=image> in form submits and does not follow the link
 Pass	<input type=checkbox> is checked and does not follow the link
