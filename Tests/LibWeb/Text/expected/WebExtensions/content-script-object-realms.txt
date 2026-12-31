@@ -1,0 +1,82 @@
+detail
+  the page's function got arguments of its own realm
+data
+  the page's function got arguments of its own realm
+error
+  the page's function got arguments of its own realm
+state
+  the page's function got arguments of its own realm
+reason
+  the page's function got arguments of its own realm
+  the page's function got arguments of its own realm
+result of a promise of the page
+promise callback that the page adds as the script reads its object
+  the page's function got arguments of its own realm
+get
+  the page's function got arguments of its own realm
+set
+  the page's function got arguments of its own realm
+call
+  the page's function got arguments of its own realm
+construct
+  the page's constructor got arguments of its own realm
+method
+  the page's function got arguments of its own realm
+iteration
+  the page's function got arguments of its own realm
+conversion
+  the page's function got arguments of its own realm
+then
+  the page's function got arguments of its own realm
+Object.keys()
+  isExtensible trap got only objects of its own realm
+  ownKeys trap got only objects of its own realm
+  isExtensible trap got only objects of its own realm
+  getOwnPropertyDescriptor trap got only objects of its own realm
+in
+  has trap got only objects of its own realm
+Object.getOwnPropertyDescriptor()
+  isExtensible trap got only objects of its own realm
+  getOwnPropertyDescriptor trap got only objects of its own realm
+Object.defineProperty()
+  defineProperty trap got only objects of its own realm
+  isExtensible trap got only objects of its own realm
+  getOwnPropertyDescriptor trap got only objects of its own realm
+assignment
+  set trap got only objects of its own realm
+  getOwnPropertyDescriptor trap got only objects of its own realm
+  defineProperty trap got only objects of its own realm
+delete
+  deleteProperty trap got only objects of its own realm
+Object.getPrototypeOf()
+  isExtensible trap got only objects of its own realm
+  getPrototypeOf trap got only objects of its own realm
+Object.setPrototypeOf()
+  setPrototypeOf trap got only objects of its own realm
+Object.preventExtensions()
+  preventExtensions trap got only objects of its own realm
+  isExtensible trap got only objects of its own realm
+  getPrototypeOf trap got only objects of its own realm
+  ownKeys trap got only objects of its own realm
+  getOwnPropertyDescriptor trap got only objects of its own realm
+object of a frame
+  the page's function got arguments of its own realm
+exportFunction() with defineAs
+  defineProperty trap got only objects of its own realm
+wrong length
+  the page was given an error of its own realm
+revoked Proxy
+  the page was given an error of its own realm
+revoked getter
+  the page was given an error of its own realm
+error of the page
+  the page was given an error of its own realm
+functions of the script
+  the script's function got arguments of its own realm
+  the script's constructor got arguments of its own realm
+  the script's function got arguments of its own realm
+  the script's constructor got arguments of its own realm
+event of the script
+  the script's function got arguments of its own realm
+result of a function of the script
+  the script's function got arguments of its own realm
