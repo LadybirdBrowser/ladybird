@@ -948,10 +948,21 @@ impl PrimitiveString {
 
     #[inline]
     fn read_code_unit(&self, index: usize, access: CodeUnitAccess) -> u16 {
-        if let Some(string) = self.resolved_utf16_string() {
-            return Utf16View::of_string(string).code_unit_at(index);
+        // OPTIMIZATION: A substring of a flat string stays a substring even
+        //               when scanned. Adjust the index before the flat read
+        //               so the whole scan can use that path.
+        let source;
+        let (string, index) = if self.has_deferred_kind(DeferredKind::Substring) {
+            let (parent, offset) = self.as_substring().source_and_offset();
+            source = parent;
+            (&*source, index + offset)
+        } else {
+            (self, index)
+        };
+        if let Some(flat) = string.resolved_utf16_string() {
+            return Utf16View::of_string(flat).code_unit_at(index);
         }
-        self.unresolved_code_unit_at(index, access)
+        string.unresolved_code_unit_at(index, access)
     }
 
     fn unresolved_code_unit_at(&self, mut index: usize, access: CodeUnitAccess) -> u16 {

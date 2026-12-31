@@ -62,3 +62,16 @@ test("reading a substring follows the offset into a deferred source", () => {
     expect(rope.substring(2, 6000).charCodeAt(4094)).toBe(0xe9);
     expect(getStringExternalMemorySize(rope)).toBe(0);
 });
+
+test("scanning a nested substring keeps sharing the source", () => {
+    for (const pattern of ["té", "😃", "a雪水"]) {
+        const source = pattern.repeat(2048);
+        const first = source.substring(53, 4050);
+        const second = first.substring(14, 3983);
+        let i = 0;
+        while (i < second.length && second.charCodeAt(i) === pattern.charCodeAt((i + 67) % pattern.length)) ++i;
+        expect(i).toBe(second.length);
+        expect(getStringExternalMemorySize(first)).toBe(0);
+        expect(getStringExternalMemorySize(second)).toBe(0);
+    }
+});
