@@ -2512,7 +2512,7 @@ impl<'a> GraphBuilder<'a, '_> {
             };
             inputs.push(input);
         }
-        if let Some(result) = self.known_string_result(called, &inputs) {
+        if let Some(result) = self.inline_string_result(&mut slow_paths, called, &inputs) {
             self.release_node_list(inputs);
             return self.finish(slow_paths, result, *dst).map(Some);
         }
@@ -2557,25 +2557,46 @@ impl<'a> GraphBuilder<'a, '_> {
         self.finish(slow_paths, result, *dst).map(Some)
     }
 
-    /// After checking the builtin, receiver and arguments, some string calls
-    /// return the receiver or the empty string for every possible input length.
-    /// The slow paths still perform any observable conversions.
-    fn known_string_result(&mut self, intrinsic: Intrinsic, inputs: &[NodeId]) -> Option<NodeId> {
+    /// Inline calls whose result needs at most one code unit after
+    /// checking the builtin, receiver and arguments. The slow paths
+    /// still perform any observable conversions.
+    fn inline_string_result(
+        &mut self,
+        slow_paths: &mut SlowPaths<'a>,
+        intrinsic: Intrinsic,
+        inputs: &[NodeId],
+    ) -> Option<NodeId> {
         let empty = self.runtime.layout.empty_string;
         let result_is_empty = match intrinsic {
             Intrinsic::StringPrototypeSlice
             | Intrinsic::StringPrototypeSubstring
             | Intrinsic::StringPrototypeSubstr => {
-                let start = self.graph.int32_constant(inputs[1]);
-                let end = self.graph.int32_constant(inputs[2]);
-                if start == Some(0) && end == Some(i32::MAX) {
+                let end = self.graph.int32_constant(inputs[2])?;
+                if intrinsic == Intrinsic::StringPrototypeSubstr && end <= 0 {
+                    return (empty != 0).then(|| self.constant(empty));
+                }
+                let start = self.graph.int32_constant(inputs[1])?;
+                if start == 0 && end == i32::MAX {
                     return Some(inputs[0]);
                 }
-                if intrinsic == Intrinsic::StringPrototypeSubstr {
-                    end.is_some_and(|length| length <= 0)
-                } else {
-                    start.is_some() && start == end
+                if let Some(offset) = Self::single_code_unit_offset(intrinsic, start, end) {
+                    let address = self.emit(Op::StringAddress, &[inputs[0]], Some(Repr::Pointer));
+                    let length = self.int32_string_length(slow_paths, address);
+                    let mut index = self.int32_constant(offset);
+                    if offset < 0 {
+                        index = self.emit(
+                            Op::Int32WrappingBinary { op: BinaryOp::Add },
+                            &[length, index],
+                            Some(Repr::Int32),
+                        );
+                    }
+                    let index = self.string_index(slow_paths, index, length, Some(StringCharacter::String));
+                    let readable =
+                        self.branch_to_slow_path(slow_paths, BranchCondition::ResolvedString, &[address], true);
+                    let unit = self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32));
+                    return Some(self.character_string(slow_paths, unit));
                 }
+                intrinsic != Intrinsic::StringPrototypeSubstr && start == end
             }
             Intrinsic::StringPrototypeRepeat => match self.graph.int32_constant(inputs[1]) {
                 Some(1) => return Some(inputs[0]),
@@ -2592,6 +2613,30 @@ impl<'a> GraphBuilder<'a, '_> {
             _ => return None,
         };
         (result_is_empty && empty != 0).then(|| self.constant(empty))
+    }
+
+    /// A range that is empty exactly when the offset is out of bounds.
+    /// Negative offsets count from the end. In particular, slice(-1)
+    /// and substr(-1) both give the last code unit or the empty string.
+    fn single_code_unit_offset(intrinsic: Intrinsic, start: i32, end: i32) -> Option<i32> {
+        match intrinsic {
+            Intrinsic::StringPrototypeSlice => {
+                if start == -1 && end == i32::MAX {
+                    return Some(-1);
+                }
+                // NB: With negative indices, crossing zero changes the origin.
+                (end != 0 && start.checked_add(1) == Some(end)).then_some(start)
+            }
+            Intrinsic::StringPrototypeSubstring => {
+                let (start, end) = (start.max(0), end.max(0));
+                (start.abs_diff(end) == 1).then_some(start.min(end))
+            }
+            Intrinsic::StringPrototypeSubstr => {
+                // NB: An earlier negative start may clamp to zero.
+                (start == -1 || (start >= 0 && end == 1)).then_some(start)
+            }
+            _ => None,
+        }
     }
 
     /// Compute Object.keys(obj).length without allocating the array when the length

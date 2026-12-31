@@ -546,3 +546,42 @@ for (const index of [0, null, 2, undefined, -1, 1, 6, "1", { valueOf: () => 1 }]
         if (charactersAtPosition("😀abc", index) !== expected) throw new Error("index conversion");
     }
 }
+
+function singleUnitRanges(string) {
+    return [
+        string.slice(0, 1),
+        string.slice(1, 2),
+        string.slice(-2, -1),
+        string.slice(-1),
+        string.slice(-1, 0),
+        string.substring(1, 0),
+        string.substring(-2, 1),
+        string.substring(1, 2),
+        string.substr(0, 1),
+        string.substr(-1),
+        string.substr(-2, 1),
+        string.substr(-1, 0),
+    ];
+}
+for (const string of ["", "a", "ab", "😃", "a雪水", "é".repeat(4096)]) {
+    const expected = [
+        string.charAt(0),
+        string.charAt(1),
+        string.charAt(string.length - 2),
+        string.charAt(string.length - 1),
+        "",
+        string.charAt(0),
+        string.charAt(0),
+        string.charAt(1),
+        string.charAt(0),
+        string.charAt(string.length - 1),
+        string.charAt(Math.max(0, string.length - 2)),
+        "",
+    ];
+    for (let i = 0; i < 256; ++i) {
+        const parts = singleUnitRanges(string);
+        for (let j = 0; j < parts.length; ++j) {
+            if (parts[j] !== expected[j]) throw new Error("single unit at " + j);
+        }
+    }
+}
