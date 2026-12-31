@@ -71,6 +71,17 @@ void CanonicalBrowsingContextGroup::append_to_user_agent_browsing_context_group_
     set.groups.append(group);
 }
 
+void CanonicalBrowsingContextGroup::extension_did_unload(URL::Origin const& origin)
+{
+    // NB: Surviving frames keep their agent, but a new load of the extension needs a new one.
+    auto site = URL::Site::obtain(origin);
+    for (auto& group : user_agent_browsing_context_group_set().groups) {
+        group->m_agent_cluster_map.remove(AgentClusterKey { origin });
+        group->m_agent_cluster_map.remove(AgentClusterKey { site });
+        group->m_processes_hosting_sandboxed_documents.remove(origin);
+    }
+}
+
 // https://html.spec.whatwg.org/multipage/document-sequences.html#bcg-append
 void CanonicalBrowsingContextGroup::append(CanonicalBrowsingContext& browsing_context)
 {
