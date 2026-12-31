@@ -691,6 +691,12 @@ static bool cookie_jar_counts_as_secure(FFI::FfiBytes url_bytes)
     return url.has_value() && HTTP::Cookie::denotes_secure_connection(*url);
 }
 
+// Whether the cookie jar gives the host the cookies of the domain that are not host-only.
+static bool cookie_jar_domain_matches(FFI::FfiBytes host, FFI::FfiBytes domain)
+{
+    return HTTP::Cookie::domain_matches(string_of(host), string_of(domain));
+}
+
 ExtensionCookiesAnswer Extension::handle_cookies_request(StringView function_name, StringView arguments_json, StringView cookies_json, ReadonlySpan<u64> tab_ids, Optional<ReadonlySpan<u64>> private_tab_ids, IsPrivate caller) const
 {
     // NB: A page of the extension can still send requests after the extension is unloaded.
@@ -698,7 +704,7 @@ ExtensionCookiesAnswer Extension::handle_cookies_request(StringView function_nam
         return { .kind = ExtensionCookiesAnswer::Kind::Error, .value = "The extension is not loaded"_string, .cookie_json = {} };
     ExtensionCookiesAnswer answer;
     auto open_private_tab_ids = private_tab_ids.value_or({});
-    FFI::web_extensions_extension_cookies_request(m_extension, bytes_of(function_name), bytes_of(arguments_json), bytes_of(cookies_json), tab_ids.data(), tab_ids.size(), private_tab_ids.has_value(), open_private_tab_ids.data(), open_private_tab_ids.size(), caller == IsPrivate::Yes, partition_site_of, cookie_jar_counts_as_secure, &answer, [](void* context, FFI::FfiCookiesAnswerKind kind, FFI::FfiBytes value, FFI::FfiBytes cookie) {
+    FFI::web_extensions_extension_cookies_request(m_extension, bytes_of(function_name), bytes_of(arguments_json), bytes_of(cookies_json), tab_ids.data(), tab_ids.size(), private_tab_ids.has_value(), open_private_tab_ids.data(), open_private_tab_ids.size(), caller == IsPrivate::Yes, partition_site_of, cookie_jar_counts_as_secure, cookie_jar_domain_matches, &answer, [](void* context, FFI::FfiCookiesAnswerKind kind, FFI::FfiBytes value, FFI::FfiBytes cookie) {
         auto& answer = *static_cast<ExtensionCookiesAnswer*>(context);
         switch (kind) {
         case FFI::FfiCookiesAnswerKind::Result:
@@ -725,7 +731,7 @@ ExtensionAPIAnswer Extension::cookies_set_result(StringView cookie_json, StringV
     if (!m_extension)
         return { ExtensionAPIAnswer::Kind::Error, "The extension is not loaded"_string };
     ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, {} };
-    FFI::web_extensions_extension_cookies_set_result(m_extension, bytes_of(cookie_json), bytes_of(stored_cookie_json), cookie_jar_counts_as_secure, &answer, [](void* context, bool is_error, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_cookies_set_result(m_extension, bytes_of(cookie_json), bytes_of(stored_cookie_json), cookie_jar_counts_as_secure, cookie_jar_domain_matches, &answer, [](void* context, bool is_error, FFI::FfiBytes string) {
         auto& answer = *static_cast<ExtensionAPIAnswer*>(context);
         answer.kind = is_error ? ExtensionAPIAnswer::Kind::Error : ExtensionAPIAnswer::Kind::Result;
         answer.value = string_of(string);
@@ -1054,7 +1060,7 @@ Optional<String> Extension::cookie_changed_event(StringView cookie_json, bool re
 {
     Optional<String> arguments;
     if (m_extension) {
-        FFI::web_extensions_extension_cookie_changed(m_extension, bytes_of(cookie_json), removed, bytes_of(cause), cookie_jar_counts_as_secure, &arguments, [](void* context, FFI::FfiBytes json) {
+        FFI::web_extensions_extension_cookie_changed(m_extension, bytes_of(cookie_json), removed, bytes_of(cause), cookie_jar_counts_as_secure, cookie_jar_domain_matches, &arguments, [](void* context, FFI::FfiBytes json) {
             *static_cast<Optional<String>*>(context) = string_of(json);
         });
     }

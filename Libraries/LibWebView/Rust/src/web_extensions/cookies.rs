@@ -8,7 +8,7 @@
 //! sees, reads the details of a call, and says how the Hub sets or removes a cookie for it.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies
 
-use libhttp_rust::cookie::{cookie_contains_invalid_control_character, domain_matches, path_matches};
+use libhttp_rust::cookie::{cookie_contains_invalid_control_character, path_matches};
 use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use serde_json::{Map, Value, json};
 
@@ -168,6 +168,8 @@ pub struct JarRules<'a> {
     pub site_of: &'a dyn Fn(&str) -> Option<String>,
     /// Whether a request to the URL goes over a connection that the jar counts as secure.
     pub is_secure: &'a dyn Fn(&str) -> bool,
+    /// Whether the host gets the cookies of the domain that are not host-only.
+    pub domain_matches: &'a dyn Fn(&str, &str) -> bool,
 }
 
 /// The cookies that an extension with the cookies permission may see and change: those that its host permissions grant.
@@ -194,8 +196,13 @@ impl CookieAccess {
 
     fn sees(&self, cookie: &JarCookie, rules: &JarRules) -> bool {
         let http_is_secure = (rules.is_secure)(&format!("http://{}/", cookie.domain));
-        self.hosts
-            .grants_cookie_of(&cookie.domain, cookie.host_only, cookie.secure, http_is_secure)
+        self.hosts.grants_cookie_of(
+            &cookie.domain,
+            cookie.host_only,
+            cookie.secure,
+            http_is_secure,
+            rules.domain_matches,
+        )
     }
 
     /// The arguments of cookies.onChanged for a change of the cookie, as JSON, if the extension sees it. `cause` is
@@ -409,11 +416,11 @@ impl QueryUrl {
         })
     }
 
-    fn matches(&self, cookie: &JarCookie) -> bool {
+    fn matches(&self, cookie: &JarCookie, rules: &JarRules) -> bool {
         let domain_matches = if cookie.host_only {
             self.host == cookie.domain
         } else {
-            domain_matches(&self.host, &cookie.domain)
+            (rules.domain_matches)(&self.host, &cookie.domain)
         };
         domain_matches && (!cookie.secure || self.is_secure) && path_matches(&self.path, &cookie.path)
     }
@@ -437,9 +444,9 @@ struct Query<'a> {
 }
 
 impl Query<'_> {
-    fn matches(&self, cookie: &JarCookie) -> bool {
+    fn matches(&self, cookie: &JarCookie, rules: &JarRules) -> bool {
         if self.is_private != cookie.is_private
-            || self.url.as_ref().is_some_and(|url| !url.matches(cookie))
+            || self.url.as_ref().is_some_and(|url| !url.matches(cookie, rules))
             || self.name.is_some_and(|name| name != cookie.name)
             || self.path.is_some_and(|path| path != cookie.path)
             || self.secure.is_some_and(|secure| secure != cookie.secure)
@@ -481,7 +488,7 @@ fn find<'a>(access: &CookieAccess, query: &Query, cookies: &'a [JarCookie], rule
     }
     let mut found: Vec<&JarCookie> = cookies
         .iter()
-        .filter(|cookie| access.sees(cookie, rules) && query.matches(cookie))
+        .filter(|cookie| access.sees(cookie, rules) && query.matches(cookie, rules))
         .collect();
     found.sort_by(|a, b| {
         b.path
@@ -689,7 +696,7 @@ fn cookie_to_set(
         let http_is_secure = (rules.is_secure)(&format!("http://{cookie_domain}/"));
         if !access
             .hosts
-            .grants_cookie_of(&cookie_domain, host_only, true, http_is_secure)
+            .grants_cookie_of(&cookie_domain, host_only, true, http_is_secure, rules.domain_matches)
         {
             return Err("Permission denied to set the cookie".to_owned());
         }
@@ -818,6 +825,12 @@ mod tests {
         Some(format!("{}://{site}", url.scheme()))
     }
 
+    // NB: apps.example.net stands for a public suffix here.
+    fn domain_matches(host: &str, domain: &str) -> bool {
+        libhttp_rust::cookie::domain_matches(host, domain)
+            && !(domain == "example.net" && host.ends_with("apps.example.net"))
+    }
+
     // NB: As the jar does, a connection to the local machine counts as secure.
     fn is_secure(url: &str) -> bool {
         parse_url(url).is_some_and(|url| {
@@ -831,6 +844,7 @@ mod tests {
     const RULES: JarRules = JarRules {
         site_of: &site_of,
         is_secure: &is_secure,
+        domain_matches: &domain_matches,
     };
 
     fn cookie(name: &str, domain: &str, host_only: bool, path: &str) -> JarCookie {
@@ -943,6 +957,22 @@ mod tests {
         list.iter()
             .map(|cookie| cookie["name"].as_str().unwrap().to_owned())
             .collect()
+    }
+
+    #[test]
+    fn a_host_under_a_public_suffix_gets_no_cookies_of_a_domain_above_it() {
+        let cookies = [
+            cookie("above", "example.net", false, "/"),
+            cookie("own", "a.apps.example.net", false, "/"),
+        ];
+        for hosts in ["*://a.apps.example.net/*", "*://*.apps.example.net/*"] {
+            assert_eq!(names(call(&access(&[hosts]), "getAll", json!({}), &cookies)), ["own"]);
+        }
+        let details = json!({ "url": "https://a.apps.example.net/" });
+        assert_eq!(
+            names(call(&access(&["<all_urls>"]), "getAll", details, &cookies)),
+            ["own"]
+        );
     }
 
     #[test]

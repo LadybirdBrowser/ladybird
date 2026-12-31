@@ -76,7 +76,15 @@ Optional<String> canonicalize_domain(URL::URL const& url)
 // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.1.3
 bool domain_matches(StringView string, StringView domain_string)
 {
-    return FFI::http_cookie_domain_matches(string.bytes(), domain_string.bytes());
+    if (!FFI::http_cookie_domain_matches(string.bytes(), domain_string.bytes()))
+        return false;
+
+    // AD-HOC: The spec lets a host match every domain above it that isn't a public suffix. But if a public suffix that
+    //         the host is under is itself below the domain, the two are different sites, so they share no cookies.
+    if (string == domain_string)
+        return true;
+    auto public_suffix = URL::PublicSuffixData::find_matching_public_suffix(string, URL::PublicSuffixData::IncludeStarRule::Yes);
+    return !public_suffix.has_value() || domain_string.length() >= public_suffix->bytes_as_string_view().length();
 }
 
 // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.1.4-3
