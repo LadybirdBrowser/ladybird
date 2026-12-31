@@ -3,13 +3,6 @@ Harness status: OK
 Found 225 tests
 
 225 Pass
-Pass	-webkit-text-stroke-width
-Pass	border-spacing
-Pass	font-size
-Pass	stroke-dashoffset
-Pass	stroke-width
-Pass	text-indent
-Pass	word-spacing
 Pass	baseline-shift
 Pass	border-block-end-width
 Pass	border-block-start-width
@@ -22,6 +15,7 @@ Pass	border-inline-end-width
 Pass	border-inline-start-width
 Pass	border-left-width
 Pass	border-right-width
+Pass	border-spacing
 Pass	border-start-end-radius
 Pass	border-start-start-radius
 Pass	border-top-left-radius
@@ -34,6 +28,7 @@ Pass	column-rule-inset-junction-start
 Pass	column-rule-width
 Pass	cx
 Pass	cy
+Pass	font-size
 Pass	margin-block-end
 Pass	margin-block-start
 Pass	margin-bottom
@@ -76,15 +71,13 @@ Pass	scroll-margin-left
 Pass	scroll-margin-right
 Pass	scroll-margin-top
 Pass	shape-margin
+Pass	stroke-dashoffset
+Pass	stroke-width
+Pass	text-indent
+Pass	word-spacing
 Pass	x
 Pass	y
-Pass	-webkit-text-stroke-width: initial;
-Pass	border-spacing: initial;
-Pass	font-size: initial;
-Pass	stroke-dashoffset: initial;
-Pass	stroke-width: initial;
-Pass	text-indent: initial;
-Pass	word-spacing: initial;
+Pass	-webkit-text-stroke-width
 Pass	baseline-shift: initial;
 Pass	border-block-end-width: initial;
 Pass	border-block-start-width: initial;
@@ -97,6 +90,7 @@ Pass	border-inline-end-width: initial;
 Pass	border-inline-start-width: initial;
 Pass	border-left-width: initial;
 Pass	border-right-width: initial;
+Pass	border-spacing: initial;
 Pass	border-start-end-radius: initial;
 Pass	border-start-start-radius: initial;
 Pass	border-top-left-radius: initial;
@@ -109,6 +103,7 @@ Pass	column-rule-inset-junction-start: initial;
 Pass	column-rule-width: initial;
 Pass	cx: initial;
 Pass	cy: initial;
+Pass	font-size: initial;
 Pass	margin-block-end: initial;
 Pass	margin-block-start: initial;
 Pass	margin-bottom: initial;
@@ -151,15 +146,13 @@ Pass	scroll-margin-left: initial;
 Pass	scroll-margin-right: initial;
 Pass	scroll-margin-top: initial;
 Pass	shape-margin: initial;
+Pass	stroke-dashoffset: initial;
+Pass	stroke-width: initial;
+Pass	text-indent: initial;
+Pass	word-spacing: initial;
 Pass	x: initial;
 Pass	y: initial;
-Pass	-webkit-text-stroke-width (all: initial)
-Pass	border-spacing (all: initial)
-Pass	font-size (all: initial)
-Pass	stroke-dashoffset (all: initial)
-Pass	stroke-width (all: initial)
-Pass	text-indent (all: initial)
-Pass	word-spacing (all: initial)
+Pass	-webkit-text-stroke-width: initial;
 Pass	baseline-shift (all: initial)
 Pass	border-block-end-width (all: initial)
 Pass	border-block-start-width (all: initial)
@@ -172,6 +165,7 @@ Pass	border-inline-end-width (all: initial)
 Pass	border-inline-start-width (all: initial)
 Pass	border-left-width (all: initial)
 Pass	border-right-width (all: initial)
+Pass	border-spacing (all: initial)
 Pass	border-start-end-radius (all: initial)
 Pass	border-start-start-radius (all: initial)
 Pass	border-top-left-radius (all: initial)
@@ -184,6 +178,7 @@ Pass	column-rule-inset-junction-start (all: initial)
 Pass	column-rule-width (all: initial)
 Pass	cx (all: initial)
 Pass	cy (all: initial)
+Pass	font-size (all: initial)
 Pass	margin-block-end (all: initial)
 Pass	margin-block-start (all: initial)
 Pass	margin-bottom (all: initial)
@@ -226,5 +221,10 @@ Pass	scroll-margin-left (all: initial)
 Pass	scroll-margin-right (all: initial)
 Pass	scroll-margin-top (all: initial)
 Pass	shape-margin (all: initial)
+Pass	stroke-dashoffset (all: initial)
+Pass	stroke-width (all: initial)
+Pass	text-indent (all: initial)
+Pass	word-spacing (all: initial)
 Pass	x (all: initial)
 Pass	y (all: initial)
+Pass	-webkit-text-stroke-width (all: initial)

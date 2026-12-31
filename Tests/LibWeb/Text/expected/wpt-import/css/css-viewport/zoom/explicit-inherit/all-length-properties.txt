@@ -3,20 +3,6 @@ Harness status: OK
 Found 160 tests
 
 160 Pass
-Pass	-webkit-text-stroke-width: 10px; parent=10px; child=10px
-Pass	border-spacing: 10px; parent=10px; child=10px
-Pass	font-size: 10px; parent=10px; child=10px
-Pass	letter-spacing: 10px; parent=10px; child=10px
-Pass	line-height: 10px; parent=10px; child=10px
-Pass	list-style-image: linear-gradient(black 10px, white 20px); parent=linear-gradient(rgb(0, 0, 0) 10px, rgb(255, 255, 255) 20px); child=linear-gradient(rgb(0, 0, 0) 10px, rgb(255, 255, 255) 20px)
-Pass	stroke-dasharray: 10px; parent=10px; child=10px
-Pass	stroke-dashoffset: 10px; parent=10px; child=10px
-Pass	stroke-width: 10px; parent=10px; child=10px
-Pass	tab-size: 10px; parent=10px; child=10px
-Pass	text-indent: 10px; parent=10px; child=10px
-Pass	text-shadow: 10px 20px; parent=rgb(0, 0, 0) 10px 20px 0px; child=rgb(0, 0, 0) 10px 20px 0px
-Pass	text-underline-offset: 10px; parent=10px; child=10px
-Pass	word-spacing: 10px; parent=10px; child=10px
 Pass	animation-range-end: 10px; parent=10px; child=10px
 Pass	animation-range-start: 10px; parent=10px; child=10px
 Pass	backdrop-filter: blur(10px); parent=blur(10px); child=blur(10px)
@@ -41,6 +27,7 @@ Pass	border-inline-start-width: 10px; parent=0px; child=0px
 Pass	border-left-width: 10px; parent=0px; child=0px
 Pass	border-right-width: 10px; parent=0px; child=0px
 Pass	border-shape: inset(10px); parent=inset(10px); child=inset(10px)
+Pass	border-spacing: 10px; parent=10px; child=10px
 Pass	border-start-end-radius: 10px; parent=10px; child=10px
 Pass	border-start-start-radius: 10px; parent=10px; child=10px
 Pass	border-top-left-radius: 10px; parent=10px; child=10px
@@ -68,6 +55,7 @@ Pass	cy: 10px; parent=10px; child=10px
 Pass	filter: blur(10px); parent=blur(10px); child=blur(10px)
 Pass	fit-tolerance: 10px; parent=10px; child=10px
 Pass	flex-basis: 10px; parent=10px; child=10px
+Pass	font-size: 10px; parent=10px; child=10px
 Pass	grid-auto-columns: 10px; parent=10px; child=10px
 Pass	grid-auto-rows: 10px; parent=10px; child=10px
 Pass	grid-template-columns: 10px; parent=10px; child=10px
@@ -79,6 +67,9 @@ Pass	inset-block-start: 10px; parent=10px; child=10px
 Pass	inset-inline-end: 10px; parent=10px; child=10px
 Pass	inset-inline-start: 10px; parent=10px; child=10px
 Pass	left: 10px; parent=10px; child=10px
+Pass	letter-spacing: 10px; parent=10px; child=10px
+Pass	line-height: 10px; parent=10px; child=10px
+Pass	list-style-image: linear-gradient(black 10px, white 20px); parent=linear-gradient(rgb(0, 0, 0) 10px, rgb(255, 255, 255) 20px); child=linear-gradient(rgb(0, 0, 0) 10px, rgb(255, 255, 255) 20px)
 Pass	margin-block-end: 10px; parent=10px; child=10px
 Pass	margin-block-start: 10px; parent=10px; child=10px
 Pass	margin-bottom: 10px; parent=10px; child=10px
@@ -154,12 +145,21 @@ Pass	scroll-padding-right: 10px; parent=10px; child=10px
 Pass	scroll-padding-top: 10px; parent=10px; child=10px
 Pass	shape-margin: 10px; parent=10px; child=10px
 Pass	shape-outside: inset(10px); parent=inset(10px); child=inset(10px)
+Pass	stroke-dasharray: 10px; parent=10px; child=10px
+Pass	stroke-dashoffset: 10px; parent=10px; child=10px
+Pass	stroke-width: 10px; parent=10px; child=10px
+Pass	tab-size: 10px; parent=10px; child=10px
 Pass	text-decoration-thickness: 10px; parent=10px; child=10px
+Pass	text-indent: 10px; parent=10px; child=10px
+Pass	text-shadow: 10px 20px; parent=rgb(0, 0, 0) 10px 20px 0px; child=rgb(0, 0, 0) 10px 20px 0px
+Pass	text-underline-offset: 10px; parent=10px; child=10px
 Pass	top: 10px; parent=10px; child=10px
 Pass	transform-origin: 10px; parent=10px 0px; child=10px 0px
 Pass	translate: 10px; parent=10px; child=10px
 Pass	vertical-align: 10px; parent=10px; child=10px
 Pass	view-timeline-inset: 10px; parent=10px; child=10px
 Pass	width: 10px; parent=10px; child=10px
+Pass	word-spacing: 10px; parent=10px; child=10px
 Pass	x: 10px; parent=10px; child=10px
 Pass	y: 10px; parent=10px; child=10px
+Pass	-webkit-text-stroke-width: 10px; parent=10px; child=10px

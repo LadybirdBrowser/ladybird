@@ -57,7 +57,7 @@ use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use ak::{Utf16FlyString, Utf16String};
 use std::cell::RefCell;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 unsafe extern "C" {
     fn web_css_prepare_to_take_frame_in(element: &NodeCell);
@@ -645,6 +645,14 @@ fn standard_property_count() -> usize {
     usize::from(LAST_LONGHAND_PROPERTY_ID - FIRST_LONGHAND_PROPERTY_ID) + 1
 }
 
+/// The longhands in the order of the declarations of a computed style, which is lexicographical.
+// INTEROP: Other engines list the properties with a vendor prefix after the others.
+static LONGHANDS_IN_ORDER: LazyLock<Vec<u16>> = LazyLock::new(|| {
+    let mut longhands: Vec<u16> = (FIRST_LONGHAND_PROPERTY_ID..=LAST_LONGHAND_PROPERTY_ID).collect();
+    longhands.sort_by_key(|&property| (property_name(property).starts_with('-'), property_name(property)));
+    longhands
+});
+
 /// The names of the custom properties of a computed style, in order, and what they are the names for.
 struct ComputedCustomPropertyNames {
     names: Vec<Utf16String>,
@@ -747,8 +755,7 @@ impl ComputedStyleDeclarations {
             return Utf16String::default();
         }
         let Some(custom_property_index) = index.checked_sub(standard_property_count()) else {
-            let property = FIRST_LONGHAND_PROPERTY_ID + u16::try_from(index).expect("the index is that of a longhand");
-            return Utf16String::from_utf8(property_name(property));
+            return Utf16String::from_utf8(property_name(LONGHANDS_IN_ORDER[index]));
         };
         self.with_custom_property_names(&mut main_thread, owner, |names| {
             names.get(custom_property_index).cloned().unwrap_or_default()
