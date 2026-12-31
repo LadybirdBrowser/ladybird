@@ -60,12 +60,52 @@ static StringView current_virtual_machine()
 }
 #endif
 
+#if defined(AK_OS_WINDOWS)
+// GetVersionEx reports an older version of Windows to an application that does not declare in its manifest that it
+// supports the newer one. RtlGetVersion always reports the version that runs.
+Optional<String> current_windows_version()
+{
+    using RtlGetVersionFunction = NTSTATUS(WINAPI*)(PRTL_OSVERSIONINFOW);
+
+    auto* ntdll = GetModuleHandleW(L"ntdll.dll");
+    if (!ntdll)
+        return {};
+#    pragma clang diagnostic push
+#    pragma clang diagnostic ignored "-Wcast-function-type-mismatch"
+    auto rtl_get_version = reinterpret_cast<RtlGetVersionFunction>(GetProcAddress(ntdll, "RtlGetVersion"));
+#    pragma clang diagnostic pop
+    if (!rtl_get_version)
+        return {};
+
+    RTL_OSVERSIONINFOW info {};
+    info.dwOSVersionInfoSize = sizeof(info);
+    if (rtl_get_version(&info) != STATUS_SUCCESS)
+        return {};
+    return MUST(String::formatted("{}.{}.{}", info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber));
+}
+
+// Windows Update raises the revision and leaves the rest of the version alone. Only the registry has it.
+static Optional<u32> current_windows_revision()
+{
+    DWORD revision = 0;
+    DWORD size = sizeof(revision);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"UBR", RRF_RT_REG_DWORD, nullptr, &revision, &size) != ERROR_SUCCESS)
+        return {};
+    return revision;
+}
+#endif
+
 static ByteString kernel_release()
 {
 #if !defined(AK_OS_WINDOWS)
     utsname system {};
     if (uname(&system) == 0)
         return StringView { system.release, strnlen(system.release, sizeof(system.release)) };
+#else
+    auto version = current_windows_version();
+    auto revision = current_windows_revision();
+    if (version.has_value() && revision.has_value())
+        return ByteString::formatted("{}.{}", *version, *revision);
 #endif
     return {};
 }
@@ -154,12 +194,16 @@ SystemDescriptionFacts::SystemDescriptionFacts()
 #if defined(AK_OS_MACOS)
     , m_macos_version(system_string("kern.osproductversion"))
 #endif
+#if defined(AK_OS_WINDOWS)
+    , m_windows_version(current_windows_version().value_or({}))
+#endif
     , m_installation_scope(scope_of_installation().map([](auto scope) { return static_cast<FFI::InstallationScope>(scope); }))
     , m_facts {
         .resource_root = ffi_bytes(s_ladybird_resource_root),
         .installation_scope = m_installation_scope.has_value() ? &m_installation_scope.value() : nullptr,
         .kernel_release = ffi_bytes(m_kernel_release),
         .macos_version = ffi_bytes(m_macos_version),
+        .windows_version = ffi_bytes(m_windows_version),
 #if defined(AK_OS_MACOS)
         .macos_virtual_machine = ffi_bytes(current_virtual_machine()),
 #else
