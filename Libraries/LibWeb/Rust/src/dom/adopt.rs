@@ -64,6 +64,12 @@ unsafe extern "C" {
 /// https://dom.spec.whatwg.org/#concept-node-adopt
 #[inline]
 pub(crate) fn adopt(main_thread: &mut MainThread<'_>, node: NodeRef, document: NodeRef) {
+    // AD-HOC: The spec also adopts a shadow root on its own: one that replaces a child, and one that is the contents of a
+    //         template. But a shadow root stays in the document of its host — so it only moves along with its host.
+    if node.is_shadow_root() {
+        return;
+    }
+
     // To adopt a node node into a document document:
 
     // 1. Let oldDocument be node’s node document.
