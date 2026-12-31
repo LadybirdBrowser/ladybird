@@ -358,7 +358,6 @@ pub struct Requests_CertificateError(pub u8);
 
 impl Requests_CertificateError {
     pub const NONE: Self = Self(0);
-    /// The certificate is self-signed, or its chain ends at a self-signed root that isn't trusted.
     pub const SELF_SIGNED: Self = Self(1 << 0);
     pub const UNKNOWN_ISSUER: Self = Self(1 << 1);
     pub const EXPIRED: Self = Self(1 << 2);

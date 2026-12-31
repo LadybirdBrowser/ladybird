@@ -166,9 +166,9 @@ unsafe fn add_reasons(
             string_from(key)
         };
         match name.as_str() {
-            // The chain ends at a root that isn't trusted.
-            "AnchorTrusted" => verdict.errors.insert(Requests_CertificateError::SELF_SIGNED),
-            "MissingIntermediate" => verdict.errors.insert(Requests_CertificateError::UNKNOWN_ISSUER),
+            "AnchorTrusted" | "MissingIntermediate" => {
+                verdict.errors.insert(Requests_CertificateError::UNKNOWN_ISSUER);
+            }
             "TemporalValidity" if !certificate.is_null() => {
                 // SAFETY: The caller gave a live certificate.
                 unsafe { add_validity_period_error(certificate, verdict, unnamed_reasons) };
