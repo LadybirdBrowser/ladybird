@@ -300,6 +300,30 @@ void web_html_navigable_container_report_viewport(Node* node, ReportedContentNav
     container.document().page().client().page_did_update_child_frame_viewport(HTML::content_navigable(container)->id(), to_rect(viewport->rect), to_rect(viewport->intersection));
 }
 
+bool web_html_composited_context_of_content_navigable(Node* node, u64* id)
+{
+    auto& container = as<HTML::NavigableContainer>(*node);
+    auto content_navigable = HTML::content_navigable(container);
+    if (!content_navigable || content_navigable->has_been_destroyed())
+        return false;
+    Optional<Web::CompositorContextId> context_id;
+    if (auto const* remote_navigable = as_if<HTML::RemoteNavigable>(*content_navigable)) {
+        // The content is composited by the process hosting it.
+        context_id = remote_navigable->compositor_context_id();
+    } else {
+        auto const& local_navigable = as<HTML::LocalNavigable>(*content_navigable);
+        if (local_navigable.has_compositor_context()) {
+            auto const* hosted_document = HTML::content_document_without_origin_check(container);
+            if (!hosted_document || !hosted_document->is_render_blocked())
+                context_id = local_navigable.compositor_context().id();
+        }
+    }
+    if (!context_id.has_value())
+        return false;
+    *id = context_id->value();
+    return true;
+}
+
 HTML::LocalNavigable* web_html_create_and_initialize_a_child_navigable(Node* node, size_t target_name, HTML::LocalNavigable* parent)
 {
     auto& document = as<Document>(*node);

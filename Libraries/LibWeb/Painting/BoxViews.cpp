@@ -68,11 +68,6 @@ Optional<CSSPixelRect> scrollable_overflow_rect(Layout::Node const& node)
     return overflow.value.rect;
 }
 
-bool is_navigable_container_viewport_paintable(Layout::Node const& node)
-{
-    return has_committed_box(node) && node.kind() == Layout::RustFFI::NodeKind::NavigableContainerViewport;
-}
-
 Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const& document)
 {
     if (!document.has_committed_viewport_box())

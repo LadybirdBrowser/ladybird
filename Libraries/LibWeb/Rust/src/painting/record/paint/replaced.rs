@@ -568,9 +568,9 @@ pub(crate) fn paint_navigable_container_foreground<O: Observer>(
         .replaced_paint_facts(paintable)
         .and_then(|facts| facts.navigable_container())
         .unwrap_or_default();
-    if !facts.has_composited_context {
+    let Some(composited_context_id) = facts.composited_context_id else {
         return;
-    }
+    };
     let content_box_rect = recorder.content_box_rect(paintable);
     let absolute_rect = paintable_geometry::fitted_content_navigable_rect(
         recorder.source,
@@ -593,7 +593,7 @@ pub(crate) fn paint_navigable_container_foreground<O: Observer>(
         (absolute_rect.height.to_double() * scale) as f32,
     );
     if let Some(shown_frames) = recorder.inputs.shown_frames.clone() {
-        if let Some(frame) = shown_frames.get(&facts.composited_context_id) {
+        if let Some(frame) = shown_frames.get(&composited_context_id) {
             let image = DrawnImage::Frame(frame.clone());
             recorder.record_with_inline_clips(&inline_clips, |recorder| {
                 paint_drawn_image(
@@ -608,7 +608,7 @@ pub(crate) fn paint_navigable_container_foreground<O: Observer>(
         }
         return;
     }
-    let child_context_id = CompositorContextId(facts.composited_context_id);
+    let child_context_id = CompositorContextId(composited_context_id);
     recorder.record_with_inline_clips(&inline_clips, |recorder| {
         recorder
             .recorder

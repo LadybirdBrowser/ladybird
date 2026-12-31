@@ -5,7 +5,7 @@
  */
 
 use crate::layout::replaced_sizing::SizeWithAspectRatio;
-use crate::painting::host::{FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiNavigableContainerPaintFacts};
+use crate::painting::host::{FfiCanvasPaintFacts, FfiFormControlPaintFacts, NavigableContainerPaintFacts};
 use crate::painting::image_content::ImageContent;
 use crate::painting::record::change_ticks::RowPaintChange;
 
@@ -59,7 +59,7 @@ pub(crate) type ReplacedPaintFactsTable =
 pub(crate) enum ReplacedPaintFacts {
     FormControl(FfiFormControlPaintFacts),
     Canvas(FfiCanvasPaintFacts),
-    NavigableContainer(FfiNavigableContainerPaintFacts),
+    NavigableContainer(NavigableContainerPaintFacts),
     Image(ImagePaintFacts),
     Video(VideoPaintFacts),
     FrameSet(std::sync::Arc<crate::css::style::tree::FrameSetLayout>),
@@ -108,7 +108,7 @@ impl ReplacedPaintFacts {
         }
     }
 
-    pub(crate) fn navigable_container(self) -> Option<FfiNavigableContainerPaintFacts> {
+    pub(crate) fn navigable_container(self) -> Option<NavigableContainerPaintFacts> {
         match self {
             Self::NavigableContainer(facts) => Some(facts),
             _ => None,

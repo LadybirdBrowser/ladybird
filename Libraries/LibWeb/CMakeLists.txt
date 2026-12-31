@@ -205,7 +205,6 @@ set(SOURCES
     Page/PointersExports.cpp
     Page/RenderingStats.cpp
     Painting/BoxViews.cpp
-    Painting/PaintFacts.cpp
     Painting/DocumentPaintState.cpp
     Painting/PaintingRustBridge.cpp
     PermissionsAPI/Permissions.cpp

@@ -16,6 +16,7 @@
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/NavigablePresenter.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/HTML/DecodedImageData.h>
@@ -29,7 +30,6 @@
 #include <LibWeb/Painting/ChromeMetrics.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Painting/ImagePaint.h>
-#include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWebCommon/CSS/SystemColor.h>
 
@@ -314,7 +314,7 @@ static Layout::RustFFI::FfiRecordingInputs recording_inputs(Layout::BegunRead co
         inputs.canvas_color = CSS::SystemColor::canvas(color_scheme);
         inputs.opaque_canvas = opaque_canvas;
     }
-    inputs.has_navigable_container_with_composited_context = reconcile_navigable_container_paint_facts(read, document);
+    inputs.has_navigable_container_with_composited_context = DOM::RustFFI::rust_html_update_paint_facts_of_navigable_containers(&document);
     inputs.surface_clear_color = surface_clear_color;
     return inputs;
 }
