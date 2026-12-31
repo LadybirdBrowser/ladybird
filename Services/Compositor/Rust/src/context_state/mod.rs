@@ -994,7 +994,12 @@ impl ContextState {
         let scroll_offsets_of_known_nodes = self.scroll_offsets_by_stable_id();
         let previous_tree = self.scene.visual_context_tree().clone();
         self.scene.install(Rc::new(update.display_list), update.tree, now);
-        self.note_transforms_the_page_changed(previous_tree, now);
+        // NB: The transforms of one document have nothing to do with those at the same places in the tree of the next.
+        if async_scrolling_state.document_id == self.async_scroll_tree.document_id() {
+            self.note_transforms_the_page_changed(previous_tree, now);
+        } else {
+            self.forget_transforms_in_motion();
+        }
         self.keyboard_scroll_controller.forget_target();
         let previous_scroll_state = std::mem::replace(&mut self.scroll_state_snapshot, update.scroll_state_snapshot);
         self.restart_caret_blink(update.caret_blink_cycle_start_time_ns, now);
