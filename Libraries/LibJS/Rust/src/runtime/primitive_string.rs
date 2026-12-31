@@ -1177,19 +1177,8 @@ impl PrimitiveString {
         // NB: Strings that differ often have the same start, like "item-1" and "item-2".
         end == rhs && start == lhs
     }
-}
 
-impl PartialEq for PrimitiveString {
-    fn eq(&self, other: &Self) -> bool {
-        if core::ptr::eq(self, other) {
-            return true;
-        }
-        if self.is_interned() && other.is_interned() {
-            return false;
-        }
-        if self.length_in_utf16_code_units() != other.length_in_utf16_code_units() {
-            return false;
-        }
+    fn equal_contents(&self, other: &Self) -> bool {
         if self.has_deferred_kind(DeferredKind::Inline) && other.has_deferred_kind(DeferredKind::Inline) {
             return InlineString::bytes(self) == InlineString::bytes(other);
         }
@@ -1200,6 +1189,16 @@ impl PartialEq for PrimitiveString {
             return self.equals_with_rope(other);
         }
         self.utf16_string_view() == other.utf16_string_view()
+    }
+}
+
+impl PartialEq for PrimitiveString {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        core::ptr::eq(self, other)
+            || (self.length_in_utf16_code_units() == other.length_in_utf16_code_units()
+                && !(self.is_interned() && other.is_interned())
+                && self.equal_contents(other))
     }
 }
 

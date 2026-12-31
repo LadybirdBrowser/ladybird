@@ -7,6 +7,7 @@
 use core::cell::Cell;
 use core::ops::{ControlFlow, Range};
 use std::collections::HashSet;
+use wide::u64x8;
 
 use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
@@ -36,7 +37,7 @@ use crate::runtime::abstract_operations::{
     validate_and_apply_property_descriptor,
 };
 use crate::runtime::accessor::{Accessor, AccessorPart, NativeAccessor, NativeAccessorFunctions};
-use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array, Holes};
+use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array, ArraySearch};
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldDefinition, ClassFieldInitializer};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -682,23 +683,43 @@ pub unsafe fn allocate_object_in_allocator_of_subclass<T: GcCell + Extends<Objec
     set_up_named_storage(unsafe { vm.heap().allocate_in_allocator_of_subclass(allocator, build) })
 }
 
-/// Find the first of two bit patterns, which coincide for most search values.
-fn index_of_by_bits(elements: &[Value], value: Value, alternative: Value) -> Option<usize> {
-    use wide::u64x8;
-
+/// Search for either of two bit patterns. Only signed zero and, for includes,
+/// undefined need a second comparison.
+#[inline]
+fn index_of_by_bits(elements: &[Value], value: Value, alternative: Value, search: ArraySearch) -> Option<usize> {
     let first = u64x8::splat(value.to_raw());
     let second = u64x8::splat(alternative.to_raw());
     let (chunks, rest) = elements.as_chunks::<8>();
-    for (index, chunk) in chunks.iter().enumerate() {
-        let bits = u64x8::from_array(chunk.map(Value::to_raw));
-        let matches = (bits.simd_eq(first) | bits.simd_eq(second)).to_bitmask();
-        if matches != 0 {
-            return Some(index * 8 + matches.trailing_zeros() as usize);
+    let scalar = || {
+        search
+            .position(rest, |element| *element == value || *element == alternative)
+            .map(|offset| chunks.len() * 8 + offset)
+    };
+    let vectors = || {
+        if value == alternative {
+            find_in_chunks(search, chunks, |bits| bits.simd_eq(first))
+        } else {
+            find_in_chunks(search, chunks, |bits| bits.simd_eq(first) | bits.simd_eq(second))
         }
+    };
+    match search {
+        ArraySearch::LastIndexOf => scalar().or_else(vectors),
+        _ => vectors().or_else(scalar),
     }
-    rest.iter()
-        .position(|element| *element == value || *element == alternative)
-        .map(|offset| chunks.len() * 8 + offset)
+}
+
+fn find_in_chunks(search: ArraySearch, chunks: &[[Value; 8]], compare: impl Fn(u64x8) -> u64x8) -> Option<usize> {
+    let mut matches = 0;
+    let index = search.position(chunks, |chunk| {
+        matches = compare(u64x8::from_array(chunk.map(Value::to_raw))).to_bitmask();
+        matches != 0
+    })?;
+    let lane = if search == ArraySearch::LastIndexOf {
+        matches.ilog2()
+    } else {
+        matches.trailing_zeros()
+    };
+    Some(index * 8 + lane as usize)
 }
 
 /// The elements of an object that is being built, in storage that no object keeps yet: collections must stay deferred
@@ -5853,7 +5874,8 @@ impl Object {
 
     /// Find a value in the allocated part of dense storage using SameValueZero. The caller handles NaN for indexOf
     /// and ensures that no hole can expose an inherited element.
-    pub(crate) fn indexed_index_of(&self, value: Value, start: u32, holes: Holes) -> Option<u32> {
+    #[inline]
+    pub(crate) fn indexed_index_of(&self, value: Value, range: Range<u32>, search: ArraySearch) -> Option<u32> {
         assert!(matches!(
             self.indexed_storage_kind(),
             IndexedStorageKind::Packed | IndexedStorageKind::Holey
@@ -5861,18 +5883,18 @@ impl Object {
         let count = self.indexed_packed_element_count();
         // SAFETY: The count is within the elements buffer and none of these comparisons runs user code.
         let elements = unsafe { ak::slice_from_raw_parts(self.indexed_elements.get(), count as usize) };
-        let elements = &elements[start.min(count) as usize..];
+        let elements = &elements[range.start.min(count) as usize..range.end.min(count) as usize];
 
         let offset = if value.is_string() {
             let string = value.as_string();
-            elements
-                .iter()
-                .position(|element| element.is_string() && *element.as_string() == *string)
+            search.position(elements, |element| {
+                element.is_string() && *element.as_string() == *string
+            })
         } else if value.is_bigint() {
             let integer = value.as_bigint();
-            elements
-                .iter()
-                .position(|element| element.is_bigint() && element.as_bigint().big_integer() == integer.big_integer())
+            search.position(elements, |element| {
+                element.is_bigint() && element.as_bigint().big_integer() == integer.big_integer()
+            })
         } else {
             // NB: Numbers have a canonical representation, including NaN. Only the two zeros can
             //     compare equal with different bits. Other values here compare by identity.
@@ -5880,14 +5902,14 @@ impl Object {
                 Value::from_f64(-0.0)
             } else if value.is_negative_zero() {
                 Value::from_i32(0)
-            } else if value.is_undefined() && holes == Holes::ReadThroughHoles {
+            } else if value.is_undefined() && search == ArraySearch::Includes {
                 Value::EMPTY
             } else {
                 value
             };
-            index_of_by_bits(elements, value, alternative)
+            index_of_by_bits(elements, value, alternative, search)
         };
-        offset.map(|offset| start + offset as u32)
+        offset.map(|offset| range.start + offset as u32)
     }
 
     /// Copies the first elements of packed storage into `destination`.
