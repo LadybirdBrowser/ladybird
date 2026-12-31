@@ -124,7 +124,7 @@ With `--debug-process ladybird-render`, each new renderer waits for a debugger. 
 
 Documents that can script each other synchronously belong to one agent, and an agent runs in one process. When sandboxing gives a document an opaque origin, its content runs in a separate process from the site's unsandboxed content. Within a browsing context group, sandboxed documents with the same precursor origin can share a process.
 
-Local file content, WebUI documents and extension pages have separate processes because those processes hold privileges that a website must not get.
+Local file content, WebUI documents and extension pages have separate processes because those processes hold privileges that a website must not get. A renderer can read local files if its key is for local files or for a sandboxed document with a file origin as its precursor.
 
 **Hub** determines a document's `IsolationKey` before choosing a renderer. A document with an opaque origin can inherit the owner from its creator's key. The document's agent determines whether the key is cross-origin isolated. A page of an extension that a cross-origin isolated page embeds runs apart from the extension's other pages. **Hub** records the initiator's key in the history entry's document state and the creator's key in each blob URL entry.
 

@@ -241,6 +241,16 @@ TEST_CASE(a_replacement_state_records_only_the_document_it_takes)
     EXPECT(!entry->document_state->held_extension_uuid.has_value());
 }
 
+TEST_CASE(local_file_access_follows_the_process_key)
+{
+    auto file = URL::Origin::create_an_opaque_origin({}, URL::Origin::OpaqueData::Type::File);
+    auto origin = parse_url("https://a.example/"sv).origin();
+    EXPECT(IsolationKey { IsolationKey::LocalFiles {} }.may_read_local_files());
+    EXPECT(IsolationKey { IsolationKey::SandboxedOrigin { file } }.may_read_local_files());
+    EXPECT(!IsolationKey { IsolationKey::SandboxedOrigin { origin } }.may_read_local_files());
+    EXPECT(!IsolationKey { origin }.may_read_local_files());
+}
+
 TEST_CASE(a_document_of_a_tuple_origin_has_the_key_of_its_site_or_origin)
 {
     auto url = "https://a.site.example/"sv;

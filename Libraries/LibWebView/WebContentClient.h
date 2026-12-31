@@ -193,7 +193,7 @@ public:
     bool can_reuse_for(CanonicalDocument const& document) const { return can_host(document, ProcessUse::Reuse); }
     [[nodiscard]] bool prepare_to_host(CanonicalDocument const&, ProcessUse);
 
-    bool may_read_local_files() const;
+    bool may_read_local_files() const { return m_isolation_key.has_value() && m_isolation_key->may_read_local_files(); }
     Optional<String> hosted_web_ui() const;
     // The UUID of the WebExtension whose pages the process has hosted. The process may load every file of that
     // extension. Site isolation gives such pages processes of their own, which host nothing else.
@@ -392,9 +392,6 @@ private:
     bool can_share_tabs_with(CanonicalDocument const&) const;
 
     Optional<IsolationKey> m_isolation_key;
-    // A process that has hosted local file content may read local files. Site isolation gives such content processes
-    // of its own, which host nothing else.
-    bool m_has_hosted_local_file_content { false };
     // NB: Reloading an extension gives it a new instance with the same UUID.
     RefPtr<Extension> m_extension;
     Vector<u64> m_crashed_view_ids;

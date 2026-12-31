@@ -261,11 +261,6 @@ Optional<WebContentClient&> WebContentClient::client_for_compositor_context_id(W
     return client;
 }
 
-bool WebContentClient::may_read_local_files() const
-{
-    return m_has_hosted_local_file_content;
-}
-
 bool WebContentClient::can_host(CanonicalDocument const& document, ProcessUse process_use) const
 {
     if (process_use == ProcessUse::New && !m_isolation_key.has_value())
@@ -291,12 +286,6 @@ bool WebContentClient::prepare_to_host(CanonicalDocument const& document, Proces
 
     if (auto const& key = document.isolation_key(); key.has_value() && !m_isolation_key.has_value())
         take_isolation_key(*key);
-
-    // NB: A sandboxed srcdoc or data: URL iframe of local file content loads files as that content can.
-    if (auto precursor = document.sandboxed_document_precursor(); precursor.has_value() && precursor->is_file_origin())
-        m_has_hosted_local_file_content = true;
-    if (document.is_local_file_content())
-        m_has_hosted_local_file_content = true;
     return true;
 }
 
