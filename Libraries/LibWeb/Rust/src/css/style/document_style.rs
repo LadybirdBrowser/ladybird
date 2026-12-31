@@ -26,6 +26,7 @@ use crate::css::inline_style_blocks::InlineStyleBlocks;
 use crate::css::parser::query_parser::SteadyViewport;
 use crate::css::style::presentational_hints::publish_presentational_hints;
 use crate::css::style_sheet::style_sheet_matches_dark_color_scheme;
+use crate::dom::content_blocker::ContentBlockerState;
 use crate::dom::cssom_view::document_element;
 use crate::dom::document_shadow_roots::shadow_roots;
 use crate::dom::entry_node::EntryNode;
@@ -104,6 +105,7 @@ pub(crate) struct DocumentStyle {
     size_container_moves_in_stabilization_epoch: RefCell<FastMap<StyleNodeID, u64>>,
 
     pub(super) style_update_statistics: Cell<StyleUpdateStatistics>,
+    pub(crate) content_blocker: ContentBlockerState,
 }
 
 impl Default for DocumentStyle {
@@ -136,6 +138,7 @@ impl Default for DocumentStyle {
             animated_custom_property_moves_in_stabilization_epoch: Cell::default(),
             size_container_moves_in_stabilization_epoch: RefCell::default(),
             style_update_statistics: Cell::default(),
+            content_blocker: ContentBlockerState::default(),
         }
     }
 }

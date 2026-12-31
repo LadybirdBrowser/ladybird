@@ -40,6 +40,7 @@ use super::bindings::main_thread_and_node;
 use super::clone::CloneError;
 use super::clone::Cloning;
 use super::clone::clone_a_node;
+use super::content_blocker;
 use super::cssom_view::document_element;
 use super::cssom_view::forced_read;
 use super::cssom_view::layout_node;
@@ -704,6 +705,11 @@ pub(crate) fn set_the_url(main_thread: &mut MainThread<'_>, document: NodeRef, u
             &RustUrl::from_url(&new_document_url),
         );
     };
+    if content_blocker::has_cosmetic_rules() && old_document_url.serialized_host() != new_document_url.serialized_host()
+    {
+        content_blocker::forget_style_sheet(document);
+        document_origin_changed(document);
+    }
 
     // 2. Respond to base URL changes given document.
     respond_to_base_url_changes(main_thread, document, &old_document_url, &old_base_url);
@@ -1222,23 +1228,23 @@ pub extern "C" fn rust_dom_document_set_node_navigable(document: EntryNode<'_>, 
     let (main_thread, document) = document.enter();
     let navigable = Option::<NavigableRef>::from(navigable).and_then(NavigableRef::as_local);
     let previous_navigable = node_navigable(document);
-    if previous_navigable == navigable {
-        return;
+    if previous_navigable != navigable {
+        let core = document.document_core();
+        core.node_navigable().set(&main_thread, navigable);
+        if navigable.is_some() {
+            core.navigable_awaiting_activation().set(&main_thread, None);
+        }
+        invalidate_full_activity();
+        // SAFETY: The document and the navigables are live.
+        unsafe {
+            web_dom_document_node_navigable_changed(
+                document,
+                previous_navigable.map(|navigable| *navigable).into(),
+                navigable.map(|navigable| *navigable).into(),
+            );
+        };
     }
-    let core = document.document_core();
-    core.node_navigable().set(&main_thread, navigable);
-    if navigable.is_some() {
-        core.navigable_awaiting_activation().set(&main_thread, None);
-    }
-    invalidate_full_activity();
-    // SAFETY: The document and the navigables are live.
-    unsafe {
-        web_dom_document_node_navigable_changed(
-            document,
-            previous_navigable.map(|navigable| *navigable).into(),
-            navigable.map(|navigable| *navigable).into(),
-        );
-    };
+    content_blocker::refresh_removals(document);
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables

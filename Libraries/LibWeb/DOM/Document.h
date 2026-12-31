@@ -920,11 +920,6 @@ public:
     Optional<Painting::ElementSnapshot> snapshot_element(Element&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
 
     bool content_blocking_enabled() const;
-    Utf16String const& content_blocker_style_sheet();
-    void invalidate_content_blocker_style_sheet();
-    void refresh_content_blocker_removals();
-    void queue_content_blocker_removals();
-    bool content_blocker_style_sheet_may_need_refresh_for_class_or_id(Utf16FlyString const* id, ReadonlySpan<Utf16FlyString> class_names);
 
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;
     void set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry>);
@@ -1142,14 +1137,6 @@ private:
     Optional<HitTestItemsOnScreen> m_hit_test_items_on_screen;
     [[nodiscard]] bool hit_test_items_on_screen_are_as_adopted() const;
     Optional<CSSPixelRect> m_caret_hit_test_debug_rect;
-
-    struct ContentBlockerRemovals;
-    OwnPtr<ContentBlockerRemovals> m_content_blocker_removals;
-    void apply_content_blocker_removals();
-    Optional<Utf16String> m_content_blocker_style_sheet;
-    // Class/id tokens already covered by the cached content blocker stylesheet.
-    HashTable<Utf16FlyString> m_content_blocker_style_sheet_checked_classes;
-    HashTable<Utf16FlyString> m_content_blocker_style_sheet_checked_ids;
 
     GC::Ptr<GC::ForeignCell> m_devtools_console;
 

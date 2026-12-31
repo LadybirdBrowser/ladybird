@@ -94,7 +94,6 @@ void StyleEngineFFI::web_css_for_each_user_style_source(DOM::Node const* documen
     auto& document = document_of(document_node);
     if (auto user_style = document.page().user_style(); user_style.has_value())
         callback(context, FfiUserStyleSource::UserStyleSheet, Utf16String { *user_style }.into_raw());
-    callback(context, FfiUserStyleSource::ContentBlockerStyleSheet, Utf16String { document.content_blocker_style_sheet() }.into_raw());
     if (document.is_decoded_svg())
         return;
     auto const& origin = document.origin();

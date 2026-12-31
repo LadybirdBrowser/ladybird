@@ -12,7 +12,6 @@
 #include <AK/Utf16StringBuilder.h>
 #include <LibAudio/RecordStream.h>
 #include <LibCamera/CaptureStream.h>
-#include <LibFetch/Loader/ContentBlocker.h>
 #include <LibGC/Heap.h>
 #include <LibGC/HeapVector.h>
 #include <LibGfx/Bitmap.h>
@@ -1858,23 +1857,10 @@ void Page::invalidate_user_style(RefreshRemovalRules refresh_removal_rules)
     if (!has_top_level_traversable())
         return;
 
-    // NB: The new user sheet is attached in place of the old one, which restyles the elements the rules of either
-    //     match. It is attached now, so a style read before the next style update sees it pending. Its rules
-    //     match in shadow trees as in the document, and the animations naming its @keyframes, which the document's
-    //     scope publishes, are planned again, so no element of a shadow tree restyles for it otherwise.
-    auto invalidate_document = [refresh_removal_rules](DOM::Document& document) {
-        document.invalidate_content_blocker_style_sheet();
-        if (refresh_removal_rules == RefreshRemovalRules::Yes)
-            document.refresh_content_blocker_removals();
-        CSS::StyleEngineFFI::rust_css_invalidate_user_style_sheets(&document);
-        if (document.style_computer_if_created())
-            CSS::StyleEngineFFI::rust_css_record_non_author_style_sheets(&document);
-    };
-
     // Each page invalidates the documents it hosts.
     for (auto const& navigable : hosted_navigables()) {
         if (auto document = navigable->active_document())
-            invalidate_document(*document);
+            DOM::RustFFI::rust_dom_document_user_style_changed(document.ptr(), refresh_removal_rules == RefreshRemovalRules::Yes);
     }
 }
 

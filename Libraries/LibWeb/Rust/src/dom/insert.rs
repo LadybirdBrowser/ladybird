@@ -68,6 +68,13 @@ unsafe extern "C" {
     fn web_dom_run_content_scripts_whose_time_came(document: RawNodeRef);
 }
 
+/// Runs the content scripts of extensions that wait for `document` to come as far as it now has.
+/// NB: Can run script.
+pub(crate) fn run_content_scripts_whose_time_came(document: NodeRef) {
+    // SAFETY: The document is live.
+    unsafe { web_dom_run_content_scripts_whose_time_came(document) };
+}
+
 /// What inserts nodes, which decides the steps of inserting that are left out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum InsertionKind {
@@ -298,8 +305,7 @@ fn insert_nodes<I: Inserter>(
         // AD-HOC: The content scripts of extensions that run at document_start run once the document has its document
         //         element, of whatever kind it is.
         if parent.node_type() == NodeType::DOCUMENT_NODE && node.is_element() && document_element(parent).is_some() {
-            // SAFETY: The document is live.
-            unsafe { web_dom_run_content_scripts_whose_time_came(parent) };
+            run_content_scripts_whose_time_came(parent);
         }
 
         // NB: The marks are set before the post-connection steps, since those can run script that reads layout

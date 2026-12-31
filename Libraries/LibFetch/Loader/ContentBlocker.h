@@ -10,7 +10,6 @@
 #include <AK/Error.h>
 #include <AK/Noncopyable.h>
 #include <AK/String.h>
-#include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
@@ -67,19 +66,11 @@ public:
     static ErrorOr<ByteBuffer> compile_rules(ReadonlyBytes);
     ErrorOr<void> set_compiled_rules(Core::ImmutableBytes);
 
-    struct RemovalRule {
-        Vector<Utf16FlyString> names;
-        Utf16String selector;
-        bool attribute;
-        bool complete;
-        bool stay;
-
-        bool operator==(RemovalRule const&) const = default;
-    };
-    Vector<RemovalRule> removal_rules_for_url(URL::URL const&) const;
-    Utf16String cosmetic_style_sheet_for_url(URL::URL const&) const;
-    Utf16String cosmetic_style_sheet_for_url(URL::URL const&, ReadonlySpan<Utf16FlyString> classes, ReadonlySpan<Utf16FlyString> ids) const;
-    bool has_generic_cosmetic_selectors_for_url(URL::URL const&, ReadonlySpan<Utf16FlyString> classes, ReadonlySpan<Utf16FlyString> ids) const;
+    // The URLs are serialized, and the classes and IDs are given one per line. The names of a removal rule are
+    // separated by "|".
+    void for_each_removal_rule(ReadonlyBytes url, void* context, void (*append)(void* context, ReadonlyBytes names, ReadonlyBytes selector, bool attribute, bool complete, bool stay)) const;
+    Utf16String cosmetic_style_sheet_for_url(ReadonlyBytes url, ReadonlyBytes classes, ReadonlyBytes ids) const;
+    bool has_generic_cosmetic_selectors_for_url(ReadonlyBytes url, ReadonlyBytes classes, ReadonlyBytes ids) const;
 
     static ResourceType resource_type_from_fetch_metadata(Optional<Fetch::Infrastructure::Request::Destination> const&, Optional<Fetch::Infrastructure::Request::InitiatorType> const&, Fetch::Infrastructure::Request::Mode);
     static URL::URL source_url_for_matching(URL::URL const&);

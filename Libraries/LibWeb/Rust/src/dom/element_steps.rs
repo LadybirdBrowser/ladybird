@@ -18,7 +18,6 @@ use smallvec::SmallVec;
 
 use super::clone::CloneError;
 use super::clone::Cloning;
-use super::element;
 use super::element::Element;
 use super::element_kind_facts::HTML_ELEMENT_CATEGORIES;
 use super::element_kind_facts::HTML_ELEMENT_IS_FORM_ASSOCIATED;
@@ -45,6 +44,7 @@ use super::slots;
 use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::svg_geometry_element;
+use super::{content_blocker, element};
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style_value_arc::StyleValueArc;
 use crate::html::attribute_change_steps;
@@ -1387,7 +1387,7 @@ pub(super) fn run_moving_steps(
     subtree_root: NodeRef,
 ) {
     node::moving_steps(main_thread, node);
-    element::queue_content_blocker_removals_if_observed(node);
+    content_blocker::queue_removals_if_observed(node);
     if !node.is_element() {
         return;
     }
@@ -1421,7 +1421,7 @@ pub(super) fn run_children_changed_steps(
     removed_child: Option<NodeRef>,
     old_previous_sibling: Option<NodeRef>,
 ) {
-    element::queue_content_blocker_removals_if_observed(node);
+    content_blocker::queue_removals_if_observed(node);
     if !node.is_element() {
         return;
     }

@@ -19,6 +19,7 @@ pub mod character_data;
 pub mod child_index;
 pub mod clone;
 pub mod collection;
+pub mod content_blocker;
 pub mod cssom_view;
 pub mod direct_getters;
 pub mod dispatch;

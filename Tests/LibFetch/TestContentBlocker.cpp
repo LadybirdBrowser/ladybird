@@ -296,10 +296,8 @@ TEST_CASE(cosmetic_style_sheet)
     };
 
     auto& blocker = make_blocker(move(rules));
-    Vector<Utf16FlyString> classes = { "generic-ad"_utf16_fly_string };
-    Vector<Utf16FlyString> ids = { "generic-sponsor"_utf16_fly_string };
 
-    auto style_sheet = blocker.cosmetic_style_sheet_for_url(url("https://example.com/"sv), classes, ids);
+    auto style_sheet = blocker.cosmetic_style_sheet_for_url("https://example.com/"sv.bytes(), "generic-ad"sv.bytes(), "generic-sponsor"sv.bytes());
 
     EXPECT(style_sheet.contains(".ad-banner { display: none !important; }"sv));
     EXPECT(style_sheet.contains("#sponsor { display: none !important; }"sv));
@@ -318,13 +316,9 @@ TEST_CASE(generic_cosmetic_selector_lists_match_later_selectors)
     };
 
     auto& blocker = make_blocker(move(rules));
-    Vector<Utf16FlyString> classes = { "second-ad-class"_utf16_fly_string };
-    Vector<Utf16FlyString> ids = { "second-ad-id"_utf16_fly_string };
-    Vector<Utf16FlyString> no_classes;
-    Vector<Utf16FlyString> no_ids;
 
-    auto style_sheet = blocker.cosmetic_style_sheet_for_url(url("https://example.com/"sv), classes, ids);
-    auto style_sheet_without_class_or_id_hints = blocker.cosmetic_style_sheet_for_url(url("https://example.com/"sv), no_classes, no_ids);
+    auto style_sheet = blocker.cosmetic_style_sheet_for_url("https://example.com/"sv.bytes(), "second-ad-class"sv.bytes(), "second-ad-id"sv.bytes());
+    auto style_sheet_without_class_or_id_hints = blocker.cosmetic_style_sheet_for_url("https://example.com/"sv.bytes(), {}, {});
 
     EXPECT(style_sheet.contains(".first-ad-class, .second-ad-class { display: none !important; }"sv));
     EXPECT(style_sheet.contains(".first-ad-id, #second-ad-id { display: none !important; }"sv));
@@ -355,8 +349,7 @@ TEST_CASE(quote_text_filter_arguments)
         "example.com#?#.invalid:has-text(Ad"_string,
         "example.com##.next"_string,
     });
-    Vector<Utf16FlyString> classes = { "generic"_utf16_fly_string };
-    auto sheet = blocker.cosmetic_style_sheet_for_url(url("https://example.com/"sv), classes, {});
+    auto sheet = blocker.cosmetic_style_sheet_for_url("https://example.com/"sv.bytes(), "generic"sv.bytes(), {});
     EXPECT(sheet.contains(R"css(.card:has(p:has-text("/[)/]\\d+/i")):not(:has-text(" Ad ")))css"sv));
     EXPECT(sheet.contains(R"css([title=":has-text(x)"]:has-text("\"a)b\""))css"sv));
     EXPECT(!sheet.contains(".except"sv));
@@ -371,9 +364,18 @@ TEST_CASE(quote_text_filter_arguments)
     EXPECT(sheet.contains(R"css(.\\31 :has-text("Ad"))css"sv));
     EXPECT(sheet.contains(R"css(.plain:has-text("Ad").tag\a0)css"sv));
     EXPECT(sheet.contains(R"css(.escaped:has-text("Ad").tag\a0)css"sv));
-    EXPECT(!blocker.cosmetic_style_sheet_for_url(url("https://sub.example.com/"sv), {}, {}).contains(".words"sv));
-    EXPECT(blocker.cosmetic_style_sheet_for_url(url("https://example.org/"sv), {}, {}).is_empty());
+    EXPECT(!blocker.cosmetic_style_sheet_for_url("https://sub.example.com/"sv.bytes(), {}, {}).contains(".words"sv));
+    EXPECT(blocker.cosmetic_style_sheet_for_url("https://example.org/"sv.bytes(), {}, {}).is_empty());
     EXPECT(sheet.contains(".next"sv));
+}
+
+static Vector<ByteString> removal_rules(ContentBlocker const& blocker, StringView url)
+{
+    Vector<ByteString> rules;
+    blocker.for_each_removal_rule(url.bytes(), &rules, [](void* rules, ReadonlyBytes names, ReadonlyBytes selector, bool attribute, bool complete, bool stay) {
+        static_cast<Vector<ByteString>*>(rules)->append(ByteString::formatted("{} {} from {}, complete: {}, stay: {}", attribute ? "attribute"sv : "class"sv, StringView { names }, StringView { selector }, complete, stay));
+    });
+    return rules;
 }
 
 TEST_CASE(remove_class_rules)
@@ -385,16 +387,9 @@ TEST_CASE(remove_class_rules)
         "example.com##+js(remove-class, , body)"_string,
     });
     EXPECT(blocker.has_cosmetic_rules());
-    auto rules = blocker.removal_rules_for_url(url("https://example.com/"sv));
-    EXPECT_EQ(rules.size(), 1u);
-    if (rules.size() == 1) {
-        EXPECT_EQ(rules[0].names.size(), 2u);
-        EXPECT_EQ(rules[0].selector, "body"_utf16);
-        EXPECT(rules[0].complete);
-        EXPECT(rules[0].stay);
-    }
-    EXPECT(blocker.removal_rules_for_url(url("https://news.example.com/"sv)).is_empty());
-    EXPECT(blocker.removal_rules_for_url(url("https://example.org/"sv)).is_empty());
+    EXPECT_EQ(removal_rules(blocker, "https://example.com/"sv), Vector<ByteString> { "class lock|pin from body, complete: true, stay: true" });
+    EXPECT(removal_rules(blocker, "https://news.example.com/"sv).is_empty());
+    EXPECT(removal_rules(blocker, "https://example.org/"sv).is_empty());
 }
 
 TEST_CASE(remove_attr_rules_keep_security_attributes)
@@ -404,19 +399,14 @@ TEST_CASE(remove_attr_rules_keep_security_attributes)
         "example.com##+js(ra, sandbox, iframe, stay)"_string,
         "example.com##iframe:remove-attr(sandbox)"_string,
     });
-    auto rules = blocker.removal_rules_for_url(url("https://example.com/"sv));
-    EXPECT_EQ(rules.size(), 1u);
-    if (rules.size() == 1) {
-        EXPECT_EQ(rules[0].names.size(), 1u);
-        EXPECT_EQ(rules[0].names[0], "onclick"_utf16_fly_string);
-    }
+    EXPECT_EQ(removal_rules(blocker, "https://example.com/"sv), Vector<ByteString> { "attribute onclick from iframe, complete: false, stay: false" });
 }
 
 TEST_CASE(cosmetic_rule_detection)
 {
     auto& blocker_without_cosmetics = make_blocker({ "||example.com/ad^"_string });
     EXPECT(!blocker_without_cosmetics.has_cosmetic_rules());
-    EXPECT(blocker_without_cosmetics.cosmetic_style_sheet_for_url(url("https://example.com/"sv), {}, {}).is_empty());
+    EXPECT(blocker_without_cosmetics.cosmetic_style_sheet_for_url("https://example.com/"sv.bytes(), {}, {}).is_empty());
 
     auto& blocker_with_cosmetics = make_blocker({ "example.com##.ad-banner"_string });
     EXPECT(blocker_with_cosmetics.has_cosmetic_rules());

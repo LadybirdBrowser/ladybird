@@ -84,16 +84,6 @@ static Utf16String take_rust_utf16_string(ContentBlocking::FFI::ContentBlockerSt
     return maybe_string.release_value();
 }
 
-static ErrorOr<String> join_lines(ReadonlySpan<Utf16FlyString> lines)
-{
-    StringBuilder builder;
-    for (auto const& line : lines) {
-        builder.append(TRY(line.view().to_utf8()));
-        builder.append('\n');
-    }
-    return builder.to_string();
-}
-
 ErrorOr<void> ContentBlocker::set_patterns(ReadonlySpan<String> patterns)
 {
     StringBuilder builder;
@@ -213,94 +203,31 @@ ContentBlocker::Result ContentBlocker::check_request(URL::URL const& url, URL::U
     return { result.blocked, take_url(result.rewritten_url), take_url(result.redirect) };
 }
 
-// Without these attributes, a frame or a script can do more than the page allowed it to do.
-static bool is_security_attribute(StringView name)
+void ContentBlocker::for_each_removal_rule(ReadonlyBytes url, void* context, void (*append)(void*, ReadonlyBytes, ReadonlyBytes, bool, bool, bool)) const
 {
-    return name.is_one_of_ignoring_ascii_case("integrity"sv, "sandbox"sv);
+    if (!has_cosmetic_rules())
+        return;
+
+    MutexLocker locker(m_mutex);
+    ContentBlocking::FFI::rust_content_blocker_removal_rules(m_engine.load(), url, context, append);
 }
 
-Vector<ContentBlocker::RemovalRule> ContentBlocker::removal_rules_for_url(URL::URL const& url) const
+Utf16String ContentBlocker::cosmetic_style_sheet_for_url(ReadonlyBytes url, ReadonlyBytes classes, ReadonlyBytes ids) const
 {
     if (!has_cosmetic_rules())
         return {};
 
-    Vector<RemovalRule> rules;
-    auto url_string = serialized_url(url);
     MutexLocker locker(m_mutex);
-    ContentBlocking::FFI::rust_content_blocker_removal_rules(m_engine.load(), url_string.bytes(), &rules,
-        [](void* context, ReadonlyBytes names, ReadonlyBytes selector, bool attribute, bool complete, bool stay) {
-            Vector<Utf16FlyString> tokens;
-            for (auto token : StringView { names }.split_view('|')) {
-                if (attribute && is_security_attribute(token))
-                    continue;
-                if (!token.is_empty() && !token.find_any_of(" \t\n\f\r"sv).has_value())
-                    tokens.append(Utf16FlyString::from_utf8(token));
-            }
-            if (!tokens.is_empty())
-                static_cast<Vector<RemovalRule>*>(context)->append(RemovalRule { move(tokens), Utf16String::from_utf8(StringView { selector }), attribute, complete, stay });
-        });
-    return rules;
+    return take_rust_utf16_string(ContentBlocking::FFI::rust_content_blocker_cosmetic_css(m_engine.load(), url, classes, ids));
 }
 
-Utf16String ContentBlocker::cosmetic_style_sheet_for_url(URL::URL const& url) const
-{
-    return cosmetic_style_sheet_for_url(url, {}, {});
-}
-
-Utf16String ContentBlocker::cosmetic_style_sheet_for_url(URL::URL const& url, ReadonlySpan<Utf16FlyString> classes, ReadonlySpan<Utf16FlyString> ids) const
-{
-    if (!has_cosmetic_rules())
-        return {};
-
-    auto url_string = serialized_url(url);
-    auto classes_string = join_lines(classes);
-    if (classes_string.is_error())
-        return {};
-
-    auto ids_string = join_lines(ids);
-    if (ids_string.is_error())
-        return {};
-
-    auto classes_bytes = classes_string.value().bytes_as_string_view();
-    auto ids_bytes = ids_string.value().bytes_as_string_view();
-
-    MutexLocker locker(m_mutex);
-    auto* engine = m_engine.load();
-    if (!engine)
-        return {};
-    return take_rust_utf16_string(ContentBlocking::FFI::rust_content_blocker_cosmetic_css(
-        engine,
-        url_string.bytes(),
-        classes_bytes.bytes(),
-        ids_bytes.bytes()));
-}
-
-bool ContentBlocker::has_generic_cosmetic_selectors_for_url(URL::URL const& url, ReadonlySpan<Utf16FlyString> classes, ReadonlySpan<Utf16FlyString> ids) const
+bool ContentBlocker::has_generic_cosmetic_selectors_for_url(ReadonlyBytes url, ReadonlyBytes classes, ReadonlyBytes ids) const
 {
     if (!has_cosmetic_rules())
         return false;
 
-    auto url_string = serialized_url(url);
-    auto classes_string = join_lines(classes);
-    if (classes_string.is_error())
-        return false;
-
-    auto ids_string = join_lines(ids);
-    if (ids_string.is_error())
-        return false;
-
-    auto classes_bytes = classes_string.value().bytes_as_string_view();
-    auto ids_bytes = ids_string.value().bytes_as_string_view();
-
     MutexLocker locker(m_mutex);
-    auto* engine = m_engine.load();
-    if (!engine)
-        return false;
-    return ContentBlocking::FFI::rust_content_blocker_has_generic_cosmetic_selectors(
-        engine,
-        url_string.bytes(),
-        classes_bytes.bytes(),
-        ids_bytes.bytes());
+    return ContentBlocking::FFI::rust_content_blocker_has_generic_cosmetic_selectors(m_engine.load(), url, classes, ids);
 }
 
 ContentBlocker::ResourceType ContentBlocker::resource_type_from_fetch_metadata(Optional<Fetch::Infrastructure::Request::Destination> const& destination, Optional<Fetch::Infrastructure::Request::InitiatorType> const& initiator_type, Fetch::Infrastructure::Request::Mode mode)

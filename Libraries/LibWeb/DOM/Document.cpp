@@ -415,14 +415,6 @@ GC::Ref<Document> Document::create_for_fragment_parsing(Page& page, GC::Ref<Even
     return document;
 }
 
-struct Document::ContentBlockerRemovals {
-    AK_ALLOC_WITH_KMALLOC;
-
-    Vector<ContentBlocker::RemovalRule> rules;
-    Vector<size_t> pending_rules;
-    RefPtr<Core::Timer> timer;
-};
-
 // NB: libweb_rust made the prefix of the document, which is connected, and is its own node document.
 Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relevant_global_event_target, TemporaryDocumentForFragmentParsing temporary_document_for_fragment_parsing)
     : ParentNode(prefix)
@@ -597,179 +589,34 @@ bool Document::content_blocking_enabled() const
     return page().content_blocking_enabled_for_url(relevant_settings_object().top_level_creation_url());
 }
 
-Utf16String const& Document::content_blocker_style_sheet()
+bool RustFFI::web_content_blocker_has_cosmetic_rules()
 {
-    if (is_decoded_svg() || !content_blocking_enabled()) {
-        if (!m_content_blocker_style_sheet.has_value())
-            m_content_blocker_style_sheet = Utf16String {};
-        return m_content_blocker_style_sheet.value();
-    }
-
-    if (!m_content_blocker_style_sheet.has_value()) {
-        m_content_blocker_style_sheet_checked_classes.clear();
-        m_content_blocker_style_sheet_checked_ids.clear();
-
-        Vector<Utf16FlyString> classes;
-        Vector<Utf16FlyString> ids;
-        for_each_shadow_including_descendant([&](DOM::Node& node) {
-            auto* element = as_if<DOM::Element>(node);
-            if (!element)
-                return TraversalDecision::Continue;
-
-            if (auto const& id = element->id(); id.has_value()) {
-                if (!id->is_empty() && m_content_blocker_style_sheet_checked_ids.set(*id) == AK::HashSetResult::InsertedNewEntry)
-                    ids.append(*id);
-            }
-
-            for (auto const& class_name : element->class_names()) {
-                if (!class_name.is_empty() && m_content_blocker_style_sheet_checked_classes.set(class_name) == AK::HashSetResult::InsertedNewEntry)
-                    classes.append(class_name);
-            }
-
-            return TraversalDecision::Continue;
-        });
-
-        m_content_blocker_style_sheet = ContentBlocker::the().cosmetic_style_sheet_for_url(fallback_base_url(), classes, ids);
-    }
-
-    return m_content_blocker_style_sheet.value();
+    return ContentBlocker::the().has_cosmetic_rules();
 }
 
-void Document::refresh_content_blocker_removals()
+bool RustFFI::web_content_blocker_is_enabled_for_document(Node* document)
 {
-    if (is_decoded_svg() || (!m_content_blocker_removals && !ContentBlocker::the().has_cosmetic_rules()))
-        return;
-
-    Vector<ContentBlocker::RemovalRule> rules;
-    if (readiness() != HTML::DocumentReadyState::Loading && is_active() && content_blocking_enabled())
-        rules = ContentBlocker::the().removal_rules_for_url(fallback_base_url());
-
-    if (rules.is_empty()) {
-        m_document_core.observes_removals = false;
-        m_content_blocker_removals = nullptr;
-        return;
-    }
-    if (m_content_blocker_removals && m_content_blocker_removals->rules == rules)
-        return;
-
-    m_document_core.observes_removals = false;
-    auto state = make<ContentBlockerRemovals>();
-    state->rules = move(rules);
-    for (size_t i = 0; i < state->rules.size(); ++i) {
-        auto const& rule = state->rules[i];
-        auto* previous = m_content_blocker_removals.ptr();
-        auto previous_index = previous ? previous->rules.find_first_index(rule) : Optional<size_t> {};
-        if (previous_index.has_value() && !previous->pending_rules.contains_slow(*previous_index)) {
-            if (rule.stay)
-                m_document_core.observes_removals = true;
-            continue;
-        }
-        state->pending_rules.append(i);
-    }
-    state->timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(40), GC::weak_callback(*this, [](auto& document) {
-        // Script can be on the stack here, waiting for a synchronous request.
-        HTML::queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_settings_object(document), GC::create_function(document.heap(), GC::captures(document), [](auto& document) {
-            document.apply_content_blocker_removals();
-        }));
-    }));
-    m_content_blocker_removals = move(state);
-    m_content_blocker_removals->timer->start();
+    return as<Document>(*document).content_blocking_enabled();
 }
 
-void Document::queue_content_blocker_removals()
+size_t RustFFI::web_content_blocker_cosmetic_style_sheet(ReadonlyBytes url, ReadonlyBytes classes, ReadonlyBytes ids)
 {
-    if (!m_content_blocker_removals->timer->is_active())
-        m_content_blocker_removals->timer->start();
+    return ContentBlocker::the().cosmetic_style_sheet_for_url(url, classes, ids).into_raw();
 }
 
-void Document::apply_content_blocker_removals()
+bool RustFFI::web_content_blocker_has_generic_cosmetic_selectors(ReadonlyBytes url, ReadonlyBytes classes, ReadonlyBytes ids)
 {
-    if (!m_content_blocker_removals || !is_active())
-        return;
-
-    // Removing an attribute can run script, which can replace the rules and change the tree. So, the loops below work on
-    // copies of both.
-    Vector<ContentBlocker::RemovalRule> rules;
-    {
-        auto& state = *m_content_blocker_removals;
-        state.timer->stop();
-        for (size_t i = 0; i < state.rules.size(); ++i) {
-            auto const& rule = state.rules[i];
-            if (rule.complete && readiness() != HTML::DocumentReadyState::Complete)
-                continue;
-            auto is_pending = state.pending_rules.remove_first_matching([&](auto index) { return index == i; });
-            if (rule.stay)
-                m_document_core.observes_removals = true;
-            if (is_pending || rule.stay)
-                rules.append(rule);
-        }
-    }
-
-    auto matches = [](Element& element, ContentBlocker::RemovalRule const& rule) {
-        return any_of(rule.names, [&](auto const& name) { return rule.attribute ? element.has_attribute(name) : element.has_class(name); })
-            && (rule.selector.is_empty() || RustFFI::rust_dom_element_matches_removal_selector(&element, rule.selector.raw_identity()));
-    };
-    auto still_applies = [&](ContentBlocker::RemovalRule const& rule) {
-        return is_active() && m_content_blocker_removals && m_content_blocker_removals->rules.contains_slow(rule);
-    };
-    for (auto const& rule : rules) {
-        if (!still_applies(rule))
-            continue;
-        GC::RootVector<GC::Ref<Element>> elements;
-        for (auto* node = first_child(); node; node = node->next_in_pre_order(this)) {
-            if (auto* element = as_if<Element>(*node); element && matches(*element, rule))
-                elements.append(*element);
-        }
-        for (auto& element : elements) {
-            for (auto const& name : rule.names) {
-                if (!still_applies(rule) || !element->is_connected() || &element->document() != this)
-                    break;
-                m_document_core.changed_by_content_blocker = true;
-                if (rule.attribute)
-                    element->remove_attribute(name);
-                else if (element->has_class(name))
-                    RustFFI::rust_dom_element_remove_class(element.ptr(), name.raw_identity());
-            }
-        }
-    }
+    return ContentBlocker::the().has_generic_cosmetic_selectors_for_url(url, classes, ids);
 }
 
-void Document::invalidate_content_blocker_style_sheet()
+void RustFFI::web_content_blocker_for_each_removal_rule(ReadonlyBytes url, void* context, void (*append)(void*, ReadonlyBytes, ReadonlyBytes, bool, bool, bool))
 {
-    m_content_blocker_style_sheet.clear();
-    m_content_blocker_style_sheet_checked_classes.clear();
-    m_content_blocker_style_sheet_checked_ids.clear();
+    ContentBlocker::the().for_each_removal_rule(url, context, append);
 }
 
-bool Document::content_blocker_style_sheet_may_need_refresh_for_class_or_id(Utf16FlyString const* id, ReadonlySpan<Utf16FlyString> class_names)
+void RustFFI::web_page_user_style_changed(Node* document)
 {
-    if (is_decoded_svg() || !m_content_blocker_style_sheet.has_value())
-        return false;
-
-    // OPTIMIZATION: Most tokens have been checked already, which is cheaper to tell than whether content blocking is
-    //               enabled, so the policy is asked only once a token turns out to be new.
-    auto is_new_token = [](Utf16FlyString const& token, HashTable<Utf16FlyString> const& checked_tokens) {
-        return !token.is_empty() && !checked_tokens.contains(token);
-    };
-    auto has_new_token = (id && is_new_token(*id, m_content_blocker_style_sheet_checked_ids))
-        || any_of(class_names, [&](auto const& class_name) { return is_new_token(class_name, m_content_blocker_style_sheet_checked_classes); });
-    if (!has_new_token || !content_blocking_enabled())
-        return false;
-
-    Vector<Utf16FlyString> classes_to_check;
-    Vector<Utf16FlyString> ids_to_check;
-    auto append_new_token = [](Utf16FlyString const& token, HashTable<Utf16FlyString>& checked_tokens, Vector<Utf16FlyString>& tokens_to_check) {
-        if (!token.is_empty() && checked_tokens.set(token) == AK::HashSetResult::InsertedNewEntry)
-            tokens_to_check.append(token);
-    };
-
-    if (id)
-        append_new_token(*id, m_content_blocker_style_sheet_checked_ids, ids_to_check);
-
-    for (auto const& class_name : class_names)
-        append_new_token(class_name, m_content_blocker_style_sheet_checked_classes, classes_to_check);
-
-    return ContentBlocker::the().has_generic_cosmetic_selectors_for_url(fallback_base_url(), classes_to_check, ids_to_check);
+    as<Document>(*document).page().invalidate_user_style(Page::RefreshRemovalRules::No);
 }
 
 // https://w3c.github.io/selection-api/#dom-document-getselection
@@ -983,16 +830,6 @@ void RustFFI::web_dom_document_url_changed(Node* document, URL::FFI::RustUrl con
     auto previous = URL::RustIntegration::url_from_ffi(*old_url);
     auto current = URL::RustIntegration::url_from_ffi(*new_url);
     target.ensure_cookie_version_index(current, previous);
-    if (ContentBlocker::the().has_cosmetic_rules() && previous.host() != current.host()) {
-        target.invalidate_content_blocker_style_sheet();
-        if (target.style_computer_if_created()) {
-            CSS::StyleEngineFFI::rust_css_invalidate_user_style_sheets(&target);
-            // NB: A document gets its URL before its window is associated with it. The media queries of the sheets can't
-            //     be evaluated until then, so the first style update records the sheets of such a document.
-            if (auto window = target.window(); !window || window->associated_document_if_any().ptr() == &target)
-                CSS::StyleEngineFFI::rust_css_record_non_author_style_sheets(&target);
-        }
-    }
 }
 
 bool RustFFI::web_dom_document_base_is_blocked(Node* document, URL::FFI::RustUrl const* base)
@@ -1637,18 +1474,10 @@ void Document::report_finished_loading()
 
 void Document::notify_of_readiness()
 {
-    if (readiness() != HTML::DocumentReadyState::Complete)
-        refresh_content_blocker_removals();
-
     notify_each_document_observer([&](auto const& document_observer) {
         return document_observer.document_readiness_observer();
     },
         readiness());
-
-    apply_content_blocker_removals();
-
-    // AD-HOC: The content scripts of extensions that run once the document is interactive, or complete, run now.
-    WebExtensions::run_content_scripts_whose_time_came(*this);
 }
 
 Page& Document::page()
@@ -2765,7 +2594,6 @@ GC::Ptr<HTML::LocalNavigable> Document::navigable() const
 void Document::set_navigable(GC::Ptr<HTML::LocalNavigable> navigable)
 {
     RustFFI::rust_dom_document_set_node_navigable(this, navigable.ptr());
-    refresh_content_blocker_removals();
 }
 
 void Document::node_navigable_did_change(GC::Ptr<HTML::Navigable> previous_navigable, GC::Ptr<HTML::Navigable> navigable)

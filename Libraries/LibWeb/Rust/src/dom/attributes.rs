@@ -21,7 +21,6 @@ use core::cell::Cell;
 use core::ptr::NonNull;
 use smallvec::SmallVec;
 
-use super::attr;
 use super::collection::collection_attributes_changed;
 use super::element;
 use super::element_core::Attribute;
@@ -74,6 +73,7 @@ use super::strings::units_equal_ascii;
 use super::strings::units_equal_ascii_lowercased;
 use super::strings::{is_short_raw, is_unique_raw};
 use super::tree_version::bump_dom_tree_version;
+use super::{attr, content_blocker};
 use crate::css::serialize::{serialize_a_css_declaration_block, sink_into_string};
 use crate::css::style::dom_inputs;
 use crate::css::style::dom_inputs::record_element_attribute_changed;
@@ -816,7 +816,7 @@ fn handle_attribute_changes_of(
     }
 
     if value_changed {
-        element::queue_content_blocker_removals_if_observed(element);
+        content_blocker::queue_removals_if_observed(element);
     }
 
     if !has_namespace
