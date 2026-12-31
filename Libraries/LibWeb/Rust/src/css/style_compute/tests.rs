@@ -1110,3 +1110,13 @@ fn font_axis_initial_keyword_uses_initial_writing_mode() {
         [80.0, 60.0]
     );
 }
+
+#[test]
+fn snapping_a_snapped_length_as_a_border_width_keeps_it() {
+    for scale in [1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 3.0] {
+        for raw_length in -640..=640 {
+            let snapped = snap_a_length_as_a_border_width(scale, CssPixels::from_raw(raw_length));
+            assert_eq!(snap_a_length_as_a_border_width(scale, snapped), snapped);
+        }
+    }
+}
