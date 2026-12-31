@@ -19,7 +19,6 @@ use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
 use crate::bytecode::PUT_KIND_NORMAL;
-use crate::code::Dependency;
 use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::ir::AccessorPart;
@@ -166,8 +165,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             let (string, other) = self.branch_both_ways(BranchCondition::String, &[next]);
             self.block = string;
             self.branch_to_slow_path(&mut slow_paths, BranchCondition::NonNegativeInt32, &[iterator], true);
-            self.embed(set);
-            self.assume(Dependency::WatchpointSetValid(set));
+            self.assume_watchpoint_set_valid(set);
             self.end_hot_path(&mut slow_paths, &[]);
             self.block = other;
         } else {
@@ -181,8 +179,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             let (fast_array_mode, iterator_object) =
                 self.branch_both_ways(BranchCondition::NonNegativeInt32, &[iterator]);
             self.block = fast_array_mode;
-            self.embed(return_watchpoint_set);
-            self.assume(Dependency::WatchpointSetValid(return_watchpoint_set));
+            self.assume_watchpoint_set_valid(return_watchpoint_set);
             self.end_hot_path(&mut slow_paths, &[]);
             self.block = iterator_object;
         }

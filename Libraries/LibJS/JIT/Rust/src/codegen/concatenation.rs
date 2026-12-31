@@ -19,8 +19,6 @@
 use super::Codegen;
 use super::allocation::AllocationCall;
 use super::allocation::stored_fields_fit;
-use super::allocation::template_fields;
-use super::call::NewMemory;
 use crate::CompileFailure;
 use crate::asm::Address;
 use crate::asm::Condition;
@@ -188,19 +186,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch64_imm(Condition::Above, length, i64::from(rope.max_length), slow);
 
         // The cell, per the allocation contract.
-        self.emit_check_heap_threshold(rope.cell_size, cell, other, allocate);
-        let new_rope = self.emit_pop_free_list(rope.allocator, cell, other, allocate);
-        self.emit_count_allocation(rope.cell_size, other, false);
-
-        let mut fields = self.spare_fields.take();
-        template_fields(
-            &self.snapshot[rope.template],
-            &self.snapshot[rope.template_slots],
-            &rope_stored_fields(&rope),
-            &mut fields,
-        )?;
-        self.emit_constant_fields(NewMemory::Cell(new_rope), other, &mut fields)?;
-        self.spare_fields = fields;
+        let new_rope = self.emit_allocate_cell(rope.allocator, rope.cell_size, [cell, other], allocate);
+        let stored = rope_stored_fields(&rope);
+        self.emit_template_fields(new_rope, other, rope.template, rope.template_slots, &stored)?;
         self.masm
             .store32(&new_rope.at(string_length(cell).displacement), length);
         // NB: The halves are compressed from their string values, whose tag

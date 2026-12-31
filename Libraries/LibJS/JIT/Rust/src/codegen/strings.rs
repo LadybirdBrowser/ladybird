@@ -10,8 +10,7 @@
 
 use super::Codegen;
 use super::ComparisonUse;
-use super::allocation::{stored_fields_fit, template_fields};
-use super::call::NewMemory;
+use super::allocation::stored_fields_fit;
 use crate::CompileFailure;
 use crate::asm::Address;
 use crate::asm::Condition;
@@ -26,12 +25,6 @@ use crate::ir::Op;
 use crate::ir::TypeofKind;
 use crate::ir::value;
 use crate::snapshot::Intrinsic;
-
-enum StringRead {
-    Unit,
-    Point { length: Gpr, lead: Gpr },
-    Iterator { fallback: Label },
-}
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Deferred strings use the storage word for their parts until they resolve.
@@ -110,10 +103,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
         self.masm.call_absolute(self.runtime.short_string_cache_miss);
         self.masm.jump(done);
-        self.masm.bind(fallback);
-        self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
-        self.masm.call_absolute(helper);
-        self.masm.bind(done);
+        self.emit_string_fallback(helper, fallback, done);
     }
 
     /// Strings with the same bits are equal. Other strings are unequal if both
@@ -362,14 +352,27 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.emit_restore_after_call(node, &saved);
     }
 
-    /// On UTF-16 storage, codePointAt needs the address to read the next
-    /// unit. Share one decoder between the different kinds of storage.
-    fn emit_wide_unit(&mut self, output: Gpr, unit: &Address, decode: Option<Label>, done: Label) {
+    /// Read one unit from either storage width. Only codePointAt needs
+    /// the address of a UTF-16 unit, for the shared surrogate decoder.
+    fn emit_string_unit(
+        &mut self,
+        output: Gpr,
+        wide: Label,
+        decode: Option<Label>,
+        done: Label,
+        address: impl Fn(&mut Self, Scale) -> Address,
+    ) {
+        let unit = address(self, Scale::One);
+        self.masm.load8(output, &unit);
+        self.masm.jump(done);
+
+        self.masm.bind(wide);
+        let unit = address(self, Scale::Two);
         if let Some(decode) = decode {
-            self.masm.load_effective_address(output, unit);
+            self.masm.load_effective_address(output, &unit);
             self.masm.jump(decode);
         } else {
-            self.masm.load16(output, unit);
+            self.masm.load16(output, &unit);
             self.masm.jump(done);
         }
     }
@@ -433,36 +436,29 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             };
             M::address_with_extended_index32(data, index, scale, layout.utf16_string_data_storage as i32)
         };
-        let narrow_unit = address(self, Scale::One);
-        self.masm.load8(data, &narrow_unit);
-        self.masm.jump(done);
-        self.masm.bind(wide);
-        let wide_unit = address(self, Scale::Two);
-        self.emit_wide_unit(data, &wide_unit, decode, done);
+        self.emit_string_unit(data, wide, decode, done, address);
     }
 
-    /// Load a code unit at an index in bounds. If the storage is deferred,
-    /// branch to the helper or return -1 for a caller that tests the result.
-    fn emit_string_read(&mut self, string: Gpr, index: Gpr, code_unit: Gpr, read: StringRead) {
+    /// The indexed unit or code point, or -1 when the caller must read it another way.
+    pub(super) fn emit_string_read_node(&mut self, node: NodeId) {
+        self.emit_string_read(node, self.input(node, 0), self.input(node, 1), self.output(node), None);
+    }
+
+    /// On a miss, the iterator branches to its helper. Other reads return -1
+    /// so the caller can take the appropriate slow path.
+    fn emit_string_read(&mut self, node: NodeId, string: Gpr, index: Gpr, code_unit: Gpr, miss: Option<Label>) {
+        let decode = matches!(self.graph.node(node).op, Op::LoadStringCodePoint).then(|| self.masm.new_label());
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
-        let inline = self.masm.new_label();
-        let short = self.masm.new_label();
-        let long = self.masm.new_label();
-        let done = self.masm.new_label();
-        let fallback = match read {
-            StringRead::Iterator { fallback } => fallback,
-            _ => self.masm.new_label(),
-        };
-        let decode = matches!(read, StringRead::Point { .. }).then(|| self.masm.new_label());
-        let return_miss = !matches!(read, StringRead::Iterator { .. });
-        let read_substring = return_miss && layout.primitive_string_deferred_kind_substring != 0;
-        let deferred = if read_substring {
-            self.masm.new_label()
-        } else {
-            fallback
-        };
+        let fallback = miss.unwrap_or_else(|| self.masm.new_label());
+        let deferred = miss.unwrap_or_else(|| self.masm.new_label());
         let storage = layout.primitive_string_storage as i32;
+        let (inline, short, long, done) = (
+            self.masm.new_label(),
+            self.masm.new_label(),
+            self.masm.new_label(),
+            self.masm.new_label(),
+        );
         self.masm.load8(
             scratch,
             &Address::new(string, layout.primitive_string_is_interned as i32),
@@ -476,30 +472,23 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             inline,
         );
         self.masm.branch_test32(Condition::NonZero, scratch, u32::MAX, deferred);
-        self.masm.load64(code_unit, &Address::new(string, storage));
-        self.masm.branch_test64(Condition::Zero, code_unit, u64::MAX, fallback);
-        if layout.utf16_static_string_data == 0 {
-            // NB: Without the table of static strings, their characters are not readable.
-            self.masm.and32_imm(scratch, code_unit, 0xFF);
-            self.masm.branch32_imm(
-                Condition::Equal,
-                scratch,
-                i32::from(layout.utf16_static_string_tag),
-                fallback,
+        let load_storage = |this: &mut Self, string, short| {
+            this.masm.load64(code_unit, &Address::new(string, storage));
+            this.masm.branch_test64(Condition::Zero, code_unit, u64::MAX, fallback);
+            this.masm.branch_test32(
+                Condition::NonZero,
+                code_unit,
+                u32::from(layout.utf16_short_string_flag),
+                short,
             );
-        }
-        self.masm.branch_test32(
-            Condition::NonZero,
-            code_unit,
-            u32::from(layout.utf16_short_string_flag),
-            short,
-        );
+        };
+        load_storage(self, string, short);
 
         // `code_unit` points at the string's data.
         self.masm.bind(long);
         self.emit_long_string_unit(code_unit, index, None, decode, done);
 
-        // Inline strings of either width store the characters at the same offset.
+        // The bytes of inline strings are in the cell.
         self.masm.bind(inline);
         let inline_wide = self.masm.new_label();
         self.masm.branch32_imm(
@@ -508,26 +497,21 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             i32::from(layout.primitive_string_deferred_kind_inline_utf16),
             inline_wide,
         );
-        let offset = layout.primitive_string_inline_storage as i32;
-        let unit = M::address_with_extended_index32(string, index, Scale::One, offset);
-        self.masm.load8(code_unit, &unit);
-        self.masm.jump(done);
-        self.masm.bind(inline_wide);
-        let unit = M::address_with_extended_index32(string, index, Scale::Two, offset);
-        self.emit_wide_unit(code_unit, &unit, decode, done);
+        self.emit_string_unit(code_unit, inline_wide, decode, done, |_, scale| {
+            M::address_with_extended_index32(string, index, scale, layout.primitive_string_inline_storage as i32)
+        });
 
         // The data of static strings is in the table of static strings, at the offset in 8-byte words above their tag
         // byte, with the layout of the data of a long string. Without the table, no static string is readable.
         self.masm.bind(short);
-        if layout.utf16_static_string_data != 0 {
+        let static_tag = i32::from(layout.utf16_static_string_tag);
+        self.masm.and32_imm(scratch, code_unit, 0xFF);
+        if layout.utf16_static_string_data == 0 {
+            self.masm.branch32_imm(Condition::Equal, scratch, static_tag, fallback);
+        } else {
             let not_static = self.masm.new_label();
-            self.masm.and32_imm(scratch, code_unit, 0xFF);
-            self.masm.branch32_imm(
-                Condition::NotEqual,
-                scratch,
-                i32::from(layout.utf16_static_string_tag),
-                not_static,
-            );
+            self.masm
+                .branch32_imm(Condition::NotEqual, scratch, static_tag, not_static);
             self.masm
                 .shr64_imm(code_unit, code_unit, ak::STATIC_STRING_OFFSET_SHIFT as u8);
             self.masm.shl64_imm(code_unit, code_unit, 3);
@@ -541,52 +525,32 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let short_wide = self.masm.new_label();
         self.masm
             .branch_test32(Condition::NonZero, code_unit, ak::SHORT_UTF16_FLAG as u32, short_wide);
-        let unit = M::address_with_extended_index32(string, index, Scale::One, storage + 1);
-        self.masm.load8(code_unit, &unit);
-        self.masm.jump(done);
-        self.masm.bind(short_wide);
-        let unit = M::address_with_extended_index32(string, index, Scale::Two, storage + 2);
-        self.emit_wide_unit(code_unit, &unit, decode, done);
-        if return_miss {
-            if read_substring {
-                // A substring of a long flat string reads the same data at
-                // an offset. Check the source before treating it as a data
-                // pointer. Other representations still use the helper.
-                self.masm.bind(deferred);
-                self.masm.branch32_imm(
-                    Condition::NotEqual,
-                    scratch,
-                    i32::from(layout.primitive_string_deferred_kind_substring),
-                    fallback,
-                );
-                self.emit_load_compressed_cell(code_unit, &Address::new(string, layout.substring_source as i32));
-                self.masm.load8(
-                    scratch,
-                    &Address::new(code_unit, layout.primitive_string_is_interned as i32),
-                );
-                self.masm.branch_test32(
-                    Condition::NonZero,
-                    scratch,
-                    u32::from(layout.primitive_string_deferred_kind_mask),
-                    fallback,
-                );
-                self.masm.load64(code_unit, &Address::new(code_unit, storage));
-                self.masm.branch_test64(Condition::Zero, code_unit, u64::MAX, fallback);
-                self.masm.branch_test32(
-                    Condition::NonZero,
-                    code_unit,
-                    u32::from(layout.utf16_short_string_flag),
-                    fallback,
-                );
-                self.emit_long_string_unit(code_unit, index, Some(string), decode, done);
-            }
+        self.emit_string_unit(code_unit, short_wide, decode, done, |_, scale| {
+            // NB: The tag occupies one unit at either width.
+            M::address_with_extended_index32(string, index, scale, storage + (1 << scale.log2()))
+        });
+
+        if miss.is_none() {
+            // Add the offset to the load address only. The decoder still
+            // needs the index and length of the substring for its bounds.
+            self.masm.bind(deferred);
+            self.masm.branch32_imm(
+                Condition::NotEqual,
+                scratch,
+                i32::from(layout.primitive_string_deferred_kind_substring),
+                fallback,
+            );
+            self.emit_load_compressed_cell(code_unit, &Address::new(string, layout.substring_source as i32));
+            self.branch_if_string_is_deferred(code_unit, fallback);
+            load_storage(self, code_unit, fallback);
+            self.emit_long_string_unit(code_unit, index, Some(string), decode, done);
             self.masm.bind(fallback);
             self.masm.move_imm32(code_unit, u32::MAX);
         }
-        if let (StringRead::Point { length, lead }, Some(decode)) = (read, decode) {
+        if let Some(decode) = decode {
             self.masm.jump(done);
             self.masm.bind(decode);
-            self.emit_code_point_at_address(code_unit, lead, index, length, done);
+            self.emit_code_point_at_address(code_unit, self.temp(node, 0), index, self.input(node, 2), done);
         }
         self.masm.bind(done);
     }
@@ -615,20 +579,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             output,
             &Address::new(string, self.runtime.layout.primitive_string_length as i32),
         );
-    }
-
-    /// The indexed unit or code point, or -1 when the caller must read it another way.
-    pub(super) fn emit_string_read_node(&mut self, node: NodeId) {
-        let (string, index, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
-        let read = if matches!(self.graph.node(node).op, Op::LoadStringCodePoint) {
-            StringRead::Point {
-                length: self.input(node, 2),
-                lead: self.temp(node, 0),
-            }
-        } else {
-            StringRead::Unit
-        };
-        self.emit_string_read(string, index, output, read);
     }
 
     fn substring_stored_fields(&self) -> [(u32, u32); 3] {
@@ -701,19 +651,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
         self.branch_if_string_is_deferred(cell, fallback);
 
-        self.emit_check_heap_threshold(info.cell_size, cell, other, fallback);
-        let substring = self.emit_pop_free_list(info.allocator, cell, other, fallback);
-        self.emit_count_allocation(info.cell_size, other, false);
-
-        let mut fields = self.spare_fields.take();
-        template_fields(
-            &self.snapshot[info.template],
-            &self.snapshot[info.template_slots],
-            &self.substring_stored_fields(),
-            &mut fields,
-        )?;
-        self.emit_constant_fields(NewMemory::Cell(substring), other, &mut fields)?;
-        self.spare_fields = fields;
+        let substring = self.emit_allocate_cell(info.allocator, info.cell_size, [cell, other], fallback);
+        let stored = self.substring_stored_fields();
+        self.emit_template_fields(substring, other, info.template, info.template_slots, &stored)?;
         self.masm
             .store32(&substring.at(layout.primitive_string_length as i32), length);
         self.masm.store32(&substring.at(layout.substring_start as i32), start);
@@ -721,10 +661,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.box_cell_with_tag(M::RETURN_GPRS[0], cell, value::STRING_TAG);
         self.masm.jump(done);
 
-        self.masm.bind(fallback);
-        self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
-        self.masm.call_absolute(helper);
-        self.masm.bind(done);
+        self.emit_string_fallback(helper, fallback, done);
         Ok(())
     }
 
@@ -762,7 +699,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
 
         let unit = iterator;
-        self.emit_string_read(string, position, unit, StringRead::Iterator { fallback });
+        self.emit_string_read(node, string, position, unit, Some(fallback));
         let advance = self.masm.new_label();
         let wide = if layout.fly_string_cache != 0 {
             self.masm.new_label()
@@ -790,10 +727,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.emit_cached_wide_character(node, unit, string, fallback, advance);
         }
 
-        self.masm.bind(fallback);
-        self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
-        self.masm.call_absolute(helper);
-        self.masm.bind(done);
+        self.emit_string_fallback(helper, fallback, done);
     }
 
     /// Keep the unit in the helper's argument register for a cache miss.
@@ -804,10 +738,16 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let hit = self.masm.new_label();
         self.masm.move64(unit, M::ARGUMENT_GPRS[1]);
         self.emit_cached_wide_character(node, unit, temp, miss, hit);
-        self.masm.bind(miss);
+        self.emit_string_fallback(helper, miss, hit);
+    }
+
+    /// Each inline path preserves the helper's arguments on a miss, except
+    /// for the first register which we use as scratch until the call.
+    fn emit_string_fallback(&mut self, helper: u64, fallback: Label, done: Label) {
+        self.masm.bind(fallback);
         self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
         self.masm.call_absolute(helper);
-        self.masm.bind(hit);
+        self.masm.bind(done);
     }
 
     /// Look up the inline word for a non-Latin-1 code unit in the same

@@ -159,11 +159,11 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// valid: the code depends on it staying valid if it was when the
     /// snapshot was taken (`valid`), and checks it otherwise.
     pub(super) fn check_prototype_chain(&mut self, validity: CellId, valid: bool) {
-        self.embed(validity);
         if valid {
-            self.assume(Dependency::WatchpointSetValid(validity));
+            self.assume_watchpoint_set_valid(validity);
             return;
         }
+        self.embed(validity);
         self.emit_checked(Op::CheckPrototypeChainValid { validity }, &[], None);
     }
 
@@ -194,8 +194,12 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             .default_array_prototype_chain_watchpoint_set
             .expect("arrays inherited no elements when the snapshot was taken");
         self.embed(self.runtime.array_prototype);
-        self.embed(watchpoint_set);
-        self.assume(Dependency::WatchpointSetValid(watchpoint_set));
+        self.assume_watchpoint_set_valid(watchpoint_set);
+    }
+
+    pub(super) fn assume_watchpoint_set_valid(&mut self, set: CellId) {
+        self.embed(set);
+        self.assume(Dependency::WatchpointSetValid(set));
     }
 
     /// Makes the code depend on `dependency` (see `Op::AssumeValid`) from
@@ -280,9 +284,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 // NB: While the watchpoint set is valid, the prototype holds
                 //     the object in the property, which needs no load.
                 if let Some(watchpoint) = entry.prototype_property_watchpoint {
-                    self.embed(watchpoint);
                     self.embed(expected);
-                    self.assume(Dependency::WatchpointSetValid(watchpoint));
+                    self.assume_watchpoint_set_valid(watchpoint);
                     return self.constant(bits);
                 }
                 self.load_constant_named(holder, offset, expected)
@@ -336,9 +339,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         } else {
             self.emit_checked(Op::CheckString, &[value], None);
         }
-        self.embed(method.watchpoint);
         self.embed(method.method);
-        self.assume(Dependency::WatchpointSetValid(method.watchpoint));
+        self.assume_watchpoint_set_valid(method.watchpoint);
         let bits = self.boxed_object(method.method);
         if let Some(intrinsic) = method.intrinsic {
             self.intrinsics.insert(bits, intrinsic);
@@ -956,8 +958,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             // NB: While the watchpoint set is valid, the accessor of the
             //     prototype keeps the function, which needs no check.
             if let Some(watchpoint) = first.prototype_property_watchpoint {
-                self.embed(watchpoint);
-                self.assume(Dependency::WatchpointSetValid(watchpoint));
+                self.assume_watchpoint_set_valid(watchpoint);
                 return None;
             }
             let address = self.cell_address(holder);

@@ -2134,9 +2134,6 @@ pub struct RuntimeInfo {
     pub map_iterator_next: Option<CellId>,
     pub set_iterator_next: Option<CellId>,
     pub string_iterator_next: Option<CellId>,
-    /// The boxed @@iterator symbol and the function at that key on
-    /// %String.prototype%, protected by string_iteration_watchpoint_set.
-    pub string_iterator_method: Option<(u64, CellId)>,
     /// The watchpoint set of the realm of the compiled code that stays valid
     /// while its array iterators have no `return` method, if it was valid.
     /// Code that depends on it must list it in
@@ -2144,13 +2141,9 @@ pub struct RuntimeInfo {
     pub array_iterator_return_watchpoint_set: Option<CellId>,
     /// Likewise for String iterators when the snapshot saw string iteration.
     pub string_iterator_return_watchpoint_set: Option<CellId>,
-    /// The watchpoint set of the realm of the compiled code that stays valid
-    /// while strings are iterated with its builtin iterators, if they were
-    /// (see `strings_are_iterated_with_builtin_iterators()` in the
-    /// runtime), and only if the snapshot saw string iteration or calls of
-    /// the builtin. Code that depends on it must list it in
-    /// `CompiledCode::embedded_cells`.
-    pub string_iteration_watchpoint_set: Option<CellId>,
+    /// The realm's builtin string iteration methods if the snapshot saw
+    /// string iteration or calls of the builtin and the watchpoint was valid.
+    pub string_iteration: Option<StringIterationSnapshot>,
     /// Likewise while Maps, Sets and their iterators are iterated with its
     /// builtin iterators, and array iterators as themselves (see
     /// `maps_are_iterated_with_builtin_iterators()` and the like in the
@@ -3020,6 +3013,15 @@ impl DerefMut for SnapshotWriter<'_> {
     fn deref_mut(&mut self) -> &mut Snapshot {
         self.snapshot
     }
+}
+
+/// The boxed @@iterator symbol and the builtin at that key on %String.prototype%.
+/// Code using these must embed the watchpoint and depend on its validity.
+#[derive(Debug, Clone, Copy)]
+pub struct StringIterationSnapshot {
+    pub symbol: u64,
+    pub method: CellId,
+    pub watchpoint: CellId,
 }
 
 /// The VM's strings of the results of `typeof`, as values.

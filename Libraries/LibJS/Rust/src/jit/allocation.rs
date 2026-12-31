@@ -213,7 +213,10 @@ pub fn allocation_infos<'d>(
         slow_path: jit_function_address!(libjs_jit_allocate_array),
     };
 
-    let rope_image = rope_image(vm, snapshot).unwrap_or_default();
+    let part = vm.single_latin1_character_string(b' ');
+    let rope = heap.allocate(|_| RopeString::new(part, part));
+    let rope_image =
+        string_image(snapshot, rope, &[ROPE_STRING_LHS_OFFSET, ROPE_STRING_RHS_OFFSET]).unwrap_or_default();
     let rope = RopeAllocationInfo {
         allocator: address(heap.local_free_list_of(RopeString::CLASS)),
         cell_size: size(size_of::<RopeString>()),
@@ -227,7 +230,8 @@ pub fn allocation_infos<'d>(
         slow_path: jit_function_address!(libjs_jit_concatenate_strings),
     };
 
-    let substring_image = substring_image(vm, snapshot).unwrap_or_default();
+    let substring = heap.allocate(|_| Substring::new(part, 0, 1));
+    let substring_image = string_image(snapshot, substring, &[SUBSTRING_SOURCE_OFFSET]).unwrap_or_default();
     let substring = SubstringAllocationInfo {
         allocator: address(heap.local_free_list_of(Substring::CLASS)),
         cell_size: size(size_of::<Substring>()),
@@ -256,26 +260,14 @@ fn header_of<T: Extends<CellHeader>>(cell: Gc<T>) -> Gc<CellHeader> {
     cell.upcast()
 }
 
-/// The image of a new rope string, with null halves.
-fn rope_image(vm: &Vm, snapshot: &mut SnapshotWriter) -> Option<CellImage> {
-    let half = vm.single_latin1_character_string(b' ');
-    let rope = vm.heap().allocate(|_| RopeString::new(half, half));
-    let image = cell_image(snapshot, rope, size_of::<RopeString>())?;
+/// The image of a deferred string with its child pointers cleared.
+fn string_image<T>(snapshot: &mut SnapshotWriter, string: Gc<T>, children: &[usize]) -> Option<CellImage> {
+    let image = cell_image(snapshot, string, size_of::<T>())?;
     // NB: A snapshot that had no room for the words does not have all of them (see `Snapshot::is_complete()`).
     if snapshot.is_complete() {
-        clear_bytes(&mut snapshot[image.words], ROPE_STRING_LHS_OFFSET, 4);
-        clear_bytes(&mut snapshot[image.words], ROPE_STRING_RHS_OFFSET, 4);
-    }
-    Some(image)
-}
-
-/// The image of a new substring, with its source cleared.
-fn substring_image(vm: &Vm, snapshot: &mut SnapshotWriter) -> Option<CellImage> {
-    let source = vm.single_latin1_character_string(b' ');
-    let substring = vm.heap().allocate(|_| Substring::new(source, 0, 1));
-    let image = cell_image(snapshot, substring, size_of::<Substring>())?;
-    if snapshot.is_complete() {
-        clear_bytes(&mut snapshot[image.words], SUBSTRING_SOURCE_OFFSET, 4);
+        for &offset in children {
+            clear_bytes(&mut snapshot[image.words], offset, 4);
+        }
     }
     Some(image)
 }
