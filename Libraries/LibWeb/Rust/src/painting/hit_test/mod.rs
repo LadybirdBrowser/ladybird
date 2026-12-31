@@ -15,6 +15,7 @@ use crate::css::css_pixels::{CssPixelPoint, CssPixelRect};
 use crate::css::style::fast_hash::FastMap;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::space::{PagePoint, PageRect, PlacedContext};
+use crate::svg::stroke_style::StrokeSpace;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,14 +65,11 @@ pub mod svg_hit_area {
 /// reaches it, and the committed path keeps it for as long as the stroke keeps its style.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SvgStrokeHitRegion {
-    style: libgfx_rust::path::StrokeStyle,
+    pub(crate) style: libgfx_rust::path::StrokeStyle,
+    pub(crate) space: StrokeSpace,
 }
 
 impl SvgStrokeHitRegion {
-    pub fn new(style: libgfx_rust::path::StrokeStyle) -> Self {
-        Self { style }
-    }
-
     /// How far past the path its stroke can reach.
     pub fn outset(&self) -> f32 {
         let mut factor = 1.0f32;
@@ -81,11 +79,11 @@ impl SvgStrokeHitRegion {
         if self.style.cap_style == libgfx_rust::CapStyle::Square {
             factor = factor.max(std::f32::consts::SQRT_2);
         }
-        self.style.thickness / 2.0 * factor
+        self.style.thickness * self.space.greatest_length_scale() / 2.0 * factor
     }
 
     pub fn contains(&self, path: &crate::layout::fragment_tree::CommittedSvgPath, x: f32, y: f32) -> bool {
-        path.stroke_with_style_contains(&self.style, x, y)
+        path.stroke_contains_point(self, x, y)
     }
 }
 

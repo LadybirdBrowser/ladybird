@@ -238,8 +238,6 @@ pub(crate) fn ctm(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<
     //    then return null.
     // NB: We require committed box data for the current element and each of its ancestors up to the element ctm
     //     transforms to, which also excludes geometry in resource-only subtrees such as masks, clip paths, and patterns.
-    let host = host_of(main_thread, element)?;
-    let slot = layout_node(main_thread, host, element)?;
 
     // 3. Let ctm be a matrix determined based on what the current element is:
     // -> the current element is the outermost svg element
@@ -255,15 +253,33 @@ pub(crate) fn ctm(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<
     //    property).
     // NB: Like Blink and WebKit, the coordinate space of an svg element includes the transforms produced by its position
     //     and its viewBox attribute.
-    let outermost_svg_element = outermost_svg_element(element);
-    let target = if outermost_svg_element == Some(element) {
+    let target = if outermost_svg_element(element) == Some(element) {
         Some(element)
     } else {
         viewport_element(element)
     };
+    // 4. Return a newly created, detached DOMMatrix object that represents the same matrix as ctm.
+    transform_to_ancestor(main_thread, element, target?)
+}
+
+/// The transform from the coordinate space of `element` to that of its outermost svg element's SVG viewport, if both are
+/// rendered.
+pub(crate) fn transform_to_outermost_svg(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+) -> Option<AffineTransform> {
+    update_layout_if_needed_for_node(main_thread, element, UpdateLayoutReason::SVGGraphicsElementGetCTM);
+    transform_to_ancestor(main_thread, element, outermost_svg_element(element)?)
+}
+
+/// The transform from the coordinate space of `element` to that of `target`, itself or an SVG element around it that
+/// establishes an SVG viewport, as they were laid out last.
+fn transform_to_ancestor(main_thread: &MainThread<'_>, element: NodeRef, target: NodeRef) -> Option<AffineTransform> {
+    let host = host_of(main_thread, element)?;
+    let slot = layout_node(main_thread, host, element)?;
     // NB: The boxes are compared by their rows, as an SVG element has one box.
-    let outermost_slot = outermost_svg_element.and_then(|outermost| layout_node(main_thread, host, outermost));
-    let target_slot = layout_node(main_thread, host, target?);
+    let outermost_slot = outermost_svg_element(element).and_then(|outermost| layout_node(main_thread, host, outermost));
+    let target_slot = layout_node(main_thread, host, target);
 
     host.read_rows(forced_read(), false, |rows| {
         if !rows.paintable_row_is_populated(slot) {
@@ -294,7 +310,6 @@ pub(crate) fn ctm(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<
             ctm = multiply_affine(local_transform, ctm);
 
             if Some(current) == target_slot {
-                // 4. Return a newly created, detached DOMMatrix object that represents the same matrix as ctm.
                 return Some(ctm);
             }
             node = rows.node_parent_if_live(current);

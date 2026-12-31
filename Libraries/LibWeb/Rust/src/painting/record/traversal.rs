@@ -391,19 +391,29 @@ fn without_vector_image_ids(bytes: &[u8]) -> Vec<u8> {
     bytes
 }
 
-/// A digest of the scale that each space of the tree accumulates, or none without a tree.
+/// A digest of how the transform of each space of the tree, and what it accumulates to, scale and skew, or none without
+/// a tree.
 fn accumulated_scales_of(paint_state: &crate::painting::published_frame::PublishedPaintState) -> Option<u64> {
     use crate::painting::display_list::commands::SpatialNodeIndex;
-    use crate::painting::visual_context::IncludeVisualViewportTransform;
+    use crate::painting::visual_context::{IncludeVisualViewportTransform, SpatialData};
+    use libgfx_rust::AffineTransform;
     use std::hash::Hasher;
     let tree = paint_state.visual_context_tree.as_deref()?;
     let world_transforms = paint_state.unscrolled_world_transforms();
     let mut digest = crate::fast_hash::fast_hasher();
-    for index in 0..tree.spatial_nodes.len() {
-        let scale =
-            world_transforms.accumulated_2d_scale(SpatialNodeIndex(index as u32), IncludeVisualViewportTransform::No);
-        digest.write_u32(scale.width.to_bits());
-        digest.write_u32(scale.height.to_bits());
+    let mut write = |transform: AffineTransform| {
+        let skew = transform.a() * transform.c() + transform.b() * transform.d();
+        for value in [transform.x_scale(), transform.y_scale(), skew] {
+            digest.write_u32(value.to_bits());
+        }
+    };
+    for (index, node) in tree.spatial_nodes.iter().enumerate() {
+        let accumulated =
+            world_transforms.to_viewport_matrix(SpatialNodeIndex(index as u32), IncludeVisualViewportTransform::No);
+        write(accumulated.extract_2d_affine());
+        if let SpatialData::Transform(transform) = &node.data {
+            write(transform.matrix.extract_2d_affine());
+        }
     }
     Some(digest.finish())
 }

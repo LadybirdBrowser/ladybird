@@ -1,0 +1,15 @@
+14, 50: hit svg, in stroke: false
+16, 50: hit rect, in stroke: true
+24, 50: hit rect, in stroke: true
+26, 50: hit svg, in stroke: false
+70, 14: hit svg, in stroke: false
+70, 16: hit rect, in stroke: true
+70, 24: hit rect, in stroke: true
+70, 26: hit svg, in stroke: false
+scaled: svg, rect
+zoomed 28: hit svg, in stroke: false
+zoomed 32: hit rect, in stroke: true
+zoomed 48: hit rect, in stroke: true
+zoomed 52: hit svg, in stroke: false
+not rendered 10: in stroke: true
+not rendered 12: in stroke: false

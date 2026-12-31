@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/non-scaling-stroke-under-uneven-scale-ref.html">
+<meta name="fuzzy" content="maxDifference=0-1;totalPixels=0-10">
+<style>
+    body { margin: 0; }
+    svg { display: block; margin-bottom: 20px; overflow: visible; }
+    rect { vector-effect: non-scaling-stroke; fill: none; stroke: green; stroke-width: 10px; }
+    .outer { transform: scale(2, 1); transform-origin: 0 0; }
+</style>
+<svg width="200" height="100" viewBox="0 0 10 10" preserveAspectRatio="none"><rect x="1" y="2" width="5" height="6"/></svg>
+<svg width="200" height="100"><g transform="scale(2 .5)"><rect x="10" y="40" width="50" height="120" stroke-dasharray="20 20"/></g></svg>
+<svg width="200" height="100" viewBox="0 0 10 10" preserveAspectRatio="none"><rect x="1" y="2" width="5" height="6" style="stroke: url(#half) red"/><linearGradient id="half" gradientUnits="userSpaceOnUse" x2="10"><stop offset=".5" stop-color="green"/><stop offset=".5" stop-color="blue"/></linearGradient></svg>
+<svg class="outer" width="100" height="100"><rect x="10" y="20" width="50" height="60"/></svg>
+<svg width="100" height="50" viewBox="0 0 10 10" preserveAspectRatio="none" style="zoom: 2; margin-bottom: 10px"><rect x="1" y="2" width="5" height="6"/></svg>

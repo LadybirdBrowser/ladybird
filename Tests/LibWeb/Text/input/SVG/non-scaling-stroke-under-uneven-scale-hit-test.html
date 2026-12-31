@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    svg { display: block; }
+    rect { vector-effect: non-scaling-stroke; fill: none; stroke: green; stroke-width: 10px; }
+</style>
+<svg id="svg" width="200" height="100" viewBox="0 0 10 10" preserveAspectRatio="none"><g><rect id="rect" x="1" y="2" width="5" height="6"/></g></svg>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // The stroke covers x 15 to 25 on the left and y 15 to 25 at the top.
+        for (const [x, y] of [[14, 50], [16, 50], [24, 50], [26, 50], [70, 14], [70, 16], [70, 24], [70, 26]]) {
+            const point = new DOMPoint(x / 20, y / 10);
+            println(`${x}, ${y}: hit ${document.elementFromPoint(x, y).id}, in stroke: ${rect.isPointInStroke(point)}`);
+        }
+        svg.firstElementChild.setAttribute("transform", "scale(.5 2)");
+        println(`scaled: ${document.elementFromPoint(70 / 2, 24 * 2 - 1).id}, ${document.elementFromPoint(35, 44).id}`);
+        svg.firstElementChild.removeAttribute("transform");
+        svg.style.zoom = 2;
+        for (const x of [28, 32, 48, 52]) {
+            const point = new DOMPoint(x / 40, 5);
+            println(`zoomed ${x}: hit ${document.elementFromPoint(x, 100).id}, in stroke: ${rect.isPointInStroke(point)}`);
+        }
+        rect.style.display = "none";
+        for (const x of [10, 12])
+            println(`not rendered ${x}: in stroke: ${rect.isPointInStroke(new DOMPoint(x, 5))}`);
+    });
+</script>

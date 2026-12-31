@@ -6,7 +6,8 @@
 
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_pixels::{CssPixels, FfiCssPixelSize};
-use libgfx_rust::{CapStyle, JoinStyle};
+use libgfx_rust::path::{Path, StrokeStyle};
+use libgfx_rust::{AffineTransform, CapStyle, FloatPoint, JoinStyle};
 
 /// The properties that shape the stroke of an SVG shape, in its user units.
 pub(crate) struct SvgStrokeStyle {
@@ -17,6 +18,88 @@ pub(crate) struct SvgStrokeStyle {
     pub(crate) dash_array: Vec<f32>,
     pub(crate) dash_offset: f32,
     pub(crate) non_scaling_stroke: bool,
+}
+
+/// The space that a stroke is outlined in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum StrokeSpace {
+    /// The user space, where the lengths of the stroke are `length_scale` times what they are in its style.
+    User { length_scale: f32 },
+    /// The host coordinate space, which the transform maps the user space to.
+    Host(AffineTransform),
+}
+
+impl StrokeSpace {
+    pub(crate) const USER: Self = Self::User { length_scale: 1.0 };
+
+    /// The space of a stroke with the non-scaling-stroke vector effect, where `user_to_host` maps the user space to
+    /// the space of the outermost svg element, whose zoom is `zoom`.
+    /// https://svgwg.org/svg2-draft/painting.html#PaintingVectorEffects
+    pub(crate) fn of_non_scaling_stroke(user_to_host: AffineTransform, zoom: f32) -> Self {
+        let [a, b, c, d] = [user_to_host.a(), user_to_host.b(), user_to_host.c(), user_to_host.d()].map(|v| v / zoom);
+        let host = AffineTransform::new(a, b, c, d, 0.0, 0.0);
+        if host.inverse().is_none() {
+            return Self::USER;
+        }
+        // OPTIMIZATION: A transform that scales alike in all directions leaves a stroke's shape as it is, so there it's
+        //               enough to scale its lengths.
+        let (x_scale, y_scale) = (host.x_scale(), host.y_scale());
+        let tolerance = x_scale * y_scale * 0.0001;
+        if (x_scale * x_scale - y_scale * y_scale).abs() <= tolerance && (a * c + b * d).abs() <= tolerance {
+            return Self::User {
+                length_scale: 1.0 / (x_scale * y_scale).sqrt(),
+            };
+        }
+        Self::Host(host)
+    }
+
+    /// The most that a length of the stroke measures in user space, relative to what it is in its style.
+    pub(crate) fn greatest_length_scale(self) -> f32 {
+        match self {
+            Self::User { length_scale } => length_scale,
+            Self::Host(host) => host.inverse().map_or(1.0, |inverse| {
+                inverse.values[..4]
+                    .iter()
+                    .map(|value| value * value)
+                    .sum::<f32>()
+                    .sqrt()
+            }),
+        }
+    }
+
+    /// The outline of the stroke of `path`, which is in user space, as is the outline.
+    pub(crate) fn outline(self, path: &Path, style: &StrokeStyle) -> Path {
+        match self {
+            Self::User { length_scale: 1.0 } => path.stroke_to_fill(style),
+            Self::User { length_scale } => path.stroke_to_fill(&scale_stroke_lengths(style, length_scale)),
+            Self::Host(host) => {
+                let outline = path.copy_transformed(host.values).stroke_to_fill(style);
+                outline.copy_transformed(host.inverse().unwrap_or_default().values)
+            }
+        }
+    }
+
+    /// Whether the stroke of `path` contains the point (`x`, `y`), which are both in user space.
+    pub(crate) fn stroke_contains(self, path: &Path, style: &StrokeStyle, x: f32, y: f32) -> bool {
+        match self {
+            Self::User { length_scale: 1.0 } => path.stroke_contains(style, x, y),
+            Self::User { length_scale } => path.stroke_contains(&scale_stroke_lengths(style, length_scale), x, y),
+            Self::Host(host) => {
+                let point = host.map_point(FloatPoint { x, y });
+                path.copy_transformed(host.values)
+                    .stroke_contains(style, point.x, point.y)
+            }
+        }
+    }
+}
+
+fn scale_stroke_lengths(style: &StrokeStyle, scale: f32) -> StrokeStyle {
+    StrokeStyle {
+        thickness: style.thickness * scale,
+        dash_array: style.dash_array.iter().map(|dash| dash * scale).collect(),
+        dash_offset: style.dash_offset * scale,
+        ..style.clone()
+    }
 }
 
 /// The normalized diagonal of an SVG viewport of size `viewport`, which percentages of lengths that are neither
