@@ -52,13 +52,6 @@ Layout::Node* layout_node_for_committed_slot(Layout::BegunRead const& read, Layo
     return static_cast<Layout::Node*>(Layout::RustFFI::layout_row_paintable_layout_node_shell(arena.host(), &read, slot));
 }
 
-CSSPixelRect absolute_rect(Layout::Node const& node)
-{
-    CSSPixelRect rect;
-    Layout::RustFFI::layout_script_paintable_absolute_rect(node.document_host(), committed_row_slot(node), &rect);
-    return rect;
-}
-
 CSSPixelRect absolute_border_box_rect(Layout::Node const& node)
 {
     CSSPixelRect rect;
@@ -89,35 +82,6 @@ Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const& docume
     auto device_pixels_per_css_pixel = static_cast<float>(document.page().client().device_pixels_per_css_pixel());
     Layout::RustFFI::render_state_viewport_mapping(const_cast<DOM::Document&>(document).layout_node_arena().host(), read, device_pixels_per_css_pixel, &mapping);
     return mapping;
-}
-
-CSSPixelRect rect_to_viewport(Layout::Node const& node, CSSPixelRect const& rect, Layout::RustFFI::ViewportSpace space)
-{
-    if (!has_committed_box(node))
-        return {};
-    auto mapping = viewport_mapping(node.document());
-    CSSPixelRect result;
-    Layout::RustFFI::render_state_rect_to_viewport(node.document_host(), committed_row_slot(node), mapping, rect, space, &result);
-    return result;
-}
-
-CSSPixelRect visible_rect_in_containing_blocks(Layout::Node const& node, CSSPixelRect const& rect, Layout::RustFFI::ViewportSpace space)
-{
-    auto mapping = viewport_mapping(node.document());
-    CSSPixelRect visible;
-    Layout::RustFFI::render_state_visible_rect_in_containing_blocks(node.document_host(), committed_row_slot(node), mapping, rect, space, &visible);
-    return visible;
-}
-
-CSSPixelPoint point_to_page(Layout::Node const& node, CSSPixelPoint point, Layout::RustFFI::ViewportSpace space)
-{
-    if (!has_committed_box(node))
-        return {};
-    auto mapping = viewport_mapping(node.document());
-    CSSPixelPoint page_point;
-    if (!Layout::RustFFI::render_state_point_to_page(node.document_host(), committed_row_slot(node), mapping, point, space, &page_point))
-        return point;
-    return page_point;
 }
 
 Optional<String> grid_layout_json(Layout::Node const& node, UniqueNodeID container_node_id)

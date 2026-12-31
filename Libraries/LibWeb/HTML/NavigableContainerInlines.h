@@ -42,14 +42,6 @@ ReplicatedContainerState replicated_container_state(NavigableContainer&);
 // https://w3c.github.io/webappsec-permissions-policy/#algo-create-for-navigable
 PermissionsPolicy::PermissionsPolicy create_a_permissions_policy(GC::Ptr<NavigableContainer const>, URL::Origin const&);
 
-// The Hub process routes input over a navigable another process hosts by the rect of its container's content box
-// in the viewport of the local root, and tells that navigable the part of it the top-level viewport shows. Both
-// are reported whenever they change.
-void report_content_navigable_viewport_rect(NavigableContainer&, Layout::BegunRead const&);
-
-// Where the viewport of the content navigable lies in the document of the element, whose box is given. It covers the
-// content box, but for an embed or object element whose object-fit fits an <svg> document into that.
-CSSPixelRect content_navigable_viewport_rect(NavigableContainer const&, Layout::Node const&);
 // Takes the natural size of the <svg> document element of the document that an embed or object element shows in its
 // content navigable, which that document's layout works out. Its members are empty if that document element is no
 // <svg>.

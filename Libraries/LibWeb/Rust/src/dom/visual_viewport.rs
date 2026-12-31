@@ -28,7 +28,6 @@ use super::node::NodeCell;
 use super::node_ref::NodeRef;
 use super::trace::WrappableMember;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint};
-use crate::layout::FfiCssPixelRect;
 use crate::painting::ffi::{render_state_has_visual_context_tree, update_visual_viewport_transform};
 use crate::painting::host::FfiVisualContextTreeInputs;
 use crate::painting::paint_changes::render_state_visual_context_request_full_rebuild;
@@ -439,25 +438,21 @@ pub(crate) fn map_to_layout_viewport(
 }
 
 /// Maps `rect` from the layout viewport of `document` to its visual viewport.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_map_rect_from_layout_viewport(document: &NodeCell, rect: &mut FfiCssPixelRect) {
-    // SAFETY: Guaranteed by the caller.
-    let mapped = unsafe { visual_viewport_of(document) }.transform().map_rect(FloatRect {
-        x: rect.x.to_float(),
-        y: rect.y.to_float(),
-        width: rect.width.to_float(),
-        height: rect.height.to_float(),
-    });
-    *rect = FfiCssPixelRect {
-        x: CssPixels::nearest_value_for_f32(mapped.x),
-        y: CssPixels::nearest_value_for_f32(mapped.y),
-        width: CssPixels::nearest_value_for_f32(mapped.width),
-        height: CssPixels::nearest_value_for_f32(mapped.height),
-    };
+pub(crate) fn map_from_layout_viewport(cx: impl OnMainThread, document: &NodeCell, rect: CssPixelRect) -> CssPixelRect {
+    let mapped = DocumentVisualViewport::of(cx, document)
+        .transform()
+        .map_rect(FloatRect {
+            x: rect.x.to_float(),
+            y: rect.y.to_float(),
+            width: rect.width.to_float(),
+            height: rect.height.to_float(),
+        });
+    CssPixelRect::new(
+        CssPixels::nearest_value_for_f32(mapped.x),
+        CssPixels::nearest_value_for_f32(mapped.y),
+        CssPixels::nearest_value_for_f32(mapped.width),
+        CssPixels::nearest_value_for_f32(mapped.height),
+    )
 }
 
 /// Where the visual viewport of `document` is on its page, and its size.

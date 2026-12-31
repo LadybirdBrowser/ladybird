@@ -80,7 +80,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Platform/Timer.h>
@@ -2036,57 +2035,15 @@ void LocalNavigable::initialize_stand_in(RemoteNavigable& remote_navigable, Sess
     remote_navigable.set_provisional_navigable(*this);
 }
 
-CSSPixelRect LocalNavigable::to_page_rect(CSSPixelRect const& a_rect)
+CSSPixelRect LocalNavigable::to_page_rect(CSSPixelRect rect)
 {
-    auto rect = to_local_root_viewport_rect(a_rect);
-    if (!rect.has_value())
-        return { {}, a_rect.size() };
-    if (auto document = local_root()->active_document())
-        DOM::RustFFI::rust_dom_map_rect_from_layout_viewport(document.ptr(), &*rect);
-    return *rect;
+    DOM::RustFFI::rust_html_local_navigable_map_rect_to_page(this, &rect);
+    return rect;
 }
 
-CSSPixelPoint LocalNavigable::to_page_position(CSSPixelPoint a_position)
+CSSPixelPoint LocalNavigable::to_page_position(CSSPixelPoint position)
 {
-    auto rect = to_local_root_viewport_rect({ a_position, { 0, 0 } });
-    if (!rect.has_value())
-        return {};
-    if (auto document = local_root()->active_document())
-        DOM::RustFFI::rust_dom_map_rect_from_layout_viewport(document.ptr(), &*rect);
-    return rect->location();
-}
-
-Optional<CSSPixelRect> LocalNavigable::to_local_root_viewport_rect(CSSPixelRect rect)
-{
-    if (is_local_root())
-        return rect;
-
-    Array corners { rect.top_left(), rect.top_right(), rect.bottom_left(), rect.bottom_right() };
-    auto points = corners.span().slice(0, rect.size() == CSSPixelSize {} ? 1 : corners.size());
-    for (GC::Ptr<LocalNavigable> ancestor = this; ancestor && !ancestor->is_local_root();) {
-        if (!ancestor->container())
-            return {};
-        // Each container's box is the caller's own read of its document's render state.
-        Layout::ForcedReadScope read { ancestor->container()->document() };
-        auto const* layout_node = ancestor->container()->layout_node(read);
-        if (!layout_node || !Painting::has_committed_box(*layout_node))
-            return {};
-
-        auto offset = content_navigable_viewport_rect(*ancestor->container(), *layout_node).location();
-        for (auto& point : points)
-            point = Painting::rect_to_viewport(*layout_node, { point.translated(offset), {} }, Layout::RustFFI::ViewportSpace::LayoutViewport).location();
-
-        auto parent = ancestor->parent();
-        ancestor = parent ? &as<LocalNavigable>(*parent) : nullptr;
-    }
-
-    auto top_left = points.first();
-    auto bottom_right = points.first();
-    for (auto point : points.slice(1)) {
-        top_left = { min(top_left.x(), point.x()), min(top_left.y(), point.y()) };
-        bottom_right = { max(bottom_right.x(), point.x()), max(bottom_right.y(), point.y()) };
-    }
-    return CSSPixelRect { top_left, { bottom_right.x() - top_left.x(), bottom_right.y() - top_left.y() } };
+    return to_page_rect({ position, {} }).location();
 }
 
 void LocalNavigable::set_viewport_size_for_next_frame(CSSPixelSize size)

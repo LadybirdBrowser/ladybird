@@ -236,7 +236,7 @@ public:
     void reset_navigation_or_history_update_rate_limit_for_testing();
 
     CSSPixelPoint to_page_position(CSSPixelPoint);
-    CSSPixelRect to_page_rect(CSSPixelRect const&);
+    CSSPixelRect to_page_rect(CSSPixelRect);
 
     CSSPixelPoint viewport_scroll_offset() const { return m_viewport_scroll_offset; }
     CSSPixelRect viewport_rect() const { return { m_viewport_scroll_offset, m_viewport_size }; }
@@ -438,8 +438,6 @@ private:
     void commit_unrecorded_frame(Layout::BegunRead const&, DOM::Document&, Compositor::SealedPresentation);
     Compositor::SealedPresentation seal_presentation(Layout::BegunRead const&, DOM::Document&, PaintConfig const&, bool records_display_list);
     void finish_recording_in_flight(RecordingInFlight&, Layout::RustFFI::FfiRecordingLanding, bool presented_other_scroll_offsets);
-
-    Optional<CSSPixelRect> to_local_root_viewport_rect(CSSPixelRect);
 
     virtual void continue_navigation_in_active_document_agent(PreparedNavigation) override;
 
