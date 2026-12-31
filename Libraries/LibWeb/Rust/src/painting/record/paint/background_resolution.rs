@@ -885,7 +885,7 @@ fn resolve_layers<'a, O: Observer>(
                     ComputedLayerSize::LengthPercentage { x, y } => (x.is_none(), y.is_none()),
                     _ => (false, false),
                 };
-                if size_x_is_auto {
+                if size_x_is_auto && layer.repeat_y == repetition::ROUND {
                     image_rect_size.width =
                         image_rect_size
                             .height
@@ -894,7 +894,7 @@ fn resolve_layers<'a, O: Observer>(
                                 concrete_image_size.height,
                             ));
                 }
-                if size_y_is_auto {
+                if size_y_is_auto && layer.repeat_x == repetition::ROUND {
                     image_rect_size.height =
                         image_rect_size
                             .width
