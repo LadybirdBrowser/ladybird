@@ -15,7 +15,7 @@ use smallvec::SmallVec;
 
 use crate::css::css_pixels::CssPixels;
 use crate::css::media_list::MediaList;
-use crate::css::parser::query_parser::{FfiMediaEnvironment, source_size_in_pixels};
+use crate::css::parser::query_parser::{MediaEnvironment, source_size_in_pixels};
 use crate::css::style::sheet_input::{media_features, media_queries_match};
 use crate::dom::bindings;
 use crate::dom::bindings::OnMainThread;
@@ -392,7 +392,7 @@ fn parse_a_sizes_attribute(
     let features = media_features(node.document());
     Some(source_size_in_pixels(
         sizes.as_units().into(),
-        FfiMediaEnvironment::new(features.as_ref()).borrow(),
+        MediaEnvironment::new(features.as_ref()),
         auto_width,
     ))
 }

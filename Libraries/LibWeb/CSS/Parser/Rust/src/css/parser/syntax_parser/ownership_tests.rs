@@ -1054,7 +1054,7 @@ fn media_mutation_preserves_live_owners_and_shared_snapshots() {
     assert_eq!(text(&media), utf16("all, print"));
     let retained = media.clone();
     let shared = media.share();
-    assert!(media.evaluate(crate::css::parser::query_parser::FfiMediaEnvironment::new(None).borrow()));
+    assert!(media.evaluate(crate::css::parser::query_parser::MediaEnvironment::new(None)));
     assert!(retained.matches());
     assert!(!shared.matches());
     assert!(matches!(

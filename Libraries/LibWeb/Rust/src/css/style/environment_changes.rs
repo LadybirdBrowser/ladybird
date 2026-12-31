@@ -23,7 +23,7 @@ use super::style_nodes::node_for_style_node;
 use super::tree::StyleNodeID;
 use crate::animations::rendering_trace::note_rendering_trace_event;
 use crate::css::custom_property_registration::invalidate_registered_initial_values_for_viewport_change;
-use crate::css::parser::query_parser::FfiSteadyViewport;
+use crate::css::parser::query_parser::SteadyViewport;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
 use crate::dom::cssom_view::{forced_read, viewport_rect};
 use crate::dom::element_core::{
@@ -137,7 +137,7 @@ pub extern "C" fn rust_css_viewport_size_was_set(document: EntryNode<'_>, previo
 
     let core = document.document_core();
     let style = style_of(&document);
-    let is_steady = |steady: &Cell<FfiSteadyViewport>| {
+    let is_steady = |steady: &Cell<SteadyViewport>| {
         document.window().is_some()
             && steady
                 .get()
@@ -213,7 +213,7 @@ fn restyle_readers_of_viewport(main_thread: &mut MainThread<'_>, document: NodeR
 pub extern "C" fn rust_css_style_follows_viewport(document: EntryNode<'_>, read: &BegunRead) -> bool {
     let (mut main_thread, document) = document.enter();
     let style = style_of(&document);
-    style.steady_viewport_for_media_rules.get() != FfiSteadyViewport::EVERYWHERE
+    style.steady_viewport_for_media_rules.get() != SteadyViewport::EVERYWHERE
         || holds_live_element(&mut main_thread, &style.elements_with_viewport_dependent_style)
         || document
             .document_core()
@@ -228,7 +228,7 @@ pub fn begin_evaluation_of_media_query_lists(cx: impl OnMainThread, document: &N
     if needs_evaluation {
         style_of(&document)
             .steady_viewport_for_media_query_lists
-            .set(FfiSteadyViewport::EVERYWHERE);
+            .set(SteadyViewport::EVERYWHERE);
     }
     needs_evaluation
 }
@@ -244,7 +244,7 @@ pub(super) fn evaluate_media_rules(main_thread: &mut MainThread<'_>, document: N
     document.document_core().set_needs_media_rule_evaluation(false);
     style_of(&document)
         .steady_viewport_for_media_rules
-        .set(FfiSteadyViewport::EVERYWHERE);
+        .set(SteadyViewport::EVERYWHERE);
     evaluate_media_queries_of_sheets(main_thread, document);
     if forget_matching_dark_color_scheme_query(document) {
         request_document_repaint(main_thread, document, DisplayListInvalidation::PaintCommands);

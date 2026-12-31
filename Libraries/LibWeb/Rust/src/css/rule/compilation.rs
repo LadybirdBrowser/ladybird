@@ -8,7 +8,7 @@ use super::read::RuleRef;
 use super::{NativeRule, NativeRuleList, NativeRuleType};
 use crate::css::container_conditions::ContainerConditionsData;
 use crate::css::ffi_support::FfiUtf16View;
-use crate::css::parser::query_parser::{FfiMediaEnvironment, MediaEnvironment};
+use crate::css::parser::query_parser::MediaEnvironment;
 use crate::css::style_sheet::NativeStyleSheet;
 use std::rc::Rc;
 
@@ -242,10 +242,10 @@ fn style_sheet_visit_compilation(
     sheet: &NativeStyleSheet,
     rule_identity: u64,
     purpose: NativeCompilationPurpose,
-    environment: FfiMediaEnvironment<'_>,
+    environment: MediaEnvironment<'_>,
     host: CompilationHost<'_>,
 ) {
-    visit_compilation(sheet, rule_identity, purpose, environment.borrow(), host, None);
+    visit_compilation(sheet, rule_identity, purpose, environment, host, None);
 }
 
 #[derive(Clone, Copy)]
@@ -261,7 +261,7 @@ pub(crate) enum Compilation<'a> {
 pub(crate) unsafe fn style_sheet_compile(
     sheet: &NativeStyleSheet,
     target: Compilation<'_>,
-    environment: FfiMediaEnvironment<'_>,
+    environment: MediaEnvironment<'_>,
     host: CompilationHost<'_>,
     publication: &NativeStylePublication,
 ) {
@@ -275,14 +275,14 @@ pub(crate) unsafe fn style_sheet_compile(
     if let Compilation::Insertion(insertion) = target {
         let successor = insertion.successor(|id| publisher.host().published_rules().contains(publisher.sheet(), id));
         let publisher = publisher.before(successor);
-        visit_insertion(insertion, environment.borrow(), host, Some(&publisher));
+        visit_insertion(insertion, environment, host, Some(&publisher));
         publisher.finish();
     } else {
         visit_list(
             sheet.rules(),
             sheet,
             &CompilationContext::default(),
-            environment.borrow(),
+            environment,
             host,
             Some(&publisher),
         );
@@ -344,7 +344,7 @@ pub(crate) fn compile_shared_contents(
 /// Compile `sheet`, a user agent sheet, into the rules the process keeps, unless the process already did: the documents
 /// of the process read those rather than each recording them. A user agent sheet has no import, no scope and declares no
 /// transition.
-pub(crate) fn user_agent_style_sheet_publish(sheet: &NativeStyleSheet, environment: FfiMediaEnvironment<'_>) {
+pub(crate) fn user_agent_style_sheet_publish(sheet: &NativeStyleSheet, environment: MediaEnvironment<'_>) {
     if crate::render_state::process_style().has_user_agent_sheet(sheet.identity()) {
         return;
     }
@@ -357,7 +357,7 @@ pub(crate) fn user_agent_style_sheet_publish(sheet: &NativeStyleSheet, environme
         sheet,
         0,
         NativeCompilationPurpose::Rules,
-        environment.borrow(),
+        environment,
         compilation,
         Some(&publisher),
     );
@@ -371,11 +371,10 @@ pub(crate) fn user_agent_style_sheet_publish(sheet: &NativeStyleSheet, environme
 unsafe fn replace_selectors(
     sheet: &NativeStyleSheet,
     rule_identity: u64,
-    environment: FfiMediaEnvironment<'_>,
+    environment: MediaEnvironment<'_>,
     host: CompilationHost<'_>,
     publication: &NativeStylePublication,
 ) {
-    let environment = environment.borrow();
     // SAFETY: Guaranteed by the caller.
     let publisher = unsafe { Publisher::new(publication) };
     let mut path = Vec::new();
@@ -586,7 +585,7 @@ mod tests {
             inner_width: width,
             ..Default::default()
         };
-        visit(FfiMediaEnvironment::new(Some(&features)).borrow())
+        visit(MediaEnvironment::new(Some(&features)))
     }
 
     fn media_at(sheet: &NativeStyleSheet, path: &[usize]) -> MediaList {
@@ -1116,11 +1115,11 @@ mod tests {
         let mut namespaces = 0;
         rules.for_each_namespace(|_| namespaces += 1);
         assert_eq!(namespaces, 1);
-        let environment = FfiMediaEnvironment::new(None);
+        let environment = MediaEnvironment::new(None);
         let mut media_state = crate::css::style_sheet::NativeMediaEvaluationState::default();
         assert!(
             !source
-                .evaluate_media_queries(environment.borrow(), &mut media_state, &mut |_, _| {})
+                .evaluate_media_queries(environment, &mut media_state, &mut |_, _| {})
                 .any_changed
         );
         assert!(!rules.is_materialized());
@@ -1144,7 +1143,7 @@ mod tests {
         });
         assert!(
             !source
-                .evaluate_media_queries(environment.borrow(), &mut media_state, &mut |_, _| {})
+                .evaluate_media_queries(environment, &mut media_state, &mut |_, _| {})
                 .any_changed
         );
     }
@@ -1224,17 +1223,16 @@ mod tests {
             host: host.host(),
             sheet: compiled_sheet,
         };
-        let environment = FfiMediaEnvironment::new(None);
-        let borrowed_environment = environment.borrow();
+        let environment = MediaEnvironment::new(None);
         let mut media_state = crate::css::style_sheet::NativeMediaEvaluationState::default();
         assert!(
             !source
-                .evaluate_media_queries(borrowed_environment, &mut media_state, &mut |_, _| {})
+                .evaluate_media_queries(environment, &mut media_state, &mut |_, _| {})
                 .any_changed
         );
         assert!(
             !source
-                .evaluate_media_queries(borrowed_environment, &mut media_state, &mut |_, _| {})
+                .evaluate_media_queries(environment, &mut media_state, &mut |_, _| {})
                 .any_changed
         );
         let mut layers = Vec::<Vec<u16>>::new();
@@ -1247,7 +1245,7 @@ mod tests {
             ]
         );
         let mut conditions = 0_usize;
-        source.visit_conditions(borrowed_environment, true, &mut |_, matches| {
+        source.visit_conditions(environment, true, &mut |_, matches| {
             assert!(matches);
             conditions += 1;
         });
@@ -1637,9 +1635,9 @@ mod tests {
             visit_rule: &visit,
         };
         if let Some(insertion) = insertion {
-            visit_insertion(insertion, FfiMediaEnvironment::new(None).borrow(), callbacks, None);
+            visit_insertion(insertion, MediaEnvironment::new(None), callbacks, None);
         } else {
-            style_sheet_visit_compilation(sheet, identity, purpose, FfiMediaEnvironment::new(None), callbacks);
+            style_sheet_visit_compilation(sheet, identity, purpose, MediaEnvironment::new(None), callbacks);
         }
         collection.rules.into_inner()
     }

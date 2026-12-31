@@ -62,8 +62,8 @@ impl DocumentMediaSnapshot {
     }
 
     /// The snapshot as the resolver reads a media environment, borrowing from it.
-    pub(super) fn environment(&self) -> crate::css::parser::query_parser::FfiMediaEnvironment<'_> {
-        crate::css::parser::query_parser::FfiMediaEnvironment::new(self.features.as_ref())
+    pub(super) fn environment(&self) -> crate::css::parser::query_parser::MediaEnvironment<'_> {
+        crate::css::parser::query_parser::MediaEnvironment::new(self.features.as_ref())
     }
 
     /// What lengths resolve against for a document without styled elements.
@@ -199,8 +199,6 @@ impl DocumentFunctionSnapshot {
         inputs.custom_functions = bridge::FfiHostHandle::default();
         inputs.custom_function_count = 0;
         let media_environment = media.environment();
-        // SAFETY: The environment points into the media snapshot, which outlives the evaluation.
-        let media_environment = media_environment.borrow();
         for &caller_scope in self.caller_scopes.values() {
             if self.scope_functions.contains_key(&caller_scope) {
                 continue;
@@ -328,7 +326,7 @@ pub(super) fn engine_resolution_context<'a>(
     inheritance_store: Option<&'a CustomPropertyStore>,
     registry: &'a crate::css::custom_properties::CustomPropertyRegistry,
     attributes: Option<&'a SubstitutionAttributes<'a>>,
-    media_environment: &'a crate::css::parser::query_parser::FfiMediaEnvironment<'a>,
+    media_environment: crate::css::parser::query_parser::MediaEnvironment<'a>,
     style_query: Option<&'a crate::css::cascaded_properties::StyleQueryInputs>,
     functions: Option<&'a PreparedCustomFunctions<'a>>,
 ) -> CascadeResolutionContext<'a> {
@@ -922,7 +920,7 @@ impl RetainedState {
             inheritance_store,
             registry,
             attributes.as_ref(),
-            &media_environment,
+            media_environment,
             style_query.as_ref(),
             functions.as_ref(),
         );
@@ -1120,7 +1118,7 @@ impl RetainedState {
             inheritance_store,
             registry,
             attributes.as_ref(),
-            &media_environment,
+            media_environment,
             style_query.as_ref(),
             functions.as_ref(),
         );
@@ -1279,7 +1277,7 @@ pub(super) fn substitute_against_stores(
         inheritance_store,
         registry: Some(registry_ref),
         parse_context: Some(&parse_context),
-        media_environment: Some(&media_environment),
+        media_environment: Some(media_environment),
         attribute_names_are_ascii_case_insensitive: attributes
             .is_some_and(|attributes| attributes.names_are_ascii_case_insensitive),
         style_query_inputs: inputs.style_query,
