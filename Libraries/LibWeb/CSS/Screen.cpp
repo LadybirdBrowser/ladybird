@@ -7,6 +7,7 @@
 
 #include <LibGfx/Rect.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
@@ -27,6 +28,13 @@ static HTML::Window& window_from_abi(void* window)
 
 void web_css_screen_area(void* window, bool available, i32* x, i32* y, i32* width, i32* height)
 {
+    // INTEROP: The specification gives a window that is in no navigable the area of the output device too, but all
+    //          of it is zero in other engines.
+    auto navigable = window_from_abi(window).navigable();
+    if (!navigable || navigable->has_been_destroyed()) {
+        *x = *y = *width = *height = 0;
+        return;
+    }
     auto& page = window_from_abi(window).page();
     auto area = available ? page.web_exposed_available_screen_area() : page.web_exposed_screen_area();
     *x = area.x().to_int();
