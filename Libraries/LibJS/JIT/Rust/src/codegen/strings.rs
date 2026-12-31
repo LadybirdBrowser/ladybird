@@ -22,6 +22,7 @@ use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::TypeofKind;
 use crate::ir::value;
+use crate::snapshot::Intrinsic;
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Deferred strings use the storage word for their parts until they resolve.
@@ -519,6 +520,50 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(super) fn emit_load_string_code_unit_node(&mut self, node: NodeId) {
         let (string, index, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
         self.emit_string_code_unit(string, index, output, None);
+    }
+
+    /// Read a substring of a flat string without calling out of the
+    /// loop. The index is in bounds, so adding the start gives an index
+    /// in the source. Keep both arguments for the helper if the source
+    /// is deferred or a code point may need a second unit.
+    pub(super) fn emit_substring_read(&mut self, intrinsic: Intrinsic, helper: u64) {
+        let layout = self.runtime.layout;
+        let fallback = self.masm.new_label();
+        let done = self.masm.new_label();
+        let scratch = self.pinned.scratch;
+        let source = M::ARGUMENT_GPRS[3];
+        let index = M::ARGUMENT_GPRS[4];
+        let unit = M::RETURN_GPRS[0];
+
+        self.emit_unbox_cell(source, M::ARGUMENT_GPRS[1]);
+        self.masm.load8(
+            scratch,
+            &Address::new(source, layout.primitive_string_is_interned as i32),
+        );
+        self.masm
+            .and32_imm(scratch, scratch, u32::from(layout.primitive_string_deferred_kind_mask));
+        self.masm.branch32_imm(
+            Condition::NotEqual,
+            scratch,
+            i32::from(layout.primitive_string_deferred_kind_substring),
+            fallback,
+        );
+
+        self.masm
+            .load32(index, &Address::new(source, layout.substring_start as i32));
+        self.masm.add32(index, index, M::ARGUMENT_GPRS[2]);
+        self.emit_load_compressed_cell(source, &Address::new(source, layout.substring_source as i32));
+        self.emit_string_code_unit(source, index, unit, Some(fallback));
+        if intrinsic == Intrinsic::StringCodePointAt {
+            self.masm.and32_imm(scratch, unit, 0xfc00);
+            self.masm.branch32_imm(Condition::Equal, scratch, 0xd800, fallback);
+        }
+        self.masm.jump(done);
+
+        self.masm.bind(fallback);
+        self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
+        self.masm.call_absolute(helper);
+        self.masm.bind(done);
     }
 
     /// Advance a String iterator over a cached character without calling

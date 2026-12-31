@@ -2220,6 +2220,15 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.masm.call_absolute(self.runtime.to_boolean);
             }
             Op::CallIntrinsic {
+                intrinsic: intrinsic @ (Intrinsic::StringCodeUnitAt | Intrinsic::StringCodePointAt),
+            } if self.runtime.layout.primitive_string_deferred_kind_substring != 0 => {
+                let helper = (self.runtime.helper_calls.0)(*intrinsic);
+                if helper == 0 {
+                    return Err(CompileFailure::MissingRuntimeHelper { opcode: None });
+                }
+                self.emit_substring_read(*intrinsic, helper);
+            }
+            Op::CallIntrinsic {
                 intrinsic: Intrinsic::StringFromWideCodeUnit,
             } if self.runtime.layout.fly_string_cache != 0 => {
                 let helper = (self.runtime.helper_calls.0)(Intrinsic::StringFromWideCodeUnit);

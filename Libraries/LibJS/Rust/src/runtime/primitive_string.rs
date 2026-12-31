@@ -152,6 +152,11 @@ pub struct Substring {
 
 const _: () = assert!(size_of::<Substring>() == 16);
 
+pub(crate) const SUBSTRING_SOURCE_OFFSET: usize =
+    core::mem::offset_of!(Substring, base.storage) + core::mem::offset_of!(SubstringParts, source);
+pub(crate) const SUBSTRING_START_OFFSET: usize =
+    core::mem::offset_of!(Substring, base.storage) + core::mem::offset_of!(SubstringParts, code_unit_offset);
+
 // SAFETY: The characters hold no cells.
 libgc_api::trace_fields!(unsafe InlineString { base; untraced: characters });
 
