@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<audio controls></audio>
+<video controls></video>
+<script>
+    test(() => {
+        for (const media of document.querySelectorAll("audio, video")) {
+            println(media.localName);
+            internals.getShadowRoot(media).querySelector(".mute-button").click();
+            println(`muted before removal: ${media.muted}`);
+
+            media.controls = false;
+            internals.gc();
+            media.volume = 0.25;
+            media.controls = true;
+            internals.gc();
+
+            const root = internals.getShadowRoot(media);
+            const mute = root.querySelector(".mute-button");
+            println(`low volume icon: ${mute.classList.contains("low")}`);
+            println(`SVG clip path: ${mute.querySelector("#muted-clip") instanceof SVGClipPathElement}`);
+            println(`fullscreen button: ${!!root.querySelector(".fullscreen-button")}`);
+            mute.click();
+            println(`muted after click: ${media.muted}`);
+        }
+    });
+</script>

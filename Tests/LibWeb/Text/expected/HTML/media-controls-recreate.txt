@@ -1,0 +1,12 @@
+audio
+muted before removal: true
+low volume icon: true
+SVG clip path: true
+fullscreen button: false
+muted after click: false
+video
+muted before removal: true
+low volume icon: true
+SVG clip path: true
+fullscreen button: true
+muted after click: false
