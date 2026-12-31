@@ -347,6 +347,15 @@ void Page::update_focused_navigable(GC::Ptr<HTML::Navigable> navigable)
 {
     invalidate_compositor_keyboard_scroll_state();
     GC::Ptr<HTML::Navigable> previously_focused_navigable = m_focused_navigable.ptr();
+    if (previously_focused_navigable != navigable) {
+        // Keyup goes to the new focus, which may be outside the chain the key scrolled.
+        for (auto previous = previously_focused_navigable; previous; previous = previous->parent()) {
+            auto* local = as_if<HTML::LocalNavigable>(*previous);
+            if (!local)
+                break;
+            local->release_held_scroll_key();
+        }
+    }
     m_focused_navigable = navigable;
     for (auto const& root : local_roots())
         root->set_needs_repaint();

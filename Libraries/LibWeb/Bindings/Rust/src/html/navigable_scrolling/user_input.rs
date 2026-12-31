@@ -11,13 +11,9 @@ use core::ptr::NonNull;
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
 use libcompositing_rust::scrolling::ScrollAnimationKind;
 use libcompositing_rust::scrolling::scroll_snap_selection::SnapSelectionStrategyType;
-use libweb_rust::dom::cssom_view::{KeyScroll, ScrollBox, ScrollLayoutUpdate};
-use libweb_rust::dom::node::NodeCell;
-use smallvec::SmallVec;
+use libweb_rust::dom::cssom_view::{KeyScroll, ScrollBox};
 
-use super::{
-    NavigableScrolling, ScrollBehavior, ScrollKind, UserScrollGestureHold, UserScrollInput, on_main_thread, point,
-};
+use super::{NavigableScrolling, ScrollBehavior, ScrollKind, UserScrollGestureHold, UserScrollInput, point};
 
 // FIXME: Implement scroll by line and by page instead of approximating the behavior of other browsers.
 const ARROW_KEY_SCROLL_DISTANCE: i64 = 100;
@@ -36,52 +32,6 @@ impl Drop for LentHold<'_> {
             ..input
         });
     }
-}
-
-/// The boxes of the layout of `document` that a key scrolls.
-struct KeyScrollBoxes<'a> {
-    scrolling: &'a NavigableScrolling,
-    document: &'a NodeCell,
-    scroll_target: Option<&'a NodeCell>,
-}
-
-impl<'a> KeyScrollBoxes<'a> {
-    fn layout_box(&self, node: &NodeCell) -> Option<ScrollBox<'a>> {
-        ScrollBox::of_node(on_main_thread(), self.document, node)
-    }
-
-    /// The box of the scroll target, or of the document where it has none, with the layout brought up to date.
-    fn layout_box_keys_scroll_from(&self) -> Option<ScrollBox<'a>> {
-        cssom_view_update_layout(self.document);
-        self.scroll_target
-            .and_then(|target| self.layout_box(target))
-            .or_else(|| self.layout_box(self.document))
-    }
-
-    /// The first box of the scroll chain of a continued scroll step by `delta` from the box keys scroll that the step
-    /// moves.
-    fn scrolling_box_for_key_input(&self, delta: CssPixelPoint) -> Option<ScrollBox<'a>> {
-        let target = self.layout_box_keys_scroll_from()?;
-        self.scrolling
-            .scroll_chain_for_continued_scroll_step(target, delta)
-            .into_iter()
-            .find(|scrolling_box| {
-                self.scrolling
-                    .continued_scroll_step_moves(*scrolling_box, delta, ScrollAnimationKind::Keyboard)
-            })
-    }
-
-    /// The viewport is the last scroller a key scrolls. It is not offered a scroll that a box inside it keeps to itself.
-    fn viewport_is_in_scroll_chain_for_key_input(&self, delta: CssPixelPoint) -> bool {
-        let Some(target) = self.layout_box_keys_scroll_from() else {
-            return true;
-        };
-        box_ending_scroll_chain(target, delta).is_none_or(ScrollBox::is_viewport)
-    }
-}
-
-fn cssom_view_update_layout(document: &NodeCell) {
-    libweb_rust::dom::cssom_view::update_layout_for_scroll(on_main_thread(), document, ScrollLayoutUpdate::KeyScroll);
 }
 
 // https://drafts.csswg.org/css-overscroll-1/#overscroll-behavior-properties
@@ -135,20 +85,6 @@ impl NavigableScrolling {
         drop(hold);
     }
 
-    /// The boxes a continued scroll step is offered to, from the innermost. Each box is measured from where its user
-    /// scroll of the given kind in flight is headed, as the step that continues that scroll measures it, so a box
-    /// already headed for its extent passes the step on to an ancestor. No box around the box ending the scroll chain
-    /// is offered the step, and neither is a viewport whose visual viewport pans by it.
-    fn scroll_chain_for_continued_scroll_step<'a>(
-        &self,
-        target: ScrollBox<'a>,
-        delta: CssPixelPoint,
-    ) -> SmallVec<[ScrollBox<'a>; 8]> {
-        containing_block_chain(target, box_ending_scroll_chain(target, delta))
-            .take_while(|scrolling_box| !scrolling_box.is_viewport() || !self.visual_viewport_pans_by(delta))
-            .collect()
-    }
-
     fn visual_viewport_pans_by(&self, delta: CssPixelPoint) -> bool {
         let Some(document) = self.active_document() else {
             return false;
@@ -180,123 +116,97 @@ impl NavigableScrolling {
         })
     }
 
-    /// The default action of a key that scrolls `document`, the active document, from `scroll_target`, where nothing
-    /// else takes the key.
+    /// The default action of a key that scrolls the active document from `start`, where nothing else takes the key.
+    /// Returns false if the step should pass on to the document around it.
     pub(super) fn scroll_for_key(
         &self,
-        document: &NodeCell,
-        scroll_target: Option<&NodeCell>,
+        start: ScrollBox<'_>,
+        viewport: ScrollBox<'_>,
         key: u32,
         scroll: KeyScroll,
-    ) {
-        let boxes = KeyScrollBoxes {
-            scrolling: self,
-            document,
-            scroll_target,
-        };
+        can_pass_on: bool,
+    ) -> bool {
         let arrow = CssPixels::from_integer(ARROW_KEY_SCROLL_DISTANCE);
         let zero = CssPixels::default();
         let extent = CssPixels::from_raw(i32::MAX);
-        match scroll {
-            KeyScroll::Up => self.scroll_by_for_key_input(&boxes, key, point(zero, -arrow)),
-            KeyScroll::Down => self.scroll_by_for_key_input(&boxes, key, point(zero, arrow)),
-            KeyScroll::Left => self.scroll_by_for_key_input(&boxes, key, point(-arrow, zero)),
-            KeyScroll::Right => self.scroll_by_for_key_input(&boxes, key, point(arrow, zero)),
-            KeyScroll::PageUp => self.scroll_by_page_for_key_input(&boxes, key, true),
-            KeyScroll::PageDown => self.scroll_by_page_for_key_input(&boxes, key, false),
-            // https://drafts.csswg.org/css-scroll-snap-1/#scroll-types
-            // Scrolling to the beginning or end is an absolute scroll.
-            KeyScroll::ToTheBeginning => self.scroll_to_extent_for_key_input(&boxes, key, -extent),
-            KeyScroll::ToTheEnd => self.scroll_to_extent_for_key_input(&boxes, key, extent),
-        }
-    }
-
-    fn scroll_by_for_key_input(&self, boxes: &KeyScrollBoxes<'_>, key: u32, delta: CssPixelPoint) {
-        let intent = SnapSelectionStrategyType::Direction;
-        let _key_holds_boxes_it_scrolls = self.hold_scroll_gesture_until_key_release(key, intent);
-        if let Some(target) = boxes.layout_box_keys_scroll_from()
-            && let Some(scrolling_box) = self
-                .scroll_chain_for_continued_scroll_step(target, delta)
-                .into_iter()
-                .find(|scrolling_box| {
-                    self.continued_scroll_step_moves(*scrolling_box, delta, ScrollAnimationKind::Keyboard)
-                })
-            && self.perform_a_scroll_step_for_key_input(scrolling_box, delta, intent, false)
-        {
-            return;
-        }
-        if !boxes.viewport_is_in_scroll_chain_for_key_input(delta) {
-            return;
-        }
-        self.scroll_viewport_by_delta(
-            delta,
-            ScrollBehavior::Smooth,
-            ScrollKind::Relative,
-            ScrollAnimationKind::Keyboard,
-        );
-    }
-
-    fn scroll_by_page_for_key_input(&self, boxes: &KeyScrollBoxes<'_>, key: u32, backward: bool) {
-        let intent = SnapSelectionStrategyType::EndPositionAndDirection;
-        let _key_holds_boxes_it_scrolls = self.hold_scroll_gesture_until_key_release(key, intent);
-        let direction = CssPixels::from_integer(if backward { -1 } else { 1 });
-        if let Some(scrolling_box) = boxes.scrolling_box_for_key_input(point(CssPixels::default(), direction)) {
-            let delta = point(CssPixels::default(), direction * scrolling_box.page_scroll_distance());
-            if self.continued_scroll_step_moves(scrolling_box, delta, ScrollAnimationKind::Keyboard)
-                && self.perform_a_scroll_step_for_key_input(scrolling_box, delta, intent, true)
-            {
-                return;
-            }
-        }
-        let Some(viewport) = boxes.layout_box(boxes.document) else {
-            return;
+        let direction = match scroll {
+            KeyScroll::Up => point(zero, -arrow),
+            KeyScroll::Down => point(zero, arrow),
+            KeyScroll::Left => point(-arrow, zero),
+            KeyScroll::Right => point(arrow, zero),
+            KeyScroll::PageUp => point(zero, CssPixels::from_integer(-1)),
+            KeyScroll::PageDown => point(zero, CssPixels::from_integer(1)),
+            KeyScroll::ToTheBeginning => point(zero, -extent),
+            KeyScroll::ToTheEnd => point(zero, extent),
         };
-        let delta = point(CssPixels::default(), direction * viewport.page_scroll_distance());
-        if !boxes.viewport_is_in_scroll_chain_for_key_input(delta) {
-            return;
-        }
-        self.scroll_viewport_by_delta(
-            delta,
-            ScrollBehavior::Smooth,
-            ScrollKind::Relative,
-            ScrollAnimationKind::Keyboard,
-        );
-    }
-
-    fn scroll_to_extent_for_key_input(&self, boxes: &KeyScrollBoxes<'_>, key: u32, delta_y: CssPixels) {
-        let intent = SnapSelectionStrategyType::EndPosition;
-        let _key_holds_boxes_it_scrolls = self.hold_scroll_gesture_until_key_release(key, intent);
-        let delta = point(CssPixels::default(), delta_y);
-        if let Some(scrolling_box) = boxes.scrolling_box_for_key_input(delta)
-            && self.perform_a_snapped_scroll_for_key_input(scrolling_box, delta, intent, ScrollKind::Absolute, false)
-        {
-            return;
-        }
-        if let Some(scroll_target) = boxes.scroll_target {
-            cssom_view_update_layout(boxes.document);
-            if let Some(target) = boxes.layout_box(scroll_target)
-                && self
-                    .scroll_containing_block_chain_smoothly(
-                        target,
-                        box_ending_scroll_chain(target, delta),
-                        delta,
-                        ScrollKind::Absolute,
-                        ScrollAnimationKind::Keyboard,
-                    )
-                    .is_some()
-            {
-                return;
+        let end = box_ending_scroll_chain(start, direction);
+        // Offer the step to the first box it moves, from the innermost. Each box is measured from where its keyboard
+        // scroll in flight is headed, as the step that continues that scroll measures it, so a box already headed for
+        // its extent passes the step on to an ancestor. No box around the box ending the chain is offered the step.
+        let moves =
+            |scrolling_box| self.continued_scroll_step_moves(scrolling_box, direction, ScrollAnimationKind::Keyboard);
+        let mut scrolling_box = containing_block_chain(start, end)
+            .take_while(|scrolling_box| !scrolling_box.is_viewport())
+            .find(|scrolling_box| moves(*scrolling_box));
+        // The viewport is the last scroller in this document. It's not offered a step that a box inside it keeps to
+        // itself, or one that pans the visual viewport.
+        if scrolling_box.is_none() {
+            if end.is_some_and(|end| !end.is_viewport()) {
+                return true;
+            }
+            if !self.visual_viewport_pans_by(direction) {
+                if moves(viewport) {
+                    scrolling_box = Some(viewport);
+                } else if can_pass_on && end.is_none() && box_ending_scroll_chain(viewport, direction).is_none() {
+                    return false;
+                }
             }
         }
-        if !boxes.viewport_is_in_scroll_chain_for_key_input(delta) {
-            return;
+
+        let is_page = matches!(scroll, KeyScroll::PageUp | KeyScroll::PageDown);
+        // https://drafts.csswg.org/css-scroll-snap-1/#scroll-types
+        // Common examples of absolute scrolls include:
+        //   * homing operations such as the Home/End keys
+        let (kind, intent) = match scroll {
+            KeyScroll::ToTheBeginning | KeyScroll::ToTheEnd => {
+                (ScrollKind::Absolute, SnapSelectionStrategyType::EndPosition)
+            }
+            KeyScroll::PageUp | KeyScroll::PageDown => {
+                (ScrollKind::Relative, SnapSelectionStrategyType::EndPositionAndDirection)
+            }
+            _ => (ScrollKind::Relative, SnapSelectionStrategyType::Direction),
+        };
+        let _key_holds_boxes_it_scrolls = self.hold_scroll_gesture_until_key_release(key, intent);
+        let delta_for = |scrolling_box: ScrollBox<'_>| {
+            if is_page {
+                point(zero, direction.y * scrolling_box.page_scroll_distance())
+            } else {
+                direction
+            }
+        };
+        if let Some(scrolling_box) = scrolling_box {
+            let delta = delta_for(scrolling_box);
+            if kind == ScrollKind::Absolute {
+                if self.perform_a_snapped_scroll_for_key_input(scrolling_box, delta, intent, kind, false)
+                    || self
+                        .scroll_containing_block_chain_smoothly(start, end, delta, kind, ScrollAnimationKind::Keyboard)
+                        .is_some()
+                {
+                    return true;
+                }
+            } else if self.perform_a_scroll_step_for_key_input(scrolling_box, delta, intent, is_page) {
+                return true;
+            }
         }
-        self.scroll_viewport_by_delta(
-            delta,
-            ScrollBehavior::Smooth,
-            ScrollKind::Absolute,
-            ScrollAnimationKind::Keyboard,
-        );
+        if end.is_none_or(ScrollBox::is_viewport) {
+            self.scroll_viewport_by_delta(
+                delta_for(viewport),
+                ScrollBehavior::Smooth,
+                kind,
+                ScrollAnimationKind::Keyboard,
+            );
+        }
+        true
     }
 
     /// Scrolls by a wheel step from the box `start` that the compositor knows no scroller for, as a scroll from script
