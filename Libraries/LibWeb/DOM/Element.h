@@ -208,8 +208,6 @@ public:
     // https://fullscreen.spec.whatwg.org/#fullscreen-flag
     bool is_fullscreen_element() const { return m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_FULLSCREEN; }
 
-    bool is_picture_in_picture_element() const;
-
     // NB: Empty if the steps threw.
     Optional<Utf16String> outer_html() const;
     // NB: False if the steps threw.

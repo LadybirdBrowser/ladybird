@@ -42,7 +42,6 @@ enum class MediaReadyState : u8 {
 MediaReadyState media_ready_state(HTMLMediaElement const&);
 bool is_media_blocked(HTMLMediaElement const&);
 
-void pause_media(HTMLMediaElement&);
 
 CORSSettingAttribute media_cors_setting(HTMLMediaElement const&);
 bool media_data_is_cors_cross_origin(HTMLMediaElement const&);

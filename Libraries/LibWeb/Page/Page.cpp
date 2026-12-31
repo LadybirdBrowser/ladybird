@@ -40,7 +40,6 @@
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
-#include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/HistoryExecutor.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -60,7 +59,6 @@
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintFacts.h>
-#include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
@@ -98,7 +96,6 @@ Page::Page(GC::Ref<PageClient> client)
     : m_client(client)
     , m_state(*web_page_state_create(*this, client))
     , m_history_executor(GC::Heap::the().allocate<HTML::HistoryExecutor>(*this))
-    , m_picture_in_picture_controller(GC::Heap::the().allocate<PictureInPicture::PictureInPictureController>(*this))
     , m_hover_link(DOM::RustFFI::rust_page_hover_link_create())
 {
 }
@@ -186,7 +183,6 @@ void Page::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_top_level_traversable);
     visitor.visit(m_navigables_being_destroyed);
     visitor.visit(m_history_executor);
-    visitor.visit(m_picture_in_picture_controller);
     visitor.visit(m_client);
     visitor.visit(m_state);
     visitor.visit(m_find_in_page_session);
@@ -1803,6 +1799,26 @@ void Page::set_media_context_menu_playback_rate(double playback_rate)
     web_page_set_media_context_menu_playback_rate(state(), playback_rate);
 }
 
+void Page::set_has_picture_in_picture_support(bool has_support)
+{
+    web_page_set_has_picture_in_picture_support(state(), has_support);
+}
+
+void Page::did_open_picture_in_picture_window(Gfx::IntSize window_size)
+{
+    web_page_did_open_picture_in_picture_window(state(), window_size);
+}
+
+void Page::picture_in_picture_window_did_resize(Gfx::IntSize window_size)
+{
+    web_page_picture_in_picture_window_did_resize(state(), window_size);
+}
+
+void Page::picture_in_picture_window_did_close(bool pause_video)
+{
+    web_page_picture_in_picture_window_did_close(state(), pause_video);
+}
+
 // The browser's controls over a Picture-in-Picture window keep the controls of the player that its page shows up while
 // they are hovered or pressed, as the player's own controls do.
 void Page::set_picture_in_picture_window_controls_in_use(bool in_use)
@@ -2151,6 +2167,8 @@ void web_page_client_disconnect_virtual_gamepad(PageClient&, Gamepad::GamepadHan
 void web_page_client_virtual_gamepad_received_rumble_effects(PageClient&, Gamepad::GamepadHandle, void* context, void (*receive)(void* context, ReadonlySpan<Gamepad::ReceivedDualRumbleEffect>, ReadonlySpan<Gamepad::ReceivedTriggerRumbleEffect>));
 void web_page_client_received_message_from_web_ui(PageClient&, FlatPtr name, void* context, WebDriver::JSONCloneSteps);
 void web_page_client_request_fullscreen(PageClient&, FullscreenClientRequest, HTML::CrossProcessId const*, Fullscreen::RequestType);
+void web_page_client_page_did_exit_picture_in_picture(PageClient&);
+void web_page_client_page_did_change_picture_in_picture_video_size(PageClient&, Gfx::IntSize const&);
 void web_page_client_request_geolocation(PageClient&, GeolocationClientRequest, u64 id, DOM::Document&);
 void web_page_client_request_spell_check(PageClient&, FlatPtr text, GC::Cell& request, void (*on_answer)(GC::Cell*, ReadonlySpan<SpellingError>));
 void web_page_client_request_writing_suggestion(PageClient&, FlatPtr text, u32 caret_offset, GC::Cell& request, void (*on_answer)(GC::Cell*, SuggestionABI const*));
@@ -2356,6 +2374,16 @@ void web_page_client_received_message_from_web_ui(PageClient& page_client, FlatP
     }
 
     page_client.received_message_from_web_ui(Utf16String::from_raw(name), data.release_value());
+}
+
+void web_page_client_page_did_exit_picture_in_picture(PageClient& page_client)
+{
+    page_client.page_did_exit_picture_in_picture();
+}
+
+void web_page_client_page_did_change_picture_in_picture_video_size(PageClient& page_client, Gfx::IntSize const& video_size)
+{
+    page_client.page_did_change_picture_in_picture_video_size(video_size);
 }
 
 void web_page_client_request_fullscreen(PageClient& page_client, FullscreenClientRequest request, HTML::CrossProcessId const* navigable_id, Fullscreen::RequestType request_type)

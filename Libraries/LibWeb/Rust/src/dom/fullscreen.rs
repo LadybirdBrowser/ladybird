@@ -30,7 +30,6 @@ use super::dispatch::EVENT_INIT_COMPOSED;
 use super::element_core::ELEMENT_EXTRA_FULLSCREEN;
 use super::element_core::ELEMENT_EXTRA_FULLSCREEN_WEBKIT_REQUEST;
 use super::hooks;
-use super::hooks::FullscreenStep;
 use super::node::NodeCell;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNullableNodeRef;
@@ -47,6 +46,7 @@ use crate::dom::document::is_fully_active;
 use crate::dom::node_class::NodeClassId;
 use crate::html::dialog;
 use crate::html::iframe;
+use crate::html::media_controls::is_picture_in_picture_element;
 use crate::html::navigable_container::{container_of_node_navigable, top_level_document};
 use crate::html::popover;
 use crate::page;
@@ -130,7 +130,7 @@ pub(crate) fn fullscreen_flag(element: NodeRef) -> bool {
     has_flag(element, ELEMENT_EXTRA_FULLSCREEN)
 }
 
-/// Sets or unsets the fullscreen flag of `element`, and has C++ respond where that changes.
+/// Sets or unsets the fullscreen flag of `element`.
 fn set_fullscreen_flag(main_thread: &mut MainThread<'_>, element: NodeRef, value: bool) {
     if fullscreen_flag(element) == value {
         return;
@@ -140,7 +140,16 @@ fn set_fullscreen_flag(main_thread: &mut MainThread<'_>, element: NodeRef, value
     // NB: A fullscreen element is modal, as a dialog shown as modal is.
     let is_modal_dialog = element.class_id().is_a(NodeClassId::HTMLDialogElement) && dialog::is_modal(element);
     record_element_state_changed(element, FfiStateFact::Modal, value || is_modal_dialog);
-    hooks::fullscreen_step(main_thread, element, FullscreenStep::FullscreenFlagChanged, value);
+    // https://w3c.github.io/picture-in-picture/#fullscreen
+    // It is RECOMMENDED that when a Picture-in-Picture element's fullscreen flag is set, the user agent runs these
+    // steps:
+    // AD-HOC: These steps are from the overhaul proposed in https://github.com/w3c/picture-in-picture/pull/260.
+    if value && is_picture_in_picture_element(element) {
+        // 1. Let doc be the Picture-in-Picture element's node document.
+        // 2. Enqueue the following steps to doc's picture-in-picture parallel queue:
+        //    1. Run the exit Picture-in-Picture algorithm given doc and null.
+        (page::hooks().exit_picture_in_picture)(element.document().cell());
+    }
     if element.class_id().is_a(NodeClassId::HTMLMediaElement) {
         media_controls::fullscreen_flag_changed(main_thread, element);
     }
@@ -282,7 +291,7 @@ fn append_pending_fullscreen_event(
     events.elements.push(element);
     // SAFETY: Nothing borrows the kinds across a call out of this module.
     unsafe { &mut *events.kinds.get() }.push((event_type, request_type));
-    hooks::fullscreen_step(main_thread, document, FullscreenStep::RequestRenderingUpdate, false);
+    hooks::request_rendering_update(main_thread, document);
 }
 
 /// https://fullscreen.spec.whatwg.org/#run-the-fullscreen-steps
@@ -473,6 +482,14 @@ fn fully_exit_fullscreen(main_thread: &mut MainThread<'_>, document: NodeRef) {
 
     // 3. Exit fullscreen document.
     exit_fullscreen_without_promise(main_thread, document);
+}
+
+/// Fully exits fullscreen the node document of `element` if the element is its fullscreen element.
+pub fn fully_exit_fullscreen_of_element(cx: impl OnMainThread, element: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    if fullscreen_element(element.document()) == Some(element) {
+        fully_exit_fullscreen(&mut main_thread, element.document());
+    }
 }
 
 /// The fullscreen part of the removing steps of `removed_node`, an element.

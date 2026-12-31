@@ -65,7 +65,6 @@
 #include <LibWeb/HTML/HTMLOptGroupElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
-#include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -88,7 +87,6 @@
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/ScrollSnap.h>
-#include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/AttributeNames.h>
@@ -1003,11 +1001,6 @@ bool Element::is_focusable() const
 // Otherwise, if this element is slotted somewhere, it will return the slot.
 // Otherwise, it will return the parent or shadow host element of this element.
 //
-bool Element::is_picture_in_picture_element() const
-{
-    return document().picture_in_picture_element().ptr() == this;
-}
-
 // The slot case is specified in https://drafts.csswg.org/css-shadow-1/#slots-in-shadow-tree:
 // NOTE: A non-obvious result of assigning elements to slots is that they inherit from the slot they're assigned to.
 //       Their original light tree parent, and any deeper slots that their slot gets assigned to, don't affect

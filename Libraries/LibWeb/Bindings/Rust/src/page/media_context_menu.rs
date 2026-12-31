@@ -10,7 +10,7 @@ use ak::Utf16String;
 use core::cell::Cell;
 
 use libjs_rust::api::{Trace, Vm};
-use libweb_rust::dom::bindings::{self as dom_bindings, MediaFlag, MediaNumber, MediaStep, MediaSteps};
+use libweb_rust::dom::bindings::{self as dom_bindings, MediaFlag, MediaNumber, MediaSteps};
 use libweb_rust::dom::fullscreen;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -22,6 +22,7 @@ use crate::bindings::interface::{realm_of_node_document, with_temporary_executio
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::document_of;
 use crate::html::html_video_element::{can_enter_picture_in_picture, request_picture_in_picture_from_user_agent};
+use crate::picture_in_picture::picture_in_picture_controller::exit_picture_in_picture_without_promise;
 
 /// The unique ID of the element whose context menu the page last asked for, if any.
 #[derive(Default, Trace)]
@@ -142,7 +143,7 @@ fn run_action(vm: &Vm, element: DomNode, action: MediaContextMenuAction) {
         }
         MediaContextMenuAction::TogglePictureInPicture => {
             if is_picture_in_picture_element(element) {
-                dom_bindings::media_step(cx(), element.cell(), MediaStep::ExitPictureInPicture);
+                exit_picture_in_picture_without_promise(document_of(vm, element.cell()).cell());
             } else if element.class_id() == NodeClassId::HTMLVideoElement {
                 // The request is the page's own, so a page that has changed since the menu opened can still reject it.
                 request_picture_in_picture_from_user_agent(vm, &element);

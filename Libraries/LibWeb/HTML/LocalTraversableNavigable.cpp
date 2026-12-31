@@ -331,4 +331,25 @@ void LocalTraversableNavigable::visit_edges(Visitor& visitor)
     Base::visit_edges(visitor);
 }
 
+// Declared in Bindings/Rust/src/html/navigable.rs.
+extern "C" {
+LocalNavigable* web_html_local_navigable_open_picture_in_picture_window(LocalNavigable&, Gfx::IntSize const& video_size);
+void web_html_navigable_close_without_prompt(LocalNavigable&);
+}
+
+LocalNavigable* web_html_local_navigable_open_picture_in_picture_window(LocalNavigable& navigable, Gfx::IntSize const& video_size)
+{
+    WebViewHints hints;
+    hints.picture_in_picture_window = PictureInPictureWindowHints { .navigable_id = navigable.id(), .video_size = video_size };
+    auto new_web_view = navigable.page().client().page_did_request_new_web_view(ActivateTab::No, hints, navigable.id(), {}, TokenizedFeature::NoOpener::Yes, {});
+    if (!new_web_view.page)
+        return nullptr;
+    return LocalTraversableNavigable::create_for_new_web_view(move(new_web_view), nullptr, {}).ptr();
+}
+
+void web_html_navigable_close_without_prompt(LocalNavigable& navigable)
+{
+    as<LocalTraversableNavigable>(navigable).close_top_level_traversable(LocalTraversableNavigable::PromptToUnload::No);
+}
+
 }

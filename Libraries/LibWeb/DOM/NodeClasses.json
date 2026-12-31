@@ -50,7 +50,7 @@
                     "HTML::HTMLMarqueeElement": "shell",
                     "HTML::HTMLMediaElement": ["shell", "inlines", {
                         "HTML::HTMLAudioElement": "shell",
-                        "HTML::HTMLVideoElement": ["shell", "inlines"]
+                        "HTML::HTMLVideoElement": "shell"
                     }],
                     "HTML::HTMLMenuElement": "shell",
                     "HTML::HTMLMetaElement": "shell",

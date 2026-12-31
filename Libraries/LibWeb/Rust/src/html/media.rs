@@ -3025,13 +3025,6 @@ pub(crate) fn pause(main_thread: &mut MainThread<'_>, element: NodeRef) {
     pause_element(main_thread, element);
 }
 
-/// See [`pause`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_pause(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    pause(&mut main_thread, element);
-}
-
 fn dispatch_time_update_event(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let core = media_core(&element);
     core.set(MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER, true);

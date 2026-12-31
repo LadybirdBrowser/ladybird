@@ -47,13 +47,14 @@ use crate::html::input_shadow_tree::replace_all_text;
 use crate::html::key_input::is_key;
 use crate::html::media::{
     self, MEDIA_ENDED, MEDIA_MUTED, MEDIA_SEEKING, MEDIA_SHOWS_STATISTICS, buffered_ranges, current_time,
-    has_content_attribute, media_core, seekable_range, set_muted, set_volume, step,
+    has_content_attribute, media_core, seekable_range, set_muted, set_volume,
 };
 use crate::html::media_data::ops;
 use crate::html::media_presentation::{ElementTimer, Repeats};
 use crate::html::media_statistics;
 use crate::html::parser::{ParserScriptingMode, parse_html_fragment};
 use crate::html::window_hooks::request_animation_frame;
+use crate::page;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
 
@@ -245,7 +246,7 @@ fn should_expose_user_interface(main_thread: &mut MainThread<'_>, element: NodeR
         || hooks::scripting_is_disabled(main_thread, element)
 }
 
-pub(super) fn is_picture_in_picture_element(element: NodeRef) -> bool {
+pub(crate) fn is_picture_in_picture_element(element: NodeRef) -> bool {
     element.document().document_core().picture_in_picture_element() == Some(element)
 }
 
@@ -1126,7 +1127,7 @@ fn handle_event(main_thread: &mut MainThread<'_>, host: NodeRef, event: EventRef
             } else if is_at(Part::ExitPictureInPictureButton) {
                 // The placeholder of a video playing in Picture-in-Picture brings it back to the page.
                 if is_picture_in_picture_element(host) {
-                    step(main_thread, host, MediaStep::ExitPictureInPicture);
+                    (page::hooks().exit_picture_in_picture)(host.document().cell());
                 }
             } else if is_at(Part::StatisticsCopyButton) {
                 let text = media_statistics::as_text(&controls.state.statistics.borrow());

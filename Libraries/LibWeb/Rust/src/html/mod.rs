@@ -118,7 +118,7 @@ pub(crate) mod options_collection;
 pub(crate) mod output;
 pub(crate) mod parser;
 pub mod pickers;
-pub(crate) mod picture_in_picture_player;
+pub mod picture_in_picture_player;
 pub mod pointer_input;
 pub(crate) mod popover;
 pub(crate) mod presentational_hints;

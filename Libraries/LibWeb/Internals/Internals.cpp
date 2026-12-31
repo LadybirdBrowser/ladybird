@@ -86,7 +86,6 @@
 #include <LibWeb/Painting/Scrolling.h>
 #include <LibWeb/PermissionsAPI/PermissionStore.h>
 #include <LibWeb/PermissionsAPI/Permissions.h>
-#include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/ServiceWorker/ServiceWorker.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
@@ -682,16 +681,6 @@ static GC::Ref<WebIDL::Promise> is_known_hsts_host(HTML::Window& window, Utf16St
     return promise;
 }
 
-static Utf16String picture_in_picture_window_state(HTML::Window& window)
-{
-    auto const& controller = window.page().picture_in_picture_controller();
-    if (controller.is_waiting_for_window_to_open())
-        return "opening"_utf16;
-    if (controller.has_open_window())
-        return "open"_utf16;
-    return "none"_utf16;
-}
-
 static Utf16String dump_string_to_utf16(String const& string)
 {
     return Utf16String::from_utf8_without_validation(string.bytes_as_string_view());
@@ -1245,11 +1234,9 @@ bool web_internals_ingest_hsts_header(DOM::RustFFI::HookException*, HTML::Window
 WebIDL::Promise* web_internals_is_known_hsts_host(HTML::Window&, FlatPtr domain);
 void web_internals_copy_context_menu_image(HTML::Window&);
 void web_internals_set_autoplay_policy(FlatPtr policy);
-FlatPtr web_internals_picture_in_picture_window_state(HTML::Window&);
 bool web_internals_audio_capture_is_pending();
 bool web_internals_media_element_is_fetching(GC::Cell& element);
 u32 web_internals_camera_capture_stream_count();
-u64 web_internals_picture_in_picture_window_page_id(HTML::Window&);
 u64 web_internals_audio_capture_stream_count();
 void web_internals_tab_audibility_transitions(HTML::Window&, void* transitions, void (*append)(void*, FlatPtr));
 void web_internals_disconnect_media_server();
@@ -1642,11 +1629,6 @@ void web_internals_set_autoplay_policy(FlatPtr policy)
     set_autoplay_policy(Utf16String::from_raw(policy));
 }
 
-FlatPtr web_internals_picture_in_picture_window_state(HTML::Window& window)
-{
-    return picture_in_picture_window_state(window).into_raw();
-}
-
 bool web_internals_audio_capture_is_pending()
 {
     return Audio::ClientConnection::capture_is_pending_for_testing();
@@ -1660,13 +1642,6 @@ bool web_internals_media_element_is_fetching(GC::Cell& element)
 u32 web_internals_camera_capture_stream_count()
 {
     return Camera::ClientConnection::capture_stream_count_for_testing();
-}
-
-u64 web_internals_picture_in_picture_window_page_id(HTML::Window& window)
-{
-    auto picture_in_picture_window = window.page().picture_in_picture_controller().open_window();
-    VERIFY(picture_in_picture_window);
-    return picture_in_picture_window->traversable().active_document()->page().client().id().value();
 }
 
 u64 web_internals_audio_capture_stream_count()

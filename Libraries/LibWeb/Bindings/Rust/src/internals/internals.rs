@@ -421,11 +421,9 @@ unsafe extern "C" {
     fn web_internals_is_known_hsts_host(window: *mut c_void, domain: usize) -> *mut c_void;
     fn web_internals_copy_context_menu_image(window: *mut c_void);
     fn web_internals_set_autoplay_policy(policy: usize);
-    fn web_internals_picture_in_picture_window_state(window: *mut c_void) -> usize;
     safe fn web_internals_audio_capture_is_pending() -> bool;
     fn web_internals_media_element_is_fetching(element: *mut c_void) -> bool;
     safe fn web_internals_camera_capture_stream_count() -> u32;
-    fn web_internals_picture_in_picture_window_page_id(window: *mut c_void) -> u64;
     safe fn web_internals_audio_capture_stream_count() -> u64;
     fn web_internals_tab_audibility_transitions(
         window: *mut c_void,
@@ -3266,9 +3264,8 @@ impl Internals {
         Ok(())
     }
 
-    pub(crate) fn picture_in_picture_window_state(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the state.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_picture_in_picture_window_state(self.window.as_ptr())) })
+    pub(crate) fn picture_in_picture_window_state(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        Ok(PageState::of_document(&document(cx)).picture_in_picture.window_state())
     }
 
     pub(crate) fn audio_capture_is_pending(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
@@ -3319,9 +3316,12 @@ impl Internals {
         Ok(web_internals_camera_capture_stream_count())
     }
 
-    pub(crate) fn picture_in_picture_window_page_id(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
-        // SAFETY: The window is live.
-        Ok(unsafe { web_internals_picture_in_picture_window_page_id(self.window.as_ptr()) })
+    pub(crate) fn picture_in_picture_window_page_id(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<u64> {
+        let page = PageState::of_document(&document(cx));
+        Ok(page
+            .picture_in_picture
+            .window_page_id()
+            .expect("the test opened a window"))
     }
 
     pub(crate) fn audio_capture_stream_count(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u64> {

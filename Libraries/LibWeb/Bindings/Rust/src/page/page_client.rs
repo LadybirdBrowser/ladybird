@@ -7,6 +7,7 @@
 use core::ffi::c_void;
 
 use ak::{Span, Utf16String};
+use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{Root, Trace, Value, Vm};
 use liburl_rust::{RustUrl, Url};
@@ -106,6 +107,8 @@ unsafe extern "C" {
         navigable_id: &CrossProcessId,
         request_type: FullscreenRequestType,
     );
+    fn web_page_client_page_did_exit_picture_in_picture(page_client: *mut c_void);
+    fn web_page_client_page_did_change_picture_in_picture_video_size(page_client: *mut c_void, video_size: &IntSize);
     fn web_page_client_request_geolocation(
         page_client: *mut c_void,
         request: GeolocationClientRequest,
@@ -359,6 +362,17 @@ impl CppPageClient {
         };
         // SAFETY: The page client is live.
         unsafe { web_page_client_request_fullscreen(self.0.as_ptr(), request, &navigable_id, request_type) };
+    }
+
+    /// Closes the Picture-in-Picture window of the page.
+    pub(crate) fn page_did_exit_picture_in_picture(&self) {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_page_did_exit_picture_in_picture(self.0.as_ptr()) };
+    }
+
+    pub(crate) fn page_did_change_picture_in_picture_video_size(&self, video_size: IntSize) {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_page_did_change_picture_in_picture_video_size(self.0.as_ptr(), &video_size) };
     }
 
     pub(super) fn request_geolocation(&self, request: GeolocationClientRequest, id: u64, document: &CppDocument) {

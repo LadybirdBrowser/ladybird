@@ -120,6 +120,7 @@ use crate::navigation_timing::performance_navigation_timing::{
     NavigationTimingType, PerformanceNavigationTiming, create_the_navigation_timing_entry,
 };
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
+use crate::picture_in_picture::picture_in_picture_controller;
 use crate::resource_timing::performance_resource_timing::{CacheState, ResponseBodyInfoAbi};
 use crate::selection::selection::Selection;
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
@@ -1118,7 +1119,6 @@ unsafe extern "C" {
     fn web_dom_document_cookie_string(document: *mut c_void) -> usize;
     fn web_dom_document_receive_set_cookie_string(document: *mut c_void, set_cookie_string: usize);
     fn web_dom_document_set_design_mode(exception: *mut HookException, document: *mut c_void, value: usize) -> bool;
-    fn web_dom_document_picture_in_picture_enabled(document: *mut c_void) -> bool;
     fn web_dom_document_object(document: *mut c_void, which: DocumentObject) -> *mut c_void;
     fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_entry_document() -> *mut c_void;
@@ -1128,7 +1128,6 @@ unsafe extern "C" {
     fn web_dom_document_set_was_initial_about_blank_opened(document: *mut c_void);
     fn web_dom_document_set_page_showing(document: *mut c_void, value: bool);
     fn web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(document: *mut c_void);
-    fn web_dom_document_exit_picture_in_picture(document: *mut c_void, promise: *mut c_void);
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-url
@@ -1527,9 +1526,11 @@ pub(crate) fn all(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<R
 }
 
 /// https://w3c.github.io/picture-in-picture/#dom-document-pictureinpictureenabled
-pub(crate) fn picture_in_picture_enabled(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    // SAFETY: The node is a live document.
-    Ok(unsafe { web_dom_document_picture_in_picture_enabled(document_ptr(this)) })
+pub(crate) fn picture_in_picture_enabled(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(picture_in_picture_controller::picture_in_picture_enabled(&document_of(
+        cx.vm(),
+        this.cell(),
+    )))
 }
 
 /// https://svgwg.org/svg2-draft/struct.html#__svg__SVGDocument__rootElement
@@ -2303,12 +2304,10 @@ pub(crate) fn webkit_exit_fullscreen(this: &DomNode, cx: &BrandedCallContext<'_>
 /// https://w3c.github.io/picture-in-picture/#dom-document-exitpictureinpicture
 pub(crate) fn exit_picture_in_picture(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     promise: StoredPromise,
 ) -> WebIdlResult<()> {
-    let promise = promise.raw();
-    // SAFETY: The node is a live document, and the promise is live.
-    unsafe { web_dom_document_exit_picture_in_picture(document_ptr(this), promise.as_ptr().cast()) };
+    picture_in_picture_controller::exit_picture_in_picture(cx.vm(), document_of(cx.vm(), this.cell()), promise);
     Ok(())
 }
 

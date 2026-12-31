@@ -23,6 +23,8 @@ use crate::compositor::active_video_sink::{ActiveVideoSink, VideoFrameCounts};
 use crate::compositor::connection::CompositorConnection;
 use crate::css::css_enums::visibility;
 use crate::css::resolved_value::{has_committed_box, node_style};
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::dom::cssom_view::{host_of, layout_node};
@@ -504,14 +506,34 @@ pub extern "C" fn rust_html_media_document_visibility_changed(element: EntryNode
 
 /// Has `element`, a media element, follow that it became or no longer is the Picture-in-Picture element of its
 /// document.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_picture_in_picture_element_changed(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    media_controls::update(&mut main_thread, element);
+fn picture_in_picture_element_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    media_controls::update(main_thread, element);
     // NB: A Picture-in-Picture video stays on screen while its document is hidden, so it may keep the screen awake.
-    update_screen_wake_lock(&mut main_thread, element);
+    update_screen_wake_lock(main_thread, element);
     // Being the Picture-in-Picture element is part of a video's paint facts, apart from anything its controls change.
-    push_video_paint_facts(&mut main_thread, element);
+    push_video_paint_facts(main_thread, element);
+}
+
+/// Sets the Picture-in-Picture element of `document`, a video element, or none.
+pub(crate) fn set_picture_in_picture_element(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    element: Option<NodeRef>,
+) {
+    let old_element = document.document_core().picture_in_picture_element();
+    if old_element == element {
+        return;
+    }
+    document.document_core().set_picture_in_picture_element(element);
+    if let Some(old_element) = old_element {
+        record_element_state_changed(old_element, FfiStateFact::PictureInPicture, false);
+    }
+    if let Some(element) = element {
+        record_element_state_changed(element, FfiStateFact::PictureInPicture, true);
+    }
+    for changed_element in [old_element, element].into_iter().flatten() {
+        picture_in_picture_element_changed(main_thread, changed_element);
+    }
 }
 
 /// Has the new box of `video` paint what the element shows.

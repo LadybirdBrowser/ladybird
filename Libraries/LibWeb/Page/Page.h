@@ -222,7 +222,10 @@ public:
 
     HTML::HistoryExecutor& history_executor();
 
-    PictureInPicture::PictureInPictureController& picture_in_picture_controller() const { return *m_picture_in_picture_controller; }
+    void set_has_picture_in_picture_support(bool);
+    void did_open_picture_in_picture_window(Gfx::IntSize);
+    void picture_in_picture_window_did_resize(Gfx::IntSize);
+    void picture_in_picture_window_did_close(bool pause_video);
 
     GC::Ptr<HTML::Navigable> focused_navigable() const;
     GC::Ptr<HTML::LocalNavigable> hosted_focused_navigable() const;
@@ -612,7 +615,6 @@ private:
     HTML::VisibilityState m_system_visibility_state { HTML::VisibilityState::Hidden };
 
     GC::Ref<HTML::HistoryExecutor> m_history_executor;
-    GC::Ref<PictureInPicture::PictureInPictureController> m_picture_in_picture_controller;
 
     struct PendingScreenshot {
         Function<void(Compositor::ScreenshotResult)> on_frame;

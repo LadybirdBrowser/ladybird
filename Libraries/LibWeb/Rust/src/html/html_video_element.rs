@@ -14,7 +14,6 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::offset_of;
 use core::ptr::NonNull;
-use core::ptr::null_mut;
 
 use libgc_api::Trace;
 use libgc_api::Visitor;
@@ -46,7 +45,7 @@ use crate::dom::node_ref::RawNodeRef;
 use crate::dom::promise::{self, PromiseMember, PromiseRef, PromiseRoots};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
-use crate::dom::trace::WrappableMember;
+use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef, WrappableMember};
 use crate::editing::document_editing::WeakNode;
 use crate::html::decoded_image::DecodedImageDataRef;
 use crate::html::event_loop::task::TaskRetention;
@@ -76,6 +75,7 @@ use crate::html::media_presentation::{
 };
 use crate::html::presentational_hints::attribute;
 use crate::layout::used_values::OptionalCssPixels;
+use crate::page;
 use crate::painting::host::FfiNaturalSize;
 use crate::stage::MainThread;
 use ak::time::MonotonicTime;
@@ -105,7 +105,7 @@ struct VideoCore {
 
     load_event_delayer: RefCell<Option<DocumentLoadEventDelayer>>,
 
-    picture_in_picture_window: WrappableMember,
+    picture_in_picture_window: InterfaceObjectMember,
     pending_picture_in_picture_promises: RefCell<Vec<PromiseMember>>,
 
     /// The element whose frames this element shows in place of its own, such as in a Picture-in-Picture window.
@@ -153,8 +153,6 @@ pub struct VideoFrameCallbackMetadata {
 }
 
 unsafe extern "C" {
-    fn web_dom_document_increment_video_frame_request_callback_identifier(document: RawNodeRef) -> u32;
-
     fn web_dom_document_rendering_frame_interval_in_milliseconds(document: RawNodeRef) -> f64;
 }
 
@@ -196,7 +194,7 @@ impl RustPayload for VideoPayload {
                 representation: Cell::new(None),
                 represented_poster_frame: Cell::new(None),
                 load_event_delayer: RefCell::new(None),
-                picture_in_picture_window: WrappableMember::null(),
+                picture_in_picture_window: InterfaceObjectMember::null(),
                 pending_picture_in_picture_promises: RefCell::new(Vec::new()),
                 visual_source: NodeMember::null(),
                 visual_clones: RefCell::new(Vec::new()),
@@ -328,7 +326,7 @@ pub(crate) fn set_intrinsic_video_dimensions(
     //         Also, the spec is not explicit on whether to fire the event when the element is emptied, but the check
     //         for HAVE_NOTHING implies that it should not fire in that case. Therefore, skip the event if the
     //         dimensions are not available. This matches other browsers.
-    if dimensions.is_some() {
+    if let Some((width, height)) = dimensions {
         // the user agent must queue a media element task given the media element to fire an event named resize at the
         // media element.
         queue_a_media_element_task(
@@ -340,7 +338,7 @@ pub(crate) fn set_intrinsic_video_dimensions(
             },
         );
 
-        step(main_thread, video, MediaStep::VideoSizeDidChange);
+        (page::hooks().video_size_did_change)(video.cell(), width, height);
     }
 
     update_representation(main_thread, video);
@@ -633,8 +631,29 @@ pub(super) fn current_representation(main_thread: &mut MainThread<'_>, video: No
     VideoRepresentation::VideoFrame
 }
 
-pub(crate) fn picture_in_picture_window(video: NodeRef) -> Option<NonNull<c_void>> {
+pub(crate) fn picture_in_picture_window(video: NodeRef) -> Option<InterfaceObjectRef> {
     video_core(&video).picture_in_picture_window.get()
+}
+
+pub(crate) fn set_picture_in_picture_window(video: NodeRef, window: InterfaceObjectRef) {
+    video_core(&video).picture_in_picture_window.set(window);
+}
+
+pub(crate) fn has_pending_picture_in_picture_promise(video: NodeRef, promise: PromiseRef) -> bool {
+    video_core(&video)
+        .pending_picture_in_picture_promises
+        .borrow()
+        .iter()
+        .any(|pending_promise| pending_promise.get() == promise)
+}
+
+/// Removes `promise` from the pending ones of `video`. Answers whether it was one.
+pub(crate) fn take_pending_picture_in_picture_promise(video: NodeRef, promise: PromiseRef) -> bool {
+    let mut pending_promises = video_core(&video).pending_picture_in_picture_promises.borrow_mut();
+    let index = pending_promises
+        .iter()
+        .position(|pending_promise| pending_promise.get() == promise);
+    index.map(|index| pending_promises.remove(index)).is_some()
 }
 
 pub(crate) fn append_pending_picture_in_picture_promise(video: NodeRef, promise: PromiseRef) {
@@ -661,8 +680,8 @@ fn run_disable_picture_in_picture_steps(main_thread: &mut MainThread<'_>, video:
     // 2. If video is pictureInPictureElement, run the exit Picture-in-Picture algorithm.
     // AD-HOC: The overhaul proposed in https://github.com/w3c/picture-in-picture/pull/260 runs the exit algorithm on
     //         the picture-in-picture parallel queue, given the document and no promise.
-    if video.document().document_core().picture_in_picture_element() == Some(video) {
-        step(main_thread, video, MediaStep::ExitPictureInPicture);
+    if media_controls::is_picture_in_picture_element(video) {
+        (page::hooks().exit_picture_in_picture)(video.document().cell());
     }
 }
 
@@ -684,8 +703,10 @@ pub(crate) fn request_video_frame_callback(
     // 1. Let video be the HTMLVideoElement on which requestVideoFrameCallback is invoked.
     // 2. Increment video's ownerDocument's video frame request callback identifier by one.
     // 3. Let callbackId be video's ownerDocument's video frame request callback identifier
-    // SAFETY: The document is live.
-    let callback_id = unsafe { web_dom_document_increment_video_frame_request_callback_identifier(video.document()) };
+    let callback_id = video
+        .document()
+        .document_core()
+        .next_video_frame_request_callback_identifier();
 
     // AD-HOC: Callbacks are "fired the next time a frame is presented to the compositor", so to ensure we don't invoke
     //         the callback on a frame that was presented before the request, update the identifier here.
@@ -838,65 +859,6 @@ pub extern "C" fn rust_html_video_element_height(video: EntryNode<'_>) -> u32 {
     video_height(video)
 }
 
-/// Writes the natural size of the media of `video`, and answers whether it has one.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_natural_media_size(
-    video: EntryNode<'_>,
-    width: &mut u32,
-    height: &mut u32,
-) -> bool {
-    let (_, video) = video.enter();
-    let Some(dimensions) = video_core(&video).intrinsic_video_dimensions.get() else {
-        return false;
-    };
-    (*width, *height) = dimensions;
-    true
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_picture_in_picture_window(video: EntryNode<'_>) -> *mut c_void {
-    let (_, video) = video.enter();
-    picture_in_picture_window(video).map_or(null_mut(), NonNull::as_ptr)
-}
-
-/// # Safety
-///
-/// `window` must be a live PictureInPictureWindow.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_video_element_set_picture_in_picture_window(
-    video: EntryNode<'_>,
-    window: NonNull<c_void>,
-) {
-    let (_, video) = video.enter();
-    video_core(&video).picture_in_picture_window.set(window);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_has_pending_picture_in_picture_promise(
-    video: EntryNode<'_>,
-    promise: NonNull<c_void>,
-) -> bool {
-    let (_, video) = video.enter();
-    video_core(&video)
-        .pending_picture_in_picture_promises
-        .borrow()
-        .iter()
-        .any(|pending_promise| pending_promise.get().cell() == promise)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_take_pending_picture_in_picture_promise(
-    video: EntryNode<'_>,
-    promise: NonNull<c_void>,
-) -> bool {
-    let (_, video) = video.enter();
-    let mut pending_promises = video_core(&video).pending_picture_in_picture_promises.borrow_mut();
-    let index = pending_promises
-        .iter()
-        .position(|pending_promise| pending_promise.get().cell() == promise);
-    index.map(|index| pending_promises.remove(index)).is_some()
-}
-
 /// What the media playback quality of a video element is made of.
 pub struct VideoPlaybackQualityValues {
     /// The current high resolution time of the relevant global object of the element.
@@ -915,11 +877,10 @@ pub(crate) fn playback_quality_values(video: NodeRef) -> VideoPlaybackQualityVal
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_clear_visual_clones(video: EntryNode<'_>) {
-    let (mut main_thread, video) = video.enter();
+/// Has no element show the frames of `video` in place of its own anymore, such as in a Picture-in-Picture window.
+pub(crate) fn clear_visual_clones(main_thread: &mut MainThread<'_>, video: NodeRef) {
     let clones = video_core(&video).visual_clones.take();
     for clone in clones.iter().filter_map(WeakNode::get) {
-        set_visual_source(&mut main_thread, clone, None);
+        set_visual_source(main_thread, clone, None);
     }
 }

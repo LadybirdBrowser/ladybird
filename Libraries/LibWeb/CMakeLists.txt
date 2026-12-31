@@ -123,7 +123,6 @@ set(SOURCES
     HTML/HTMLImageElement.cpp
     HTML/HTMLInputElement.cpp
     HTML/HTMLMediaElement.cpp
-    HTML/HTMLVideoElement.cpp
     HTML/ImageBitmap.cpp
     HTML/LinkHeaders.cpp
     HTML/LocalNavigable.cpp
@@ -235,8 +234,6 @@ set(SOURCES
     Painting/ScrollSnap.cpp
     PermissionsAPI/Permissions.cpp
     PermissionsAPI/PermissionStore.cpp
-    PictureInPicture/PictureInPictureController.cpp
-    PictureInPicture/PictureInPictureWindow.cpp
     PointerLock/PointerLock.cpp
     Platform/EventLoopPlugin.cpp
     Platform/FontPlugin.cpp

@@ -612,8 +612,6 @@ public:
 
     void run_the_scroll_steps(double frame_timestamp);
 
-    u32 increment_video_frame_request_callback_identifier() { return ++m_video_frame_request_callback_identifier; }
-
     // Has the next rendering update of the document take frame `generation` of the animation of `marquee`.
     void schedule_marquee_frame(GC::Ref<Element> marquee, u64 generation);
     void cancel_marquee_frame(Element const& marquee);
@@ -961,12 +959,6 @@ public:
     void fully_exit_fullscreen();
     void exit_fullscreen(HTML::CrossProcessId const& requesting_navigable_id);
 
-    // https://w3c.github.io/picture-in-picture/#picture-in-picture-element
-    GC::Ptr<Element> picture_in_picture_element() const { return m_document_core.picture_in_picture_element; }
-    void set_picture_in_picture_element(GC::Ptr<Element>);
-    bool picture_in_picture_enabled() const;
-    void exit_picture_in_picture(GC::Ref<WebIDL::Promise>);
-
     Utf16String dump_display_list(Painting::DisplayListDumpOptions const&);
     // Captures the image of an element for a view transition into `image`, an `Option<ViewTransitionImage>` of Rust's.
     // The layout must be up to date.
@@ -1140,9 +1132,6 @@ private:
 
     Vector<FlexboxHighlight> m_flexbox_highlights;
     Vector<GridHighlight> m_grid_highlights;
-
-    // https://wicg.github.io/video-rvfc/#video-frame-request-callback-identifier
-    u32 m_video_frame_request_callback_identifier { 0 };
 
     struct PendingMarqueeFrame {
         GC::Ref<Element> marquee;
