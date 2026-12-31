@@ -28,8 +28,6 @@ WEB_API Layout::Node* layout_node_for_committed_slot(Layout::BegunRead const&, L
 WEB_API CSSPixelRect absolute_border_box_rect(Layout::Node const&);
 WEB_API Optional<CSSPixelRect> scrollable_overflow_rect(Layout::Node const&);
 
-WEB_API bool is_navigable_container_viewport_paintable(Layout::Node const&);
-
 // What maps the CSS-pixel geometry of the document's boxes to and from its viewport: the document's visual context tree,
 // brought up to date, under its scroll offsets, as the host has them where the mapping is used. A document without a
 // committed viewport box maps nothing.

@@ -259,7 +259,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
                 .source
                 .replaced_paint_facts(paintable)
                 .and_then(|facts| facts.navigable_container())
-                .is_some_and(|facts| facts.has_composited_context);
+                .is_some_and(|facts| facts.composited_context_id.is_some());
             if !has_composited_context {
                 self.record_main_thread_wheel_event_region(paintable);
             }

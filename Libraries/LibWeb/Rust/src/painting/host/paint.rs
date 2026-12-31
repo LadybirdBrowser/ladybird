@@ -290,10 +290,9 @@ pub struct FfiCanvasPaintFacts {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(C)]
-pub struct FfiNavigableContainerPaintFacts {
-    pub has_composited_context: bool,
-    pub composited_context_id: u64,
+pub struct NavigableContainerPaintFacts {
+    /// The ID of the compositor context that the content navigable paints into, if that has something to show.
+    pub composited_context_id: Option<u64>,
     /// The natural size of the document the container shows, if it has one.
     pub natural_size: FfiNaturalSize,
 }

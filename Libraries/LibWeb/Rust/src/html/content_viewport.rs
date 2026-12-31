@@ -4,14 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Where the viewport of a content navigable lies in the documents around its container, up to the local root, the
-//! outermost navigable around it whose document this process hosts.
+//! The boxes that show content navigables: what they paint, and where the viewport of a content navigable lies in the
+//! documents around its container, up to the local root, the outermost navigable around it whose document this process
+//! hosts.
 
 use super::navigable::LocalNavigableRef;
 use super::navigable_container::{
-    ReportedContentNavigableViewport, content_navigable, for_each_navigable_container, is_in_hidden_container,
-    natural_size_of_shown_content_document, node_navigable, report_rendering_displayed, report_used_color_scheme,
-    report_viewport,
+    ReportedContentNavigableViewport, composited_context_of_content_navigable, content_navigable,
+    for_each_navigable_container, is_in_hidden_container, natural_size_of_shown_content_document, node_navigable,
+    report_rendering_displayed, report_used_color_scheme, report_viewport,
 };
 use crate::css::color_resolution::PREFERRED_COLOR_SCHEME_DARK;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels};
@@ -27,6 +28,8 @@ use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::visual_viewport::map_from_layout_viewport;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::hit_test::to_css_point;
+use crate::painting::host::NavigableContainerPaintFacts;
+use crate::painting::paint_changes::set_navigable_container_paint_facts;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::paintable_geometry::{content_navigable_rect_or_default, page_rect};
 use crate::painting::space::{PageRect, PlacedContext};
@@ -48,17 +51,25 @@ struct ContainerBox {
     content_viewport: CssPixelRect,
 }
 
+/// The host and row of the box of `container` that shows its content navigable, if it has one.
+fn viewport_box(main_thread: &MainThread<'_>, container: NodeRef) -> Option<(&'static DocumentHost, NodeSlotId)> {
+    let host = document_and_host(main_thread, container.document())?;
+    let slot = layout_node(main_thread, host, container)?;
+    let shows_content_navigable = host.read_rows(forced_read(), false, |rows| {
+        rows.paintable_row_is_populated(slot)
+            && rows.node_kind_if_live(slot) == Some(NodeKind::NavigableContainerViewport)
+    });
+    shows_content_navigable.then_some((host, slot))
+}
+
 impl ContainerBox {
     fn of(main_thread: &MainThread<'_>, container: NodeRef) -> Option<Self> {
         let document = container.document();
-        let host = document_and_host(main_thread, document)?;
-        let slot = layout_node(main_thread, host, container)?;
+        let (host, slot) = viewport_box(main_thread, container)?;
         let natural_size = natural_size_of_shown_content_document(container).unwrap_or_default();
         let content_viewport = host.read_rows(forced_read(), false, |rows| {
-            let shows_content_navigable = rows.paintable_row_is_populated(slot)
-                && rows.node_kind_if_live(slot) == Some(NodeKind::NavigableContainerViewport);
-            shows_content_navigable.then(|| content_navigable_rect_or_default(rows, slot, &natural_size).on_page())
-        })?;
+            content_navigable_rect_or_default(rows, slot, &natural_size).on_page()
+        });
         Some(Self {
             host,
             slot,
@@ -77,8 +88,9 @@ impl ContainerBox {
         })
     }
 
-    /// The bounding box, in the viewport of the content navigable, of `rect` in the viewport of the container's document.
-    fn from_document_viewport(&self, rect: CssPixelRect, space: ViewportSpace) -> CssPixelRect {
+    /// The bounding box, in the viewport of the content navigable, of `rect` in the viewport of the container's
+    /// document.
+    fn to_content_viewport(&self, rect: CssPixelRect, space: ViewportSpace) -> CssPixelRect {
         let corners = self.host.read_rows(forced_read(), false, |rows| {
             let context = PlacedContext::of_box(rows, self.slot);
             corners_of(rect).map(|corner| {
@@ -167,9 +179,52 @@ pub(super) fn map_rect_to_page(
     }
 }
 
-/// Reports what the UI process has to know of the viewport of each content navigable in `document`: it routes input over
-/// a navigable that another process hosts by the rect of its viewport in that of the local root, and tells that navigable
-/// the part of it that the top-level viewport shows.
+fn for_each_navigable_container_in(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    mut steps: impl FnMut(&mut MainThread<'_>, NodeRef),
+) {
+    with_rooted_nodes(main_thread, |main_thread, containers| {
+        for_each_navigable_container(|container| {
+            if container.document() == document {
+                containers.push(container);
+            }
+        });
+        for &container in containers.as_slice() {
+            steps(main_thread, container);
+        }
+    });
+}
+
+/// Has the box of each navigable container in `document` paint what its content navigable composites, and returns
+/// whether any of them composites something.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_update_paint_facts_of_navigable_containers(document: EntryNode<'_>) -> bool {
+    let (mut main_thread, document) = document.enter();
+    let mut any_has_composited_context = false;
+    // NB: A container that lost its content navigable can keep its box for a while, and has to stop painting that.
+    for_each_navigable_container_in(&mut main_thread, document, |main_thread, container| {
+        let Some((host, slot)) = viewport_box(main_thread, container) else {
+            return;
+        };
+        let composited_context_id = composited_context_of_content_navigable(main_thread, container);
+        any_has_composited_context |= composited_context_id.is_some();
+        // NB: Where the facts changed, the container's paint cache goes with them.
+        set_navigable_container_paint_facts(
+            host,
+            slot,
+            NavigableContainerPaintFacts {
+                composited_context_id,
+                natural_size: natural_size_of_shown_content_document(container).unwrap_or_default(),
+            },
+        );
+    });
+    any_has_composited_context
+}
+
+/// Reports what the UI process has to know of the viewport of each content navigable in `document`: it routes input
+/// over a navigable that another process hosts by the rect of its viewport in that of the local root, and tells that
+/// navigable the part of it that the top-level viewport shows.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_report_content_navigable_viewports(document: EntryNode<'_>) {
     let (mut main_thread, document) = document.enter();
@@ -179,19 +234,13 @@ pub extern "C" fn rust_html_report_content_navigable_viewports(document: EntryNo
     if !layout_is_up_to_date(document) {
         return;
     }
-    with_rooted_nodes(&mut main_thread, |main_thread, containers| {
-        for_each_navigable_container(|container| {
-            if container.document() == document && content_navigable(container).is_some() {
-                containers.push(container);
-            }
-        });
-        for &container in containers.as_slice() {
-            report_content_navigable_viewport(main_thread, container);
-        }
-    });
+    for_each_navigable_container_in(&mut main_thread, document, report_content_navigable_viewport);
 }
 
 fn report_content_navigable_viewport(main_thread: &mut MainThread<'_>, container: NodeRef) {
+    if content_navigable(container).is_none() {
+        return;
+    }
     let document = container.document();
     let color_scheme = document_and_host(main_thread, document).and_then(|host| {
         let slot = layout_node(main_thread, host, container)?;
@@ -248,7 +297,7 @@ fn report_content_navigable_viewport(main_thread: &mut MainThread<'_>, container
 
     // The visible part is the content's to intersect with, so it goes back through the transforms into its viewport.
     for container_box in boxes.iter().rev() {
-        visible = container_box.from_document_viewport(visible, space);
+        visible = container_box.to_content_viewport(visible, space);
     }
     let viewport = CssPixelRect::from_location_and_size(CssPixelPoint::default(), viewport_size);
     let visible = visible.intersected(viewport);

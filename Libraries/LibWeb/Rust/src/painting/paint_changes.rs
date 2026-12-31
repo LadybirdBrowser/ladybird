@@ -8,7 +8,7 @@
 //! user scrolled, what is selected, and the state of the chrome the host draws.
 
 use super::ffi::ScrollDirection;
-use super::host::{FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiNaturalSize, FfiNavigableContainerPaintFacts};
+use super::host::{FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiNaturalSize, NavigableContainerPaintFacts};
 use super::image_map_areas::PublishedImageMapArea;
 use super::layer_image_paint_facts::LayerImagePaintFactsEntry;
 use super::paint_read::GeometryRead;
@@ -463,11 +463,10 @@ pub(crate) fn set_canvas_paint_facts(host: &DocumentHost, element: StyleNodeID, 
 
 /// The navigable container paints the compositor context of its content, if it has one: where that changed, so does
 /// what its row paints.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_navigable_container_paint_facts(
+pub(crate) fn set_navigable_container_paint_facts(
     host: &DocumentHost,
     node: NodeSlotId,
-    facts: FfiNavigableContainerPaintFacts,
+    facts: NavigableContainerPaintFacts,
 ) {
     let facts = ReplacedPaintFacts::NavigableContainer(facts);
     queue_replaced_paint_facts(host, MarkedBox::Row(node), facts);

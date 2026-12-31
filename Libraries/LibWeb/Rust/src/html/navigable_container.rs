@@ -65,6 +65,9 @@ unsafe extern "C" {
     fn web_html_navigable_container_report_rendering_displayed(container: RawNodeRef, displayed: bool, changed: bool);
     /// Reports `viewport` of the content navigable of `container` to the UI process.
     fn web_html_navigable_container_report_viewport(container: RawNodeRef, viewport: &ReportedContentNavigableViewport);
+    /// Writes the ID of the compositor context that the content navigable of `container` paints into to `context_id`, and
+    /// returns whether it has one with something to show.
+    fn web_html_composited_context_of_content_navigable(container: RawNodeRef, context_id: &mut u64) -> bool;
     /// Returns a new navigable, initialized given a new document state and `parent`. `target_name` is the raw
     /// word of the navigable target name, or 0 for null.
     fn web_html_create_and_initialize_a_child_navigable(
@@ -227,6 +230,13 @@ pub unsafe extern "C" fn rust_html_for_each_navigable_container(
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#content-navigable
 pub(crate) fn content_navigable(container: NodeRef) -> Option<NavigableRef> {
     state(container)?.content_navigable.get()
+}
+
+/// The compositor context that the content navigable of `container` paints into, if that has something to show.
+pub(super) fn composited_context_of_content_navigable(_: &MainThread<'_>, container: NodeRef) -> Option<u64> {
+    let mut context_id = 0;
+    // SAFETY: The container is live.
+    unsafe { web_html_composited_context_of_content_navigable(container, &mut context_id) }.then_some(context_id)
 }
 
 /// Gives the content navigable of `container` a viewport of `size`. A navigable another process hosts learns its
@@ -614,21 +624,6 @@ pub(crate) fn natural_size_of_shown_content_document(container: NodeRef) -> Opti
         NodeClassId::HTMLObjectElement => object::natural_size_of_shown_content_document(container),
         _ => None,
     }
-}
-
-/// Writes the natural size of the document that `container` shows in its content navigable to `natural_size`, and
-/// returns whether it is an embed or object element that shows one.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_navigable_container_natural_size_of_shown_content_document(
-    container: EntryNode<'_>,
-    natural_size: &mut FfiNaturalSize,
-) -> bool {
-    let (_, container) = container.enter();
-    let shown = natural_size_of_shown_content_document(container);
-    if let Some(shown) = shown {
-        *natural_size = shown;
-    }
-    shown.is_some()
 }
 
 /// Hands `container` the natural size of the <svg> document element of the document its content navigable shows, which
