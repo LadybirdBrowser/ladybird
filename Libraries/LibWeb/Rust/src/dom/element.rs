@@ -1059,9 +1059,7 @@ pub(super) fn set_subtree_style_generation(element: NodeRef, generation: u64) {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_has_custom_highlight_styles(element: EntryNode<'_>) -> bool {
-    let (_, element) = element.enter();
+pub(super) fn has_custom_highlight_styles(element: NodeRef) -> bool {
     style_extras(element).is_some_and(|style| !style.custom_highlight_styles.borrow().is_empty())
 }
 

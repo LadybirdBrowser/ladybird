@@ -548,22 +548,6 @@ pub(crate) fn record_snapped_areas<Area: Copy + Into<SnapAreaIdentity>>(
     re_snapped_to_same_areas
 }
 
-/// Has the scroll container `row` of the layout of `document` be snapped to no snap areas.
-///
-/// # Safety
-///
-/// The document must be live, `host` its host, `read` a read of it, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_css_forget_snapped_areas(
-    document: EntryNode<'_>,
-    host: &DocumentHost,
-    read: &BegunRead,
-    row: NodeSlotId,
-) {
-    let (mut main_thread, document) = document.enter();
-    forget_snapped_areas(&mut main_thread, document, host, read, row);
-}
-
 /// Forgets the snap areas that the scroll container in `row` is snapped to.
 pub(crate) fn forget_snapped_areas(
     main_thread: &mut MainThread<'_>,

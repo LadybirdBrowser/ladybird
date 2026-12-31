@@ -288,27 +288,6 @@ pub(crate) fn is_scroll_snap_container(
     })
 }
 
-/// Whether the box in `slot` is a scroll snap container, which the host registers for the next re-snap to snap where
-/// `register` says so. Runs no script.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_is_scroll_snap_container(
-    document: &crate::dom::node::NodeCell,
-    host: EntryHost<'_>,
-    slot: NodeSlotId,
-    register: bool,
-) -> bool {
-    let (main_thread, host) = host.enter();
-    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
-    let is_scroll_snap_container = is_scroll_snap_container(&main_thread, document, host, slot);
-    if is_scroll_snap_container
-        && register
-        && let Some(host_tables) = main_thread.host_tables()
-    {
-        host_tables.register_scroll_snap_container(slot);
-    }
-    is_scroll_snap_container
-}
-
 /// Visits the boxes a re-snap of `document` snaps: each registered scroll snap container that is still a scroll snap
 /// container, and has a box the latest commit painted, in the order they registered. A registered box that is no longer
 /// live is forgotten. Runs no script.
