@@ -18,6 +18,7 @@ pub(crate) mod css_events;
 pub(crate) mod document_animations;
 pub(crate) mod easing;
 pub(crate) mod effect;
+pub(crate) mod effect_target;
 pub(crate) mod element_animations;
 pub(crate) mod ffi;
 pub(crate) mod host_effects;

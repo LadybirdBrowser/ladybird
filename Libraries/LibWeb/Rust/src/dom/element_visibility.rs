@@ -46,7 +46,6 @@ use crate::html::event_loop::task::{TaskSource, queue_an_element_task_with_disca
 use crate::html::focus::focused_area;
 use crate::html::navigable_container::container_of_node_navigable;
 use crate::html::offset_parent::flat_tree_parent_element;
-use crate::layout::is_in_skipped_contents;
 use crate::layout::node_data::NodeFlag;
 use crate::layout::node_kind_for_element_box_kind;
 use crate::layout::tree_plan::planner::kind_can_have_children;
@@ -177,7 +176,7 @@ fn check_visibility_steps(main_thread: &mut MainThread<'_>, element: NodeRef, op
         // NB: An element in skipped contents has a box, though one that is not laid out.
         layout_node(main_thread, host, element).is_some_and(|slot| {
             render_state_has_paintable_row(host, slot)
-                || is_in_skipped_contents(host, host.begun_read_of_script_call(forced_read()), slot)
+                || crate::layout::is_in_skipped_contents(host, host.begun_read_of_script_call(forced_read()), slot)
         })
     });
     if !has_box {
@@ -221,8 +220,9 @@ fn check_visibility_steps(main_thread: &mut MainThread<'_>, element: NodeRef, op
     //     has content-visibility: auto.
     if options.content_visibility_auto
         && host_of(main_thread, element).is_some_and(|host| {
-            layout_node(main_thread, host, element)
-                .is_some_and(|slot| is_in_skipped_contents(host, host.begun_read_of_script_call(forced_read()), slot))
+            layout_node(main_thread, host, element).is_some_and(|slot| {
+                crate::layout::is_in_skipped_contents(host, host.begun_read_of_script_call(forced_read()), slot)
+            })
         })
     {
         return false;
@@ -825,22 +825,18 @@ fn any_skips_contents(main_thread: &MainThread<'_>, element: NodeRef, elements: 
         })
 }
 
-/// Whether `element` is in contents that an element around it skips, for C++. See [`any_skips_contents`].
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_is_in_skipped_contents(element: EntryNode<'_>) -> bool {
-    let (main_thread, element) = element.enter();
+/// Whether `element` is in contents that an element around it skips. See [`any_skips_contents`].
+pub(crate) fn is_in_skipped_contents(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     any_skips_contents(
-        &main_thread,
+        main_thread,
         element,
         flat_tree_inclusive_ancestor_elements(element).skip(1),
     )
 }
 
-/// Whether `element` skips its contents, for C++. See [`any_skips_contents`].
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_skips_contents(element: EntryNode<'_>) -> bool {
-    let (main_thread, element) = element.enter();
-    any_skips_contents(&main_thread, element, std::iter::once(element))
+/// Whether `element` skips its contents. See [`any_skips_contents`].
+pub(crate) fn skips_contents(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    any_skips_contents(main_thread, element, std::iter::once(element))
 }
 
 /// See [`is_in_content_visibility_hidden_skipped_contents`], for C++.

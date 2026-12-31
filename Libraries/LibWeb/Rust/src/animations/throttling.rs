@@ -9,7 +9,8 @@
 
 use super::animation::{AnimationCell, AnimationHandle};
 use super::compositor_update::is_transform_family;
-use super::effect::{AnimationEffectCell, EffectFlag, PerFrameStyleUpdateSkipDecision, PerFrameStyleUpdateSkipKey};
+use super::effect::{AnimationEffectCell, EffectFlag, PerFrameStyleUpdateSkipDecision};
+use super::effect_target::EffectTarget;
 use super::host_timing::FfiAnimationKind;
 use super::rendering_trace::note_rendering_trace_event;
 use super::timing::{self, AnimationEffectPhase, AnimationPlayState};
@@ -21,63 +22,6 @@ use ak::fly_string_raw;
 use std::cell::OnceCell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
-
-// NB: What the host is asked of, or told about, an element, by bit: the facts it answers, and the counters it bumps.
-
-/// The node document of the element has its layout up to date.
-pub const TARGET_FACT_LAYOUT_IS_UP_TO_DATE: u32 = 1 << 0;
-/// The element is connected.
-pub const TARGET_FACT_IS_CONNECTED: u32 = 1 << 1;
-/// The element has a layout box.
-pub const TARGET_FACT_HAS_LAYOUT_BOX: u32 = 1 << 2;
-/// The element is in the SVG namespace.
-pub const TARGET_FACT_IS_SVG: u32 = 1 << 3;
-/// A navigable container the element's document is nested through has an up to date layout and no box.
-pub const TARGET_FACT_INSIDE_BOXLESS_CONTAINER: u32 = 1 << 4;
-/// Nothing shows the style of the element, as a display: none ancestor leaves it without a box, and no SVG
-/// element in its subtree can be referenced from elsewhere.
-pub const TARGET_FACT_UNSEEN_IN_DISPLAY_NONE_SUBTREE: u32 = 1 << 5;
-/// The element has a box with hidden visibility, and nothing in its box's subtree is visible.
-pub const TARGET_FACT_HIDDEN_WITHOUT_VISIBLE_DESCENDANT: u32 = 1 << 6;
-/// What the host found whether a frame can skip a style update from, for the key it answers.
-pub const TARGET_FACT_SKIP_KEY: u32 = 1 << 11;
-/// The node document of the element has its layout up to date, and the element has a box that an ancestor box with
-/// zero opacity and no animations of its own makes paint nothing, nothing in its box's subtree takes pointer events,
-/// and no SVG element in its subtree can be referenced from elsewhere.
-pub const TARGET_FACT_UNSEEN_IN_TRANSPARENT_SUBTREE: u32 = 1 << 12;
-/// The same, and the scrollable overflow of the element's box reaches no scroll container outside that ancestor.
-pub const TARGET_FACT_UNSEEN_IN_TRANSPARENT_SUBTREE_WITH_CONTAINED_OVERFLOW: u32 = 1 << 13;
-
-/// The element is in contents that a box around it skips.
-/// https://drafts.csswg.org/css-contain-2/#skips-its-contents
-pub const TARGET_FACT_IN_SKIPPED_CONTENTS: u32 = 1 << 14;
-/// The box of the element skips its contents.
-pub const TARGET_FACT_SKIPS_CONTENTS: u32 = 1 << 15;
-
-/// What the host answers of an element: the facts it was asked of that hold, and the skip key where it was asked for
-/// one.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FfiTargetFacts {
-    pub facts: u32,
-    pub key: PerFrameStyleUpdateSkipKey,
-}
-
-unsafe extern "C" {
-    fn web_animation_target_facts(element: NonNull<c_void>, wanted: u32) -> FfiTargetFacts;
-}
-
-/// What the host answers of `wanted` of the host's `DOM::Element` `element`, which something the caller holds keeps
-/// alive.
-pub(crate) fn target_facts(element: NonNull<c_void>, wanted: u32) -> FfiTargetFacts {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { web_animation_target_facts(element, wanted) }
-}
-
-/// Whether `fact` holds of `element`.
-pub(crate) fn target_fact_holds(element: NonNull<c_void>, fact: u32) -> bool {
-    target_facts(element, fact).facts & fact != 0
-}
 
 /// Whether the rendering updates leave `animation` as it is, since its owning element is in skipped contents: its
 /// effect is not sampled, it sends no events, and it does not finish, until the contents are shown again.
@@ -103,12 +47,8 @@ pub(crate) fn is_held_in_skipped_contents(animation: &AnimationCell) -> bool {
         owner.pseudo_element.map(pseudo_element_from_ffi),
         Some(PseudoElementType::Before | PseudoElementType::After)
     );
-    let wanted = if is_in_contents_of_element {
-        TARGET_FACT_IN_SKIPPED_CONTENTS | TARGET_FACT_SKIPS_CONTENTS
-    } else {
-        TARGET_FACT_IN_SKIPPED_CONTENTS
-    };
-    target_facts(owner.element, wanted).facts != 0
+    let element = EffectTarget::new(owner.element);
+    element.is_in_skipped_contents() || (is_in_contents_of_element && element.skips_contents())
 }
 
 /// Whether animating `property` changes only how a box paints, and not its layout, nor what loads.
@@ -165,6 +105,8 @@ pub(crate) fn can_skip_per_frame_style_update(effect: &AnimationEffectCell) -> b
         return false;
     }
 
+    let mut effect_target = EffectTarget::new(target);
+
     // An animation inside a box-less iframe can't affect its embedding document's rendering. Check the containers
     // before the target-local cache, since their layout can change without changing the target's style or layout box.
     // Reverse playback and effects with a finite end time need ticks to finish, even with an infinite iteration count.
@@ -173,7 +115,7 @@ pub(crate) fn can_skip_per_frame_style_update(effect: &AnimationEffectCell) -> b
             let animation = animation.borrow();
             animation.playback().playback_rate > 0.0 && animation.associated_effect_end().value.is_infinite()
         }
-        && target_fact_holds(target, TARGET_FACT_INSIDE_BOXLESS_CONTAINER)
+        && effect_target.is_inside_boxless_container()
     {
         return true;
     }
@@ -193,25 +135,14 @@ pub(crate) fn can_skip_per_frame_style_update(effect: &AnimationEffectCell) -> b
             .iter()
             .copied()
             .all(|property| is_transform_family(property) || only_affects_painting(property))
-        && target_fact_holds(
-            target,
-            if keyframes.target_properties().iter().copied().any(is_transform_family) {
-                TARGET_FACT_UNSEEN_IN_TRANSPARENT_SUBTREE_WITH_CONTAINED_OVERFLOW
-            } else {
-                TARGET_FACT_UNSEEN_IN_TRANSPARENT_SUBTREE
-            },
-        )
+        && effect_target
+            .is_unseen_in_transparent_subtree(keyframes.target_properties().iter().copied().any(is_transform_family))
     {
         return true;
     }
 
-    let facts = target_facts(
-        target,
-        TARGET_FACT_LAYOUT_IS_UP_TO_DATE | TARGET_FACT_IS_CONNECTED | TARGET_FACT_SKIP_KEY,
-    );
-    let layout_is_up_to_date = facts.facts & TARGET_FACT_LAYOUT_IS_UP_TO_DATE != 0;
-    let is_connected = facts.facts & TARGET_FACT_IS_CONNECTED != 0;
-    let key = facts.key;
+    let layout_is_up_to_date = effect_target.layout_is_up_to_date();
+    let key = effect_target.skip_key();
     let cache_result = |result: bool| {
         if layout_is_up_to_date {
             effect
@@ -234,7 +165,7 @@ pub(crate) fn can_skip_per_frame_style_update(effect: &AnimationEffectCell) -> b
         }
     }
 
-    if !is_connected {
+    if !key.target_is_connected {
         return cache_result(true);
     }
     // NB: A custom property can feed the display of the target through var().
@@ -242,10 +173,7 @@ pub(crate) fn can_skip_per_frame_style_update(effect: &AnimationEffectCell) -> b
         keyframes.target_properties().contains(&property_id::DISPLAY)
             || !keyframes.target_custom_properties().is_empty()
     });
-    if layout_is_up_to_date
-        && !may_animate_display
-        && target_fact_holds(target, TARGET_FACT_UNSEEN_IN_DISPLAY_NONE_SUBTREE)
-    {
+    if layout_is_up_to_date && !may_animate_display && effect_target.is_unseen_in_display_none_subtree() {
         return cache_result(true);
     }
     let Some(keyframes) = keyframes else {
@@ -258,13 +186,12 @@ pub(crate) fn can_skip_per_frame_style_update(effect: &AnimationEffectCell) -> b
         return cache_result(false);
     }
 
-    let facts = target_facts(target, TARGET_FACT_HAS_LAYOUT_BOX | TARGET_FACT_IS_SVG).facts;
     // NB: Transforms cannot affect rendering without a layout box. This also covers SVG content inside
     //     display-none subtrees and closed details elements.
-    if layout_is_up_to_date && facts & TARGET_FACT_HAS_LAYOUT_BOX == 0 {
+    if layout_is_up_to_date && !effect_target.has_layout_box() {
         return cache_result(true);
     }
-    if facts & TARGET_FACT_IS_SVG != 0 {
+    if effect_target.is_svg() {
         return cache_result(false);
     }
 
@@ -275,7 +202,7 @@ pub(crate) fn can_skip_per_frame_style_update(effect: &AnimationEffectCell) -> b
     if !layout_is_up_to_date {
         return false;
     }
-    cache_result(target_fact_holds(target, TARGET_FACT_HIDDEN_WITHOUT_VISIBLE_DESCENDANT))
+    cache_result(effect_target.is_hidden_without_visible_descendant())
 }
 
 /// Whether a frame can skip the tick of `effect`.
@@ -408,15 +335,4 @@ fn event_is_heard_at(target: NodeRef, types: &[usize]) -> bool {
     target
         .window()
         .is_some_and(|window| has_event_listener_of_type_in(window, types))
-}
-
-#[cfg(test)]
-mod ffi_test_stubs {
-    #[unsafe(no_mangle)]
-    extern "C" fn web_animation_target_facts(
-        _element: std::ptr::NonNull<std::ffi::c_void>,
-        _wanted: u32,
-    ) -> super::FfiTargetFacts {
-        unreachable!("the tests ask the host nothing of elements")
-    }
 }

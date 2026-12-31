@@ -1737,10 +1737,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     animations_config
         .export
         .exclude
-        .push("web_animation_target_facts".to_string());
-    animations_config
-        .export
-        .exclude
         .push("web_animation_note_rendering_trace_event".to_string());
     animations_config
         .export

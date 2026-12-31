@@ -909,15 +909,9 @@ bool Element::custom_property_data_is_animation_overlay(Optional<CSS::PseudoElem
     return RustFFI::rust_dom_element_custom_property_data_is_animation_overlay(this, pseudo_element_for_rust(pseudo_element));
 }
 
-extern "C" {
-// Defined in Bindings/Rust/src/intersection_observer/element_registrations.rs.
-bool web_rust_element_intersection_observer_registrations_is_empty(GC::ForeignCell*);
-}
-
 bool Element::is_intersection_observation_target() const
 {
-    auto const* rare_data = element_rare_data();
-    return rare_data && rare_data->core.registered_intersection_observers && !web_rust_element_intersection_observer_registrations_is_empty(rare_data->core.registered_intersection_observers.ptr());
+    return RustFFI::rust_dom_element_is_intersection_observation_target(this);
 }
 
 CSSPixelPoint Element::scroll_offset(Optional<CSS::PseudoElement> pseudo_element_type) const

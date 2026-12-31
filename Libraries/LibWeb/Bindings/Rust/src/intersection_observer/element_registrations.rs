@@ -7,11 +7,11 @@
 //! The intersection observers that observe an element, its [[RegisteredIntersectionObservers]], which the element keeps
 //! alive.
 
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::node::NodeCell;
 
 use super::intersection_observer::IntersectionObserver;
 use crate::bindings::cpp_cell::CppCell;
@@ -70,11 +70,8 @@ pub(super) fn unregister_intersection_observer(vm: &Vm, element: &CppCell, obser
     }
 }
 
-/// Whether the element's registrations, which C++ lends, have no observer.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_element_intersection_observer_registrations_is_empty(registrations: *mut c_void) -> bool {
-    // SAFETY: The element lends its live registrations.
-    let registrations: Gc<EmbedderCell<ElementIntersectionObserverRegistrations>> =
-        unsafe { Gc::from_non_null(NonNull::new(registrations.cast()).expect("C++ passes the registrations")) };
-    registrations.observers.borrow().is_empty()
+/// Whether an intersection observer observes the element.
+pub(super) fn is_intersection_observation_target(element: &NodeCell) -> bool {
+    registrations_of(Vm::of_this_thread(), &CppCell::of_node(element))
+        .is_some_and(|registrations| !registrations.observers.borrow().is_empty())
 }

@@ -367,7 +367,7 @@ fn install_custom_property_environments_of_records(
     }
 }
 
-fn is_svg_element(element: NodeRef) -> bool {
+pub(crate) fn is_svg_element(element: NodeRef) -> bool {
     element.class_id().is_a(NodeClassId::SVGElement)
 }
 
