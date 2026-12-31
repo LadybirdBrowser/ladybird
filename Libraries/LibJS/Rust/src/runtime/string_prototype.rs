@@ -19,8 +19,7 @@ use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
     TemplateMatch, append_replacement_part, call, call_function_object, checked_js_string_length_product,
-    checked_js_string_length_sum, clamp_relative_index, construct, max_js_string_length, replace_with_template,
-    require_object_coercible,
+    checked_js_string_length_sum, construct, max_js_string_length, replace_with_template, require_object_coercible,
 };
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
@@ -91,10 +90,6 @@ fn search_string_that_is_no_regexp(vm: &Vm, search_string: Value) -> ThrowComple
         );
     }
     search_string.to_primitive_string(vm)
-}
-
-fn empty_string_value(vm: &Vm) -> Value {
-    Value::from_utf16_string(vm, Utf16String::default())
 }
 
 fn substring_value(vm: &Vm, string: Gc<PrimitiveString>, code_unit_offset: usize, code_unit_length: usize) -> Value {
@@ -253,6 +248,15 @@ fn to_string_index(vm: &Vm, value: Value) -> ThrowCompletionOr<i32> {
 /// `value` clamped to the range from 0 to `max`, converted to an index.
 fn clamp_to_index(value: i32, max: usize) -> usize {
     (value.max(0) as usize).min(max)
+}
+
+/// Clamp an index to the string, counting a negative index from its end.
+fn relative_string_index(index: i32, length: usize) -> usize {
+    if index < 0 {
+        (length as i32 + index).max(0) as usize
+    } else {
+        (index as usize).min(length)
+    }
 }
 
 /// The RegExp object String.prototype.match, matchAll and search hand to their symbol method, where they find the
@@ -570,7 +574,7 @@ impl StringPrototype {
         // 4. Let size be the length of S.
         // 5. If position < 0 or position ≥ size, return the empty String.
         if position < 0 || position >= string.length_in_utf16_code_units() as i32 {
-            return Ok(empty_string_value(vm));
+            return Ok(Value::from_string(vm.empty_string()));
         }
 
         // 6. Return the substring of S from position to position + 1.
@@ -1204,12 +1208,12 @@ impl StringPrototype {
 
         // 5. If n = 0, return the empty String.
         if n == 0.0 {
-            return Ok(empty_string_value(vm));
+            return Ok(Value::from_string(vm.empty_string()));
         }
 
         // OPTIMIZATION: If the string is empty, the result will be empty as well.
         if string.is_empty() {
-            return Ok(empty_string_value(vm));
+            return Ok(Value::from_string(vm.empty_string()));
         }
 
         if n > MAX_ARRAY_LIKE_INDEX {
@@ -1901,26 +1905,19 @@ impl StringPrototype {
     /// `S.slice(intStart, intEnd)` of the string `S` and integral indices, which runs no code.
     pub fn slice_string(vm: &Vm, string: Gc<PrimitiveString>, int_start: i32, int_end: i32) -> Value {
         // 3. Let len be the length of S.
-        let string_length = string.length_in_utf16_code_units() as i32;
+        let string_length = string.length_in_utf16_code_units();
 
         // 5-7, 9-11. Count negative indices from the end of the string and clamp to [0, len].
-        let relative_index = |index: i32| {
-            if index < 0 {
-                (string_length + index).max(0)
-            } else {
-                index.min(string_length)
-            }
-        };
-        let from = relative_index(int_start);
-        let to = relative_index(int_end);
+        let from = relative_string_index(int_start, string_length);
+        let to = relative_string_index(int_end, string_length);
 
         // 12. If from ≥ to, return the empty String.
         if from >= to {
-            return empty_string_value(vm);
+            return Value::from_string(vm.empty_string());
         }
 
         // 13. Return the substring of S from from to to.
-        substring_value(vm, string, from as usize, (to - from) as usize)
+        substring_value(vm, string, from, to - from)
     }
 
     // 22.1.3.23 String.prototype.split ( separator, limit ), https://tc39.es/ecma262/#sec-string.prototype.split
@@ -2361,47 +2358,42 @@ impl StringPrototype {
         let string = primitive_string_from(vm)?;
 
         // 4. Let intStart be ? ToIntegerOrInfinity(start).
-        let int_start = vm.argument(0).to_integer_or_infinity(vm)?;
+        let int_start = to_string_index(vm, vm.argument(0))?;
 
         // NB: Steps 5 to 7 run no code, so step 8 runs first.
         // 8. If length is undefined, let intLength be size; otherwise let intLength be ? ToIntegerOrInfinity(length).
         let length = vm.argument(1);
         let int_length = if length.is_undefined() {
-            None
+            // NB: Like an omitted end in slice, this clamps to the string length.
+            i32::MAX
         } else {
-            Some(length.to_integer_or_infinity(vm)?)
+            to_string_index(vm, length)?
         };
 
         Ok(Self::substr_string(vm, string, int_start, int_length))
     }
 
-    /// `S.substr(intStart, intLength)` of the string `S`, an integral `intStart` and an integral `intLength`, or `None`
-    /// for an undefined length, which runs no code.
-    pub fn substr_string(vm: &Vm, string: Gc<PrimitiveString>, int_start: f64, int_length: Option<f64>) -> Value {
+    /// Compute substr with integral indices after all argument conversions.
+    pub fn substr_string(vm: &Vm, string: Gc<PrimitiveString>, int_start: i32, int_length: i32) -> Value {
         // 3. Let size be the length of S.
         let size = string.length_in_utf16_code_units();
-        let size_f64 = size as f64;
 
         // 5. If intStart is -∞, set intStart to 0.
         // 6. Else if intStart < 0, set intStart to max(size + intStart, 0).
         // 7. Else, set intStart to min(intStart, size).
-        let int_start = clamp_relative_index(int_start, size_f64);
-
-        // NB: The caller took step 8, but for an undefined length, which is size.
-        let int_length = int_length.unwrap_or(size_f64);
+        let int_start = relative_string_index(int_start, size);
 
         // 9. Set intLength to the result of clamping intLength between 0 and size.
-        let int_length = int_length.clamp(0.0, size_f64);
+        let int_length = clamp_to_index(int_length, size);
 
         // 10. Let intEnd be min(intStart + intLength, size).
-        let int_end = ((int_start + int_length) as usize).min(size);
+        let int_end = (int_start + int_length).min(size);
 
-        if int_start >= int_end as f64 {
-            return empty_string_value(vm);
+        if int_start == int_end {
+            return Value::from_string(vm.empty_string());
         }
 
         // 11. Return the substring of S from intStart to intEnd.
-        let int_start = int_start as usize;
         substring_value(vm, string, int_start, int_end - int_start)
     }
 
