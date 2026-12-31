@@ -21,6 +21,8 @@ extern "C" {
 
 // Called by Bindings/Rust/src/fetch/infrastructure/http/bodies.rs.
 bool web_fetch_body_length(Body*, u64* out_length);
+void web_fetch_body_sniff_bytes(Body const*, ReadonlyBytes& out_bytes);
+void web_fetch_body_wait_for_sniff_bytes(Body*, GC::Cell&, void (*steps)(GC::Cell*));
 Streams::ReadableStream* web_fetch_body_stream(Body*);
 Body* web_fetch_body_create(Streams::ReadableStream*, FileAPI::Blob* blob_source, ReadonlyBytes const* byte_sequence_source, bool has_length, u64 length);
 
@@ -181,12 +183,6 @@ GC::Ref<Streams::ReadableStreamDefaultReader> Body::incrementally_read(HTML::Env
     return reader;
 }
 
-GC::Ref<Streams::ReadableStreamDefaultReader> Body::incrementally_read(ProcessBodyChunkCallback process_body_chunk, ProcessEndOfBodyCallback process_end_of_body, ProcessBodyErrorCallback process_body_error, TaskDestination task_destination)
-{
-    VERIFY(task_destination.has<GC::Ref<HTML::EnvironmentSettingsObject>>());
-    return incrementally_read(*task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>(), move(process_body_chunk), move(process_end_of_body), move(process_body_error), move(task_destination));
-}
-
 // https://fetch.spec.whatwg.org/#incrementally-read-loop
 void Body::incrementally_read_loop(Streams::ReadableStreamDefaultReader& reader, TaskDestination task_destination, ProcessBodyChunkCallback process_body_chunk, ProcessEndOfBodyCallback process_end_of_body, ProcessBodyErrorCallback process_body_error)
 {
@@ -218,6 +214,18 @@ bool web_fetch_body_length(Body* body, u64* out_length)
         return false;
     *out_length = *body->length();
     return true;
+}
+
+void web_fetch_body_sniff_bytes(Body const* body, ReadonlyBytes& out_bytes)
+{
+    out_bytes = body->sniff_bytes_if_available()->bytes;
+}
+
+void web_fetch_body_wait_for_sniff_bytes(Body* body, GC::Cell& cell, void (*steps)(GC::Cell*))
+{
+    body->wait_for_sniff_bytes(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { cell }, steps), [](auto& cell, auto& steps, Body::SniffBytes) {
+        steps(cell.ptr());
+    }));
 }
 
 Streams::ReadableStream* web_fetch_body_stream(Body* body)

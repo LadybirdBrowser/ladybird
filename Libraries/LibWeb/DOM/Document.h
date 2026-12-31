@@ -779,19 +779,14 @@ public:
     // What the document knows of the animations associated with its elements.
     Animations::RustFFI::DocumentAnimations& document_animations() const { return *m_animations; }
     bool has_associated_animations() const;
-    // https://www.w3.org/TR/web-animations-1/#pending-animation-event-queue
-    // Appends an event of `animation` to the document's pending animation event queue, which holds what the event is
-    // and creates it only as the document dispatches it.
     void update_compositor_animations(Layout::BegunRead const& read);
 
     bool ready_to_run_scripts() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::ReadyToRunScripts); }
     void set_deferred_parser_start(GC::Ref<GC::Function<void()>>);
-    bool has_deferred_parser_start() const { return !!m_document_core.deferred_parser_start; }
     // The embedder may hold the parser start of a new document past its activation: scripts may run for it once the
     // embedder releases it.
     void hold_parser_start() { m_document_core.parser_start_hold = RustFFI::ParserStartHold::Requested; }
     void release_held_parser_start();
-    bool navigation_parser_was_aborted() const { return has_open_flag(RustFFI::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED); }
 
     RefPtr<HTML::SessionHistoryEntry> latest_entry() const { return m_document_core.latest_entry; }
 

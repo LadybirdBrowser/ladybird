@@ -33,6 +33,7 @@ pub(crate) mod event_listener_invocation;
 pub(crate) mod event_target;
 pub(crate) mod fragment_directive;
 pub(crate) mod html_collection;
+mod incremental_document_parser;
 pub(crate) mod mutation_observer;
 pub(crate) mod mutation_record;
 pub(crate) mod named_node_map;
