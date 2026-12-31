@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	sheet_property
+Pass	disabled attribute getter/setter
+Pass	sheet_property_updates
+Pass	CSSStyleSheet_properties
+Pass	CSSStyleSheet_property_values
+Pass	StyleSheet_properties
+Pass	StyleSheet_property_values
