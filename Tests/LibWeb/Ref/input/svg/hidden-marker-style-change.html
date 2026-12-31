@@ -1,0 +1,18 @@
+<!doctype html>
+<html class="reftest-wait">
+    <link rel="match" href="../../expected/svg/hidden-marker-style-change-ref.html" />
+    <svg width="40" height="40">
+        <marker id="m" markerWidth="10" markerHeight="8" style="display: none; overflow: hidden">
+            <rect width="20" height="16" fill="green" />
+        </marker>
+        <line x2="10" y2="10" marker-end="url(#m)" />
+    </svg>
+    <script>
+        requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+                m.style.overflow = "visible";
+                document.documentElement.classList.remove("reftest-wait");
+            })
+        );
+    </script>
+</html>

@@ -1,0 +1,55 @@
+legend: done
+inline-block legend: done
+list item legend: done
+flex legend: done
+inline grid legend: done
+table legend: done
+table cell legend: done
+floated legend: done
+first of two legends: done
+legend outside a fieldset: done
+fieldset: done
+inline fieldset: done
+flex fieldset: done
+block: done
+inline: done
+inline with a block inside: done
+list item: done
+flex item: done
+grid item: done
+float: done
+absolutely positioned: done
+table: done
+inline table: done
+caption: done
+row group: done
+row: done
+cell: done
+column: done
+block with a first letter: done
+image: done
+table image: done
+canvas: done
+video: done
+text field: done
+submit button: done
+table submit button: done
+floated inline table submit button: done
+table file input: done
+table progress bar: done
+table checkbox without a widget: done
+table cell text field without a widget: done
+checkbox: done
+text area: done
+button: done
+select: done
+svg: done
+svg shape: done
+svg group: done
+svg text: done
+math: done
+ruby: done
+block pseudo-element: done
+table pseudo-element: done
+contents pseudo-element: done
+body with an overflow that applies to the viewport: done
