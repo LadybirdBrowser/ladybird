@@ -59,6 +59,28 @@ IsolationKey key_of_site(StringView url)
 
 }
 
+TEST_CASE(cross_origin_isolation_follows_the_documents_agent_even_with_an_inherited_owner)
+{
+    auto url = "https://a.example/"sv;
+    auto ordinary = create_tab(url, IsOriginKeyed::Yes);
+    auto context = WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document({}).browsing_context;
+    context->group()->set_cross_origin_isolation_mode(Web::HTML::CrossOriginIsolationMode::Concrete);
+    auto isolated = create_document_in(context, url, ordinary->origin());
+    isolated->determine_isolation_key({});
+    VERIFY(isolated->isolation_key().has_value());
+    EXPECT(isolated->isolation_key()->owner == ordinary->isolation_key()->owner);
+    EXPECT(!IsolationKey::allows_hosting(ordinary->isolation_key(), isolated));
+    EXPECT(!IsolationKey::allows_hosting(isolated->isolation_key(), ordinary));
+
+    auto child = create_document_in(context, "data:text/html,child"sv, URL::Origin::create_an_opaque_origin(ordinary->origin()));
+    child->determine_isolation_key(ordinary->as_creator());
+    EXPECT(child->isolation_key() == isolated->isolation_key());
+
+    auto other = create_opaque_tab("data:text/html,other"sv, isolated->origin());
+    other->determine_isolation_key(isolated->as_creator());
+    EXPECT(other->isolation_key() == ordinary->isolation_key());
+}
+
 TEST_CASE(a_replacement_state_records_only_the_document_it_takes)
 {
     auto original = WebView::CanonicalDocumentState::create({ 1, 2 });

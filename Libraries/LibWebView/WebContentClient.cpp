@@ -403,6 +403,15 @@ RefPtr<Extension> WebContentClient::hosted_extension() const
     return m_extension;
 }
 
+RefPtr<Extension> WebContentClient::extension_of_hosted_pages() const
+{
+    // A page of the extension that a cross-origin isolated page embeds is kept apart from the extension's own pages.
+    auto extension = hosted_extension();
+    if (!extension || m_isolation_key->is_cross_origin_isolated)
+        return nullptr;
+    return extension;
+}
+
 RefPtr<Extension> WebContentClient::extension_of_hosted_sandboxed_documents() const
 {
     if (!m_extension || !m_extension->is_loaded() || !m_isolation_key->owner.has<IsolationKey::SandboxedOrigin>())
@@ -410,12 +419,12 @@ RefPtr<Extension> WebContentClient::extension_of_hosted_sandboxed_documents() co
     return m_extension;
 }
 
-RefPtr<WebContentClient> WebContentClient::process_hosting_extension(StringView extension_uuid, IsPrivate is_private)
+RefPtr<WebContentClient> WebContentClient::process_hosting_extension(IsolationKey const& key, IsPrivate is_private)
 {
+    VERIFY(key.owner.has<IsolationKey::Extension>());
     RefPtr<WebContentClient> process;
     for_each_client([&](WebContentClient& client) {
-        auto hosted_extension = client.hosted_extension();
-        if (client.is_available_for_reuse() && client.is_private() == is_private && hosted_extension && hosted_extension->uuid() == extension_uuid) {
+        if (client.is_available_for_reuse() && client.is_private() == is_private && client.isolation_key() == key && client.hosted_extension()) {
             process = client;
             return IterationDecision::Break;
         }
@@ -1063,10 +1072,10 @@ void WebContentClient::did_lose_process()
     forget_screen_capture_server();
     forget_webdriver_bidi_observed_fetches();
     // NB: A new process may already host pages of the extension, and have made items, while an old one exits.
-    if (auto extension = hosted_extension()) {
+    if (auto extension = extension_of_hosted_pages()) {
         bool is_last_host = true;
         for_each_client([&](WebContentClient& client) {
-            if (&client != this && client.is_available_for_reuse() && client.hosted_extension() == extension) {
+            if (&client != this && client.is_available_for_reuse() && client.extension_of_hosted_pages() == extension) {
                 is_last_host = false;
                 return IterationDecision::Break;
             }

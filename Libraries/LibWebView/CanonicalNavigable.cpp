@@ -1187,13 +1187,14 @@ RefPtr<WebContentClient> CanonicalNavigable::preferred_process_for(CanonicalDocu
     RefPtr<WebContentPage> page_holding_navigable = parent() ? reporting_page() : top_level_traversable().page_hosting(*this);
     RefPtr<WebContentClient> process_holding_navigable = page_holding_navigable ? &page_holding_navigable->client() : nullptr;
 
-    // The pages of an extension all go to one process.
-    if (auto const& extension_uuid = document.extension_uuid(); extension_uuid.has_value()) {
+    // The pages of an extension with the same key all go to one process.
+    auto const& key = document.isolation_key();
+    if (key.has_value() && key->owner.has<IsolationKey::Extension>()) {
         // NB: A top-level navigable has no reporting page, but the view that displays it is as private as its tab.
         if (auto reporting_page = this->reporting_page())
-            return WebContentClient::process_hosting_extension(*extension_uuid, reporting_page->client().is_private());
+            return WebContentClient::process_hosting_extension(*key, reporting_page->client().is_private());
         if (auto view = top_level_traversable().view(); view.has_value())
-            return WebContentClient::process_hosting_extension(*extension_uuid, view->is_private());
+            return WebContentClient::process_hosting_extension(*key, view->is_private());
         return nullptr;
     }
 

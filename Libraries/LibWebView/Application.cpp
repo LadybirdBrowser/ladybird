@@ -2962,7 +2962,7 @@ ErrorOr<NonnullRefPtr<WebContentPage>> Application::open_page_for_navigable_in_n
 Optional<CanonicalTraversable&> Application::create_traversable_for_extension_popup(ViewImplementation const& owner_view, StringView extension_id)
 {
     auto extension = extension_registry().find_by_id(extension_id);
-    auto process = extension ? WebContentClient::process_hosting_extension(extension->uuid(), owner_view.is_private()) : nullptr;
+    auto process = extension ? WebContentClient::process_hosting_extension({ IsolationKey::Extension { extension->uuid() } }, owner_view.is_private()) : nullptr;
     if (!process)
         return {};
     return process->open_page_for_fresh_top_level_traversable().traversable();

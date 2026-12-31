@@ -2,7 +2,11 @@
 // test server whose URL the fragment names, along with the ID of the test run.
 const processId = internals.webContentProcessId();
 if (parent !== self) {
-    parent.postMessage({ processId }, "*");
+    browser.runtime.sendMessage({ kind: "ping" }).then(() => {
+        const background = browser.extension.getBackgroundPage();
+        const seesBackground = browser.extension.getViews().includes(background);
+        parent.postMessage({ processId, seesBackground }, "*");
+    });
 } else {
     const { baseURL, runId } = JSON.parse(decodeURIComponent(location.hash.substring(1)));
     fetch(`${baseURL}/echo`, {
