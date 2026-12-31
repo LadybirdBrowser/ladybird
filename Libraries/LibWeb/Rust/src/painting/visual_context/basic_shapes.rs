@@ -230,6 +230,13 @@ fn resolve_ellipse_radii(radius: &StyleValueData, center: CssPixelPoint, referen
             match component.extent {
                 radial_extent::CLOSEST_SIDE => side_shape(center, reference_box, true),
                 radial_extent::FARTHEST_SIDE => side_shape(center, reference_box, false),
+                // INTEROP: The spec doesn't define how a corner gives the radius of a single axis. In other engines,
+                //          the radius is the distance to the corner.
+                radial_extent::CLOSEST_CORNER | radial_extent::FARTHEST_CORNER if components.len() == 2 => {
+                    let take_farthest = component.extent == radial_extent::FARTHEST_CORNER;
+                    let (distance, _) = corner_distance(center, reference_box, take_farthest);
+                    CssPixelSize::new(distance, distance)
+                }
                 radial_extent::CLOSEST_CORNER => ellipse_corner_shape(center, reference_box, false),
                 radial_extent::FARTHEST_CORNER => ellipse_corner_shape(center, reference_box, true),
                 _ => unreachable!("computed radial size holds an unknown extent"),
