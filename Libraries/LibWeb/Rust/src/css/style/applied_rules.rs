@@ -16,6 +16,8 @@ use super::engine_calls::with_engine;
 use super::pipeline::matched_rules::RuleSource;
 use super::scope_sheets::{FfiScopeSheets, for_each_sheet};
 use super::sheet_input::{host_of, sheet_source};
+use super::style_update::has_pending_transaction;
+use super::transaction::flush;
 use crate::css::cascaded_properties::CascadeOrigin;
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::{DeclarationBlock, DeclarationBlockHeader};
@@ -31,6 +33,7 @@ use crate::css::style_value::StyleValueData;
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::bindings::{OnMainThreadByContract, node};
 use crate::dom::cssom_view::forced_read;
+use crate::dom::document::begin_layout_read;
 use crate::dom::element::{as_element, inline_style_declarations};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -578,6 +581,12 @@ pub fn applied_rules(
     options: AppliedRulesOptions,
 ) -> Vec<AppliedRule> {
     let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    // Asking for the rules that match is an observation boundary. A read of the style of a detached document can arrive
+    // while mutation facts are still staged, which the committed arrangement does not know.
+    let (_, read) = begin_layout_read(element.document());
+    if has_pending_transaction(element.document(), read) {
+        flush(&mut main_thread, element.document());
+    }
     let styled_element = match pseudo_element {
         Some(pseudo_element) => referenced_element(element, pseudo_element),
         None => Some(element),

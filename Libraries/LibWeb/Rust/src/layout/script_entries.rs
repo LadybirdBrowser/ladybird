@@ -601,13 +601,8 @@ pub(crate) fn resized_size(
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_paintable_box_model(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    out: &mut FfiBoxModelMetrics,
-) {
-    *out = read_rows(host, |arena| {
+pub(crate) fn box_model(host: &DocumentHost, slot: NodeSlotId) -> FfiBoxModelMetrics {
+    read_rows(host, |arena| {
         if !arena.paintable_row_is_populated(slot) {
             return FfiBoxModelMetrics::default();
         }
@@ -618,22 +613,16 @@ pub extern "C" fn layout_script_paintable_box_model(
             border,
             inset: crate::painting::paintable_geometry::committed_inset(arena, slot),
         }
-    });
+    })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_paintable_content_size(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    out: &mut FfiCssPixelSize,
-) {
-    *out = read_rows(host, |arena| {
-        let paintable_rows = arena;
-        if !paintable_rows.paintable_row_is_populated(slot) {
+pub(crate) fn content_size(host: &DocumentHost, slot: NodeSlotId) -> FfiCssPixelSize {
+    read_rows(host, |arena| {
+        if !arena.paintable_row_is_populated(slot) {
             return FfiCssPixelSize::default();
         }
-        crate::painting::paintable_geometry::unbroken_content_size(paintable_rows, slot)
-    });
+        crate::painting::paintable_geometry::unbroken_content_size(arena, slot)
+    })
 }
 
 /// Answers `read` of the layout arena of `host`'s document, spending the script call's forced read.

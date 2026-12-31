@@ -37,7 +37,7 @@ use crate::css::transform_functions::multiply_transform_functions;
 use crate::css::value_codes::{COLOR_SYNTAX_LEGACY, COLOR_SYNTAX_MODERN, COLOR_TYPE_RGB};
 use crate::dom::cssom_view::{forced_read, principal_box};
 use crate::layout::node_data::{NodeFlag, NodeSlotId};
-use crate::layout::script_entries::FfiAnchorSizedProperty;
+use crate::layout::script_entries::{FfiAnchorSizedProperty, box_model, content_size};
 use crate::layout::shell_reads::{layout_row_containing_block_if_live, layout_row_flags};
 use crate::painting::ffi::FfiBoxModelMetrics;
 use crate::painting::style_queries::is_scroll_container;
@@ -537,18 +537,6 @@ pub(crate) fn node_style(host: &DocumentHost, node: NodeSlotId) -> ComputedValue
 
 pub(crate) fn has_committed_box(host: &DocumentHost, node: NodeSlotId) -> bool {
     crate::painting::ffi::render_state_has_paintable_row(host, node)
-}
-
-fn box_model(host: &DocumentHost, node: NodeSlotId) -> FfiBoxModelMetrics {
-    let mut metrics = FfiBoxModelMetrics::default();
-    crate::layout::script_entries::layout_script_paintable_box_model(host, node, &mut metrics);
-    metrics
-}
-
-fn content_size(host: &DocumentHost, node: NodeSlotId) -> FfiCssPixelSize {
-    let mut size = FfiCssPixelSize::default();
-    crate::layout::script_entries::layout_script_paintable_content_size(host, node, &mut size);
-    size
 }
 
 fn transform_reference_box(host: &DocumentHost, node: NodeSlotId) -> CssPixelRect {

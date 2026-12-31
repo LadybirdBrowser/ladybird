@@ -4,15 +4,21 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The rules that apply to an element, in the form the DevTools protocol describes them in.
+//! The rules that apply to an element, its computed style, its box and its fonts, in the form the DevTools protocol
+//! describes them in.
 
 use ak::Utf16String;
+use libcompositing_rust::css_pixels::CssPixels;
 use libjs_rust::api::Vm;
 use libweb_rust::applied_rules::{
     AppliedDeclaration, AppliedRule, AppliedRuleOrigin, AppliedRulesOptions, StyleSheetIdentifier, StyleSheetOwnerType,
     applied_rules,
 };
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::inspected_style::{
+    ComputedProperty, InspectedBox, InspectedLayout, UsedFont, dump_computed_styles, inspected_computed_style,
+    inspected_layout, prepare_to_inspect, used_fonts,
+};
 use libweb_rust::{NativeRuleType, NativeStyleSheet};
 
 use super::css_rule::on_main_thread;
@@ -154,16 +160,7 @@ fn json_of_rule(vm: &Vm, rule: &AppliedRule) -> Json {
     Json::Object(entry)
 }
 
-/// Appends to the builder an array of the rules that apply to the element, or to its pseudo-element unless that is
-/// u8::MAX.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_collect_devtools_applied_style_rules(
-    element: &NodeCell,
-    pseudo_element: u8,
-    include_inherited: bool,
-    include_user_agent_styles: bool,
-    builder: &JsonBuilder,
-) {
+fn json_of_applied_rules(element: &NodeCell, pseudo_element: Option<u8>, options: AppliedRulesOptions) -> Json {
     let vm = Vm::of_this_thread();
     #[cfg_attr(
         ladybird_gc_lints,
@@ -172,14 +169,107 @@ pub extern "C" fn web_css_collect_devtools_applied_style_rules(
             reason = "the scopes that match the element, which is live, hold the sheets"
         )
     )]
-    let rules = applied_rules(
-        on_main_thread(),
-        element,
-        (pseudo_element != u8::MAX).then_some(pseudo_element),
-        AppliedRulesOptions {
-            include_inherited,
-            include_user_agent_styles,
-        },
-    );
-    Json::Array(rules.iter().map(|rule| json_of_rule(vm, rule)).collect()).append_to(builder);
+    let rules = applied_rules(on_main_thread(), element, pseudo_element, options);
+    Json::Array(rules.iter().map(|rule| json_of_rule(vm, rule)).collect())
+}
+
+fn json_of_properties(properties: Vec<ComputedProperty>) -> JsonObject {
+    // NB: No two properties have the same name.
+    JsonObject(
+        properties
+            .into_iter()
+            .map(|(name, value)| (name.into_bytes(), Json::String(value.into_bytes())))
+            .collect(),
+    )
+}
+
+fn json_of_box(inspected: InspectedBox) -> Json {
+    let mut object = JsonObject::default();
+    let mut set = |key: &str, value: CssPixels| object.set(key, Json::Number(value.to_double()));
+    set("width", inspected.content_width);
+    set("height", inspected.content_height);
+    for (prefix, suffix, sides) in [
+        ("padding", "", &inspected.padding),
+        ("margin", "", &inspected.margin),
+        ("border", "-width", &inspected.border),
+    ] {
+        set(&format!("{prefix}-top{suffix}"), sides.top);
+        set(&format!("{prefix}-right{suffix}"), sides.right);
+        set(&format!("{prefix}-bottom{suffix}"), sides.bottom);
+        set(&format!("{prefix}-left{suffix}"), sides.left);
+    }
+    object.0.extend(json_of_properties(inspected.properties).0);
+    Json::Object(object)
+}
+
+fn json_of_font(font: UsedFont) -> Json {
+    let mut object = JsonObject::default();
+    object.set("name", Json::String(font.family.into_bytes()));
+    object.set("size", Json::Number(font.point_size.into()));
+    object.set("weight", Json::Integer(font.weight.into()));
+    Json::Object(object)
+}
+
+/// What DevTools asks about an element: `WebView::DOMNodeProperties::Type` of C++.
+#[derive(Clone, Copy)]
+#[repr(u32)]
+#[expect(dead_code, reason = "C++ makes the values")]
+pub enum InspectedProperties {
+    AppliedStyleRules,
+    ComputedStyle,
+    Layout,
+    UsedFonts,
+}
+
+/// Appends to the builder what is asked about the element, or about its pseudo-element unless that is u8::MAX: null for
+/// one without what is asked.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_css_inspect_element(
+    element: &NodeCell,
+    pseudo_element: u32,
+    asked: InspectedProperties,
+    include_inherited_rules: bool,
+    include_user_agent_rules: bool,
+    builder: &JsonBuilder,
+) {
+    let pseudo_element = u8::try_from(pseudo_element)
+        .ok()
+        .filter(|&pseudo_element| pseudo_element != u8::MAX);
+    let cx = on_main_thread();
+    let json = if !prepare_to_inspect(cx, element, pseudo_element) {
+        Json::Null
+    } else {
+        match asked {
+            InspectedProperties::AppliedStyleRules => json_of_applied_rules(
+                element,
+                pseudo_element,
+                AppliedRulesOptions {
+                    include_inherited: include_inherited_rules,
+                    include_user_agent_styles: include_user_agent_rules,
+                },
+            ),
+            InspectedProperties::ComputedStyle => inspected_computed_style(cx, element, pseudo_element)
+                .map_or(Json::Null, |properties| Json::Object(json_of_properties(properties))),
+            // Nodes without layout (aka non-visible nodes) do not have box metrics, but DevTools can still ask for
+            // their style rules and computed properties.
+            InspectedProperties::Layout => match inspected_layout(cx, element, pseudo_element) {
+                None => Json::Null,
+                Some(InspectedLayout::NoBox) => Json::Object(JsonObject::default()),
+                Some(InspectedLayout::Box(inspected)) => json_of_box(inspected),
+            },
+            InspectedProperties::UsedFonts => Json::Array(
+                used_fonts(cx, element, pseudo_element)
+                    .into_iter()
+                    .map(json_of_font)
+                    .collect(),
+            ),
+        }
+    };
+    json.append_to(builder);
+}
+
+/// Logs the computed style of every element of the document.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_css_dump_computed_styles(document: &NodeCell) {
+    dump_computed_styles(on_main_thread(), document);
 }

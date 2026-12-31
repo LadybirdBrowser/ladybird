@@ -109,6 +109,7 @@ pub mod fonts {
 pub use css::style::applied_rules;
 pub use css::style::computed_style_read;
 pub use css::style::environment_changes;
+pub use css::style::inspected_style;
 pub use css::style::scope_sheets;
 pub use css::style::sheet_imports::StyleSheetImport;
 pub use css::style::sheet_input;
