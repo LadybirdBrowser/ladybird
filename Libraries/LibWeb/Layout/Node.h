@@ -100,13 +100,6 @@ public:
     // and for a row whose node has left the tree.
     DOM::NodeIdentity dom_node_identity() const;
 
-    bool is_generated_for_pseudo_element() const { return generated_for() != 0; }
-    static constexpr u8 encode_generated_for(CSS::PseudoElement pseudo_element)
-    {
-        static_assert(static_cast<u8>(CSS::PseudoElement::UnknownWebKit) < 0xff);
-        return static_cast<u8>(pseudo_element) + 1;
-    }
-
     // The StyleNodeID of the element or text node this row is bound to, or of the element it is
     // generated for, or 0.
     CSS::StyleNodeID style_node_id() const;
@@ -157,8 +150,6 @@ private:
     {
         return static_cast<Node*>(RustFFI::layout_row_link_shell(document_host(), m_slot, link));
     }
-
-    u8 generated_for() const { return RustFFI::layout_row_generated_for(document_host(), m_slot); }
 
     NonnullRefPtr<NodeArena> m_arena;
     Compositing::RustFFI::NodeSlotId m_slot;

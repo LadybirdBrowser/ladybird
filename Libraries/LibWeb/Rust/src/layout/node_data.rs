@@ -5,31 +5,33 @@
  */
 
 use super::tree_shape::ShapeCell;
+use crate::css::selector::PseudoElementType;
 use crate::layout::CssPixels;
 
-pub const GENERATED_FOR_AFTER: u8 = 1;
-pub const GENERATED_FOR_BACKDROP: u8 = 2;
-pub const GENERATED_FOR_BEFORE: u8 = 3;
-pub const GENERATED_FOR_FIRST_LETTER: u8 = 4;
-pub const GENERATED_FOR_MARKER: u8 = 6;
+/// What the row of a box of `pseudo_element` is generated for, which 0 says of a row that is generated for none.
+const fn generated_for(pseudo_element: PseudoElementType) -> u8 {
+    pseudo_element as u8 + 1
+}
+
+pub(crate) const GENERATED_FOR_AFTER: u8 = generated_for(PseudoElementType::After);
+pub(crate) const GENERATED_FOR_BACKDROP: u8 = generated_for(PseudoElementType::Backdrop);
+pub(crate) const GENERATED_FOR_BEFORE: u8 = generated_for(PseudoElementType::Before);
+pub(crate) const GENERATED_FOR_FIRST_LETTER: u8 = generated_for(PseudoElementType::FirstLetter);
+pub(crate) const GENERATED_FOR_MARKER: u8 = generated_for(PseudoElementType::Marker);
 /// The last pseudo-element an element holds a box for in its own right; the ones from
 /// `GENERATED_FOR_AFTER` up to it are an element's synthetic pseudo-elements.
-pub const GENERATED_FOR_LAST_SYNTHETIC: u8 = 11;
-/// `CSS::PseudoElement::Selection`, as the style engine numbers an element's pseudo-element
-/// records. It generates no box, so no row names it.
-pub const SELECTION_PSEUDO_KIND: u8 = 8;
-/// `CSS::PseudoElement::SearchText`, as the style engine numbers an element's pseudo-element
-/// records. It generates no box either.
-pub const SEARCH_TEXT_PSEUDO_KIND: u8 = 6;
-/// The current find-in-page match's `::search-text`, as the style engine numbers an element's
-/// pseudo-element records. It generates no box either.
-pub const SEARCH_TEXT_CURRENT_PSEUDO_KIND: u8 = 7;
-/// `CSS::PseudoElement::SpellingError`, as the style engine numbers an element's pseudo-element
-/// records. It generates no box either.
-pub const SPELLING_ERROR_PSEUDO_KIND: u8 = 9;
+pub(crate) const GENERATED_FOR_LAST_SYNTHETIC: u8 = generated_for(PseudoElementType::LAST_SYNTHETIC);
+
+// The highlight pseudo-elements, as the style engine numbers an element's pseudo-element records.
+// They generate no box, so no row names them.
+pub(crate) const SELECTION_PSEUDO_KIND: u8 = PseudoElementType::Selection as u8;
+pub(crate) const SEARCH_TEXT_PSEUDO_KIND: u8 = PseudoElementType::SearchText as u8;
+/// The current find-in-page match's `::search-text`.
+pub(crate) const SEARCH_TEXT_CURRENT_PSEUDO_KIND: u8 = PseudoElementType::SearchTextCurrent as u8;
+pub(crate) const SPELLING_ERROR_PSEUDO_KIND: u8 = PseudoElementType::SpellingError as u8;
 
 /// The pseudo-element a row generated for `generated_for` stands for, as the style engine numbers
-/// an element's pseudo-element records. `Layout::Node::encode_generated_for` is its inverse.
+/// an element's pseudo-element records.
 pub(crate) const fn pseudo_kind_of(generated_for: u8) -> u8 {
     generated_for - 1
 }

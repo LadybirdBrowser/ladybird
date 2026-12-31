@@ -13,8 +13,8 @@
 use super::StyleEngine;
 use super::atoms::AtomLease;
 use super::bridge::{
-    ElementRecordDemand, FfiDemandedPseudoElement, FfiElementDeclarationDelta, FfiRecordDemandAnswer,
-    PseudoElementRecordDemand, retain_host_record,
+    ElementRecordDemand, FfiElementDeclarationDelta, FfiRecordDemandAnswer, PseudoElementRecordDemand,
+    retain_host_record,
 };
 use super::custom_property_environments::{environment_identity, retained_store};
 use super::font_resolution::{FontResolverHost, PublishedFontFaces};
@@ -31,6 +31,7 @@ use super::style_nodes::node_for_style_node;
 use super::tree::{StyleNodeID, TextArrival, TreeScopeID};
 use super::{HashMap, StyleAtomID};
 use crate::css::custom_properties::CustomPropertyStore;
+use crate::css::selector::PseudoElementType;
 use crate::css::transition::{FfiTransitionAction, FfiTransitionInput, TransitionDecision};
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::TimerMember;
@@ -601,7 +602,7 @@ pub(crate) fn answer_pseudo_element_record_demand(
     read: &crate::render_state::BegunRead,
     node: StyleNodeID,
     demand: PseudoElementRecordDemand,
-    pseudo_element: FfiDemandedPseudoElement,
+    pseudo_element: PseudoElementType,
     name_argument: StyleAtomID,
 ) -> FfiRecordDemandAnswer {
     ask_record_demand(

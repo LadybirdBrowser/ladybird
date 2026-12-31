@@ -16,7 +16,7 @@ pub(crate) enum RecordDemand {
     Element(bridge::ElementRecordDemand),
     PseudoElement(
         bridge::PseudoElementRecordDemand,
-        bridge::FfiDemandedPseudoElement,
+        crate::css::selector::PseudoElementType,
         StyleAtomID,
     ),
 }
