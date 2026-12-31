@@ -309,6 +309,15 @@ pub(crate) fn clean_up_after_running_a_callback(vm: &Vm, settings: &CppEnvironme
     );
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_backup_incumbent_settings_object_stack_is_empty() -> bool {
+    let vm = Vm::of_this_thread();
+    agent_data(vm)
+        .backup_incumbent_settings_object_stack
+        .borrow()
+        .is_empty()
+}
+
 /// https://html.spec.whatwg.org/multipage/webappapis.html#incumbent-settings-object
 pub(crate) fn incumbent_settings_object(vm: &Vm) -> CppEnvironmentSettingsObject {
     // 1. Let context be the topmost script-having execution context.

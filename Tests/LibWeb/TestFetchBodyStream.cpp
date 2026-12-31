@@ -91,12 +91,12 @@ NonnullRefPtr<FetchParams> create_sync_xhr_fetch_params(Web::Fetch::Infrastructu
 struct BodyStreamHarness {
     BodyStreamHarness()
         : settings(create_test_document()->relevant_settings_object())
-        , execution_context(*settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes)
     {
     }
 
     void create_stream(FetchByteChannel::Watermarks watermarks = { .low = 16, .high = 64 })
     {
+        Web::HTML::TemporaryExecutionContext execution_context { *settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         channel = FetchByteChannel::create(watermarks, adopt_ref(*new IgnoringProducerSink));
         body = Web::Fetch::Fetching::create_body_from_channel(Web::Streams::ReadableStream::create(*settings), fetch_controller, *channel);
         stream = body->stream();
@@ -111,10 +111,13 @@ struct BodyStreamHarness {
     // Reads one chunk of the stream, running the event loop until the read settles, or for ten seconds.
     GC::Ref<RecordingReadRequest> read()
     {
-        if (!reader)
-            reader = MUST(stream->get_a_reader());
         auto request = GC::Heap::the().allocate<RecordingReadRequest>();
-        reader->read_a_chunk(*request);
+        {
+            Web::HTML::TemporaryExecutionContext execution_context { *settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+            if (!reader)
+                reader = MUST(stream->get_a_reader());
+            reader->read_a_chunk(*request);
+        }
         if (!request->settled()) {
             auto deadline = Core::Timer::create_single_shot(AK::Duration::from_seconds(10), [] { });
             deadline->start();
@@ -125,6 +128,13 @@ struct BodyStreamHarness {
         return request;
     }
 
+    // The event loop runs no task while the handle lives.
+    Web::HTML::EventLoop::PauseHandle pause_event_loop() const
+    {
+        Web::HTML::TemporaryExecutionContext execution_context { *settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        return Web::HTML::main_thread_event_loop().pause(Web::HTML::EventLoop::UpdateTheRendering::No);
+    }
+
     // Runs every deferred invocation queued so far, which includes every channel wake.
     static void run_wakes()
     {
@@ -133,7 +143,6 @@ struct BodyStreamHarness {
     }
 
     GC::Ref<Web::HTML::EnvironmentSettingsObject> settings;
-    Web::HTML::TemporaryExecutionContext execution_context;
     RefPtr<FetchParams const> fetch_params;
     GC::Ptr<Web::Fetch::Infrastructure::FetchController> fetch_controller;
     RefPtr<FetchByteChannel> channel;
@@ -253,7 +262,7 @@ TEST_CASE(bytes_reach_a_stream_while_the_event_loop_is_paused)
     auto& controller_registry = Web::HTML::surrounding_agent().fetch_controller_registry;
     harness.fetch_controller = Web::Fetch::Infrastructure::FetchController::create(controller_registry);
     harness.fetch_params = create_sync_xhr_fetch_params(*harness.fetch_controller);
-    auto pause = Web::HTML::main_thread_event_loop().pause(Web::HTML::EventLoop::UpdateTheRendering::No);
+    auto pause = harness.pause_event_loop();
     harness.create_stream();
 
     EXPECT_EQ(harness.channel->write(MUST(Core::ImmutableBytes::copy("pushed"sv.bytes()))), FetchByteChannel::WriteResult::Accepted);
@@ -307,7 +316,7 @@ TEST_CASE(sniffing_a_body_set_up_during_a_pause_waits_for_the_resource_header)
     auto& heap = GC::Heap::the();
     auto whole_body = make_bytes(2000, 0);
     {
-        auto pause = Web::HTML::main_thread_event_loop().pause(Web::HTML::EventLoop::UpdateTheRendering::No);
+        auto pause = harness.pause_event_loop();
         harness.create_stream({ .low = 2 * KiB, .high = 4 * KiB });
         EXPECT_EQ(harness.channel->write(whole_body.slice(0, 100)), FetchByteChannel::WriteResult::Accepted);
         BodyStreamHarness::run_wakes();
