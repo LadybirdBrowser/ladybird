@@ -100,6 +100,8 @@ struct RadioButtonGroup {
     required_count: usize,
     /// Whether the members of the group are suffering from being missing.
     suffering_from_being_missing: bool,
+    /// Whether the members of the group match `:indeterminate`, as none of them is checked.
+    is_indeterminate: bool,
 }
 
 /// The radio button groups of a scope, by the raw identity of their name.
@@ -287,6 +289,7 @@ pub(crate) fn update_radio_button_group_registration(main_thread: &mut MainThrea
     }
 
     invalidate_after_validity_change(main_thread, input);
+    record_current_state(main_thread, input, StateFact::Indeterminate);
 }
 
 fn add_button(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRef) {
@@ -305,6 +308,7 @@ fn add_button(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRef) 
             checked_button: None,
             required_count: 0,
             suffering_from_being_missing: false,
+            is_indeterminate: true,
         });
         assert!(group.members.insert(input.pointer()));
         if has_attribute(as_element(main_thread, input), ak::fly_string_raw!("required")) {
@@ -314,7 +318,7 @@ fn add_button(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRef) 
     if is_checked(input) {
         set_checked_button(main_thread, groups, name.raw_identity(), input);
     }
-    update_group_suffering_from_being_missing(main_thread, groups, name.raw_identity());
+    update_group_state(main_thread, groups, name.raw_identity());
 }
 
 fn remove_button(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRef) {
@@ -338,7 +342,7 @@ fn remove_button(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRe
             return;
         }
     }
-    update_group_suffering_from_being_missing(main_thread, groups, name);
+    update_group_state(main_thread, groups, name);
 }
 
 fn checked_state_changed(main_thread: &mut MainThread<'_>, scope: NodeRef, input: NodeRef) {
@@ -355,7 +359,7 @@ fn checked_state_changed(main_thread: &mut MainThread<'_>, scope: NodeRef, input
             group.checked_button = None;
         }
     }
-    update_group_suffering_from_being_missing(main_thread, groups, name);
+    update_group_state(main_thread, groups, name);
 }
 
 /// Has the group of `input` count its required members anew, after the required attribute of `input` was added or
@@ -375,7 +379,7 @@ fn required_state_changed(main_thread: &mut MainThread<'_>, scope: NodeRef, inpu
             group.required_count -= 1;
         }
     }
-    update_group_suffering_from_being_missing(main_thread, groups, name);
+    update_group_state(main_thread, groups, name);
 }
 
 fn set_checked_button(main_thread: &mut MainThread<'_>, groups: &RadioButtonGroups, name: usize, input: NodeRef) {
@@ -397,28 +401,34 @@ fn set_checked_button(main_thread: &mut MainThread<'_>, groups: &RadioButtonGrou
     }
 }
 
-fn update_group_suffering_from_being_missing(
-    main_thread: &mut MainThread<'_>,
-    groups: &RadioButtonGroups,
-    name: usize,
-) {
-    {
+fn update_group_state(main_thread: &mut MainThread<'_>, groups: &RadioButtonGroups, name: usize) {
+    let (validity_changed, indeterminateness_changed) = {
         let mut groups = groups.borrow_mut();
         let Some(group) = groups.get_mut(&name) else {
             return;
         };
-        let suffering_from_being_missing = group.required_count > 0 && group.checked_button.is_none();
-        if suffering_from_being_missing == group.suffering_from_being_missing {
-            return;
-        }
-        group.suffering_from_being_missing = suffering_from_being_missing;
+        let is_indeterminate = group.checked_button.is_none();
+        let suffering_from_being_missing = group.required_count > 0 && is_indeterminate;
+        (
+            core::mem::replace(&mut group.suffering_from_being_missing, suffering_from_being_missing)
+                != suffering_from_being_missing,
+            core::mem::replace(&mut group.is_indeterminate, is_indeterminate) != is_indeterminate,
+        )
+    };
+    if !validity_changed && !indeterminateness_changed {
+        return;
     }
 
     // Every member answers value-missing validity queries with the state of its group, so a change to the group's
-    // state changes which validity pseudo-classes match on all of them.
+    // state changes which validity pseudo-classes match on all of them. The same goes for :indeterminate.
     let groups = groups.borrow();
     for &member in &groups[&name].members {
-        invalidate_after_validity_change(main_thread, node(member));
+        if validity_changed {
+            invalidate_after_validity_change(main_thread, node(member));
+        }
+        if indeterminateness_changed {
+            record_current_state(main_thread, node(member), StateFact::Indeterminate);
+        }
     }
 }
 
@@ -452,6 +462,7 @@ pub(crate) fn set_checkedness(main_thread: &mut MainThread<'_>, input: NodeRef, 
         checked_state_changed(main_thread, scope, input);
         return;
     }
+    record_current_state(main_thread, input, StateFact::Indeterminate);
     if type_state(input) != INPUT_TYPE_STATE_RADIO_BUTTON
         || name_attribute(main_thread, input).is_none_or(|name| name.is_empty())
     {
@@ -493,6 +504,17 @@ pub(crate) fn checked_element_in_group(main_thread: &MainThread<'_>, input: Node
         true
     });
     checked_element
+}
+
+/// Whether the radio button group of `input`, an input element in the Radio Button state, contains no input elements
+/// whose checkedness state is true.
+pub(crate) fn group_has_no_checked_element(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
+    if is_checked(input) {
+        return false;
+    }
+    // OPTIMIZATION: A radio button without a name is the only one in its group.
+    name_attribute(main_thread, input).is_none_or(|name| name.is_empty())
+        || checked_element_in_group(main_thread, input).is_none()
 }
 
 /// Whether the radio button group of `input`, an input element in the Radio Button state, is suffering from being

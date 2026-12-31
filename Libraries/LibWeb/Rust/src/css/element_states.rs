@@ -42,6 +42,7 @@ use crate::html::media::{MEDIA_MUTED, MEDIA_SEEKING, media_core};
 use crate::html::navigable::urls_equal_excluding_fragments;
 use crate::html::option::selectedness;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::radio_button_group::group_has_no_checked_element;
 use crate::html::select::{SELECT_IS_OPEN, SELECT_USER_VALIDITY, has_flag, renders_as_list_box};
 use crate::html::text_control::{
     INPUT_CHECKED, INPUT_INDETERMINATE, INPUT_PICKER_IS_OPEN, TEXT_CONTROL_USER_VALIDITY, relevant_value_length,
@@ -88,9 +89,12 @@ fn has(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> bool {
 fn matches_indeterminate(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     // The :indeterminate pseudo-class must match any element falling into one of the following categories:
     // - input elements whose type attribute is in the Checkbox state and whose indeterminateness is true
-    // FIXME: - input elements whose type attribute is in the Radio Button state and whose radio button group contains
-    //          no input elements whose checkedness state is true.
+    // - input elements whose type attribute is in the Radio Button state and whose radio button group contains no input
+    //   elements whose checkedness state is true.
     if is(element, NodeClassId::HTMLInputElement) {
+        if type_state(element) == INPUT_TYPE_STATE_RADIO_BUTTON {
+            return group_has_no_checked_element(main_thread, element);
+        }
         // https://whatpr.org/html-attr-input-switch/9546/semantics-other.html#selector-indeterminate
         // input elements whose type attribute is in the Checkbox state, whose switch attribute is not set
         return type_state(element) == INPUT_TYPE_STATE_CHECKBOX
