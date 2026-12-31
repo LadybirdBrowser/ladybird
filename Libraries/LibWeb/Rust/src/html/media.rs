@@ -1671,7 +1671,15 @@ fn seek_element(main_thread: &mut MainThread<'_>, element: NodeRef, playback_pos
     // NOTE: We implement the async nature of seeking through PlaybackManager, and the steps here are implemented as
     //       options that define how PlaybackManager's seeking behaves.
 
-    // NB: Steps 5 through 9 are handled by PlaybackManager.
+    // NB: The rest of steps 5 through 9 is handled by PlaybackManager.
+
+    // 6. If the new playback position is later than the end of the media resource, then let it be the end of the media
+    //    resource instead.
+    // NB: The result of this is the other number where the duration is NaN.
+    let playback_position = playback_position.min(media_core(&element).duration.get());
+
+    // 7. If the new playback position is less than the earliest possible position, let it be that position instead.
+    let playback_position = playback_position.max(earliest_possible_position(main_thread, element));
 
     // 10. Queue a media element task given the media element to fire an event named seeking at the element.
     // NB: This happens once the playback manager has decided whether the seek goes ahead, in seek_decided().
