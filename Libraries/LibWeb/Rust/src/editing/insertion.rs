@@ -1367,15 +1367,14 @@ fn plain_text_of_fragment(main_thread: &MainThread<'_>, fragment: NodeRef) -> Ve
     builder
 }
 
-/// The result of calling createContextualFragment(html) on `range`, without its Trusted Types step, and with scripts
-/// that `scripting_mode` says may run, or none where it throws.
+/// The result of calling createContextualFragment(html) on `range`, without its Trusted Types step, or none where it
+/// throws.
 ///
 /// Allocates, and can run script, as custom element reactions run once the fragment is made.
 pub(crate) fn create_contextual_fragment(
     main_thread: &mut MainThread<'_>,
     range: NonNull<RangeCell>,
     html: &ak::Utf16String,
-    scripting_mode: ParserScriptingMode,
 ) -> Option<NodeRef> {
     // 1. Let node be this's start node.
     let ((node, _), _) = boundary_points_of(main_thread, range);
@@ -1391,7 +1390,7 @@ pub(crate) fn create_contextual_fragment(
             element,
             markup,
             false,
-            scripting_mode,
+            ParserScriptingMode::Fragment,
             true,
             None,
         )),
@@ -1424,7 +1423,7 @@ pub(crate) fn insert_html(main_thread: &mut MainThread<'_>, document: NodeRef, v
         InsertedHtml::Markup(html) => {
             // NB: Parsing the fragment builds detached staging content, whose mutations are not unrecorded edits.
             let _proxy_scope = ProxyMutationScope::new(&document);
-            create_contextual_fragment(main_thread, range, html, ParserScriptingMode::Fragment)
+            create_contextual_fragment(main_thread, range, html)
         }
         InsertedHtml::Fragment(fragment) => Some(*fragment),
     };

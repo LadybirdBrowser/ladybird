@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="editor" contenteditable="true">ab</div>
+<script>
+    const activeElements = "base, embed, frame, iframe, link, meta, object, script, style, template";
+
+    customElements.define("attribute-logger", class extends HTMLElement {
+        static observedAttributes = ["onclick", "title"];
+        attributeChangedCallback(name) {
+            println(`  custom element saw: ${name}`);
+        }
+    });
+
+    promiseTest(async () => {
+        const platformControl = internals.MOD_CTRL | internals.MOD_SUPER;
+
+        function printContents() {
+            const attributes = [...editor.querySelectorAll("*")].flatMap(element => element.getAttributeNames());
+            println(`  text: ${JSON.stringify(editor.textContent)}`);
+            println(`  active elements: ${editor.querySelectorAll(activeElements).length}`);
+            println(`  unsafe attributes: ${attributes.filter(name => name.startsWith("on") || name.endsWith("href")).length}`);
+        }
+
+        async function paste(name, html, context = null) {
+            println(name);
+            editor.textContent = "ab";
+            editor.addEventListener("copy", event => {
+                event.clipboardData.setData("text/html", html);
+                event.preventDefault();
+            }, { once: true });
+            getSelection().setBaseAndExtent(editor.firstChild, 0, editor.firstChild, 1);
+            internals.sendKey(editor, "C", platformControl);
+            await readClipboardFromPaste(editor);
+
+            if (context) {
+                editor.innerHTML = context;
+                getSelection().collapse(editor.querySelector("#context"), 0);
+            } else {
+                getSelection().collapse(editor.firstChild, 1);
+            }
+            const input = new Promise(resolve => editor.addEventListener("input", resolve, { once: true }));
+            internals.sendKey(editor, "V", platformControl);
+            await input;
+
+            printContents();
+        }
+
+        const content = `<b onclick="0">text</b><iframe></iframe><object></object><embed><template></template>`;
+        const select = options => `<select><button><selectedcontent></selectedcontent></button>${options}</select>`;
+
+        await paste("one option", select(`<option>${content}</option>`));
+        await paste("two options", select(`<option>${content}</option><option selected>${content}</option>`));
+        internals.sendKey(editor, "Z", platformControl);
+        println("undo");
+        printContents();
+        internals.sendKey(editor, "Z", platformControl | internals.MOD_SHIFT);
+        println("redo");
+        printContents();
+        await paste("option in an active element", select(`<option>${content}</option><object><option selected>${content}</option></object>`));
+        await paste("nested select", select(`<option>${content}${select(`<option>${content}</option>`)}</option>`));
+        await paste("SVG and MathML", `<svg><style></style><frame></frame><script></scr` + `ipt><a xlink:href="javascript:0"><g onclick="0"></g></a></svg><math><style></style><mi onclick="0">x</mi></math>`);
+        await paste("table", `<table><tr><td onclick="0">cell<iframe></iframe></td></tr></table>`);
+        await paste("misplaced in a table", `<table><b onclick="0"><iframe></iframe>text<tr><td>cell</b><object></object></td></tr></table>`);
+        await paste("in a table cell", `<b onclick="0">text</b><iframe></iframe>`, `<table><tr><td id="context"></td></tr></table>`);
+        await paste("custom element", `<attribute-logger onclick="0" title="t">text</attribute-logger>`);
+    });
+</script>

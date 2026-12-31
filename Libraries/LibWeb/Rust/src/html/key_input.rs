@@ -798,11 +798,11 @@ impl InputEventsTarget {
 
         // SAFETY: The caller keeps the HTML alive.
         let html = unsafe { ak::Utf16String::from_raw_borrowed(data.html) };
-        let Some(fragment) = sanitize_clipboard_html(main_thread, range, &html).filter(|it| it.first_child().is_some())
-        else {
+        let fragment = sanitize_clipboard_html(main_thread, range, &html);
+        if fragment.first_child().is_none() {
             self.handle_insert(main_thread, input_type, &plain_text);
             return;
-        };
+        }
 
         // INTEROP: Rich editing hosts prefer text/html over text/plain when both clipboard representations are present.
         //          Run insertHTML as one user edit so its DOM mutations and final selection form one undo unit.
