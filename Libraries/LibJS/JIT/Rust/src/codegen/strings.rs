@@ -352,22 +352,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.emit_restore_after_call(node, &saved);
     }
 
-    /// Loads the code unit at `index` (an int32 in bounds) of the string at
-    /// `string` (a `PrimitiveString` pointer), whose characters are
-    /// readable, into `code_unit`, like the interpreter's
-    /// `load_primitive_string_utf16_code_unit()`. The characters can be
-    /// inline in the cell or in the storage word, or in a long or static
-    /// allocation.
-    fn emit_string_code_unit(&mut self, string: Gpr, index: Gpr, code_unit: Gpr) {
+    /// Branch to the inline case with the storage kind in scratch, or
+    /// load the storage word. A caller that has already checked that the
+    /// string is readable can omit the fallback.
+    fn load_string_storage(&mut self, string: Gpr, word: Gpr, inline: Label, unreadable: Option<Label>) {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
-        let (inline, short, long, wide, done) = (
-            self.masm.new_label(),
-            self.masm.new_label(),
-            self.masm.new_label(),
-            self.masm.new_label(),
-            self.masm.new_label(),
-        );
         self.masm.load8(
             scratch,
             &Address::new(string, layout.primitive_string_is_interned as i32),
@@ -380,8 +370,41 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             i32::from(layout.primitive_string_deferred_kind_inline),
             inline,
         );
+        if let Some(fallback) = unreadable {
+            self.masm.branch_test32(Condition::NonZero, scratch, u32::MAX, fallback);
+        }
+        self.masm
+            .load64(word, &Address::new(string, layout.primitive_string_storage as i32));
+        if let Some(fallback) = unreadable {
+            self.masm.branch_test64(Condition::Zero, word, u64::MAX, fallback);
+            if layout.utf16_static_string_data == 0 {
+                // NB: Without the table of static strings, their characters are not readable.
+                self.masm.and32_imm(scratch, word, 0xFF);
+                self.masm.branch32_imm(
+                    Condition::Equal,
+                    scratch,
+                    i32::from(layout.utf16_static_string_tag),
+                    fallback,
+                );
+            }
+        }
+    }
+
+    /// Load the code unit at an index in bounds. Like the interpreter's
+    /// load_primitive_string_utf16_code_unit(), handle characters inline
+    /// in the cell or storage word and in long or static allocations.
+    fn emit_string_code_unit(&mut self, string: Gpr, index: Gpr, code_unit: Gpr, unreadable: Option<Label>) {
+        let scratch = self.pinned.scratch;
+        let layout = self.runtime.layout;
+        let (inline, short, long, wide, done) = (
+            self.masm.new_label(),
+            self.masm.new_label(),
+            self.masm.new_label(),
+            self.masm.new_label(),
+            self.masm.new_label(),
+        );
+        self.load_string_storage(string, code_unit, inline, unreadable);
         let storage = layout.primitive_string_storage as i32;
-        self.masm.load64(code_unit, &Address::new(string, storage));
         self.masm.branch_test32(
             Condition::NonZero,
             code_unit,
@@ -460,34 +483,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(done);
     }
 
-    /// Falls through or jumps to `yes` if the characters of the string at `string` are readable,
-    /// because it is no deferred string other than an inline one and has
-    /// storage, and to `no` otherwise (see `emit_load_string_code_unit()`).
+    /// Fall through or jump to `yes` for readable strings, or jump to `no` otherwise.
     pub(super) fn emit_resolved_string_test(&mut self, string: Gpr, yes: Label, no: Label) {
-        let scratch = self.pinned.scratch;
-        let layout = self.runtime.layout;
-        self.masm.load8(
-            scratch,
-            &Address::new(string, layout.primitive_string_is_interned as i32),
-        );
-        self.masm
-            .and32_imm(scratch, scratch, u32::from(layout.primitive_string_deferred_kind_mask));
-        self.masm.branch32_imm(
-            Condition::AboveOrEqual,
-            scratch,
-            i32::from(layout.primitive_string_deferred_kind_inline),
-            yes,
-        );
-        self.masm.branch_test32(Condition::NonZero, scratch, u32::MAX, no);
-        self.masm
-            .load64(scratch, &Address::new(string, layout.primitive_string_storage as i32));
-        self.masm.branch_test64(Condition::Zero, scratch, u64::MAX, no);
-        if layout.utf16_static_string_data == 0 {
-            // NB: Without the table of static strings, the characters of a static string are not readable.
-            self.masm.and32_imm(scratch, scratch, 0xFF);
-            self.masm
-                .branch32_imm(Condition::Equal, scratch, i32::from(layout.utf16_static_string_tag), no);
-        }
+        self.load_string_storage(string, self.pinned.scratch, yes, Some(no));
     }
 
     /// Jumps to `yes` if `value` is the function object of `builtin`, like
@@ -520,7 +518,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// readable at an index in bounds.
     pub(super) fn emit_load_string_code_unit_node(&mut self, node: NodeId) {
         let (string, index, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
-        self.emit_string_code_unit(string, index, output);
+        self.emit_string_code_unit(string, index, output, None);
     }
 
     /// Advance a String iterator over a cached character without calling
@@ -529,7 +527,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(super) fn emit_string_iterator_step(&mut self, node: NodeId, helper: u64) {
         let layout = self.runtime.layout;
         let fallback = self.masm.new_label();
-        let readable = self.masm.new_label();
         let done = self.masm.new_label();
         let receiver = M::ARGUMENT_GPRS[1];
         let iterator = M::ARGUMENT_GPRS[0];
@@ -557,22 +554,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             fallback,
         );
 
-        self.emit_resolved_string_test(string, readable, fallback);
-        self.masm.bind(readable);
         let unit = iterator;
-        self.emit_string_code_unit(string, position, unit);
+        self.emit_string_code_unit(string, position, unit, Some(fallback));
         let advance = self.masm.new_label();
-        if layout.fly_string_cache != 0 {
-            let latin1 = self.masm.new_label();
-            self.masm.branch32_imm(Condition::Below, unit, 256, latin1);
-            // NB: A lead surrogate may start a two-unit character.
-            self.masm.and32_imm(string, unit, 0xfc00);
-            self.masm.branch32_imm(Condition::Equal, string, 0xd800, fallback);
-            self.emit_cached_wide_character(node, unit, string, fallback, advance);
-            self.masm.bind(latin1);
+        let wide = if layout.fly_string_cache != 0 {
+            self.masm.new_label()
         } else {
-            self.masm.branch32_imm(Condition::AboveOrEqual, unit, 256, fallback);
-        }
+            fallback
+        };
+        self.masm.branch32_imm(Condition::AboveOrEqual, unit, 256, wide);
         self.load_single_character_string(unit, self.output(node));
 
         self.masm.bind(advance);
@@ -584,6 +574,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             position,
         );
         self.masm.jump(done);
+
+        if layout.fly_string_cache != 0 {
+            self.masm.bind(wide);
+            // NB: A lead surrogate may start a two-unit character.
+            self.masm.and32_imm(string, unit, 0xfc00);
+            self.masm.branch32_imm(Condition::Equal, string, 0xd800, fallback);
+            self.emit_cached_wide_character(node, unit, string, fallback, advance);
+        }
 
         self.masm.bind(fallback);
         self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
