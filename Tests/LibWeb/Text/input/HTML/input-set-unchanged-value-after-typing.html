@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #number { color: green; }
+    #number:invalid { color: red; }
+</style>
+<input id="input" type="url">
+<input id="number" type="number">
+<script>
+    test(() => {
+        input.focus();
+        internals.sendText(input, " https://ab.test");
+        input.setSelectionRange(11, 11);
+        document.execCommand("delete");
+        println(`Value after deleting: "${input.value}"`);
+
+        input.setSelectionRange(1, 2);
+        input.value = input.value;
+        println(`Selection after setting the same value: ${input.selectionStart}-${input.selectionEnd}`);
+
+        document.execCommand("undo");
+        println(`Value after undo: "${input.value}"`);
+
+        number.focus();
+        internals.sendText(number, "1.e");
+        println(`Color of a number input with bad text: ${getComputedStyle(number).color}`);
+        number.value = number.value;
+        println(`Color after setting the same value: ${getComputedStyle(number).color}`);
+
+        internals.sendText(number, "21");
+        document.execCommand("delete");
+        number.valueAsNumber = NaN;
+        document.execCommand("undo");
+        println(`Number after undo: "${number.value}"`);
+    });
+</script>

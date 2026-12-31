@@ -64,6 +64,7 @@ use crate::html::text_control::INPUT_PICKER_IS_OPEN;
 use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
 use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
 use crate::html::text_control::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT;
+use crate::html::text_control::relevant_value;
 use crate::html::text_control::relevant_value_was_changed;
 use crate::html::text_control::set_text_node_data;
 use crate::html::text_control::set_value_was_last_changed_by_user_edit;
@@ -490,7 +491,8 @@ fn set_value_impl(
         let changed = core.value != old_value;
         drop(old_value);
         // INTEROP: Browsers forget the undo history of a text control when a script changes its value.
-        if changed && matches!(setter, ValueSetter::Binding) {
+        // NB: The history has offsets into what the user typed, which the value replaces even if it stays the same.
+        if matches!(setter, ValueSetter::Binding) && (changed || relevant_value(main_thread, input) != core.value()) {
             forget_steps_for(main_thread, input);
         }
         if !changed && date_time_fields::has_fields(input) {
