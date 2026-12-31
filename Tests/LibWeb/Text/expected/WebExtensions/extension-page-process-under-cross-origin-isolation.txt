@@ -1,0 +1,2 @@
+This page is cross-origin isolated: true
+The extension page in a tab shares the process of the embedded one: true
