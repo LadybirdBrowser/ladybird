@@ -387,24 +387,36 @@ impl From<Utf16View<'_>> for Utf16FlyString {
 }
 
 #[inline]
-pub(super) fn any_unit<T: Copy>(units: &[T], predicate: impl Fn(T) -> bool) -> bool {
+fn matching_unit_block<T: Copy>(units: &[T], predicate: impl Fn(T) -> bool) -> Option<usize> {
     match units.len() {
-        0..8 => units.iter().copied().any(predicate),
-        8..32 => find_matching_block::<_, _, false, 8>(units, units, |unit, _| predicate(unit)).is_some(),
-        32..128 => find_matching_block::<_, _, false, 32>(units, units, |unit, _| predicate(unit)).is_some(),
-        _ => find_matching_block::<_, _, false, 128>(units, units, |unit, _| predicate(unit)).is_some(),
+        0..8 => units.iter().copied().position(predicate),
+        8..32 => find_matching_block::<_, _, false, 8>(units, units, |unit, _| predicate(unit)),
+        32..128 => find_matching_block::<_, _, false, 32>(units, units, |unit, _| predicate(unit)),
+        _ => find_matching_block::<_, _, false, 128>(units, units, |unit, _| predicate(unit)),
     }
 }
 
+#[inline]
+pub(super) fn any_unit<T: Copy>(units: &[T], predicate: impl Fn(T) -> bool) -> bool {
+    matching_unit_block(units, predicate).is_some()
+}
+
 impl<'a> Utf16View<'a> {
-    /// Test a predicate over the code units in blocks, allowing the compiler to
-    /// vectorize independent tests. The predicate can run after a matching unit.
+    /// The start of the first block containing a match, or None if there
+    /// are no matches. Every unit before that offset failed the predicate.
+    /// Testing whole blocks allows vectorization and can test a unit twice.
+    #[inline]
+    pub fn first_matching_code_unit_block(self, predicate: impl Fn(u16) -> bool) -> Option<usize> {
+        match self {
+            Self::Latin1(units) => matching_unit_block(units, |unit| predicate(u16::from(unit))),
+            Self::Utf16(units) => matching_unit_block(units, predicate),
+        }
+    }
+
+    /// The predicate can run after a matching unit.
     #[inline]
     pub fn contains_matching_code_unit(self, predicate: impl Fn(u16) -> bool) -> bool {
-        match self {
-            Self::Latin1(units) => any_unit(units, |unit| predicate(u16::from(unit))),
-            Self::Utf16(units) => any_unit(units, predicate),
-        }
+        self.first_matching_code_unit_block(predicate).is_some()
     }
 
     /// Whether a one-byte representation can hold all the code units in the view.
@@ -916,6 +928,11 @@ mod tests {
                     Utf16View::Utf16(&wide).contains_matching_code_unit(|unit| (0x370..=0x3ff).contains(&unit)),
                     found
                 );
+                let offset = Utf16View::Utf16(&wide).first_matching_code_unit_block(|unit| unit == 0x0388);
+                assert_eq!(offset.is_some(), found);
+                if let Some(offset) = offset {
+                    assert!(offset <= index && index - offset < 128);
+                }
                 if found {
                     narrow[index] = b'a';
                     wide[index] = 0x4e2d;

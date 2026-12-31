@@ -1150,19 +1150,15 @@ impl StringPrototype {
         };
 
         // 6. Let ns be the String value that is the result of normalizing S into the normalization form named by f as specified in https://unicode.org/reports/tr15/.
-        // OPTIMIZATION: All Latin-1 strings are in NFC. ASCII is already in all four normalization forms.
-        //               A substring can have wider storage than its contents require.
-        let view = string.utf16_string_view();
-        let already_normalized = match form {
-            NormalizationForm::NFC => view.as_ak_view().fits_in_latin1(),
-            _ => view.has_ascii_storage() || view.as_ak_view().is_ascii(),
-        };
-        if already_normalized {
+        // OPTIMIZATION: For strings made entirely of starters that pass the quick check,
+        //               the boundary between two copies cannot affect normalization.
+        let pattern = string.repeated_pattern().unwrap_or(string);
+        let Some(starter_prefix) = form.first_unchecked_block(pattern.utf16_string_view()) else {
             return Ok(Value::from_string(string));
-        }
+        };
 
         let original = string.utf16_string_in_place();
-        let Some(normalized) = normalize(original, form) else {
+        let Some(normalized) = normalize(original, form, starter_prefix) else {
             return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
         };
 
