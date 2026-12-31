@@ -454,8 +454,6 @@ public:
     QuirksMode mode() const { return m_quirks_mode; }
     bool in_quirks_mode() const { return m_quirks_mode == QuirksMode::Yes; }
 
-    void* shared_element_data_cache();
-
     bool in_limited_quirks_mode() const { return m_quirks_mode == QuirksMode::Limited; }
     void set_quirks_mode(QuirksMode);
 
@@ -1066,11 +1064,6 @@ private:
     HTML::ScriptRegistry m_script_registry;
 
     QuirksMode m_quirks_mode { QuirksMode::No };
-
-    void drop_shared_element_data_cache();
-    void* m_shared_element_data_cache { nullptr };
-    bool m_shared_element_data_cache_was_used { false };
-    RefPtr<Core::Timer> m_shared_element_data_cache_timer;
 
     Optional<CSS::PreferredColorScheme> m_svg_image_color_scheme;
     bool m_decoded_svg_holds_foreign_content { false };

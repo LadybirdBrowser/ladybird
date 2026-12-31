@@ -17,9 +17,10 @@
 
 use crate::dom::entry_node::EntryNode;
 use crate::stage::OnMainThread;
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::ptr::NonNull;
 use smallvec::SmallVec;
+use std::rc::Rc;
 
 use super::collection::collection_attributes_changed;
 use super::element;
@@ -73,6 +74,7 @@ use super::strings::units_equal_ascii;
 use super::strings::units_equal_ascii_lowercased;
 use super::strings::{is_short_raw, is_unique_raw};
 use super::tree_version::bump_dom_tree_version;
+use super::weak_node::{NodeTimer, Repeats};
 use super::{attr, content_blocker};
 use crate::css::serialize::{serialize_a_css_declaration_block, sink_into_string};
 use crate::css::style::dom_inputs;
@@ -511,18 +513,14 @@ fn append_named_to_list(
     if key == 0 {
         return append();
     }
-    let lists = super::document::shared_element_data_cache(element.document()).cast::<SharedElementDataCache>();
-    // SAFETY: No script runs and no other code borrows the cache during the append.
-    let Some(lists) = (unsafe { lists.as_mut() }) else {
-        return append();
-    };
-    if let Some((list, filter_bits, _)) = lists.find(key, attributes) {
+    let shared = shared_element_data(element.document());
+    if let Some((list, filter_bits, _)) = shared.lists.borrow().find(key, attributes) {
         // SAFETY: Nothing borrows the attributes through this element across the append.
         unsafe { core.data().replace_shared(main_thread, list) };
         add_to_subtree_name_filter(element, filter_bits);
     } else {
         append();
-        lists.remember(
+        shared.lists.borrow_mut().remember(
             main_thread,
             key,
             core,
@@ -1511,12 +1509,11 @@ pub(crate) fn can_batch_parser_attributes(element: NodeRef) -> bool {
 ///
 /// The element must be disconnected, without a parent, children, attribute storage or style node and not
 /// custom. The caller must hold each qualified name for the call and no script may run during it.
-/// `shared_lists` must be null or the cache of the element's document. No one else may borrow it.
 pub(crate) unsafe fn append_initial_attributes(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     attributes: &[ParserAttribute],
-    shared_lists: *mut core::ffi::c_void,
+    shared_lists: &RefCell<SharedElementDataCache>,
     repeated_run: Option<(u32, &mut Option<RepeatedAttributes>)>,
 ) {
     let count = attributes.len();
@@ -1526,7 +1523,6 @@ pub(crate) unsafe fn append_initial_attributes(
     //               the classes that the values give them, so only the first of them makes a list, interns an ID and
     //               splits a class value.
     // NB: The lists are borrowed for each look at them alone, and never across the attribute change steps.
-    let shared_lists = shared_lists.cast::<SharedElementDataCache>();
     // A new, disconnected element has no style node or children. The steps common to
     // all elements and HTML elements read only the attribute being appended, so it
     // doesn't matter if the rest of the list is visible to them.
@@ -1552,15 +1548,11 @@ pub(crate) unsafe fn append_initial_attributes(
         }
         return;
     }
-    let key = if shared_lists.is_null() {
-        0
-    } else {
-        shared_element_data_key(attributes)
-    };
+    let key = shared_element_data_key(attributes);
     let adopted = (key != 0)
         .then(|| {
-            // SAFETY: Guaranteed by the caller.
-            let (shared, filter_bits, names_need_no_changes) = unsafe { (*shared_lists).find(key, attributes) }?;
+            let shared_lists = shared_lists.borrow();
+            let (shared, filter_bits, names_need_no_changes) = shared_lists.find(key, attributes)?;
             core.data().adopt(shared);
             Some((filter_bits, names_need_no_changes))
         })
@@ -1630,8 +1622,9 @@ pub(crate) unsafe fn append_initial_attributes(
     }
 
     if key != 0 {
-        // SAFETY: A nonzero key means we have a cache. The caller guarantees exclusive access.
-        unsafe { &mut *shared_lists }.remember(main_thread, key, core, attributes, names_need_no_changes);
+        shared_lists
+            .borrow_mut()
+            .remember(main_thread, key, core, attributes, names_need_no_changes);
     }
 }
 
@@ -1737,34 +1730,79 @@ fn adoption_is_unobserved(element: NodeRef) -> bool {
             == 0
 }
 
-/// Create the cache of initial attribute lists shared by elements of a document.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_shared_element_data_cache_create() -> *mut core::ffi::c_void {
-    Box::into_raw(Box::new(SharedElementDataCache::new())).cast()
+/// The initial attribute lists that a document keeps for its elements to share, as they repeat in markup or on elements
+/// created by script. They are dropped after a period of disuse. The elements themselves keep their lists.
+pub(crate) struct SharedElementDataOfDocument {
+    pub(crate) lists: RefCell<SharedElementDataCache>,
+    /// Whether the lists were used since the timer last timed out.
+    were_used: Cell<bool>,
+    _timer: NodeTimer,
 }
 
-/// Drops the lists that rust_dom_shared_element_data_cache_create() made. The elements that share one of them keep it.
-///
-/// # Safety
-///
-/// `shared_lists` must be lists that rust_dom_shared_element_data_cache_create() made, which are not used again, and
-/// the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_shared_element_data_cache_destroy(shared_lists: *mut core::ffi::c_void) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let SharedElementDataCache { entries } = *unsafe { Box::from_raw(shared_lists.cast::<SharedElementDataCache>()) };
-    for entry in entries {
-        if let Some(list) = entry.list {
-            list.release(&mut main_thread);
+#[derive(Default)]
+pub(super) struct SharedElementDataField(Cell<Option<Rc<SharedElementDataOfDocument>>>);
+
+impl SharedElementDataField {
+    fn get(&self) -> Option<Rc<SharedElementDataOfDocument>> {
+        let shared = self.0.take();
+        self.0.set(shared.clone());
+        shared
+    }
+
+    /// Lets go of the lists. The elements that share one of them keep it.
+    pub(super) fn release(&self, main_thread: &mut MainThread<'_>) {
+        let Some(shared) = self.0.take() else {
+            return;
+        };
+        let entries = shared.lists.borrow_mut().entries.take();
+        for list in (entries.into_iter())
+            .flat_map(|entries| *entries)
+            .filter_map(|entry| entry.list)
+        {
+            list.release(main_thread);
         }
     }
 }
 
+/// The initial attribute lists that `document` keeps for its elements to share.
+pub(crate) fn shared_element_data(document: NodeRef) -> Rc<SharedElementDataOfDocument> {
+    const TIME_TO_KEEP_UNUSED_LISTS_MS: i64 = 10_000;
+    let field = &document.document_core().shared_element_data;
+    if let Some(shared) = field.get() {
+        shared.were_used.set(true);
+        return shared;
+    }
+    let timer = NodeTimer::new(
+        document,
+        TIME_TO_KEEP_UNUSED_LISTS_MS,
+        Repeats::Yes,
+        |main_thread, document| {
+            let field = &document.document_core().shared_element_data;
+            if field.get().is_some_and(|shared| !shared.were_used.replace(false)) {
+                field.release(main_thread);
+            }
+        },
+    );
+    timer.timer.start();
+    let shared = Rc::new(SharedElementDataOfDocument {
+        lists: RefCell::default(),
+        were_used: Cell::new(true),
+        _timer: timer,
+    });
+    field.0.set(Some(shared.clone()));
+    shared
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_drop_shared_element_data(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    document.document_core().shared_element_data.release(&mut main_thread);
+}
+
 /// Shared initial attribute lists, indexed by a hash of the names and values of their attributes.
-struct SharedElementDataCache {
-    entries: [SharedElementDataEntry; SHARED_ELEMENT_DATA_COUNT],
+#[derive(Default)]
+pub(crate) struct SharedElementDataCache {
+    entries: Option<Box<[SharedElementDataEntry; SHARED_ELEMENT_DATA_COUNT]>>,
 }
 
 /// The number of attribute lists that are kept for new elements to share.
@@ -1797,18 +1835,21 @@ struct SharedElementDataEntry {
 }
 
 impl SharedElementDataCache {
-    const fn new() -> Self {
-        Self {
-            entries: [const {
-                SharedElementDataEntry {
-                    key: 0,
-                    challenger: Cell::new(0),
-                    list: None,
-                    filter_bits: 0,
-                    names_need_no_changes: false,
-                }
-            }; SHARED_ELEMENT_DATA_COUNT],
-        }
+    fn entry(&mut self, key: u64) -> &mut SharedElementDataEntry {
+        let entries = self.entries.get_or_insert_with(|| {
+            Box::new(
+                [const {
+                    SharedElementDataEntry {
+                        key: 0,
+                        challenger: Cell::new(0),
+                        list: None,
+                        filter_bits: 0,
+                        names_need_no_changes: false,
+                    }
+                }; SHARED_ELEMENT_DATA_COUNT],
+            )
+        });
+        &mut entries[Self::entry_index(key)]
     }
 
     /// The index of the entry for the attributes whose key is `key`.
@@ -1824,7 +1865,7 @@ impl SharedElementDataCache {
     /// name passes name_needs_no_attribute_changes_on_adoption().
     #[inline(always)]
     fn find(&self, key: u64, attributes: &[ParserAttribute]) -> Option<(&SharedElementData, u64, bool)> {
-        let entry = &self.entries[Self::entry_index(key)];
+        let entry = &self.entries.as_ref()?[Self::entry_index(key)];
         if entry.key != key {
             return None;
         }
@@ -1869,7 +1910,7 @@ impl SharedElementDataCache {
         if key == 0 {
             return false;
         }
-        let entry = &mut self.entries[Self::entry_index(key)];
+        let entry = self.entry(key);
         if entry.key == key {
             return true;
         }
@@ -1890,7 +1931,7 @@ impl SharedElementDataCache {
         filter_bits: u64,
         names_need_no_changes: bool,
     ) -> Option<SharedElementData> {
-        let entry = &mut self.entries[Self::entry_index(key)];
+        let entry = self.entry(key);
         entry.key = key;
         entry.challenger.set(0);
         entry.filter_bits = filter_bits;
