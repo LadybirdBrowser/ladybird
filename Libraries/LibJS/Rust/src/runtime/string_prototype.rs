@@ -333,6 +333,22 @@ pub(crate) static TO_STRING_FUNCTION: RawNativeFunctionPointer = raw_native!(Str
 /// %String.prototype.valueOf%, which is_value_of_function() looks for.
 pub(crate) static VALUE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::value_of);
 
+// OPTIMIZATION: The tag and attribute are always literals. Assemble the fixed parts of CreateHTML at compile time.
+macro_rules! create_html {
+    ($vm:expr, $string:expr, $tag:literal) => {
+        create_html($vm, $string, concat!("<", $tag, ">"), concat!("</", $tag, ">"), None)
+    };
+    ($vm:expr, $string:expr, $tag:literal, $attribute:literal, $value:expr) => {
+        create_html(
+            $vm,
+            $string,
+            concat!("<", $tag, " ", $attribute, "=\""),
+            concat!("</", $tag, ">"),
+            Some($value),
+        )
+    };
+}
+
 impl StringPrototype {
     /// Whether `value` is %String.prototype.toString% of some realm.
     pub fn is_to_string_function(vm: &Vm, value: Value) -> bool {
@@ -2333,35 +2349,35 @@ impl StringPrototype {
 
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "a", "name", name).
-        create_html(vm, vm.this_value(), "a", "name", name)
+        create_html!(vm, vm.this_value(), "a", "name", name)
     }
 
     // B.2.2.3 String.prototype.big ( ), https://tc39.es/ecma262/#sec-string.prototype.big
     fn big(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "big", "", "").
-        create_html(vm, vm.this_value(), "big", "", Value::UNDEFINED)
+        create_html!(vm, vm.this_value(), "big")
     }
 
     // B.2.2.4 String.prototype.blink ( ), https://tc39.es/ecma262/#sec-string.prototype.blink
     fn blink(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "blink", "", "").
-        create_html(vm, vm.this_value(), "blink", "", Value::UNDEFINED)
+        create_html!(vm, vm.this_value(), "blink")
     }
 
     // B.2.2.5 String.prototype.bold ( ), https://tc39.es/ecma262/#sec-string.prototype.bold
     fn bold(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "b", "", "").
-        create_html(vm, vm.this_value(), "b", "", Value::UNDEFINED)
+        create_html!(vm, vm.this_value(), "b")
     }
 
     // B.2.2.6 String.prototype.fixed ( ), https://tc39.es/ecma262/#sec-string.prototype.fixed
     fn fixed(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "tt", "", "").
-        create_html(vm, vm.this_value(), "tt", "", Value::UNDEFINED)
+        create_html!(vm, vm.this_value(), "tt")
     }
 
     // B.2.2.7 String.prototype.fontcolor ( color ), https://tc39.es/ecma262/#sec-string.prototype.fontcolor
@@ -2370,7 +2386,7 @@ impl StringPrototype {
 
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "font", "color", color).
-        create_html(vm, vm.this_value(), "font", "color", color)
+        create_html!(vm, vm.this_value(), "font", "color", color)
     }
 
     // B.2.2.8 String.prototype.fontsize ( size ), https://tc39.es/ecma262/#sec-string.prototype.fontsize
@@ -2379,14 +2395,14 @@ impl StringPrototype {
 
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "font", "size", size).
-        create_html(vm, vm.this_value(), "font", "size", size)
+        create_html!(vm, vm.this_value(), "font", "size", size)
     }
 
     // B.2.2.9 String.prototype.italics ( ), https://tc39.es/ecma262/#sec-string.prototype.italics
     fn italics(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "i", "", "").
-        create_html(vm, vm.this_value(), "i", "", Value::UNDEFINED)
+        create_html!(vm, vm.this_value(), "i")
     }
 
     // B.2.2.10 String.prototype.link ( url ), https://tc39.es/ecma262/#sec-string.prototype.link
@@ -2395,35 +2411,35 @@ impl StringPrototype {
 
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "a", "href", url).
-        create_html(vm, vm.this_value(), "a", "href", url)
+        create_html!(vm, vm.this_value(), "a", "href", url)
     }
 
     // B.2.2.11 String.prototype.small ( ), https://tc39.es/ecma262/#sec-string.prototype.small
     fn small(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "small", "", "").
-        create_html(vm, vm.this_value(), "small", "", Value::UNDEFINED)
+        create_html!(vm, vm.this_value(), "small")
     }
 
     // B.2.2.12 String.prototype.strike ( ), https://tc39.es/ecma262/#sec-string.prototype.strike
     fn strike(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "strike", "", "").
-        create_html(vm, vm.this_value(), "strike", "", Value::UNDEFINED)
+        create_html!(vm, vm.this_value(), "strike")
     }
 
     // B.2.2.13 String.prototype.sub ( ), https://tc39.es/ecma262/#sec-string.prototype.sub
     fn sub(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "sub", "", "").
-        create_html(vm, vm.this_value(), "sub", "", Value::UNDEFINED)
+        create_html!(vm, vm.this_value(), "sub")
     }
 
     // B.2.2.14 String.prototype.sup ( ), https://tc39.es/ecma262/#sec-string.prototype.sup
     fn sup(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "sup", "", "").
-        create_html(vm, vm.this_value(), "sup", "", Value::UNDEFINED)
+        create_html!(vm, vm.this_value(), "sup")
     }
 }
 
@@ -2846,7 +2862,13 @@ fn replace_ascii_matches(
 }
 
 // B.2.2.2.1 CreateHTML ( string, tag, attribute, value ), https://tc39.es/ecma262/#sec-createhtml
-fn create_html(vm: &Vm, string: Value, tag: &str, attribute: &str, value: Value) -> ThrowCompletionOr<Value> {
+fn create_html(
+    vm: &Vm,
+    string: Value,
+    opening: &str,
+    closing: &str,
+    attribute_value: Option<Value>,
+) -> ThrowCompletionOr<Value> {
     // 1. Let str be ? RequireObjectCoercible(string).
     require_object_coercible(vm, string)?;
 
@@ -2854,66 +2876,79 @@ fn create_html(vm: &Vm, string: Value, tag: &str, attribute: &str, value: Value)
     let str = string.to_primitive_string(vm)?;
 
     // 3. Let p1 be the string-concatenation of "<" and tag.
-    let length = str.length_in_utf16_code_units() + 2 * tag.len() + "<></>".len();
-    let mut builder = Utf16StringBuilder::new();
-    builder.append_ascii("<");
-    builder.append_ascii(tag);
+    let length = str.length_in_utf16_code_units() + opening.len() + closing.len();
+    let opening = Utf16View::Ascii(opening.as_bytes());
+    let closing = Utf16View::Ascii(closing.as_bytes());
 
     // 4. If attribute is not the empty String, then
-    if !attribute.is_empty() {
+    if let Some(value) = attribute_value {
         // a. Let V be ? ToString(value).
         let value_string = value.to_primitive_string(vm)?;
 
         // b. Let escapedV be the String value that is the same as V except that each occurrence of the code unit 0x0022 (QUOTATION MARK) in V has been replaced with the six code unit sequence "&quot;".
         let value_length = value_string.length_in_utf16_code_units();
-        let length = checked_js_string_length_sum(
-            vm,
-            length + attribute.len() + 4,
-            value_length,
-            ErrorType::StringSizeMustNotOverflow,
-        )?;
+        let length = checked_js_string_length_sum(vm, length + 2, value_length, ErrorType::StringSizeMustNotOverflow)?;
         let value = value_string.utf16_string_view();
-        if value_length > (max_js_string_length() - length) / 5 {
-            let quotes = value.code_units().filter(|&unit| unit == u16::from(b'"')).count();
-            checked_js_string_length_sum(vm, length, quotes * 5, ErrorType::StringSizeMustNotOverflow)?;
+        let quote = u16::from(b'"');
+        if !value.contains_code_unit(quote) {
+            return Ok(Value::from_string(PrimitiveString::create_from_views(
+                vm,
+                &[
+                    opening,
+                    value,
+                    Utf16View::Ascii(b"\">"),
+                    str.utf16_string_view(),
+                    closing,
+                ],
+            )));
         }
 
+        let positions = || value.as_ak_view().matching_positions(|unit| unit == quote);
+        let quotes = positions().count();
+        let additional = checked_js_string_length_product(vm, quotes, 5, ErrorType::StringSizeMustNotOverflow)?;
+        let length = checked_js_string_length_sum(vm, length, additional, ErrorType::StringSizeMustNotOverflow)?;
+        let string = str.utf16_string_view();
+        let mut builder = if matches!(string, Utf16View::Utf16(_)) || matches!(value, Utf16View::Utf16(_)) {
+            Utf16StringBuilder::with_utf16_capacity(length)
+        } else {
+            Utf16StringBuilder::with_capacity(length)
+        };
         // c. Set p1 to the string-concatenation of:
         // - p1
         // - the code unit 0x0020 (SPACE)
-        builder.append_ascii(" ");
         // - attribute
-        builder.append_ascii(attribute);
         // - the code unit 0x003D (EQUALS SIGN)
         // - the code unit 0x0022 (QUOTATION MARK)
-        builder.append_ascii("=\"");
         // - escapedV
-        for code_unit in value.code_units() {
-            if code_unit == u16::from(b'"') {
-                builder.append_ascii("&quot;");
-            } else {
-                builder.append_code_unit(code_unit);
-            }
-        }
         // - the code unit 0x0022 (QUOTATION MARK)
+        builder.append(opening);
+        let mut start = 0;
+        for position in positions() {
+            builder.append(value.substring_view(start, position - start));
+            builder.append_ascii("&quot;");
+            start = position + 1;
+        }
+        builder.append(value.substring_view(start, value_length - start));
         builder.append_ascii("\"");
-    } else {
-        checked_js_string_length_sum(vm, length, 0, ErrorType::StringSizeMustNotOverflow)?;
+
+        // 5. Let p2 be the string-concatenation of p1 and ">".
+        builder.append_ascii(">");
+
+        // 6. Let p3 be the string-concatenation of p2 and S.
+        builder.append(string);
+
+        // 7. Let p4 be the string-concatenation of p3, "</", tag, and ">".
+        builder.append(closing);
+
+        // 8. Return p4.
+        return Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)));
     }
 
-    // 5. Let p2 be the string-concatenation of p1 and ">".
-    builder.append_ascii(">");
-
-    // 6. Let p3 be the string-concatenation of p2 and S.
-    builder.append(str.utf16_string_view());
-
-    // 7. Let p4 be the string-concatenation of p3, "</", tag, and ">".
-    builder.append_ascii("</");
-    builder.append_ascii(tag);
-    builder.append_ascii(">");
-
-    // 8. Return p4.
-    Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)))
+    checked_js_string_length_sum(vm, length, 0, ErrorType::StringSizeMustNotOverflow)?;
+    Ok(Value::from_string(PrimitiveString::create_from_views(
+        vm,
+        &[opening, str.utf16_string_view(), closing],
+    )))
 }
 
 /// OPTIMIZATION: The strings that String.prototype.split and String.prototype.match answer, made into an array in one
