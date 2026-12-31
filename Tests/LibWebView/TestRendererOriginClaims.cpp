@@ -402,7 +402,7 @@ TEST_CASE(renderer_javascript_url_initiator_origin_claims)
     auto const& document_state = *navigation->history_entry->document_state;
     VERIFY(document_state.populated_document);
     VERIFY(document_state.populated_document->id() == document_id);
-    for (auto const& origin : { document_state.populated_document->origin(), *document_state.origin, *document_state.initiator_origin }) {
+    for (auto const& origin : { document_state.populated_document->origin(), *document_state.origin, document_state.initiator->origin }) {
         VERIFY(!origin.is_file_origin());
         VERIFY(!origin.precursor_origin().has_value());
         VERIFY(origin.is_same_origin(active_origin));

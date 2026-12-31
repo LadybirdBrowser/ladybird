@@ -1088,7 +1088,7 @@ void WebContentPage::did_create_child_frame(Web::HTML::CrossProcessId parent_fra
     // NB: The process creating the navigable holds documentState's other fields, and reports its ID with the navigable's
     //     state.
     auto& document_state = *initial_entry.value()->document_state;
-    document_state.initiator_origin = document->origin();
+    document_state.initiator = document->as_creator();
     document_state.origin = document->origin();
 
     traversable.insert(*this, *parent_navigable, frame_id, move(container), move(hosted_state), initial_entry.release_value(), move(document), operation_id);
@@ -3884,6 +3884,7 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigatio
         .page_id = page.id(),
         .client_context = navigation_source_client_context(navigable, fetch_client),
         .inherited_url = move(inherited_url),
+        .isolation_key = navigable.active_document().isolation_key(),
         .active_sandboxing_flag_set = navigable.active_document().active_sandboxing_flag_set(),
         .embedder_policy = navigable.active_document().embedder_policy(),
         .session = page.client().session().make_weak_ptr(),
@@ -4050,12 +4051,15 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
         return;
     }
 
+    auto const* source = ongoing_navigation->retry->initiator.get_pointer<SourceOfNavigation>();
+    DocumentCreator initiator { checking->start_request.initiator_origin, source ? source->isolation_key : Optional<IsolationKey> {} };
     auto population_request = Web::HTML::create_navigation_population_request(
         navigable_id, ongoing_navigation->url, navigation_id, move(checking->start_request),
         Application::the().allocate_ui_process_cross_process_id(),
         navigable->target_name());
     population_request.target_snapshot_params.sandboxing_flags |= navigable->snapshot_target_snapshot_params().sandboxing_flags;
-    ongoing_navigation->history_entry = MUST(CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_session_history_entry_descriptor(population_request.history_entry, 0)));
+    auto descriptor = Web::HTML::create_session_history_entry_descriptor(population_request.history_entry, 0);
+    ongoing_navigation->history_entry = MUST(CanonicalSessionHistoryEntry::create_from_descriptor(descriptor, move(initiator)));
     ongoing_navigation->history_change = CanonicalNavigation::HistoryChange {
         .history_handling = population_request.history_handling,
         .user_involvement = population_request.user_involvement,

@@ -351,6 +351,27 @@ TEST_CASE(a_no_content_response_keeps_the_entry_and_has_no_document)
     }
 }
 
+TEST_CASE(a_redirect_preserves_the_initiators_isolation_key)
+{
+    auto origin = URL::Parser::basic_parse("https://a.example.test/"sv)->origin();
+    auto original = WebView::CanonicalDocumentState::create({ 1, 2 });
+    original->initiator = WebView::DocumentCreator { origin, WebView::IsolationKey { origin } };
+    auto entry = WebView::CanonicalSessionHistoryEntry::create(original);
+    WebView::CanonicalTraversable navigable { { 1, 3 }, entry };
+
+    Web::HTML::HistoryEntryUpdates updates {};
+    updates.replacement_document_state = original->descriptor();
+    updates.replacement_document_state->id = { 1, 4 };
+    updates.replacement_document_state->initiator_origin.clear();
+    navigable.apply_history_entry_updates(*entry, updates);
+
+    EXPECT_NE(entry->document_state.ptr(), original.ptr());
+    auto const& initiator = entry->document_state->initiator;
+    VERIFY(initiator.has_value());
+    EXPECT(initiator->origin.is_same_origin(origin));
+    EXPECT(initiator->isolation_key == original->initiator->isolation_key);
+}
+
 TEST_CASE(reload_activation_preserves_history_fields_population_did_not_change)
 {
     auto url = URL::Parser::basic_parse("https://example.test/initial"sv).release_value();
