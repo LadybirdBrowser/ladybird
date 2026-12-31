@@ -67,6 +67,14 @@ pub(super) fn append_pending_animation_event(document: NodeRef, event: PendingAn
     note_queued_events(1, provisional);
 }
 
+/// Commits the events `document` queued during its outermost style stabilization epoch to its pending animation event
+/// queue, as the epoch commits.
+pub(crate) fn commit_provisional_animation_events(document: NodeRef) {
+    // SAFETY: The document is live, and the borrow ends here.
+    let committed = unsafe { &mut *animations_of(document) }.commit_provisional_events();
+    note_queued_events(committed, false);
+}
+
 /// https://www.w3.org/TR/web-animations-1/#update-animations-and-send-events
 fn update_animations_and_send_events(main_thread: &mut MainThread<'_>, document: NodeRef, timestamp: f64) {
     let animations = animations_of(document);

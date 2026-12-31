@@ -779,8 +779,8 @@ impl TimelineRecordRef {
     }
 
     /// Calls `visit` with each GC cell of the host the record names.
-    pub fn for_each_host_cell(&self, mut visit: impl FnMut(NonNull<c_void>)) {
-        self.0.for_each_host_cell(|cell, _| visit(cell));
+    pub fn for_each_host_cell(&self, visit: impl FnMut(NonNull<c_void>)) {
+        self.0.for_each_host_cell(visit);
     }
 
     /// The host's `DOM::Document` the timeline is associated with.
@@ -1051,9 +1051,6 @@ pub enum AnimationInterfaceKind {
     Smil,
 }
 
-/// The kind of a GC cell of the host an animation record names.
-pub use super::animation::HostCellKind;
-
 /// One edge of an attachment range: the host's `TimelineRangeName` it is measured from, a length plus a percentage of
 /// the range, and a calculation only the size of the range resolves, if any.
 /// https://drafts.csswg.org/scroll-animations-1/#animation-range-start
@@ -1156,7 +1153,7 @@ impl AnimationRecordRef {
     }
 
     /// Calls `visit` with each GC cell of the host the record names, which the object of the animation keeps alive.
-    pub fn for_each_named_cell(&self, visit: impl FnMut(NonNull<c_void>, HostCellKind)) {
+    pub fn for_each_named_cell(&self, visit: impl FnMut(NonNull<c_void>)) {
         self.cell().for_each_named_cell(visit);
     }
 

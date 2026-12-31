@@ -17,7 +17,6 @@ use super::document_animations::{CssAnimationsBegin, DocumentAnimations};
 use super::effect::EffectHandle;
 use super::rendering_update::{request_observation_samples, sample_effects};
 use super::throttling::can_skip_per_frame_style_update;
-use super::timeline_host::document_animations;
 use crate::dom::document::layout_is_up_to_date;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::main_thread_task_generation;
@@ -49,8 +48,7 @@ unsafe extern "C" {
 }
 
 pub(crate) fn animations_of(document: NodeRef) -> *mut DocumentAnimations {
-    // SAFETY: The document is live, and the reference ends here.
-    std::ptr::from_mut(unsafe { document_animations(document.as_host_pointer()) })
+    document.document_core().animations().get().as_ptr()
 }
 
 fn updates_of(document: NodeRef) -> Rc<AnimatedStyleUpdates> {

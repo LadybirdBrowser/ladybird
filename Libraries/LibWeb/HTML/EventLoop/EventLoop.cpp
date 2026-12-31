@@ -932,7 +932,7 @@ static HeldTasks tasks_rendering_update_holds(Vector<GC::Root<DOM::Document>> co
         return held_tasks;
     if (lanes_wait(document))
         return held_tasks;
-    if (Animations::RustFFI::animations_document_timelines_hold_rendering_update_tasks(&document.document_animations(), style_taken_in == StyleTakenIn::Yes))
+    if (Animations::RustFFI::animations_document_timelines_hold_rendering_update_tasks(&document, style_taken_in == StyleTakenIn::Yes))
         return held_tasks;
     if (style_taken_in == StyleTakenIn::No && style_update_may_start_transitions(document))
         return held_tasks;
@@ -1708,7 +1708,7 @@ Layout::RustFFI::FfiFlightBlocker EventLoop::style_flight_blocker(DOM::Document&
         return Blocker::SizeDependentStartingStyle;
     if (document.has_boxes_with_auto_content_visibility())
         return Blocker::ContentVisibilityAuto;
-    if (Animations::RustFFI::animations_document_animations_query(&document.document_animations(), Animations::RustFFI::DocumentAnimationsQuery::AnyScrollTimeline))
+    if (Animations::RustFFI::animations_document_has_scroll_timelines(&document))
         return Blocker::ScrollTimeline;
     return Blocker::None;
 }
@@ -1863,7 +1863,7 @@ void EventLoop::note_script_ran_beside_rendering_update_in_flight()
     if (!m_rendering_update_in_flight)
         return;
     m_rendering_update_in_flight->script_ran_beside = true;
-    Animations::RustFFI::animations_document_set_css_animations_begin(&m_rendering_update_in_flight->document().document_animations(), Animations::RustFFI::CssAnimationsBegin::AfterTheUpdateInFlight);
+    Animations::RustFFI::animations_document_set_css_animations_begin(&m_rendering_update_in_flight->document(), Animations::RustFFI::CssAnimationsBegin::AfterTheUpdateInFlight);
 }
 
 bool EventLoop::has_rendering_update_in_flight_of(DOM::Document const& document) const
@@ -2048,7 +2048,7 @@ void EventLoop::take_in_style_written_beside_rendering_update(RenderingUpdateInF
     if (!update.script_ran_beside || !document.navigable() || document.navigable()->active_document().ptr() != &document)
         return;
     auto begin = [&](Animations::RustFFI::CssAnimationsBegin css_animations_begin) {
-        return Animations::RustFFI::animations_document_set_css_animations_begin(&document.document_animations(), css_animations_begin);
+        return Animations::RustFFI::animations_document_set_css_animations_begin(&document, css_animations_begin);
     };
     auto began = begin(Animations::RustFFI::CssAnimationsBegin::InTheNextUpdate);
     // NB: This is asked before the style that flew is taken in, which may leave style to update itself, as for the boxes it

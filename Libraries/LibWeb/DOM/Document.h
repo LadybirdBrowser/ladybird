@@ -183,8 +183,8 @@ public:
         return document;
     }
     [[nodiscard]] static GC::Ref<Document> create_for_fragment_parsing(Page&, GC::Ref<EventTarget> relevant_global_event_target);
-    // NB: The animations of the document die when it is swept, not when it is finalized, so that the finalizer of
-    //     another dead cell can still reach them.
+
+    // NB: libweb_rust releases what the core holds, which is in a union.
     GC_ALLOW_CELL_DESTRUCTOR virtual ~Document() override;
 
     void update_has_mutation_listener();
@@ -370,7 +370,6 @@ public:
     // Takes in the layout round that flew, as the frame it flew in left the document, and answers how that left the
     // document: no other round runs, so what was written since the round flew is the next layout update's.
     FlownLayout take_flown_layout_in(StyleLeftNothingToLayOut = StyleLeftNothingToLayOut::No);
-    void note_style_read_between_rendering_updates();
     // While one lives, the writes the host queued before it wait behind those made meanwhile.
     class [[nodiscard]] WritesSetAside {
         AK_MAKE_NONCOPYABLE(WritesSetAside);
@@ -776,8 +775,6 @@ public:
     u64 timeline_declarations_generation() const { return m_timeline_declarations_generation; }
     void did_change_timeline_declarations() { ++m_timeline_declarations_generation; }
 
-    // What the document knows of the animations associated with its elements.
-    Animations::RustFFI::DocumentAnimations& document_animations() const { return *m_animations; }
     bool has_associated_animations() const;
     void update_compositor_animations(Layout::BegunRead const& read);
 
@@ -843,12 +840,9 @@ public:
     bool has_top_layer_elements() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS; }
     // NB: The removal of a node of the document then tells its event handler, see EventHandler::did_remove_nodes_from().
 
-    size_t transition_generation() const { return m_transition_generation; }
     // Whether the dependents of a size container whose box moved are computed again, as they are for its first few
     // moves in a style stabilization epoch.
     [[nodiscard]] bool note_size_container_moved_in_stabilization_epoch(CSS::StyleNodeID);
-    void did_enter_style_stabilization_epoch();
-    void did_leave_style_stabilization_epoch();
 
     // Does document represent an embedded svg img
     [[nodiscard]] bool is_decoded_svg() const { return m_document_core.is_decoded_svg; }
@@ -1184,16 +1178,7 @@ private:
 
     bool m_temporary_document_for_fragment_parsing { false };
 
-    // The animations associated with the document's elements, and those associated with it during the current style
-    // stabilization epoch, none of which the document keeps alive.
-    // NB: The associated animations include those associated with elements in shadow trees, so they differ from
-    //     getAnimations().
-    Animations::RustFFI::DocumentAnimations* m_animations { nullptr };
-
     u64 m_timeline_declarations_generation { 0 };
-
-    // https://drafts.csswg.org/css-transitions-2/#current-transition-generation
-    size_t m_transition_generation { 0 };
 
     bool m_needs_scroll_container_resnap { false };
     // Whether an image box handed the provider it owns after a layout update found its image already there, so it lays

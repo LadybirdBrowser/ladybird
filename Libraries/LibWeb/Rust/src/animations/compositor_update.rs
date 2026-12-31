@@ -8,7 +8,7 @@
 //! update decides it, and the wakeups that keep the main thread's view of them current. The host answers what the
 //! layout, paint and observer state of the document says of their targets.
 
-use super::animated_style_updates;
+use super::animated_style_updates::{self, animations_of};
 use super::animation::{AnimationCell, AnimationHandle};
 use super::composite_order::composite_order;
 use super::document_animations::{DocumentAnimationSetKind, DocumentAnimations};
@@ -33,6 +33,7 @@ use crate::dom::attributes::{HTML_NAMESPACE, SVG_NAMESPACE};
 use crate::dom::box_description::dom_node_of_row;
 use crate::dom::cssom_view::document_element;
 use crate::dom::element::as_element;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::intersection_observation::{CompositorObservations, TransformObservationQuery};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -1367,21 +1368,20 @@ fn candidates_of(
 }
 
 /// https://www.w3.org/TR/web-animations-1/#animation-composite-order
-/// Updates which of the associated animations of a document whose animations are `animations` the compositor runs,
-/// replaces or throttles, through `host`.
+/// Updates which of the associated animations of `document` the compositor runs, replaces or throttles, through `host`.
 ///
 /// # Safety
-/// `animations` must be what a live document knows of animations, which asking for a sample reaches, and `host` must
-/// hold live callbacks, a live document host and a live read of its render state for the call.
+/// `host` must hold live callbacks, a live document host and a live read of its render state for the call.
 /// The intersection observers of the document are `intersection_observers`, the cell the document holds for them, or
 /// null where it has none, which `collect_intersection_observers` hands over.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn animations_document_update_compositor_animations(
-    animations: *mut DocumentAnimations,
+    document: EntryNode<'_>,
     host: &FfiCompositorUpdateHost,
     intersection_observers: *mut c_void,
     collect_intersection_observers: Option<unsafe extern "C" fn(observers: *mut c_void, collector: *mut c_void)>,
 ) -> FfiCompositorUpdateOutcome {
+    let (_, document) = document.enter();
     // SAFETY: Guaranteed by the caller.
     let document_host = unsafe { &*host.document_host };
     // SAFETY: Guaranteed by the caller.
@@ -1393,7 +1393,9 @@ pub unsafe extern "C" fn animations_document_update_compositor_animations(
                 intersection_observers,
                 collect_intersection_observers,
             );
-            AnimationRoots::scope(|roots| update_compositor_animations(animations, host, observations, roots))
+            AnimationRoots::scope(|roots| {
+                update_compositor_animations(animations_of(document), host, observations, roots)
+            })
         })
     }
 }

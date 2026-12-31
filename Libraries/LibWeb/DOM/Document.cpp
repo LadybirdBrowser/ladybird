@@ -435,8 +435,6 @@ Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relev
     , m_font_computer(*CSS::web_css_font_computer_create(*this, relevant_settings_object()))
     , m_temporary_document_for_fragment_parsing(temporary_document_for_fragment_parsing == TemporaryDocumentForFragmentParsing::Yes)
 {
-    m_animations = Animations::RustFFI::animations_document_animations_create();
-
     m_document_core.is_decoded_svg = m_page->client().is_svg_page_client();
 
     HTML::main_thread_event_loop().register_document({}, *this);
@@ -460,10 +458,7 @@ Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relev
 // NB: The collection state DocumentCore took in grows a document no more than the counts of valid collection caches it
 //     replaces did.
 
-Document::~Document()
-{
-    Animations::RustFFI::animations_document_animations_destroy(m_animations);
-}
+Document::~Document() { }
 
 // Keep the initial attribute lists that repeat in markup or on elements created by script.
 // Drop the cache after a period of disuse. The elements themselves keep their lists.
@@ -607,8 +602,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
 
     if (m_layout_node_arena)
         m_layout_node_arena->visit_edges(visitor);
-
-    Animations::RustFFI::animations_document_animations_visit_edges(m_animations, &visitor, Animations::visit_host_cell);
 
     visitor.visit(m_devtools_console);
     visitor.visit(m_previously_repainted_cursor_position);
@@ -1174,25 +1167,9 @@ bool Document::has_size_containers_needing_evaluation_after_layout(Layout::Begun
     return CSS::StyleEngineFFI::style_engine_has_size_containers_needing_evaluation_after_layout(style_computer().style_engine().host(), &read);
 }
 
-void Document::did_enter_style_stabilization_epoch()
-{
-    HTML::ForbidScript::begin(HTML::main_thread_event_loop());
-    HTML::main_thread_event_loop().defer_microtask_checkpoints();
-    Animations::RustFFI::animations_document_animations_begin_style_stabilization_epoch(m_animations);
-    ++m_transition_generation;
-}
-
 bool Document::note_size_container_moved_in_stabilization_epoch(CSS::StyleNodeID style_node)
 {
     return CSS::StyleEngineFFI::style_engine_note_size_container_moved_in_stabilization_epoch(this, style_node.value());
-}
-
-void Document::did_leave_style_stabilization_epoch()
-{
-    for (auto committed = Animations::RustFFI::animations_document_animations_commit_provisional_events(m_animations); committed > 0; --committed)
-        HTML::note_rendering_trace_event("animation events committed"sv);
-    HTML::main_thread_event_loop().resume_microtask_checkpoints();
-    HTML::ForbidScript::end(HTML::main_thread_event_loop());
 }
 
 // Refreshes every structure derived from committed layout results, shared by the partial and
@@ -1213,13 +1190,6 @@ void Document::after_layout_commit(Layout::BegunRead const& read, LayoutTreeChan
     schedule_scroll_container_resnap();
 
     document().set_needs_repaint();
-}
-
-// A style or layout read between two rendering updates creates the animations that wait for the next one.
-void Document::note_style_read_between_rendering_updates()
-{
-    if (!HTML::main_thread_event_loop().running_rendering_task())
-        Animations::RustFFI::animations_document_note_style_read(m_animations);
 }
 
 void Document::update_layout(UpdateLayoutReason reason)
@@ -1248,7 +1218,9 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
         HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*this);
         return false;
     case RustFFI::DocumentLayoutStep::NoteStyleReadBetweenRenderingUpdates:
-        note_style_read_between_rendering_updates();
+        // A style or layout read between two rendering updates creates the animations that wait for the next one.
+        if (!HTML::main_thread_event_loop().running_rendering_task())
+            Animations::RustFFI::animations_document_note_style_read(this);
         return false;
     case RustFFI::DocumentLayoutStep::EnsureStyleEngineTracksTree:
         ensure_style_engine_tracks_tree();
@@ -2778,7 +2750,7 @@ void Document::set_deferred_parser_start(GC::Ref<GC::Function<void()>> callback)
 
 bool Document::has_associated_animations() const
 {
-    return Animations::RustFFI::animations_document_animations_query(m_animations, Animations::RustFFI::DocumentAnimationsQuery::AssociatedCount) != 0;
+    return Animations::RustFFI::animations_document_has_associated_animations(this);
 }
 
 // What the document answers and keeps for one compositor animation update, which the animation records in Rust ask it
@@ -3002,7 +2974,7 @@ void Document::update_compositor_animations(Layout::BegunRead const& read)
         .release_frame = CompositorAnimationUpdatePass::release_frame,
         .refresh_viewport_mapping = CompositorAnimationUpdatePass::refresh_viewport_mapping,
     };
-    auto outcome = Animations::RustFFI::animations_document_update_compositor_animations(m_animations, &host, m_document_core.intersection_observers.ptr(), web_rust_document_intersection_observers_collect);
+    auto outcome = Animations::RustFFI::animations_document_update_compositor_animations(this, &host, m_document_core.intersection_observers.ptr(), web_rust_document_intersection_observers_collect);
 
     if (m_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing) {
         m_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing = false;

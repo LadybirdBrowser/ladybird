@@ -11,7 +11,7 @@ use super::animated_style_updates::animations_of;
 use super::animation::{
     AnimationCell, AnimationHandle, AnimationKind, AnimationRecord, AttachmentRangeEdge, AttachmentRangeEdgeOffset,
     CSS_ANIMATION_PLAY_STATE_PAUSED, CSS_ANIMATION_PLAY_STATE_RUNNING, CssAnimationFlag, CssAnimationState,
-    CssTransitionState, HostCellKind, OwningElement, TransitionPhase,
+    CssTransitionState, OwningElement, TransitionPhase,
 };
 use super::composite_order::composite_order;
 use super::document_animations::{DocumentAnimationSetKind, DocumentAnimations};
@@ -121,12 +121,6 @@ unsafe fn retained_optional_value(value: *const c_void) -> RetainedStyleValueDat
 unsafe fn retained_value(value: *const c_void) -> RetainedStyleValueData {
     // SAFETY: Guaranteed by the caller.
     unsafe { RetainedStyleValueData::from_retained_pointer(retain_style_value(value.cast::<StyleValueData>())) }
-}
-
-/// The host's `AnimationEffect` of `effect`, while it is alive.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_effect_object_cell(effect: &AnimationEffectCell) -> *mut c_void {
-    effect.object_cell().map_or(std::ptr::null_mut(), NonNull::as_ptr)
 }
 
 /// Has the next animated style update sample `effect`, which changed.
@@ -1500,12 +1494,6 @@ pub(crate) unsafe fn adopt_lane_transitions(
     }
 }
 
-/// The host's `SVGAnimationElement` whose animation the SMIL animation `animation` is.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_smil_animation_element(animation: &AnimationCell) -> *mut c_void {
-    smil_animation_element(animation).as_ptr()
-}
-
 /// The host's `SVGAnimationElement` whose animation `animation` is.
 pub(crate) fn smil_animation_element(animation: &AnimationCell) -> NonNull<c_void> {
     match animation.borrow().kind() {
@@ -1520,57 +1508,6 @@ pub(crate) fn element_tree_order() -> impl FnMut(NonNull<c_void>, NonNull<c_void
         // SAFETY: Animations compare live elements of the host on the main thread.
         unsafe { compare_elements_in_tree_order_for_composite_order(first, second) }
     }
-}
-
-/// Takes a reference of the host's own to `animation`, which the host holds a reference to.
-///
-/// # Safety
-/// `animation` must be an animation the host holds a reference to.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_animation_retain(animation: *const AnimationCell) {
-    // SAFETY: Guaranteed by the caller.
-    let _ = unsafe { AnimationHandle::retained_from_host(animation) }.into_raw();
-}
-
-/// Gives up a reference the host took to `animation` with `animations_animation_retain`, or was handed.
-///
-/// # Safety
-/// `animation` must be an animation the host holds a reference to, which it gives up.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_animation_unretain(animation: *const AnimationCell) {
-    // SAFETY: Guaranteed by the caller.
-    drop(unsafe { AnimationHandle::from_raw(animation) });
-}
-
-/// What a new document knows of animations, which the document owns.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_animations_create() -> *mut DocumentAnimations {
-    Box::into_raw(Box::default())
-}
-
-/// Destroys what a document knows of animations, which keeps none of them alive.
-///
-/// # Safety
-/// `animations` must be what `animations_document_animations_create` handed out, which the host gives up.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_document_animations_destroy(animations: *mut DocumentAnimations) {
-    // SAFETY: Guaranteed by the caller.
-    drop(unsafe { Box::from_raw(animations) });
-}
-
-/// Begins the outermost style stabilization epoch of a document.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_animations_begin_style_stabilization_epoch(animations: &mut DocumentAnimations) {
-    animations.begin_style_stabilization_epoch();
-}
-
-/// Commits the events a document queued during its outermost style stabilization epoch to its pending animation event
-/// queue as the epoch commits, answering how many it committed.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_animations_commit_provisional_events(
-    animations: &mut DocumentAnimations,
-) -> usize {
-    animations.commit_provisional_events()
 }
 
 /// https://www.w3.org/TR/web-animations-1/#update-animations-and-send-events
@@ -1678,39 +1615,6 @@ pub(super) unsafe fn queue_animation_events(
         }
     }
     queued_count
-}
-
-/// Calls `visit` with `context` and each GC cell of the host that keeps alive the elements the records of the events a
-/// document queued name, and the timelines associated with the document, which the document visits as the GC traces
-/// it.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_animations_visit_edges(
-    animations: &DocumentAnimations,
-    context: *mut c_void,
-    visit: unsafe extern "C" fn(context: *mut c_void, cell: *mut c_void, kind: HostCellKind),
-) {
-    animations.pending_events.for_each_host_cell(|cell, kind| {
-        // SAFETY: The host visits a cell of an animation it queued an event of.
-        unsafe { visit(context, cell.as_ptr(), kind) }
-    });
-    // NB: The document keeps alive the elements and transitions its provisional transition actions decide over.
-    animations.provisional_transitions.for_each_host_cell(|cell, kind| {
-        // SAFETY: The host visits a cell the document's provisional transition actions keep alive.
-        unsafe { visit(context, cell.as_ptr(), kind) }
-    });
-    // NB: The document keeps the timelines associated with it alive, and the objects script sees of them.
-    for timeline in &animations.timelines {
-        timeline.for_each_holder_cell(|cell, kind| {
-            // SAFETY: The host visits a cell of a timeline associated with the document.
-            unsafe { visit(context, cell.as_ptr(), kind) }
-        });
-    }
-    if let Some(named_timelines) = &animations.named_timelines {
-        // SAFETY: The host visits an element of the document that declares timelines.
-        named_timelines
-            .borrow()
-            .for_each_element(|element| unsafe { visit(context, element.as_ptr(), HostCellKind::Element) });
-    }
 }
 
 /// What the host samples of one element's effects: the description of each effect, in composite order, and the

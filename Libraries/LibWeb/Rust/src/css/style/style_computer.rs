@@ -19,7 +19,7 @@ use super::computed_style_read::{display_is_none, has_animated_overlay, is_in_di
 use super::custom_property_environments::environment_identity;
 use super::document_style::{
     is_in_style_stabilization_epoch, is_in_style_stabilization_feedback_epoch,
-    note_animated_custom_properties_moved_in_stabilization_epoch,
+    note_animated_custom_properties_moved_in_stabilization_epoch, transition_generation,
 };
 use super::engine_calls::{
     EngineWrite, answer_element_record_demand, answer_pseudo_element_record_demand,
@@ -89,15 +89,10 @@ use std::ffi::c_void;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-#[repr(C)]
-pub struct FfiTransitionStepFacts {
-    pub transition_generation: u64,
-    pub is_in_rendering_update: bool,
-}
-
 unsafe extern "C" {
     fn web_css_timeline_declarations_generation(document: &NodeCell) -> u64;
-    fn web_css_transition_step_facts(document: &NodeCell) -> FfiTransitionStepFacts;
+    /// Whether the event loop is updating the rendering of `document`, or has an update of it in flight.
+    fn web_css_is_in_rendering_update(document: &NodeCell) -> bool;
     /// Runs `run` with the document's side of the environment that styles compute in, which lives for the call.
     fn web_css_with_style_computation_environment(
         document: &NodeCell,
@@ -1249,8 +1244,7 @@ pub extern "C" fn rust_css_adopt_lane_transitions(document: EntryNode<'_>) {
     let Some(host) = layout_node_arena_host(document, false) else {
         return;
     };
-    // SAFETY: The document is live.
-    let generation = unsafe { web_css_transition_step_facts(document.cell()) }.transition_generation;
+    let generation = transition_generation(document);
     // Starting and canceling transitions settles their promises in the document's realm. The rendering update runs
     // their reactions once every document took in what its lanes did.
     with_temporary_execution_context(&mut main_thread, document, |main_thread| {
@@ -1298,7 +1292,8 @@ fn start_needed_transitions(
 ) -> Option<AnimationWorkingSet> {
     let document = target.element.document();
     // SAFETY: The document is live.
-    let facts = unsafe { web_css_transition_step_facts(document.cell()) };
+    let is_in_rendering_update = unsafe { web_css_is_in_rendering_update(document.cell()) };
+    let generation = transition_generation(document);
     let needed_animated_style_update = needs_animated_style_update(document);
 
     // NB: We know that a DocumentTimeline's current time is always in milliseconds
@@ -1310,13 +1305,13 @@ fn start_needed_transitions(
     //         stretch, the last rendering update is long past, and taking its time would start a transition with its
     //         delay already elapsed.
     let mut style_change_event_time = current_time.value;
-    if !facts.is_in_rendering_update {
+    if !is_in_rendering_update {
         let event = &host.engine_memo().style_computer.style_change_event_outside_rendering;
         let (_, time) = event
             .get()
-            .filter(|&(generation, _)| generation == facts.transition_generation)
-            .unwrap_or_else(|| (facts.transition_generation, current_high_resolution_time(document)));
-        event.set(Some((facts.transition_generation, time)));
+            .filter(|&(event_generation, _)| event_generation == generation)
+            .unwrap_or_else(|| (generation, current_high_resolution_time(document)));
+        event.set(Some((generation, time)));
         style_change_event_time = style_change_event_time.max(time);
     }
 
@@ -1330,7 +1325,7 @@ fn start_needed_transitions(
         // SAFETY: The document is live, and the borrow ends here.
         has_last_animation_frame_timestamp: unsafe { &*animations_of(document) }.last_frame_timestamp.is_some(),
         style_change_event_time,
-        generation: facts.transition_generation,
+        generation,
         custom_property_overlay: overlay.as_deref(),
         host,
         read,

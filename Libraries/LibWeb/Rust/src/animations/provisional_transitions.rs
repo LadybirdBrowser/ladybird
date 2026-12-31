@@ -7,7 +7,7 @@
 //! The transition actions a style stabilization epoch decides, which stay provisional until the epoch commits.
 //! https://drafts.csswg.org/css-transitions/#starting
 
-use super::animation::{AnimationHandle, HostCellKind};
+use super::animation::AnimationHandle;
 use super::effect::EffectHandle;
 use super::element_animations::{AnimationOwnerSlot, ElementAnimations, TransitionProperty};
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
@@ -134,9 +134,9 @@ impl ProvisionalTransitions {
 
     /// Calls `visit` with each GC cell of the host the states keep alive: the elements they decide over and what keeps
     /// alive what their transitions name.
-    pub(crate) fn for_each_host_cell(&self, mut visit: impl FnMut(NonNull<c_void>, HostCellKind)) {
+    pub(crate) fn for_each_host_cell(&self, mut visit: impl FnMut(NonNull<c_void>)) {
         for state in &self.states {
-            visit(state.target.element, HostCellKind::Element);
+            visit(state.target.element);
             for transition in state.committed.iter().chain(state.proposed.iter()) {
                 transition.for_each_host_cell(&mut visit);
             }
