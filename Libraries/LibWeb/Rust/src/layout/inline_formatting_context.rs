@@ -1676,8 +1676,15 @@ pub(crate) fn compute(
             "a fragmented inline without fragments is an inline box the context entered"
         );
         let style = context.style(node);
+        // https://drafts.csswg.org/css-inline-3/#invisible-line-boxes
+        // NB: An inline box in a phantom line box has no size.
+        let has_only_phantom_lines = context.line_data().line_boxes.iter().all(|line| line.is_empty());
         let mut placeholder_rect = FfiCssPixelRect {
-            height: style.line_height(),
+            height: if has_only_phantom_lines {
+                CssPixels::default()
+            } else {
+                style.line_height()
+            },
             ..Default::default()
         };
         let mut placeholder_line_index = 0;

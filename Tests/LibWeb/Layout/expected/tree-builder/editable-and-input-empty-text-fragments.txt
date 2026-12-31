@@ -3,7 +3,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
     BlockContainer <body> at [8,8] [8+0+0 784 0+0+8] [8+0+0 72 0+0+8] children: not-inline
       BlockContainer <div#empty-editable> at [8,8] [0+0+0 784 0+0+0] [0+0+0 16 0+0+0] children: not-inline
       BlockContainer <div#empty-text-editable> at [8,24] [0+0+0 784 0+0+0] [0+0+0 16 0+0+0] children: inline
-        InlineNode <span#span> at [8,24] [0+0+0 0 0+0+0] [0+0+0 16 0+0+0]
+        InlineNode <span#span> at [8,24] [0+0+0 0 0+0+0] [0+0+0 0 0+0+0]
           TextNode <#text> (not painted)
       BlockContainer <(anonymous)> at [8,40] [0+0+0 784 0+0+0] [0+0+0 40 0+0+0] children: inline
         frag 0 from TextInputBox start: 0, length: 0, rect: [13,63 167.6875x14] baseline: 14
