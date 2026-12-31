@@ -575,6 +575,7 @@ pub fn system_color_for_keyword(keyword_code: u16, dark: bool) -> Option<Rgba> {
         }
         keyword::BUTTONTEXT => Some(button_text(dark)),
         keyword::CANVAS
+        | keyword::ACTIVECAPTION
         | keyword::APPWORKSPACE
         | keyword::BACKGROUND
         | keyword::INACTIVECAPTION
@@ -582,12 +583,9 @@ pub fn system_color_for_keyword(keyword_code: u16, dark: bool) -> Option<Rgba> {
         | keyword::MENU
         | keyword::SCROLLBAR
         | keyword::WINDOW => Some(canvas(dark)),
-        keyword::CANVASTEXT
-        | keyword::ACTIVECAPTION
-        | keyword::CAPTIONTEXT
-        | keyword::INFOTEXT
-        | keyword::MENUTEXT
-        | keyword::WINDOWTEXT => Some(canvas_text(dark)),
+        keyword::CANVASTEXT | keyword::CAPTIONTEXT | keyword::INFOTEXT | keyword::MENUTEXT | keyword::WINDOWTEXT => {
+            Some(canvas_text(dark))
+        }
         keyword::FIELD => Some(field(dark)),
         keyword::FIELDTEXT => Some(field_text(dark)),
         keyword::GRAYTEXT | keyword::INACTIVECAPTIONTEXT => Some(gray_text(dark)),
