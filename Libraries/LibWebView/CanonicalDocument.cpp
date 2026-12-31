@@ -6,6 +6,7 @@
 
 #include <LibURL/ExtensionScheme.h>
 #include <LibURL/Site.h>
+#include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalBrowsingContextGroup.h>
@@ -173,6 +174,20 @@ void CanonicalDocument::determine_whether_it_is_local_file_content(BlobURLStore 
         || (m_creation_url.scheme() == "blob"sv
             && blob_url_store
             && blob_url_store->is_entry_of_local_file_content(Utf16String::from_utf8(m_creation_url.serialize(URL::ExcludeFragment::Yes)), resource_origin));
+}
+
+bool CanonicalDocument::is_sandboxed_with_content() const
+{
+    return m_origin.is_opaque()
+        && has_flag(m_active_sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxedOrigin)
+        && !Web::HTML::url_matches_about_blank(m_creation_url);
+}
+
+Optional<URL::Origin> CanonicalDocument::sandboxed_document_precursor() const
+{
+    if (!is_sandboxed_with_content())
+        return {};
+    return m_origin.precursor_origin();
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active
