@@ -42,6 +42,17 @@ pub(super) fn declared_hints(main_thread: &mut MainThread<'_>, element: NodeRef)
         .properties
 }
 
+/// Whether an element of `class` takes hints from the attributes of the table it is in.
+pub(super) fn is_table_part(class: NodeClassId) -> bool {
+    matches!(
+        class,
+        NodeClassId::HTMLTableCellElement
+            | NodeClassId::HTMLTableColElement
+            | NodeClassId::HTMLTableRowElement
+            | NodeClassId::HTMLTableSectionElement
+    )
+}
+
 pub(crate) fn publish_presentational_hints(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let Some((host, node)) = published_host(&element) else {
         return;
