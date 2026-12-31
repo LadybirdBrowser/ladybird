@@ -7,7 +7,7 @@
 use core::cell::Cell;
 
 use ak::Utf16String;
-use ak::unicode_utils::{is_utf16_high_surrogate, is_utf16_low_surrogate};
+use ak::unicode_utils::encode_utf16_surrogate_pair;
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
@@ -23,6 +23,8 @@ use crate::runtime::object::{
 };
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
+use crate::runtime::string_prototype::primitive_string_code_point_at;
+use crate::utf16::Utf16View;
 
 /// The iterator String.prototype[@@iterator] returns, which steps through the code points of `string`. `position` is
 /// the code unit offset of the next code point.
@@ -70,6 +72,15 @@ impl StringIterator {
         None
     }
 
+    /// The remaining code units and the number of array elements they will produce.
+    #[inline]
+    fn remaining(string: &PrimitiveString, start: usize) -> (Utf16View<'_>, usize) {
+        let view = string
+            .utf16_string_view()
+            .substring_view(start, string.length_in_utf16_code_units() - start);
+        (view, view.as_ak_view().length_in_code_points())
+    }
+
     /// Collect all remaining code points of an unobservable iteration into
     /// an empty array. No getters or iterator methods can run while filling it.
     pub(crate) fn fill_array(vm: &Vm, array: &Object, string: Gc<PrimitiveString>, start: usize) {
@@ -84,8 +95,7 @@ impl StringIterator {
     pub(crate) fn append_to_array(vm: &Vm, array: &Object, string: Gc<PrimitiveString>) {
         let start = array.indexed_array_like_size();
         DeferGc::scope(vm, |_| {
-            let view = string.utf16_string_view();
-            let count = view.as_ak_view().length_in_code_points();
+            let (view, count) = Self::remaining(&string, 0);
             if count == view.length_in_code_units() {
                 let characters = view
                     .code_units()
@@ -100,10 +110,8 @@ impl StringIterator {
     /// The count lets us fill a new packed buffer before exposing it to
     /// the collector, without checking each character for a write barrier.
     pub(crate) fn elements(vm: &Vm, defer_gc: &DeferGc<'_>, string: Gc<PrimitiveString>, start: usize) -> NewElements {
-        let remaining = string.length_in_utf16_code_units() - start;
-        let view = string.utf16_string_view().substring_view(start, remaining);
-        let count = view.as_ak_view().length_in_code_points();
-        if count == remaining {
+        let (view, count) = Self::remaining(&string, start);
+        if count == view.length_in_code_units() {
             return NewElements::from_code_units(vm, defer_gc, view);
         }
         NewElements::from_values(vm, defer_gc, Self::characters(vm, string, start, count))
@@ -139,17 +147,13 @@ impl StringIterator {
             return None;
         }
 
-        let first = string.code_unit_at(position as usize);
-        if is_utf16_high_surrogate(first) && position + 1 < length {
-            let second = string.code_unit_after_lead_surrogate(position as usize + 1);
-            if is_utf16_low_surrogate(second) {
-                let value = Value::from_utf16_string(vm, Utf16String::from_utf16(&[first, second]));
-                return Some((value, position + 2));
-            }
+        let point = primitive_string_code_point_at(&string, position as usize);
+        if let Ok(unit) = u16::try_from(point) {
+            let value = Value::from_string(PrimitiveString::create_from_code_unit(vm, unit));
+            return Some((value, position + 1));
         }
-        Some((
-            Value::from_string(PrimitiveString::create_from_code_unit(vm, first)),
-            position + 1,
-        ))
+        let (lead, trail) = encode_utf16_surrogate_pair(point);
+        let value = Value::from_utf16_string(vm, Utf16String::from_utf16(&[lead, trail]));
+        Some((value, position + 2))
     }
 }

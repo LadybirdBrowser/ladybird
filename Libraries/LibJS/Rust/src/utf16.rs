@@ -208,7 +208,7 @@ impl<'a> Utf16View<'a> {
     /// Mirrors AK::Utf16View::find_code_unit_offset(Utf16View const&, size_t): the first offset at or after
     /// `start_offset` where `needle` occurs, which an empty needle does at `start_offset` itself unless that is past
     /// the end.
-    #[inline]
+    #[inline(always)]
     pub fn find_code_unit_offset(self, needle: Utf16View<'_>, start_offset: usize) -> Option<usize> {
         let remaining = self.length_in_code_units().checked_sub(start_offset)?;
         self.substring_view(start_offset, remaining)

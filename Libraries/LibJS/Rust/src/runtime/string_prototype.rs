@@ -33,7 +33,7 @@ use crate::runtime::intl::collator::Collator;
 use crate::runtime::intl::collator_compare_function::compare_strings;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{NewElements, define_object_class};
-use crate::runtime::primitive_string::{INLINE_STRING_CAPACITY, MIN_SHARED_REPLACEMENT_LENGTH, PrimitiveString};
+use crate::runtime::primitive_string::{CodeUnitAccess, INLINE_STRING_CAPACITY, PrimitiveString};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
@@ -110,7 +110,8 @@ fn find_in_string<const REVERSE: bool>(string: &PrimitiveString, needle: Utf16Vi
     if string.is_rope_or_repetition() {
         let length = needle.length_in_code_units();
         let last = string.length_in_utf16_code_units().checked_sub(length)?;
-        if start == if REVERSE { last } else { 0 } {
+        let edge = if REVERSE { last } else { 0 };
+        if start == edge {
             if length == 1 {
                 return string.find_unit_in_pieces::<REVERSE>(needle);
             }
@@ -140,18 +141,6 @@ fn find_across_pieces<const REVERSE: bool>(string: &PrimitiveString, needle: Utf
     let mut buffer = [0; 2 * (MAX_NEEDLE_ACROSS_PIECES - 1)];
     let pattern = string.repeated_pattern();
     let (left, right) = if let Some(pattern) = pattern {
-        let period = pattern.length_in_utf16_code_units();
-        if period < overlap {
-            // NB: The needle can span several copies. Cover one full period
-            //     of possible starts at the appropriate end of the string.
-            let window = &mut buffer[..length.min(period + overlap)];
-            let base = if REVERSE { length - window.len() } else { 0 };
-            let view = pattern.utf16_string_view();
-            for (index, unit) in window.iter_mut().enumerate() {
-                *unit = view.code_unit_at((base + index) % period);
-            }
-            return find(Utf16View::Utf16(window)).map(|at| base + at);
-        }
         (pattern, pattern)
     } else if let Some(halves) = string.halves_without_ropes() {
         halves
@@ -159,60 +148,54 @@ fn find_across_pieces<const REVERSE: bool>(string: &PrimitiveString, needle: Utf
         return find(string.utf16_string_view());
     };
 
-    let left_length = left.length_in_utf16_code_units();
-    let right_length = right.length_in_utf16_code_units();
-    let join = if REVERSE { length - right_length } else { left_length };
-    let first = if REVERSE { right } else { left };
+    let (first, last) = if REVERSE { (right, left) } else { (left, right) };
+    let join = if REVERSE {
+        length - first.length_in_utf16_code_units()
+    } else {
+        first.length_in_utf16_code_units()
+    };
     if let Some(at) = find(first.utf16_string_view()) {
         return Some(if REVERSE { join + at } else { at });
     }
 
-    // NB: Every match in this window crosses the join. Search it with
-    //     the same SIMD code as the two pieces, including mixed widths.
-    let before = left_length.min(overlap);
-    let after = right_length.min(overlap);
-    let prefix = left.utf16_string_view().substring_view(left_length - before, before);
-    let suffix = right.utf16_string_view().substring_view(0, after);
-    let window = &mut buffer[..before + after];
-    for (unit, input) in window.iter_mut().zip(prefix.code_units().chain(suffix.code_units())) {
-        *unit = input;
+    // NB: Only the units adjacent to the join can contribute a new match.
+    let start = join.saturating_sub(overlap);
+    let end = (join + overlap).min(length);
+    let window = &mut buffer[..end - start];
+    let left = left.utf16_string_view();
+    if pattern.is_some() && left.length_in_code_units() < overlap {
+        // NB: The window spans more than two copies of a short pattern.
+        for (unit, index) in window.iter_mut().zip(start..end) {
+            *unit = left.code_unit_at(index % left.length_in_code_units());
+        }
+    } else {
+        let prefix = left.substring_view(left.length_in_code_units() - (join - start), join - start);
+        let suffix = right.utf16_string_view().substring_view(0, end - join);
+        for (unit, value) in window.iter_mut().zip(prefix.code_units().chain(suffix.code_units())) {
+            *unit = value;
+        }
     }
     if let Some(at) = find(Utf16View::Utf16(window)) {
-        return Some(join - before + at);
+        return Some(start + at);
     }
 
     // NB: In a repetition the other piece has already been searched.
     if pattern.is_some() {
-        None
-    } else if REVERSE {
-        find(left.utf16_string_view())
-    } else {
-        find(right.utf16_string_view()).map(|at| join + at)
+        return None;
     }
+    find(last.utf16_string_view()).map(|at| if REVERSE { at } else { join + at })
 }
 
 // 6.1.4.1 StringIndexOf ( string, searchValue, fromIndex ), https://tc39.es/ecma262/#sec-stringindexof
+#[inline]
 pub fn string_index_of(string: Utf16View<'_>, search_value: Utf16View<'_>, from_index: usize) -> Option<usize> {
-    // 1. Let len be the length of string.
-    let string_length = string.length_in_code_units();
-
-    // 3. Let searchLen be the length of searchValue.
-    let search_length = search_value.length_in_code_units();
-
-    // 2. If searchValue is the empty String and fromIndex ≤ len, return fromIndex.
-    if search_length == 0 && from_index <= string_length {
-        return Some(from_index);
-    }
-
-    // OPTIMIZATION: If the needle is longer than the haystack, don't bother searching :^)
-    if search_length > string_length {
-        return None;
-    }
-
-    // 4. For each integer i such that fromIndex ≤ i ≤ len - searchLen, in ascending order, do
-    //    a. Let candidate be the substring of string from i to i + searchLen.
+    // 1. Let length be the length of string.
+    // 2. If searchValue is the empty String and fromIndex ≤ length, return fromIndex.
+    // 3. Let searchLength be the length of searchValue.
+    // 4. For each integer i such that fromIndex ≤ i ≤ length - searchLength, in ascending order, do
+    //    a. Let candidate be the substring of string from i to i + searchLength.
     //    b. If candidate is searchValue, return i.
-    // 5. Return -1.
+    // 5. Return not-found.
     string.find_code_unit_offset(search_value, from_index)
 }
 
@@ -249,29 +232,25 @@ pub(crate) fn is_string_well_formed_unicode(string: &PrimitiveString) -> bool {
 }
 
 pub fn code_point_at(string: Utf16View<'_>, position: usize) -> CodePoint {
-    code_point_at_with(string.length_in_code_units(), position, |i| string.code_unit_at(i))
+    code_point_at_with(string.length_in_code_units(), position, |i, _| string.code_unit_at(i))
 }
 
 /// Read only the units needed for one code point, even when the primitive string is deferred.
 pub(crate) fn primitive_string_code_point_at(string: &PrimitiveString, position: usize) -> u32 {
-    code_point_at_with(string.length_in_utf16_code_units(), position, |i| {
-        if i == position {
-            string.code_unit_at(i)
-        } else {
-            string.code_unit_after_lead_surrogate(i)
-        }
+    code_point_at_with(string.length_in_utf16_code_units(), position, |i, access| {
+        string.read_code_unit(i, access)
     })
     .code_point
 }
 
 // 11.1.4 CodePointAt ( string, position ), https://tc39.es/ecma262/#sec-codepointat
-fn code_point_at_with(size: usize, position: usize, read_unit: impl Fn(usize) -> u16) -> CodePoint {
+fn code_point_at_with(size: usize, position: usize, read_unit: impl Fn(usize, CodeUnitAccess) -> u16) -> CodePoint {
     // 1. Let size be the length of string.
     // 2. Assert: position ≥ 0 and position < size.
     assert!(position < size);
 
     // 3. Let first be the code unit at index position within string.
-    let first = read_unit(position);
+    let first = read_unit(position, CodeUnitAccess::First);
 
     // 4. Let cp be the code point whose numeric value is that of first.
     let code_point = u32::from(first);
@@ -297,7 +276,7 @@ fn code_point_at_with(size: usize, position: usize, read_unit: impl Fn(usize) ->
     }
 
     // 7. Let second be the code unit at index position + 1 within string.
-    let second = read_unit(position + 1);
+    let second = read_unit(position + 1, CodeUnitAccess::AfterLeadSurrogate);
 
     // 8. If second is not a trailing surrogate, then
     if !is_utf16_low_surrogate(second) {
@@ -449,22 +428,6 @@ pub(crate) static TO_STRING_FUNCTION: RawNativeFunctionPointer = raw_native!(Str
 
 /// %String.prototype.valueOf%, which is_value_of_function() looks for.
 pub(crate) static VALUE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::value_of);
-
-// OPTIMIZATION: The tag and attribute are always literals. Assemble the fixed parts of CreateHTML at compile time.
-macro_rules! create_html {
-    ($vm:expr, $string:expr, $tag:literal) => {
-        create_html($vm, $string, concat!("<", $tag, ">"), concat!("</", $tag, ">"), None)
-    };
-    ($vm:expr, $string:expr, $tag:literal, $attribute:literal, $value:expr) => {
-        create_html(
-            $vm,
-            $string,
-            concat!("<", $tag, " ", $attribute, "=\""),
-            concat!("</", $tag, ">"),
-            Some($value),
-        )
-    };
-}
 
 impl StringPrototype {
     /// Whether `value` is %String.prototype.toString% of some realm.
@@ -1370,22 +1333,9 @@ impl StringPrototype {
             }
         }
 
-        // 3. Let string be ? ToString(O).
-        let string = this_object.to_primitive_string(vm)?;
-
-        // 4. Let searchString be ? ToString(searchValue).
-        let search_string = search_value.to_primitive_string(vm)?;
-
-        // 5. Let functionalReplace be IsCallable(replaceValue).
-        // 6. If functionalReplace is false, then
-        let replace_primitive_string = if replace_value.is_function() {
-            None
-        } else {
-            // a. Set replaceValue to ? ToString(replaceValue).
-            Some(replace_value.to_primitive_string(vm)?)
-        };
-
-        Self::replace_string(vm, string, search_string, replace_value, replace_primitive_string)
+        let (string, search_string, replace_value) =
+            string_replacement_arguments(vm, this_object, search_value, replace_value)?;
+        Self::replace_string(vm, string, search_string, replace_value)
     }
 
     /// ToString(replace_value) of the replacement of String.prototype.replace and replaceAll for JIT code, where it runs
@@ -1417,16 +1367,7 @@ impl StringPrototype {
             if !replacing_string_pattern_cannot_throw(string, replace_string) {
                 return None;
             }
-            return Some(
-                Self::replace_string(
-                    vm,
-                    string,
-                    search_value.as_string(),
-                    replace_value,
-                    Some(replace_string),
-                )
-                .must(),
-            );
+            return Some(Self::replace_string(vm, string, search_value.as_string(), replace_value).must());
         }
         let replacement = Self::literal_replacement_that_fits(string, &replace_string)?;
         let realm = vm.current_realm().expect("a builtin runs in a realm");
@@ -1454,16 +1395,7 @@ impl StringPrototype {
             if !replacing_string_pattern_cannot_throw(string, replace_string) {
                 return None;
             }
-            return Some(
-                Self::replace_all_string(
-                    vm,
-                    string,
-                    search_value.as_string(),
-                    replace_value,
-                    Some(replace_string),
-                )
-                .must(),
-            );
+            return Some(Self::replace_all_string(vm, string, search_value.as_string(), replace_value).must());
         }
         // NB: IsRegExp finds the builtin @@match, and the flags come from the builtin getters, which give "g" for a
         //     global RegExp object. The builtin throws for the others.
@@ -1492,26 +1424,22 @@ impl StringPrototype {
         LiteralReplacement::new(replace_string.resolved_utf16_string_view())
     }
 
-    /// Steps 7 to 14 of String.prototype.replace(searchValue, replaceValue), which replace the first occurrence of
-    /// `search_string` in `string`: with `replace_primitive_string`, the string replaceValue converted to, unless
-    /// replaceValue is a function, whose result replaces it otherwise.
+    /// Steps 7 to 14 of String.prototype.replace with a string search.
     // NB: Inlined into String.prototype.replace, whose work for short strings is cheap enough for a call to show.
     #[inline(always)]
-    pub(crate) fn replace_string(
+    fn replace_string(
         vm: &Vm,
         string: Gc<PrimitiveString>,
         search_string: Gc<PrimitiveString>,
         replace_value: Value,
-        replace_primitive_string: Option<Gc<PrimitiveString>>,
     ) -> ThrowCompletionOr<Value> {
         // 7. Let searchLength be the length of searchString.
         let search_length = search_string.length_in_utf16_code_units();
 
         // OPTIMIZATION: After the observable conversions, even a substitution using the match,
         //               prefix or suffix depends only on these three immutable strings.
-        let slots = if let Some(replacement) = replace_primitive_string
-            && string.length_in_utf16_code_units() >= 32
-        {
+        let slots = if replace_value.is_string() && string.length_in_utf16_code_units() >= 32 {
+            let replacement = replace_value.as_string();
             let slots = vm.string_replacement_slots(string, search_string, replacement);
             let key = StringReplacementSlot::compressed_key([string, search_string, replacement]);
             for slot in slots {
@@ -1537,80 +1465,39 @@ impl StringPrototype {
             return Ok(Value::from_string(string));
         };
 
+        // 10. Let preceding be the substring of string from 0 to position.
+        // 11. Let following be the substring of string from position + searchLength.
+        let end = position + search_length;
+
         // 12. If functionalReplace is true, then
-        if replace_value.is_function() {
+        if !replace_value.is_string() {
             // a. Let replacement be ? ToString(? Call(replaceValue, undefined, « searchString, 𝔽(position), string »)).
-            let result = call(
-                vm,
-                replace_value,
-                Value::UNDEFINED,
-                &[
-                    Value::from_string(search_string),
-                    Value::from_f64(position as f64),
-                    Value::from_string(string),
-                ],
-            )?;
+            let result = call_string_replacer(vm, replace_value, search_string, position, string)?;
             let replacement = result.to_primitive_string(vm)?;
 
-            // 10. Let preceding be the substring of string from 0 to position.
-            // 11. Let following be the substring of string from position + searchLength.
-            // 14. Return the string-concatenation of preceding, replacement, and following.
-            return Ok(Value::from_string(PrimitiveString::create_with_replacement(
-                vm,
-                string,
-                position,
-                position + search_length,
-                replacement,
-            )?));
+            let result = PrimitiveString::create_with_replacement(vm, string, position, end, replacement)?;
+            return Ok(Value::from_string(result));
         }
 
         // 13. Else,
         // a. Assert: replaceValue is a String.
-        let replace_primitive_string =
-            replace_primitive_string.expect("a replacement that is not a function was converted to a string");
+        let replace_primitive_string = replace_value.as_string();
 
-        // 10. Let preceding be the substring of string from 0 to position.
-        // 11. Let following be the substring of string from position + searchLength.
-        let following_start = position + search_length;
-        let replace_view = replace_primitive_string.utf16_string_view();
-
-        // OPTIMIZATION: GetSubstitution returns replaceValue unchanged whenever it contains no '$'.
-        let result = if !replace_view.contains_code_unit(u16::from(b'$')) {
-            if search_string == replace_primitive_string {
+        // 14. Return the string-concatenation of preceding, replacement, and following.
+        let result = if let Some(replacement) = literal_substitution(vm, search_string, replace_primitive_string)? {
+            if search_string == replacement {
                 return Ok(Value::from_string(string));
             }
-            PrimitiveString::create_with_replacement(vm, string, position, following_start, replace_primitive_string)?
-        } else if string.length_in_utf16_code_units() >= MIN_SHARED_REPLACEMENT_LENGTH
-            && !replace_view.contains_code_unit(u16::from(b'`'))
-            && !replace_view.contains_code_unit(u16::from(b'\''))
-        {
-            // The substitution needs only the matching text, so expanding it
-            // does not require either side of the match to be contiguous.
-            let matched = TemplateMatch {
-                start: 0,
-                end: search_length,
-                capture_slots: &[],
-            };
-            let substitution = replace_with_template(
-                vm,
-                search_string.utf16_string_view(),
-                replace_view,
-                core::iter::once(matched),
-            )?;
-            let replacement = PrimitiveString::create(vm, substitution);
-            PrimitiveString::create_with_replacement(vm, string, position, following_start, replacement)?
+            PrimitiveString::create_with_replacement(vm, string, position, end, replacement)?
         } else {
-            // OPTIMIZATION: Steps 13.b to 14 can append the pieces of the substitution directly to the result.
-            let string_view = string.utf16_string_view();
-            let matched = TemplateMatch {
-                start: position,
-                end: following_start,
-                capture_slots: &[],
-            };
-            let result = replace_with_template(vm, string_view, replace_view, core::iter::once(matched))?;
-            PrimitiveString::create(vm, result)
+            substitute_matches(
+                vm,
+                string,
+                replace_primitive_string,
+                search_length,
+                core::iter::once(position),
+            )?
         };
-
         if let Some(slots) = slots {
             // Keep the most recent substitutions first. Losing one result in a chain
             // of replacements can otherwise make every later substitution miss too.
@@ -1691,38 +1578,23 @@ impl StringPrototype {
             }
         }
 
-        // 3. Let string be ? ToString(O).
-        let string = this_object.to_primitive_string(vm)?;
-
-        // 4. Let searchString be ? ToString(searchValue).
-        let search_string = search_value.to_primitive_string(vm)?;
-
-        // 5. Let functionalReplace be IsCallable(replaceValue).
-        // 6. If functionalReplace is false, then
-        let replace_primitive_string = if replace_value.is_function() {
-            None
-        } else {
-            // a. Set replaceValue to ? ToString(replaceValue).
-            Some(replace_value.to_primitive_string(vm)?)
-        };
-
-        Self::replace_all_string(vm, string, search_string, replace_value, replace_primitive_string)
+        let (string, search_string, replace_value) =
+            string_replacement_arguments(vm, this_object, search_value, replace_value)?;
+        Self::replace_all_string(vm, string, search_string, replace_value)
     }
 
-    /// Steps 7 to 16 of String.prototype.replaceAll(searchValue, replaceValue), which replace every occurrence of
-    /// `search_string` in `string`: with `replace_primitive_string`, the string replaceValue converted to, unless
-    /// replaceValue is a function, whose results replace them otherwise.
+    /// Steps 7 to 16 of String.prototype.replaceAll with a string search.
     // NB: Inlined into String.prototype.replaceAll, whose work for short strings is cheap enough for a call to show.
     #[inline(always)]
-    pub(crate) fn replace_all_string(
+    fn replace_all_string(
         vm: &Vm,
         string: Gc<PrimitiveString>,
         search_string: Gc<PrimitiveString>,
         replace_value: Value,
-        replace_primitive_string: Option<Gc<PrimitiveString>>,
     ) -> ThrowCompletionOr<Value> {
         // 7. Let searchLength be the length of searchString.
         let search_length = search_string.length_in_utf16_code_units();
+        let replace_primitive_string = replace_value.is_string().then(|| replace_value.as_string());
 
         // OPTIMIZATION: An empty or single-unit replacement cannot contain a substitution pattern.
         //               Map directly into the result without collecting a list of positions.
@@ -1751,19 +1623,21 @@ impl StringPrototype {
             return Ok(Value::from_string(string));
         }
 
-        let string_view = string.utf16_string_view();
-        let search_view = search_string.utf16_string_view();
-
         // 8. Let advanceBy be max(1, searchLength).
         // 9. Let matchPositions be a new empty List.
         // OPTIMIZATION: The empty search string matches at every boundary. Represent these positions as a
         //               range, so even a short replacement doesn't require a list larger than the input.
-        let string_length = string_view.length_in_code_units();
+        let string_length = string.length_in_utf16_code_units();
         let mut positions = SmallVec::new();
         let count = if search_length == 0 {
             string_length + 1
         } else {
-            collect_string_matches(string_view, search_view, u32::MAX, &mut positions);
+            collect_string_matches(
+                string.utf16_string_view(),
+                search_string.utf16_string_view(),
+                u32::MAX,
+                &mut positions,
+            );
             if positions.is_empty() {
                 return Ok(Value::from_string(string));
             }
@@ -1773,42 +1647,29 @@ impl StringPrototype {
         let match_positions = (0..count).map(|i| if search_length == 0 { i } else { positions[i] as usize });
 
         if let Some(replacement) = replace_primitive_string {
-            let mut replace_view = replacement.utf16_string_view();
-            let substitution;
-            let has_substitutions = replace_view.contains_code_unit(u16::from(b'$'));
-            // OPTIMIZATION: String searches have no captures and always match the same text.
-            //               Unless the template references the prefix or suffix, expand it only once.
-            if has_substitutions
-                && count > 1
-                && !replace_view.contains_code_unit(u16::from(b'`'))
-                && !replace_view.contains_code_unit(u16::from(b'\''))
-            {
-                let matched = TemplateMatch {
-                    start: 0,
-                    end: search_length,
-                    capture_slots: &[],
-                };
-                substitution = replace_with_template(vm, search_view, replace_view, core::iter::once(matched))?;
-                replace_view = Utf16View::of_string(&substitution);
-            } else if has_substitutions {
-                let matches = match_positions.map(|position| TemplateMatch {
-                    start: position,
-                    end: position + search_length,
-                    capture_slots: &[],
-                });
-                return Ok(Value::from_utf16_string(
-                    vm,
-                    replace_with_template(vm, string_view, replace_view, matches)?,
-                ));
-            }
-
-            if search_view == replace_view {
+            // NB: Expanding a template can allocate a string. Borrow the input views afterwards.
+            let Some(substitution) = literal_substitution(vm, search_string, replacement)? else {
+                return substitute_matches(vm, string, replacement, search_length, match_positions)
+                    .map(Value::from_string);
+            };
+            if *search_string == *substitution {
                 return Ok(Value::from_string(string));
+            }
+            if count == 1 {
+                let position = positions.first().copied().unwrap_or(0) as usize;
+                let result = PrimitiveString::create_with_replacement(
+                    vm,
+                    string,
+                    position,
+                    position + search_length,
+                    substitution,
+                )?;
+                return Ok(Value::from_string(result));
             }
             let preserved_length = string_length - count * search_length;
             let added_length = checked_js_string_length_product(
                 vm,
-                replace_view.length_in_code_units(),
+                substitution.length_in_utf16_code_units(),
                 count,
                 ErrorType::StringSizeMustNotOverflow,
             )?;
@@ -1817,39 +1678,29 @@ impl StringPrototype {
             if length == 0 {
                 return Ok(Value::from_string(vm.empty_string()));
             }
-            if count == 1 {
-                let position = positions.first().copied().unwrap_or(0) as usize;
-                let preceding = string_view.substring_view(0, position);
-                let following_start = position + search_length;
-                let following = string_view.substring_view(following_start, string_length - following_start);
-                return Ok(Value::from_string(PrimitiveString::create_from_views(
-                    vm,
-                    &[preceding, replace_view, following],
-                )));
-            }
+            let string_view = string.utf16_string_view();
+            let replace_view = substitution.utf16_string_view();
             if search_length == 0 {
                 let result = string_view
                     .as_ak_view()
                     .insert_at_code_unit_boundaries(replace_view.as_ak_view());
                 return Ok(Value::from_utf16_string(vm, result));
             }
-            if let (Utf16View::Ascii(input), Utf16View::Ascii(replacement)) = (string_view, replace_view) {
-                let result = replace_ascii_matches(input, search_length, replacement, match_positions, length);
+            if string_view.has_ascii_storage() && replace_view.has_ascii_storage() {
+                let result = Utf16String::from_ascii_with(length, |output| {
+                    let mut written = 0;
+                    append_replacements(string_view, search_length, replace_view, match_positions, |part| {
+                        let Utf16View::Ascii(bytes) = part else { unreachable!() };
+                        output[written..][..bytes.len()].copy_from_slice(bytes);
+                        written += bytes.len();
+                    });
+                });
                 return Ok(Value::from_utf16_string(vm, result));
             }
-            let mut result =
-                if matches!(string_view, Utf16View::Utf16(_)) || matches!(replace_view, Utf16View::Utf16(_)) {
-                    Utf16StringBuilder::with_utf16_capacity(length)
-                } else {
-                    Utf16StringBuilder::with_capacity(length)
-                };
-            let mut end_of_last_match = 0;
-            for position in match_positions {
-                result.append(string_view.substring_view(end_of_last_match, position - end_of_last_match));
-                result.append(replace_view);
-                end_of_last_match = position + search_length;
-            }
-            result.append(string_view.substring_view(end_of_last_match, string_length - end_of_last_match));
+            let mut result = builder_for_views(length, string_view, replace_view);
+            append_replacements(string_view, search_length, replace_view, match_positions, |part| {
+                result.append(part);
+            });
             return Ok(Value::from_string(PrimitiveString::create_from_builder(vm, result)));
         }
 
@@ -1869,17 +1720,8 @@ impl StringPrototype {
 
             // b. If functionalReplace is true, then
             // i. Let replacement be ? ToString(? Call(replaceValue, undefined, « searchString, 𝔽(p), string »)).
-            let replacement = call(
-                vm,
-                replace_value,
-                Value::UNDEFINED,
-                &[
-                    Value::from_string(search_string),
-                    Value::from_f64(position as f64),
-                    Value::from_string(string),
-                ],
-            )?
-            .to_utf16_string(vm)?;
+            let replacement =
+                call_string_replacer(vm, replace_value, search_string, position, string)?.to_utf16_string(vm)?;
 
             // d. Set result to the string-concatenation of result, preserved, and replacement.
             append_replacement_part(vm, &mut result, preserved)?;
@@ -2100,11 +1942,7 @@ impl StringPrototype {
         separator: Option<Gc<PrimitiveString>>,
         limit: u32,
     ) -> Value {
-        let array_from = |values: &[Value]| {
-            Value::from_object(Array::create_with_elements(vm, realm, |defer_gc| {
-                NewElements::packed(vm, defer_gc, &[values])
-            }))
-        };
+        let array_from = |values: &[Value]| Value::from_object(Array::create_from(vm, realm, values));
 
         // 7. If lim = 0, then
         if limit == 0 {
@@ -2472,35 +2310,35 @@ impl StringPrototype {
 
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "a", "name", name).
-        create_html!(vm, vm.this_value(), "a", "name", name)
+        create_html(vm, "<a name=\"", Some(name), "</a>")
     }
 
     // B.2.2.3 String.prototype.big ( ), https://tc39.es/ecma262/#sec-string.prototype.big
     fn big(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "big", "", "").
-        create_html!(vm, vm.this_value(), "big")
+        create_html(vm, "<big>", None, "</big>")
     }
 
     // B.2.2.4 String.prototype.blink ( ), https://tc39.es/ecma262/#sec-string.prototype.blink
     fn blink(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "blink", "", "").
-        create_html!(vm, vm.this_value(), "blink")
+        create_html(vm, "<blink>", None, "</blink>")
     }
 
     // B.2.2.5 String.prototype.bold ( ), https://tc39.es/ecma262/#sec-string.prototype.bold
     fn bold(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "b", "", "").
-        create_html!(vm, vm.this_value(), "b")
+        create_html(vm, "<b>", None, "</b>")
     }
 
     // B.2.2.6 String.prototype.fixed ( ), https://tc39.es/ecma262/#sec-string.prototype.fixed
     fn fixed(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "tt", "", "").
-        create_html!(vm, vm.this_value(), "tt")
+        create_html(vm, "<tt>", None, "</tt>")
     }
 
     // B.2.2.7 String.prototype.fontcolor ( color ), https://tc39.es/ecma262/#sec-string.prototype.fontcolor
@@ -2509,7 +2347,7 @@ impl StringPrototype {
 
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "font", "color", color).
-        create_html!(vm, vm.this_value(), "font", "color", color)
+        create_html(vm, "<font color=\"", Some(color), "</font>")
     }
 
     // B.2.2.8 String.prototype.fontsize ( size ), https://tc39.es/ecma262/#sec-string.prototype.fontsize
@@ -2518,14 +2356,14 @@ impl StringPrototype {
 
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "font", "size", size).
-        create_html!(vm, vm.this_value(), "font", "size", size)
+        create_html(vm, "<font size=\"", Some(size), "</font>")
     }
 
     // B.2.2.9 String.prototype.italics ( ), https://tc39.es/ecma262/#sec-string.prototype.italics
     fn italics(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "i", "", "").
-        create_html!(vm, vm.this_value(), "i")
+        create_html(vm, "<i>", None, "</i>")
     }
 
     // B.2.2.10 String.prototype.link ( url ), https://tc39.es/ecma262/#sec-string.prototype.link
@@ -2534,35 +2372,35 @@ impl StringPrototype {
 
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "a", "href", url).
-        create_html!(vm, vm.this_value(), "a", "href", url)
+        create_html(vm, "<a href=\"", Some(url), "</a>")
     }
 
     // B.2.2.11 String.prototype.small ( ), https://tc39.es/ecma262/#sec-string.prototype.small
     fn small(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "small", "", "").
-        create_html!(vm, vm.this_value(), "small")
+        create_html(vm, "<small>", None, "</small>")
     }
 
     // B.2.2.12 String.prototype.strike ( ), https://tc39.es/ecma262/#sec-string.prototype.strike
     fn strike(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "strike", "", "").
-        create_html!(vm, vm.this_value(), "strike")
+        create_html(vm, "<strike>", None, "</strike>")
     }
 
     // B.2.2.13 String.prototype.sub ( ), https://tc39.es/ecma262/#sec-string.prototype.sub
     fn sub(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "sub", "", "").
-        create_html!(vm, vm.this_value(), "sub")
+        create_html(vm, "<sub>", None, "</sub>")
     }
 
     // B.2.2.14 String.prototype.sup ( ), https://tc39.es/ecma262/#sec-string.prototype.sup
     fn sup(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let S be the this value.
         // 2. Return ? CreateHTML(S, "sup", "", "").
-        create_html!(vm, vm.this_value(), "sup")
+        create_html(vm, "<sup>", None, "</sup>")
     }
 }
 
@@ -2727,8 +2565,7 @@ pub(crate) fn pad_string(
 
     let filler = filler.utf16_string_view();
     let string = string.utf16_string_view();
-    let filler_length = filler.length_in_code_units();
-    if fill_length <= filler_length {
+    if fill_length <= filler.length_in_code_units() {
         let padding = filler.substring_view(0, fill_length);
         let parts = match placement {
             PadPlacement::Start => [padding, string],
@@ -2737,11 +2574,7 @@ pub(crate) fn pad_string(
         return Ok(Value::from_string(PrimitiveString::create_from_views(vm, &parts)));
     }
 
-    let mut builder = if matches!(string, Utf16View::Utf16(_)) || matches!(filler, Utf16View::Utf16(_)) {
-        Utf16StringBuilder::with_utf16_capacity(int_max_length as usize)
-    } else {
-        Utf16StringBuilder::with_capacity(int_max_length as usize)
-    };
+    let mut builder = builder_for_views(int_max_length as usize, string, filler);
     if placement == PadPlacement::End {
         builder.append(string);
     }
@@ -2750,8 +2583,7 @@ pub(crate) fn pad_string(
     if let Utf16View::Ascii([unit]) = filler {
         builder.append_repeated_ascii(*unit, fill_length);
     } else {
-        builder.append_repeated(filler, fill_length / filler_length);
-        builder.append(filler.substring_view(0, fill_length % filler_length));
+        builder.append_repeated_prefix(filler.as_ak_view(), fill_length);
     }
 
     // 10. If placement is start, return the string-concatenation of truncatedStringFiller and S.
@@ -2778,27 +2610,29 @@ fn repeated_code_point_pattern(string: &PrimitiveString) -> Option<Gc<PrimitiveS
 
 /// The characters on which ICU's locale-sensitive rules can differ from default casing.
 /// Each test looks for a necessary character, leaving the surrounding context to ICU.
-fn requires_tailored_casing(view: Utf16View<'_>, language: &[u8], target: TargetCase) -> bool {
+fn requires_tailored_casing(string: Gc<PrimitiveString>, language: &[u8], target: TargetCase) -> bool {
+    let pattern = string.repeated_pattern().unwrap_or(string);
+    let view = || pattern.utf16_string_view();
     match (language, target) {
         // NB: Removing a combining dot above also requires a preceding capital I.
         (b"tr" | b"az", TargetCase::Lower) => {
-            view.contains_code_unit(u16::from(b'I')) || view.contains_code_unit(0x0130)
+            view().contains_code_unit(u16::from(b'I')) || view().contains_code_unit(0x0130)
         }
-        (b"tr" | b"az", TargetCase::Upper) => view.contains_code_unit(u16::from(b'i')),
-        (b"lt", TargetCase::Upper) => view.contains_code_unit(0x0307),
+        (b"tr" | b"az", TargetCase::Upper) => view().contains_code_unit(u16::from(b'i')),
+        (b"lt", TargetCase::Upper) => view().contains_code_unit(0x0307),
         (b"lt", TargetCase::Lower) => {
-            !view.has_ascii_storage()
-                && view.as_ak_view().contains_matching_code_unit(|unit| {
+            !view().has_ascii_storage()
+                && view().as_ak_view().contains_matching_code_unit(|unit| {
                     (unit.wrapping_sub(0x0049) < 2)
                         | (unit.wrapping_sub(0x00cc) < 2)
                         | (unit == 0x0128)
                         | (unit == 0x012e)
                 })
         }
-        (b"hy", TargetCase::Upper) => view.contains_code_unit(0x0587),
+        (b"hy", TargetCase::Upper) => view().contains_code_unit(0x0587),
         (b"el", TargetCase::Upper) => {
-            matches!(view, Utf16View::Utf16(_))
-                && view.as_ak_view().contains_matching_code_unit(|unit| {
+            matches!(view(), Utf16View::Utf16(_))
+                && view().as_ak_view().contains_matching_code_unit(|unit| {
                     (unit.wrapping_sub(0x0370) < 0x90) | (unit >> 8 == 0x1f) | (unit == 0x2126)
                 })
         }
@@ -2836,17 +2670,13 @@ pub(crate) fn transform_case_string(
     // 4. Let availableLocales be an Available Locales List which includes the language tags for which the Unicode Character Database contains language-sensitive case mappings. If the implementation supports additional locale-sensitive case mappings, availableLocales should also include their corresponding language tags.
     // OPTIMIZATION: Looking up a shorter prefix cannot change the language.
     //               Check only for inputs to the language-specific rules.
-    let tailored = match Utf16View::of_string(&requested_locale) {
-        Utf16View::Ascii(bytes) => match bytes.split(|&byte| byte == b'-').next() {
-            Some(language @ (b"az" | b"tr" | b"lt" | b"el" | b"hy")) => {
-                let pattern = string.repeated_pattern().unwrap_or(string);
-                requires_tailored_casing(pattern.utf16_string_view(), language, target_case)
-            }
-            _ => false,
-        },
-        _ => true,
-    };
-    if !tailored {
+    if let Utf16View::Ascii(tag) = Utf16View::of_string(&requested_locale)
+        && !requires_tailored_casing(
+            string,
+            tag.split(|&byte| byte == b'-').next().unwrap_or_default(),
+            target_case,
+        )
+    {
         return match target_case {
             TargetCase::Lower => StringPrototype::to_lowercase_string(vm, string),
             TargetCase::Upper => StringPrototype::to_uppercase_string(vm, string),
@@ -2870,22 +2700,12 @@ pub(crate) fn transform_case_string(
         && let Utf16View::Ascii(tag) = locale
         && matches!(tag.split(|&byte| byte == b'-').next(), Some(b"az" | b"tr"))
     {
-        let result = match target_case {
-            TargetCase::Lower => Utf16String::from_utf16_mapping(bytes, |byte| {
-                if byte == b'I' {
-                    0x131
-                } else {
-                    u16::from(byte.to_ascii_lowercase())
-                }
-            }),
-            TargetCase::Upper => Utf16String::from_utf16_mapping(bytes, |byte| {
-                if byte == b'i' {
-                    0x130
-                } else {
-                    u16::from(byte.to_ascii_uppercase())
-                }
-            }),
-        };
+        let result = Utf16String::from_utf16_mapping(bytes, |byte| match (target_case, byte) {
+            (TargetCase::Lower, b'I') => 0x131,
+            (TargetCase::Upper, b'i') => 0x130,
+            (TargetCase::Lower, byte) => u16::from(byte.to_ascii_lowercase()),
+            (TargetCase::Upper, byte) => u16::from(byte.to_ascii_uppercase()),
+        });
         return Ok(Value::from_utf16_string(vm, result));
     }
 
@@ -2943,18 +2763,18 @@ pub fn trim_primitive_string(vm: &Vm, string: Gc<PrimitiveString>, where_: TrimM
 }
 
 /// Find the surviving range without flattening a repetition or a shallow rope.
+#[inline(never)]
 fn trim_range_in_pieces(string: &PrimitiveString, mode: TrimMode) -> core::ops::Range<usize> {
     fn trim_piece(piece: &PrimitiveString, mode: TrimMode) -> core::ops::Range<usize> {
-        let Some(pattern) = piece.repeated_pattern() else {
-            return piece.utf16_string_view().trim_js_whitespace_range(mode);
-        };
-        // Any non-whitespace in the pattern confines the trimmed prefix
-        // and suffix to the first and last copies, respectively.
-        let range = pattern.utf16_string_view().trim_js_whitespace_range(mode);
+        let pattern = piece.repeated_pattern();
+        let view = pattern.as_deref().unwrap_or(piece).utf16_string_view();
+        // NB: Any non-whitespace confines the trimmed prefix and suffix
+        //     to the first and last copies of the pattern.
+        let range = view.trim_js_whitespace_range(mode);
         if range.is_empty() {
             return 0..0;
         }
-        let last = piece.length_in_utf16_code_units() - pattern.length_in_utf16_code_units();
+        let last = piece.length_in_utf16_code_units() - view.length_in_code_units();
         range.start..last + range.end
     }
 
@@ -2962,15 +2782,16 @@ fn trim_range_in_pieces(string: &PrimitiveString, mode: TrimMode) -> core::ops::
         return trim_piece(string, mode);
     };
     let offset = left.length_in_utf16_code_units();
-    let mut start = 0;
-    if mode != TrimMode::Right {
+    let start = if mode == TrimMode::Right {
+        0
+    } else {
         let prefix = trim_piece(&left, TrimMode::Left);
         if prefix.is_empty() {
             let range = trim_piece(&right, mode);
             return offset + range.start..offset + range.end;
         }
-        start = prefix.start;
-    }
+        prefix.start
+    };
     if mode == TrimMode::Left {
         return start..string.length_in_utf16_code_units();
     }
@@ -2979,6 +2800,86 @@ fn trim_range_in_pieces(string: &PrimitiveString, mode: TrimMode) -> core::ops::
         return start..trim_piece(&left, TrimMode::Right).end;
     }
     start..offset + suffix.end
+}
+
+/// Convert the arguments of replace and replaceAll after checking for a custom @@replace.
+/// The replacement is then either a function or a string.
+#[inline]
+fn string_replacement_arguments(
+    vm: &Vm,
+    this_object: Value,
+    search_value: Value,
+    mut replace_value: Value,
+) -> ThrowCompletionOr<(Gc<PrimitiveString>, Gc<PrimitiveString>, Value)> {
+    // 3. Let string be ? ToString(O).
+    let string = this_object.to_primitive_string(vm)?;
+
+    // 4. Let searchString be ? ToString(searchValue).
+    let search_string = search_value.to_primitive_string(vm)?;
+
+    // 5. Let functionalReplace be IsCallable(replaceValue).
+    // 6. If functionalReplace is false, then
+    if !replace_value.is_function() {
+        // a. Set replaceValue to ? ToString(replaceValue).
+        replace_value = Value::from_string(replace_value.to_primitive_string(vm)?);
+    }
+
+    Ok((string, search_string, replace_value))
+}
+
+fn call_string_replacer(
+    vm: &Vm,
+    replace_value: Value,
+    search_string: Gc<PrimitiveString>,
+    position: usize,
+    string: Gc<PrimitiveString>,
+) -> ThrowCompletionOr<Value> {
+    call(
+        vm,
+        replace_value,
+        Value::UNDEFINED,
+        &[
+            Value::from_string(search_string),
+            Value::from_f64(position as f64),
+            Value::from_string(string),
+        ],
+    )
+}
+
+/// A string search has no captures. Only the prefix and suffix substitutions
+/// need to see the position of each match.
+#[inline(always)]
+fn literal_substitution(
+    vm: &Vm,
+    search: Gc<PrimitiveString>,
+    replacement: Gc<PrimitiveString>,
+) -> ThrowCompletionOr<Option<Gc<PrimitiveString>>> {
+    let template = replacement.utf16_string_view();
+    if !template.contains_code_unit(u16::from(b'$')) {
+        return Ok(Some(replacement));
+    }
+    if template.contains_code_unit(u16::from(b'`')) || template.contains_code_unit(u16::from(b'\'')) {
+        return Ok(None);
+    }
+    let length = search.length_in_utf16_code_units();
+    substitute_matches(vm, search, replacement, length, core::iter::once(0)).map(Some)
+}
+
+#[inline]
+fn substitute_matches(
+    vm: &Vm,
+    string: Gc<PrimitiveString>,
+    template: Gc<PrimitiveString>,
+    search_length: usize,
+    positions: impl ExactSizeIterator<Item = usize> + Clone,
+) -> ThrowCompletionOr<Gc<PrimitiveString>> {
+    let matches = positions.map(|start| TemplateMatch {
+        start,
+        end: start + search_length,
+        capture_slots: &[],
+    });
+    let result = replace_with_template(vm, string.utf16_string_view(), template.utf16_string_view(), matches)?;
+    Ok(PrimitiveString::create(vm, result))
 }
 
 /// Non-overlapping occurrences of a nonempty string, as used by String.prototype.replaceAll and String.prototype.split.
@@ -3060,119 +2961,105 @@ fn collect_string_matches(
     }
 }
 
-/// The positions are ordered and non-overlapping. The caller has checked the exact result length.
-fn replace_ascii_matches(
-    input: &[u8],
+/// Replace non-overlapping matches with a fixed string, including the
+/// quotation marks escaped by CreateHTML.
+#[inline]
+fn append_replacements<'a>(
+    input: Utf16View<'a>,
     search_length: usize,
-    replacement: &[u8],
-    match_positions: impl Iterator<Item = usize>,
-    length: usize,
-) -> Utf16String {
-    Utf16String::from_ascii_with(length, |output| {
-        let mut start = 0;
-        let mut written = 0;
-        for position in match_positions {
-            let preserved = &input[start..position];
-            output[written..][..preserved.len()].copy_from_slice(preserved);
-            written += preserved.len();
-            if !replacement.is_empty() {
-                output[written..][..replacement.len()].copy_from_slice(replacement);
-                written += replacement.len();
-            }
-            start = position + search_length;
+    replacement: Utf16View<'a>,
+    positions: impl Iterator<Item = usize>,
+    mut append: impl FnMut(Utf16View<'a>),
+) {
+    let mut start = 0;
+    for position in positions {
+        append(input.substring_view(start, position - start));
+        if !replacement.is_empty() {
+            append(replacement);
         }
-        output[written..].copy_from_slice(&input[start..]);
-    })
+        start = position + search_length;
+    }
+    append(input.substring_view(start, input.length_in_code_units() - start));
+}
+
+#[inline]
+fn builder_for_views(length: usize, left: Utf16View<'_>, right: Utf16View<'_>) -> Utf16StringBuilder {
+    if matches!(left, Utf16View::Utf16(_)) || matches!(right, Utf16View::Utf16(_)) {
+        Utf16StringBuilder::with_utf16_capacity(length)
+    } else {
+        Utf16StringBuilder::with_capacity(length)
+    }
 }
 
 // B.2.2.2.1 CreateHTML ( string, tag, attribute, value ), https://tc39.es/ecma262/#sec-createhtml
-fn create_html(
-    vm: &Vm,
-    string: Value,
-    opening: &str,
-    closing: &str,
-    attribute_value: Option<Value>,
-) -> ThrowCompletionOr<Value> {
+fn create_html(vm: &Vm, opening: &str, attribute_value: Option<Value>, closing: &str) -> ThrowCompletionOr<Value> {
     // 1. Let str be ? RequireObjectCoercible(string).
-    require_object_coercible(vm, string)?;
-
     // 2. Let S be ? ToString(str).
-    let str = string.to_primitive_string(vm)?;
+    let str = primitive_string_from(vm)?;
 
     // 3. Let p1 be the string-concatenation of "<" and tag.
-    let length = str.length_in_utf16_code_units() + opening.len() + closing.len();
     let opening = Utf16View::Ascii(opening.as_bytes());
     let closing = Utf16View::Ascii(closing.as_bytes());
 
+    let assemble = |parts: &[Utf16View<'_>]| Ok(Value::from_string(PrimitiveString::create_from_views(vm, parts)));
+
     // 4. If attribute is not the empty String, then
-    if let Some(value) = attribute_value {
-        // a. Let V be ? ToString(value).
-        let value_string = value.to_primitive_string(vm)?;
+    // a. Let V be ? ToString(value).
+    let value = attribute_value.map(|value| value.to_primitive_string(vm)).transpose()?;
+    let length = checked_js_string_length_sum(
+        vm,
+        str.length_in_utf16_code_units() + opening.length_in_code_units() + closing.length_in_code_units(),
+        value.map_or(0, |value| value.length_in_utf16_code_units() + 2),
+        ErrorType::StringSizeMustNotOverflow,
+    )?;
+    let Some(value_string) = value else {
+        return assemble(&[opening, str.utf16_string_view(), closing]);
+    };
 
-        // b. Let escapedV be the String value that is the same as V except that each occurrence of the code unit 0x0022 (QUOTATION MARK) in V has been replaced with the six code unit sequence "&quot;".
-        let value_length = value_string.length_in_utf16_code_units();
-        let length = checked_js_string_length_sum(vm, length + 2, value_length, ErrorType::StringSizeMustNotOverflow)?;
-        let value = value_string.utf16_string_view();
-        let quote = u16::from(b'"');
-        if !value.contains_code_unit(quote) {
-            return Ok(Value::from_string(PrimitiveString::create_from_views(
-                vm,
-                &[
-                    opening,
-                    value,
-                    Utf16View::Ascii(b"\">"),
-                    str.utf16_string_view(),
-                    closing,
-                ],
-            )));
-        }
-
-        let positions = || value.as_ak_view().matching_positions(|unit| unit == quote);
-        let quotes = positions().count();
-        let additional = checked_js_string_length_product(vm, quotes, 5, ErrorType::StringSizeMustNotOverflow)?;
-        let length = checked_js_string_length_sum(vm, length, additional, ErrorType::StringSizeMustNotOverflow)?;
-        let string = str.utf16_string_view();
-        let mut builder = if matches!(string, Utf16View::Utf16(_)) || matches!(value, Utf16View::Utf16(_)) {
-            Utf16StringBuilder::with_utf16_capacity(length)
-        } else {
-            Utf16StringBuilder::with_capacity(length)
-        };
-        // c. Set p1 to the string-concatenation of:
-        // - p1
-        // - the code unit 0x0020 (SPACE)
-        // - attribute
-        // - the code unit 0x003D (EQUALS SIGN)
-        // - the code unit 0x0022 (QUOTATION MARK)
-        // - escapedV
-        // - the code unit 0x0022 (QUOTATION MARK)
-        builder.append(opening);
-        let mut start = 0;
-        for position in positions() {
-            builder.append(value.substring_view(start, position - start));
-            builder.append_ascii("&quot;");
-            start = position + 1;
-        }
-        builder.append(value.substring_view(start, value_length - start));
-        builder.append_ascii("\"");
-
-        // 5. Let p2 be the string-concatenation of p1 and ">".
-        builder.append_ascii(">");
-
-        // 6. Let p3 be the string-concatenation of p2 and S.
-        builder.append(string);
-
-        // 7. Let p4 be the string-concatenation of p3, "</", tag, and ">".
-        builder.append(closing);
-
-        // 8. Return p4.
-        return Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)));
+    // b. Let escapedV be the String value that is the same as V except that each occurrence of the code unit 0x0022 (QUOTATION MARK) in V has been replaced with the six code unit sequence "&quot;".
+    let value = value_string.utf16_string_view();
+    let quote = u16::from(b'"');
+    if !value.contains_code_unit(quote) {
+        return assemble(&[
+            opening,
+            value,
+            Utf16View::Ascii(b"\">"),
+            str.utf16_string_view(),
+            closing,
+        ]);
     }
 
-    checked_js_string_length_sum(vm, length, 0, ErrorType::StringSizeMustNotOverflow)?;
-    Ok(Value::from_string(PrimitiveString::create_from_views(
-        vm,
-        &[opening, str.utf16_string_view(), closing],
-    )))
+    let positions = || value.as_ak_view().matching_positions(|unit| unit == quote);
+    let quotes = positions().count();
+    let additional = checked_js_string_length_product(vm, quotes, 5, ErrorType::StringSizeMustNotOverflow)?;
+    let length = checked_js_string_length_sum(vm, length, additional, ErrorType::StringSizeMustNotOverflow)?;
+    let string = str.utf16_string_view();
+    let mut builder = builder_for_views(length, string, value);
+    // c. Set p1 to the string-concatenation of:
+    // - p1
+    // - the code unit 0x0020 (SPACE)
+    // - attribute
+    // - the code unit 0x003D (EQUALS SIGN)
+    // - the code unit 0x0022 (QUOTATION MARK)
+    // - escapedV
+    // - the code unit 0x0022 (QUOTATION MARK)
+    builder.append(opening);
+    append_replacements(value, 1, Utf16View::Ascii(b"&quot;"), positions(), |part| {
+        builder.append(part);
+    });
+    builder.append_ascii("\"");
+
+    // 5. Let p2 be the string-concatenation of p1 and ">".
+    builder.append_ascii(">");
+
+    // 6. Let p3 be the string-concatenation of p2 and S.
+    builder.append(string);
+
+    // 7. Let p4 be the string-concatenation of p3, "</", tag, and ">".
+    builder.append(closing);
+
+    // 8. Return p4.
+    Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)))
 }
 
 /// OPTIMIZATION: The strings that String.prototype.split and String.prototype.match answer, made into an array in one

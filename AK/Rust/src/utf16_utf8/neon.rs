@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! AArch64 UTF-8 output. NEON's table lookup uses the same byte indices as PSHUFB.
+//! UTF-16 scans, repair and UTF-8 output on AArch64.
 
 use crate::utf16_pack::{THREE, TWO, mask8};
 use core::arch::aarch64::*;
@@ -12,11 +12,19 @@ use core::mem::MaybeUninit;
 
 #[inline]
 #[target_feature(enable = "neon")]
-fn surrogate_tags(units: &[u16; 16]) -> uint8x16_t {
-    // SAFETY: Each half contains eight code units.
-    let (a, b) = unsafe { (vld1q_u16(units.as_ptr()), vld1q_u16(units.as_ptr().add(8))) };
-    let high = vuzp2q_u8(vreinterpretq_u8_u16(a), vreinterpretq_u8_u16(b));
-    vshrq_n_u8::<2>(high)
+fn surrogate_lanes(upper: uint8x16_t) -> (uint8x16_t, uint8x16_t) {
+    // The top six bits of a high or low surrogate are 0x36 or 0x37, respectively.
+    let tags = vshrq_n_u8::<2>(upper);
+    (vceqq_u8(tags, vdupq_n_u8(0x36)), vceqq_u8(tags, vdupq_n_u8(0x37)))
+}
+
+#[inline]
+#[target_feature(enable = "neon")]
+fn surrogate_block(units: &[u16; 16]) -> (uint8x16_t, uint8x16_t) {
+    // SAFETY: Each half contains 16 bytes. Scans only need the upper bytes.
+    let bytes = units.as_ptr().cast::<u8>();
+    let (a, b) = unsafe { (vld1q_u8(bytes), vld1q_u8(bytes.add(16))) };
+    surrogate_lanes(vuzp2q_u8(a, b))
 }
 
 #[inline]
@@ -30,9 +38,7 @@ pub(super) fn skip_valid_blocks(input: &[u16]) -> &[u16] {
         let mut mismatch = vdupq_n_u8(0);
         let mut last = previous;
         for chunk in block.as_chunks::<16>().0 {
-            let tags = surrogate_tags(chunk);
-            let high = vceqq_u8(tags, vdupq_n_u8(0x36));
-            let low = vceqq_u8(tags, vdupq_n_u8(0x37));
+            let (high, low) = surrogate_block(chunk);
             let expected = vextq_u8::<15>(last, high);
             mismatch = vorrq_u8(mismatch, veorq_u8(expected, low));
             last = high;
@@ -55,12 +61,9 @@ pub(super) fn repair(units: &[u16], dest: &mut [MaybeUninit<u16>]) {
     let (blocks, _) = units.as_chunks::<16>();
     let (output, _) = dest[..units.len()].as_chunks_mut::<16>();
     let load = |block: &[u16; 16]| {
-        // SAFETY: Each block contains 32 bytes. Separate the high
-        //         and low bytes to use one mask for all 16 units.
+        // SAFETY: Repair needs both bytes of all 16 units.
         let bytes = unsafe { vld2q_u8(block.as_ptr().cast()) };
-        let tags = vshrq_n_u8::<2>(bytes.1);
-        let high = vceqq_u8(tags, vdupq_n_u8(0x36));
-        let low = vceqq_u8(tags, vdupq_n_u8(0x37));
+        let (high, low) = surrogate_lanes(bytes.1);
         (bytes, high, low)
     };
     let mut previous_pairs = vdupq_n_u8(0);
@@ -68,13 +71,15 @@ pub(super) fn repair(units: &[u16], dest: &mut [MaybeUninit<u16>]) {
     for (next, output) in blocks[1..].iter().zip(output) {
         let (bytes, high, low) = current;
         current = load(next);
+        let (_, _, next_low) = current;
         // Mark the leading unit of each pair, then its trailing unit.
         // Both shifts can cross a block boundary.
-        let pairs = vandq_u8(high, vextq_u8::<1>(low, current.2));
+        let pairs = vandq_u8(high, vextq_u8::<1>(low, next_low));
         let paired = vorrq_u8(pairs, vextq_u8::<15>(previous_pairs, pairs));
         let unpaired = vbicq_u8(vorrq_u8(low, high), paired);
         previous_pairs = pairs;
 
+        // An unpaired lane becomes U+FFFD. All other bytes pass through unchanged.
         let lower = vbslq_u8(unpaired, vdupq_n_u8(0xfd), bytes.0);
         let upper = vorrq_u8(unpaired, bytes.1);
         // SAFETY: Each output block has room for 16 interleaved byte pairs.
@@ -93,9 +98,7 @@ pub(super) fn repair(units: &[u16], dest: &mut [MaybeUninit<u16>]) {
 pub(super) fn count_surrogate_pairs(input: &[u16]) -> usize {
     let (blocks, tail) = input.as_chunks::<16>();
     let masks = |block, previous| {
-        let tags = surrogate_tags(block);
-        let high = vceqq_u8(tags, vdupq_n_u8(0x36));
-        let low = vceqq_u8(tags, vdupq_n_u8(0x37));
+        let (high, low) = surrogate_block(block);
         (high, vandq_u8(vextq_u8::<15>(previous, high), low))
     };
     let zero = vdupq_n_u8(0);
@@ -123,12 +126,9 @@ pub(super) fn count_surrogate_pairs(input: &[u16]) -> usize {
 #[inline]
 #[target_feature(enable = "neon")]
 pub(super) fn surrogate_masks(units: &[u16; 16]) -> (u32, u32) {
-    let tags = surrogate_tags(units);
-    let compare = |tag| {
-        let mask = vceqq_u8(tags, vdupq_n_u8(tag));
-        u32::from(mask8(vget_low_u8(mask))) | (u32::from(mask8(vget_high_u8(mask))) << 8)
-    };
-    (compare(0x36), compare(0x37))
+    let (high, low) = surrogate_block(units);
+    let mask = |lanes| u32::from(mask8(vget_low_u8(lanes))) | (u32::from(mask8(vget_high_u8(lanes))) << 8);
+    (mask(high), mask(low))
 }
 
 #[inline]

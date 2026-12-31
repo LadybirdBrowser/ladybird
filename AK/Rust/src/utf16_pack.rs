@@ -178,8 +178,8 @@ pub(super) unsafe fn compact<T: Copy + Eq, const N: usize>(
             let mask = (keep >> (i * 8)) as u8;
             let order = &WORDS[usize::from(mask)];
             // SAFETY: Each input group has eight bytes or eight words. We never
-            // write more units than we have read. The next store overwrites
-            // the padding, so only the selected units remain in the result.
+            //         write more units than we have read. The next store overwrites
+            //         the padding, so only the selected units remain in the result.
             unsafe {
                 let destination = output.as_mut_ptr().add(written);
                 #[cfg(target_arch = "aarch64")]
@@ -201,6 +201,7 @@ pub(super) unsafe fn compact<T: Copy + Eq, const N: usize>(
                     let indices = _mm_loadu_si128(order.as_ptr().cast());
                     if size_of::<T>() == 1 {
                         let bytes = _mm_loadl_epi64(group.as_ptr().cast());
+                        // The high byte of each word is 2 * lane + 1.
                         let indices = _mm_srli_epi16::<9>(indices);
                         let indices = x86::pack_bytes(indices, indices);
                         _mm_storel_epi64(destination.cast(), _mm_shuffle_epi8(bytes, indices));

@@ -56,4 +56,11 @@ test("prefixes and suffixes of concatenated and repeated strings", () => {
     expect(right.endsWith("雪l")).toBeTrue();
     expect(left.startsWith(left, 1)).toBeFalse();
     expect(right.endsWith(right, right.length - 1)).toBeFalse();
+
+    const pair = left.concat(right);
+    const nested = "x".concat(pair).concat("y");
+    expect(nested.startsWith(left, 1)).toBeTrue();
+    expect(getStringExternalMemorySize(nested)).toBe(0);
+    expect(nested.endsWith(right, nested.length - 1)).toBeTrue();
+    expect(nested.startsWith("a雪", left.length)).toBeTrue();
 });

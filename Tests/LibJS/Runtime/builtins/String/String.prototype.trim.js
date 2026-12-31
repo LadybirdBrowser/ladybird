@@ -97,3 +97,12 @@ test("finding the trimmed range does not materialize repetitions", () => {
     expect(getStringExternalMemorySize(spaces)).toBe(0);
     expect(getStringExternalMemorySize(word)).toBe(0);
 });
+
+test("trim both ends of a nested concatenation", () => {
+    const spaces = " ".repeat(128);
+    const left = spaces + "hello";
+    const right = "world" + spaces;
+    expect((left + spaces).trim()).toBe("hello");
+    expect((spaces + right).trim()).toBe("world");
+    expect((left + right).trim()).toBe("helloworld");
+});

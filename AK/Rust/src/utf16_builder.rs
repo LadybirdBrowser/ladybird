@@ -230,6 +230,13 @@ impl Utf16StringBuilder {
 }
 
 impl Spare<'_> {
+    fn repeat_prefix(self, prefix_length: usize, total: usize) {
+        match self {
+            Self::Latin1(bytes) => repeat_prefix(&mut bytes[..total], prefix_length),
+            Self::Utf16(units) => repeat_prefix(&mut units[..total], prefix_length),
+        }
+    }
+
     #[inline(always)]
     fn copy(&mut self, view: Utf16View<'_>) {
         match (self, view) {
@@ -268,16 +275,21 @@ impl Utf16String {
 impl Utf16View<'_> {
     /// Insert the separator at every code unit boundary, including the two ends.
     pub fn insert_at_code_unit_boundaries(self, separator: Utf16View<'_>) -> Utf16String {
+        #[inline(always)]
+        fn write<T: Copy, U: Copy + From<T>>(unit: T, chunk: &mut [MaybeUninit<U>], separator: &[MaybeUninit<U>]) {
+            chunk[0].write(U::from(unit));
+            for (slot, &value) in chunk[1..].iter_mut().zip(separator) {
+                *slot = value;
+            }
+        }
+
         // OPTIMIZATION: With a fixed stride, LLVM can interleave the input and separator
         //               with a single vector store for each group of two, three or four lanes.
         #[inline(always)]
         fn fixed<const STRIDE: usize, T: Copy, U: Copy + From<T>>(input: &[T], output: &mut [MaybeUninit<U>]) {
             let (separator, output) = output.split_at_mut(STRIDE - 1);
             for (&unit, chunk) in input.iter().zip(output.as_chunks_mut::<STRIDE>().0) {
-                chunk[0].write(U::from(unit));
-                for (slot, &value) in chunk[1..].iter_mut().zip(separator.iter()) {
-                    *slot = value;
-                }
+                write(unit, chunk, separator);
             }
         }
 
@@ -289,8 +301,7 @@ impl Utf16View<'_> {
                 _ => {
                     let (separator, output) = output.split_at_mut(width);
                     for (&unit, chunk) in input.iter().zip(output.chunks_exact_mut(width + 1)) {
-                        chunk[0].write(U::from(unit));
-                        chunk[1..].copy_from_slice(separator);
+                        write(unit, chunk, separator);
                     }
                 }
             }
@@ -497,25 +508,21 @@ impl Utf16StringBuilder {
     }
 
     pub fn append_repeated<'a>(&mut self, view: impl Into<Utf16View<'a>>, count: usize) {
-        self.repeat(view.into(), count);
+        let view = view.into();
+        let length = view.len().checked_mul(count).expect("UTF-16 string length overflow");
+        self.append_repeated_prefix(view, length);
     }
 
-    fn repeat(&mut self, view: Utf16View<'_>, count: usize) {
-        if count == 0 || view.is_empty() {
-            return;
+    /// Append exactly `length` code units, repeating the pattern as needed.
+    pub fn append_repeated_prefix(&mut self, view: Utf16View<'_>, length: usize) {
+        if length <= view.len() {
+            return self.append(view.slice(0..length));
         }
-        if count == 1 {
-            return self.append(view);
-        }
-
-        let length = view.len().checked_mul(count).expect("UTF-16 string length overflow");
+        assert!(!view.is_empty());
         self.reserve_for(view, length);
         let mut output = self.spare();
         output.copy(view);
-        match output {
-            Spare::Latin1(bytes) => repeat_prefix(&mut bytes[..length], view.len()),
-            Spare::Utf16(units) => repeat_prefix(&mut units[..length], view.len()),
-        }
+        output.repeat_prefix(view.len(), length);
         self.length += length as u32;
     }
 
@@ -528,11 +535,7 @@ impl Utf16StringBuilder {
         let start = self.len().checked_sub(length).expect("suffix exceeds string length");
         let additional = length.checked_mul(count).expect("UTF-16 string length overflow");
         self.reserve(additional);
-        let total = length + additional;
-        match self.storage_from(start) {
-            Spare::Latin1(bytes) => repeat_prefix(&mut bytes[..total], length),
-            Spare::Utf16(units) => repeat_prefix(&mut units[..total], length),
-        }
+        self.storage_from(start).repeat_prefix(length, length + additional);
         self.length += additional as u32;
     }
 
@@ -589,27 +592,26 @@ unsafe fn copy_without<T: Copy + Eq, const N: usize>(
     output[..first].write_copy_of_slice(&input[..first]);
     let input = &input[first + 1..];
     let output = &mut output[first..][..input.len()];
-    #[cfg(target_arch = "x86_64")]
-    let shuffle = is_x86_feature_detected!("ssse3") && is_x86_feature_detected!("popcnt");
-    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
-    let shuffle = true;
+    let mut written = 0;
     #[cfg(any(
         target_arch = "x86_64",
         all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
     ))]
-    let (mut written, input) = if shuffle && input.len() >= N {
-        let (blocks, tail) = input.as_chunks::<N>();
-        // SAFETY: The instructions are available, T is u8 or u16 and the
-        // destination holds the entire unfiltered input.
-        (unsafe { crate::utf16_pack::compact(blocks, output, excluded) }, tail)
-    } else {
-        (0, input)
+    let input = {
+        #[cfg(target_arch = "x86_64")]
+        let shuffle = is_x86_feature_detected!("ssse3") && is_x86_feature_detected!("popcnt");
+        #[cfg(target_arch = "aarch64")]
+        let shuffle = true;
+        if shuffle && input.len() >= N {
+            let (blocks, tail) = input.as_chunks::<N>();
+            // SAFETY: The instructions are available, T is u8 or u16 and the
+            //         destination holds the entire unfiltered input.
+            written = unsafe { crate::utf16_pack::compact(blocks, output, excluded) };
+            tail
+        } else {
+            input
+        }
     };
-    #[cfg(not(any(
-        target_arch = "x86_64",
-        all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
-    )))]
-    let mut written = 0;
     for &unit in input {
         output[written].write(unit);
         written += usize::from(unit != excluded);
@@ -787,6 +789,23 @@ mod tests {
                     expected.extend(pattern.to_utf16().repeat(count));
                     expected.push(0);
                     assert_eq!(builder.into_utf16_string().to_utf16().as_ref(), expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn repeated_prefix_can_end_inside_any_copy() {
+        for pattern in [Utf16View::Latin1(b"abc"), Utf16View::Utf16(&[0xdc00, 0x3001, 0xd800])] {
+            let repeated = pattern.to_utf16().repeat(5);
+            for length in 0..=repeated.len() {
+                for mut builder in [Utf16StringBuilder::new(), Utf16StringBuilder::with_utf16_capacity(8)] {
+                    builder.append_code_unit(42);
+                    builder.append_repeated_prefix(pattern, length);
+                    assert_eq!(
+                        builder.as_view().slice(1..builder.len()),
+                        Utf16View::Utf16(&repeated[..length])
+                    );
                 }
             }
         }
