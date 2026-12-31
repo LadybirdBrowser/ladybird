@@ -56,9 +56,9 @@ pub struct CodegenContext {
     pub(super) annexb_function_names: Vec<Name>,
 
     /// Caches `known_binding_location()` by identifier, with the `environment_generation` it is valid for.
-    pub(super) binding_locations: Vec<(u32, Option<BindingLocation>)>,
+    pub(super) binding_locations: Vec<(u64, Option<BindingLocation>)>,
     /// What moves on whenever an environment or a binding of one comes or goes.
-    pub(super) environment_generation: u32,
+    pub(super) environment_generation: u64,
     /// The values of the NewPrimitiveArray being put together.
     pub(super) primitive_values: Vec<u64>,
 }
