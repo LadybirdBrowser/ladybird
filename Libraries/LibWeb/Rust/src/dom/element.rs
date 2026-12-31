@@ -90,7 +90,7 @@ use crate::css::style::arrivals::record_element_input_changed;
 use crate::css::style::arrivals::record_waiting_element_classes_changed;
 use crate::css::style::arrivals::record_waiting_element_id_changed;
 use crate::css::style::boundary::StyleChange;
-use crate::css::style::bridge::style_engine_record_identity;
+use crate::css::style::bridge::host_record_identity;
 use crate::css::style::document_style::mark_style_attribute_dirty;
 use crate::css::style::dom_inputs::record_element_attribute_changed;
 use crate::css::style::engine_calls::park_element_random_base_values;
@@ -1119,7 +1119,7 @@ pub(super) fn sync_custom_highlight_styles(element: NodeRef) {
             .custom_highlight_styles
             .borrow()
             .iter()
-            .map(|(&name, record)| (name, style_engine_record_identity(record)))
+            .map(|(&name, record)| (name, host_record_identity(record)))
             .collect()
     });
     paint_changes::queue(

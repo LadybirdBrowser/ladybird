@@ -18,7 +18,6 @@
 #include <LibURL/Forward.h>
 #include <LibWeb/Bindings/Forward.h>
 #include <LibWeb/CSS/StyleEngineIdentifiers.h>
-#include <LibWeb/CSS/StyleRecordID.h>
 #include <LibWeb/Export.h>
 #include <LibWebCommon/Forward.h>
 
@@ -551,11 +550,6 @@ class PerformanceNavigationTiming;
 namespace Web::NotificationsAPI {
 
 struct NotificationData;
-
-}
-
-namespace Web::Painting {
-
 
 }
 
