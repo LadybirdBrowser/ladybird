@@ -245,9 +245,10 @@ impl NavigableScrolling {
         else {
             return mouse;
         };
+        let selection_point = constrained(mouse, step.scrollport.into());
         if !step.scrolls {
             self.deactivate_auto_scroll();
-            return mouse;
+            return selection_point;
         }
         if let Some(auto_scroll) = self.auto_scroll.borrow_mut(self.vm()).as_mut() {
             auto_scroll.active = true;
@@ -258,7 +259,7 @@ impl NavigableScrolling {
         if hold {
             self.state.borrow_mut().auto_scroll_gesture_hold = Some(UserScrollGestureHold::new(self.this(), false));
         }
-        constrained(mouse, step.scrollport.into())
+        selection_point
     }
 
     /// The scrollport that keeps the pointer of the selection the auto scroll scrolls for, in the coordinates of the
