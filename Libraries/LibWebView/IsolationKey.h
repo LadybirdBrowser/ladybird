@@ -6,14 +6,17 @@
 
 #pragma once
 
+#include <AK/Optional.h>
 #include <AK/String.h>
 #include <AK/Variant.h>
 #include <LibURL/Origin.h>
 #include <LibURL/Site.h>
+#include <LibWebView/Export.h>
+#include <LibWebView/Forward.h>
 
 namespace WebView {
 
-struct IsolationKey {
+struct WEBVIEW_API IsolationKey {
     struct SandboxedOrigin {
         bool operator==(SandboxedOrigin const&) const = default;
 
@@ -32,6 +35,8 @@ struct IsolationKey {
 
         String uuid;
     };
+
+    static Optional<IsolationKey> for_document(CanonicalDocument const&, Optional<URL::Origin> const& creator_origin, Optional<IsolationKey> const& key_of_creators_process);
 
     bool operator==(IsolationKey const&) const = default;
 

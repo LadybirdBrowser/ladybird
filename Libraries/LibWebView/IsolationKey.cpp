@@ -1,0 +1,51 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <LibURL/URL.h>
+#include <LibWebCommon/HTML/BrowsingContext.h>
+#include <LibWebView/CanonicalBrowsingContextGroup.h>
+#include <LibWebView/CanonicalDocument.h>
+#include <LibWebView/CanonicalWindow.h>
+#include <LibWebView/IsolationKey.h>
+
+namespace WebView {
+
+Optional<IsolationKey> IsolationKey::for_document(CanonicalDocument const& document, Optional<URL::Origin> const& creator_origin, Optional<IsolationKey> const& key_of_creators_process)
+{
+    // NB: An about:blank document can inherit a site's or a file's origin.
+    auto const& url = document.creation_url();
+    auto const& origin = document.origin();
+    auto precursor = origin.precursor_origin();
+    if (origin.is_opaque() && !precursor.has_value() && (Web::HTML::url_matches_about_blank(url) || url == URL::about_error()))
+        return {};
+
+    if (auto const& web_ui_host = document.web_ui_host(); web_ui_host.has_value())
+        return IsolationKey { WebUI { *web_ui_host } };
+    if (auto const& extension_uuid = document.extension_uuid(); extension_uuid.has_value())
+        return IsolationKey { Extension { *extension_uuid } };
+
+    if (document.is_sandboxed_with_content())
+        return IsolationKey { SandboxedOrigin { precursor.value_or(origin) } };
+
+    if (document.is_local_file_content() || origin.is_opaque_file_origin() || (!origin.is_opaque() && origin.is_file_origin()))
+        return IsolationKey { LocalFiles {} };
+
+    if (!origin.is_opaque()) {
+        if (document.relevant_global_object().agent().agent_cluster_is_origin_keyed())
+            return IsolationKey { origin };
+        return IsolationKey { URL::Site::obtain(origin) };
+    }
+
+    if (key_of_creators_process.has_value())
+        return key_of_creators_process;
+
+    // NB: An opaque origin doesn't tell us whether its creator was sandboxed.
+    if (!precursor.has_value() || (creator_origin.has_value() && creator_origin->is_opaque()))
+        return IsolationKey { origin };
+    return IsolationKey { URL::Site::obtain(*precursor) };
+}
+
+}

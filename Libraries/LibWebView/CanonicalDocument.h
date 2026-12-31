@@ -24,6 +24,7 @@
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/IsolationKey.h>
 #include <LibWebView/PageCoverHold.h>
 
 namespace WebView {
@@ -160,6 +161,9 @@ public:
     bool is_local_file_content() const { return m_is_local_file_content; }
     void determine_whether_it_is_local_file_content(BlobURLStore const*, URL::Origin const& resource_origin);
 
+    Optional<IsolationKey> const& isolation_key() const { return m_isolation_key; }
+    void determine_isolation_key(Optional<URL::Origin> const& creator_origin, WebContentClient const* creators_process);
+
     // The host of the WebUI the document displays, if it was created from the about: URL of a page with a channel to
     // the UI process.
     Optional<String> const& web_ui_host() const { return m_web_ui_host; }
@@ -211,6 +215,7 @@ private:
     Vector<URLUpdateBeforeCompletion> m_url_updates_before_completion;
     u32 m_unload_counter { 0 };
     bool m_is_local_file_content { false };
+    Optional<IsolationKey> m_isolation_key;
     bool m_is_the_browsers_own { false };
     Optional<String> m_web_ui_host;
     Optional<String> m_extension_uuid;

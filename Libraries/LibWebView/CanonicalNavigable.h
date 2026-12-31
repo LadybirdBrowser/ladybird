@@ -41,7 +41,6 @@
 #include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
-#include <LibWebView/IsolationKey.h>
 #include <LibWebView/NavigationLoader.h>
 #include <LibWebView/OngoingNavigation.h>
 #include <LibWebView/WebContentPage.h>
@@ -344,8 +343,8 @@ private:
     Optional<Handoff> m_handoff;
 
     // Returns nullptr if the document needs a new process.
-    RefPtr<WebContentClient> process_to_host(CanonicalDocument const&, Optional<URL::Origin> const& initiator_origin, Optional<IsolationKey> const&) const;
-    ErrorOr<NonnullRefPtr<WebContentPage>> obtain_page_to_host(CanonicalDocument const&, Optional<URL::Origin> const& initiator_origin, Optional<IsolationKey> const&);
+    RefPtr<WebContentClient> process_to_host(CanonicalDocument const&, Optional<URL::Origin> const& initiator_origin) const;
+    ErrorOr<NonnullRefPtr<WebContentPage>> obtain_page_to_host(CanonicalDocument const&, Optional<URL::Origin> const& initiator_origin);
     RefPtr<WebContentClient> process_to_host_regardless_of_its_isolation_key(CanonicalDocument const&, Optional<URL::Origin> const& initiator_origin) const;
     RefPtr<WebContentClient> process_to_host_for_site_isolation(CanonicalDocument const&, Optional<URL::Origin> const& initiator_origin) const;
     ErrorOr<NonnullRefPtr<WebContentPage>> obtain_page_to_host_in(RefPtr<WebContentClient> process);

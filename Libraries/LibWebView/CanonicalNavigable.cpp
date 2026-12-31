@@ -1324,53 +1324,19 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host_regardless_of_its_i
     return nullptr;
 }
 
-static Optional<IsolationKey> isolation_key_for(CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin)
+RefPtr<WebContentClient> CanonicalNavigable::process_to_host(CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin) const
 {
-    // NB: An about:blank document can inherit a site's or a file's origin.
-    auto const& url = document.creation_url();
-    auto const& origin = document.origin();
-    auto precursor = origin.precursor_origin();
-    if (origin.is_opaque() && !precursor.has_value() && (Web::HTML::url_matches_about_blank(url) || url == URL::about_error()))
-        return {};
-
-    if (auto const& web_ui_host = document.web_ui_host(); web_ui_host.has_value())
-        return IsolationKey { IsolationKey::WebUI { *web_ui_host } };
-    if (auto const& extension_uuid = document.extension_uuid(); extension_uuid.has_value())
-        return IsolationKey { IsolationKey::Extension { *extension_uuid } };
-
-    if (document.is_sandboxed_with_content())
-        return IsolationKey { IsolationKey::SandboxedOrigin { precursor.value_or(origin) } };
-
-    if (document.is_local_file_content() || origin.is_opaque_file_origin() || (!origin.is_opaque() && origin.is_file_origin()))
-        return IsolationKey { IsolationKey::LocalFiles {} };
-
-    if (!origin.is_opaque()) {
-        if (document.relevant_global_object().agent().agent_cluster_is_origin_keyed())
-            return IsolationKey { origin };
-        return IsolationKey { URL::Site::obtain(origin) };
-    }
-
-    if (auto process = process_hosting_creator_of(document, initiator_origin); process && process->isolation_key().has_value())
-        return process->isolation_key();
-
-    // NB: An opaque origin doesn't tell us whether its creator was sandboxed.
-    auto creator_origin = creator_origin_of(document, initiator_origin);
-    if (!precursor.has_value() || (creator_origin.has_value() && creator_origin->is_opaque()))
-        return IsolationKey { origin };
-    return IsolationKey { URL::Site::obtain(*precursor) };
-}
-
-RefPtr<WebContentClient> CanonicalNavigable::process_to_host(CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin, Optional<IsolationKey> const& isolation_key) const
-{
+    auto const& isolation_key = document.isolation_key();
     auto process = process_to_host_regardless_of_its_isolation_key(document, initiator_origin);
     if (!process || !isolation_key.has_value() || !process->isolation_key().has_value() || process->isolation_key() == isolation_key)
         return process;
     return document.relevant_global_object().agent().hosting_process() == process ? process : nullptr;
 }
 
-ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host(CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin, Optional<IsolationKey> const& isolation_key)
+ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host(CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin)
 {
-    auto page = TRY(obtain_page_to_host_in(process_to_host(document, initiator_origin, isolation_key)));
+    auto const& isolation_key = document.isolation_key();
+    auto page = TRY(obtain_page_to_host_in(process_to_host(document, initiator_origin)));
     if (isolation_key.has_value() && !page->client().ensure_isolation_key(*isolation_key) && document.relevant_global_object().agent().hosting_process() != &page->client()) {
         top_level_traversable().release_page_if_unused(page);
         return Error::from_string_literal("The process to host the document holds content of another origin");
@@ -1462,26 +1428,25 @@ ErrorOr<CanonicalNavigable::PlacedDocument> CanonicalNavigable::place_document(C
         if (&other_state != &state && &other_state.populated_document->relevant_global_object() == &active_document().relevant_global_object())
             window_is_taken = true;
     });
-    auto initialized = create_and_initialize_a_document(to_place.navigation_params, document_id,
-        active_host && active_host->is_open() && !window_is_taken ? ReuseInitialWindow::Yes : ReuseInitialWindow::No);
-
-    auto determine_isolation_key = [&] {
-        initialized.document->determine_whether_it_is_local_file_content(blob_url_store(), to_place.resource_origin);
-        return isolation_key_for(*initialized.document, to_place.fallback_creator_origin);
+    auto create_document = [&](ReuseInitialWindow reuse_initial_window) {
+        auto initialized = create_and_initialize_a_document(to_place.navigation_params, document_id, reuse_initial_window);
+        auto& document = *initialized.document;
+        document.determine_whether_it_is_local_file_content(blob_url_store(), to_place.resource_origin);
+        document.determine_isolation_key(creator_origin_of(document, to_place.fallback_creator_origin), process_hosting_creator_of(document, to_place.fallback_creator_origin).ptr());
+        return initialized;
     };
-    auto isolation_key = determine_isolation_key();
+    auto initialized = create_document(active_host && active_host->is_open() && !window_is_taken ? ReuseInitialWindow::Yes : ReuseInitialWindow::No);
 
     // A new process cannot reuse the displayed window, even if the documents' origins permit it.
     if (initialized.initialization.window.has<Web::HTML::ReusedWindow>()
-        && process_to_host(*initialized.document, to_place.fallback_creator_origin, isolation_key) != &active_host->client()) {
-        initialized = create_and_initialize_a_document(to_place.navigation_params, document_id, ReuseInitialWindow::No);
-        isolation_key = determine_isolation_key();
+        && process_to_host(*initialized.document, to_place.fallback_creator_origin) != &active_host->client()) {
+        initialized = create_document(ReuseInitialWindow::No);
     }
 
     auto document = move(initialized.document);
     populate_document(document_state, document);
 
-    auto host_or_error = obtain_page_to_host(*document, to_place.fallback_creator_origin, isolation_key);
+    auto host_or_error = obtain_page_to_host(*document, to_place.fallback_creator_origin);
     if (host_or_error.is_error()) {
         abandon_populated_document(document_state, *document);
         return host_or_error.release_error();
