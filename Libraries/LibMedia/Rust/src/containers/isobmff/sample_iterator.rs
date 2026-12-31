@@ -287,6 +287,46 @@ impl SampleIterator {
         ))
     }
 
+    fn roll_distance_for_last_sample(&self) -> Option<i16> {
+        if self.finished_table {
+            return None;
+        }
+        let tables = &self.table.tables;
+        let mut index = self.table.sample_index.checked_sub(1)?;
+        for group in tables.roll_groups.as_ref()? {
+            if index < group.sample_count {
+                let description = group.group_description_index.checked_sub(1)?;
+                return tables.roll_distances.as_ref()?.get(description as usize).copied();
+            }
+            index = index.wrapping_sub(group.sample_count);
+        }
+        None
+    }
+
+    pub fn seek_to_preroll(&mut self, cursor: &dyn MediaStreamCursor) -> DecoderErrorOr<Option<Sample>> {
+        let Some(distance) = self.roll_distance_for_last_sample().filter(|distance| *distance < 0) else {
+            return Ok(None);
+        };
+        // Roll distance counts packets in decode order, which need not have equal durations.
+        let start = self
+            .table
+            .sample_index
+            .saturating_sub(1)
+            .saturating_sub(u32::from(distance.unsigned_abs()));
+        let control = cursor.control();
+        self.table = SampleTableIterator::create(&self.track)?;
+        for _ in 0..start {
+            if control.is_aborted() {
+                return Err(DecoderError::with_description(
+                    DecoderErrorCategory::Aborted,
+                    "Sample iteration aborted",
+                ));
+            }
+            self.table.next(&self.track)?;
+        }
+        self.table.next(&self.track)
+    }
+
     // Reads through the cursor given, which every call for one iterator must share.
     pub fn next(&mut self, cursor: &mut dyn MediaStreamCursor) -> DecoderErrorOr<Option<Sample>> {
         if cursor.control().is_aborted() {
