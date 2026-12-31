@@ -5,6 +5,8 @@ xlink-href: 0.0, 50.0
 over-path-attribute: 50.0, 0.0
 missing-element-falls-back-to-path-attribute: 0.0, 100.0
 not-a-shape-falls-back-to-path-attribute: 0.0, 100.0
+discrete-point: 30.0, 40.0
+infinite-length: 0.0, 0.0
 href-changed: 0.0, 50.0
 mpath-removed: 0.0, 100.0
 mpath-inserted: 0.0, 50.0

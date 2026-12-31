@@ -12,6 +12,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::FastMap;
 use crate::layout::used_transform;
 use crate::stage::MainThread;
+use crate::svg::ParsedPath;
 use crate::svg::marker::{MarkerVertex, SegmentDirection, line_direction, orient_subpath};
 use ak::unicode_utils::{is_utf16_high_surrogate, is_utf16_low_surrogate};
 use libgfx_rust::{FloatPoint, FloatRect, FloatSize};
@@ -1807,9 +1808,7 @@ impl SvgShapeGeometry {
         match attributes.geometry_kind {
             // NB: For <path>, use the original SVG commands. LibGfx can split arcs into several curves
             //     and merge consecutive moveto commands.
-            SVG_GEOMETRY_KIND_PATH => Self::svg_path_shape(style).map_or_else(Vec::new, |shape| {
-                shape.path.parsed().expect("a path() has parsed commands").vertices()
-            }),
+            SVG_GEOMETRY_KIND_PATH => path_commands(style).map_or_else(Vec::new, ParsedPath::vertices),
             SVG_GEOMETRY_KIND_LINE | SVG_GEOMETRY_KIND_POLYLINE | SVG_GEOMETRY_KIND_POLYGON => {
                 // NB: LibGfx's close() appends the polygon's starting point, which takes marker-end.
                 let points = path.points();
@@ -1852,6 +1851,11 @@ impl SvgShapeGeometry {
         path.set_fill_rule(libgfx_rust::WindingRule::from_raw(i32::from(shape.fill_rule)));
         path
     }
+}
+
+/// The commands of the path() that the `d` property of `style` has.
+pub(crate) fn path_commands(style: StyleValues<'_>) -> Option<&ParsedPath> {
+    SvgShapeGeometry::svg_path_shape(style)?.path.parsed()
 }
 
 /// What `measure` answers of the geometry the shape element `element`, with the style `style` in a viewport of

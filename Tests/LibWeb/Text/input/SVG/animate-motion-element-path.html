@@ -5,6 +5,10 @@
     <rect id="relative-lines" width="10" height="10"><animateMotion path="m10,10 h100 v100" dur="2s"/></rect>
     <rect id="curve" width="10" height="10"><animateMotion path="M0,0 Q50,0 100,0" dur="2s"/></rect>
     <rect id="arc" width="10" height="10"><animateMotion path="M100,0 A100,100 0 0 1 -100,0" dur="2s"/></rect>
+    <rect id="discrete-arc" width="10" height="10"><animateMotion path="M100,0 A100,100 0 0 1 -100,0" dur="2s" calcMode="discrete"/></rect>
+    <rect id="single-key-point" width="10" height="10"><animateMotion path="M10,0 L30,0" dur="2s" calcMode="discrete" keyPoints="0.5" keyTimes="0"/></rect>
+    <rect id="splines-without-key-times" width="10" height="10"><animateMotion path="M0,0 H40 H100" dur="2s" calcMode="spline" keySplines="0 0 1 1; 0 0 1 1"/></rect>
+    <rect id="invalid-splines" width="10" height="10"><animateMotion path="M0,0 H40 H100" dur="2s" calcMode="spline" keySplines="0 0 1"/></rect>
     <rect id="subpaths" width="10" height="10"><animateMotion path="M0,0 L100,0 M0,200 L100,200" dur="2s"/></rect>
     <rect id="zero-length" width="10" height="10"><animateMotion path="M30,40 L30,40" dur="2s"/></rect>
     <rect id="move-only" width="10" height="10"><animateMotion path="M30,40" dur="2s"/></rect>

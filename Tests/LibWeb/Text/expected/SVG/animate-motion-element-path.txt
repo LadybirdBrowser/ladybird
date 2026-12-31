@@ -3,6 +3,10 @@ t=0
   relative-lines: 10.0, 10.0
   curve: 0.0, 0.0
   arc: 100.0, 0.0
+  discrete-arc: 100.0, 0.0
+  single-key-point: 20.0, 0.0
+  splines-without-key-times: 0.0, 0.0
+  invalid-splines: 0.0, 0.0
   subpaths: 0.0, 0.0
   zero-length: 30.0, 40.0
   move-only: 30.0, 40.0
@@ -13,6 +17,10 @@ t=0.5
   relative-lines: 60.0, 10.0
   curve: 25.0, 0.0
   arc: 70.7, 70.7
+  discrete-arc: 100.0, 0.0
+  single-key-point: 20.0, 0.0
+  splines-without-key-times: 25.0, 0.0
+  invalid-splines: 0.0, 0.0
   subpaths: 50.0, 0.0
   zero-length: 30.0, 40.0
   move-only: 30.0, 40.0
@@ -23,6 +31,10 @@ t=1
   relative-lines: 110.0, 10.0
   curve: 50.0, 0.0
   arc: 0.0, 100.0
+  discrete-arc: -100.0, 0.0
+  single-key-point: 20.0, 0.0
+  splines-without-key-times: 50.0, 0.0
+  invalid-splines: 0.0, 0.0
   subpaths: 0.0, 200.0
   zero-length: 30.0, 40.0
   move-only: 30.0, 40.0
@@ -33,6 +45,10 @@ t=1.5
   relative-lines: 110.0, 60.0
   curve: 75.0, 0.0
   arc: -70.7, 70.7
+  discrete-arc: -100.0, 0.0
+  single-key-point: 20.0, 0.0
+  splines-without-key-times: 75.0, 0.0
+  invalid-splines: 0.0, 0.0
   subpaths: 50.0, 200.0
   zero-length: 30.0, 40.0
   move-only: 30.0, 40.0
