@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/over-constrained-insets-in-rtl-ref.html">
+<style>
+    .container { position: relative; width: 200px; height: 50px; margin-bottom: 10px; background: lightgray; direction: rtl; }
+    .box { left: 20px; right: 30px; width: 50px; height: 50px; background: green; }
+    .relative { position: relative; }
+    .absolute { position: absolute; }
+    .vertical { height: 100px; direction: ltr; writing-mode: vertical-rl; }
+</style>
+<div class="container"><div class="box relative"></div></div>
+<div class="container"><div class="box absolute"></div></div>
+<div class="container"><canvas class="box absolute" width="50" height="50"></canvas></div>
+<div class="container"><div class="box absolute" style="width: 180px"></div></div>
+<div class="container"><div class="box absolute" style="margin-left: auto; margin-right: 10px"></div></div>
+<div class="container"><div class="box absolute" style="direction: ltr"></div></div>
+<div class="container vertical"><div class="box relative"></div></div>
+<div class="container vertical"><div class="box absolute"></div></div>
+<div class="container vertical" style="direction: rtl"><div class="box relative" style="top: 10px; bottom: 20px"></div></div>
+<div class="container vertical" style="direction: rtl"><div class="box absolute" style="top: 10px; bottom: 20px"></div></div>
