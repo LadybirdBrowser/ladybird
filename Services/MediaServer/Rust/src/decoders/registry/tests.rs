@@ -337,3 +337,55 @@ fn a_stream_with_alpha_coded_beside_its_pictures_is_given_a_pair_of_one_decoder(
     assert_eq!(without_alpha.decoder.name(), "Test decoder");
     assert_eq!(without_alpha.selection, VideoDecoderSelection::new(1, 1));
 }
+
+#[test]
+fn a_new_audio_configuration_can_select_a_preferred_decoder_of_the_same_codec() {
+    use crate::decoders::audio_decoder_sequence::AudioDecoderSequence;
+    use libmedia_rust::frame_flags::FrameFlags;
+    use libmedia_rust::track::{Kind, Track};
+
+    let _installed_decoders = lock_installed_decoders_for_test();
+    static DECODERS: [AudioDecoderRegistration; 2] = [
+        AudioDecoderRegistration::Functions {
+            capabilities: capable,
+            create: |codec, specification, configuration| {
+                if configuration == [1] {
+                    return Err(DecoderError::not_implemented());
+                }
+                create_test_audio_decoder(codec, specification, configuration)
+            },
+        },
+        AudioDecoderRegistration::Functions {
+            capabilities: capable,
+            create: create_test_audio_decoder,
+        },
+    ];
+    install_audio_decoders(vec![&DECODERS]);
+    let mut track = Track::new(TrackType::Audio, 1, Kind::Main, Default::default(), Default::default());
+    track.set_parsed_codec(ParsedCodec::new(CodecID::MP3));
+    let mut sequence = AudioDecoderSequence::new();
+    let frame = |configuration| {
+        CodedFrame::new(
+            CodecID::MP3,
+            Duration::zero(),
+            Duration::zero(),
+            Duration::from_milliseconds(24),
+            FrameFlags::Keyframe,
+            Box::default(),
+            Some(Box::new([configuration])),
+        )
+    };
+    sequence
+        .receive_coded_frame(&track, &frame(1), |_, _| unreachable!())
+        .unwrap();
+    assert!(!sequence.is_draining());
+    sequence
+        .receive_coded_frame(&track, &frame(2), |_, _| unreachable!())
+        .unwrap();
+    assert!(sequence.is_draining());
+    assert!(sequence.replace_drained_decoder(&track, |_, _| unreachable!()).unwrap());
+    sequence
+        .receive_coded_frame(&track, &frame(2), |_, _| unreachable!())
+        .unwrap();
+    assert!(!sequence.is_draining());
+}
