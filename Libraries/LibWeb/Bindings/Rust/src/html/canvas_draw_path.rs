@@ -34,7 +34,7 @@ impl From<CanvasFillRule> for WindingRule {
 }
 
 /// The path of a Path2D, which nothing changes while a context draws with it, as no script runs meanwhile.
-fn path_of(path: &Ref<Path2D>) -> &Path {
+pub(super) fn path_of(path: &Ref<Path2D>) -> &Path {
     // SAFETY: No script runs while the context uses the path.
     unsafe { path.path_unguarded() }
 }

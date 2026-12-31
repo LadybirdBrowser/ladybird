@@ -5194,6 +5194,14 @@ pub fn document_has_focus(cx: impl OnMainThread, document: &NodeCell) -> bool {
     crate::html::focus::has_focus(&mut main_thread, document)
 }
 
+/// Whether `element` is focused and is a descendant of `canvas`, a canvas element.
+/// https://html.spec.whatwg.org/multipage/canvas.html#draw-focus-if-needed
+pub fn is_focused_descendant_of_canvas(cx: impl OnMainThread, canvas: &NodeCell, element: &NodeCell) -> bool {
+    let (canvas, element) = (node(cx, canvas), node(cx, element));
+    html_focus::focused_area(element.document()) == Some(element)
+        && element.ancestors().any(|ancestor| ancestor == canvas)
+}
+
 /// https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
 pub fn document_active_sandboxing_flag_set(cx: impl OnMainThread, document: &NodeCell) -> SandboxingFlagSet {
     node(cx, document).document_core().active_sandboxing_flag_set()

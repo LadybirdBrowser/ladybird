@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/canvas.html#canvasuserinterface
 interface mixin CanvasUserInterface {
-    [FIXME] undefined drawFocusIfNeeded(Element element);
-    [FIXME] undefined drawFocusIfNeeded(Path2D path, Element element);
+    [ImplementedAs=draw_focus_if_needed] undefined drawFocusIfNeeded(Element element);
+    [ImplementedAs=draw_focus_if_needed_path2d] undefined drawFocusIfNeeded(Path2D path, Element element);
 };

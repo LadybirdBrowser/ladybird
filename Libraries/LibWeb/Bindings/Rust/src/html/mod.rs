@@ -47,6 +47,7 @@ pub(crate) mod canvas_state;
 pub(crate) mod canvas_text;
 pub(crate) mod canvas_text_drawing_styles;
 pub(crate) mod canvas_transform;
+pub(crate) mod canvas_user_interface;
 pub(crate) mod chrome_object;
 pub(crate) mod close_event;
 pub(crate) mod close_watcher;

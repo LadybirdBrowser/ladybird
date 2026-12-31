@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	drawFocusIfNeeded does draw a focus ring if the element is in focus and the user activated a particular focus ring.

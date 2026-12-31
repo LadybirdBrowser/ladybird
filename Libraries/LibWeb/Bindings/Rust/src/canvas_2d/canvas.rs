@@ -250,6 +250,22 @@ impl Canvas {
         unsafe { memory.set_size(self.cell(), size) };
     }
 
+    /// Whether `element`, an Element, is focused and is a descendant of the canvas element.
+    pub(crate) fn has_focused_descendant(self, element: &CppInterface) -> bool {
+        let Self::Element(canvas) = self else {
+            return false;
+        };
+        // SAFETY: The context that holds the canvas keeps its cell alive, and the wrapper that of the element. Both are
+        //         nodes.
+        let (canvas, element) = unsafe {
+            (
+                canvas.cast::<NodeCell>().as_ref(),
+                element.cell_ptr().cast::<NodeCell>().as_ref(),
+            )
+        };
+        dom_bindings::is_focused_descendant_of_canvas(on_main_thread(Vm::of_this_thread()), canvas, element)
+    }
+
     /// Whether the canvas is an element, whose style the values of the context can depend on.
     pub(crate) fn is_element(self) -> bool {
         matches!(self, Self::Element(_))
