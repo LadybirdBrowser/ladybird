@@ -93,14 +93,4 @@ enum class ContextMenuNavigationAction : u8 {
     SaveAs,
 };
 
-enum class ContextMenuMediaAction : u8 {
-    TogglePlay,
-    ToggleMute,
-    ToggleControls,
-    ToggleLoop,
-    ToggleStatistics,
-    TogglePictureInPicture,
-    ToggleFullscreen,
-};
-
 }

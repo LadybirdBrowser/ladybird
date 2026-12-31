@@ -27,7 +27,6 @@ use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
     Ref, cell_from_abi, create_dictionary_object, realm_of_node_document, settings_object_of_node_document,
 };
-use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{BrandedCallContext, StoredPromise, with_call_context};
 use crate::dom::document::document_of;
 use crate::high_resolution_time::relative_high_resolution_time;
@@ -82,63 +81,67 @@ pub(crate) fn request_picture_in_picture(
     Ok(())
 }
 
-/// Requests Picture-in-Picture for the page's own controls.
-///
-/// # Safety
-///
-/// `promise` must be a live WebIDL::Promise.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_html_video_element_request_picture_in_picture(
-    video: &NodeCell,
-    promise: *mut c_void,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let promise = StoredPromise::from(unsafe { promise_from_abi(promise) });
-    run_request_picture_in_picture_steps(Vm::of_this_thread(), &DomNode::from(video), promise);
+/// Requests Picture-in-Picture for the video element from outside of the page.
+pub(crate) fn request_picture_in_picture_from_user_agent(vm: &Vm, video: &DomNode) {
+    let promise = StoredPromise::create(vm, realm_of_node_document(video.cell()));
+    promise.mark_as_handled(vm);
+    run_request_picture_in_picture_steps(vm, video, promise);
+}
+
+/// Whether requestPictureInPicture() would enter Picture-in-Picture if it were given a user activation.
+pub(crate) fn can_enter_picture_in_picture(vm: &Vm, video: &DomNode) -> bool {
+    check_picture_in_picture_request(vm, video).is_ok()
+}
+
+/// The steps of requestPictureInPicture() before the one that checks for user activation. Answers the name and the
+/// message of the DOMException that the promise is rejected with, if any.
+/// https://w3c.github.io/picture-in-picture/#request-picture-in-picture
+fn check_picture_in_picture_request(vm: &Vm, video: &DomNode) -> Result<(), (&'static str, &'static str)> {
+    // 1. If Picture-in-Picture support is false, return a promise rejected with NotSupportedError DOMException.
+    // SAFETY: The node is a live video element.
+    if !unsafe { web_html_video_element_has_picture_in_picture_support(video.as_ptr()) } {
+        return Err(("NotSupportedError", "Picture-in-Picture is not supported"));
+    }
+
+    // 2. Let doc be this's node document.
+    let document = document_of(vm, video.cell());
+
+    // 3. If doc is not allowed to use the policy-controlled feature named "picture-in-picture", return a promise
+    //    rejected with NotAllowedError DOMException.
+    if !document.is_allowed_to_use_feature(PolicyControlledFeature::PictureInPicture) {
+        return Err(("NotAllowedError", "Picture-in-Picture is not allowed in this document"));
+    }
+
+    // 4. If this's readyState attribute is HAVE_NOTHING, return a promise rejected with InvalidStateError DOMException.
+    if dom_bindings::media_ready_state(video.on_main_thread(), video.cell()) == u16::from(HAVE_NOTHING) {
+        return Err(("InvalidStateError", "The video has no data"));
+    }
+
+    // 5. If this has no video track, return a promise rejected with InvalidStateError DOMException.
+    if !has_video_track(video.cell()) {
+        return Err(("InvalidStateError", "The video has no video track"));
+    }
+
+    // 6. If this's disablePictureInPicture is true, user agent may return a promise rejected with InvalidStateError
+    //    DOMException.
+    if dom_bindings::has_attribute(
+        video.on_main_thread(),
+        video.cell(),
+        &Utf16String::from_ascii(b"disablepictureinpicture"),
+    ) {
+        return Err(("InvalidStateError", "Picture-in-Picture is disabled for the video"));
+    }
+
+    Ok(())
 }
 
 /// https://w3c.github.io/picture-in-picture/#request-picture-in-picture
 fn run_request_picture_in_picture_steps(vm: &Vm, this: &DomNode, promise: StoredPromise) {
     let reject = |name, message| promise.reject_with_exception(vm, Exception::dom(name, message));
 
-    // 1. If Picture-in-Picture support is false, return a promise rejected with NotSupportedError DOMException.
-    // SAFETY: The node is a live video element.
-    if !unsafe { web_html_video_element_has_picture_in_picture_support(this.as_ptr()) } {
-        reject("NotSupportedError", "Picture-in-Picture is not supported");
-        return;
-    }
-
-    // 2. Let doc be this's node document.
-    let document = document_of(vm, this.cell());
-
-    // 3. If doc is not allowed to use the policy-controlled feature named "picture-in-picture", return a promise
-    //    rejected with NotAllowedError DOMException.
-    if !document.is_allowed_to_use_feature(PolicyControlledFeature::PictureInPicture) {
-        reject("NotAllowedError", "Picture-in-Picture is not allowed in this document");
-        return;
-    }
-
-    // 4. If this's readyState attribute is HAVE_NOTHING, return a promise rejected with InvalidStateError DOMException.
-    if dom_bindings::media_ready_state(this.on_main_thread(), this.cell()) == u16::from(HAVE_NOTHING) {
-        reject("InvalidStateError", "The video has no data");
-        return;
-    }
-
-    // 5. If this has no video track, return a promise rejected with InvalidStateError DOMException.
-    if !has_video_track(this.cell()) {
-        reject("InvalidStateError", "The video has no video track");
-        return;
-    }
-
-    // 6. If this's disablePictureInPicture is true, user agent may return a promise rejected with InvalidStateError
-    //    DOMException.
-    if dom_bindings::has_attribute(
-        this.on_main_thread(),
-        this.cell(),
-        &Utf16String::from_ascii(b"disablepictureinpicture"),
-    ) {
-        reject("InvalidStateError", "Picture-in-Picture is disabled for the video");
-        return;
+    // 1-6.
+    if let Err((name, message)) = check_picture_in_picture_request(vm, this) {
+        return reject(name, message);
     }
 
     // 7. If doc's Picture-in-Picture element is null:

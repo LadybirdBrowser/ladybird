@@ -497,11 +497,6 @@ pub(super) fn has_video_track(element: &NodeCell) -> bool {
     !video_track_list(&DomNode::from(element)).is_empty()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_media_element_has_video_track(element: &NodeCell) -> bool {
-    has_video_track(element)
-}
-
 fn add_to_audio_track_list(vm: &Vm, this: &DomNode, audio_track: Ref<AudioTrack>) {
     audio_track_list(this).add_track(vm, audio_track);
     dom_bindings::media_audio_tracks_changed(this.on_main_thread(), this.cell());

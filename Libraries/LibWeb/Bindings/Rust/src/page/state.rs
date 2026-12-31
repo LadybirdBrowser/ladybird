@@ -14,6 +14,7 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell,
 
 use super::fullscreen::Fullscreen;
 use super::geolocation::GeolocationRequests;
+use super::media_context_menu::MediaContextMenu;
 use super::media_elements::MediaElements;
 use super::notifications::Notifications;
 use super::page_client::CppPageClient;
@@ -43,6 +44,7 @@ pub(crate) struct PageState {
     pub(super) client: CppPageClient,
     pub(super) fullscreen: Fullscreen,
     pub(super) geolocation: GeolocationRequests,
+    pub(super) media_context_menu: MediaContextMenu,
     pub(super) media_elements: MediaElements,
     pub(super) notifications: Notifications,
     pub(super) pickers: Pickers,
@@ -102,6 +104,7 @@ pub extern "C" fn web_page_state_create(
         client: CppPageClient::from_lent(client),
         fullscreen: Fullscreen::default(),
         geolocation: GeolocationRequests::default(),
+        media_context_menu: MediaContextMenu::default(),
         media_elements: MediaElements::default(),
         notifications: Notifications::default(),
         pickers: Pickers::default(),

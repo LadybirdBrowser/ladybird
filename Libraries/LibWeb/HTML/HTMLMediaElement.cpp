@@ -75,11 +75,6 @@ Utf16String const& media_current_src(HTMLMediaElement const& element)
     return media_core(element).current_src;
 }
 
-static bool has_media_stream_provider(HTMLMediaElement const& element)
-{
-    return media_core(element).assigned_media_provider_object_kind == DOM::RustFFI::MediaProviderKind::MediaStream;
-}
-
 MediaReadyState media_ready_state(HTMLMediaElement const& element)
 {
     return static_cast<MediaReadyState>(media_core(element).ready_state);
@@ -91,42 +86,9 @@ bool is_media_blocked(HTMLMediaElement const& element)
     return media_ready_state(element) <= MediaReadyState::HaveCurrentData;
 }
 
-static bool is_media_paused(HTMLMediaElement const& element)
-{
-    return has_media_flag(element, DOM::RustFFI::MEDIA_PAUSED);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#potentially-playing
-bool is_media_potentially_playing(HTMLMediaElement const& element)
-{
-    return !is_media_paused(element) && !has_media_flag(element, DOM::RustFFI::MEDIA_ENDED) && media_core(element).error_code == DOM::RustFFI::MEDIA_ERROR_NONE && !is_media_blocked(element);
-}
-
-// NB: A MediaStream is not seekable, so the playback rate is 1.0 while one plays.
-//     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-double media_playback_rate(HTMLMediaElement const& element)
-{
-    return has_media_stream_provider(element) ? 1.0 : media_core(element).playback_rate;
-}
-
-bool can_change_media_playback_rate(HTMLMediaElement const& element)
-{
-    return !has_media_stream_provider(element);
-}
-
-bool is_media_muted(HTMLMediaElement const& element)
-{
-    return has_media_flag(element, DOM::RustFFI::MEDIA_MUTED);
-}
-
 Task::Source media_element_event_task_source(HTMLMediaElement const& element)
 {
     return media_core(element).event_task_source->source;
-}
-
-bool is_media_showing_statistics(HTMLMediaElement const& element)
-{
-    return has_media_flag(element, DOM::RustFFI::MEDIA_SHOWS_STATISTICS);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#attr-media-crossorigin
@@ -243,21 +205,10 @@ bool run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argume
     VERIFY_NOT_REACHED();
 }
 
-void play_media_from_user_interaction(HTMLMediaElement& element)
-{
-    DOM::RustFFI::rust_html_media_play_element(&element);
-}
-
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-pause
 void pause_media(HTMLMediaElement& element)
 {
     DOM::RustFFI::rust_html_media_pause(&element);
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
-void set_media_muted(HTMLMediaElement& element, bool muted)
-{
-    DOM::RustFFI::rust_html_media_set_muted(&element, muted);
 }
 
 Optional<URL::URL> media_fetched_url(HTMLMediaElement const& element)
@@ -276,11 +227,6 @@ bool media_data_is_cors_cross_origin(HTMLMediaElement const& element)
 {
     // NB: Media data from a MediaSource or a MediaStream is provided by the page itself.
     return has_media_flag(element, DOM::RustFFI::MEDIA_DATA_IS_CORS_CROSS_ORIGIN);
-}
-
-void set_media_playback_rate_from_user(HTMLMediaElement& element, double playback_rate)
-{
-    DOM::RustFFI::rust_html_media_set_playback_rate_from_user(&element, playback_rate);
 }
 
 static void update_media_pending_activity(HTMLMediaElement& element)

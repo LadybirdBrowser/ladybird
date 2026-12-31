@@ -987,7 +987,7 @@ public:
     void ignore_misspelling(Utf16String const&);
     void learn_misspelling(Utf16String const&);
     void do_context_menu_navigation_action(u64 context_menu_id, ContextMenuNavigationTarget, ContextMenuNavigationAction);
-    void do_context_menu_media_action(ContextMenuMediaAction);
+    void do_context_menu_media_action(Web::MediaContextMenuAction);
     void copy_context_menu_image();
     void set_context_menu_media_playback_rate(double);
 

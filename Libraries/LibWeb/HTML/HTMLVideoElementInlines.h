@@ -28,10 +28,6 @@ u32 video_height(HTMLVideoElement const&);
 
 Optional<Gfx::Size<u32>> natural_video_media_size(HTMLVideoElement const&);
 
-void request_picture_in_picture(HTMLVideoElement&, GC::Ref<WebIDL::Promise>);
-// Whether requestPictureInPicture() would enter Picture-in-Picture if it were given a user activation.
-bool can_enter_picture_in_picture(HTMLVideoElement const&);
-
 GC::Ptr<PictureInPicture::PictureInPictureWindow> picture_in_picture_window(HTMLVideoElement const&);
 void set_picture_in_picture_window(HTMLVideoElement&, PictureInPicture::PictureInPictureWindow&);
 

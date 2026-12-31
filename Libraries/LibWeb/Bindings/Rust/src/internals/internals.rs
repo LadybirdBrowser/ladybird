@@ -87,6 +87,9 @@ use crate::media_session::active_media_session::{self, FfiMediaSessionState};
 use crate::media_session::media_session::MediaSessionAction;
 use crate::notifications_api::notification::Notification;
 use crate::page::geolocation::EmulatedPositionData;
+use crate::page::media_context_menu::{
+    MediaContextMenuAction, run_media_context_menu_action, set_media_context_menu_playback_rate,
+};
 use crate::page::media_elements::document_is_playing_audio;
 use crate::page::state::{PageState, PageStateRef};
 use crate::page::text_services::{TextService, editing_services};
@@ -416,8 +419,6 @@ unsafe extern "C" {
     ) -> bool;
     fn web_internals_is_known_hsts_host(window: *mut c_void, domain: usize) -> *mut c_void;
     fn web_internals_copy_context_menu_image(window: *mut c_void);
-    fn web_internals_toggle_media_context_menu_picture_in_picture(window: *mut c_void);
-    fn web_internals_set_media_context_menu_playback_rate(window: *mut c_void, playback_rate: f64);
     fn web_internals_set_autoplay_policy(policy: usize);
     fn web_internals_picture_in_picture_window_state(window: *mut c_void) -> usize;
     safe fn web_internals_audio_capture_is_pending() -> bool;
@@ -3244,19 +3245,18 @@ impl Internals {
         Ok(())
     }
 
-    pub(crate) fn toggle_media_context_menu_picture_in_picture(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_toggle_media_context_menu_picture_in_picture(self.window.as_ptr()) };
+    pub(crate) fn toggle_media_context_menu_picture_in_picture(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        let page = PageState::of_document(&document(cx));
+        run_media_context_menu_action(page, cx.vm(), MediaContextMenuAction::TogglePictureInPicture);
         Ok(())
     }
 
     pub(crate) fn set_media_context_menu_playback_rate(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         playback_rate: f64,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_set_media_context_menu_playback_rate(self.window.as_ptr(), playback_rate) };
+        set_media_context_menu_playback_rate(PageState::of_document(&document(cx)), cx.vm(), playback_rate);
         Ok(())
     }
 

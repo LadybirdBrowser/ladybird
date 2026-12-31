@@ -337,14 +337,8 @@ private:
     virtual void did_complete_spelling_menu_action_for_testing(Web::PageId page_id, String menu) override;
 
     virtual void copy_context_menu_image(Web::PageId page_id) override;
-    virtual void toggle_media_play_state(Web::PageId page_id) override;
-    virtual void toggle_media_mute_state(Web::PageId page_id) override;
-    virtual void toggle_media_loop_state(Web::PageId page_id) override;
-    virtual void toggle_media_statistics_state(Web::PageId page_id) override;
-    virtual void set_media_playback_rate(Web::PageId page_id, double playback_rate) override;
-    virtual void toggle_media_fullscreen_state(Web::PageId page_id) override;
-    virtual void toggle_media_picture_in_picture_state(Web::PageId page_id) override;
-    virtual void toggle_media_controls_state(Web::PageId page_id) override;
+    virtual void run_media_context_menu_action(Web::PageId, Web::MediaContextMenuAction) override;
+    virtual void set_media_context_menu_playback_rate(Web::PageId, double playback_rate) override;
 
     virtual void take_document_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId, bool from_the_viewport) override;
     virtual void take_tab_screenshot(Web::PageId, Compositing::ScreenshotRequestId, Web::HTML::CrossProcessId document_id, Optional<Gfx::IntRect> rect) override;

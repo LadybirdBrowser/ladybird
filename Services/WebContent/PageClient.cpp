@@ -1971,26 +1971,6 @@ void PageClient::color_picker_update(u64 request_id, Optional<Color> picked_colo
     page().color_picker_update(request_id, picked_color, state);
 }
 
-void PageClient::toggle_media_play_state()
-{
-    page().toggle_media_play_state();
-}
-
-void PageClient::toggle_media_mute_state()
-{
-    page().toggle_media_mute_state();
-}
-
-void PageClient::toggle_media_loop_state()
-{
-    page().toggle_media_loop_state();
-}
-
-void PageClient::toggle_media_controls_state()
-{
-    page().toggle_media_controls_state();
-}
-
 void PageClient::page_did_request_accept_dialog()
 {
     client().async_did_request_accept_dialog(m_id);

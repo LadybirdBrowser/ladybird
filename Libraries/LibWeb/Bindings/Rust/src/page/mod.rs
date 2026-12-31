@@ -9,6 +9,7 @@
 mod find_in_page;
 pub(crate) mod fullscreen;
 pub(crate) mod geolocation;
+pub(crate) mod media_context_menu;
 pub(crate) mod media_elements;
 mod notifications;
 #[expect(clippy::module_inception, reason = "it mirrors Page/Page.h")]

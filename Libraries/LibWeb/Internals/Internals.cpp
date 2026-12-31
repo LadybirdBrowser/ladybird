@@ -1244,8 +1244,6 @@ bool web_internals_set_hsts_policy(DOM::RustFFI::HookException*, HTML::Window&, 
 bool web_internals_ingest_hsts_header(DOM::RustFFI::HookException*, HTML::Window&, FlatPtr url, FlatPtr header_value);
 WebIDL::Promise* web_internals_is_known_hsts_host(HTML::Window&, FlatPtr domain);
 void web_internals_copy_context_menu_image(HTML::Window&);
-void web_internals_toggle_media_context_menu_picture_in_picture(HTML::Window&);
-void web_internals_set_media_context_menu_playback_rate(HTML::Window&, double playback_rate);
 void web_internals_set_autoplay_policy(FlatPtr policy);
 FlatPtr web_internals_picture_in_picture_window_state(HTML::Window&);
 bool web_internals_audio_capture_is_pending();
@@ -1638,16 +1636,6 @@ WebIDL::Promise* web_internals_is_known_hsts_host(HTML::Window& window, FlatPtr 
 void web_internals_copy_context_menu_image(HTML::Window& window)
 {
     window.page().copy_context_menu_image();
-}
-
-void web_internals_toggle_media_context_menu_picture_in_picture(HTML::Window& window)
-{
-    window.page().toggle_media_picture_in_picture_state();
-}
-
-void web_internals_set_media_context_menu_playback_rate(HTML::Window& window, double playback_rate)
-{
-    window.page().set_media_playback_rate(playback_rate);
 }
 
 void web_internals_set_autoplay_policy(FlatPtr policy)

@@ -451,13 +451,6 @@ fn exit_fullscreen_without_promise(main_thread: &mut MainThread<'_>, document: N
 
 /// Makes `element` fullscreen, or exits fullscreen if it is the fullscreen element of its document, as the user asked
 /// for it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_toggle_fullscreen(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    toggle_fullscreen(&mut main_thread, element);
-}
-
-/// See [`rust_dom_toggle_fullscreen`].
 pub(crate) fn toggle_fullscreen(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let document = element.document();
     if fullscreen_element(document) == Some(element) {
@@ -527,6 +520,17 @@ pub(super) fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: Nod
             }
         });
     }
+}
+
+/// See [`toggle_fullscreen`].
+pub fn toggle_fullscreen_of(cx: impl OnMainThread, element: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    toggle_fullscreen(&mut main_thread, element);
+}
+
+/// https://fullscreen.spec.whatwg.org/#fullscreen-flag
+pub fn is_fullscreen(cx: impl OnMainThread, element: &NodeCell) -> bool {
+    fullscreen_flag(node(cx, element))
 }
 
 /// Whether fullscreen can be requested for the element, as far as its type goes.

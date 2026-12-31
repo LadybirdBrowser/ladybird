@@ -27,7 +27,6 @@
 namespace Ladybird {
 
 using WebView::ContextMenuKind;
-using WebView::ContextMenuMediaAction;
 using WebView::ContextMenuNavigationAction;
 using WebView::ContextMenuNavigationTarget;
 using WebView::ContextMenuRequest;
@@ -299,7 +298,7 @@ static QMenu& create_media_context_menu(WebContentView& view, ContextMenuRequest
     auto view_id = view.view_id();
     auto const& media = *request.media;
 
-    auto send = [view_id](ContextMenuMediaAction action) {
+    auto send = [view_id](Web::MediaContextMenuAction action) {
         return [view_id, action]() {
             HubConnection::the().async_view_do_context_menu_media_action(view_id, action);
         };
@@ -307,18 +306,18 @@ static QMenu& create_media_context_menu(WebContentView& view, ContextMenuRequest
 
     auto* menu = new QMenu("Media Context Menu", &view);
     if (media.is_playing)
-        add_menu_action(*menu, "Pause"sv, send(ContextMenuMediaAction::TogglePlay));
+        add_menu_action(*menu, "Pause"sv, send(Web::MediaContextMenuAction::TogglePlay));
     else
-        add_menu_action(*menu, "Play"sv, send(ContextMenuMediaAction::TogglePlay));
+        add_menu_action(*menu, "Play"sv, send(Web::MediaContextMenuAction::TogglePlay));
     if (media.is_muted)
-        add_menu_action(*menu, "Unmute"sv, send(ContextMenuMediaAction::ToggleMute));
+        add_menu_action(*menu, "Unmute"sv, send(Web::MediaContextMenuAction::ToggleMute));
     else
-        add_menu_action(*menu, "Mute"sv, send(ContextMenuMediaAction::ToggleMute));
+        add_menu_action(*menu, "Mute"sv, send(Web::MediaContextMenuAction::ToggleMute));
     if (media.has_user_agent_controls)
-        add_menu_action(*menu, "Hide Controls"sv, send(ContextMenuMediaAction::ToggleControls));
+        add_menu_action(*menu, "Hide Controls"sv, send(Web::MediaContextMenuAction::ToggleControls));
     else
-        add_menu_action(*menu, "Show Controls"sv, send(ContextMenuMediaAction::ToggleControls));
-    auto* loop_action = add_checkable_menu_action(*menu, "Loop"sv, [toggle_loop = send(ContextMenuMediaAction::ToggleLoop)](bool) { toggle_loop(); });
+        add_menu_action(*menu, "Show Controls"sv, send(Web::MediaContextMenuAction::ToggleControls));
+    auto* loop_action = add_checkable_menu_action(*menu, "Loop"sv, [toggle_loop = send(Web::MediaContextMenuAction::ToggleLoop)](bool) { toggle_loop(); });
     loop_action->setChecked(media.is_looping);
     if (media.playback_rate.has_value()) {
         auto set_playback_rate = [view_id] {
@@ -333,18 +332,18 @@ static QMenu& create_media_context_menu(WebContentView& view, ContextMenuRequest
 #endif
     }
     if (media.is_video && Application::settings().config_variable_as_bool(WebView::ConfigVariableID::ShowAdvancedDebugMenu)) {
-        auto* statistics_action = add_checkable_menu_action(*menu, "Statistics"sv, [toggle_statistics = send(ContextMenuMediaAction::ToggleStatistics)](bool) { toggle_statistics(); });
+        auto* statistics_action = add_checkable_menu_action(*menu, "Statistics"sv, [toggle_statistics = send(Web::MediaContextMenuAction::ToggleStatistics)](bool) { toggle_statistics(); });
         statistics_action->setChecked(media.is_showing_statistics);
     }
     menu->addSeparator();
     if (media.is_picture_in_picture)
-        add_menu_action(*menu, "Exit Picture in Picture"sv, send(ContextMenuMediaAction::TogglePictureInPicture));
+        add_menu_action(*menu, "Exit Picture in Picture"sv, send(Web::MediaContextMenuAction::TogglePictureInPicture));
     else if (media.can_enter_picture_in_picture)
-        add_menu_action(*menu, "Picture in Picture"sv, send(ContextMenuMediaAction::TogglePictureInPicture));
+        add_menu_action(*menu, "Picture in Picture"sv, send(Web::MediaContextMenuAction::TogglePictureInPicture));
     if (media.is_video && media.is_fullscreen)
-        add_menu_action(*menu, "Exit Full Screen"sv, send(ContextMenuMediaAction::ToggleFullscreen));
+        add_menu_action(*menu, "Exit Full Screen"sv, send(Web::MediaContextMenuAction::ToggleFullscreen));
     else if (media.is_video)
-        add_menu_action(*menu, "Full Screen"sv, send(ContextMenuMediaAction::ToggleFullscreen));
+        add_menu_action(*menu, "Full Screen"sv, send(Web::MediaContextMenuAction::ToggleFullscreen));
     menu->addSeparator();
     if (media.media_url.has_value()) {
         auto url = *media.media_url;
