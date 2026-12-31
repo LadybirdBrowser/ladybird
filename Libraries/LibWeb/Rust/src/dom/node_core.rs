@@ -1274,6 +1274,8 @@ pub struct DocumentCore {
     had_body_element: Cell<bool>,
     /// Whether a scroll container of the document snapped its scroll, so that there may be snap areas. Never cleared.
     pub(crate) may_have_scroll_snap_areas: Cell<bool>,
+    /// Whether the scroll containers of the document wait to be re-snapped after its next layout update.
+    pub(crate) needs_scroll_container_resnap: Cell<bool>,
     /// Whether a layout tree was built since the document last had none.
     pub(crate) has_paint_state: Cell<bool>,
     /// Whether an image box of the last layout update was handed an image that was already there, so that it lays out
@@ -1457,6 +1459,7 @@ impl DocumentCore {
             page_darkness: Cell::new(PageDarkness::Unknown),
             cursor_may_be_stale: Cell::new(false),
             may_have_scroll_snap_areas: Cell::new(false),
+            needs_scroll_container_resnap: Cell::new(false),
             has_paint_state: Cell::new(false),
             owed_image_arrived: Cell::new(false),
             internal_ancestor_origin_objects_list: OptionalOriginListField::default(),

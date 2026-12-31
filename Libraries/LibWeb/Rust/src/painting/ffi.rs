@@ -31,8 +31,8 @@ pub(crate) use main_thread_entries::{
     layout_row_paintable_wheel_scrollable_axes, layout_row_scroll_snapport_rect, main_visual_context_tree,
     render_state_box_ending_scroll_chain, render_state_first_wheel_scrollable_box_in_containing_block_chain,
     render_state_sticky_device_offset, render_state_translations_snap_to_device_pixels, resizer_cursor, scroll_range,
-    select_resnap_destination, select_snap_destination, take_recording_traces, topmost_point_hit,
-    update_visual_viewport_transform,
+    scroll_snap_containers, select_resnap_destination, select_snap_destination, take_recording_traces,
+    topmost_point_hit, update_visual_viewport_transform,
 };
 
 crate::render_state::held_node_entries!();

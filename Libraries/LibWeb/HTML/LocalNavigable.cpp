@@ -14,7 +14,6 @@
 #include <AK/InsertionSort.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
-#include <AK/TemporaryChange.h>
 #include <AK/Utf16String.h>
 #include <AK/Utf16StringBuilder.h>
 #include <AK/Variant.h>
@@ -28,7 +27,6 @@
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/PropertyID.h>
-#include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/SerializationMode.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/CompositorRustFFI.h>
@@ -2176,24 +2174,6 @@ void LocalNavigable::set_viewport_intersection(CSSPixelRect intersection)
     }
 }
 
-static Optional<CSS::PseudoElement> pseudo_element_from_async_scroll_node_stable_id(Web::AsyncScrollNodeStableID const& stable_id)
-{
-    if (stable_id.kind != Web::AsyncScrollNodeKind::PseudoElement)
-        return {};
-    if (stable_id.pseudo_element_type >= to_underlying(CSS::PseudoElement::KnownPseudoElementCount))
-        return {};
-    return static_cast<CSS::PseudoElement>(stable_id.pseudo_element_type);
-}
-
-static DOM::Element* element_for_async_scroll_node_stable_id(DOM::Document& document, Web::AsyncScrollNodeStableID const& stable_id)
-{
-    auto* node = DOM::Node::from_unique_id(stable_id.node_id);
-    auto* element = as_if<DOM::Element>(node);
-    if (!element || &element->document() != &document)
-        return nullptr;
-    return element;
-}
-
 bool LocalNavigable::store_viewport_scroll_offset(DOM::Document& document, CSSPixelPoint scroll_offset)
 {
     if (m_viewport_scroll_offset == scroll_offset)
@@ -2222,75 +2202,6 @@ bool LocalNavigable::store_viewport_scroll_offset(DOM::Document& document, CSSPi
     DOM::RustFFI::rust_html_images_did_set_viewport_rect(&document);
     // Schedule the HTML event loop to ensure that a `resize` event gets fired.
     HTML::main_thread_event_loop().schedule();
-    return true;
-}
-
-static Layout::Node* layout_node_for_async_scroll_node(Layout::BegunRead const& read, DOM::Document& document, Web::AsyncScrollNodeStableID stable_node_id)
-{
-    if (stable_node_id.kind == Web::AsyncScrollNodeKind::Viewport) {
-        if (stable_node_id.node_id != document.unique_id())
-            return nullptr;
-        return document.unsafe_layout_node(read);
-    }
-
-    auto* element = element_for_async_scroll_node_stable_id(document, stable_node_id);
-    if (!element)
-        return nullptr;
-    if (auto pseudo_element = pseudo_element_from_async_scroll_node_stable_id(stable_node_id); pseudo_element.has_value()) {
-        return element->pseudo_element_layout_node(read, *pseudo_element);
-    }
-    return element->layout_node(read);
-}
-
-DOM::Element* LocalNavigable::element_whose_scrollbar_is_dragged_by_compositor(Layout::BegunRead const& read, Web::ScrollbarDraggedByCompositor const& scrollbar)
-{
-    auto document = active_document();
-    if (!document)
-        return nullptr;
-    auto* scrolling_box = layout_node_for_async_scroll_node(read, *document, scrollbar.scroller_stable_node_id);
-    if (!scrolling_box || !Painting::has_committed_box(*scrolling_box))
-        return nullptr;
-    return element_for_async_scroll_node_stable_id(*document, scrollbar.scroller_stable_node_id);
-}
-
-// NB: A scroll the compositor reports can arrive while layout is out of date, so this reads the committed layout.
-static Layout::Node* committed_scrolling_box_for_async_scroll_node(DOM::Document& document, Web::AsyncScrollNodeStableID stable_node_id)
-{
-    Layout::ForcedReadScope read { document };
-    Layout::Node* scrolling_box = nullptr;
-    if (stable_node_id.kind == Web::AsyncScrollNodeKind::Viewport) {
-        if (stable_node_id.node_id == document.unique_id())
-            scrolling_box = document.unsafe_layout_node(read);
-    } else if (stable_node_id.kind == Web::AsyncScrollNodeKind::Element) {
-        if (auto* element = element_for_async_scroll_node_stable_id(document, stable_node_id))
-            scrolling_box = element->unsafe_layout_node(read);
-    }
-    if (!scrolling_box || !Painting::has_committed_box(*scrolling_box))
-        return nullptr;
-    return scrolling_box;
-}
-
-// The compositor fades overlay scrollbars, and says which have faded out, so that hit testing passes them by.
-bool LocalNavigable::set_overlay_scrollbar_hidden(Web::AsyncScrollNodeStableID stable_node_id, bool vertical, bool hidden)
-{
-    auto document = active_document();
-    if (!document)
-        return false;
-    // NB: The compositor can report this while layout is out of date, so this reads the committed layout.
-    Layout::Node* scrolling_box = nullptr;
-    if (auto pseudo_element = pseudo_element_from_async_scroll_node_stable_id(stable_node_id); pseudo_element.has_value()) {
-        Layout::ForcedReadScope read { *document };
-        if (auto* element = element_for_async_scroll_node_stable_id(*document, stable_node_id))
-            scrolling_box = element->pseudo_element_unsafe_layout_node(read, *pseudo_element);
-        if (scrolling_box && !Painting::has_committed_box(*scrolling_box))
-            scrolling_box = nullptr;
-    } else {
-        scrolling_box = committed_scrolling_box_for_async_scroll_node(*document, stable_node_id);
-    }
-    if (!scrolling_box)
-        return false;
-    auto direction = vertical ? Layout::RustFFI::ScrollDirection::Vertical : Layout::RustFFI::ScrollDirection::Horizontal;
-    Layout::RustFFI::render_state_set_scrollbar_hidden(scrolling_box->document_host(), Painting::committed_row_slot(*scrolling_box), direction, hidden);
     return true;
 }
 
@@ -2326,7 +2237,6 @@ void web_navigable_scrolling_request_frame(LocalNavigable&, DOM::Document* docum
 GC::ForeignCell* web_navigable_scrolling_of_document(DOM::Document&);
 bool web_navigable_scrolling_store_viewport_scroll_offset(LocalNavigable&, DOM::Document&, CSSPixelPoint);
 void web_navigable_scrolling_update_hover(LocalNavigable&);
-bool web_navigable_scrolling_pseudo_element_scroll_offset(DOM::Document&, Web::AsyncScrollNodeStableID, CSSPixelPoint* offset, bool store);
 }
 
 void LocalNavigable::adopt_pending_async_scroll_offsets(Compositing::AsyncScrollUpdateFreshness freshness)
@@ -2374,66 +2284,6 @@ bool web_navigable_scrolling_store_viewport_scroll_offset(LocalNavigable& naviga
 void web_navigable_scrolling_update_hover(LocalNavigable& navigable)
 {
     navigable.event_handler().update_hover_at_last_known_mouse_position();
-}
-
-bool web_navigable_scrolling_pseudo_element_scroll_offset(DOM::Document& document, Web::AsyncScrollNodeStableID stable_node_id, CSSPixelPoint* offset, bool store)
-{
-    auto* element = element_for_async_scroll_node_stable_id(document, stable_node_id);
-    if (!element)
-        return false;
-    auto pseudo_element = pseudo_element_from_async_scroll_node_stable_id(stable_node_id);
-    if (!store) {
-        *offset = element->scroll_offset(pseudo_element);
-        return true;
-    }
-    if (!pseudo_element.has_value())
-        return false;
-    return element->store_scroll_offset(NavigableScrollingHooks::badge(), *pseudo_element, *offset);
-}
-
-// https://drafts.csswg.org/css-scroll-snap-1/#re-snap
-void LocalNavigable::re_snap_scroll_containers_after_layout_change(Layout::BegunRead const& read)
-{
-    // If the content or layout of the document changes (e.g. content is added, moved, deleted, resized) such that the
-    // content of a snapport changes, the UA must re-evaluate the resulting scroll position, and re-snap if required.
-
-    if (m_is_re_snapping_scroll_containers)
-        return;
-
-    auto document = active_document();
-    if (!document || !document->needs_scroll_container_resnap())
-        return;
-
-    if (!document->may_have_scroll_snap_areas()) {
-        document->cancel_scheduled_scroll_container_resnap();
-        return;
-    }
-
-    // NB: Not every completed layout update leaves usable layout behind, such as one for a document created for
-    //     template contents; re-snapping then waits for an update that does.
-    if (!document->layout_is_up_to_date() || document->is_running_update_layout())
-        return;
-
-    auto const* viewport_layout_node = document->layout_node(read);
-    if (!viewport_layout_node || !Painting::has_committed_box(*viewport_layout_node))
-        return;
-
-    document->cancel_scheduled_scroll_container_resnap();
-    TemporaryChange re_snapping_in_progress { m_is_re_snapping_scroll_containers, true };
-
-    auto snap_containers = document->collect_scroll_snap_containers(read);
-
-    bool any_snap_container_deferred = false;
-    for (auto snap_container_slot : snap_containers) {
-        auto const* snap_container = document->layout_node_arena().node_if_live(read, snap_container_slot);
-        if (!snap_container)
-            continue;
-        any_snap_container_deferred |= web_navigable_scrolling_re_snap(scrolling(), *document, snap_container_slot.index, document->focused_area().ptr(), document->target_element().ptr());
-    }
-
-    // A deferred snap container re-snaps once the scroll that owns it completes and settlement runs this again.
-    if (any_snap_container_deferred)
-        document->schedule_scroll_container_resnap();
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#rendering-opportunity

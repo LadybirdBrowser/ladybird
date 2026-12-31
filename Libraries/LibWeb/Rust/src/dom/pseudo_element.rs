@@ -23,10 +23,9 @@ use super::entry_node::EntryNode;
 use super::layout_invalidation::publish_dom_paint_facts;
 use super::node_core::ElementMember;
 use super::node_ref::NodeRef;
-use super::node_ref::RawNullableNodeRef;
 use super::rare_extras::ensure_rare_extras;
 use super::rare_extras::rare_extras;
-use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
+use crate::css::css_pixels::CssPixelPoint;
 use crate::css::selector::PseudoElementType;
 use crate::css::style::bridge::FIRST_ELEMENT_REFERENCE_PSEUDO_ELEMENT_KIND;
 use crate::css::style::bridge::LAST_ELEMENT_REFERENCE_PSEUDO_ELEMENT_KIND;
@@ -268,48 +267,31 @@ pub extern "C" fn rust_dom_element_pseudo_element_style(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_referenced_element(
-    element: EntryNode<'_>,
-    pseudo_element: u8,
-) -> RawNullableNodeRef {
-    let (_, element) = element.enter();
-    referenced_element(element, pseudo_element).into()
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_element_associated_shadow_host_pseudo_element_plus_one(element: EntryNode<'_>) -> u8 {
     let (_, element) = element.enter();
     associated_shadow_host_pseudo_element_plus_one(element)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_pseudo_element_scroll_offset(
-    element: EntryNode<'_>,
-    pseudo_element: u8,
-    offset: &mut FfiCssPixelPoint,
-) {
-    let (_, element) = element.enter();
-    *offset = synthetic_pseudo_element(element, pseudo_element)
+/// What the synthetic pseudo-element `pseudo_element` of `element` has scrolled to.
+pub(super) fn scroll_offset(element: NodeRef, pseudo_element: u8) -> CssPixelPoint {
+    synthetic_pseudo_element(element, pseudo_element)
         .map_or_else(CssPixelPoint::default, |synthetic| synthetic.scroll_offset.get())
-        .into();
 }
 
 /// Stores what the synthetic pseudo-element `pseudo_element` of `element` has scrolled to. Returns whether that changed
 /// it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_store_pseudo_element_scroll_offset(
-    element: EntryNode<'_>,
+pub(super) fn store_scroll_offset(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
     pseudo_element: u8,
-    offset: FfiCssPixelPoint,
+    offset: CssPixelPoint,
 ) -> bool {
-    let (main_thread, element) = element.enter();
-    let offset = offset.into();
     let Some(synthetic) = synthetic_pseudo_element(element, pseudo_element) else {
         return false;
     };
     if synthetic.scroll_offset.replace(offset) == offset {
         return false;
     }
-    publish_scroll_offset(&main_thread, element, pseudo_element, offset);
+    publish_scroll_offset(main_thread, element, pseudo_element, offset);
     true
 }

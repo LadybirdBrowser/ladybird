@@ -43,7 +43,6 @@ use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::StyleValueData;
 use crate::dom::cssom_view::report_clamped_scroll_offset;
 use crate::dom::document_highlights::update_highlights_after_layout_commit;
-use crate::dom::element_style::schedule_scroll_container_resnap;
 use crate::dom::list_item_renumbering::{
     has_pending_list_item_renumbers, has_stale_list_item_counters, process_pending_list_item_renumbers,
     reconcile_stale_list_item_counters_after_tree_build,
@@ -294,7 +293,7 @@ fn after_layout_commit(main_thread: &mut MainThread, host: &DocumentHost, read: 
     if layout_tree_changed {
         images_did_set_viewport_rect(main_thread, document);
     }
-    schedule_scroll_container_resnap(document);
+    document.document_core().needs_scroll_container_resnap.set(true);
     request_document_repaint(
         main_thread,
         document,

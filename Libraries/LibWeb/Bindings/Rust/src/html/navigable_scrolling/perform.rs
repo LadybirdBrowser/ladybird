@@ -1093,12 +1093,42 @@ impl NavigableScrolling {
     }
 
     // https://drafts.csswg.org/css-scroll-snap-1/#re-snap
-    pub(super) fn re_snap(
-        &self,
-        snap_container: ScrollBox<'_>,
-        focused_node: Option<&super::NodeCell>,
-        targeted_element: Option<&super::NodeCell>,
-    ) -> bool {
+    pub(super) fn re_snap_scroll_containers_after_layout_change(&self) {
+        // If the content or layout of the document changes (e.g. content is added, moved, deleted, resized) such that
+        // the content of a snapport changes, the UA must re-evaluate the resulting scroll position, and re-snap if
+        // required.
+
+        // NB: The scroll of a re-snap can lay the document out.
+        if self.is_re_snapping_scroll_containers.get() {
+            return;
+        }
+        let Some(document) = self.active_document() else {
+            return;
+        };
+        let snap_containers = cssom_view::take_scroll_containers_to_re_snap(on_main_thread(), document.node());
+        if snap_containers.is_empty() {
+            return;
+        }
+
+        self.is_re_snapping_scroll_containers.set(true);
+        let _call_in = self.call_in();
+        let mut any_snap_container_deferred = false;
+        for slot in snap_containers {
+            let snap_container = super::exports::layout_box(document.node(), slot.index);
+            if snap_container.has_committed_box() {
+                any_snap_container_deferred |= self.re_snap(snap_container);
+            }
+        }
+        self.is_re_snapping_scroll_containers.set(false);
+
+        // A deferred snap container re-snaps once the scroll that owns it completes and settlement runs this again.
+        if any_snap_container_deferred {
+            cssom_view::schedule_scroll_container_resnap(on_main_thread(), document.node());
+        }
+    }
+
+    /// Answers whether the re-snap waits for a scroll or a gesture of the box to settle.
+    fn re_snap(&self, snap_container: ScrollBox<'_>) -> bool {
         let Some(id) = snap_container.facts().stable_id else {
             return false;
         };
@@ -1114,7 +1144,7 @@ impl NavigableScrolling {
             document: document.node(),
             ..snap_container
         }
-        .select_resnap_destination(&id, current_scroll_offset, focused_node, targeted_element);
+        .select_resnap_destination(&id, current_scroll_offset);
         if position == current_scroll_offset {
             return false;
         }

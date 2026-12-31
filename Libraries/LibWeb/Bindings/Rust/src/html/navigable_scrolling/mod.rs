@@ -109,6 +109,11 @@ pub(crate) const HOOKS: ScrollHooks = ScrollHooks {
             scrolling.set_scroll_offset(scrolling_box, offset, CompositorScrollRequest::ProgrammaticJump);
         }
     },
+    re_snap_scroll_containers: |document| {
+        if let Some(scrolling) = scrolling_of_document(document) {
+            scrolling.re_snap_scroll_containers_after_layout_change();
+        }
+    },
     perform_a_scroll: perform_a_scroll_of_element,
     scroll_window: |window, x, y, behavior, relative_displacement, promise| {
         window_scroll::scroll(
@@ -212,14 +217,6 @@ unsafe extern "C" {
     /// document has no navigable.
     fn web_navigable_scrolling_of_document(document: *mut c_void) -> *mut c_void;
     fn web_navigable_scrolling_update_hover(navigable: *mut c_void);
-    /// Reads what the synthetic pseudo-element scroll node `id` has scrolled to into `offset`, or with `store`, stores
-    /// `offset` as that and answers whether that moved it. False if the pseudo-element does not exist.
-    fn web_navigable_scrolling_pseudo_element_scroll_offset(
-        document: *mut c_void,
-        id: StableId,
-        offset: &mut FfiCssPixelPoint,
-        store: bool,
-    ) -> bool;
 }
 
 /// The cell of the scrolls of the navigable of `document`, if it has a navigable.
@@ -538,6 +535,8 @@ pub(crate) struct NavigableScrolling {
     work: core::cell::Cell<ScrollingWork>,
     #[gc(untraced = "it holds no GC cells")]
     input: core::cell::Cell<UserScrollInput>,
+    #[gc(untraced = "it holds no GC cells")]
+    is_re_snapping_scroll_containers: core::cell::Cell<bool>,
     #[gc(untraced = "the bookkeeping holds no GC cells")]
     state: RefCell<State>,
 }
@@ -599,6 +598,7 @@ fn create(vm: &Vm, navigable: CppCell, active_document: Option<Document>) -> Scr
         active_document: GcRefCell::new(active_document),
         auto_scroll: GcRefCell::new(None),
         middle_button_scroll: GcRefCell::new(None),
+        is_re_snapping_scroll_containers: core::cell::Cell::new(false),
         work: core::cell::Cell::new(ScrollingWork {
             flags: 0,
             held_scroll_key: 0,
@@ -1033,10 +1033,7 @@ impl NavigableScrolling {
             NodeKind::VisualViewport => (id.node_id == document.id()).then(|| document.visual_viewport().offset()),
             NodeKind::Element => cssom_view::element_scroll_offset_of(on_main_thread(), document.node(), id.node_id),
             NodeKind::PseudoElement => {
-                let mut offset = FfiCssPixelPoint::default();
-                // SAFETY: The document is live.
-                unsafe { web_navigable_scrolling_pseudo_element_scroll_offset(document.ptr(), id, &mut offset, false) }
-                    .then(|| offset.into())
+                cssom_view::pseudo_element_scroll_offset_of(on_main_thread(), document.node(), id)
             }
         }
     }
@@ -1084,15 +1081,7 @@ impl NavigableScrolling {
                 cssom_view::store_element_scroll_offset_of(on_main_thread(), document.node(), id.node_id, offset)
             }
             NodeKind::PseudoElement => {
-                let mut offset = FfiCssPixelPoint::from(offset);
-                // SAFETY: The document is live.
-                let stored = unsafe {
-                    web_navigable_scrolling_pseudo_element_scroll_offset(document.ptr(), id, &mut offset, true)
-                };
-                if stored {
-                    cssom_view::note_pseudo_element_scrolled(on_main_thread(), document.node(), id.node_id);
-                }
-                stored
+                cssom_view::store_pseudo_element_scroll_offset_of(on_main_thread(), document.node(), id, offset)
             }
         };
         if !stored {

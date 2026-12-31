@@ -38,6 +38,8 @@ pub struct ScrollHooks {
     /// Scrolls the box of the scroll node to the offset, clamped to its scroll range, if it has scrollable overflow and
     /// is not there yet.
     pub jump_to_scroll_offset: fn(document: &NodeCell, FfiAsyncScrollNodeStableId, CssPixelPoint),
+    /// Re-snaps the scroll containers of the document, the active document of its navigable, that wait for it.
+    pub re_snap_scroll_containers: fn(document: &NodeCell),
     /// Performs a scroll of the element to the position where its document has a navigable, as for the displacement of
     /// a scrollBy() call if there is one, and resolves the promise with the promise that returns, or else with
     /// undefined.

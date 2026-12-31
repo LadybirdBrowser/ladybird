@@ -158,7 +158,6 @@ unsafe extern "C" {
     ) -> RawNullableNodeRef;
     fn web_dom_document_is_temporary_for_fragment_parsing(document: NonNull<NodeCell>) -> bool;
     fn web_dom_document_layout_state(document: RawNodeRef, state: &mut DocumentLayoutState);
-    fn web_dom_document_pending_work(document: RawNodeRef, work: &mut DocumentPendingWork);
     fn web_dom_document_layout_step(document: RawNodeRef, step: DocumentLayoutStep) -> bool;
     fn web_dom_document_node_navigable_changed(
         document: RawNodeRef,
@@ -1604,14 +1603,6 @@ pub struct DocumentLayoutState {
     pub has_layout_node_arena: bool,
 }
 
-/// The scroll containers that wait to be re-snapped after the next layout update of a document.
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct DocumentPendingWork {
-    pub needs_scroll_container_resnap: bool,
-    pub may_have_scroll_snap_areas: bool,
-}
-
 /// A step of bringing the style or layout of a document up to date.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1626,7 +1617,6 @@ pub enum DocumentLayoutStep {
     /// Answers whether a font face that the last layout update went without may be there by now.
     TakeRequestedFontFace,
     HandSvgRootNaturalSizeToContainer,
-    ReSnapScrollContainers,
     FlushPendingDomMutations,
 }
 
@@ -1635,13 +1625,6 @@ fn layout_state(document: NodeRef) -> DocumentLayoutState {
     // SAFETY: The document is live.
     unsafe { web_dom_document_layout_state(document, &mut state) };
     state
-}
-
-fn pending_work(document: NodeRef) -> DocumentPendingWork {
-    let mut work = DocumentPendingWork::default();
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_pending_work(document, &mut work) };
-    work
 }
 
 /// Can allocate. Runs no script.
@@ -1873,11 +1856,7 @@ impl GeometryReadConcerns {
 }
 
 /// The work `document` has pending, without that of the documents that embed it.
-fn pending_work_concerns(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    work: &DocumentPendingWork,
-) -> GeometryReadConcerns {
+fn pending_work_concerns(main_thread: &mut MainThread<'_>, document: NodeRef) -> GeometryReadConcerns {
     use GeometryReadConcern as Concern;
     let core = document.document_core();
     let (host, read) = begin_layout_read(document);
@@ -1920,7 +1899,7 @@ fn pending_work_concerns(
     // NB: A re-snap is scheduled after every layout change, but only one with snap areas to re-snap can move a scroll
     //     offset.
     concerns.note(
-        work.needs_scroll_container_resnap && work.may_have_scroll_snap_areas,
+        core.needs_scroll_container_resnap.get() && core.may_have_scroll_snap_areas.get(),
         Concern::ScrollContainerResnap,
     );
     concerns
@@ -1928,8 +1907,7 @@ fn pending_work_concerns(
 
 /// Everything that may stop a geometry read of `document` from answering without the pending work.
 fn geometry_read_concerns(main_thread: &mut MainThread<'_>, document: NodeRef) -> GeometryReadConcerns {
-    let work = pending_work(document);
-    let mut concerns = pending_work_concerns(main_thread, document, &work);
+    let mut concerns = pending_work_concerns(main_thread, document);
     // OPTIMIZATION: Where the concerns so far stop every path already, the rest adds nothing.
     if concerns.stop_every_read() {
         return concerns;
@@ -1941,9 +1919,7 @@ fn geometry_read_concerns(main_thread: &mut MainThread<'_>, document: NodeRef) -
         .map(NodeRef::document)
         .filter(|&embedding_document| embedding_document != embedded_document)
     {
-        if pending_work_concerns(main_thread, embedding_document, &pending_work(embedding_document))
-            .stop_read(GeometryReadPath::EmbedReadDocument)
-        {
+        if pending_work_concerns(main_thread, embedding_document).stop_read(GeometryReadPath::EmbedReadDocument) {
             concerns.note(true, GeometryReadConcern::EmbeddingDocument);
             break;
         }
@@ -1988,7 +1964,7 @@ fn geometry_read_concerns(main_thread: &mut MainThread<'_>, document: NodeRef) -
         GeometryReadConcern::StylesDecidedBySizeContainers,
     );
     // NB: The viewport takes its snap type from the style of the document element.
-    let viewport_snaps = work.may_have_scroll_snap_areas
+    let viewport_snaps = document.document_core().may_have_scroll_snap_areas.get()
         && document_element
             .and_then(|element| as_element(main_thread, element).installed_style())
             .is_some_and(|style| {
@@ -2463,8 +2439,8 @@ fn update_style_and_layout_once(
     layout_step(main_thread, document, Step::HandSvgRootNaturalSizeToContainer);
 
     style_engine_end_style_record_view_epoch(host);
-    if pending_work(document).needs_scroll_container_resnap && is_active(document) {
-        layout_step(main_thread, document, Step::ReSnapScrollContainers);
+    if document.document_core().needs_scroll_container_resnap.get() && is_active(document) {
+        (super::scroll_hooks::hooks().re_snap_scroll_containers)(document.cell());
     }
     layout_step(main_thread, document, Step::FlushPendingDomMutations);
     end_style_stabilization_epoch(document);

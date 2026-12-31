@@ -45,8 +45,7 @@ use crate::dom::element_style::{
     COMPUTED_PSEUDO_ELEMENTS, ComposedPseudoElements, DisplayNoneState, apply_display_none_change,
     apply_style_main_effects, cancel_animations_of_hidden_flat_tree_descendants,
     clear_computed_style_below_display_none, compose_style_pseudo_element_records, display_none_state,
-    note_subtree_style_moved, refresh_computed_style, schedule_scroll_container_resnap, set_needs_layout_tree_rebuild,
-    swap_in_style_record,
+    note_subtree_style_moved, refresh_computed_style, set_needs_layout_tree_rebuild, swap_in_style_record,
 };
 use crate::dom::hooks::request_frame_for_pending_repaint;
 use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, UPDATE_LAYOUT_DEBUG, may_have_layout_box};
@@ -170,7 +169,7 @@ fn apply_element_style_invalidation_after_style_change(
     }
 
     if invalidation.resnap_scroll_container {
-        schedule_scroll_container_resnap(document);
+        document.document_core().needs_scroll_container_resnap.set(true);
     }
 
     let host = style_engine_host(&document);

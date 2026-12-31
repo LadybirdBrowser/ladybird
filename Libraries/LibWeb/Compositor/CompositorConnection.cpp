@@ -79,7 +79,7 @@ static void overlay_scrollbar_visibility_changed(i64 node_id, u8 kind, u8 pseudo
 {
     AsyncScrollNodeStableID scroller { .node_id = node_id, .kind = static_cast<AsyncScrollNodeKind>(kind), .pseudo_element_type = pseudo_element_type };
     for (auto& navigable : HTML::all_local_navigables()) {
-        if (navigable.set_overlay_scrollbar_hidden(scroller, vertical, hidden))
+        if (auto document = navigable.active_document(); document && DOM::RustFFI::rust_dom_document_set_overlay_scrollbar_hidden(document.ptr(), &scroller, vertical, hidden))
             break;
     }
 }

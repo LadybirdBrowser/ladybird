@@ -131,10 +131,9 @@ EventResult EventHandler::handle_mouse_input(MouseInput input, Optional<RemoteIn
         // Only the process that owns the context of the document can tell which scroller the compositor names.
         auto navigable = local_navigable_with_compositor_context(page, scrollbar_dragged_by_compositor->context_id);
         if (auto document = navigable ? navigable->active_document() : nullptr) {
-            Layout::ForcedReadScope read { *document };
             document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseDown);
             input.scrollbar_document = document;
-            input.scrollbar_scroller = navigable->element_whose_scrollbar_is_dragged_by_compositor(read, *scrollbar_dragged_by_compositor);
+            input.scrollbar_scroller = DOM::RustFFI::rust_dom_document_element_of_scroll_node_with_box(document.ptr(), &scrollbar_dragged_by_compositor->scroller_stable_node_id);
             if (input.scrollbar_scroller)
                 web_page_record_input_routing(document.ptr(), m_handling_input_event_id, InputTraceStage::WebContent, InputRoutingDecision::ScrollbarDragDrivenByCompositor, &scrollbar_dragged_by_compositor->scroller_stable_node_id, nullptr);
         }
