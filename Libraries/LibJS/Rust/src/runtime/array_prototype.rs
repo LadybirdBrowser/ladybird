@@ -422,18 +422,13 @@ impl ArrayPrototype {
 
         let to = clamp_relative_index(relative_end, length as f64) as u64;
 
-        // OPTIMIZATION: A whole-array fill can allocate its final storage once and dirty the cards of
-        //               existing storage in one go. Check after coercing the bounds, which can run JavaScript.
-        // NB: A holey array can have billions of elements without any backing storage. Limit the amount
-        //     we allocate up front for it to 128 MiB of values.
-        const MAX_FILL_CAPACITY: u64 = 1 << 24;
+        // OPTIMIZATION: Fill an allocated range directly, or allocate once for a whole-array fill.
+        //               Only check the storage after coercing the bounds, which can run JavaScript.
         if from < to
-            && u64::from(this_object.indexed_array_like_size()) == length
+            && to <= u64::from(this_object.indexed_array_like_size())
             && can_write_array_elements_directly(&this_object)
-            && (to <= u64::from(this_object.indexed_packed_element_count())
-                || (from == 0 && to == length && length <= MAX_FILL_CAPACITY))
+            && this_object.try_fill_indexed_elements(from as u32..to as u32, vm.argument(0))
         {
-            this_object.fill_indexed_elements(from as u32..to as u32, vm.argument(0));
             return Ok(Value::from_object(this_object));
         }
 

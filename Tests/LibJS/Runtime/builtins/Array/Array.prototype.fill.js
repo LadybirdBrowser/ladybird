@@ -48,6 +48,21 @@ test("filling the entire array leaves unused storage empty and handles changes d
     expect(array).toEqual(Array(28).fill(42));
 });
 
+test("growing the array while converting the start leaves the new indices empty", () => {
+    const array = [1, 2, 3];
+    array.fill(42, {
+        valueOf() {
+            array.length = 5;
+            return 0;
+        },
+    });
+
+    expect(array).toHaveLength(5);
+    expect(array.slice(0, 3)).toEqual([42, 42, 42]);
+    expect(3 in array).toBeFalse();
+    expect(4 in array).toBeFalse();
+});
+
 test("a partial fill only creates properties in the requested range", () => {
     const array = [, 1, , 3, , 5];
     Object.defineProperty(array, "length", { writable: false });

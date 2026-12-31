@@ -5746,30 +5746,37 @@ impl Object {
         }
     }
 
-    /// Fills a range of an array whose indexed writes the caller established have no observable effects.
-    pub(crate) fn fill_indexed_elements(&self, range: Range<u32>, value: Value) {
+    /// Fill a range of existing elements, or replace the entire buffer for a whole-array fill.
+    pub(crate) fn try_fill_indexed_elements(&self, range: Range<u32>, value: Value) -> bool {
         let length = self.indexed_array_like_size();
-        assert!(!range.is_empty() && range.end <= length && !value.is_empty());
+        let whole_array = range == (0..length);
+        assert!(range.end <= length && !range.is_empty() && !value.is_empty());
         let needs_storage = self.indexed_elements_capacity() < range.end;
         let elements = if needs_storage {
-            assert_eq!(range, 0..length);
+            // NB: A holey array can have billions of elements without any backing storage. Limit
+            //     the amount we allocate up front for it to 128 MiB of values.
+            const MAX_FILL_CAPACITY: u32 = 1 << 24;
+            if !whole_array || length > MAX_FILL_CAPACITY {
+                return false;
+            }
             self.initialize_indexed_storage(length as usize)
                 .expect("a nonempty array")
         } else {
             self.indexed_elements.get()
         };
-        // SAFETY: Both new and existing storage have room for the requested range. Fresh storage is young,
-        //         and installing it already dirtied the owner's card.
+        // SAFETY: Both new and existing storage have room through range.end. Fresh storage
+        //         is young, and installing it already dirtied the owner's card.
         unsafe {
-            let start = elements.add(range.start as usize);
-            ak::slice_from_raw_parts_mut(start, range.len()).fill(value);
+            let values = ak::slice_from_raw_parts_mut(elements.add(range.start as usize), range.len());
+            values.fill(value);
             if value.is_cell() && !needs_storage {
-                value_storage::remember_range(start, range.len());
+                value_storage::remember_range(values.as_ptr(), values.len());
             }
         }
-        if range == (0..length) {
+        if whole_array {
             self.indexed_storage_kind.set(IndexedStorageKind::Packed);
         }
+        true
     }
 
     /// Replaces the indexed storage with `size` packed undefined elements, which the caller overwrites with
