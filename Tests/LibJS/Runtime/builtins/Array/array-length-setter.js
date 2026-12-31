@@ -35,6 +35,20 @@ describe("normal behavior", () => {
         expect(a).toHaveLength(1);
     });
 
+    test("the length becomes read-only while converting the assigned value", () => {
+        const array = [1, 2, 3];
+        const value = {
+            valueOf() {
+                Object.defineProperty(array, "length", { writable: false });
+                return 3;
+            },
+        };
+
+        expect(Reflect.set(array, "length", value)).toBeTrue();
+        expect(Object.getOwnPropertyDescriptor(array, "length").writable).toBeFalse();
+        expect(Reflect.set(array, "length", 3)).toBeFalse();
+    });
+
     test("setting a huge array length", () => {
         var a = [];
         a.length = 0x80000000;
