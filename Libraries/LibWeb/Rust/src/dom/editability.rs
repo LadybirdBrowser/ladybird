@@ -56,6 +56,10 @@ pub(crate) fn is_editable(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     if !is_in_editable_subtree(main_thread, parent) {
         return false;
     }
+    // NB: A document is neither an editing host nor editable, even where its design mode is enabled.
+    if parent.node_type() == NodeType::DOCUMENT_NODE {
+        return false;
+    }
 
     // Something is editable if it is a node; it is not an editing host;
     if is_editing_host(main_thread, node) {
@@ -115,13 +119,10 @@ pub(crate) fn is_editing_host(main_thread: &MainThread<'_>, node: NodeRef) -> bo
     let is_child_of_design_mode_document = parent.is_some_and(|parent| {
         parent.node_type() == NodeType::DOCUMENT_NODE && is_in_editable_subtree(main_thread, parent)
     });
-    if !hosts_by_attribute && !is_child_of_design_mode_document {
-        return false;
-    }
 
-    // INTEROP: See recompute_editable_subtree_flag(). Select, optgroup and option elements are not editing hosts
-    //          either.
-    !is_select_optgroup_or_option(node)
+    // INTEROP: See recompute_editable_subtree_flag(). A contenteditable attribute does not make select, optgroup and
+    //          option elements editing hosts either.
+    is_child_of_design_mode_document || (hosts_by_attribute && !is_select_optgroup_or_option(node))
 }
 
 fn is_select_optgroup_or_option(node: NodeRef) -> bool {
@@ -164,9 +165,11 @@ pub(super) fn recompute_editable_subtree_flag(main_thread: &MainThread<'_>, node
     let is_in_editable_subtree = match state {
         Some(CONTENT_EDITABLE_STATE_TRUE | CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY) => true,
         Some(CONTENT_EDITABLE_STATE_FALSE) => false,
-        _ => node
-            .parent()
-            .is_some_and(|parent| self::is_in_editable_subtree(main_thread, parent)),
+        // NB: Design mode makes only an HTML element an editing host. Below any other root, nothing is editable.
+        _ => node.parent().is_some_and(|parent| {
+            self::is_in_editable_subtree(main_thread, parent)
+                && (state.is_some() || parent.node_type() != NodeType::DOCUMENT_NODE)
+        }),
     };
 
     // INTEROP: Browsers do not let editing modify the content of select, optgroup and option elements, even if
