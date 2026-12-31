@@ -1,0 +1,39 @@
+<!doctype html>
+<script src="../include.js"></script>
+<body>
+    <script>
+        promiseTest(async () => {
+            const markup = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <style>@keyframes fade { from { opacity: 0; } } polygon { animation: fade 1s infinite; }</style>
+            <foreignObject width="100" height="100"><video xmlns="http://www.w3.org/1999/xhtml"></video></foreignObject>
+            <polygon points="0,0 20,0 20,20" fill="green"/></svg>`;
+
+            async function showImages() {
+                const frame = document.createElement("iframe");
+                document.body.appendChild(frame);
+                const images = Array.from({ length: 8 }, (_, index) => {
+                    const image = frame.contentDocument.createElement("img");
+                    image.src = `data:image/svg+xml;base64,${btoa(markup)}#${index}`;
+                    frame.contentDocument.body.appendChild(image);
+                    return image;
+                });
+                await Promise.all(images.map(image => image.decode()));
+                await animationFrame();
+                await animationFrame();
+                frame.remove();
+                return images;
+            }
+
+            for (let i = 0; i < 4; ++i) {
+                const images = await showImages();
+                internals.gc();
+                await timeout(50);
+                images.length = 0;
+                internals.gc();
+                await animationFrame();
+                await animationFrame();
+            }
+            println("PASS");
+        });
+    </script>
+</body>

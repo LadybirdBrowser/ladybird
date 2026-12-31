@@ -18,6 +18,7 @@
 #include <LibGC/CellAllocator.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/Weak.h>
+#include <LibGC/WeakHashSet.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/EventLoop/TaskQueue.h>
 #include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
@@ -372,8 +373,7 @@ private:
     mutable bool m_documents_sort_dirty { false };
     void ensure_documents_sorted() const;
 
-    // NB: A document removes itself from this through unregister_document() when it is finalized.
-    OrderedHashTable<RawPtr<DOM::Document>> m_decoded_svg_documents_that_requested_frames;
+    GC::OrderedWeakHashSet<DOM::Document> m_decoded_svg_documents_that_requested_frames;
 
     // Used to implement step 4 of "perform a microtask checkpoint".
     // NOTE: These are weak references! ESO registers and unregisters itself from the event loop manually.

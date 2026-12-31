@@ -1267,8 +1267,8 @@ void EventLoop::update_the_rendering()
     //         animations keep asking for frames, so only the documents that asked since the last update need it.
     if (!m_decoded_svg_documents_that_requested_frames.is_empty()) {
         GC::RootVector<GC::Ref<DOM::Document>> decoded_svg_documents;
-        for (auto* document : m_decoded_svg_documents_that_requested_frames)
-            decoded_svg_documents.append(*document);
+        for (auto& document : m_decoded_svg_documents_that_requested_frames)
+            decoded_svg_documents.append(document);
         m_decoded_svg_documents_that_requested_frames.clear();
         for (auto& document : decoded_svg_documents) {
             SVG::ScopedSVGImageDocument scope { *document, SVG::ScopedSVGImageDocument::FrameRequests::RouteToCurrentImage };
@@ -2427,13 +2427,12 @@ void EventLoop::unregister_document(Badge<DOM::Document>, DOM::Document& documen
     // This runs from the document's finalizer, so the GC may already have cleared our weak pointer to it, as well as to
     // any other document dying in the same collection.
     m_documents.remove_all_matching([&](auto const& entry) { return !entry || entry.ptr().ptr() == &document; });
-    m_decoded_svg_documents_that_requested_frames.remove(&document);
 }
 
 void EventLoop::decoded_svg_document_with_animations_did_request_frame(DOM::Document& document)
 {
     VERIFY(document.is_decoded_svg());
-    m_decoded_svg_documents_that_requested_frames.set(&document);
+    m_decoded_svg_documents_that_requested_frames.set(document);
 }
 
 void EventLoop::document_navigable_did_change(Badge<DOM::Document>)
