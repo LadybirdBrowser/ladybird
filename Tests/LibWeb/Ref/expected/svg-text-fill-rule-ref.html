@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<style>
+    @font-face {
+        font-family: OverlappingContours;
+        src: url("../data/fonts/OverlappingContours.ttf");
+    }
+    body { margin: 0; }
+    svg { font: 100px OverlappingContours; }
+</style>
+<svg width="600" height="200">
+    <defs>
+        <path id="line" d="M300 80H400" />
+        <clipPath id="clip"><text x="400" y="80">t</text></clipPath>
+        <linearGradient id="gradient">
+            <stop stop-color="blue" />
+            <stop offset="1" stop-color="green" />
+        </linearGradient>
+        <pattern id="tile" patternUnits="userSpaceOnUse" width="100" height="100">
+            <text y="80">t</text>
+        </pattern>
+        <mask id="mask"><text x="300" y="180" fill="white">t</text></mask>
+        <marker id="marker" markerUnits="userSpaceOnUse" markerWidth="100" markerHeight="100">
+            <text y="80">t</text>
+        </marker>
+    </defs>
+    <text y="80">to</text>
+    <g><text x="160" y="80" fill-opacity="0.99">t</text></g>
+    <text x="230" y="80"><tspan stroke="blue" stroke-width="2">t</tspan></text>
+    <text><textPath id="on-path" href="#line">t</textPath></text>
+    <rect id="clipped" x="400" width="100" height="100" clip-path="url(#clip)" />
+    <path d="M530 10H550V80H530Z M510 30V50H570V30Z" />
+    <text y="180" fill="url(#gradient)">t</text>
+    <text x="100" y="180" fill="url(#tile)">t</text>
+    <rect x="200" y="100" width="100" height="100" fill="url(#tile)" />
+    <rect x="300" y="100" width="100" height="100" mask="url(#mask)" />
+    <path d="M400 100h1" marker-start="url(#marker)" />
+    <text x="480" y="180" letter-spacing="-30">oo</text>
+</svg>
+<script>
+    document.fonts.load("100px OverlappingContours", "to").then(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
+</html>
