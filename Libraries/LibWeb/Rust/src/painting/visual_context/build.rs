@@ -243,8 +243,13 @@ impl BoxFacts {
         // https://drafts.csswg.org/css-borders-4/#corner-shape-rendering
         // An element's overflow area is shaped by its inner contour.
         // NB: As with rounded corners, a clip in one axis only is not shaped.
+        //     The clip of a marker or a symbol is its rectangular SVG viewport.
         // FIXME: Shape an overflow clip edge that overflow-clip-margin moves off the padding box.
+        let clips_to_svg_viewport = layout_arena
+            .node_kind_if_live(slot)
+            .is_some_and(crate::painting::node_painting::is_svg);
         if let Some(overflow_clip) = &mut facts.overflow_clip
+            && !clips_to_svg_viewport
             && super::node_values::overflow_clips_both_axes(layout_arena, slot)
             && let Some(border_shape) =
                 crate::painting::border_shape::BorderShape::for_paintable(layout_arena, slot, spaces.inside, &converter)

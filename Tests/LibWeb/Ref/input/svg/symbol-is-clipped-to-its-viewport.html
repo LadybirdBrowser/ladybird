@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/symbol-is-clipped-to-its-viewport-ref.html">
+<style>
+    body { margin: 0; }
+    svg { position: absolute; top: 0; width: 100px; height: 100px; }
+    rect { fill: green; }
+</style>
+<svg>
+    <symbol id="sized" width="40" height="30" style="border-radius: 10px"><rect x="-20" y="-20" width="200" height="200"/></symbol>
+    <use href="#sized"/>
+</svg>
+<svg style="left: 110px">
+    <symbol id="view-box" viewBox="0 0 10 10"><rect x="-5" y="-5" width="30" height="30"/></symbol>
+    <use href="#view-box" x="20" y="10" width="40" height="40"/>
+</svg>
+<svg style="left: 220px">
+    <symbol id="visible" viewBox="0 0 10 10" overflow="visible"><rect width="15" height="15"/></symbol>
+    <use href="#visible" x="20" y="10" width="40" height="40"/>
+</svg>
+<svg style="left: 330px">
+    <symbol id="sliced" viewBox="0 0 10 10" preserveAspectRatio="xMidYMid slice"><rect width="10" height="10"/></symbol>
+    <use href="#sliced" width="60" height="20"/>
+</svg>
+<svg style="left: 440px">
+    <symbol id="shaped" width="40" height="30" style="border-shape: circle()"><rect x="-20" y="-20" width="200" height="200"/></symbol>
+    <use href="#shaped"/>
+</svg>
