@@ -93,7 +93,8 @@ mod platform {
     }
 }
 
-// FIXME: Linux lets an ordinary process lower another one of its user, but not raise it again.
+// NB: Linux lets an ordinary process lower another one of its user, but not raise it again. LibWebView asks systemd to
+//     move its processes to another control group instead.
 #[cfg(not(any(target_vendor = "apple", windows)))]
 mod platform {
     use std::io;

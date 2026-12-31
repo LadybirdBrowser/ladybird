@@ -20,6 +20,8 @@ mod rust_panic;
 pub mod authentication_store;
 pub mod authentication_store_ffi;
 pub mod authenticator;
+#[cfg(target_os = "linux")]
+pub mod background_processes;
 pub mod cbor;
 pub mod ceremony;
 pub mod client_data;

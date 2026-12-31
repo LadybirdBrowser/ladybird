@@ -18,7 +18,8 @@ enum class RunInBackground : bool {
 };
 
 // Lets everything else on the system go before the process, whatever the QoS of its threads, or ends that. A busy
-// system can hold such a process up for seconds, so nothing should wait for it. Linux ignores this for now.
+// system can hold such a process up for seconds, so nothing should wait for it. Linux ignores this, as only its service
+// manager can do it there, which LibWebView asks.
 CORE_API ErrorOr<void> set_process_in_background(pid_t, RunInBackground);
 
 }
