@@ -285,8 +285,6 @@ void StyleSheetImport::set_style_sheet(NonnullRefPtr<StyleSheetState> style_shee
     m_style_sheet = style_sheet;
     m_style_sheet->set_parent_css_style_sheet(m_parent_style_sheet.ptr());
     m_style_sheet->set_owner_import(*this);
-    if (m_parent_style_sheet)
-        m_style_sheet->set_owner_node(m_parent_style_sheet->owner_node());
 
     if (m_parent_style_sheet) {
         m_parent_style_sheet->native_sheet().set_import(m_identity, &m_style_sheet->native_sheet());

@@ -1,0 +1,39 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const createSheet = (name, body, delay_ms = 0) =>
+            server.createEcho("GET", `/link-load-event-waits-for-every-import/${name}.css`, {
+                status: 200,
+                headers: { "Content-Type": "text/css" },
+                body,
+                delay_ms,
+            });
+        const nestedURL = await createSheet("nested", ".nested { color: green; }", 50);
+        const middleURL = await createSheet("middle", `@import url("${nestedURL}");`);
+        const slowURL = await createSheet("slow", ".slow { color: green; }", 500);
+        const outerURL = await createSheet("outer", `@import url("${middleURL}"); @import url("${slowURL}");`);
+
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = outerURL;
+        let loadEvents = 0;
+        await new Promise(resolve => {
+            link.onload = () => {
+                ++loadEvents;
+                resolve();
+            };
+            document.head.append(link);
+        });
+        const [middleRule, slowRule] = link.sheet.cssRules;
+        println(`nested import loaded: ${middleRule.styleSheet?.cssRules[0].styleSheet != null}`);
+        println(`slow import loaded: ${slowRule.styleSheet != null}`);
+        println(
+            `ownerNode of the imported sheets: ${middleRule.styleSheet?.ownerNode}, ${slowRule.styleSheet?.ownerNode}`
+        );
+        await timeout(100);
+        println(`load events: ${loadEvents}`);
+        done();
+    });
+</script>

@@ -123,7 +123,6 @@ public:
     [[nodiscard]] bool shares_compiled_style_sheet() const;
 
     DOM::Element* owner_node() const;
-    void set_owner_node(DOM::Element*);
 
     Optional<String> href() const;
     Optional<Utf16String> href_for_bindings() const;

@@ -1,0 +1,26 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="wrapper"><p id="inside">inside</p></div>
+<p id="outside">outside</p>
+<script>
+    asyncTest(async done => {
+        const sheetURL = text => `data:text/css,${encodeURIComponent(text)}`;
+        const importedURL = sheetURL("@scope { p { color: rgb(0, 128, 0); } }");
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = sheetURL(`@import url("${importedURL}");`);
+        await new Promise(resolve => {
+            link.onload = resolve;
+            wrapper.append(link);
+        });
+        const report = when =>
+            println(`${when}: inside ${getComputedStyle(inside).color}, outside ${getComputedStyle(outside).color}`);
+        report("loaded");
+        link.disabled = true;
+        report("disabled");
+        link.disabled = false;
+        await animationFrame();
+        report("enabled again");
+        done();
+    });
+</script>

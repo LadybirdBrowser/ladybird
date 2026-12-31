@@ -345,8 +345,7 @@ fn implicit_scope_root(sheet: &NativeStyleSheet) -> u32 {
     // If no <scope-start> is specified, the scoping root is the parent element of the owner node of the stylesheet
     // where the @scope rule is defined.
     if let Some(parent) = sheet
-        .engine
-        .owner_node()
+        .owner_node_of_import_chain()
         .and_then(NodeRef::parent)
         .filter(|parent| parent.is_element())
     {

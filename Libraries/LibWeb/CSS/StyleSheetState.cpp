@@ -267,7 +267,11 @@ GC::Ptr<DOM::Document> StyleSheetState::owning_document() const
     if (auto owners = owning_documents_or_shadow_roots(); !owners.is_empty())
         return owners.first()->document();
 
-    if (auto* element = owner_node())
+    // NB: An imported sheet has no owner node, but the sheet at the head of the chain of sheets that import it can.
+    auto const* sheet = this;
+    while (auto const* parent = sheet->parent_style_sheet())
+        sheet = parent;
+    if (auto* element = sheet->owner_node())
         return element->document();
 
     return nullptr;
@@ -492,11 +496,6 @@ bool StyleSheetState::shares_compiled_style_sheet() const
 DOM::Element* StyleSheetState::owner_node() const
 {
     return static_cast<DOM::Element*>(m_native_sheet.engine().owner_node.ptr());
-}
-
-void StyleSheetState::set_owner_node(DOM::Element* element)
-{
-    m_native_sheet.engine().owner_node = element;
 }
 
 Utf16String const& StyleSheetState::title() const
