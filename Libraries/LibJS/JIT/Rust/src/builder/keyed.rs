@@ -256,6 +256,22 @@ impl<'a> GraphBuilder<'a, '_> {
         }
         let object = self.read(base)?;
         let key = self.read(property)?;
+        if strings
+            && !named
+            && !host_objects
+            && kinds.is_empty()
+            && let Some(number) = self.following_code_unit_read(dst)?
+        {
+            self.exit_instead_of_slow_path(&mut slow_paths);
+            let index = self.int32_or_slow_path(&mut slow_paths, key);
+            let position = self.string_position(&mut slow_paths, object, index, None);
+            let unit = self.checked_string_character(
+                &mut slow_paths,
+                position,
+                Some(super::intrinsics::StringCharacter::CodeUnit),
+            );
+            return self.finish(slow_paths, unit, number);
+        }
         let Some(paths) = self.split_key(&mut slow_paths, key, indexed, named) else {
             return self.build_generic(instruction, info);
         };
@@ -330,7 +346,8 @@ impl<'a> GraphBuilder<'a, '_> {
                     self.block = block;
                 }
                 // NB: The feedback counts the characters of strings as other keys.
-                let character = self.string_character(&mut slow_paths, object, index, None);
+                let position = self.string_position(&mut slow_paths, object, index, None);
+                let character = self.checked_string_character(&mut slow_paths, position, None);
                 self.end_hot_path(&mut slow_paths, &[character]);
             }
         }

@@ -684,3 +684,62 @@ if (clipped !== "" || swapped !== viewInput.slice(5, 100) || suffix !== viewInpu
     throw new Error("range bounds");
 const [negativeSlice, negativeSubstring, negativeSubstr] = stringRanges(viewInput, -60, -8, 52);
 if (negativeSlice !== negativeSubstr || negativeSubstring !== "") throw new Error("negative range");
+
+function characterUnit(s, i) {
+    return s.charAt(i).charCodeAt(0);
+}
+function relativeUnit(s, i) {
+    return s.at(i).codePointAt();
+}
+function keyedUnit(s, i) {
+    return s[i].charCodeAt(0);
+}
+function characterAndUnit(s, i) {
+    const character = s.charAt(i);
+    const unit = character.charCodeAt(0);
+    return [character, unit];
+}
+for (let i = 0; i < 512; ++i) {
+    const position = i & 3;
+    const input = "a雪😃";
+    const unit = input.charCodeAt(position);
+    if (
+        characterUnit(input, position) !== unit ||
+        relativeUnit(input, position - 4) !== unit ||
+        keyedUnit(input, position) !== unit
+    )
+        throw new Error("read back a code unit");
+    const [character, value] = characterAndUnit(input, position);
+    if (character !== input[position] || value !== unit) throw new Error("retained character");
+}
+let indexConversions = 0;
+const characterIndex = {
+    valueOf() {
+        ++indexConversions;
+        return 1;
+    },
+};
+if (characterUnit("aB", characterIndex) !== 66 || indexConversions !== 1) throw new Error("character index conversion");
+if (!Number.isNaN(characterUnit("a", 1))) throw new Error("empty character");
+let missing = false;
+try {
+    relativeUnit("a", -2);
+} catch (error) {
+    missing = error instanceof TypeError;
+}
+if (!missing) throw new Error("undefined character");
+String.prototype[3] = "雪";
+try {
+    if (keyedUnit("a", 3) !== 0x96ea) throw new Error("inherited character");
+} finally {
+    delete String.prototype[3];
+}
+const savedCodeUnitMethod = String.prototype.charCodeAt;
+try {
+    String.prototype.charCodeAt = function (index) {
+        return this == "雪" && index === 0 ? -1 : -2;
+    };
+    if (characterUnit("a雪", 1) !== -1 || keyedUnit("ab", 1) !== -2) throw new Error("replaced charCodeAt");
+} finally {
+    String.prototype.charCodeAt = savedCodeUnitMethod;
+}
