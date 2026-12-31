@@ -104,7 +104,7 @@ pub struct ElementObjectHooks {
     /// class, which visits those of the opaque slots as well. Runs on the main thread, while the collector marks or
     /// gathers a graph of the heap.
     pub visit_edges: unsafe extern "C" fn(element: &NodeCell, visitor: *mut GCVisitor),
-    /// Visits the cells the members in the opaque slots of `element` hold: what DOM::Element::visit_edges() visits
+    /// Visits the cells the members in the opaque slots of `element` hold: what DOM::Node::visit_edges() visits
     /// beyond what Rust traces. Runs on the main thread, while the collector marks or gathers a graph of the heap.
     pub visit_slot_edges: unsafe extern "C" fn(element: &NodeCell, visitor: *mut GCVisitor),
     /// Runs the finalize() of `element`'s class on it, which the collector found dead.
@@ -410,14 +410,6 @@ fn trace_cxx_members<'c, T: ElementLayoutObject>(object: &'c T, visitor: &mut Vi
         }
         element_objects().hooks.visit_slot_edges
     };
-    // SAFETY: The element is live, and traced on the thread that owns its heap as it has animations.
-    unsafe {
-        // NB: The lists of its animations are outside the heap, and change without dirtying the element, so an element
-        //     that has them stays remembered. ensure_animations() dirties it for the first time.
-        if object.element().has_animations() {
-            libgc_api::member::remember(object);
-        }
-    }
     let Some(raw) = visitor.as_raw() else {
         return;
     };
@@ -441,6 +433,7 @@ unsafe fn destroy<T: ElementLayoutObject>(object: &T) {
     unsafe {
         let has_payload = class_flags(core::ptr::from_ref(object).cast()) & NODE_OBJECT_HAS_PAYLOAD != 0;
         element.core.release(&mut main_thread);
+        drop(element.animations.take());
         let objects = element_objects();
         // OPTIMIZATION: The collector clears the weak reference to a dead wrapper, but the element still holds a
         //               reference to the cleared GC::WeakImpl. Releasing it here, as the destructor of the GC::Weak
@@ -472,8 +465,8 @@ unsafe fn element_at<'a>(cell: *const c_void) -> &'a ElementPrefix {
 
 /// Whether LibGC must trace the element at `cell` on the thread that owns its heap: where C++ has cells to visit or
 /// memory to measure in its opaque slots, or the declarations of its style attribute to measure, which only that thread
-/// may do. Any thread may trace the rest, as tracing them
-/// only reads Rust's fields. LibGC traces every element of a class whose payload C++ visits or measures on that thread
+/// may do, or animations, whose lists that thread changes. Any thread may trace the rest, as tracing them only reads
+/// Rust's fields. LibGC traces every element of a class whose payload C++ visits or measures on that thread
 /// without asking, see allocator_of_class().
 ///
 /// # Safety
@@ -483,7 +476,7 @@ unsafe extern "C" fn traced_on_owner_thread(cell: *const c_void) -> bool {
     // SAFETY: Guaranteed by the caller.
     unsafe {
         let element = element_at(cell);
-        element.has_cxx_edges() || element.has_cxx_external_memory()
+        element.has_cxx_edges() || element.has_animations() || element.has_cxx_external_memory()
     }
 }
 
@@ -493,8 +486,14 @@ unsafe extern "C" fn traced_on_owner_thread(cell: *const c_void) -> bool {
 unsafe extern "C" fn finalize(cell: *mut c_void) {
     // SAFETY: Guaranteed by the caller.
     unsafe {
-        if class_flags(cell) & NODE_OBJECT_PAYLOAD_NEEDS_FINALIZE != 0 || element_at(cell).needs_cxx_finalize() {
+        let element = element_at(cell);
+        if class_flags(cell) & NODE_OBJECT_PAYLOAD_NEEDS_FINALIZE != 0 || element.needs_cxx_finalize() {
             (element_objects().hooks.finalize)(&*cell.cast::<NodeCell>());
+        }
+        // NB: Lets go of the animations as the GC finalizes the element, so that an animation that only the lists held
+        //     is no longer alive to the host before anything else runs.
+        if let Some(mut animations) = element.animations.take() {
+            animations.forget_element_as_target_of_disassociated(NonNull::new_unchecked(cell));
         }
     }
 }

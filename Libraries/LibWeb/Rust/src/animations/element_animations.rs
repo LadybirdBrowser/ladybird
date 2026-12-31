@@ -20,10 +20,13 @@ use crate::css::style::animations::CssDefinedAnimation;
 use crate::css::style::effect_descriptions::EffectDescription;
 use crate::css::style::engine_calls::EngineWrite;
 use crate::css::style::tree::StyleNodeID;
-use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::heap_size::small_vec_bytes;
 use crate::render_state::{ArenaChange, DocumentHost};
+use libgc_api::visitor::EdgeStores;
+use libgc_api::{Trace, Visitor};
 use smallvec::SmallVec;
+use std::cell::Cell;
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::ffi::c_void;
@@ -47,17 +50,80 @@ impl AnimationOwnerSlot {
     }
 }
 
-unsafe extern "C" {
-    #[expect(improper_ctypes, reason = "C++ holds the lists opaque, by pointer")]
-    fn web_dom_element_ensure_animations(element: RawNodeRef) -> NonNull<ElementAnimations>;
+/// The field of an element that holds its lists of its animations, or null until the element first holds one, laid out as
+/// the pointer C++ sees it as.
+#[repr(transparent)]
+pub struct ElementAnimationsField(Cell<*mut c_void>);
+
+impl ElementAnimationsField {
+    #[inline(always)]
+    pub(crate) const fn null() -> Self {
+        Self(Cell::new(std::ptr::null_mut()))
+    }
+
+    #[inline(always)]
+    pub(crate) fn is_null(&self) -> bool {
+        self.0.get().is_null()
+    }
+
+    #[inline(always)]
+    pub(crate) fn get(&self) -> Option<NonNull<ElementAnimations>> {
+        NonNull::new(self.0.get().cast())
+    }
+
+    fn ensure(&self) -> NonNull<ElementAnimations> {
+        self.get().unwrap_or_else(|| {
+            // NB: From here on, the element dirties itself whenever it is traced.
+            // SAFETY: The field is that of a live element, which this thread owns.
+            unsafe { libgc_api::member::remember(self) };
+            let animations = NonNull::from(Box::leak(Box::<ElementAnimations>::default()));
+            self.0.set(animations.as_ptr().cast());
+            animations
+        })
+    }
+
+    /// Takes the lists out of the field, as the element is finalized or destroyed.
+    #[inline(always)]
+    pub(crate) fn take(&self) -> Option<Box<ElementAnimations>> {
+        let animations = self.get()?;
+        self.0.set(std::ptr::null_mut());
+        // SAFETY: ensure() leaked the box, which only this takes back, from an element nothing reads the lists of now.
+        Some(unsafe { Box::from_raw(animations.as_ptr()) })
+    }
 }
 
-pub(crate) fn ensure_element_animations(element: NodeRef) -> NonNull<ElementAnimations> {
-    if let Some(animations) = element.element_animations_pointer() {
-        return animations;
+// SAFETY: Visits the cells that keep alive what the animations in the lists name. LibGC traces an element that has lists on
+//         the thread that owns its heap, see traced_on_owner_thread() in dom/element_objects.rs.
+unsafe impl Trace for ElementAnimationsField {
+    #[inline(always)]
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        let Some(animations) = self.get() else {
+            return;
+        };
+        // SAFETY: The element owns its lists, and the animations in them name live cells.
+        unsafe {
+            // NB: The lists are outside the heap, and change without dirtying the element, so an element that has them
+            //     stays remembered. ensure() dirties it for the first time.
+            libgc_api::member::remember(self);
+            animations
+                .as_ref()
+                .for_each_host_cell(|cell, _| visitor.visit_foreign_cell(cell));
+        }
     }
-    // SAFETY: The element is live.
-    unsafe { web_dom_element_ensure_animations(element) }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: trace() dirties the field while the element has lists, so every minor collection visits such an element.
+        unsafe { EdgeStores::assume_recorded() }
+    }
+}
+
+/// The lists of `element`, created where it holds none yet, which also follow what the element published of the effects
+/// that target it to the style engine.
+pub(crate) fn ensure_element_animations(element: NodeRef) -> NonNull<ElementAnimations> {
+    element
+        .element_animations_field()
+        .expect("only elements have animations")
+        .ensure()
 }
 
 /// The style engine that reads an element's lists, by the document host the host names it by and the element's identity

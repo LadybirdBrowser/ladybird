@@ -1457,12 +1457,14 @@ pub(crate) fn for_each_assigned_node(
 mod tests {
     use super::super::attr::NamedNodeMapCore;
     use super::super::node_core::NodeType;
+    use super::super::prefix::ElementPrefix;
     use super::super::test_tree::node;
     use super::*;
     use crate::html::select::SelectCore;
 
     #[test]
     fn minor_collections_can_skip_the_cells_with_lists() {
+        assert!(ElementPrefix::edge_stores().are_recorded());
         assert!(SlotCore::edge_stores().are_recorded());
         assert!(SelectCore::edge_stores().are_recorded());
         assert!(NamedNodeMapCore::edge_stores().are_recorded());

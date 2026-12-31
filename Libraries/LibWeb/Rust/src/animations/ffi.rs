@@ -1713,43 +1713,6 @@ pub extern "C" fn animations_document_animations_visit_edges(
     }
 }
 
-/// New empty lists of the animations of an element, which the element owns.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_element_animations_create() -> *mut ElementAnimations {
-    Box::into_raw(Box::default())
-}
-
-/// Destroys the lists of the animations of an element, giving up the references they hold.
-///
-/// # Safety
-/// `animations` must be lists `animations_element_animations_create` handed out, which the host gives up, and
-/// `element` null or the element whose lists they are.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_element_animations_destroy(
-    animations: *mut ElementAnimations,
-    element: *mut c_void,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let mut animations = unsafe { Box::from_raw(animations) };
-    if let Some(element) = NonNull::new(element) {
-        animations.forget_element_as_target_of_disassociated(element);
-    }
-    drop(animations);
-}
-
-/// Calls `visit` with `context` and each GC cell of the host that keeps alive what an animation the lists hold names.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_element_animations_for_each_host_cell(
-    animations: &ElementAnimations,
-    context: *mut c_void,
-    visit: unsafe extern "C" fn(context: *mut c_void, cell: *mut c_void, kind: HostCellKind),
-) {
-    animations.for_each_host_cell(|cell, kind| {
-        // SAFETY: The host visits a cell of an animation it holds.
-        unsafe { visit(context, cell.as_ptr(), kind) }
-    });
-}
-
 /// What the host samples of one element's effects: the description of each effect, in composite order, and the
 /// effects it samples, each with the timing it samples it with.
 pub(crate) struct SampledEffectDescriptions {

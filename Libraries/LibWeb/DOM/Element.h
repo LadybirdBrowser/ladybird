@@ -14,7 +14,6 @@
 #include <AK/Time.h>
 #include <AK/Utf16String.h>
 #include <LibGC/RootVector.h>
-#include <LibWeb/Animations/Animatable.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/StyleProperty.h>
@@ -69,8 +68,7 @@ enum class CustomElementState : u8 {
 //     Rust/src/dom/element_objects.rs.
 class WEB_API AK_COMPACT_EMPTY_BASES Element
     : public ParentNode
-    , public ChildNode<Element>
-    , public Animations::Animatable {
+    , public ChildNode<Element> {
     GC_CELL(Element, ParentNode);
 
 public:
@@ -302,8 +300,6 @@ protected:
     explicit Element(RustMadePrefix);
     GC_ALLOW_CELL_DESTRUCTOR virtual ~Element() override;
 
-    virtual void visit_edges(Cell::Visitor&) override;
-    virtual void finalize() override;
     virtual size_t external_memory_size() const override;
 
     CustomElementState custom_element_state() const { return static_cast<CustomElementState>(m_element_core.custom_element_state); }
@@ -318,6 +314,10 @@ private:
     virtual OwnPtr<Node::RareData> create_rare_data() const override;
     RareData* element_rare_data();
     RareData const* element_rare_data() const;
+
+    // The element's lists of its animations, or null, which only libweb_rust reads and writes, see
+    // Rust/src/animations/element_animations.rs.
+    void* m_animations { nullptr };
 
     // The state that names the element, whose layout libweb_rust defines (see Rust/src/dom/element_core.rs), which reads
     // it in place.

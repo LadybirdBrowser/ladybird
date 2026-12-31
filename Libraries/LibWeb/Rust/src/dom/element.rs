@@ -540,8 +540,7 @@ pub(super) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
             unsafe { web_dom_element_invalidate_content_blocker_style_if_needed(inserted_node) };
         }
 
-        // SAFETY: The element is live, and its prefix does not change during the call.
-        if unsafe { element_prefix(&inserted_node).has_animations() } {
+        if inserted_node.element_animations().is_some() {
             play_or_cancel_animations_after_display_property_change(main_thread, inserted_node);
         }
     }
