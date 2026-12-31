@@ -316,3 +316,11 @@ fn aac_elementary_stream_descriptor_omits_an_empty_configuration_record() {
     ];
     assert_eq!(*descriptor, expected);
 }
+
+#[test]
+fn packet_duration_uses_the_core_rate_and_frame_length() {
+    assert_eq!(packet_samples_and_rate(&[0x12, 0x10]), Some((1024, 44100)));
+    assert_eq!(packet_samples_and_rate(&[0x12, 0x14]), Some((960, 44100)));
+    assert_eq!(packet_samples_and_rate(&[0x2b, 0x11, 0x88, 0x00]), Some((1024, 24000)));
+    assert_eq!(packet_samples_and_rate(&[0x12]), None);
+}
