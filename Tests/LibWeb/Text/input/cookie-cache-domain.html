@@ -108,5 +108,18 @@
         document.cookie = name + "=; Path=/; Max-Age=0" + scope;
         await waitForCondition(() => changes.at(-1) === "deleted" && changes.includes("popup"));
         println("changes: " + changes.join(", "));
+        cookieStore.onchange = null;
+
+        for (const [label, initial, replacement] of [
+            ["add", "visible", "visible; HttpOnly"],
+            ["remove", "hidden; HttpOnly", "hidden"],
+        ]) {
+            const start = await response(label + "-start", initial, location.hostname);
+            const end = await response(label + "-end", replacement, location.hostname);
+            await fetch(start);
+            const before = value();
+            await fetch(end);
+            println(label + " HttpOnly: " + before + " -> " + value());
+        }
     });
 </script>
