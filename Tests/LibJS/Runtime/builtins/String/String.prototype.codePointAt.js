@@ -34,7 +34,11 @@ test("read code points from ropes and repetitions", () => {
     expect(getStringExternalMemorySize(repeated)).toBe(0);
     const prefix = "A".repeat(2048) + "\ud83d";
     const suffix = "\ude00" + "B".repeat(2048);
-    expect((prefix + suffix).codePointAt(2048)).toBe(0x1f600);
-    expect("\udc00\ud800".repeat(1024).codePointAt(1)).toBe(0x10000);
+    const rope = prefix + suffix;
+    expect(rope.codePointAt(2048)).toBe(0x1f600);
+    expect(getStringExternalMemorySize(rope)).toBe(0);
+    const pairs = "\udc00\ud800".repeat(1024);
+    expect(pairs.codePointAt(1)).toBe(0x10000);
+    expect(getStringExternalMemorySize(pairs)).toBe(0);
     expect("\udc00\ud800".repeat(1024).codePointAt(2047)).toBe(0xd800);
 });
