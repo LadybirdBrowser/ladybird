@@ -670,7 +670,8 @@ pub(crate) fn attribute_change_steps(
 
     if should_fetch_and_process_resource_type(relationship) && is_browsing_context_connected(link) {
         let has_namespace = name.namespace().is_some();
-        let attribute = if is(ak::fly_string_raw!("href")) {
+        // NB: Setting the href attribute to the value it has does not change it, so nothing is fetched again.
+        let attribute = if is(ak::fly_string_raw!("href")) && value_changed {
             LinkAttribute::Href
         } else if is(ak::fly_string_raw!("crossorigin")) {
             LinkAttribute::Crossorigin
