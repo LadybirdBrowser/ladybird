@@ -61,15 +61,6 @@ inline Color resolve_style_color(ComputedValuesFFI::StyleColor color, Color curr
     return color.is_current_color ? current_color : Color::from_bgra(color.rgba);
 }
 
-struct BorderData {
-public:
-    Color color { Color::Transparent };
-    LineStyle line_style { LineStyle::None };
-    CSSPixels width { 0 };
-
-    bool operator==(BorderData const&) const = default;
-};
-
 // FIXME: Find a better place for this helper.
 inline Gfx::ScalingMode to_gfx_scaling_mode(ImageRendering css_value, Gfx::IntSize source, Gfx::IntSize target)
 {
@@ -277,8 +268,6 @@ public:
     Visibility visibility() const { return visibility_from_inherited_bits(m_inherited.values.bits); }
     Direction direction() const { return direction_from_inherited_bits(m_inherited.values.bits); }
     WritingMode writing_mode() const { return writing_mode_from_inherited_bits(m_inherited.values.bits); }
-    // https://drafts.csswg.org/css-viewport/#effective-zoom
-    double effective_zoom() const { return effective_zoom_of(m_inherited.values); }
     ComputedValuesFFI::InheritedSetValues const& inherited_set_values() const { return m_inherited.values; }
 
     ComputedValuesFFI::ComputedLengthBox const& scroll_margin() const { return m_noninherited.misc_interaction->scroll_margin; }
@@ -437,14 +426,6 @@ public:
 
     struct BorderValues : ComputedValuesFFI::BorderValues {
         static constexpr size_t style_group_index = to_underlying(StyleGroupIndex::BorderValues);
-
-        BorderData border_left_value(Color current_color) const { return side(border_left, current_color); }
-        BorderData border_top_value(Color current_color) const { return side(border_top, current_color); }
-
-        static BorderData side(ComputedValuesFFI::ComputedBorderSide const& side, Color current_color)
-        {
-            return { resolve_style_color(side.color, current_color), static_cast<LineStyle>(side.line_style), bit_cast<CSSPixels>(side.width) };
-        }
     };
 
     struct AlignmentValues : ComputedValuesFFI::AlignmentValues {

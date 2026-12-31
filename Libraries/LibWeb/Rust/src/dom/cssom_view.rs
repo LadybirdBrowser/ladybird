@@ -17,8 +17,9 @@ use core::cell::{Cell, UnsafeCell};
 
 use libgc_api::Trace;
 
-use crate::css::css_enums::overflow;
+use crate::css::css_enums::{line_style, overflow};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels, FfiCssPixelPoint};
+use crate::css::display::FfiDisplay;
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use core::ffi::c_void;
 use core::ops::ControlFlow;
@@ -27,6 +28,11 @@ use core::ptr::NonNull;
 use libcompositing_rust::scrolling::scroll_snap_selection::SnapSelectionStrategy;
 use libcompositing_rust::scrolling::{SnapDestination, SnappedAreas};
 
+use crate::css::computed_value_views::ComputedValuesView;
+use crate::css::style::computed_style_read::has_inclusive_ancestor_hidden_by_display_none;
+use crate::css::style::reaction_application::FfiStyleUpdateMode;
+use crate::css::style::style_update::update_style_for_element;
+use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::box_description::FfiAsyncScrollNodeStableId;
 use crate::dom::dispatch::{self, EVENT_INIT_BUBBLES};
@@ -54,7 +60,7 @@ use crate::html::scroll_into_view::ScrollIntoViewAlignment;
 use crate::layout::FfiCssPixelRect;
 use crate::layout::layout_changes::set_element_scroll_offset;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
-use crate::layout::node_facts::NodeShape as _;
+use crate::layout::node_facts::{NodeShape as _, kind_is_box};
 use crate::layout::script_entries::{TextRange, text_range_rects, unrendered_text_rect};
 use crate::layout::used_values::FfiCssPixelSize;
 use crate::painting::ffi::render_state_has_paintable_row;
@@ -93,6 +99,8 @@ pub enum LayoutMetric {
     ScrollLeft,
     ScrollWidth,
     ScrollHeight,
+    ClientTop,
+    ClientLeft,
     ClientWidth,
     ClientHeight,
     OffsetTop,
@@ -1103,6 +1111,9 @@ pub fn element_layout_metric(cx: impl OnMainThread, element: &NodeCell, metric: 
         LayoutMetric::ScrollWidth | LayoutMetric::ScrollHeight => {
             f64::from(scroll_size(&mut main_thread, element, metric))
         }
+        LayoutMetric::ClientTop | LayoutMetric::ClientLeft => {
+            f64::from(client_position(&mut main_thread, element, metric))
+        }
         LayoutMetric::ClientWidth | LayoutMetric::ClientHeight => {
             f64::from(client_size(&mut main_thread, element, metric))
         }
@@ -1116,6 +1127,99 @@ pub fn element_layout_metric(cx: impl OnMainThread, element: &NodeCell, metric: 
             f64::from(image_position(&mut main_thread, element, metric))
         }
     }
+}
+
+/// The style of `element`, brought up to date without layout.
+fn updated_style<'a>(main_thread: &'a mut MainThread<'_>, element: NodeRef) -> Option<ComputedValuesView<'a>> {
+    let target = AbstractElement::of_element(element);
+    update_style_for_element(main_thread, target, FfiStyleUpdateMode::OnlyIfNeeded);
+    Some(target.installed_style(main_thread)?.computed_values())
+}
+
+/// Whether the CSS layout box of an element that has one is inline, or is the wrapper box of a table, which has the
+/// borders of the table inside it. A replaced element has neither, whatever its display is.
+fn has_inline_or_table_wrapper_box(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    display: FfiDisplay,
+    metric: LayoutMetric,
+) -> bool {
+    let is_inline = display.is_inline_outside() && display.is_flow_inside();
+    if !is_inline && !display.is_table_inside() {
+        return false;
+    }
+    let reason = if metric == LayoutMetric::ClientTop {
+        UpdateLayoutReason::ElementClientHeight
+    } else {
+        UpdateLayoutReason::ElementClientWidth
+    };
+    update_layout_if_needed_for_node(main_thread, element, reason);
+    let Some(host) = host_of(main_thread, element) else {
+        return true;
+    };
+    let Some(row) = layout_node(main_thread, host, element) else {
+        return true;
+    };
+    let identities = host.row_identities(forced_read());
+    if !identities.shell_facts(row).is_some_and(|facts| kind_is_box(facts.kind)) {
+        return true;
+    }
+    // NB: An inline list item has a box of its own kind, but is laid out as an inline box.
+    let is_replaced_element = identities.identity_flags(row) & NodeFlag::IsReplacedElement as u32 != 0;
+    !is_replaced_element && (!is_inline || display.is_list_item())
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-clienttop
+/// https://drafts.csswg.org/cssom-view/#dom-element-clientleft
+fn client_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
+    // NOTE: We only need style information here, not layout metrics.
+    // 1. If the element has no associated CSS layout box or if the CSS layout box is inline, return zero.
+    let Some(style) = updated_style(main_thread, element) else {
+        return 0;
+    };
+    let display = style.display();
+    if display.is_none()
+        || display.is_contents()
+        || has_inline_or_table_wrapper_box(main_thread, element, display, metric)
+    {
+        return 0;
+    }
+    // NB: Asking for the box can update the layout, which can give the element another style.
+    let Some(style) = AbstractElement::of_element(element).installed_style(main_thread) else {
+        return 0;
+    };
+    let style = style.computed_values();
+
+    // 2. Return the computed value of the border-top-width (border-left-width) property plus the height (width) of any
+    //    scrollbar rendered between the top (left) padding edge and the top (left) border edge, ignoring any transforms
+    //    that apply to the element and its ancestors.
+    let border = if metric == LayoutMetric::ClientTop {
+        &style.border().border_top
+    } else {
+        &style.border().border_left
+    };
+    if border.width == CssPixels::default() || matches!(border.line_style, line_style::NONE | line_style::HIDDEN) {
+        return 0;
+    }
+    let client_position = unscaled(border.width, f64::from(style.effective_zoom())).to_int();
+    // NB: The element has no box either where a display: none ancestor hides it, which its own style does not tell.
+    if has_inclusive_ancestor_hidden_by_display_none(main_thread, element) {
+        return 0;
+    }
+    client_position
+}
+
+/// https://drafts.csswg.org/cssom-view/#dom-element-currentcsszoom
+pub fn element_current_css_zoom(cx: impl OnMainThread, element: &NodeCell) -> f64 {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    // The currentCSSZoom attribute must return the effective zoom of the element, or 1.0 if the element isn't being
+    // rendered.
+    let zoom = updated_style(&mut main_thread, element)
+        .filter(|style| !style.display().is_none())
+        .map(|style| f64::from(style.effective_zoom()));
+    // NB: Nor is it rendered where a display: none ancestor hides it, which its own style does not tell.
+    zoom.filter(|_| !has_inclusive_ancestor_hidden_by_display_none(&main_thread, element))
+        .unwrap_or(1.0)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlimageelement-x

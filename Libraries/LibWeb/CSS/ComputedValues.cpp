@@ -54,7 +54,6 @@ static_assert(to_underlying(ShapeRendering::Auto) == 0);
 static_assert(sizeof(RustStyleValueHandle) == sizeof(StyleValueFFI::StyleValueData const*));
 static_assert(alignof(RustStyleValueHandle) == alignof(StyleValueFFI::StyleValueData const*));
 
-// The Rust border group's four leading side facts share BorderData's layout.
 static_assert(sizeof(Gfx::Color) == sizeof(u32));
 static_assert(to_underlying(MixBlendMode::Normal) == 0);
 static_assert(to_underlying(Isolation::Auto) == 0);
