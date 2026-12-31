@@ -547,7 +547,6 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         module: bool,
         interner: Interner<'k>,
         names: &'k mut [NameState],
-        stamp: u32,
         first_pass_index: FunctionIndexView<'k>,
         source: &'k [U],
         estimated_nodes: usize,
@@ -565,7 +564,6 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             256,
             validate_regex,
         );
-        parser.stamp = stamp;
         parser.first_pass_index = Some(first_pass_index);
         parser
     }
@@ -2293,11 +2291,12 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             .expect("a parser that parses functions again has their index")
     }
 
-    /// Ends the parse of a function again, whether it went well or not. Gives back the tree, and the stamp for the
-    /// reparse context, whose name states are clean again.
-    pub fn end_reparse(mut self) -> (Ast<'a>, u32) {
+    /// Ends the parse of a function again, whether it went well or not. Gives back the tree. The name
+    /// states of the reparse context are clean again.
+    pub fn end_reparse(mut self) -> Ast<'a> {
+        assert_eq!(self.stamp, 0, "only the first parse of a source stamps its names");
         self.finish_reparse();
-        (self.ast, self.stamp)
+        self.ast
     }
 
     /// Gets ready for the next function, whether this one went well or not.
