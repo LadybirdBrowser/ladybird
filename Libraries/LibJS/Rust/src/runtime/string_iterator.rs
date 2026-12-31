@@ -79,6 +79,24 @@ impl StringIterator {
         });
     }
 
+    /// Append to a nonempty packed array without making an intermediate
+    /// array. The caller has checked that its new size will fit in u32.
+    pub(crate) fn append_to_array(vm: &Vm, array: &Object, string: Gc<PrimitiveString>) {
+        let start = array.indexed_array_like_size();
+        DeferGc::scope(vm, |_| {
+            let view = string.utf16_string_view();
+            let count = view.as_ak_view().length_in_code_points();
+            if count == view.length_in_code_units() {
+                let characters = view
+                    .code_units()
+                    .map(|unit| Value::from_string(PrimitiveString::create_from_code_unit(vm, unit)));
+                array.splice_indexed_elements(start, 0, characters);
+            } else {
+                array.splice_indexed_elements(start, 0, Self::characters(vm, string, 0, count));
+            }
+        });
+    }
+
     /// The count lets us fill a new packed buffer before exposing it to
     /// the collector, without checking each character for a write barrier.
     pub(crate) fn elements(vm: &Vm, defer_gc: &DeferGc<'_>, string: Gc<PrimitiveString>, start: usize) -> NewElements {
@@ -88,16 +106,21 @@ impl StringIterator {
         if count == remaining {
             return NewElements::from_code_units(vm, defer_gc, view);
         }
+        NewElements::from_values(vm, defer_gc, Self::characters(vm, string, start, count))
+    }
+
+    fn characters(
+        vm: &Vm,
+        string: Gc<PrimitiveString>,
+        start: usize,
+        count: usize,
+    ) -> impl ExactSizeIterator<Item = Value> {
         let mut position = start as u32;
-        NewElements::from_values(
-            vm,
-            defer_gc,
-            (0..count).map(|_| {
-                let (character, next) = Self::step_at(vm, string, position).expect("one step per code point");
-                position = next;
-                character
-            }),
-        )
+        (0..count).map(move |_| {
+            let (character, next) = Self::step_at(vm, string, position).expect("one step per code point");
+            position = next;
+            character
+        })
     }
 
     /// The next code point or None at the end. Since the string cannot grow, an

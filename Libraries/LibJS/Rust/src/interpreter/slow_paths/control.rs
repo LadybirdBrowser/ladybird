@@ -163,10 +163,16 @@ pub fn array_append(
 
     if instruction.is_spread {
         if rhs.is_string()
-            && lhs_size == 0
+            && (lhs_size == 0
+                || (lhs_array.indexed_storage_kind() == IndexedStorageKind::Packed
+                    && rhs.as_string().length_in_utf16_code_units() <= (u32::MAX - lhs_size) as usize))
             && realm_watchpoints::strings_are_iterated_with_builtin_iterators(vm, current_realm(vm))
         {
-            StringIterator::fill_array(vm, &lhs_array, rhs.as_string(), 0);
+            if lhs_size == 0 {
+                StringIterator::fill_array(vm, &lhs_array, rhs.as_string(), 0);
+            } else {
+                StringIterator::append_to_array(vm, &lhs_array, rhs.as_string());
+            }
             return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
         }
         let source = rhs.is_object().then(|| rhs.as_object());
