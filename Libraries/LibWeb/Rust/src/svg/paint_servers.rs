@@ -34,8 +34,7 @@ use crate::painting::svg_paint_resources::{
 };
 use crate::stage::MainThread;
 use crate::svg::attribute_parser::{
-    parse_svg_number_percentage, parse_svg_spread_method, parse_svg_transform_matrix, parse_svg_units,
-    parse_svg_view_box,
+    parse_svg_number_percentage, parse_svg_spread_method, parse_svg_transform, parse_svg_units, parse_svg_view_box,
 };
 use crate::svg::style_references::{decode_fragment_identifier, paint_url};
 
@@ -58,18 +57,16 @@ pub(crate) fn percentage(value: f32) -> FfiSvgNumberPercentage {
 }
 
 /// The transform that the transform list of the attribute of `element` in no namespace whose local name is `name`
-/// gives, or none where it is not present or invalid.
+/// gives, or none where it is not present, invalid, or empty.
 /// https://svgwg.org/svg2-draft/coords.html#TransformProperty
 pub(crate) fn transform_attribute(element: Element<'_>, name: usize) -> Option<AffineTransform> {
     let attribute = attribute_in_no_namespace(element, name).map(|value| value.units());
-    if let Some(transforms) = super::animation::animated_transforms(element.node().into(), attribute) {
-        return Some(super::attribute_parser::transform_matrix(
-            transforms
-                .into_iter()
-                .map(|(kind, values)| super::attribute_parser::Transform { kind, values }),
-        ));
-    }
-    parse_svg_transform_matrix(attribute?)
+    let transforms = super::animation::animated_transforms(element.node().into(), attribute)
+        .or_else(|| parse_svg_transform(attribute?))
+        .filter(|transforms| !transforms.is_empty())?;
+    Some(super::attribute_parser::transform_matrix(transforms.into_iter().map(
+        |(kind, values)| super::attribute_parser::Transform { kind, values },
+    )))
 }
 
 fn is_gradient(class_id: NodeClassId) -> bool {

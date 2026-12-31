@@ -422,9 +422,11 @@ pub(super) fn transform_matrix(transforms: impl IntoIterator<Item = Transform>) 
         })
 }
 
-/// The matrix that the transform list of a ‘transform’ value gives, as SVG parses it.
+/// The matrix that the transform list of a ‘transform’ value gives, as SVG parses it, or none for an empty list.
 pub(crate) fn parse_svg_transform_matrix(input: ak::Utf16StringUnits<'_>) -> Option<AffineTransform> {
-    parse_transform(units_input(input)).map(transform_matrix)
+    parse_transform(units_input(input))
+        .filter(|transforms| !transforms.is_empty())
+        .map(transform_matrix)
 }
 
 /// The value of an <integer>, as SVG parses it.

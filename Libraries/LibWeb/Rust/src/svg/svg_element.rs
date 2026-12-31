@@ -236,7 +236,8 @@ pub(crate) fn parse_presentation_attribute(quirks: bool, property: u16, value: &
             .and_then(|path| path_value(path, 0))
             .map(StyleValueArc::new);
     }
-    // NB: The CSS transform property does not accept the SVG transform list grammar.
+    // NB: The CSS transform property does not accept the SVG transform list grammar, but as in CSS, an empty value is
+    //     invalid.
     if property == property_id::TRANSFORM {
         return parse_svg_transform_matrix(Utf16StringUnits::Utf16(value)).map(matrix_value);
     }

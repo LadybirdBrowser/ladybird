@@ -188,6 +188,8 @@ fn gradient_paint_style(gradient: &PublishedSvgGradient, paint_context: &SvgPain
     if description.units_are_object_bounding_box && (bounding_box.width <= 0.0 || bounding_box.height <= 0.0) {
         return None;
     }
+    // NB: A gradient that is squashed to a line or a point has no color to give, so the fallback color paints.
+    description.gradient_transform.inverse()?;
     let viewport = paint_context.viewport;
     // NB: In bounding box units, the points and radii stay in the unit square, which the transform maps onto the box.
     let point_in_bounding_box = |x: f32, y: f32| libgfx_rust::FloatPoint { x, y };
@@ -304,21 +306,6 @@ fn pattern_paint_style<O: Observer>(
     if tile_rect.is_empty() {
         return None;
     }
-    // Only a pattern needs the scale to size its tile. Reading it for every path would make even
-    // solid fills and gradients depend on the scales of their ancestors.
-    let mut content_scale = recorder.own_accumulated_2d_scale(paintable);
-    if !(content_scale.width > 0.0 && content_scale.height > 0.0) {
-        content_scale = libgfx_rust::FloatSize {
-            width: 1.0,
-            height: 1.0,
-        };
-    }
-    let mut recorded_to_surface = AffineTransform::identity().scaled(content_scale.width, content_scale.height);
-    if !description.has_view_box && description.content_units_are_object_bounding_box {
-        recorded_to_surface = recorded_to_surface.scaled(bounding_box.width, bounding_box.height);
-    }
-    let tile_content_transform = affine_to_matrix(recorded_to_surface);
-    let mut pattern_transform = AffineTransform::identity();
     let user_space_pattern_transform = if pattern.css_transform.is_empty() {
         description.pattern_transform_attribute
     } else {
@@ -338,6 +325,46 @@ fn pattern_paint_style<O: Observer>(
             .extract_2d_affine(),
         )
     };
+    // Only a pattern needs the scale to size its tile. Reading it for every path would make even
+    // solid fills and gradients depend on the scales of their ancestors.
+    let mut content_scale = recorder.own_accumulated_2d_scale(paintable);
+    // The pattern's own transform applies to the finished tile, which stays sharp only if it's as big as it is shown.
+    // The limit keeps a pattern that is scaled up a lot from asking for a huge surface.
+    if let Some(transform) = user_space_pattern_transform {
+        const LARGEST_SCALED_UP_TILE_SIZE: f32 = 4096.0;
+        let scaled = |scale: f32, shown_scale: f32, tile_size: f32| {
+            shown_scale.min(scale.max(LARGEST_SCALED_UP_TILE_SIZE / tile_size))
+        };
+        // NB: The transform can turn an axis of the tile, so each is scaled by what its two components are scaled by.
+        let shown_scale = |x: f32, y: f32| ak::math::hypot(x * content_scale.width, y * content_scale.height);
+        let shown_scale_of_x = shown_scale(transform.a(), transform.b());
+        let shown_scale_of_y = shown_scale(transform.c(), transform.d());
+        content_scale.width = scaled(content_scale.width, shown_scale_of_x, tile_rect.width);
+        content_scale.height = scaled(content_scale.height, shown_scale_of_y, tile_rect.height);
+    }
+    if !(content_scale.width > 0.0 && content_scale.height > 0.0) {
+        content_scale = libgfx_rust::FloatSize {
+            width: 1.0,
+            height: 1.0,
+        };
+    }
+    // The player rasterizes the tile records into a surface of this size, which it then fits to the tile. So the
+    // tile has to fill the whole surface.
+    let tile_surface_rect = FloatRect::new(
+        0.0,
+        0.0,
+        (tile_rect.width * content_scale.width).ceil(),
+        (tile_rect.height * content_scale.height).ceil(),
+    );
+    let mut recorded_to_surface = AffineTransform::identity().scaled(
+        tile_surface_rect.width / tile_rect.width,
+        tile_surface_rect.height / tile_rect.height,
+    );
+    if !description.has_view_box && description.content_units_are_object_bounding_box {
+        recorded_to_surface = recorded_to_surface.scaled(bounding_box.width, bounding_box.height);
+    }
+    let tile_content_transform = affine_to_matrix(recorded_to_surface);
+    let mut pattern_transform = AffineTransform::identity();
     if let Some(user_space_pattern_transform) = user_space_pattern_transform {
         user_space_pattern_transform.inverse()?;
         if let Some(inverse) = paint_context.paint_transform.inverse() {
@@ -347,13 +374,6 @@ fn pattern_paint_style<O: Observer>(
             );
         }
     }
-    // The player rasterizes the tile records into a surface of this size.
-    let tile_surface_rect = FloatRect::new(
-        0.0,
-        0.0,
-        (tile_rect.width * content_scale.width).ceil(),
-        (tile_rect.height * content_scale.height).ceil(),
-    );
     Some(PaintStyle::Pattern {
         tile_records: recorder.pattern_tile_records(pattern_box, tile_content_transform, tile_surface_rect),
         tile_rect,
