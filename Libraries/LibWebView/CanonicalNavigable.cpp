@@ -1272,17 +1272,16 @@ RefPtr<WebContentClient> CanonicalNavigable::preferred_process_for(CanonicalDocu
 RefPtr<WebContentClient> CanonicalNavigable::process_to_host(CanonicalDocument const& document, Optional<URL::Origin> const& creator_origin) const
 {
     auto process = preferred_process_for(document, creator_origin);
-    return process && process->can_host(document) ? process : nullptr;
+    return process && process->can_reuse_for(document) ? process : nullptr;
 }
 
 ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host(CanonicalDocument const& document, Optional<URL::Origin> const& creator_origin)
 {
-    auto page = TRY(obtain_page_to_host_in(process_to_host(document, creator_origin)));
-    if (!page->client().prepare_to_host(document)) {
-        top_level_traversable().release_page_if_unused(page);
-        return Error::from_string_literal("The process to host the document holds content of another origin");
-    }
-    if (document.isolation_key().has_value() && document.sandboxed_document_precursor().has_value())
+    auto process = process_to_host(document, creator_origin);
+    auto process_use = process ? WebContentClient::ProcessUse::Reuse : WebContentClient::ProcessUse::New;
+    auto page = TRY(obtain_page_to_host_in(move(process)));
+    VERIFY(page->client().prepare_to_host(document, process_use));
+    if (document.is_sandboxed_with_content())
         document.browsing_context().top_level_browsing_context().group()->register_process_hosting_sandboxed_document(document, page->client());
     // NB: The page took the view's preferences before it hosted the WebUI, so it now takes the interface theme.
     if (document.web_ui_host().has_value())

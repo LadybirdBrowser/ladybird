@@ -329,8 +329,10 @@ Optional<WebContentClient&> WebContentClient::client_for_compositor_context_id(W
     return client;
 }
 
-bool WebContentClient::can_host(CanonicalDocument const& document) const
+bool WebContentClient::can_host(CanonicalDocument const& document, ProcessUse process_use) const
 {
+    if (process_use == ProcessUse::New && !m_isolation_key.has_value())
+        return true;
     if (auto const& key = document.isolation_key(); key.has_value() && key->is_privileged()) {
         // NB: A process that acted for an extension that unloaded since acts for none, even if it loaded again.
         if (document.extension_uuid().has_value() && !hosted_extension())
@@ -347,13 +349,14 @@ bool WebContentClient::can_host(CanonicalDocument const& document) const
         || document.relevant_global_object().agent().hosting_process() == this;
 }
 
-bool WebContentClient::prepare_to_host(CanonicalDocument const& document)
+bool WebContentClient::prepare_to_host(CanonicalDocument const& document, ProcessUse process_use)
 {
+    if (!can_host(document, process_use))
+        return false;
+
     if (auto const& key = document.isolation_key(); key.has_value()) {
         if (!m_isolation_key.has_value())
             m_isolation_key = key;
-        else if (!can_host(document))
-            return false;
 
         if (auto precursor = document.sandboxed_document_precursor(); precursor.has_value()) {
             // NB: A sandboxed srcdoc or data: URL iframe of local file content loads files as that content can.
