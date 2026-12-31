@@ -73,8 +73,6 @@ struct ReparseContext {
     names: KeptNames,
     /// The state of each name, which is clean between two parses.
     name_states: Box<[base::NameState]>,
-    /// The last stamp of a name state.
-    stamp: u32,
 }
 
 /// The sources that have a reparse context now, for [`release_idle_reparse_contexts()`].
@@ -294,7 +292,6 @@ impl ScriptData {
         ReparseContext {
             names,
             name_states,
-            stamp: 0,
         }
     }
 
@@ -320,7 +317,6 @@ impl ScriptData {
             self.program_type == ProgramType::Module,
             Interner::of_tables(zone, context.names.tables_mut()),
             &mut context.name_states,
-            context.stamp,
             self.index.view(),
             source,
             estimated_nodes,
@@ -339,8 +335,7 @@ impl ScriptData {
             name_count,
             "a function has only names that the first parse of its source found"
         );
-        let (ast, stamp) = parser.end_reparse();
-        context.stamp = stamp;
+        let ast = parser.end_reparse();
         match error {
             None => Ok((ast, node)),
             Some(error) => {
