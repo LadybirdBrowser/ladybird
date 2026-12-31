@@ -659,21 +659,14 @@ pub unsafe extern "C" fn rust_dom_update_highlight_states_if_needed(document: En
 }
 
 /// Finds the boxes that the selection, the find-in-page matches and the spelling errors of `document` paint through
-/// again, as it committed a layout. Answers whether that dropped the last of its highlighted find-in-page matches, whose
-/// text changed.
-///
-/// # Safety
-///
-/// The document must be live, `read` a read of its render state, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_update_highlights_after_layout_commit(
-    document: EntryNode<'_>,
+/// again, as it committed a layout.
+pub(crate) fn update_highlights_after_layout_commit(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
     read: &BegunRead,
-) -> bool {
-    let (mut main_thread, document) = document.enter();
-    let main_thread = &mut main_thread;
+) {
     let Some(host) = document.document_core().style_engine_host() else {
-        return false;
+        return;
     };
     // A tree update can replace layout nodes referenced by selection state.
     if let Some(points) = composed_selection_points_of(main_thread, document) {
@@ -683,7 +676,9 @@ pub unsafe extern "C" fn rust_dom_update_highlights_after_layout_commit(
     let dropped_all_matches = remove_highlighted_matches_whose_text_changed(main_thread, document);
     update_search_text_states(main_thread, host, document, read);
     update_spelling_error_states(main_thread, host, document, read);
-    dropped_all_matches
+    if dropped_all_matches {
+        crate::page::did_drop_highlighted_find_in_page_matches(document);
+    }
 }
 
 /// The range of the active find-in-page match of `document`, for the page. A match whose text changed is collapsed first.

@@ -39,6 +39,9 @@ pub(crate) const HOOKS: PageHooks = PageHooks {
     run_remaining_exit_fullscreen_steps: fullscreen::run_remaining_exit_fullscreen_steps,
     exit_picture_in_picture: picture_in_picture_controller::exit_picture_in_picture_without_promise,
     video_size_did_change: picture_in_picture_controller::video_size_did_change,
+    did_drop_highlighted_find_in_page_matches: |document| {
+        find_in_page::did_drop_highlighted_matches(&document_of(Vm::of_this_thread(), document));
+    },
     clear_active_find_in_page_match: |document| {
         find_in_page::clear_active_match(&document_of(Vm::of_this_thread(), document));
     },

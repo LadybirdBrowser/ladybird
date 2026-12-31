@@ -14,7 +14,6 @@ use super::generated_image::GeneratedImage;
 use super::layout_node_arena::{FfiStyleRecordHostCallbacks, ShellFactory};
 use super::node_data::{NodeKind, NodeSlotId};
 use super::style_images::StyleImages;
-use super::update_layout::FfiLayoutUpdateHostCallbacks;
 use crate::css::style::fast_hash::{FastMap as HashMap, FastSet as HashSet};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node_ref::NodeRef;
@@ -36,7 +35,6 @@ pub(crate) struct ShellFacts {
 pub(crate) struct HostTables {
     /// The document of the host, once it made its layout arena.
     pub(super) document: Cell<Option<NodeRef>>,
-    pub(super) layout_update_host: Cell<Option<FfiLayoutUpdateHostCallbacks>>,
     /// Makes the shell of an anonymous row the first time something asks for it.
     pub(super) shell_factory: Cell<Option<ShellFactory>>,
     pub(super) style_record_host: Cell<Option<FfiStyleRecordHostCallbacks>>,
@@ -102,14 +100,13 @@ impl HostTables {
         }
     }
 
-    /// Whether the document made its layout arena, which registers the layout update host.
+    /// Whether the document made its layout arena.
     pub(crate) fn has_layout_arena(&self) -> bool {
-        self.layout_update_host.get().is_some()
+        self.document.get().is_some()
     }
 
     pub(super) fn clear_callbacks(&self) {
         self.document.set(None);
-        self.layout_update_host.set(None);
         self.shell_factory.set(None);
         self.style_record_host.set(None);
         self.geometry_host.set(None);

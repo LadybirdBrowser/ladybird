@@ -421,9 +421,14 @@ pub fn set_resource_from_navigation_response(
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_images_did_set_viewport_rect(document: EntryNode<'_>) {
     let (mut main_thread, document) = document.enter();
+    images_did_set_viewport_rect(&mut main_thread, document);
+}
+
+/// Has the images of `document` react to the size and the zoom of its viewport.
+pub(crate) fn images_did_set_viewport_rect(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let document_zoom_level = viewport_and_page_facts(document).zoom_level;
     let size = FfiCssPixelSize::from(viewport_size(document));
-    for_each_image_element_of(&mut main_thread, document, |main_thread, img| {
+    for_each_image_element_of(main_thread, document, |main_thread, img| {
         let core = image_core(&img);
         let size_changed = size != core.last_seen_viewport_size.get();
         let zoom_level = core.image_document_zoom_level.get();

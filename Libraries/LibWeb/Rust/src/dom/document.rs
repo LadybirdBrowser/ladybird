@@ -130,7 +130,6 @@ use crate::html::presentational_hints::has_attribute;
 use crate::html::script::web_dom_document_schedule_html_parser_end_check;
 use crate::html::the_end::release_service_worker_jobs;
 use crate::layout::CommittedRect;
-use crate::layout::FfiLayoutUpdateInputs;
 use crate::layout::committed_box_rect_holds;
 use crate::layout::committed_box_size_holds;
 use crate::layout::document_host_update_layout_is_running;
@@ -2453,10 +2452,7 @@ fn update_style_and_layout_once(
         &mut main_thread.with_host(host),
         host,
         begin_layout_read(document).1,
-        &FfiLayoutUpdateInputs {
-            reason_is_inspect_devtools_layout_data: reason == UpdateLayoutReason::InspectDevToolsLayoutData,
-            is_template_contents_document: document.document_core().created_for_appropriate_template_contents(),
-        },
+        reason == UpdateLayoutReason::InspectDevToolsLayoutData,
     );
     // A pass that reached a web face still waiting on its load cannot start the fetch itself: the fetch, the
     // font-display timer and the load-event delayer are all document state. It leaves the face's number behind instead,
