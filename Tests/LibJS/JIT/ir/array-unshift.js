@@ -1,5 +1,5 @@
 // Array.prototype.unshift of one item calls the runtime's unshift of
-// simple packed arrays without a native frame. Calls with more items call
+// simple dense arrays without a native frame. Calls with more items call
 // the builtin.
 
 function unshifts(array, item) {

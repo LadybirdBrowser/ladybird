@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Lowering of the array ops that `Array.prototype.push` of one value is
-//! built from, the way its own fast path for packed arrays appends.
+//! Lowering of array operations including `Array.prototype.push` and `Array.prototype.pop`.
 
 use super::slow_path_calls::slow_path_saved_registers_of;
 use super::{Codegen, Register, register_of};
@@ -17,6 +16,7 @@ use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
 use crate::asm::StoreAddress;
 use crate::code::Repr;
+use crate::ir::ElementsKind;
 use crate::ir::NodeId;
 use crate::ir::value;
 use crate::regalloc::Location;
@@ -108,17 +108,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         self.branch_unless_input_has_tag(node, 0, value::OBJECT_TAG, exit);
         self.branch_unless_plain_array(array, layout.array_flag_length_not_writable, exit);
-        // Packed indexed storage, or none yet.
-        let storage = Address::new(array, layout.object_indexed_storage_kind as i32);
-        let (none, packed) = (layout.indexed_storage_kind_none, layout.indexed_storage_kind_packed);
-        if (none, packed) == (0, 1) {
-            self.masm.branch8_memory_imm(Condition::Above, &storage, packed, exit);
+        let none = layout.indexed_storage_kind_none;
+        let packed = layout.indexed_storage_kind_packed;
+        let holey = layout.indexed_storage_kind_holey;
+        if (none, packed, holey) == (0, 1, 2) {
+            let storage = Address::new(array, layout.object_indexed_storage_kind as i32);
+            self.masm.branch8_memory_imm(Condition::Above, &storage, holey, exit);
         } else {
-            let known_kind = self.masm.new_label();
-            self.masm
-                .branch8_memory_imm(Condition::Equal, &storage, packed, known_kind);
-            self.masm.branch8_memory_imm(Condition::NotEqual, &storage, none, exit);
-            self.masm.bind(known_kind);
+            self.branch_unless_elements_kind(array, ElementsKind::Holey, exit);
         }
     }
 

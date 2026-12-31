@@ -100,3 +100,53 @@ describe("Array.prototype.push in JIT code", () => {
         expect(holey).toEqual([1, undefined, 3, 4, 5, 6]);
     });
 });
+
+test("push can grow holey storage or switch to sparse storage mid-call", () => {
+    function append(array) {
+        return array.push(4, 5, 6);
+    }
+
+    jit.prepare(append);
+    for (let i = 0; i < 10; ++i) append([1, , 3]);
+    expect(jit.compile(append)).toBe(jit.enabled);
+
+    for (const length of [3, 1024, 1000000, 0x7fffffff, 0x80000000]) {
+        const array = new Array(length);
+        expect(append(array)).toBe(length + 3);
+        expect(length - 1 in array).toBeFalse();
+        expect(array[length]).toBe(4);
+        expect(array[length + 1]).toBe(5);
+        expect(array[length + 2]).toBe(6);
+    }
+    const large = new Array(0xfffffffe);
+    expect(() => append(large)).toThrow(RangeError);
+    expect(large.length).toBe(0xffffffff);
+    expect(large[0xfffffffe]).toBe(4);
+    expect(large[0xffffffff]).toBe(5);
+    expect(large[0x100000000]).toBe(6);
+});
+
+test("pop returns undefined for holes and reads inherited properties", () => {
+    function pop(array) {
+        return array.pop();
+    }
+
+    jit.prepare(pop);
+    for (let i = 0; i < 10; ++i) pop([1, , 3]);
+    expect(jit.compile(pop)).toBe(jit.enabled);
+
+    const array = [1, , 3];
+    expect(pop(array)).toBe(3);
+    expect(pop(array)).toBeUndefined();
+    expect(pop(array)).toBe(1);
+    expect(array.length).toBe(0);
+
+    array.length = 0xffffffff;
+    expect(pop(array)).toBeUndefined();
+    expect(array.length).toBe(0xfffffffe);
+
+    array.length = 2;
+    Object.setPrototypeOf(array, { __proto__: Array.prototype, 1: "inherited" });
+    expect(pop(array)).toBe("inherited");
+    expect(array.length).toBe(1);
+});

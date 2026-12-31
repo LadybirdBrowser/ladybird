@@ -16,7 +16,8 @@ jit.compile(fill);
 // CHECK-PASS: graph building
 // CHECK: [[CHECKED:v[0-9]+]] = CheckAppendableArray ([[RECEIVER:v[0-9]+]], {{v[0-9]+}})
 // CHECK-NEXT: [[ARRAY:v[0-9]+]]:pointer = CellAddress ([[CHECKED]])
-// CHECK-NEXT: [[LENGTH:v[0-9]+]]:int32 = LoadElementsLength ([[ARRAY]])
+// CHECK-NEXT: [[SIZE:v[0-9]+]]:int32 = LoadElementsLength ([[ARRAY]])
+// CHECK-NEXT: [[LENGTH:v[0-9]+]]:int32 = CheckNonNegativeInt32 ([[SIZE]])
 // CHECK-NEXT: [[CAPACITY:v[0-9]+]]:int32 = LoadElementsCapacity ([[ARRAY]])
 // CHECK-NEXT: BranchIndexInBounds ([[LENGTH]], [[CAPACITY]]) -> [[ROOM:b[0-9]+]], [[GROW:b[0-9]+]]
 // CHECK: [[ROOM]] <- {{b[0-9]+}}:

@@ -855,7 +855,7 @@ impl<'a> GraphBuilder<'a, '_> {
         if arguments.is_empty()
             || arguments.len() > MAX_INLINE_PUSHED_VALUES
             || !self.may_speculate(ExitKind::SlowPath)
-            || (arguments.len() > 1 && !self.may_speculate(ExitKind::Overflow))
+            || !self.may_speculate(ExitKind::Overflow)
             || self.holds_virtual_arguments(*this_value)
             || arguments.iter().any(|value| self.holds_virtual_arguments(*value))
         {
@@ -875,16 +875,16 @@ impl<'a> GraphBuilder<'a, '_> {
         let receiver = self.emit_checked(Op::CheckAppendableArray, &[receiver, address], Some(Repr::Tagged));
         let array = self.cell_address(receiver);
         let length = self.emit(Op::LoadElementsLength, &[array], Some(Repr::Int32));
+        // Holey arrays may have a length of up to 2^32 - 1. Leave those above i32::MAX
+        // to the builtin, since appending can reach non-index keys and throw.
+        let length = self.emit_checked(Op::CheckNonNegativeInt32, &[length], Some(Repr::Int32));
         let capacity = self.emit(Op::LoadElementsCapacity, &[array], Some(Repr::Int32));
-        // NB: One value fits where the length is below the capacity, compared
-        //     unsigned so that lengths above i32::MAX (negative as int32
-        //     values) never fit. More values need that much room between
-        //     them, which only overflows for such lengths, and exits for them.
         let (room_condition, room_inputs) = if values.len() == 1 {
             (BranchCondition::IndexInBounds, &[length, capacity])
         } else {
-            let room = self.emit_checked(
-                Op::Int32Binary { op: BinaryOp::Sub },
+            // Capacity and length both fit in a non-negative int32, so their difference fits too.
+            let room = self.emit(
+                Op::Int32WrappingBinary { op: BinaryOp::Sub },
                 &[capacity, length],
                 Some(Repr::Int32),
             );
@@ -920,7 +920,7 @@ impl<'a> GraphBuilder<'a, '_> {
     /// Builds `array.pop()`, a `Call` whose callee is known to be
     /// `Array.prototype.pop`, for arrays that `Array.prototype.push` appends
     /// to without any observable step, and exits for anything else: an empty
-    /// array gives `undefined`, and packed elements give their last one,
+    /// array gives `undefined`, and dense elements give their last one,
     /// which the code takes where the runtime keeps the elements. Where it
     /// would give memory back, which it does for elements with a capacity
     /// above `RuntimeLayout::indexed_elements_max_cell_capacity` that keep a
@@ -965,7 +965,7 @@ impl<'a> GraphBuilder<'a, '_> {
             &[length, one],
             Some(Repr::Int32),
         );
-        // NB: The last element is below the capacity of packed elements, which is 0 without indexed storage.
+        // NB: Holey arrays may have a length greater than their capacity.
         let capacity = self.emit(Op::LoadElementsCapacity, &[array], Some(Repr::Int32));
         let new_length = self.branch_to_slow_path(
             &mut slow_paths,
@@ -1002,6 +1002,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let large = self.block;
         self.join_blocks(&[small, large]);
         let element = self.emit(Op::PopElement, &[array, new_length], Some(Repr::Tagged));
+        let element = self.emit(Op::EmptyToUndefined, &[element], Some(Repr::Tagged));
         self.finish(slow_paths, element, dst).map(Some)
     }
 
@@ -2400,23 +2401,6 @@ impl<'a> GraphBuilder<'a, '_> {
                 (Some(operand), HelperOperand::Primitive) => {
                     let value = self.inline_value(operand)?;
                     self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[value], false)
-                }
-                (Some(operand), HelperOperand::PackedElements) => {
-                    let value = self.inline_value(operand)?;
-                    self.branch_unless_elements_kind(&mut slow_paths, value, ElementsKind::Packed)
-                }
-                (Some(operand), HelperOperand::PackedArrayWithoutNamedProperties) => {
-                    let value = self.inline_value(operand)?;
-                    let object = self.branch_unless_elements_kind(&mut slow_paths, value, ElementsKind::Packed);
-                    let address = self.cell_address(object);
-                    self.embed(self.runtime.array_prototype);
-                    self.branch_to_slow_path(
-                        &mut slow_paths,
-                        BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties,
-                        &[address],
-                        true,
-                    );
-                    object
                 }
                 (Some(operand), HelperOperand::Int32 { .. }) => {
                     let value = self.inline_value(operand)?;

@@ -24,15 +24,6 @@ pub enum HelperOperand {
     /// A value that is not an object, as a tagged value. Objects take the
     /// slow path without a call of the helper.
     Primitive,
-    /// An object with packed indexed storage or none, and nothing that
-    /// interferes with indexed access (`ElementsKind::Packed`), as a tagged
-    /// value. Other values take the slow path without a call of the helper.
-    PackedElements,
-    /// Like `PackedElements`, an array whose shape has the realm's
-    /// `%Array.prototype%` as its prototype and no named properties, so that
-    /// it has no own constructor, as a tagged value. Other values take the
-    /// slow path without a call of the helper.
-    PackedArrayWithoutNamedProperties,
     /// An int32, as a `Repr::Int32`. Calls that pass no such argument pass
     /// `absent` instead, which the builtin treats the same, or else go to
     /// the slow path if there is none.
