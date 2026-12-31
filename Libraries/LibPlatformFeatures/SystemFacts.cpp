@@ -34,7 +34,7 @@ static JsonObject ffmpeg_to_json(FFmpegFacts const& facts)
     return object;
 }
 
-static JsonObject vaapi_decode_to_json(VAAPIDecodeFacts const& facts)
+static JsonObject bit_depths_to_json(DecodableBitDepths const& facts)
 {
     JsonObject object;
     object.set("decodes_8_bit"sv, facts.decodes_8_bit);
@@ -46,10 +46,26 @@ static JsonObject vaapi_to_json(VAAPIFacts const& facts)
 {
     JsonObject object;
     object.set("vendor"sv, facts.vendor);
-    object.set("h264"sv, vaapi_decode_to_json(facts.h264));
-    object.set("h265"sv, vaapi_decode_to_json(facts.h265));
-    object.set("vp9"sv, vaapi_decode_to_json(facts.vp9));
-    object.set("av1"sv, vaapi_decode_to_json(facts.av1));
+    object.set("h264"sv, bit_depths_to_json(facts.h264));
+    object.set("h265"sv, bit_depths_to_json(facts.h265));
+    object.set("vp9"sv, bit_depths_to_json(facts.vp9));
+    object.set("av1"sv, bit_depths_to_json(facts.av1));
+    return object;
+}
+
+static JsonObject direct3d_to_json(Direct3DFacts const& facts)
+{
+    JsonObject object;
+    object.set("vendor_id"sv, facts.vendor_id);
+    object.set("device_id"sv, facts.device_id);
+    object.set("device_name"sv, facts.device_name);
+    object.set("driver_version"sv, facts.driver_version);
+    object.set("is_software_rasterizer"sv, facts.is_software_rasterizer);
+    object.set("shares_memory_with_cpu"sv, facts.shares_memory_with_cpu);
+    object.set("h264"sv, bit_depths_to_json(facts.h264));
+    object.set("h265"sv, bit_depths_to_json(facts.h265));
+    object.set("vp9"sv, bit_depths_to_json(facts.vp9));
+    object.set("av1"sv, bit_depths_to_json(facts.av1));
     return object;
 }
 
@@ -129,6 +145,8 @@ JsonObject SystemFacts::to_json() const
     }
     if (vaapi.has_value())
         object.set("vaapi"sv, vaapi_to_json(*vaapi));
+    if (direct3d.has_value())
+        object.set("direct3d"sv, direct3d_to_json(*direct3d));
     if (bundled_ffmpeg.has_value())
         object.set("bundled_ffmpeg"sv, ffmpeg_to_json(*bundled_ffmpeg));
     if (system_ffmpeg.has_value())
@@ -192,9 +210,9 @@ static ErrorOr<FFmpegFacts> ffmpeg_from_json(JsonObject const& object)
     return facts;
 }
 
-static ErrorOr<VAAPIDecodeFacts> vaapi_decode_from_json(JsonObject const& object)
+static ErrorOr<DecodableBitDepths> bit_depths_from_json(JsonObject const& object)
 {
-    VAAPIDecodeFacts facts;
+    DecodableBitDepths facts;
     facts.decodes_8_bit = TRY(read_bool(object, "decodes_8_bit"sv));
     facts.decodes_10_bit = TRY(read_bool(object, "decodes_10_bit"sv));
     return facts;
@@ -204,10 +222,26 @@ static ErrorOr<VAAPIFacts> vaapi_from_json(JsonObject const& object)
 {
     VAAPIFacts facts;
     facts.vendor = TRY(read_string(object, "vendor"sv));
-    facts.h264 = TRY(vaapi_decode_from_json(*TRY(read_object(object, "h264"sv))));
-    facts.h265 = TRY(vaapi_decode_from_json(*TRY(read_object(object, "h265"sv))));
-    facts.vp9 = TRY(vaapi_decode_from_json(*TRY(read_object(object, "vp9"sv))));
-    facts.av1 = TRY(vaapi_decode_from_json(*TRY(read_object(object, "av1"sv))));
+    facts.h264 = TRY(bit_depths_from_json(*TRY(read_object(object, "h264"sv))));
+    facts.h265 = TRY(bit_depths_from_json(*TRY(read_object(object, "h265"sv))));
+    facts.vp9 = TRY(bit_depths_from_json(*TRY(read_object(object, "vp9"sv))));
+    facts.av1 = TRY(bit_depths_from_json(*TRY(read_object(object, "av1"sv))));
+    return facts;
+}
+
+static ErrorOr<Direct3DFacts> direct3d_from_json(JsonObject const& object)
+{
+    Direct3DFacts facts;
+    facts.vendor_id = TRY(read_u32(object, "vendor_id"sv));
+    facts.device_id = TRY(read_u32(object, "device_id"sv));
+    facts.device_name = TRY(read_string(object, "device_name"sv));
+    facts.driver_version = TRY(read_string(object, "driver_version"sv));
+    facts.is_software_rasterizer = TRY(read_bool(object, "is_software_rasterizer"sv));
+    facts.shares_memory_with_cpu = TRY(read_bool(object, "shares_memory_with_cpu"sv));
+    facts.h264 = TRY(bit_depths_from_json(*TRY(read_object(object, "h264"sv))));
+    facts.h265 = TRY(bit_depths_from_json(*TRY(read_object(object, "h265"sv))));
+    facts.vp9 = TRY(bit_depths_from_json(*TRY(read_object(object, "vp9"sv))));
+    facts.av1 = TRY(bit_depths_from_json(*TRY(read_object(object, "av1"sv))));
     return facts;
 }
 
@@ -256,6 +290,8 @@ ErrorOr<SystemFacts> SystemFacts::from_json(JsonObject const& object)
     }
     if (object.has("vaapi"sv))
         facts.vaapi = TRY(vaapi_from_json(*TRY(read_object(object, "vaapi"sv))));
+    if (object.has("direct3d"sv))
+        facts.direct3d = TRY(direct3d_from_json(*TRY(read_object(object, "direct3d"sv))));
     if (object.has("bundled_ffmpeg"sv))
         facts.bundled_ffmpeg = TRY(ffmpeg_from_json(*TRY(read_object(object, "bundled_ffmpeg"sv))));
     if (object.has("system_ffmpeg"sv))

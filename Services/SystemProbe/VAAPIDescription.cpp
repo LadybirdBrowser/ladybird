@@ -7,7 +7,7 @@
 #include <LibMediaCodecs/VAAPI/VAAPIDisplay.h>
 #include <SystemProbe/VAAPIDescription.h>
 
-static PlatformFeatures::VAAPIDecodeFacts describe_codec(Media::VAAPIDisplay const& display, Media::CodecID codec_id)
+static PlatformFeatures::DecodableBitDepths describe_codec(Media::VAAPIDisplay const& display, Media::CodecID codec_id)
 {
     return {
         .decodes_8_bit = display.decodes(codec_id, 8),
