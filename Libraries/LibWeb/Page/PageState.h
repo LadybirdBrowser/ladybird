@@ -72,7 +72,6 @@ void web_page_set_has_picture_in_picture_support(GC::ForeignCell&, bool has_supp
 void web_page_did_open_picture_in_picture_window(GC::ForeignCell&, Gfx::IntSize const& window_size);
 void web_page_picture_in_picture_window_did_resize(GC::ForeignCell&, Gfx::IntSize const& window_size);
 void web_page_picture_in_picture_window_did_close(GC::ForeignCell&, bool pause_video);
-void web_picture_in_picture_run_unloading_cleanup_steps(DOM::Document&);
 
 // Defined in Bindings/Rust/src/page/media_elements.rs.
 bool web_html_document_is_playing_audio(DOM::Document&);
@@ -84,10 +83,8 @@ void web_page_unregister_video_sinks(GC::ForeignCell&);
 
 // Defined in Bindings/Rust/src/page/notifications.rs.
 void web_page_receive_notification_report(GC::ForeignCell&, u64 id, Page::NotificationReport);
-void web_page_abandon_notifications_of(DOM::Document&);
 
 // Defined in Bindings/Rust/src/page/translation.rs.
-void web_page_did_completely_load_document(DOM::Document&);
 void web_page_start_translation(GC::ForeignCell&, ReadonlyBytes source_language, ReadonlyBytes target_language);
 void web_page_stop_translation(GC::ForeignCell&);
 TranslationLanguageSampleABI web_page_translation_language_sample(GC::ForeignCell&);

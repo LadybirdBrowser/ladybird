@@ -144,8 +144,13 @@ void document_is_ready_for_scripts(DOM::Document& document)
 }
 
 // https://w3c.github.io/webdriver-bidi/#event-script-realmDestroyed
-void unloading_document_cleanup_steps(DOM::Document& document)
+// NB: Bindings/Rust/src/html/document_lifecycle.rs calls this.
+extern "C" void web_webdriver_bidi_unloading_document_cleanup_steps(DOM::Document&);
+void web_webdriver_bidi_unloading_document_cleanup_steps(DOM::Document& document)
 {
+    if (!is_active())
+        return;
+
     auto& settings = document.relevant_settings_object();
 
     // 1. Let related navigables be an empty set.

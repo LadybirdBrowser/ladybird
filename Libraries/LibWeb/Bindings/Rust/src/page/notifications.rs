@@ -13,7 +13,6 @@ use std::collections::HashMap;
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 
 use super::state::{PageState, PageStateRef};
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::interface::Ref;
 use crate::dom::document::CppDocument;
 use crate::notifications_api::notification::Notification;
@@ -63,13 +62,10 @@ pub extern "C" fn web_page_receive_notification_report(page: PageStateRef, id: u
 
 /// The document, whose script created notifications, is gone: Their objects can't get events any more, and the UI
 /// process hears that, so a later click opens the site instead.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_abandon_notifications_of(document: &LentCppCell<cpp_class::Document>) {
-    let vm = Vm::of_this_thread();
-    let document = CppDocument::from_lent(document);
+pub(crate) fn abandon_notifications_of(vm: &Vm, document: &CppDocument) {
     let abandoned = MarkedVec::new(vm);
-    for notification in PageState::of_document(&document).notifications.list.borrow().values() {
-        if notification.is_of_document(&document) {
+    for notification in PageState::of_document(document).notifications.list.borrow().values() {
+        if notification.is_of_document(document) {
             abandoned.push(*notification);
         }
     }

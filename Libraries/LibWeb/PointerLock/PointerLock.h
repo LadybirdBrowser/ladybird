@@ -33,7 +33,6 @@ WEB_API void lose_pointer_lock(Page&);
 
 // Pointer lock must be exited if the pointer-lock target becomes disconnected.
 void removing_steps(DOM::Element&);
-void unloading_cleanup_steps(DOM::Document&);
 
 // When pointer lock is enabled clientX, clientY, screenX, and screenY must hold constant values as if the pointer did not
 // move at all once pointer lock was entered.

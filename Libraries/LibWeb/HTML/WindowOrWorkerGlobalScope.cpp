@@ -49,13 +49,6 @@
 
 namespace Web::HTML {
 
-extern "C" {
-// Defined in Bindings/Rust/src/html/exports.rs.
-void web_rust_event_source_forcibly_close_all(EnvironmentSettingsObject&);
-// Defined in Bindings/Rust/src/indexed_db/exports.rs.
-void web_rust_indexed_db_close_all_connections(EnvironmentSettingsObject&);
-}
-
 static Compositor::CompositorHost* compositor_host_for(EnvironmentSettingsObject& settings_object)
 {
     Page* page = nullptr;
@@ -124,20 +117,9 @@ void web_html_end_image_decode_for_image_bitmap(GC::Cell* token)
     end_rendering_pending_operation(token);
 }
 
-void forcibly_close_all_event_sources(EnvironmentSettingsObject& global_settings_object)
-{
-    web_rust_event_source_forcibly_close_all(global_settings_object);
-}
-
-void close_all_idb_connections(EnvironmentSettingsObject& global_settings_object)
-{
-    web_rust_indexed_db_close_all_connections(global_settings_object);
-}
-
 extern "C" {
 // Defined in Bindings/Rust/src/html/window_or_worker_global_scope.rs.
 bool web_html_has_pending_activity(EnvironmentSettingsObject&, DOM::EventTarget const&);
-void web_html_clear_objects_with_pending_activity(EnvironmentSettingsObject&);
 }
 
 bool has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget const& event_target)
@@ -145,28 +127,12 @@ bool has_pending_activity(EnvironmentSettingsObject& global_settings_object, DOM
     return web_html_has_pending_activity(global_settings_object, event_target);
 }
 
-void clear_objects_with_pending_activity(EnvironmentSettingsObject& global_settings_object)
+// Defined in Bindings/Rust/src/html/document_lifecycle.rs.
+extern "C" void web_html_run_closing_steps_of_worker(EnvironmentSettingsObject&);
+
+void run_closing_steps_of_worker(EnvironmentSettingsObject& global_settings_object)
 {
-    web_html_clear_objects_with_pending_activity(global_settings_object);
-}
-
-// Defined in Bindings/Rust/src/web_sockets/web_socket.rs.
-extern "C" bool web_web_socket_make_disappear_all(EnvironmentSettingsObject&);
-
-AffectedAnyWebSockets make_disappear_all_web_sockets(EnvironmentSettingsObject& global_settings_object)
-{
-    // NB: The WebSockets of the realm are in Rust, which makes them disappear.
-    if (web_web_socket_make_disappear_all(global_settings_object))
-        return AffectedAnyWebSockets::Yes;
-    return AffectedAnyWebSockets::No;
-}
-
-// Defined in Bindings/Rust/src/html/timers.rs.
-extern "C" void web_html_clear_map_of_active_timers(EnvironmentSettingsObject&);
-
-void clear_map_of_active_timers(EnvironmentSettingsObject& global_settings_object)
-{
-    web_html_clear_map_of_active_timers(global_settings_object);
+    web_html_run_closing_steps_of_worker(global_settings_object);
 }
 
 static bool s_experimental_interfaces_exposed = false;

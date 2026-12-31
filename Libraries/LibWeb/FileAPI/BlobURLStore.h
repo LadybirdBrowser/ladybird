@@ -39,12 +39,10 @@ Optional<URL::Origin> blob_url_entry_origin(Page&, URL::URL const&);
 Optional<BlobURLEntry const&> local_blob_url_entry(URL::URL const&);
 Optional<Utf16String> add_url_for_blob_of_revoked_url(DOM::Document&, URL::URL const&);
 
-void run_unloading_cleanup_steps(GC::Ref<DOM::Document>);
-
 // The store is tied to the heap of the agent that goes away.
 void forget_blob_url_store_of_this_agent();
 
-// The steps of run_unloading_cleanup_steps() after the first, which a worker that closes runs for its own environment.
+// The unloading document cleanup steps after the first, which a worker that closes runs for its own environment.
 WEB_API void remove_entries_of_environment(HTML::EnvironmentSettingsObject&, Page&);
 
 }

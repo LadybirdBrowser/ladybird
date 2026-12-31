@@ -69,8 +69,6 @@
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/FetchRecord.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
-#include <LibWeb/FileAPI/BlobURLStore.h>
-#include <LibWeb/FileSystem/Locks.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
@@ -107,7 +105,6 @@
 #include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
-#include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Navigation.h>
 #include <LibWeb/HTML/NavigationParams.h>
@@ -120,7 +117,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HighResolutionTime/Performance.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
@@ -131,8 +127,6 @@
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
-#include <LibWeb/MediaCapture/MediaDevices.h>
-#include <LibWeb/MediaSession/MediaSession.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/NavigationTiming/PerformanceNavigationTiming.h>
 #include <LibWeb/Page/EventHandler.h>
@@ -146,7 +140,6 @@
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/Timer.h>
-#include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/ResourceTiming/PerformanceResourceTiming.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/TagNames.h>
@@ -160,7 +153,6 @@
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
-#include <LibWeb/WebLocks/AbstractOperations.h>
 #include <LibWebCommon/Bindings/CSS.h>
 #include <LibWebCommon/Bindings/Document.h>
 #include <LibWebCommon/CSS/SystemColor.h>
@@ -189,12 +181,6 @@ void web_rust_update_document_for_history_step_application(Document*, HTML::Sess
 // Defined in Bindings/Rust/src/paint_timing/paint_timing.rs.
 bool web_rust_paint_timing_has_reported_paint(Document const&, bool contentful);
 
-// Defined in Bindings/Rust/src/html/timers.rs.
-void web_html_window_timers_document_visibility_state_changed(HTML::Window&);
-
-// Defined in Bindings/Rust/src/web_rtc/agent.rs.
-void web_rust_rtc_close_peer_connections(HTML::EnvironmentSettingsObject&);
-
 // Defined in Bindings/Rust/src/css/document_media_query_lists.rs.
 void web_media_query_lists_evaluate_and_report_changes(DOM::Document*);
 // Defined in Bindings/Rust/src/html/history.rs.
@@ -205,7 +191,6 @@ bool web_rust_document_resize_observers_gather_active_observations_at_depth(GC::
 bool web_rust_document_resize_observers_has_active_observations(GC::ForeignCell*);
 bool web_rust_document_resize_observers_has_skipped_observations(GC::ForeignCell*);
 size_t web_rust_document_resize_observers_broadcast_active_observations(GC::ForeignCell*);
-void web_rust_document_resize_observers_document_was_destroyed(GC::ForeignCell*);
 
 // Defined in Bindings/Rust/src/intersection_observer/document_intersection_observers.rs.
 bool web_rust_document_intersection_observers_has_observers(GC::ForeignCell*);
@@ -218,7 +203,6 @@ void web_rust_document_intersection_observers_collect(void* observers, void* col
 // Defined in Bindings/Rust/src/view_transition/document_view_transitions.rs.
 bool web_rust_document_has_active_view_transition(Document const&);
 void web_rust_document_perform_pending_transition_operations(Document const&);
-void web_rust_document_view_transition_page_visibility_change_steps(Document const&);
 void web_rust_document_update_view_transition_pseudo_element_styles(Document const&);
 }
 
@@ -2337,7 +2321,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         navigable()->page().client().page_did_change_hosted_navigable_state(navigable()->id(), navigable()->hosted_state());
         return;
     case ReportCompletelyFinishedLoading:
-        web_page_did_completely_load_document(*this);
         navigable()->page().client().page_did_completely_finish_loading(navigable()->id(), *this);
         return;
     case TellObserversDocumentCompletelyLoaded:
@@ -2356,39 +2339,14 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         did_stop_being_active_document_in_navigable();
         return;
 
-    case ForciblyCloseAllEventSources:
-        HTML::forcibly_close_all_event_sources(relevant_settings_object());
-        return;
-    case ClearMapOfActiveTimers:
-        HTML::clear_map_of_active_timers(relevant_settings_object());
-        return;
-    case CloseConnections:
-        HTML::close_all_idb_connections(relevant_settings_object());
-        web_rust_rtc_close_peer_connections(relevant_settings_object());
-        return;
-    case ClearObjectsWithPendingActivity:
-        HTML::clear_objects_with_pending_activity(relevant_settings_object());
-        return;
-    case RunUnloadingCleanupStepsOfOtherSpecifications:
-        run_unloading_cleanup_steps_of_other_specifications();
-        return;
-
     case RenderingPendingDocumentChanged:
         rendering_pending_document_changed(*this);
-        return;
-    case RunViewTransitionPageVisibilityChangeSteps:
-        web_rust_document_view_transition_page_visibility_change_steps(*this);
         return;
     case RunPageVisibilityChangeSteps:
         notify_each_document_observer([&](auto const& document_observer) {
             return document_observer.document_visibility_state_observer();
         },
             visibility_state());
-        return;
-    case RunPageVisibilityChangeStepsForTimers:
-        // See Bindings/Rust/src/html/timers.rs.
-        if (auto window = this->window(); window && &window->associated_document() == this)
-            web_html_window_timers_document_visibility_state_changed(*window);
         return;
     case ResumeRendering:
         set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
@@ -2403,11 +2361,9 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         WebExtensions::document_is_going_away(*this);
         WebExtensions::document_stopped_being_active(*this);
 
-        MediaSession::web_media_session_document_became_inactive(*this);
         page().client().page_did_cancel_web_authentication_requests_of_document(id());
         return;
     case StopActivity:
-        web_page_abandon_notifications_of(*this);
         if (auto find_in_page_session = m_page->find_in_page_session())
             web_page_find_in_page_forget_document(find_in_page_session.ptr(), this);
         stop_compositor_animation_timers();
@@ -2416,10 +2372,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         notify_each_document_observer([&](auto const& document_observer) {
             return document_observer.document_became_inactive();
         });
-        return;
-    case DisentanglePorts:
-        if (auto window = this->window(); window && &window->associated_document() == this)
-            HTML::MessagePort::disentangle_ports_of_environment(window->relevant_settings_object());
         return;
     case TearDownRendering:
         tear_down_layout_tree();
@@ -2432,10 +2384,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         HTML::main_thread_event_loop().task_queue().remove_tasks_matching([this](auto& task) {
             return task.document() == this && !task.is_kept_while_unrunnable();
         });
-        return;
-    case TellResizeObserversDocumentWasDestroyed:
-        if (m_document_core.resize_observers)
-            web_rust_document_resize_observers_document_was_destroyed(m_document_core.resize_observers.ptr());
         return;
     case DestroyNavigablesOfContainers:
         destroy_navigables_of_containers();
@@ -2487,27 +2435,6 @@ bool Document::answer_lifecycle_query(RustFFI::DocumentLifecycleQuery query) con
     }
     }
     VERIFY_NOT_REACHED();
-}
-
-void Document::run_unloading_cleanup_steps_of_other_specifications()
-{
-    FileAPI::run_unloading_cleanup_steps(*this);
-    fully_exit_fullscreen();
-    PointerLock::unloading_cleanup_steps(*this);
-    FileSystem::run_unloading_cleanup_steps(*this);
-    web_picture_in_picture_run_unloading_cleanup_steps(*this);
-    WebLocks::run_unloading_cleanup_steps(*this);
-
-    // https://w3c.github.io/mediacapture-main/#dfn-stop-all-sources
-    // The User Agent MUST stop all sources of a globalObject in the following conditions:
-    // 1. If globalObject is a Window object and the unloading document cleanup steps are executed for its associated
-    //    document.
-    if (auto media_devices = this->window() ? this->window()->media_devices_if_created() : nullptr)
-        media_devices->stop_all_sources();
-
-    // https://w3c.github.io/webdriver-bidi/#event-script-realmDestroyed
-    if (WebDriver::BiDi::is_active())
-        WebDriver::BiDi::unloading_document_cleanup_steps(*this);
 }
 
 void Document::destroy_navigables_of_containers()
@@ -2714,8 +2641,6 @@ bool Document::is_allowed_to_use_feature(PolicyControlledFeature feature) const
 
 void Document::did_stop_being_active_document_in_navigable()
 {
-    MediaSession::web_media_session_document_became_inactive(*this);
-
     stop_compositor_animation_timers();
     tear_down_layout_tree();
     WebExtensions::document_stopped_being_active(*this);
@@ -4002,11 +3927,6 @@ void web_dom_document_viewport_and_page_facts(Node* node, ViewportAndPageFacts* 
     facts->viewport_y = viewport.y().raw_value();
     facts->viewport_width = viewport.width().raw_value();
     facts->viewport_height = viewport.height().raw_value();
-}
-
-bool web_dom_document_make_disappear_all_web_sockets(Node* document)
-{
-    return HTML::make_disappear_all_web_sockets(as<Document>(*document).relevant_settings_object()) == HTML::AffectedAnyWebSockets::Yes;
 }
 
 bool web_dom_document_cancel_navigation_fetch(Node* document)

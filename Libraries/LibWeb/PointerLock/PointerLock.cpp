@@ -21,7 +21,6 @@ void web_rust_pointer_lock_release(u64 page_id);
 void web_rust_pointer_lock_handle_response(u64 page_id, u8 response);
 void web_rust_pointer_lock_lost(u64 page_id);
 void web_rust_pointer_lock_removing_steps(u64 page_id);
-void web_rust_pointer_lock_unloading_cleanup_steps(u64 page_id, DOM::Document*);
 DOM::Element* web_rust_pointer_lock_locked_pointer(u64 page_id, double* screen_x, double* screen_y, double* visual_viewport_x, double* visual_viewport_y);
 
 u64 web_pointer_lock_page_id(DOM::Document*);
@@ -103,11 +102,6 @@ void lose_pointer_lock(Page& page)
 void removing_steps(DOM::Element& element)
 {
     web_rust_pointer_lock_removing_steps(page_id_of(element.document().page()));
-}
-
-void unloading_cleanup_steps(DOM::Document& document)
-{
-    web_rust_pointer_lock_unloading_cleanup_steps(page_id_of(document.page()), &document);
 }
 
 Optional<LockedPointer> locked_pointer(Page const& page)

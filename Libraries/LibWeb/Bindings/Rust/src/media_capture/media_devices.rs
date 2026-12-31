@@ -2339,7 +2339,7 @@ impl MediaDevices {
     }
 
     // https://w3c.github.io/mediacapture-main/#dfn-stop-all-sources
-    fn stop_all_sources(&self) {
+    pub(crate) fn stop_all_sources(&self) {
         // 1. For each MediaStreamTrack object track whose relevant global object is globalObject, set track's
         //    [[ReadyState]] to "ended".
         // 2. If globalObject is a Window, then for each source in globalObject's associated
@@ -2690,9 +2690,4 @@ pub extern "C" fn web_rust_media_devices_track_source_ended(media_devices: &Inte
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_media_devices_system_focus_changed(media_devices: &InterfaceCell) {
     MediaDevices::system_focus_changed(media_devices.object(), Vm::of_this_thread());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_devices_stop_all_sources(media_devices: &InterfaceCell) {
-    media_devices.implementation::<MediaDevices>().stop_all_sources();
 }

@@ -138,7 +138,7 @@ impl CppDocument {
     }
 
     // https://drafts.csswg.org/css-view-transitions-1/#view-transition-page-visibility-change-steps
-    fn view_transition_page_visibility_change_steps(&self, vm: &Vm) {
+    pub(crate) fn view_transition_page_visibility_change_steps(&self, vm: &Vm) {
         // The view transition page-visibility change steps given Document document are:
 
         // 1. Queue a global task on the DOM manipulation task source, given document’s relevant global object, to
@@ -259,13 +259,6 @@ pub extern "C" fn web_rust_document_has_active_view_transition(document: &LentCp
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_document_perform_pending_transition_operations(document: &LentCppCell<cpp_class::Document>) {
     CppDocument::from_lent(document).perform_pending_transition_operations(Vm::of_this_thread());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_document_view_transition_page_visibility_change_steps(
-    document: &LentCppCell<cpp_class::Document>,
-) {
-    CppDocument::from_lent(document).view_transition_page_visibility_change_steps(Vm::of_this_thread());
 }
 
 /// Skips the active view transition of the document, if it has one, as its document element is about to be removed.

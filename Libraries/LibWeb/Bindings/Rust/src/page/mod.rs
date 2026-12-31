@@ -11,7 +11,7 @@ pub(crate) mod fullscreen;
 pub(crate) mod geolocation;
 pub(crate) mod media_context_menu;
 pub(crate) mod media_elements;
-mod notifications;
+pub(crate) mod notifications;
 #[expect(clippy::module_inception, reason = "it mirrors Page/Page.h")]
 pub(crate) mod page;
 pub(crate) mod page_client;
@@ -20,7 +20,7 @@ pub(crate) mod platform_image;
 pub(crate) mod pointers;
 pub(crate) mod state;
 pub(crate) mod text_services;
-mod translation;
+pub(crate) mod translation;
 
 use libjs_rust::api::Vm;
 use libweb_rust::page::PageHooks;

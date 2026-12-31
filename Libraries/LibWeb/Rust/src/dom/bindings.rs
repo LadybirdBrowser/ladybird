@@ -2277,6 +2277,11 @@ pub fn follow_document(
     DocumentFollower::new(&mut main_thread, document, steps)
 }
 
+/// Whether the Window of the document goes on to be that of another document once this one is unloaded.
+pub fn document_window_is_taken_over_after_unload(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    node(cx, this).document_core().window_is_taken_over_after_unload()
+}
+
 pub fn set_document_is_not_page_showing(cx: impl OnMainThread, this: &NodeCell) {
     node(cx, this)
         .document_core()

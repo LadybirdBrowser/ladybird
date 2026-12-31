@@ -7,7 +7,7 @@
 //! WebRTC, https://w3c.github.io/webrtc-pc/, and WebRTC Encoded Transform,
 //! https://w3c.github.io/webrtc-encoded-transform/
 
-mod agent;
+pub(crate) mod agent;
 mod frame_source_log;
 mod helper_connection;
 pub(crate) mod key_frame_request_event;

@@ -311,11 +311,10 @@ pub extern "C" fn web_rust_document_resize_observers_broadcast_active_observatio
     unsafe { observers_from_abi(observers) }.broadcast_active_resize_observations(vm)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_document_resize_observers_document_was_destroyed(observers: *mut c_void) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The document lends its live resize observers.
-    let resize_observers = unsafe { observers_from_abi(observers) };
+pub(crate) fn document_was_destroyed(vm: &Vm, document: &CppDocument) {
+    let Some(resize_observers) = resize_observers_of(document) else {
+        return;
+    };
     let observers = resize_observers.live_observers(vm);
     for index in 0..observers.len() {
         let observer = observers.get(index).expect("the index is in bounds");

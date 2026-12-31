@@ -53,8 +53,9 @@ use crate::html::structured_serialize::transfer_data_holder::{TransferDataHolder
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::window;
 use crate::html::{
-    close_watcher, custom_element_registry, embedded_content, file_input, form_submission, html_image_element,
-    html_link_element, html_media_element, html_script_element, microtask_queue, preload_entry, shared_responses,
+    close_watcher, custom_element_registry, document_lifecycle, embedded_content, file_input, form_submission,
+    html_image_element, html_link_element, html_media_element, html_script_element, microtask_queue, preload_entry,
+    shared_responses,
 };
 use crate::page;
 use crate::page::pointers;
@@ -212,15 +213,6 @@ pub unsafe extern "C" fn web_rust_message_port_transfer_receiving_steps(
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_message_port_disentangle_ports_of_environment(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) {
-    let vm = settings_object.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
-    MessagePort::disentangle_ports_of_realm(vm, realm);
-}
-
 unsafe extern "C" {
     /// Creates the VM of the calling thread, which has none, whose heap becomes the default heap of the thread, and
     /// hands out a reference to it. Defined in LibJS/Runtime/VM.cpp.
@@ -240,6 +232,7 @@ pub extern "C" fn web_rust_create_agent_vm() {
         close_watchers: close_watcher::HOOKS,
         custom_elements: custom_element_registry::HOOKS,
         discard_speculative_preloads: preload_entry::discard_speculative_preloads,
+        document_lifecycle: document_lifecycle::HOOKS,
         embedded_content: embedded_content::HOOKS,
         events: event_hooks::HOOKS,
         fetch_a_style_sheet_import: crate::css::style_sheet_import::fetch_an_import,
@@ -441,14 +434,4 @@ pub extern "C" fn web_rust_event_source_process_response_end_of_body(
         CppResponseView::from_lent(response),
     );
     EventSource::process_event_source_end_of_body(event_source, vm, response);
-}
-
-/// https://html.spec.whatwg.org/multipage/server-sent-events.html#concept-eventsource-forcibly-close
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_event_source_forcibly_close_all(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) {
-    let vm = settings.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    EventSource::forcibly_close_all(vm, realm);
 }

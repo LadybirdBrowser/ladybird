@@ -108,10 +108,12 @@ void remove_entry_from_blob_url_store(URL::URL const& url)
 }
 
 // https://w3c.github.io/FileAPI/#lifeTime
-void run_unloading_cleanup_steps(GC::Ref<DOM::Document> document)
+// NB: Bindings/Rust/src/html/document_lifecycle.rs calls this.
+extern "C" void web_file_api_run_unloading_cleanup_steps(DOM::Document&);
+void web_file_api_run_unloading_cleanup_steps(DOM::Document& document)
 {
     // 1.  Let environment be the Document's relevant settings object.
-    remove_entries_of_environment(document->relevant_settings_object(), document->page());
+    remove_entries_of_environment(document.relevant_settings_object(), document.page());
 }
 
 void remove_entries_of_environment(HTML::EnvironmentSettingsObject& environment, Page& page)

@@ -52,14 +52,7 @@ void WorkerHost::terminate()
 // https://whatpr.org/html/12837/workers.html#run-a-worker-from-a-main-script-response
 void WorkerHost::run_closing_steps()
 {
-    // 16. Clear the worker global scope's map of active timers.
-    Web::HTML::clear_map_of_active_timers(Web::HTML::relevant_settings_object(*m_worker_global_scope));
-
-    // NB: The connection of an EventSource goes with the worker.
-    Web::HTML::forcibly_close_all_event_sources(Web::HTML::relevant_settings_object(*m_worker_global_scope));
-
-    // 17. Disentangle all the ports in the list of the worker's ports.
-    Web::HTML::MessagePort::disentangle_ports_of_environment(Web::HTML::relevant_settings_object(*m_worker_global_scope));
+    Web::HTML::run_closing_steps_of_worker(Web::HTML::relevant_settings_object(*m_worker_global_scope));
 
     // 18. Empty worker global scope's owner set.
     m_worker_global_scope->clear_owner_set();

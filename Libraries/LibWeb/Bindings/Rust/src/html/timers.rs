@@ -20,7 +20,7 @@ use libjs_rust::api::{
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, relevant_settings_object, settings_object_of_realm,
 };
@@ -1111,29 +1111,21 @@ fn invoke_timer_handler(
 }
 
 /// Clears the map of active timers of the global of the settings object, as its document is destroyed or its worker
-/// closes, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_clear_map_of_active_timers(
-    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) {
-    let vm = global_settings_object.vm();
-    let settings_object = CppEnvironmentSettingsObject::from_lent(global_settings_object);
-    if let Some(timers) = timers_of_settings_object_if_any(vm, &settings_object) {
+/// closes.
+pub(super) fn clear_map_of_active_timers(vm: &Vm, settings_object: &CppEnvironmentSettingsObject) {
+    if let Some(timers) = timers_of_settings_object_if_any(vm, settings_object) {
         timers.clear_map_of_active_timers(vm);
     }
 }
 
 /// The page visibility change steps for the timers of the Window, as the visibility state of its associated Document
-/// changes, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_window_timers_document_visibility_state_changed(window: &LentCppCell<cpp_class::Window>) {
-    let vm = window.vm();
-    let window = CppWindow::from_lent(window);
-    let timers = match timers_of_window_if_any(vm, &window) {
+/// changes.
+pub(super) fn document_visibility_state_changed(vm: &Vm, window: &CppWindow) {
+    let timers = match timers_of_window_if_any(vm, window) {
         Some(timers) => timers,
         // NB: A document that hides starts its grace period whether or not it has used timers yet, so a Window that
         //     has none gets them as its document hides.
-        None if document_state_of(&window).hidden => timers_of(vm, window.realm().global_object()),
+        None if document_state_of(window).hidden => timers_of(vm, window.realm().global_object()),
         None => return,
     };
     GlobalTimers::document_visibility_state_changed(timers, vm);

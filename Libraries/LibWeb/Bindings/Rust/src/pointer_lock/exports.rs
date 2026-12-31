@@ -13,9 +13,8 @@ use libjs_rust::api::Vm;
 
 use super::{
     handle_lock_request_response, lose_pointer_lock, pointer_lock_state, pointer_lock_target, release_pointer_lock,
-    removing_steps, unloading_cleanup_steps,
+    removing_steps,
 };
-use crate::bindings::dom_node::DomNode;
 
 /// https://w3c.github.io/pointerlock/#dfn-pointer-lock-target
 #[unsafe(no_mangle)]
@@ -45,18 +44,6 @@ pub extern "C" fn web_rust_pointer_lock_lost(page_id: u64) {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_pointer_lock_removing_steps(page_id: u64) {
     removing_steps(Vm::of_this_thread(), page_id);
-}
-
-/// Exits pointer lock if the pointer-lock target is in the document.
-///
-/// # Safety
-///
-/// The pointer must be a live Document.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_pointer_lock_unloading_cleanup_steps(page_id: u64, document: *mut c_void) {
-    // SAFETY: The caller passes a live Document.
-    let document = unsafe { DomNode::from_ptr(document) }.expect("a document is passed");
-    unloading_cleanup_steps(Vm::of_this_thread(), page_id, document);
 }
 
 /// The pointer-lock target of the page, with the position of its locked pointer, or null if the pointer is not locked.

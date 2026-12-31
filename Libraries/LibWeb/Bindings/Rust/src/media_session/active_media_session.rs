@@ -27,7 +27,6 @@ use super::media_metadata::{MediaImage, MediaMetadata};
 use super::media_session::{
     MediaSession, MediaSessionAction, MediaSessionActionDetails, MediaSessionPlaybackState, PositionState,
 };
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, realm_of_node_document, with_temporary_execution_context};
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task};
@@ -311,11 +310,8 @@ pub(crate) fn media_element_finalized(page: PageStateRef, vm: &Vm, element: i64)
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_media_session_document_became_inactive(document: &LentCppCell<cpp_class::Document>) {
-    let vm = document.vm();
-    let document = CppDocument::from_lent(document);
-    let page = PageState::of_document(&document);
+pub(crate) fn document_became_inactive(vm: &Vm, document: &CppDocument) {
+    let page = PageState::of_document(document);
     let document_id = unique_id_of(on_main_thread(vm), document.cell());
     page.active_media_session
         .controlled_elements

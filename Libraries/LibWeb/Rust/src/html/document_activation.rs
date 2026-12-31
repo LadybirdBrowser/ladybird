@@ -15,7 +15,7 @@
 use libhttp_rust::cache::CacheMode;
 
 use super::document_lifecycle::DocumentLifecycleOperation as Operation;
-use super::document_lifecycle::run;
+use super::document_lifecycle::{hooks, run};
 use super::event_loop::task::TaskSource;
 use super::event_loop::task::queue_a_global_task;
 use super::navigable_container::content_navigable_completely_finished_loading;
@@ -135,6 +135,7 @@ pub(crate) fn completely_finish_loading(main_thread: &mut MainThread<'_>, docume
         content_navigable_completely_finished_loading(main_thread, container);
     }
 
+    (hooks(main_thread).did_completely_finish_loading)(document.cell());
     run(main_thread, document, Operation::ReportCompletelyFinishedLoading);
     run(main_thread, document, Operation::TellObserversDocumentCompletelyLoaded);
 }

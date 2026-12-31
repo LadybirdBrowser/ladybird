@@ -1049,7 +1049,6 @@ private:
     };
     void after_layout_commit(Layout::BegunRead const& read, LayoutTreeChanged);
 
-    void run_unloading_cleanup_steps_of_other_specifications();
     void destroy_navigables_of_containers();
     bool showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless() const;
 

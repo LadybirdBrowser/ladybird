@@ -208,6 +208,12 @@ impl Window {
         }
     }
 
+    pub(crate) fn stop_all_media_sources(&self) {
+        if let Some(media_devices) = self.media_devices.get() {
+            media_devices.stop_all_sources();
+        }
+    }
+
     // https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
     pub(crate) fn media_devices(&self, vm: &Vm) -> Ref<MediaDevices> {
         self.media_devices.get().unwrap_or_else(|| {

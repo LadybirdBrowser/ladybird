@@ -38,12 +38,7 @@ use std::rc::Rc;
 
 /// Runs close a database connection with every connection of the realm's global object whose close pending flag is
 /// unset, and lets the realm's client go once what it started is done.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_indexed_db_close_all_connections(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) {
-    let vm = settings_object.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
+pub(crate) fn close_all_connections(vm: &Vm, realm: Gc<Realm>) {
     // AD-HOC: A transaction under way when its document unloads aborts, rather than committing without the writes that
     //         its event handlers, which nothing will run any more, would have made. That includes an upgrade whose
     //         connection script already closed. One that's committing already asked the backend to commit, which it
