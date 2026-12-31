@@ -162,6 +162,13 @@ pub fn array_append(
     let lhs_size = lhs_array.indexed_array_like_size();
 
     if instruction.is_spread {
+        if rhs.is_string()
+            && lhs_size == 0
+            && realm_watchpoints::strings_are_iterated_with_builtin_iterators(vm, current_realm(vm))
+        {
+            StringIterator::fill_array(vm, &lhs_array, rhs.as_string(), 0);
+            return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
+        }
         let source = rhs.is_object().then(|| rhs.as_object());
         let rhs_set = source.and_then(|object| object.downcast::<Set>());
         let rhs_map = source.and_then(|object| object.downcast::<Map>());
@@ -605,15 +612,12 @@ pub fn iterator_to_array(vm: &Vm, pc: u32, values: &mut op::IteratorToArrayValue
 
     if let Some(mut iterated_index) = iteration_index(values.iterator_object) {
         if values.iterator_next_method.is_string() {
-            let string = values.iterator_next_method.as_string();
-            let mut position = iterated_index as u32;
-            while let Some((element, next)) = StringIterator::step_at(vm, string, position) {
-                array
-                    .create_data_property_or_throw(vm, &PropertyKey::from_number(index), element)
-                    .must();
-                index += 1;
-                position = next;
-            }
+            StringIterator::fill_array(
+                vm,
+                &array,
+                values.iterator_next_method.as_string(),
+                iterated_index as usize,
+            );
             values.dst = Value::from_object(array);
             return SlowPathControl::continue_at(pc + op::IteratorToArray::LENGTH);
         }

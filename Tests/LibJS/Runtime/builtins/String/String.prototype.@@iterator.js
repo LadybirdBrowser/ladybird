@@ -80,3 +80,63 @@ test("a return getter inherited during iteration receives the current iterator",
     expect(receiver.next().value).toBe("b");
     expect(receiver.next().done).toBeTrue();
 });
+
+test("collect string code points into new arrays", () => {
+    for (const [source, expected] of [
+        ["", []],
+        ["aéÿ", ["a", "é", "ÿ"]],
+        ["a\ud83d\ud83d\ude03\udc00雪", ["a", "\ud83d", "😃", "\udc00", "雪"]],
+        ["😃🚀", ["😃", "🚀"]],
+    ]) {
+        expect(Array.from(source)).toEqual(expected);
+        expect([...source]).toEqual(expected);
+        expect([0, ...source, 1]).toEqual([0, ...expected, 1]);
+        const [, ...rest] = source;
+        expect(rest).toEqual(expected.slice(1));
+    }
+    const source = "😃a雪".repeat(256);
+    const values = Array.from(source);
+    gc();
+    expect(values).toHaveLength(768);
+    expect(values.join("")).toBe(source);
+    expect([...source].join("")).toBe(source);
+    expect(Array.from("😃a", (value, index) => value + index)).toEqual(["😃0", "a1"]);
+});
+
+test("collecting strings observes changes to the iterator and its next method", () => {
+    const iterator = String.prototype[Symbol.iterator];
+    const prototype = Object.getPrototypeOf(""[Symbol.iterator]());
+    const next = prototype.next;
+    try {
+        expect([..."x"]).toEqual(["x"]);
+        prototype.next = function () {
+            return { done: true };
+        };
+        expect(Array.from("abc")).toEqual([]);
+        expect([..."abc"]).toEqual([]);
+        prototype.next = next;
+        String.prototype[Symbol.iterator] = function () {
+            return ["custom"][Symbol.iterator]();
+        };
+        expect(Array.from("abc")).toEqual(["custom"]);
+        expect([..."abc"]).toEqual(["custom"]);
+    } finally {
+        prototype.next = next;
+        String.prototype[Symbol.iterator] = iterator;
+    }
+});
+
+test("collect every Latin-1 character in fresh arrays", () => {
+    const allBytes = String.fromCharCode(...Array.from({ length: 256 }, (_, i) => i));
+    const input = allBytes.repeat(8);
+    const units = input.split("");
+    const points = Array.from(input);
+    const [first, ...rest] = input;
+    const spread = [...input];
+    gc();
+    expect(first).toBe("\x00");
+    expect(rest.join("")).toBe(input.slice(1));
+    expect(spread.join("")).toBe(input);
+    expect(points.join("")).toBe(input);
+    expect(units.join("")).toBe(input);
+});

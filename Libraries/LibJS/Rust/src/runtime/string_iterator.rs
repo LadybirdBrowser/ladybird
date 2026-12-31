@@ -11,13 +11,16 @@ use ak::unicode_utils::{is_utf16_high_surrogate, is_utf16_low_surrogate};
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
+use crate::gc::defer_gc::DeferGc;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::member::Member;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::iterator::BuiltinIteratorNext;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::{
+    MayInterfereWithIndexedPropertyAccess, NewElements, ORDINARY_OBJECT_METHODS, define_object_class,
+};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
 
@@ -65,6 +68,36 @@ impl StringIterator {
             });
         }
         None
+    }
+
+    /// Collect all remaining code points of an unobservable iteration into
+    /// an empty array. No getters or iterator methods can run while filling it.
+    pub(crate) fn fill_array(vm: &Vm, array: &Object, string: Gc<PrimitiveString>, start: usize) {
+        debug_assert_eq!(array.indexed_array_like_size(), 0);
+        DeferGc::scope(vm, |defer_gc| {
+            array.replace_indexed_elements(Self::elements(vm, defer_gc, string, start));
+        });
+    }
+
+    /// The count lets us fill a new packed buffer before exposing it to
+    /// the collector, without checking each character for a write barrier.
+    pub(crate) fn elements(vm: &Vm, defer_gc: &DeferGc<'_>, string: Gc<PrimitiveString>, start: usize) -> NewElements {
+        let remaining = string.length_in_utf16_code_units() - start;
+        let view = string.utf16_string_view().substring_view(start, remaining);
+        let count = view.as_ak_view().length_in_code_points();
+        if count == remaining {
+            return NewElements::from_code_units(vm, defer_gc, view);
+        }
+        let mut position = start as u32;
+        NewElements::from_values(
+            vm,
+            defer_gc,
+            (0..count).map(|_| {
+                let (character, next) = Self::step_at(vm, string, position).expect("one step per code point");
+                position = next;
+                character
+            }),
+        )
     }
 
     /// The next code point or None at the end. Since the string cannot grow, an
