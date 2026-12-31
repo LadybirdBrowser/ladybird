@@ -52,3 +52,17 @@ test("case mapping repeated strings", () => {
     expect("AΣ".repeat(1024).toLowerCase()).toBe("aσ".repeat(1023) + "aς");
     expect(() => "ß".repeat(2 ** 29).toUpperCase()).toThrow(RangeError);
 });
+
+test("repeated wide text preserves case mapping context across copies", () => {
+    const source = "雪abcﬀ".repeat(512);
+    const result = source.toUpperCase();
+    expect(getStringExternalMemorySize(source)).toBe(0);
+    expect(getStringExternalMemorySize(result)).toBe(0);
+    expect(result).toBe("雪ABCFF".repeat(512));
+    expect("İ雪A".repeat(512).toLowerCase()).toBe("i\u0307雪a".repeat(512));
+    expect("ΣA".repeat(512).toLowerCase()).toBe("σa".repeat(512));
+
+    // U+10428 DESERET SMALL LETTER LONG I crosses the boundary between two copies.
+    const splitPair = "\udc28\ud801".repeat(512);
+    expect(splitPair.toUpperCase()).toBe("\udc28" + "\u{10400}".repeat(511) + "\ud801");
+});

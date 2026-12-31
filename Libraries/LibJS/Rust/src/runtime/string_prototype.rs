@@ -441,10 +441,10 @@ impl StringPrototype {
         if let Some(mapped) = string.try_map_inline_case::<UPPERCASE>(vm) {
             return Ok(Value::from_string(mapped));
         }
-        // OPTIMIZATION: Default case mappings of Latin-1 text are independent of
-        //               adjacent characters. Check the total length after expansions like ß to SS.
-        if let Some(pattern) = string.repeated_pattern()
-            && !matches!(pattern.utf16_string_view(), Utf16View::Utf16(_))
+        // OPTIMIZATION: Only final sigma needs surrounding context in default casing.
+        //               Check the total length after expansions like ß to SS.
+        if let Some(pattern) = repeated_code_point_pattern(&string)
+            && (UPPERCASE || !pattern.utf16_string_view().contains_code_unit(0x03a3))
         {
             let mapped = Self::map_case::<UPPERCASE>(vm, pattern)?.as_string();
             if mapped.as_ptr() == pattern.as_ptr() {
@@ -2300,13 +2300,7 @@ impl StringPrototype {
         //     d. Set k to k + cp.[[CodeUnitCount]].
         // OPTIMIZATION: Keep valid strings, including deferred substrings, in place.
         // OPTIMIZATION: Repair the pattern once unless two neighboring copies form a pair.
-        let source = string
-            .repeated_pattern()
-            .filter(|pattern| {
-                !matches!(pattern.utf16_string_view(), Utf16View::Utf16([first, .., last])
-                if is_utf16_low_surrogate(*first) && is_utf16_high_surrogate(*last))
-            })
-            .unwrap_or(string);
+        let source = repeated_code_point_pattern(&string).unwrap_or(string);
         let Some(replacement) = source.utf16_string_view().as_ak_view().replace_unpaired_surrogates() else {
             return Value::from_string(string);
         };
@@ -2708,6 +2702,14 @@ pub(crate) fn pad_string(
 pub(crate) enum TargetCase {
     Lower,
     Upper,
+}
+
+/// A repeated sequence of code units repeats the same code points unless two copies form a surrogate pair.
+fn repeated_code_point_pattern(string: &PrimitiveString) -> Option<Gc<PrimitiveString>> {
+    string.repeated_pattern().filter(|pattern| {
+        !matches!(pattern.utf16_string_view(), Utf16View::Utf16([first, .., last])
+            if is_utf16_low_surrogate(*first) && is_utf16_high_surrogate(*last))
+    })
 }
 
 /// The characters on which ICU's locale-sensitive rules can differ from default casing.
