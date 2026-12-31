@@ -162,7 +162,6 @@ pub fn array_append(
 
     if instruction.is_spread {
         let source = rhs.is_object().then(|| rhs.as_object());
-        let rhs_array = source.and_then(|object| object.downcast::<Array>());
         let rhs_set = source.and_then(|object| object.downcast::<Set>());
         let rhs_map = source.and_then(|object| object.downcast::<Map>());
         let mut iterator_record = None;
@@ -190,8 +189,7 @@ pub fn array_append(
             //               or unmapped arguments whose length still matches the number of elements.
             let realm = current_realm(vm);
             if uses_builtin_array_iterator(vm, realm, iterator_method)
-                && (rhs_array.is_some_and(|array| array.is_simple_packed_array())
-                    || is_packed_unmapped_arguments(realm, &source))
+                && (source.is_simple_packed_array() || is_packed_unmapped_arguments(realm, &source))
                 && source.indexed_packed_element_count() <= u32::MAX - lhs_size
             {
                 lhs_array.indexed_append_dense_elements_of(&source);
@@ -582,12 +580,10 @@ pub fn iterator_to_array(vm: &Vm, pc: u32, values: &mut op::IteratorToArrayValue
     if let Some(mut iterated_index) = fast_array_mode_index(values.iterator_object) {
         let iterated_array = values.iterator_next_method.as_object();
         // OPTIMIZATION: Reading packed elements cannot be observed, so copy them all at once.
-        if let Some(packed_array) = iterated_array.downcast::<Array>()
-            && packed_array.is_simple_packed_array()
-        {
-            let length = packed_array.indexed_array_like_size();
+        if iterated_array.is_simple_packed_array() {
+            let length = iterated_array.indexed_array_like_size();
             let start = (iterated_index as u32).min(length);
-            array.set_dense_slice(&packed_array, start, length - start);
+            array.set_dense_slice(&iterated_array, start, length - start);
         } else {
             while let Some((element, next_index)) =
                 asm_try!(vm, pc, fast_array_mode_step(vm, &iterated_array, iterated_index))
