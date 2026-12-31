@@ -34,6 +34,8 @@ if (sum([4, 5]) !== 9) throw new Error("wrong sum");
 // CHECK: [[INDEX:v\d+]]:int32 = UnboxInt32
 // CHECK: LoadElementAt Holey ({{v\d+}}, [[INDEX]])
 // CHECK: BoxInt32
+// CHECK-NOT: BranchTruthy
+// CHECK: BranchBool
 
 // An inlined method with a for-of loop over an array starts the loop without
 // a call, every time.
@@ -95,10 +97,20 @@ function sumKeys(array) {
 jit.prepare(sumKeys);
 for (let i = 0; i < 10; ++i) sumKeys([1, , 3]);
 jit.compile(sumKeys);
+const sparse = new Array(11);
+Object.defineProperty(sparse, 3, {
+    get() {
+        throw new Error("keys must not read elements");
+    },
+});
+if (sumKeys(sparse) !== 55) throw new Error("wrong sum of keys");
 
 // CHECK-FUNCTION: sumKeys
 // CHECK-PASS: graph building
+// CHECK-NOT: OpenArrayIteration
+// CHECK-NOT: LoadElementAt
 // CHECK: BranchArrayKeyIterator
+// CHECK-NOT: BranchElementsKind
 // CHECK: LoadArrayIteratorIndex
 // CHECK: StoreArrayIteratorIndex
 

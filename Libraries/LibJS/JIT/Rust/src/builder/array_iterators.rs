@@ -33,6 +33,7 @@ use crate::snapshot::Intrinsic;
 use crate::snapshot::keyed_feedback_bits::ARRAY_ENTRIES;
 use crate::snapshot::keyed_feedback_bits::ARRAY_ITERATOR;
 use crate::snapshot::keyed_feedback_bits::ARRAY_KEYS;
+use crate::snapshot::keyed_feedback_bits::FAST_ARRAY_MODE;
 use crate::snapshot::keyed_feedback_bits::ITERATED_ITERATOR;
 use crate::snapshot::keyed_feedback_bits::ITERATOR_KINDS_MASK;
 use crate::snapshot::keyed_feedback_bits::MAP_ITERATOR;
@@ -106,7 +107,12 @@ impl<'a> GraphBuilder<'a, '_> {
             self.runtime.array_iterator_next_watchpoint_set_address,
             self.runtime.array_iterator_method_watchpoint_set_address,
         ) {
-            (Some(next), Some(method)) if mode == GetIteratorMode::SyncAllowFastArray as u8 => Some([next, method]),
+            (Some(next), Some(method))
+                if mode == GetIteratorMode::SyncAllowFastArray as u8
+                    && self.iterator_kind_seen(instruction, FAST_ARRAY_MODE) =>
+            {
+                Some([next, method])
+            }
             _ => None,
         };
         // NB: Only the kinds the instruction got are built, not array
@@ -264,35 +270,45 @@ impl<'a> GraphBuilder<'a, '_> {
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         let undefined = self.constant(value::UNDEFINED);
         let done = self.constant(value::TRUE);
-
-        let (exhausted, live) =
-            self.branch_both_ways(BranchCondition::TaggedEquals { equal: true }, &[iterator_is_done, done]);
-        self.block = exhausted;
+        let not_done = self.constant(value::FALSE);
+        self.branch_to_next_case(
+            &mut slow_paths,
+            BranchCondition::TaggedEquals { equal: true },
+            &[iterator_is_done, done],
+            true,
+        );
         self.end_hot_path(&mut slow_paths, &outputs([undefined, iterator, done]));
 
-        // Fast array mode.
-        self.block = live;
-        let index = self.branch_to_next_case(&mut slow_paths, BranchCondition::NonNegativeInt32, &[iterator], true);
-        let array = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[next], true);
-        let array = self.branch_unless_elements_kind(&mut slow_paths, array, ElementsKind::Holey);
-        let array = self.cell_address(array);
-        let array = self.branch_to_slow_path(&mut slow_paths, BranchCondition::MagicalLength, &[array], true);
-        let index = self.emit(Op::UnboxInt32, &[index], Some(Repr::Int32));
-        let length = self.emit(Op::LoadElementsLength, &[array], Some(Repr::Int32));
-        let (inside, outside) = self.branch_both_ways(BranchCondition::IndexInBounds, &[index, length]);
+        if self.iterator_kind_seen(instruction, FAST_ARRAY_MODE) {
+            let started = self.start_next_case(&mut slow_paths);
+            debug_assert!(started, "iterators that are not done go on to the next case");
+            let index = self.branch_to_next_case(&mut slow_paths, BranchCondition::NonNegativeInt32, &[iterator], true);
+            let array = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[next], true);
+            let array = self.branch_unless_elements_kind(&mut slow_paths, array, ElementsKind::Holey);
+            let array = self.cell_address(array);
+            let array = self.branch_to_slow_path(&mut slow_paths, BranchCondition::MagicalLength, &[array], true);
+            let index = self.emit(Op::UnboxInt32, &[index], Some(Repr::Int32));
+            let length = self.emit(Op::LoadElementsLength, &[array], Some(Repr::Int32));
+            let (inside, outside) = self.branch_both_ways(BranchCondition::IndexInBounds, &[index, length]);
 
-        // NB: The done operand keeps the iteration done, also if the array
-        //     grows.
-        self.block = outside;
-        self.end_hot_path(&mut slow_paths, &outputs([undefined, iterator, done]));
+            // NB: The done operand keeps the iteration done, also if the array
+            //     grows.
+            self.block = outside;
+            self.end_hot_path(&mut slow_paths, &outputs([undefined, iterator, done]));
 
-        self.block = inside;
-        let index = self.refine(BranchCondition::IndexInBounds, true, &[index, length]);
-        let kind = PropertyKind::Value;
-        self.build_array_iteration_element(&mut slow_paths, kind, array, index, |builder, element, next_index| {
-            let next_index = builder.emit(Op::BoxInt32, &[next_index], Some(Repr::Tagged));
-            outputs([element, next_index, iterator_is_done])
-        });
+            self.block = inside;
+            let index = self.refine(BranchCondition::IndexInBounds, true, &[index, length]);
+            self.build_array_iteration_element(
+                &mut slow_paths,
+                PropertyKind::Value,
+                array,
+                index,
+                |builder, element, next_index| {
+                    let next_index = builder.emit(Op::BoxInt32, &[next_index], Some(Repr::Tagged));
+                    outputs([element, next_index, not_done])
+                },
+            );
+        }
 
         // Iterators whose next method is the builtin one of the realm, each
         // a case that sends other next methods on to the next one. NB: The
@@ -301,7 +317,7 @@ impl<'a> GraphBuilder<'a, '_> {
             && let Some(builtin_next) = self.builtin_next(self.runtime.array_iterator_next)
         {
             let started = self.start_next_case(&mut slow_paths);
-            debug_assert!(started, "values other than indices go on to the next case");
+            debug_assert!(started, "other iterators go on to the next case");
             self.branch_to_next_case(
                 &mut slow_paths,
                 BranchCondition::TaggedEquals { equal: true },
@@ -309,12 +325,12 @@ impl<'a> GraphBuilder<'a, '_> {
                 true,
             );
             let bits = self.keyed_feedback_bits(instruction).unwrap_or(0);
-            let kind = match bits & (ARRAY_KEYS | ARRAY_ENTRIES) {
+            let iteration_kind = match bits & (ARRAY_KEYS | ARRAY_ENTRIES) {
                 ARRAY_KEYS => PropertyKind::Key,
                 ARRAY_ENTRIES if self.can_allocate_array(2) => PropertyKind::KeyAndValue,
                 _ => PropertyKind::Value,
             };
-            self.build_array_iterator_step(&mut slow_paths, iterator, iterator_is_done, kind, &outputs);
+            self.build_array_iterator_step(&mut slow_paths, iterator, iteration_kind, &outputs);
         }
         let steps = [
             (MAP_ITERATOR, self.runtime.map_iterator_next, Intrinsic::MapIteratorStep),
@@ -344,23 +360,29 @@ impl<'a> GraphBuilder<'a, '_> {
             //     the end of the iteration, for the slow path to finish it.
             let value = self.emit(Op::CallIntrinsic { intrinsic }, &[iterator], Some(Repr::Tagged));
             let value = self.branch_if_empty(&mut slow_paths, value);
-            self.end_hot_path(&mut slow_paths, &outputs([value, iterator, iterator_is_done]));
+            self.end_hot_path(&mut slow_paths, &outputs([value, iterator, not_done]));
         }
-        let outputs = self.join_hot_paths_with(slow_paths, |_, _| {});
+        // NB: Both instructions write a boolean as their last output. Expose that
+        //     on the slow path too so representation selection can unbox the phi.
+        let outputs = self.join_hot_paths_with(slow_paths, |builder, outputs| {
+            let flag = outputs.last_mut().expect("an iterator step writes the done flag");
+            let is_done = builder.emit(Op::TaggedEquals { equal: true }, &[*flag, done], Some(Repr::Bool));
+            *flag = builder.emit(Op::BoxBool, &[is_done], Some(Repr::Tagged));
+        });
         self.write_joined_outputs(outputs)
     }
 
-    /// Step an array iterator whose next method is the realm's builtin.
+    /// Step an array iterator with the builtin next method and the kind the site saw.
     fn build_array_iterator_step<const N: usize>(
         &mut self,
         slow_paths: &mut SlowPaths<'a>,
         iterator: NodeId,
-        iterator_is_done: NodeId,
         kind: PropertyKind,
         outputs: &impl Fn([NodeId; 3]) -> [NodeId; N],
     ) {
         let undefined = self.constant(value::UNDEFINED);
         let done = self.constant(value::TRUE);
+        let not_done = self.constant(value::FALSE);
         let object = self.branch_to_slow_path(slow_paths, BranchCondition::Object, &[iterator], true);
         let object = self.cell_address(object);
         let object = self.branch_to_slow_path(slow_paths, BranchCondition::ArrayIterator(kind), &[object], true);
@@ -373,7 +395,12 @@ impl<'a> GraphBuilder<'a, '_> {
 
         self.block = live;
         let array = self.refine(BranchCondition::Undefined, false, &[array]);
-        let array = self.branch_unless_elements_kind(slow_paths, array, ElementsKind::Holey);
+        // Keys depend only on the length, including for arrays with dictionary storage.
+        let array = if kind == PropertyKind::Key {
+            array
+        } else {
+            self.branch_unless_elements_kind(slow_paths, array, ElementsKind::Holey)
+        };
         let array = self.cell_address(array);
         // NB: Array iterators iterate array-likes up to their `length`,
         //     which only arrays keep as the size of their elements.
@@ -391,7 +418,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let index = self.refine(BranchCondition::IndexInBounds, true, &[index, length]);
         self.build_array_iteration_element(slow_paths, kind, array, index, |builder, element, next_index| {
             builder.emit(Op::StoreArrayIteratorIndex, &[object, next_index], None);
-            outputs([element, iterator, iterator_is_done])
+            outputs([element, iterator, not_done])
         });
     }
 
@@ -399,13 +426,13 @@ impl<'a> GraphBuilder<'a, '_> {
     /// `IteratorNextUnpack`) got or stepped iterators of `kind`, a bit of
     /// `ITERATOR_KINDS_MASK`, as the keyed feedback that a `GetIterator`
     /// shares with the instructions that step the iterators it got tells.
-    /// An instruction without that feedback counts as one that saw array
-    /// iterators. Iterators of kinds it did not see take the slow path,
+    /// With no feedback, build both fast array mode and array iterators.
+    /// Iterators of kinds the instruction did not see take the slow path,
     /// which only costs time.
     fn iterator_kind_seen(&self, instruction: &Instruction, kind: u32) -> bool {
         let kinds = self.keyed_feedback_bits(instruction).unwrap_or(0) & ITERATOR_KINDS_MASK;
         if kinds == 0 {
-            return kind == ARRAY_ITERATOR;
+            return matches!(kind, ARRAY_ITERATOR | FAST_ARRAY_MODE);
         }
         kinds & kind != 0
     }
