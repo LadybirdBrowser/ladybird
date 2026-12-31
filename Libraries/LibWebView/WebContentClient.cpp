@@ -333,20 +333,18 @@ bool WebContentClient::can_host(CanonicalDocument const& document, ProcessUse pr
 {
     if (process_use == ProcessUse::New && !m_isolation_key.has_value())
         return true;
-    if (auto const& key = document.isolation_key(); key.has_value() && key->is_privileged()) {
-        // NB: A process that acted for an extension that unloaded since acts for none, even if it loaded again.
-        if (document.extension_uuid().has_value() && !hosted_extension())
-            return false;
-        if (auto precursor = document.sandboxed_document_precursor(); precursor.has_value()) {
-            if (auto extension = Application::extension_registry().extension_for_origin(*precursor); extension && extension != extension_of_hosted_sandboxed_documents())
-                return false;
-        }
-        return m_isolation_key == key;
+    if (!IsolationKey::allows_hosting(m_isolation_key, document))
+        return document.isolation_key().has_value() && !document.isolation_key()->is_privileged() && document.relevant_global_object().agent().hosting_process() == this;
+    auto const& key = document.isolation_key();
+    if (!key.has_value())
+        return true;
+    if (key->owner.has<IsolationKey::Extension>())
+        return hosted_extension() != nullptr;
+    if (auto const* sandboxed = key->owner.get_pointer<IsolationKey::SandboxedOrigin>()) {
+        if (auto extension = Application::extension_registry().extension_for_origin(sandboxed->origin))
+            return extension == extension_of_hosted_sandboxed_documents();
     }
-
-    // An agent runs in one process.
-    return IsolationKey::allows_hosting(m_isolation_key, document)
-        || document.relevant_global_object().agent().hosting_process() == this;
+    return true;
 }
 
 bool WebContentClient::prepare_to_host(CanonicalDocument const& document, ProcessUse process_use)
@@ -354,57 +352,62 @@ bool WebContentClient::prepare_to_host(CanonicalDocument const& document, Proces
     if (!can_host(document, process_use))
         return false;
 
-    if (auto const& key = document.isolation_key(); key.has_value()) {
-        if (!m_isolation_key.has_value())
-            m_isolation_key = key;
+    if (auto const& key = document.isolation_key(); key.has_value() && !m_isolation_key.has_value())
+        take_isolation_key(*key);
 
-        if (auto precursor = document.sandboxed_document_precursor(); precursor.has_value()) {
-            // NB: A sandboxed srcdoc or data: URL iframe of local file content loads files as that content can.
-            if (precursor->is_file_origin())
-                m_has_hosted_local_file_content = true;
-            if (auto extension = Application::extension_registry().extension_for_origin(*precursor); extension && !m_extension_of_hosted_sandboxed_documents)
-                m_extension_of_hosted_sandboxed_documents = extension;
-        }
-    }
+    // NB: A sandboxed srcdoc or data: URL iframe of local file content loads files as that content can.
+    if (auto precursor = document.sandboxed_document_precursor(); precursor.has_value() && precursor->is_file_origin())
+        m_has_hosted_local_file_content = true;
     if (document.is_local_file_content())
         m_has_hosted_local_file_content = true;
-    if (auto const& extension_uuid = document.extension_uuid(); extension_uuid.has_value())
-        set_hosted_extension_uuid(*extension_uuid);
-    if (auto const& web_ui_host = document.web_ui_host(); web_ui_host.has_value())
-        m_hosted_web_ui = web_ui_host;
     return true;
 }
 
-void WebContentClient::set_hosted_extension_uuid(String uuid)
+void WebContentClient::take_isolation_key(IsolationKey const& key)
 {
-    // NB: A process acts for one extension at most, for as long as it lives, and never for one it hosts a page of
-    //     later.
-    if (m_hosted_extension_uuid.has_value()) {
-        if (m_hosted_extension_uuid != uuid)
-            dbgln("WebContent process acting for extension {} also hosts a page of extension {}", *m_hosted_extension_uuid, uuid);
-        return;
+    VERIFY(!m_isolation_key.has_value());
+    m_isolation_key = key;
+
+    if (auto const* extension = key.owner.get_pointer<IsolationKey::Extension>()) {
+        m_extension = Application::extension_registry().find_by_uuid(extension->uuid);
+        // NB: The process needs this before it creates any of the extension's pages.
+        if (m_extension)
+            async_set_hosted_extension(extension->uuid, m_extension->api_bootstrap_json(is_private()));
+    } else if (auto const* sandboxed = key.owner.get_pointer<IsolationKey::SandboxedOrigin>()) {
+        m_extension = Application::extension_registry().extension_for_origin(sandboxed->origin);
     }
-    m_hosted_extension_uuid = move(uuid);
-    // NB: The process builds the API of the extension's pages from this, which it gets before any of them is created,
-    //     so the process acts for the extension as it is now. An extension that loads again, as with a changed manifest,
-    //     gets processes of its own.
-    m_hosted_extension = Application::extension_registry().find_by_uuid(*m_hosted_extension_uuid);
-    if (m_hosted_extension)
-        async_set_hosted_extension(*m_hosted_extension_uuid, m_hosted_extension->api_bootstrap_json(is_private()));
+}
+
+Optional<String> WebContentClient::hosted_web_ui() const
+{
+    if (!m_isolation_key.has_value())
+        return {};
+    if (auto const* web_ui = m_isolation_key->owner.get_pointer<IsolationKey::WebUI>())
+        return web_ui->host;
+    return {};
+}
+
+Optional<String> WebContentClient::hosted_extension_uuid() const
+{
+    if (!m_isolation_key.has_value())
+        return {};
+    if (auto const* extension = m_isolation_key->owner.get_pointer<IsolationKey::Extension>())
+        return extension->uuid;
+    return {};
 }
 
 RefPtr<Extension> WebContentClient::hosted_extension() const
 {
-    if (!m_hosted_extension || !m_hosted_extension->is_loaded())
+    if (!m_extension || !m_extension->is_loaded() || !m_isolation_key->owner.has<IsolationKey::Extension>())
         return nullptr;
-    return m_hosted_extension;
+    return m_extension;
 }
 
 RefPtr<Extension> WebContentClient::extension_of_hosted_sandboxed_documents() const
 {
-    if (!m_extension_of_hosted_sandboxed_documents || !m_extension_of_hosted_sandboxed_documents->is_loaded())
+    if (!m_extension || !m_extension->is_loaded() || !m_isolation_key->owner.has<IsolationKey::SandboxedOrigin>())
         return nullptr;
-    return m_extension_of_hosted_sandboxed_documents;
+    return m_extension;
 }
 
 RefPtr<WebContentClient> WebContentClient::process_hosting_extension(StringView extension_uuid, IsPrivate is_private)
