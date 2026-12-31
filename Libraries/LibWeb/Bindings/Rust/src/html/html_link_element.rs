@@ -216,6 +216,14 @@ impl LinkFetch {
     }
 }
 
+impl LinkProcessingOptions {
+    /// The result of encoding-parsing a URL given the href, relative to the base URL.
+    fn encoding_parsed_href(&self) -> Option<Url> {
+        let encoding = self.document.as_ref().map(CppDocument::character_encoding);
+        domurl::parse(self.href.as_units(), Some(self.base_url.as_url_ref()), encoding)
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/semantics.html#create-link-options-from-element
 fn create_link_options_from_element(el: &CppElement) -> LinkProcessingOptions {
     // 1. Let document be element's node document.
@@ -309,7 +317,7 @@ fn create_a_link_request(options: &LinkProcessingOptions) -> Option<Infrastructu
     // 2. Let url be the result of encoding-parsing a URL given options's href, relative to options's base URL.
     // FIXME: Spec issue: We should be parsing this URL relative to a document or environment settings object.
     //        https://github.com/whatwg/html/issues/9715
-    let url = domurl::parse(options.href.as_units(), Some(options.base_url.as_url_ref()), None);
+    let url = options.encoding_parsed_href();
 
     // 3. If url is failure, then return null.
     let url = url?;
@@ -718,7 +726,7 @@ fn preconnect(options: &LinkProcessingOptions) {
     // 2. Let url be the result of encoding-parsing a URL given options's href, relative to options's base URL.
     // FIXME: Spec issue: We should be parsing this URL relative to a document or environment settings object.
     //        https://github.com/whatwg/html/issues/9715
-    let url = domurl::parse(options.href.as_units(), Some(options.base_url.as_url_ref()), None);
+    let url = options.encoding_parsed_href();
 
     // 3. If url is failure, then return.
     let Some(url) = url else {
@@ -923,7 +931,7 @@ fn modulepreload(vm: &Vm, options: &LinkProcessingOptions) {
         return;
     }
 
-    let Some(url) = domurl::parse(options.href.as_units(), Some(options.base_url.as_url_ref()), None) else {
+    let Some(url) = options.encoding_parsed_href() else {
         return;
     };
 
