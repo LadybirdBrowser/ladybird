@@ -101,25 +101,93 @@ fn substring_value(vm: &Vm, string: Gc<PrimitiveString>, code_unit_offset: usize
     ))
 }
 
-// OPTIMIZATION: Searching all the way from either end for a single code unit need not
-//               allocate contiguous storage for a rope or a repeated string.
+// OPTIMIZATION: For a full search from either end, search the pieces
+//               separately and copy just the text around the join.
+const MAX_NEEDLE_ACROSS_PIECES: usize = 32;
+
 #[inline]
 fn find_in_string<const REVERSE: bool>(string: &PrimitiveString, needle: Utf16View<'_>, start: usize) -> Option<usize> {
-    if string.is_rope_or_repetition()
-        && needle.length_in_code_units() == 1
-        && start
-            == if REVERSE {
-                string.length_in_utf16_code_units() - 1
-            } else {
-                0
+    if string.is_rope_or_repetition() {
+        let length = needle.length_in_code_units();
+        let last = string.length_in_utf16_code_units().checked_sub(length)?;
+        if start == if REVERSE { last } else { 0 } {
+            if length == 1 {
+                return string.find_unit_in_pieces::<REVERSE>(needle);
             }
-    {
-        return string.find_unit_in_pieces::<REVERSE>(needle);
+            if (2..=MAX_NEEDLE_ACROSS_PIECES).contains(&length) {
+                return find_across_pieces::<REVERSE>(string, needle);
+            }
+        }
     }
     if REVERSE {
         string_last_index_of(string.utf16_string_view(), needle, start)
     } else {
         string_index_of(string.utf16_string_view(), needle, start)
+    }
+}
+
+#[inline(never)]
+fn find_across_pieces<const REVERSE: bool>(string: &PrimitiveString, needle: Utf16View<'_>) -> Option<usize> {
+    let find = |text: Utf16View<'_>| {
+        if REVERSE {
+            text.as_ak_view().rfind(needle.as_ak_view())
+        } else {
+            text.as_ak_view().find(needle.as_ak_view())
+        }
+    };
+    let length = string.length_in_utf16_code_units();
+    let overlap = needle.length_in_code_units() - 1;
+    let mut buffer = [0; 2 * (MAX_NEEDLE_ACROSS_PIECES - 1)];
+    let pattern = string.repeated_pattern();
+    let (left, right) = if let Some(pattern) = pattern {
+        let period = pattern.length_in_utf16_code_units();
+        if period < overlap {
+            // NB: The needle can span several copies. Cover one full period
+            //     of possible starts at the appropriate end of the string.
+            let window = &mut buffer[..length.min(period + overlap)];
+            let base = if REVERSE { length - window.len() } else { 0 };
+            let view = pattern.utf16_string_view();
+            for (index, unit) in window.iter_mut().enumerate() {
+                *unit = view.code_unit_at((base + index) % period);
+            }
+            return find(Utf16View::Utf16(window)).map(|at| base + at);
+        }
+        (pattern, pattern)
+    } else if let Some(halves) = string.halves_without_ropes() {
+        halves
+    } else {
+        return find(string.utf16_string_view());
+    };
+
+    let left_length = left.length_in_utf16_code_units();
+    let right_length = right.length_in_utf16_code_units();
+    let join = if REVERSE { length - right_length } else { left_length };
+    let first = if REVERSE { right } else { left };
+    if let Some(at) = find(first.utf16_string_view()) {
+        return Some(if REVERSE { join + at } else { at });
+    }
+
+    // NB: Every match in this window crosses the join. Search it with
+    //     the same SIMD code as the two pieces, including mixed widths.
+    let before = left_length.min(overlap);
+    let after = right_length.min(overlap);
+    let prefix = left.utf16_string_view().substring_view(left_length - before, before);
+    let suffix = right.utf16_string_view().substring_view(0, after);
+    let window = &mut buffer[..before + after];
+    for (unit, input) in window.iter_mut().zip(prefix.code_units().chain(suffix.code_units())) {
+        *unit = input;
+    }
+    if let Some(at) = find(Utf16View::Utf16(window)) {
+        return Some(join - before + at);
+    }
+
+    // NB: In a repetition the other piece has already been searched.
+    if pattern.is_some() {
+        None
+    } else if REVERSE {
+        find(left.utf16_string_view())
+    } else {
+        find(right.utf16_string_view()).map(|at| join + at)
     }
 }
 

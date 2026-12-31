@@ -647,7 +647,7 @@ function readPossiblySplitPair(text, start, end) {
     return part.codePointAt(42);
 }
 const pairText = "ab".repeat(26) + "😃" + "z".repeat(60);
-if (pairText.indexOf("😃z") !== 52) throw new Error("flat input");
+if (pairText.indexOf("😃z", 1) !== 52) throw new Error("flat input");
 for (let i = 0; i < 512; ++i) {
     if (readPossiblySplitPair(pairText, 10, i & 1 ? 53 : 54) !== (i & 1 ? 0xd83d : 0x1f603))
         throw new Error("code point crossing substring boundary");
@@ -659,7 +659,7 @@ function stringRanges(string, start, end, size) {
 
 const viewAlphabet = "aBcd0123雪😃";
 const viewInput = viewAlphabet.repeat(32);
-viewInput.indexOf("absent");
+if (viewInput.indexOf("absent", 1) !== -1) throw new Error("flat range input");
 const savedRanges = [];
 for (let i = 0; i < 512; ++i) {
     const start = i % 17;

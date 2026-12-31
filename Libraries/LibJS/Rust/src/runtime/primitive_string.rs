@@ -719,16 +719,21 @@ impl PrimitiveString {
                     let left = Self::replace_in_piece(vm, None, left, start, end, replacement)?;
                     return Self::create_from_concatenation(vm, left, right);
                 }
-                if start >= boundary {
-                    return Self::replace_in_piece(
-                        vm,
-                        Some(left),
-                        right,
-                        start - boundary,
-                        end - boundary,
-                        replacement,
-                    );
-                }
+                // NB: A multi-unit search can match across the join.
+                //     Keep just the unaffected prefix of the left piece.
+                let prefix = if start < boundary {
+                    Self::create_from_substring(vm, left, 0, start)
+                } else {
+                    left
+                };
+                return Self::replace_in_piece(
+                    vm,
+                    Some(prefix),
+                    right,
+                    start.saturating_sub(boundary),
+                    end - boundary,
+                    replacement,
+                );
             }
         }
 
