@@ -1626,6 +1626,30 @@ impl RetainedState {
         self.animation_effect_descriptions.effects(node, slot)
     }
 
+    /// Whether an SVG animation of the size attribute that `property` stands for sets it in the style `record` of the
+    /// element `node` names, a nested viewport. Such an animation holds the attribute as its base value.
+    pub(crate) fn svg_size_animation_applies(&self, record: u64, node: Option<StyleNodeID>, property: u16) -> bool {
+        let is_animated = self
+            .style_record_view(record)
+            .and_then(|view| view.animated_overlay)
+            .and_then(|overlay| overlay.get(property))
+            .is_some_and(|entry| !entry.result_of_transition);
+        is_animated
+            && node.is_some_and(|node| {
+                self.element_animation_effects(node, 0).iter().any(|effect| {
+                    effect
+                        .keyframe_set
+                        .as_ref()
+                        .is_some_and(|set| set.smil_base_value().is_some())
+                        && effect
+                            .keyframes()
+                            .iter()
+                            .flat_map(|keyframe| effect.declarations_of(keyframe))
+                            .any(|declaration| declaration.property_id == property)
+                })
+            })
+    }
+
     /// Has one of an element's described effects take `timing`, the one the host runs it on without sampling it (see
     /// [`super::effect_descriptions::AnimationEffectDescriptions::refresh_timing`]).
     pub(crate) fn refresh_element_animation_effect_timing(

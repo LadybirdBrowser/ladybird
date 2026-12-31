@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #styled { width: 20px; }
+    #transitioned { width: 20px; transition: width 100s linear -50s; }
+    #css-animated { animation: grow 100s linear -50s; }
+    @keyframes grow { from { width: 20px; } to { width: 30px; } }
+</style>
+<svg id="root" width="100" height="100">
+    <svg id="styled" width="50"><rect width="100%" height="1"/><animate attributeName="width" to="100" dur="2s"/></svg>
+    <svg id="unsized"><rect width="100%" height="1"/><animate attributeName="width" to="50" dur="2s"/></svg>
+    <svg id="namespaced"><rect width="100%" height="1"/><animate attributeName="width" to="50" dur="2s"/></svg>
+    <svg id="auto" width="40"><rect width="100%" height="1"/><set attributeName="width" to="auto"/></svg>
+    <svg id="transitioned" width="50"><rect width="100%" height="1"/></svg>
+    <svg id="css-animated" width="50"><rect width="100%" height="1"/></svg>
+</svg>
+<script>
+    namespaced.setAttributeNS("urn:test", "width", "20");
+    asyncTest(async done => {
+        await new Promise(resolve => addEventListener("load", resolve));
+        await animationFrame();
+        function show(label) {
+            const widths = [...root.children].map(svg => `${svg.id}: ${svg.firstElementChild.getBBox().width}`);
+            println(`${label}: ${widths.join(", ")}`);
+        }
+        root.pauseAnimations();
+        root.setCurrentTime(0);
+        show("at 0s");
+        root.setCurrentTime(1);
+        transitioned.style.width = "30px";
+        show("at 1s");
+        styled.setAttribute("width", "20");
+        show("with another width");
+        done();
+    });
+</script>

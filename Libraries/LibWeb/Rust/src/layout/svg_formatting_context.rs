@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::css::computed_value_types::text_decoration_thickness_kind;
+use crate::css::property_metadata::property_id;
 use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::FastMap;
@@ -353,6 +354,8 @@ pub const SVG_LENGTH_KIND_NONE: u8 = 0;
 pub const SVG_LENGTH_KIND_NUMBER: u8 = 1;
 pub const SVG_LENGTH_KIND_LENGTH: u8 = 2;
 pub const SVG_LENGTH_KIND_PERCENTAGE: u8 = 3;
+/// A value with a math function, which only the style that the attribute maps to resolves.
+pub const SVG_LENGTH_KIND_MATH_FUNCTION: u8 = 4;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum SvgMarkerUnits {
@@ -464,10 +467,10 @@ pub(crate) struct RarerSvgAttributeFacts {
     pub text_path_path: Option<std::sync::Arc<libgfx_rust::path::Path>>,
     /// Whether the `side` of a `<textPath>` is `right`, so that it follows its path backwards.
     pub text_path_is_on_right_side: bool,
-    /// An `<svg>`'s `width` and `height` where they are a `<length>`, which its natural size is
-    /// negotiated from.
-    pub natural_width: FfiSvgLengthValue,
-    pub natural_height: FfiSvgLengthValue,
+    /// The `width` and `height` of an `<svg>` or a `<symbol>`. The natural size of an `<svg>` is negotiated from them
+    /// where they are a `<length>`, and they size a nested viewport.
+    pub viewport_width: FfiSvgLengthValue,
+    pub viewport_height: FfiSvgLengthValue,
     /// The natural aspect ratio an `<svg>`'s active SVG view or viewBox gives it, which the
     /// negotiation falls back to where its width and height do not both give it one.
     pub has_view_box_aspect_ratio: bool,
@@ -603,12 +606,12 @@ static DEFAULT_RARER_SVG_ATTRIBUTE_FACTS: RarerSvgAttributeFacts = RarerSvgAttri
     },
     text_path_path: None,
     text_path_is_on_right_side: false,
-    natural_width: FfiSvgLengthValue {
+    viewport_width: FfiSvgLengthValue {
         value: 0.0,
         kind: 0,
         unit: 0,
     },
-    natural_height: FfiSvgLengthValue {
+    viewport_height: FfiSvgLengthValue {
         value: 0.0,
         kind: 0,
         unit: 0,
@@ -4048,24 +4051,62 @@ impl<'pass> SvgFormattingContext<'pass> {
         None
     }
 
+    /// The width or height of a nested SVG viewport, `property`, from the `attribute` of that name.
+    // INTEROP: Like in other engines, the CSS properties of the same names do not apply to a nested <svg>.
+    //          https://github.com/w3c/svgwg/pull/1059
+    fn nested_viewport_dimension(
+        &self,
+        viewport: Node,
+        property: u16,
+        attribute: FfiSvgLengthValue,
+        computed: &crate::css::computed_value_types::ComputedSize,
+        basis: CssPixels,
+    ) -> CssPixels {
+        // NB: An <animate> element animates the attribute through the property, as CSS transitions and animations do not.
+        // FIXME: Resolve an attribute with a math function by itself. The property gives another value where author style
+        //        sets it as well.
+        let arena = self.run.pass.arena();
+        let is_animated = arena.with_style_store(|engine| {
+            engine.svg_size_animation_applies(
+                arena.node_style_record(viewport),
+                arena.node_style_node(viewport),
+                property,
+            )
+        });
+        // NB: The keyword auto is no SVG length, so an animation to it leaves the attribute alone.
+        if (is_animated || attribute.kind == SVG_LENGTH_KIND_MATH_FUNCTION) && !computed.is_auto() {
+            return nearest_px_of_size(computed, basis);
+        }
+        match attribute.kind {
+            SVG_LENGTH_KIND_LENGTH => resolve_svg_length(&self.run.pass, viewport, attribute),
+            SVG_LENGTH_KIND_PERCENTAGE => CssPixels::nearest_value_for(basis.to_double() * attribute.value / 100.0),
+            // The value auto for width and height on the ‘svg’ element is treated as 100%.
+            // https://svgwg.org/svg2-draft/geometry.html#Sizing
+            _ => basis,
+        }
+    }
+
     fn layout_nested_viewport(&mut self, run: &FormattingContextRun<'pass>, viewport: Node) -> SvgGeometry {
         // Layout for a nested SVG viewport.
         // https://svgwg.org/svg2-draft/coords.html#EstablishingANewSVGViewport.
         let style = self.style(viewport);
         let nested_viewport_x = nearest_px_of(style.x(), self.viewport_width);
         let nested_viewport_y = nearest_px_of(style.y(), self.viewport_height);
-        // The value auto for width and height on the ‘svg’ element is treated as 100%.
-        // https://svgwg.org/svg2-draft/geometry.html#Sizing
-        let nested_viewport_width = if style.width().is_auto() {
-            self.viewport_width
-        } else {
-            nearest_px_of_size(style.width(), self.viewport_width)
-        };
-        let nested_viewport_height = if style.height().is_auto() {
-            self.viewport_height
-        } else {
-            nearest_px_of_size(style.height(), self.viewport_height)
-        };
+        let attributes = self.svg_attributes(viewport).rarer();
+        let nested_viewport_width = self.nested_viewport_dimension(
+            viewport,
+            property_id::WIDTH,
+            attributes.viewport_width,
+            style.width(),
+            self.viewport_width,
+        );
+        let nested_viewport_height = self.nested_viewport_dimension(
+            viewport,
+            property_id::HEIGHT,
+            attributes.viewport_height,
+            style.height(),
+            self.viewport_height,
+        );
 
         let viewport_cells = Self::cells_for_svg_size(nested_viewport_width, nested_viewport_height);
 
@@ -4692,8 +4733,8 @@ pub(crate) fn svg_root_natural_size(
     let resolve = |length: FfiSvgLengthValue| {
         (length.kind == SVG_LENGTH_KIND_LENGTH).then(|| resolve_svg_length(pass, node, length))
     };
-    let width = resolve(attributes.rarer().natural_width);
-    let height = resolve(attributes.rarer().natural_height);
+    let width = resolve(attributes.rarer().viewport_width);
+    let height = resolve(attributes.rarer().viewport_height);
     let view_box_aspect_ratio = attributes.rarer().has_view_box_aspect_ratio.then_some((
         attributes.rarer().view_box_aspect_ratio_numerator,
         attributes.rarer().view_box_aspect_ratio_denominator,

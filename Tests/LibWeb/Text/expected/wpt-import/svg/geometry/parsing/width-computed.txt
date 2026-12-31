@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 34 tests
 
-30 Pass
-4 Fail
+33 Pass
+1 Fail
 Pass	SVG Geometry Properties: getComputedStyle().width, <rect> initial
 Pass	SVG Geometry Properties: getComputedStyle().width, <rect> presentation attribute
 Pass	SVG Geometry Properties: getComputedStyle().width, <rect> inline style (percentage)
@@ -22,11 +22,11 @@ Pass	SVG Geometry Properties: getComputedStyle().width, <foreignObject> inline s
 Pass	SVG Geometry Properties: getComputedStyle().width, <foreignObject> inline style (auto)
 Pass	SVG Geometry Properties: getComputedStyle().width, <foreignObject> inline style (pixels)
 Pass	SVG Geometry Properties: getComputedStyle().width, <foreignObject> inline style but "display: none"
-Fail	SVG Geometry Properties: getComputedStyle().width, <svg> initial
+Pass	SVG Geometry Properties: getComputedStyle().width, <svg> initial
 Fail	SVG Geometry Properties: getComputedStyle().width, <svg> presentation attribute
-Fail	SVG Geometry Properties: getComputedStyle().width, <svg> inline style (auto)
+Pass	SVG Geometry Properties: getComputedStyle().width, <svg> inline style (auto)
 Pass	SVG Geometry Properties: getComputedStyle().width, <svg> inline style (pixels)
-Fail	SVG Geometry Properties: getComputedStyle().width, <svg> inline style (percentage)
+Pass	SVG Geometry Properties: getComputedStyle().width, <svg> inline style (percentage)
 Pass	SVG Geometry Properties: getComputedStyle().width, <svg> inline style but "display: none"
 Pass	SVG Geometry Properties: getComputedStyle().width, <g> initial
 Pass	SVG Geometry Properties: getComputedStyle().width, <g> initial (with dummy attribute)

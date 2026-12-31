@@ -1,0 +1,3 @@
+at 0s: styled: 50, unsized: 100, namespaced: 100, auto: 40, transitioned: 50, css-animated: 50
+at 1s: styled: 75, unsized: 75, namespaced: 75, auto: 40, transitioned: 50, css-animated: 50
+with another width: styled: 60, unsized: 75, namespaced: 75, auto: 40, transitioned: 50, css-animated: 50

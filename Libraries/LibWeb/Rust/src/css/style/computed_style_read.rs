@@ -49,6 +49,7 @@ use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::svg_graphics_element::owner_svg_element;
 use crate::dom::view_transition_tree::view_transition_tree_element_of_kind;
 use crate::fast_hash::FastSet;
 use crate::layout::node_data::NodeSlotId;
@@ -418,6 +419,12 @@ impl AbstractElement {
     fn svg_sizing_properties_apply(self, main_thread: &MainThread<'_>) -> bool {
         if !self.element.class_id().is_a(NodeClassId::SVGElement) {
             return true;
+        }
+        // INTEROP: Like in other engines, they do not size an ‘svg’ that is nested in another one, which its attributes do.
+        //          https://github.com/w3c/svgwg/pull/1059
+        // FIXME: Those attributes should not be presentation attributes of a nested ‘svg’ either.
+        if self.element.class_id() == NodeClassId::SVGSVGElement && owner_svg_element(self.element).is_some() {
+            return false;
         }
         matches!(
             as_element(main_thread, self.element).local_name().raw_identity(),

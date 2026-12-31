@@ -354,11 +354,15 @@ pub(crate) fn attribute_change_steps(
         set_needs_layout_update(main_thread, element, LayoutUpdateReason::SVGViewBoxChange);
     }
 
-    // NB: The width and height of an <svg> element give its box its natural size, also where author style overrides the
-    //     presentational hints they map to, so that no style changes.
+    // NB: The width and height of an <svg> element give its box its natural size, or its size where it is nested, as those
+    //     of a <symbol> do, also where author style overrides the presentational hints they map to, so that no style
+    //     changes.
     if !has_namespace
         && value_changed
-        && element.class_id() == NodeClassId::SVGSVGElement
+        && matches!(
+            element.class_id(),
+            NodeClassId::SVGSVGElement | NodeClassId::SVGSymbolElement
+        )
         && matches!(local_name, ak::fly_string_raw!("width") | ak::fly_string_raw!("height"))
     {
         set_needs_layout_update(main_thread, element, LayoutUpdateReason::SVGNaturalSizeChange);
@@ -448,7 +452,10 @@ fn layout_reads_attribute(class: NodeClassId, name: usize) -> bool {
         }
         ak::fly_string_raw!("width") | ak::fly_string_raw!("height") => matches!(
             class,
-            NodeClassId::SVGSVGElement | NodeClassId::SVGMaskElement | NodeClassId::SVGPatternElement
+            NodeClassId::SVGSVGElement
+                | NodeClassId::SVGSymbolElement
+                | NodeClassId::SVGMaskElement
+                | NodeClassId::SVGPatternElement
         ),
         _ => false,
     }
