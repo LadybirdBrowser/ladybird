@@ -11,6 +11,7 @@
 
 use crate::dom::entry_node::EntryNode;
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
 use crate::stage::MainThread;
@@ -43,6 +44,13 @@ unsafe extern "C" {
     ///
     /// Takes ownership of `steps`, a `Box<NodeTaskSteps>`.
     fn web_html_queue_a_media_element_task(element: RawNodeRef, retention: TaskRetention, steps: *mut c_void);
+
+    /// Runs `steps` with `context` while the decoded SVG document is the one whose window runs script.
+    fn web_html_run_in_decoded_svg_document(
+        document: *mut c_void,
+        context: *mut c_void,
+        steps: unsafe extern "C" fn(*mut c_void),
+    );
 }
 
 /// How long the event loop keeps a task whose document cannot run it.
@@ -144,6 +152,34 @@ pub(crate) fn queue_a_media_element_task(
 ) {
     // SAFETY: The element is a live media element, and C++ takes the steps.
     unsafe { web_html_queue_a_media_element_task(element, retention, into_raw_of_one_node(steps)) };
+}
+
+/// Runs `steps` while `document`, the cell of a decoded SVG document, is the document whose window runs script.
+///
+/// # Safety
+///
+/// The document must be live.
+pub unsafe fn run_in_decoded_svg_document<F: FnOnce()>(document: NonNull<c_void>, steps: F) {
+    unsafe extern "C" fn run_steps<F: FnOnce()>(context: *mut c_void) {
+        // SAFETY: The context is the steps, which outlive the call.
+        let steps = unsafe { &mut *context.cast::<Option<F>>() };
+        steps.take().expect("C++ runs the steps once")();
+    }
+    let mut context = Some(steps);
+    // SAFETY: The document is live, and the context outlives the call, which runs the steps once.
+    unsafe {
+        web_html_run_in_decoded_svg_document(document.as_ptr(), (&raw mut context).cast(), run_steps::<F>);
+    }
+}
+
+/// Runs `steps` in the scope of the image that `document` is of, if any, as a task of the document runs.
+pub(crate) fn run_in_scope_of_document(document: NodeRef, steps: impl FnOnce()) {
+    if document.document_core().is_decoded_svg() {
+        // SAFETY: The document is live.
+        unsafe { run_in_decoded_svg_document(NonNull::from(document.cell()).cast(), steps) };
+    } else {
+        steps();
+    }
 }
 
 /// Queues a global task on the relevant global object of `node`, which the task passes to `steps`.

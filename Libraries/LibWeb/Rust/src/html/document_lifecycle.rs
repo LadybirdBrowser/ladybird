@@ -39,6 +39,7 @@ use super::window::fire_a_page_transition_event;
 use super::window_hooks;
 use super::xml_parser;
 use crate::animations::animated_style_updates::flush_throttled_animation_style_update;
+use crate::animations::compositor_timers::stop_compositor_animation_timers;
 use crate::bindings_hooks::bindings_hooks;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
 use crate::dom::dispatch::fire_an_event;
@@ -98,7 +99,6 @@ pub enum DocumentLifecycleOperation {
 
     // Destroying.
     TellBrowserDocumentIsGoingAway,
-    StopActivity,
     TellObserversDocumentBecameInactive,
     TearDownRendering,
     RemoveTasks,
@@ -623,7 +623,7 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
     abort(main_thread, document);
 
     (hooks(main_thread).stop_activity)(document.cell());
-    run(main_thread, document, Operation::StopActivity);
+    stop_compositor_animation_timers(document);
     core.active_refresh_timer().stop_and_clear();
 
     // AD-HOC: Notify document observers that this document became inactive.

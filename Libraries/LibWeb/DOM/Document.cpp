@@ -24,7 +24,6 @@
 #include <AK/Utf16StringBuilder.h>
 #include <AK/Utf16View.h>
 #include <AK/Utf8View.h>
-#include <LibCore/Timer.h>
 #include <LibFetch/Fetch/Engine/NetworkTransportHandle.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibFetch/Loader/ContentBlocker.h>
@@ -508,7 +507,6 @@ bool Document::is_running_update_layout() const
 
 void Document::finalize()
 {
-    stop_compositor_animation_timers();
     if (m_layout_node_arena)
         m_layout_node_arena->stop_reporting_box_presence({});
     tear_down_layout_tree();
@@ -757,7 +755,7 @@ void Document::release_rendering_while_hidden()
     //     for that without a layout.
     if (!hidden() || !is_fully_active() || !has_layout_root())
         return;
-    stop_compositor_animation_timers();
+    Animations::RustFFI::animations_document_stop_compositor_animation_timers(this);
     tear_down_layout_tree();
     Layout::RustFFI::document_host_release_frames(m_layout_node_arena->host());
 }
@@ -1035,34 +1033,6 @@ void Document::record_style_environment_change(StyleEnvironmentChange changes)
 bool Document::needs_animated_style_update() const
 {
     return Animations::RustFFI::animations_document_needs_animated_style_update(this);
-}
-
-void Document::stop_compositor_animation_timers()
-{
-    if (m_compositor_animation_wakeup_timer) {
-        m_compositor_animation_wakeup_timer->stop();
-        m_compositor_animation_wakeup_deadline.clear();
-    }
-    if (m_compositor_animation_observation_timer)
-        m_compositor_animation_observation_timer->stop();
-}
-
-void Document::arm_compositor_animation_timers_for_testing()
-{
-    stop_compositor_animation_timers();
-    schedule_compositor_animation_wakeup(NumericLimits<int>::max());
-    m_compositor_animation_observation_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(NumericLimits<int>::max()), GC::weak_callback(*this, [](auto&) { }));
-    m_compositor_animation_observation_timer->start();
-}
-
-bool Document::compositor_animation_wakeup_timer_is_active() const
-{
-    return m_compositor_animation_wakeup_timer && m_compositor_animation_wakeup_timer->is_active();
-}
-
-bool Document::compositor_animation_observation_timer_is_active() const
-{
-    return m_compositor_animation_observation_timer && m_compositor_animation_observation_timer->is_active();
 }
 
 // What preparing the paint and hit testing properties, which the render state does as they are read, asks of the
@@ -1783,9 +1753,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
 
         page().client().page_did_cancel_web_authentication_requests_of_document(id());
         return;
-    case StopActivity:
-        stop_compositor_animation_timers();
-        return;
     case TellObserversDocumentBecameInactive:
         notify_each_document_observer([&](auto const& document_observer) {
             return document_observer.document_became_inactive();
@@ -2055,7 +2022,7 @@ bool Document::is_allowed_to_use_feature(PolicyControlledFeature feature) const
 
 void Document::did_stop_being_active_document_in_navigable()
 {
-    stop_compositor_animation_timers();
+    Animations::RustFFI::animations_document_stop_compositor_animation_timers(this);
     tear_down_layout_tree();
     WebExtensions::document_stopped_being_active(*this);
 
@@ -2216,43 +2183,9 @@ bool Document::has_associated_animations() const
     return Animations::RustFFI::animations_document_has_associated_animations(this);
 }
 
-void Document::schedule_compositor_animation_wakeup(double delay_ms)
-{
-    auto timer_delay_ms = static_cast<int>(ceil(clamp(delay_ms, 1.0, static_cast<double>(NumericLimits<int>::max()))));
-    auto deadline = MonotonicTime::now() + AK::Duration::from_milliseconds(timer_delay_ms);
-    if (m_compositor_animation_wakeup_timer && m_compositor_animation_wakeup_timer->is_active()
-        && m_compositor_animation_wakeup_deadline.has_value() && *m_compositor_animation_wakeup_deadline <= deadline)
-        return;
-
-    m_compositor_animation_wakeup_deadline = deadline;
-    if (!m_compositor_animation_wakeup_timer) {
-        m_compositor_animation_wakeup_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(static_cast<int>(timer_delay_ms)), GC::weak_callback(*this, [](auto& document) {
-            // Canceling a finite effect can leave this deadline armed. The single wake-up is harmless: it finds
-            // nothing due and leaves the timer idle unless another effect supplies a deadline.
-            document.m_compositor_animation_wakeup_deadline.clear();
-            // NB: The time origin of an SVG image document is that of its window while it is the window's document.
-            auto scope = SVG::ScopedSVGImageDocument::create_if_needed(&document, SVG::ScopedSVGImageDocument::FrameRequests::RouteToCurrentImage);
-            auto timestamp = HighResolutionTime::relative_high_resolution_time(
-                HighResolutionTime::unsafe_shared_current_time(), document.relevant_settings_object());
-            document.service_compositor_animation_wakeup(timestamp);
-        }));
-    }
-    m_compositor_animation_wakeup_timer->restart(AK::Duration::from_milliseconds(static_cast<int>(timer_delay_ms)));
-}
-
 }
 
 namespace Web {
-
-void Animations::RustFFI::web_animation_schedule_wakeup(DOM::Node const* document, double delay_ms)
-{
-    const_cast<DOM::Document&>(document->document()).schedule_compositor_animation_wakeup(delay_ms);
-}
-
-void Animations::RustFFI::web_animation_set_observes_compositor_animations(DOM::Node const* document, bool observes)
-{
-    const_cast<DOM::Document&>(document->document()).set_observes_compositor_animations(observes);
-}
 
 bool Animations::RustFFI::web_animation_force_dark_applies(DOM::Node const* document)
 {
@@ -2263,39 +2196,6 @@ bool Animations::RustFFI::web_animation_force_dark_applies(DOM::Node const* docu
 }
 
 namespace Web::DOM {
-
-void Document::service_compositor_animation_wakeup(double timestamp)
-{
-    Layout::ForcedReadScope read { *this };
-    Animations::RustFFI::animations_document_service_compositor_animation_wakeup(this, timestamp, read);
-}
-
-void Document::fire_compositor_animation_wakeup_for_testing(double frame_time_ms)
-{
-    if (m_compositor_animation_wakeup_timer)
-        m_compositor_animation_wakeup_timer->stop();
-    m_compositor_animation_wakeup_deadline.clear();
-    service_compositor_animation_wakeup(frame_time_ms);
-}
-
-void Document::set_observes_compositor_animations(bool observes)
-{
-    if (!observes) {
-        if (m_compositor_animation_observation_timer)
-            m_compositor_animation_observation_timer->stop();
-        return;
-    }
-    if (!m_compositor_animation_observation_timer) {
-        m_compositor_animation_observation_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(100), GC::weak_callback(*this, [](auto& document) {
-            HTML::note_rendering_trace_event("animation frame pump request"sv);
-            set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
-            document.page().client().request_frame_for(document);
-            document.m_compositor_animation_observation_timer->start();
-        }));
-    }
-    if (!m_compositor_animation_observation_timer->is_active())
-        m_compositor_animation_observation_timer->start();
-}
 
 // https://html.spec.whatwg.org/multipage/interaction.html#making-entire-documents-editable:-the-designmode-idl-attribute
 WebIDL::ExceptionOr<void> Document::set_design_mode(Utf16View design_mode)

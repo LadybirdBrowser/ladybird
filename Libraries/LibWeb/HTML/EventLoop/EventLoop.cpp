@@ -2244,7 +2244,6 @@ void web_html_notify_about_rejected_promises(EventLoop&);
 void web_html_notify_about_rejected_promises_of_settings_object(EnvironmentSettingsObject&);
 void web_html_flush_rendering_pending();
 DOM::Document* web_html_decoded_svg_responsible_document(EnvironmentSettingsObject&);
-void web_html_run_in_decoded_svg_document(DOM::Document&, void* context, void (*steps)(void*));
 }
 
 static_assert(sizeof(MicrotaskCheckpointState) == 48);
@@ -2290,12 +2289,6 @@ DOM::Document* web_html_decoded_svg_responsible_document(EnvironmentSettingsObje
 {
     auto document = settings_object.responsible_document();
     return document && document->is_decoded_svg() ? document.ptr() : nullptr;
-}
-
-void web_html_run_in_decoded_svg_document(DOM::Document& document, void* context, void (*steps)(void*))
-{
-    SVG::ScopedSVGImageDocument scope { document, SVG::ScopedSVGImageDocument::FrameRequests::RouteToCurrentImage };
-    steps(context);
 }
 
 // Step 4 of https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint
@@ -2631,6 +2624,16 @@ void web_html_event_loop_discard_further_tasks(EventLoop& event_loop)
 void web_html_event_loop_destroy_once_script_has_finished(EventLoop& event_loop)
 {
     event_loop.destroy_once_script_has_finished();
+}
+
+}
+
+namespace Web {
+
+void DOM::RustFFI::web_html_run_in_decoded_svg_document(void* document, void* context, void (*steps)(void*))
+{
+    SVG::ScopedSVGImageDocument scope { *static_cast<DOM::Document*>(document), SVG::ScopedSVGImageDocument::FrameRequests::RouteToCurrentImage };
+    steps(context);
 }
 
 }

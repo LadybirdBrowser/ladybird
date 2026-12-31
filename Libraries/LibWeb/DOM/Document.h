@@ -384,13 +384,6 @@ public:
         GC::Ref<Document> m_document;
         WritesSetAside m_writes_set_aside;
     };
-    void schedule_compositor_animation_wakeup(double delay_ms);
-    void set_observes_compositor_animations(bool);
-    void stop_compositor_animation_timers();
-    void arm_compositor_animation_timers_for_testing();
-    void fire_compositor_animation_wakeup_for_testing(double frame_time_ms);
-    bool compositor_animation_wakeup_timer_is_active() const;
-    bool compositor_animation_observation_timer_is_active() const;
     // Restyle the elements whose style computed from what `changes` names of the document's environment.
     void record_style_environment_change(StyleEnvironmentChange changes);
     using StyleUpdateMode = CSS::StyleEngineFFI::FfiStyleUpdateMode;
@@ -974,8 +967,6 @@ private:
     // layer work are the layout update's to do first.
     Layout::RustFFI::FfiLayoutUpdateInputs first_layout_round_inputs() const;
 
-    void service_compositor_animation_wakeup(double timestamp);
-
     enum class FirstLayoutRound : u8 {
         DoesNotFly,
         Flies,
@@ -1100,14 +1091,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-permissions-policy
     PermissionsPolicy::PermissionsPolicy m_permissions_policy { PermissionsPolicy::PermissionsPolicy::empty_permissions_policy() };
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
-
-    // https://w3c.github.io/selection-api/#dfn-selection
-
-    RefPtr<Core::Timer> m_compositor_animation_wakeup_timer;
-    Optional<MonotonicTime> m_compositor_animation_wakeup_deadline;
-    RefPtr<Core::Timer> m_compositor_animation_observation_timer;
 
     bool m_temporary_document_for_fragment_parsing { false };
 

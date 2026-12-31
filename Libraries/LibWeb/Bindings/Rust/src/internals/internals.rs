@@ -463,11 +463,6 @@ unsafe extern "C" {
     fn web_internals_synchronize_compositor(window: *mut c_void);
     safe fn web_internals_hold_next_frame(layout: bool);
     fn web_internals_wheel_event_listener_state_generation(window: *mut c_void) -> u64;
-    fn web_internals_compositor_animation_timers(
-        window: *mut c_void,
-        wakeup_is_armed: &mut bool,
-        observation_is_armed: &mut bool,
-    );
     /// Hands `append` the active document of each local navigable of the document of the window and its descendants.
     fn web_internals_for_each_active_document_of_frames(
         window: *mut c_void,
@@ -480,8 +475,6 @@ unsafe extern "C" {
     safe fn web_internals_release_held_frame();
     fn web_internals_rendering_update_holds_tasks_of(document: *mut c_void) -> bool;
     fn web_internals_run_empty_animation_style_update_for_testing(window: *mut c_void) -> bool;
-    fn web_internals_arm_compositor_animation_timers_for_testing(window: *mut c_void);
-    fn web_internals_fire_compositor_animation_wakeup_for_testing(window: *mut c_void, frame_time_ms: f64);
     fn web_internals_request_reentrant_animation_style_flush_for_testing(window: *mut c_void, node: *mut c_void);
     fn web_internals_request_full_layout_tree_update(window: *mut c_void);
     fn web_internals_did_finish_test(window: *mut c_void, text: usize);
@@ -3825,19 +3818,18 @@ impl Internals {
         Ok(unsafe { web_internals_run_empty_animation_style_update_for_testing(self.window.as_ptr()) })
     }
 
-    pub(crate) fn arm_compositor_animation_timers_for_testing(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_arm_compositor_animation_timers_for_testing(self.window.as_ptr()) };
+    pub(crate) fn arm_compositor_animation_timers_for_testing(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        web_animations::arm_compositor_animation_timers_for_testing(cx, self.window.associated_document().cell());
         Ok(())
     }
 
     pub(crate) fn fire_compositor_animation_wakeup_for_testing(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         frame_time_ms: f64,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_fire_compositor_animation_wakeup_for_testing(self.window.as_ptr(), frame_time_ms) };
+        let document = self.window.associated_document();
+        web_animations::fire_compositor_animation_wakeup_for_testing(cx, document.cell(), frame_time_ms);
         Ok(())
     }
 
@@ -3943,15 +3935,8 @@ impl Internals {
 
     pub(crate) fn dump_compositor_animations(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         let animations = render_state_testing::dump_compositor_animations(cx, associated_document(cx));
-        let (mut wakeup_is_armed, mut observation_is_armed) = (false, false);
-        // SAFETY: The window is live.
-        unsafe {
-            web_internals_compositor_animation_timers(
-                self.window.as_ptr(),
-                &mut wakeup_is_armed,
-                &mut observation_is_armed,
-            );
-        }
+        let (wakeup_is_armed, observation_is_armed) =
+            web_animations::armed_compositor_animation_timers(cx, self.window.associated_document().cell());
         let mut dump = animations.to_utf16().into_owned();
         if wakeup_is_armed {
             dump.extend("wakeup timer armed\n".encode_utf16());

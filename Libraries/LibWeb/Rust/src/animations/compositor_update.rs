@@ -9,8 +9,8 @@
 
 use super::animated_style_updates::{self, animations_of};
 use super::animation::{AnimationCell, AnimationHandle};
-use super::animation_frame::{schedule_wakeup, set_observes_compositor_animations};
 use super::composite_order::composite_order;
+use super::compositor_timers::{schedule_wakeup, set_observes_compositor_animations};
 use super::document_animations::{DocumentAnimationSetKind, DocumentAnimations};
 use super::effect::{AnimationEffectCell, AnimationEffectId, CompositorAnimationStateAccess, EffectFlag, EffectHandle};
 use super::ffi::element_tree_order;
