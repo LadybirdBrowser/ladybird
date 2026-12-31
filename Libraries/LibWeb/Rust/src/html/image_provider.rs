@@ -356,12 +356,10 @@ impl DecodedImageDataRef {
                 let main_thread = unsafe { main_thread() };
                 // SAFETY: The content of an SVG image is its root element, which the image data keeps alive.
                 let root = unsafe { NodeRef::from_cell(&*facts.content.cast::<NodeCell>(), &main_thread) };
-                return ImageContent::Vector {
-                    image: crate::css::style::scope_sheets::layout_node_arena_host(root.document(), true)
-                        .expect("an SVG image's document has a layout node arena once asked for")
-                        .shown_vector_image(),
-                    has_active_view_box: active_view_box(&main_thread, root).is_some(),
-                };
+                let image = crate::css::style::scope_sheets::layout_node_arena_host(root.document(), true)
+                    .expect("an SVG image's document has a layout node arena once asked for")
+                    .shown_vector_image();
+                return ImageContent::of_vector_image(image, active_view_box(&main_thread, root));
             }
             DecodedImageKind::Bitmap => {
                 // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
