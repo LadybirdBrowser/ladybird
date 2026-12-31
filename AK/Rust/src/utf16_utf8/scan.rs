@@ -244,6 +244,12 @@ pub(super) fn repair_blocks<const N: usize>(
 #[inline]
 pub(super) fn repair(units: &[u16], dest: &mut [MaybeUninit<u16>]) {
     assert!(dest.len() >= units.len());
+    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+    if units.len() >= 64 {
+        // SAFETY: NEON is enabled for this target.
+        unsafe { super::neon::repair(units, dest) };
+        return;
+    }
     #[cfg(target_arch = "x86_64")]
     {
         if is_x86_feature_detected!("avx512bw") {
