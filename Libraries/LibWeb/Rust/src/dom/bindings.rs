@@ -2988,6 +2988,18 @@ pub fn elements_by_tag_name(cx: impl OnMainThread, this: &NodeCell, qualified_na
     collection::elements_by_tag_name(&mut main_thread, root, qualified_name).cast()
 }
 
+/// The collection of the named elements that a named property of a document or of its window is, for the filter that
+/// `NamedElement::Collection` has.
+pub fn named_elements_collection(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    filter: CollectionFilter,
+    name: &Utf16FlyString,
+) -> NonNull<c_void> {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    collection::named_elements(&mut main_thread, document, filter, name).cast()
+}
+
 /// What the collection getElementsByClassName() returns with `this` as root is made with.
 pub fn elements_by_class_name_recipe(
     cx: impl OnMainThread,

@@ -27,6 +27,7 @@
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::cell::UnsafeCell;
+use core::hash::Hash;
 use core::marker::PhantomData;
 use core::marker::PhantomPinned;
 use core::mem::offset_of;
@@ -109,7 +110,7 @@ pub const COLLECTION_IS_STATIC: u8 = 1 << 2;
 
 /// Which nodes a collection's filter matches, of those its scope and type allow.
 #[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CollectionFilter {
     /// All of them.
     All,
@@ -1599,19 +1600,46 @@ pub(crate) fn child_collection(
     collection
 }
 
-/// The collections getElementsByTagName() returned, which it may return again for the same argument while the type of
-/// the root's node document stays the same, so that type is kept with each. The node keeps them weakly.
-#[derive(Default)]
-pub(crate) struct CollectionsByTagName {
-    map: RefCell<HashMap<Utf16FlyString, CollectionByTagName>>,
+/// Collections that a node may return again when it is asked for the same key. The node keeps them weakly.
+pub(crate) struct WeakCollections<K> {
+    map: RefCell<HashMap<K, WeakImpl>>,
     /// The size the map grows to before the entries of collected collections are swept from it.
     sweep_size: Cell<usize>,
 }
 
-struct CollectionByTagName {
-    collection: WeakImpl,
-    for_html_document: bool,
+impl<K> Default for WeakCollections<K> {
+    fn default() -> Self {
+        Self {
+            map: RefCell::default(),
+            sweep_size: Cell::default(),
+        }
+    }
 }
+
+impl<K: Eq + Hash> WeakCollections<K> {
+    fn get(&self, key: &K) -> Option<NonNull<CollectionCell>> {
+        self.map.borrow().get(key)?.cell().map(NonNull::cast)
+    }
+
+    fn insert(&self, key: K, collection: NonNull<CollectionCell>) {
+        // Forget the collections that were collected, so that ever new keys do not grow the map. The sweep waits for
+        // the map to double in size, so that it costs each call a constant amount of work.
+        let mut map = self.map.borrow_mut();
+        if map.len() >= self.sweep_size.get() {
+            map.retain(|_, cached| cached.cell().is_some());
+            self.sweep_size.set(map.len().saturating_mul(2).max(8));
+        }
+        // SAFETY: The collection is the start of a live cell, and this runs on the main thread.
+        map.insert(key, unsafe { WeakImpl::for_cell(collection.cast()) });
+    }
+}
+
+/// The collections getElementsByTagName() returned, by its argument and whether the root's node document was an HTML
+/// document.
+pub(crate) type CollectionsByTagName = WeakCollections<(Utf16FlyString, bool)>;
+
+/// The collections that the named properties of a document and of its window are, by the filter and the name.
+pub(crate) type CollectionsOfNamedElements = WeakCollections<(CollectionFilter, Utf16FlyString)>;
 
 /// https://dom.spec.whatwg.org/#dom-document-getelementsbytagname
 /// https://dom.spec.whatwg.org/#dom-element-getelementsbytagname
@@ -1624,35 +1652,44 @@ pub(crate) fn elements_by_tag_name(
     // When invoked with the same argument, and as long as root’s node document’s type has not changed, the same
     // HTMLCollection object may be returned as returned by an earlier call.
     let for_html_document = root.document_core().is_html_document();
+    let key = (qualified_name, for_html_document);
     if let Some(collections) = rare_extras(root).and_then(|extras| extras.collections_by_tag_name.get())
-        && let Some(cached) = collections.map.borrow().get(&qualified_name)
-        && cached.for_html_document == for_html_document
-        && let Some(collection) = cached.collection.cell()
+        && let Some(collection) = collections.get(&key)
     {
-        return collection.cast();
+        return collection;
     }
-    // Forget the collections that were collected, so that calls with ever new arguments do not grow the map. The sweep
-    // waits for the map to double in size, so that it costs each call a constant amount of work.
-    let collections = ensure_rare_extras(main_thread, root)
+    let collection = create_collection(root, elements_by_tag_name_recipe(&key.0, for_html_document));
+    ensure_rare_extras(main_thread, root)
         .collections_by_tag_name
+        .get_or_init(Box::default)
+        .insert(key, collection);
+    collection
+}
+
+/// The collection rooted at `document` whose filter is `filter`, which matches the named elements of the document or of
+/// its window with the name `name`.
+/// https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#named-access-on-the-window-object
+pub(crate) fn named_elements(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    filter: CollectionFilter,
+    name: &Utf16FlyString,
+) -> NonNull<CollectionCell> {
+    // INTEROP: The specification makes a new collection each time. Other engines return the same one again.
+    let key = (filter, name.clone());
+    let collections = ensure_rare_extras(main_thread, document)
+        .ensure_rarer()
+        .collections_of_named_elements
         .get_or_init(Box::default);
-    {
-        let mut map = collections.map.borrow_mut();
-        if map.len() >= collections.sweep_size.get() {
-            map.retain(|_, cached| cached.collection.cell().is_some());
-            collections.sweep_size.set(map.len().saturating_mul(2).max(8));
-        }
+    if let Some(collection) = collections.get(&key) {
+        return collection;
     }
-    let collection = create_collection(root, elements_by_tag_name_recipe(&qualified_name, for_html_document));
-    // SAFETY: The collection is the start of a live cell, and this runs on the main thread.
-    let weak = unsafe { WeakImpl::for_cell(collection.cast()) };
-    collections.map.borrow_mut().insert(
-        qualified_name,
-        CollectionByTagName {
-            collection: weak,
-            for_html_document,
-        },
+    let collection = create_collection(
+        document,
+        CollectionRecipe::of_descendants(filter, CollectionNames::named(Some(name.clone()), None)),
     );
+    collections.insert(key, collection);
     collection
 }
 

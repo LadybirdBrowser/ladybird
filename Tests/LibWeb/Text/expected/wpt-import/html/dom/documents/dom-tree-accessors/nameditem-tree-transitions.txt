@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	A named-property collection follows same-document moves.
+Pass	Named properties follow moves into and out of a shadow tree.

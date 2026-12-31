@@ -41,6 +41,7 @@ use libgc_api::Trace;
 use super::character_data::SegmentersField;
 use super::collection::CachedCollections;
 use super::collection::CollectionsByTagName;
+use super::collection::CollectionsOfNamedElements;
 use super::cssom_view::ElementScrollState;
 use super::element::ElementStyleExtras;
 use super::fullscreen::PendingFullscreenEventsField;
@@ -172,6 +173,8 @@ pub(crate) struct RarerExtras {
     /// The elements that the ARIA attributes of an element and of its ElementInternals refer to, and the internal
     /// content attribute map of an element.
     pub(crate) aria_references: AriaReferencesField,
+    /// The collections that the named properties of a document and of its window are.
+    pub(super) collections_of_named_elements: OnceCell<Box<CollectionsOfNamedElements>>,
     /// The state of an HTML element that was shown as a popover.
     pub(crate) popover: PopoverField,
     /// The showing popover lists of a document.
