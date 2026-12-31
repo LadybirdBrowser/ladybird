@@ -5,8 +5,8 @@
  */
 
 #include "HeadlessTest.h"
+#include "PageServer.h"
 #include <LibCore/File.h>
-#include <LibCore/TCPServer.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/CanonicalTraversable.h>
@@ -26,30 +26,10 @@ public:
     }
 };
 
-class Server {
-public:
-    Server(StringView headers, StringView body)
-        : m_response(ByteString::formatted("HTTP/1.1 200 OK\r\n{}Content-Length: {}\r\nConnection: close\r\n\r\n{}", headers, body.length(), body))
-        , m_server(MUST(Core::TCPServer::try_create()))
-    {
-        MUST(m_server->listen(IPv4Address { 127, 0, 0, 1 }, 0));
-        m_server->on_ready_to_accept = [this] {
-            auto connection = MUST(m_server->accept());
-            MUST(connection->write_until_depleted(m_response.bytes()));
-            m_connections.append(move(connection));
-        };
-    }
-
-    URL::URL url(StringView host) const
-    {
-        return URL::Parser::basic_parse(ByteString::formatted("http://{}:{}/", host, *m_server->local_port())).release_value();
-    }
-
-private:
-    ByteString m_response;
-    NonnullRefPtr<Core::TCPServer> m_server;
-    Vector<NonnullOwnPtr<Core::TCPSocket>> m_connections;
-};
+Test::PageResponse respond_with_page(StringView)
+{
+    return { .body = "<!DOCTYPE html>"sv };
+}
 
 struct Fixture {
     Fixture()
@@ -60,8 +40,10 @@ struct Fixture {
 
     Test::HeadlessTestEnvironment environment { "TestProcessPlacement"sv };
     NonnullOwnPtr<TestApplication> application;
-    Server pdf_server { "Content-Type: application/pdf\r\n"sv, "%PDF-1.0\n"sv };
-    URL::URL pdf { pdf_server.url("127.0.0.1"sv) };
+    Test::PageServer pdf_server { [](StringView) -> Test::PageResponse {
+        return { .content_type = "application/pdf"sv, .body = "%PDF-1.0\n"sv };
+    } };
+    URL::URL pdf { pdf_server.url("127.0.0.1"sv, "/"sv) };
     NonnullOwnPtr<WebView::HeadlessWebView> view;
 };
 
@@ -110,8 +92,8 @@ WebView::ViewImplementation& open_without_opener(Fixture& fixture, URL::URL cons
 TEST_CASE(a_viewer_leaves_the_process_of_another_site_that_opens_it_without_an_opener)
 {
     Fixture fixture;
-    Server page { "Content-Type: text/html\r\n"sv, "<!DOCTYPE html>"sv };
-    auto opener_process = load(*fixture.view, page.url("localhost"sv));
+    Test::PageServer page { respond_with_page };
+    auto opener_process = load(*fixture.view, page.url("localhost"sv, "/"sv));
 
     EXPECT_NE(process_displaying(open_without_opener(fixture, fixture.pdf), fixture.pdf), opener_process);
 }
@@ -119,8 +101,10 @@ TEST_CASE(a_viewer_leaves_the_process_of_another_site_that_opens_it_without_an_o
 TEST_CASE(a_viewer_leaves_the_process_of_a_sandboxed_page_of_another_site)
 {
     Fixture fixture;
-    Server page { "Content-Type: text/html\r\nContent-Security-Policy: sandbox allow-scripts\r\n"sv, "<!DOCTYPE html>"sv };
-    auto page_process = load(*fixture.view, page.url("localhost"sv));
+    Test::PageServer page { [](StringView) -> Test::PageResponse {
+        return { .headers = "Content-Security-Policy: sandbox allow-scripts\r\n"sv, .body = "<!DOCTYPE html>"sv };
+    } };
+    auto page_process = load(*fixture.view, page.url("localhost"sv, "/"sv));
 
     EXPECT_NE(navigate_from_page(*fixture.view, fixture.pdf), page_process);
 }
@@ -128,8 +112,8 @@ TEST_CASE(a_viewer_leaves_the_process_of_a_sandboxed_page_of_another_site)
 TEST_CASE(a_viewer_shares_no_process_with_a_data_url_page_of_another_site)
 {
     Fixture fixture;
-    Server page { "Content-Type: text/html\r\n"sv, "<!DOCTYPE html>"sv };
-    load(*fixture.view, page.url("localhost"sv));
+    Test::PageServer page { respond_with_page };
+    load(*fixture.view, page.url("localhost"sv, "/"sv));
     auto data_url = URL::Parser::basic_parse("data:text/html,page"sv).release_value();
     auto page_process = navigate_from_page(*fixture.view, data_url);
 
@@ -143,8 +127,10 @@ TEST_CASE(a_viewer_shares_no_process_with_a_data_url_page_of_another_site)
 TEST_CASE(a_viewer_shares_no_process_with_a_popup_that_escaped_a_sandbox_of_its_site)
 {
     Fixture fixture;
-    Server page { "Content-Type: text/html\r\nContent-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox\r\n"sv, "<!DOCTYPE html>"sv };
-    load(*fixture.view, page.url("127.0.0.1"sv));
+    Test::PageServer page { [](StringView) -> Test::PageResponse {
+        return { .headers = "Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox\r\n"sv, .body = "<!DOCTYPE html>"sv };
+    } };
+    load(*fixture.view, page.url("127.0.0.1"sv, "/"sv));
     auto data_url = URL::Parser::basic_parse("data:text/html,page"sv).release_value();
     auto& popup = open_without_opener(fixture, data_url);
     auto popup_process = process_displaying(popup, data_url);
@@ -163,8 +149,8 @@ TEST_CASE(a_local_file_keeps_the_process_of_another_local_file)
 TEST_CASE(a_local_file_leaves_the_process_of_a_site)
 {
     Fixture fixture;
-    Server page { "Content-Type: text/html\r\n"sv, "<!DOCTYPE html>"sv };
-    auto site_process = load(*fixture.view, page.url("localhost"sv));
+    Test::PageServer page { respond_with_page };
+    auto site_process = load(*fixture.view, page.url("localhost"sv, "/"sv));
 
     EXPECT_NE(load(*fixture.view, create_local_file(fixture, "page.html"sv)), site_process);
 }
@@ -175,8 +161,8 @@ TEST_CASE(a_blank_page_of_a_local_file_shares_no_process_with_a_site)
     load(*fixture.view, create_local_file(fixture, "page.html"sv));
     navigate_from_page(*fixture.view, URL::about_blank());
 
-    Server page { "Content-Type: text/html\r\n"sv, "<!DOCTYPE html>"sv };
-    load(*fixture.view, page.url("localhost"sv));
+    Test::PageServer page { respond_with_page };
+    load(*fixture.view, page.url("localhost"sv, "/"sv));
     auto site_process = navigate_from_page(*fixture.view, URL::Parser::basic_parse("data:text/html,page"sv).release_value());
 
     fixture.view->traverse_the_history_by_delta(-2);
@@ -203,8 +189,8 @@ TEST_CASE(a_data_url_page_of_unknown_origin_leaves_the_process_of_a_viewer)
 TEST_CASE(a_data_url_page_keeps_the_process_of_the_page_that_opens_it_without_an_opener)
 {
     Fixture fixture;
-    Server page { "Content-Type: text/html\r\n"sv, "<!DOCTYPE html>"sv };
-    auto opener_process = load(*fixture.view, page.url("localhost"sv));
+    Test::PageServer page { respond_with_page };
+    auto opener_process = load(*fixture.view, page.url("localhost"sv, "/"sv));
     auto data_url = URL::Parser::basic_parse("data:text/html,page"sv).release_value();
 
     EXPECT_EQ(process_displaying(open_without_opener(fixture, data_url), data_url), opener_process);
