@@ -18,6 +18,7 @@ use crate::html::structured_serialize::exports::structured_serialize_to_ipc_writ
 unsafe extern "C" {
     fn web_fetch_controller_create() -> *mut c_void;
     fn web_fetch_controller_terminate(controller: *mut c_void);
+    fn web_fetch_controller_stop(controller: *mut c_void);
     fn web_fetch_controller_set_state_to_aborted(controller: *mut c_void) -> bool;
     fn web_fetch_controller_reset_serialized_abort_reason(controller: *mut c_void) -> *mut c_void;
     fn web_fetch_controller_stop_request(controller: *mut c_void);
@@ -101,6 +102,12 @@ impl CppFetchController {
     pub(crate) fn terminate(&self) {
         // SAFETY: The fetch controller is live.
         unsafe { web_fetch_controller_terminate(self.as_ptr()) };
+    }
+
+    /// Stops the fetch without a network error: none of its callbacks run from here on.
+    pub(crate) fn stop(&self) {
+        // SAFETY: The fetch controller is live.
+        unsafe { web_fetch_controller_stop(self.as_ptr()) };
     }
 
     /// https://fetch.spec.whatwg.org/#fetch-controller-abort, without an error.
