@@ -13,11 +13,12 @@ use core::ptr::NonNull;
 use ak::Utf16StringUnits;
 
 use crate::css::css_enums::{keyword, keyword_from_ascii_case_insensitive};
-use crate::css::css_pixels::{CssPixels, FIXED_POINT_DENOMINATOR};
+use crate::css::css_pixels::CssPixels;
 use crate::css::declaration_block::DeclarationBlockHeader;
 use crate::css::property_metadata::{longhands_for_shorthand, property_id, property_is_shorthand};
 use crate::css::serialize::shorthand_value_of_longhands;
 use crate::css::style::computed_style_read;
+use crate::css::style::style_computer::DEFAULT_USER_FONT_SIZE;
 use crate::css::style_compute::{absolute_size_font_mapping, font_family_is_monospace};
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
@@ -265,9 +266,6 @@ pub(crate) fn value_contains_keyword(value: &StyleValueData, keyword: u16) -> bo
         _ => false,
     }
 }
-
-/// NB: This is CSS::StyleComputer::default_user_font_size(), 16px.
-const DEFAULT_USER_FONT_SIZE: CssPixels = CssPixels::from_raw(16 * FIXED_POINT_DENOMINATOR);
 
 /// The size of medium at node, which absolute-size keywords and legacy font sizes scale: 13px where node's font-family
 /// is just monospace, as it is for every font size there, and the default font size otherwise.

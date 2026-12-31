@@ -54,7 +54,7 @@ use crate::css::animated_overlay::{
     animated_overlay_animates_over_record, animated_overlay_may_read_custom_properties,
 };
 use crate::css::animation::KeyframeStores;
-use crate::css::css_pixels::FfiCssPixelRect;
+use crate::css::css_pixels::{CssPixels, FIXED_POINT_DENOMINATOR, FfiCssPixelRect};
 use crate::css::custom_properties::{CustomPropertyRegistry, CustomPropertyStore};
 use crate::css::media_features::{FfiViewportSize, MediaFeatureEnvironment};
 use crate::css::property_metadata::property_id;
@@ -88,6 +88,9 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+// FIXME: This value should be configurable by the user.
+pub(crate) const DEFAULT_USER_FONT_SIZE: CssPixels = CssPixels::from_raw(16 * FIXED_POINT_DENOMINATOR);
 
 unsafe extern "C" {
     fn web_css_timeline_declarations_generation(document: &NodeCell) -> u64;

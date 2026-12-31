@@ -121,7 +121,7 @@ pub(crate) fn computed_style_value_without_animations(record: &Record, property:
     computed_style_value(base, property)
 }
 
-fn handle_value(handle: &ComputedStyleValueHandle) -> Option<StyleValueArc> {
+pub(crate) fn handle_value(handle: &ComputedStyleValueHandle) -> Option<StyleValueArc> {
     // SAFETY: A handle that is not null points at the counted value its group keeps.
     handle.data().map(|value| unsafe {
         StyleValueArc::increment_strong_count(value);

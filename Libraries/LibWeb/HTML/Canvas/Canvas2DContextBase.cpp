@@ -15,22 +15,16 @@
 #include <LibGfx/AffineTransform.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
-#include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/Compositor/CompositorHost.h>
-#include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Canvas/PredefinedColorSpace.h>
 #include <LibWeb/HTML/DecodedImageData.h>
-#include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/ImageBitmap.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
-#include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGImageElement.h>
@@ -39,15 +33,6 @@
 namespace Web::HTML {
 
 namespace {
-
-// `CanvasFontEnvironment` of Rust/src/css/canvas_values.rs: what the font of a context resolves against.
-struct CanvasFontEnvironment {
-    i32 inherited_font_size_raw { 0 };
-    i32 inherited_math_depth { 0 };
-    i32 computed_math_depth { 0 };
-    double inherited_font_weight { 0 };
-    i32 default_user_font_size_raw { 0 };
-};
 
 // `ImageSourceFactsWanted` of Bindings/Rust/src/canvas_2d/canvas.rs: which facts of an image source
 // web_canvas_2d_image_source_facts() finds.
@@ -98,17 +83,10 @@ extern "C" {
 
 // What the Rust implementation asks of LibWeb, declared in Bindings/Rust/src/canvas_2d/canvas.rs.
 bool web_canvas_2d_create_transport(EnvironmentSettingsObject&, Compositor::CompositorHost::Canvas2DTransport* out_transport);
-void web_canvas_2d_canvas_font_environment(void* canvas, bool update_layout, CanvasFontEnvironment&);
-void web_canvas_2d_canvas_environment(void* canvas, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
 void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind, ImageSourceFactsWanted, ImageSourceFacts* out_facts);
 Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind, i32 raster_width, i32 raster_height, bool premultiply_alpha, bool* out_rasterized);
 bool web_canvas_2d_video_transport(void* source, Compositor::CompositorHost::Canvas2DTransport* out_transport);
-}
-
-static HTMLCanvasElement& canvas_from(void* canvas)
-{
-    return *static_cast<HTMLCanvasElement*>(static_cast<GC::Cell*>(canvas));
 }
 
 static bool transport_for(Page& page, Compositor::CompositorHost::Canvas2DTransport* out_transport)
@@ -125,62 +103,6 @@ static bool transport_for(Page& page, Compositor::CompositorHost::Canvas2DTransp
 bool web_canvas_2d_create_transport(EnvironmentSettingsObject& settings_object, Compositor::CompositorHost::Canvas2DTransport* out_transport)
 {
     return transport_for(settings_object.page(), out_transport);
-}
-
-// What the font of a context inherits, with the style of a canvas element, which its lengths resolve against, brought up to
-// date. The canvas is null for an OffscreenCanvas.
-void web_canvas_2d_canvas_font_environment(void* canvas, bool update_layout, CanvasFontEnvironment& environment)
-{
-    environment.inherited_font_size_raw = CSSPixels { 10 }.raw_value();
-    environment.inherited_math_depth = CSS::InitialValues::math_depth();
-    environment.computed_math_depth = CSS::InitialValues::math_depth();
-    environment.inherited_font_weight = CSS::InitialValues::font_weight();
-    environment.default_user_font_size_raw = CSS::StyleComputer::default_user_font_size().raw_value();
-
-    if (!canvas)
-        return;
-
-    auto& canvas_element = canvas_from(canvas);
-    // NB: Once pending style work is settled, the canvas's installed style is current, unless it is below
-    //     display:none, where style updates leave it stale. Only then is its style computed again.
-    auto& document = canvas_element.document();
-    Layout::ForcedReadScope read { document };
-    // NB: Container query length units are relative to the size of a container, which layout decides.
-    if (update_layout)
-        document.update_layout(DOM::UpdateLayoutReason::CanvasFont);
-    document.update_style_for_element(DOM::AbstractElement { canvas_element }, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
-    auto const& style = canvas_element.installed_style();
-    if (!style || has_flag(style.dependency_flags(), CSS::StyleRecordDependencyFlag::InDisplayNoneSubtree))
-        document.update_style_for_element(DOM::AbstractElement { canvas_element });
-
-    if (canvas_element.navigable() && canvas_element.is_connected()) {
-        // NOTE: Since we can't set a math depth directly here we always use the inherited value for the computed value
-        environment.computed_math_depth = canvas_element.style_group<CSS::ComputedValues::FontValues>()->math_depth;
-
-        // NOTE: The canvas itself is considered the inheritance parent
-        DOM::AbstractElement inheritance_parent { canvas_element };
-        if (inheritance_parent.has_style()) {
-            auto const& computed_style = inheritance_parent.computed_style();
-            environment.inherited_font_size_raw = computed_style->font_size().raw_value();
-            environment.inherited_math_depth = computed_style->math_depth();
-            environment.inherited_font_weight = computed_style->font_weight();
-        }
-    }
-}
-
-// The viewport of the canvas element, and if asked, the computed style that its colors resolve against.
-void web_canvas_2d_canvas_environment(void* canvas, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style)
-{
-    auto& canvas_element = canvas_from(canvas);
-    CSSPixelRect viewport_rect;
-    if (auto navigable = canvas_element.navigable())
-        viewport_rect = navigable->viewport_rect();
-    *out_viewport_width = viewport_rect.width().to_double();
-    *out_viewport_height = viewport_rect.height().to_double();
-    if (with_color_style) {
-        canvas_element.document().update_style_for_element(canvas_element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
-        *out_color_style = CSS::ColorResolutionStyle::for_element(canvas_element).to_ffi();
-    }
 }
 
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space)
