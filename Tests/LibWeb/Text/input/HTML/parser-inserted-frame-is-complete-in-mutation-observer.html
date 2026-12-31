@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<body>
+<script src="../include.js"></script>
+<script>
+    const lines = [];
+    const contentWindowOf = frame => `${frame.id}: contentWindow ${frame.contentWindow ? "set" : "null"}`;
+    new MutationObserver(records => {
+        for (const node of records.flatMap(record => [...record.addedNodes])) {
+            if (node.localName !== "iframe" || node.id.startsWith("inserted"))
+                continue;
+            lines.push(contentWindowOf(node));
+            const inserted = document.createElement("iframe");
+            inserted.id = `inserted-before-${node.id}`;
+            node.before(inserted);
+            lines.push(contentWindowOf(inserted));
+        }
+    }).observe(document.body, { childList: true, subtree: true });
+</script>
+<p><iframe id="blank"></iframe></p>
+<iframe id="named" name="name"></iframe>
+<iframe id="srcdoc" srcdoc="<p>srcdoc</p>"></iframe>
+<iframe id="script-url" src="javascript:''"></iframe>
+<iframe id="data-url" src="data:text/html,data"></iframe>
+<script>
+    lines.push(`script after the frames: ${frames.length} frames`);
+    asyncTest(done => {
+        addEventListener("load", () => {
+            for (const line of lines)
+                println(line);
+            println([...document.querySelectorAll("iframe")].map(frame => frame.id).join(", "));
+            done();
+        });
+    });
+</script>
