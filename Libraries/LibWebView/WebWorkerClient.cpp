@@ -270,7 +270,7 @@ Messages::WebWorkerClient::DidAddBlobUrlEntryResponse WebWorkerClient::did_add_b
     if (!session || !session->blob_url_store || !environment.has_value())
         return { {}, 0 };
 
-    auto added_entry = session->blob_url_store->add_an_entry(move(entry), { environment->origin() }, WeakPtr<WebWorkerClient> { *this });
+    auto added_entry = session->blob_url_store->add_an_entry(move(entry), { environment->origin(), environment->isolation_key() }, WeakPtr<WebWorkerClient> { *this });
     return { move(added_entry.url), added_entry.token };
 }
 

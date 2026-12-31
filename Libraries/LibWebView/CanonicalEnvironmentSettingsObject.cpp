@@ -57,6 +57,11 @@ URL::Origin const& CanonicalWindowEnvironmentSettingsObject::origin() const
     return m_window.associated_document().origin();
 }
 
+Optional<IsolationKey> const& CanonicalWindowEnvironmentSettingsObject::isolation_key() const
+{
+    return m_window.associated_document().isolation_key();
+}
+
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#set-up-a-window-environment-settings-object
 Optional<URL::URL> CanonicalWindowEnvironmentSettingsObject::creation_url() const
 {
@@ -205,6 +210,7 @@ Web::HTML::SerializedEnvironmentSettingsObject CanonicalWindowEnvironmentSetting
 CanonicalWorkerEnvironmentSettingsObject::CanonicalWorkerEnvironmentSettingsObject(Records records, Web::HTML::EnvironmentId id)
     : CanonicalEnvironmentSettingsObject(move(id))
     , m_origin(move(records.origin))
+    , m_isolation_key(move(records.isolation_key))
     , m_creation_url(move(records.creation_url))
     , m_top_level_origin(move(records.top_level_origin))
     , m_has_cross_site_ancestor(records.has_cross_site_ancestor)

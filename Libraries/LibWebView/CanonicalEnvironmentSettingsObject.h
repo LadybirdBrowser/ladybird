@@ -13,6 +13,7 @@
 #include <LibWebCommon/StorageAPI/StorageKey.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/IsolationKey.h>
 
 namespace WebView {
 
@@ -34,6 +35,8 @@ public:
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-origin
     virtual URL::Origin const& origin() const = 0;
+
+    virtual Optional<IsolationKey> const& isolation_key() const = 0;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-creation-url
     virtual Optional<URL::URL> creation_url() const = 0;
@@ -72,6 +75,7 @@ public:
     CanonicalWindowEnvironmentSettingsObject(CanonicalWindow&, Web::HTML::EnvironmentId id, URL::URL top_level_creation_url);
 
     virtual URL::Origin const& origin() const override;
+    virtual Optional<IsolationKey> const& isolation_key() const override;
     virtual Optional<URL::URL> creation_url() const override;
     virtual Optional<URL::URL> top_level_creation_url() const override { return m_top_level_creation_url; }
     virtual Optional<URL::Origin> top_level_origin() const override;
@@ -92,6 +96,7 @@ class WEBVIEW_API CanonicalWorkerEnvironmentSettingsObject final : public Canoni
 public:
     struct Records {
         URL::Origin origin;
+        Optional<IsolationKey> isolation_key {};
         URL::URL creation_url;
         Optional<URL::Origin> top_level_origin;
         bool has_cross_site_ancestor { false };
@@ -103,6 +108,7 @@ public:
     CanonicalWorkerEnvironmentSettingsObject(Records, Web::HTML::EnvironmentId id);
 
     virtual URL::Origin const& origin() const override { return m_origin; }
+    virtual Optional<IsolationKey> const& isolation_key() const override { return m_isolation_key; }
     virtual Optional<URL::URL> creation_url() const override { return m_creation_url; }
     virtual Optional<URL::URL> top_level_creation_url() const override { return {}; }
     void set_creation_url(URL::URL url) { m_creation_url = move(url); }
@@ -122,6 +128,7 @@ public:
 
 private:
     URL::Origin m_origin;
+    Optional<IsolationKey> m_isolation_key;
     URL::URL m_creation_url;
     Optional<Web::HTML::EnvironmentId> m_outside_settings_id;
     Optional<URL::Origin> m_top_level_origin;

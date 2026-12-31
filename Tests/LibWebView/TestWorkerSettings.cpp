@@ -47,14 +47,14 @@ Test::PageResponse respond_with_page(StringView path)
     return { .body = "<!DOCTYPE html><title>loaded</title>"sv };
 }
 
-Optional<bool> worker_has_cross_site_ancestor(StringView scheme)
+Optional<WebView::CanonicalWorkerEnvironmentSettingsObject const&> worker_settings_for_scheme(StringView scheme)
 {
-    Optional<bool> has_cross_site_ancestor;
+    Optional<WebView::CanonicalWorkerEnvironmentSettingsObject const&> result;
     WebView::WorkerAgentManager::the().for_each_agent_environment([&](auto&, WebView::CanonicalWorkerEnvironmentSettingsObject const& settings, auto const*, auto) {
-        if (settings.creation_url().has_value() && settings.creation_url()->scheme() == scheme)
-            has_cross_site_ancestor = settings.has_cross_site_ancestor();
+        if (auto url = settings.creation_url(); url.has_value() && url->scheme() == scheme)
+            result = settings;
     });
-    return has_cross_site_ancestor;
+    return result;
 }
 
 // What a compromised renderer can say of a window it hosts: that its document has the URL of another site, and that it
@@ -167,8 +167,19 @@ TEST_CASE(data_url_worker_has_a_cross_site_ancestor)
     EXPECT(Test::spin_until([&] { return title == "running"sv; }));
     view->on_title_change = nullptr;
 
-    EXPECT_EQ(worker_has_cross_site_ancestor("http"sv), false);
-    EXPECT_EQ(worker_has_cross_site_ancestor("data"sv), true);
+    auto const& document = view->traversable().active_document();
+    VERIFY(document.isolation_key().has_value());
+    auto http_worker = worker_settings_for_scheme("http"sv);
+    VERIFY(http_worker.has_value());
+    EXPECT(!http_worker->has_cross_site_ancestor());
+    EXPECT(http_worker->origin() == document.origin());
+    EXPECT(http_worker->isolation_key() == document.isolation_key());
+
+    auto data_worker = worker_settings_for_scheme("data"sv);
+    VERIFY(data_worker.has_value());
+    EXPECT(data_worker->has_cross_site_ancestor());
+    EXPECT(data_worker->origin().is_opaque());
+    EXPECT(!data_worker->isolation_key().has_value());
 }
 
 TEST_CASE(worker_does_not_keep_a_blob_url_entry_of_another_origin)
