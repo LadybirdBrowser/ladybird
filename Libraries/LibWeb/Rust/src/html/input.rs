@@ -909,7 +909,12 @@ fn is_number_overflowing(main_thread: &MainThread<'_>, input: NodeRef, number: f
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#the-step-attribute%3Asuffering-from-a-step-mismatch
-fn is_number_mismatching_step(main_thread: &MainThread<'_>, input: NodeRef, text: &[u16], number: f64) -> bool {
+pub(crate) fn is_number_mismatching_step(
+    main_thread: &MainThread<'_>,
+    input: NodeRef,
+    text: &[u16],
+    number: f64,
+) -> bool {
     // When the element has an allowed value step,
     let Some(allowed_value_step) = allowed_value_step(main_thread, input) else {
         return false;

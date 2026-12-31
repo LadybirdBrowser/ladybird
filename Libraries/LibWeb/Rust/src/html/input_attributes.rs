@@ -248,8 +248,13 @@ pub(crate) fn attribute_change_steps(
             may_change_validity = true;
             // NB: The steps for the value update the shadow tree where they show the value, which shows the alternative
             //     text of an image button as well.
-            if !value_attribute_changed(main_thread, input) && type_state(input) == INPUT_TYPE_STATE_IMAGE_BUTTON {
-                input_shadow_tree::update_shadow_tree(main_thread, input);
+            if !value_attribute_changed(main_thread, input) {
+                match type_state(input) {
+                    INPUT_TYPE_STATE_IMAGE_BUTTON => input_shadow_tree::update_shadow_tree(main_thread, input),
+                    // NB: The value attribute of a slider can also be its step base, which its ticks follow.
+                    INPUT_TYPE_STATE_RANGE => input_shadow_tree::update_slider_ticks(main_thread, input),
+                    _ => {}
+                }
             }
         }
         b"disabled" | b"readonly" | b"hidden" => {
