@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<video id="video"></video>
+<script src="../include.js"></script>
+<script>
+    // A SourceBuffer hears nothing more from the media server about an append or a removal that was still running when
+    // its MediaSource was detached, or when it was removed. The media server may finish that work before the page gets
+    // to stop it, so each run ends in either "update" or "abort", and then in a single "updateend".
+    asyncTest(async done => {
+        const ROUNDS = 5;
+        const mimeType = 'video/webm; codecs="vp9"';
+        const video = document.getElementById("video");
+
+        const operations = {
+            "remove()": sourceBuffer => sourceBuffer.remove(0, 10),
+            "appendBuffer()": (sourceBuffer, data) => sourceBuffer.appendBuffer(data),
+        };
+        const waysToStop = {
+            "load()": () => video.load(),
+            "a new src": () => { video.src = URL.createObjectURL(new MediaSource()); },
+            "no src": () => {
+                video.removeAttribute("src");
+                video.load();
+            },
+            "removeSourceBuffer()": (mediaSource, sourceBuffer) => mediaSource.removeSourceBuffer(sourceBuffer),
+        };
+
+        function nextEvent(target, name) {
+            return new Promise(resolve => target.addEventListener(name, resolve, { once: true }));
+        }
+
+        async function runRound(data, start, stop) {
+            const mediaSource = new MediaSource();
+            video.src = URL.createObjectURL(mediaSource);
+            await nextEvent(mediaSource, "sourceopen");
+            mediaSource.duration = 10;
+            const sourceBuffer = mediaSource.addSourceBuffer(mimeType);
+            await nextEvent(mediaSource.sourceBuffers, "addsourcebuffer");
+
+            const events = [];
+            for (const name of ["updatestart", "update", "abort", "error", "updateend"])
+                sourceBuffer.addEventListener(name, () => events.push(name));
+
+            // The event for the second SourceBuffer is queued behind the task that hands the work to the media server.
+            start(sourceBuffer, data);
+            mediaSource.addSourceBuffer(mimeType);
+            await nextEvent(mediaSource.sourceBuffers, "addsourcebuffer");
+            stop(mediaSource, sourceBuffer);
+            const updatingAfterStop = sourceBuffer.updating;
+
+            // By the time this removal is over, the media server has reported the end of the earlier work, too.
+            const nextMediaSource = new MediaSource();
+            video.src = URL.createObjectURL(nextMediaSource);
+            await nextEvent(nextMediaSource, "sourceopen");
+            nextMediaSource.duration = 10;
+            const nextSourceBuffer = nextMediaSource.addSourceBuffer(mimeType);
+            nextSourceBuffer.remove(0, 10);
+            await nextEvent(nextSourceBuffer, "updateend");
+
+            const expected = ["updatestart,update,updateend", "updatestart,abort,updateend"];
+            if (!expected.includes(events.join()) || updatingAfterStop || sourceBuffer.updating)
+                return `FAIL: ${events.join()}, updating ${updatingAfterStop}, then ${sourceBuffer.updating}`;
+            return "PASS";
+        }
+
+        try {
+            const response = await fetch("../../../Assets/red-with-second-in-gray-64x36.webm");
+            const data = await response.arrayBuffer();
+            for (const [operation, start] of Object.entries(operations)) {
+                for (const [way, stop] of Object.entries(waysToStop)) {
+                    const results = new Set();
+                    for (let round = 0; round < ROUNDS; ++round)
+                        results.add(await runRound(data, start, stop));
+                    println(`${operation} stopped by ${way}: ${[...results].join("; ")}`);
+                }
+            }
+        } catch (error) {
+            println(`FAIL: ${error}`);
+        }
+        done();
+    });
+</script>

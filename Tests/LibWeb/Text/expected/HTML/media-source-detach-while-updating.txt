@@ -1,0 +1,8 @@
+remove() stopped by load(): PASS
+remove() stopped by a new src: PASS
+remove() stopped by no src: PASS
+remove() stopped by removeSourceBuffer(): PASS
+appendBuffer() stopped by load(): PASS
+appendBuffer() stopped by a new src: PASS
+appendBuffer() stopped by no src: PASS
+appendBuffer() stopped by removeSourceBuffer(): PASS
