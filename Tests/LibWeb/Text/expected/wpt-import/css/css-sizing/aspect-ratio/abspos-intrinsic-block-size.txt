@@ -1,0 +1,37 @@
+Harness status: OK
+
+Found 32 tests
+
+32 Pass
+Pass	height: auto; width: 160px; aspect-ratio: 16 / 9 — the block size comes from the ratio
+Pass	height: min-content; width: 160px; aspect-ratio: 16 / 9 — the block size comes from the ratio
+Pass	height: max-content; width: 160px; aspect-ratio: 16 / 9 — the block size comes from the ratio
+Pass	height: fit-content; width: 160px; aspect-ratio: 16 / 9 — the block size comes from the ratio
+Pass	height: auto; width: 160px; aspect-ratio: 16 / 9; bottom: -90px — the ratio wins over the insets
+Pass	height: min-content; width: 160px; aspect-ratio: 16 / 9; bottom: -90px — the ratio wins over the insets
+Pass	height: max-content; width: 160px; aspect-ratio: 16 / 9; bottom: -90px — the ratio wins over the insets
+Pass	height: fit-content; width: 160px; aspect-ratio: 16 / 9; bottom: -90px — the ratio wins over the insets
+Pass	height: auto; width: 160px; aspect-ratio: 16 / 9 — the automatic minimum size keeps the content from overflowing
+Pass	height: min-content; width: 160px; aspect-ratio: 16 / 9 — the automatic minimum size keeps the content from overflowing
+Pass	height: max-content; width: 160px; aspect-ratio: 16 / 9 — the automatic minimum size keeps the content from overflowing
+Pass	height: fit-content; width: 160px; aspect-ratio: 16 / 9 — the automatic minimum size keeps the content from overflowing
+Pass	height: auto; width: 160px; aspect-ratio: 16 / 9; min-height: 0 — no automatic minimum size, the content overflows
+Pass	height: min-content; width: 160px; aspect-ratio: 16 / 9; min-height: 0 — no automatic minimum size, the content overflows
+Pass	height: max-content; width: 160px; aspect-ratio: 16 / 9; min-height: 0 — no automatic minimum size, the content overflows
+Pass	height: fit-content; width: 160px; aspect-ratio: 16 / 9; min-height: 0 — no automatic minimum size, the content overflows
+Pass	height: auto; width: 160px; aspect-ratio: 16 / 9; padding: 10px — the ratio applies to the content box
+Pass	height: min-content; width: 160px; aspect-ratio: 16 / 9; padding: 10px — the ratio applies to the content box
+Pass	height: max-content; width: 160px; aspect-ratio: 16 / 9; padding: 10px — the ratio applies to the content box
+Pass	height: fit-content; width: 160px; aspect-ratio: 16 / 9; padding: 10px — the ratio applies to the content box
+Pass	height: auto; width: 160px; aspect-ratio: 16 / 9; padding: 10px; box-sizing: border-box — the ratio applies to the border box
+Pass	height: min-content; width: 160px; aspect-ratio: 16 / 9; padding: 10px; box-sizing: border-box — the ratio applies to the border box
+Pass	height: max-content; width: 160px; aspect-ratio: 16 / 9; padding: 10px; box-sizing: border-box — the ratio applies to the border box
+Pass	height: fit-content; width: 160px; aspect-ratio: 16 / 9; padding: 10px; box-sizing: border-box — the ratio applies to the border box
+Pass	height: auto; width: 160px; aspect-ratio: 16 / 9; display: flex — flex container
+Pass	height: min-content; width: 160px; aspect-ratio: 16 / 9; display: flex — flex container
+Pass	height: max-content; width: 160px; aspect-ratio: 16 / 9; display: flex — flex container
+Pass	height: fit-content; width: 160px; aspect-ratio: 16 / 9; display: flex — flex container
+Pass	width: auto; height: 90px; aspect-ratio: 16 / 9 — vertical writing mode
+Pass	width: min-content; height: 90px; aspect-ratio: 16 / 9 — vertical writing mode
+Pass	width: max-content; height: 90px; aspect-ratio: 16 / 9 — vertical writing mode
+Pass	width: fit-content; height: 90px; aspect-ratio: 16 / 9 — vertical writing mode

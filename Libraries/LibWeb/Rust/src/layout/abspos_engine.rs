@@ -3188,7 +3188,12 @@ impl<'pass> AbsposEngine<'pass> {
         };
         let resolved = inputs.resolved_anchor_insets.as_ref();
         let style = self.style_of(sized).with_resolved_insets(resolved);
-        if style.height().is_auto() {
+        // NB: An intrinsic size keyword that resolves through the aspect ratio is limited by the size of the content too.
+        if style.height().is_auto()
+            || self
+                .sizing()
+                .block_size_is_ratio_dependent(sized.sized_box(), available_space, constraints)
+        {
             self.compute_block_size(
                 sized,
                 available_space,
