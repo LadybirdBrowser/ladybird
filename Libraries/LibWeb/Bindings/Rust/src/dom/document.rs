@@ -22,7 +22,7 @@ use libfetch_rust::infrastructure::http::response::RedirectTaint;
 use libhttp_rust::cache::parse_http_date;
 use libhttp_rust::header_list::HeaderListView;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderValue, Gc, MarkedVec, Trace, Value, Vm, date_from_time, hour_from_time, local_time,
+    EmbedderCell, EmbedderValue, Gc, GcWeak, MarkedVec, Trace, Value, Vm, date_from_time, hour_from_time, local_time,
     min_from_time, month_from_time, sec_from_time, year_from_time,
 };
 use liburl_rust::origin::{Host, Origin};
@@ -30,8 +30,8 @@ use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{FfiOrigin, FfiUrlHost, RustUrl, Url};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, AdoptNodeError, CollectionFilter, CreateCDATASectionError, CreateElementError,
-    CreateProcessingInstructionError, DocumentBodyColor, DocumentParser, HookException, ImportNodeError, KeptObject,
-    OnMainThreadByContract, SetBodyError,
+    CreateProcessingInstructionError, DocumentBodyColor, DocumentFollower, DocumentParser, DocumentStateChange,
+    HookException, ImportNodeError, KeptObject, OnMainThreadByContract, SetBodyError,
 };
 use libweb_rust::dom::cssom_view;
 use libweb_rust::dom::document::OriginList;
@@ -158,11 +158,6 @@ unsafe extern "C" {
     fn web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable_with_user_attention(
         document: *mut c_void,
     ) -> bool;
-    fn web_bindings_document_observe_visibility_state(
-        document: *mut c_void,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, bool),
-    ) -> *mut c_void;
     fn web_bindings_document_has_been_destroyed(document: *mut c_void) -> bool;
     fn web_bindings_document_policy_container(document: *mut c_void) -> *mut c_void;
     /// A new Document whose relevant global object is `window`.
@@ -343,21 +338,20 @@ impl CppDocument {
         }
     }
 
-    /// Calls the steps with the cell and whether the Document is visible whenever its visibility state
-    /// changes, for as long as the returned DocumentObserver lives.
-    pub(crate) fn observe_visibility_state(
+    /// Runs the steps with the cell when the Document becomes active, inactive, visible or hidden, for as long as the
+    /// cell and the returned value live.
+    pub(crate) fn follow<T: 'static>(
         &self,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, bool),
-    ) -> CppCell {
-        // SAFETY: The Document and the cell are live, and LibWeb returns a live DocumentObserver.
-        unsafe {
-            CppCell::from_raw(web_bindings_document_observe_visibility_state(
-                self.0.as_ptr(),
-                cell,
-                steps,
-            ))
-        }
+        vm: &Vm,
+        cell: Gc<T>,
+        steps: fn(&Vm, Gc<T>, DocumentStateChange),
+    ) -> DocumentFollower {
+        let cell = GcWeak::new(vm.heap(), cell);
+        dom_bindings::follow_document(on_main_thread(vm), self.cell(), move |change| {
+            if let Some(cell) = cell.get() {
+                steps(Vm::of_this_thread(), cell, change);
+            }
+        })
     }
 
     /// https://html.spec.whatwg.org/multipage/interaction.html#has-focus-steps

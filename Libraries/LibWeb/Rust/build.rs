@@ -652,7 +652,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "DecodedImageDataFacts".to_string(),
         "VectorSizing".to_string(),
         "VectorImagePaint".to_string(),
-        "DocumentStateChange".to_string(),
         "AnimatedImageFactsForTesting".to_string(),
     ];
     for (rust_name, cpp_name) in [

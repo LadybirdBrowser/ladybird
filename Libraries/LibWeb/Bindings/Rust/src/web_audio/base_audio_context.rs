@@ -9,7 +9,7 @@
 
 #![allow(clippy::collapsible_if, reason = "preserve the C++ branch structure")]
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ffi::c_void;
 use std::ops::Deref;
 use std::ptr::NonNull;
@@ -22,7 +22,7 @@ use libjs_rust::api::{
     EmbedderCell, ErrorKind, ErrorType, Gc, GcRefCell, GcWeak, Realm, ThrowCompletionOr, Trace, Value, Visitor, Vm,
 };
 use libmediaclient_rust::client::{Client, DecodedAudioData};
-use libweb_rust::dom::bindings::UniqueTaskSource;
+use libweb_rust::dom::bindings::{DocumentFollower, DocumentStateChange, UniqueTaskSource};
 use libweb_webaudio::control_message::ControlMessage;
 use libweb_webaudio::control_message_queue::ControlMessageQueue;
 use libweb_webaudio::rendering::audio_worklet_pipe::{AudioWorkletPipe, WorkletPipeState};
@@ -75,7 +75,7 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, Wrapped};
 use crate::bindings::promise::{exception_value, pending_steps, run_pending_steps};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
@@ -102,7 +102,7 @@ pub(crate) struct BaseAudioContext {
     control_thread_state: Cell<AudioContextState>,
     rendering_thread_state: Cell<AudioContextState>,
     media_element_event_task_source: UniqueTaskSource,
-    document_observer: GcRefCell<Option<CppCell>>,
+    document_follower: OnceCell<DocumentFollower>,
     audio_worklet: RecordedCell<Option<Ref<AudioWorklet>>>,
     control_message_queue: Arc<ControlMessageQueue>,
     playing_sources: GcRefCell<Vec<(u64, AnyAudioNode)>>,
@@ -122,7 +122,6 @@ unsafe impl Trace for BaseAudioContext {
         self.pending_promises.trace(visitor);
         self.listener.trace(visitor);
         self.global_object.trace(visitor);
-        self.document_observer.trace(visitor);
         self.audio_worklet.trace(visitor);
         self.playing_sources.trace(visitor);
         self.this.trace(visitor);
@@ -168,7 +167,6 @@ unsafe extern "C" {
         cell: *mut c_void,
         invoke: unsafe extern "C" fn(*mut c_void),
     );
-    fn web_audio_context_observe_document(global: *mut c_void, cell: *mut c_void) -> *mut c_void;
     fn web_audio_context_global_settings_object(global: *mut c_void) -> *mut c_void;
     fn web_audio_context_navigable_is_destroyed(global: *mut c_void) -> bool;
 }
@@ -201,7 +199,7 @@ impl BaseAudioContext {
             control_thread_state: Cell::new(AudioContextState::Suspended),
             rendering_thread_state: Cell::new(AudioContextState::Suspended),
             media_element_event_task_source: UniqueTaskSource::new(),
-            document_observer: GcRefCell::new(None),
+            document_follower: OnceCell::new(),
             audio_worklet: RecordedCell::new(None),
             control_message_queue: Arc::new(ControlMessageQueue::default()),
             playing_sources: GcRefCell::new(Vec::new()),
@@ -214,10 +212,24 @@ impl BaseAudioContext {
 
     pub(crate) fn initialize(&self, vm: &Vm, this: AnyBaseAudioContext) {
         self.this.set(Some(this));
-        let observer = unsafe { web_audio_context_observe_document(self.global_object.as_ptr(), this.as_abi()) };
-        if !observer.is_null() {
-            *self.document_observer.borrow_mut(vm) = Some(unsafe { CppCell::from_raw(observer) });
-        }
+        // Rendering resources can be released once the associated document is destroyed or otherwise stops being fully
+        // active.
+        // FIXME: Also handle the document becoming active again, e.g. when restored from the back/forward cache.
+        let document = self.document();
+        let follower = match this {
+            AnyBaseAudioContext::AudioContext(context) => document.follow(vm, context, |_, context, change| {
+                if change == DocumentStateChange::BecameInactive {
+                    context.document_became_inactive();
+                }
+            }),
+            AnyBaseAudioContext::OfflineAudioContext(context) => document.follow(vm, context, |_, context, change| {
+                if change == DocumentStateChange::BecameInactive {
+                    context.document_became_inactive();
+                }
+            }),
+            AnyBaseAudioContext::BaseAudioContext(_) => return,
+        };
+        let _ = self.document_follower.set(follower);
     }
 
     pub(crate) fn this(&self) -> AnyBaseAudioContext {
@@ -710,40 +722,6 @@ impl ToJs for AnyBaseAudioContext {
             Self::AudioContext(context) => context.to_js(cx),
             Self::OfflineAudioContext(context) => context.to_js(cx),
         }
-    }
-}
-
-impl AnyBaseAudioContext {
-    pub(crate) fn as_abi(self) -> *mut c_void {
-        match self {
-            Self::BaseAudioContext(context) => cell_into_abi(context),
-            Self::AudioContext(context) => cell_into_abi(context),
-            Self::OfflineAudioContext(context) => cell_into_abi(context),
-        }
-    }
-
-    pub(crate) fn from_abi(cell: &InterfaceCell) -> Self {
-        if let Some(context) = cell.object_if::<BaseAudioContext>() {
-            return Self::BaseAudioContext(context);
-        }
-        if let Some(context) = cell.object_if::<AudioContext>() {
-            return Self::AudioContext(context);
-        }
-        if let Some(context) = cell.object_if::<OfflineAudioContext>() {
-            return Self::OfflineAudioContext(context);
-        }
-        unreachable!("C++ holds a context cell")
-    }
-}
-
-// Called when the associated document is destroyed or otherwise stops being fully active, so rendering resources
-// can be released.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_rust_audio_context_document_inactive(cell: &InterfaceCell) {
-    match AnyBaseAudioContext::from_abi(cell) {
-        AnyBaseAudioContext::AudioContext(context) => context.document_became_inactive(),
-        AnyBaseAudioContext::OfflineAudioContext(context) => context.document_became_inactive(),
-        AnyBaseAudioContext::BaseAudioContext(_) => {}
     }
 }
 

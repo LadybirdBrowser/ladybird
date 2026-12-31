@@ -77,7 +77,6 @@ pub(crate) fn make_active(main_thread: &mut MainThread<'_>, document: NodeRef) {
     }
     if !core.observers_consider_document_fully_active().replace(true) {
         document_followers::document_became_active(main_thread, document);
-        run(main_thread, document, Operation::TellObserversDocumentBecameActive);
     }
 }
 

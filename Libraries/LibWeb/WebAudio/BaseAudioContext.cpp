@@ -10,7 +10,6 @@
 #include <LibCore/EventLoop.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Navigable.h>
@@ -20,9 +19,7 @@
 
 namespace Web::WebAudio {
 
-extern "C" void web_rust_audio_context_document_inactive(void*);
 extern "C" void web_audio_context_queue_task(HTML::UniqueTaskSource*, DOM::EventTarget*, GC::Cell*, void (*)(void*));
-extern "C" DOM::DocumentObserver* web_audio_context_observe_document(DOM::EventTarget*, Bindings::RustInterfaceCell*);
 extern "C" HTML::EnvironmentSettingsObject* web_audio_context_global_settings_object(DOM::EventTarget*);
 extern "C" bool web_audio_context_responsible_document_is_fully_active(DOM::EventTarget*);
 extern "C" bool web_audio_context_navigable_is_destroyed(DOM::EventTarget*);
@@ -38,16 +35,6 @@ void web_audio_context_queue_task(HTML::UniqueTaskSource* source, DOM::EventTarg
         invoke(&cell);
     }));
     (void)HTML::main_thread_event_loop().task_queue().add(task);
-}
-DOM::DocumentObserver* web_audio_context_observe_document(DOM::EventTarget* global, Bindings::RustInterfaceCell* context)
-{
-    auto* window = as_if<HTML::Window>(*global);
-    if (!window)
-        return nullptr;
-    // FIXME: Also handle the document becoming active again, e.g. when restored from the back/forward cache.
-    auto observer = DOM::DocumentObserver::create(window->associated_document());
-    observer->set_document_became_inactive(GC::create_function(GC::Heap::the(), GC::captures(*context), [](Bindings::RustInterfaceCell& context) { web_rust_audio_context_document_inactive(&context); }));
-    return observer.ptr();
 }
 HTML::EnvironmentSettingsObject* web_audio_context_global_settings_object(DOM::EventTarget* global) { return &HTML::relevant_settings_object_of_global_scope(*global); }
 bool web_audio_context_responsible_document_is_fully_active(DOM::EventTarget* global)

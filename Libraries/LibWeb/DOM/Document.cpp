@@ -2326,11 +2326,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
     case ReportDeferredFinishedLoading:
         navigable()->page().client().page_did_finish_loading(navigable()->id(), id());
         return;
-    case TellObserversDocumentBecameActive:
-        notify_each_document_observer([&](auto const& document_observer) {
-            return document_observer.document_became_active();
-        });
-        return;
 
     case ForgetNavigationFetch:
         m_ongoing_navigation_fetch = nullptr;
