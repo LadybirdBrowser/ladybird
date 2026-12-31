@@ -736,6 +736,17 @@ fn property_invalidation(property: u16, old: ComputedValuesView<'_>, new: Comput
     ) {
         result.ensure_visual_context(VISUAL_CONTEXT_UPDATE_VALUES);
     }
+    // Layout decides which borders of a table win where they collapse, and keeps the colors of those.
+    let display = new.display();
+    if (display.is_table_inside() || display.is_internal_table())
+        && new.border_collapse() == crate::css::css_enums::border_collapse::COLLAPSE
+        && (old.border_top_color() != new.border_top_color()
+            || old.border_right_color() != new.border_right_color()
+            || old.border_bottom_color() != new.border_bottom_color()
+            || old.border_left_color() != new.border_left_color())
+    {
+        result.ensure_level(INVALIDATION_RELAYOUT);
+    }
     if property == property_id::WHITE_SPACE_COLLAPSE {
         let collapse = crate::css::css_enums::white_space_collapse::COLLAPSE;
         result.white_space_collapse_changed =
