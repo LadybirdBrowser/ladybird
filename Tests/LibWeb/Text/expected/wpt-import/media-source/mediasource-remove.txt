@@ -1,0 +1,23 @@
+Harness status: OK
+
+Found 17 tests
+
+13 Pass
+4 Fail
+Pass	Test remove with an negative start.
+Pass	Test remove with non-finite start.
+Pass	Test remove with a start beyond the duration.
+Pass	Test remove with a start larger than the end.
+Pass	Test remove with a NEGATIVE_INFINITY end.
+Pass	Test remove with a NaN end.
+Pass	Test remove after SourceBuffer removed from mediaSource.
+Pass	Test remove with a NaN duration.
+Pass	Test remove while update pending.
+Pass	Test aborting a remove operation.
+Pass	Test remove with a start at the duration.
+Pass	Test remove with a nanosecond range.
+Pass	Test remove transitioning readyState from 'ended' to 'open'.
+Fail	Test removing all appended data.
+Fail	Test removing beginning of appended data.
+Fail	Test removing the middle of appended data.
+Fail	Test removing the end of appended data.

@@ -508,6 +508,7 @@ impl MediaSource {
         //         https://github.com/w3c/media-source/issues/378
         for source_buffer in self.source_buffers.buffers().iter() {
             source_buffer.abort_if_updating(vm);
+            source_buffer.parent_media_source_was_detached();
         }
 
         // 6. Remove all the SourceBuffer objects from activeSourceBuffers.
