@@ -9,7 +9,7 @@
 use std::env;
 use std::error::Error;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 fn source_root() -> &'static Path {
@@ -441,7 +441,7 @@ pub fn generate_ffi_header_of_crate(crate_directory: &Path, header: &str) -> Opt
 /// Writes the C++ header of `sources` to `header` in `out_dir`, leaving syntax errors in them for rustc to report.
 pub fn generate_ffi_header(config: cbindgen::Config, sources: &[PathBuf], out_dir: &Path, header: &Path) {
     write_ffi_header(
-        builder_of_sources(config, sources),
+        builder_of_sources(config, sources, out_dir),
         &out_dir.join(header),
         SyntaxErrors::LeaveToRustc,
     );
@@ -450,18 +450,35 @@ pub fn generate_ffi_header(config: cbindgen::Config, sources: &[PathBuf], out_di
 /// Writes the C++ header of `sources` to `header` in `out_dir`.
 pub fn generate_ffi_header_strict(config: cbindgen::Config, sources: &[PathBuf], out_dir: &Path, header: &Path) {
     write_ffi_header(
-        builder_of_sources(config, sources),
+        builder_of_sources(config, sources, out_dir),
         &out_dir.join(header),
         SyntaxErrors::Fail,
     );
 }
 
-fn builder_of_sources(config: cbindgen::Config, sources: &[PathBuf]) -> cbindgen::Builder {
+fn builder_of_sources(config: cbindgen::Config, sources: &[PathBuf], out_dir: &Path) -> cbindgen::Builder {
     sources
         .iter()
         .fold(cbindgen::Builder::new().with_config(config), |builder, source| {
-            builder.with_src(source)
+            builder.with_src(with_script_calls_as_extern_block(source, out_dir))
         })
+}
+
+/// The file that cbindgen reads for `source`. cbindgen does not see what a macro declares, so where the source declares
+/// C++ functions with script_calls!, this is a copy that declares them in a plain extern block.
+fn with_script_calls_as_extern_block(source: &Path, out_dir: &Path) -> PathBuf {
+    const SCRIPT_CALLS: &str = "\nscript_calls! {\n";
+    let Ok(text) = fs::read_to_string(source) else {
+        return source.to_owned();
+    };
+    if !text.contains(SCRIPT_CALLS) {
+        return source.to_owned();
+    }
+    let relative = source.components().filter(|part| matches!(part, Component::Normal(_)));
+    let copy = out_dir.join("script_calls").join(relative.collect::<PathBuf>());
+    fs::create_dir_all(copy.parent().expect("the copy is in a directory")).expect("create the directory of the copy");
+    fs::write(&copy, text.replace(SCRIPT_CALLS, "\nunsafe extern \"C\" {\n")).expect("write the copy");
+    copy
 }
 
 fn write_ffi_header(
