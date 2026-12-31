@@ -385,13 +385,13 @@ fn mark_ancestors_for_isolation(
                 mark_enclosing_backdrop_root(layout_arena, work, &mut visited_for_backdrop_root, parent);
                 break;
             }
-            // A blended box that isn't a stacking context (an SVG group, e.g.) can be isolated under force-dark for
-            // the blending inside it.
-            if force_dark
-                && layout_arena.node_style_if_live(parent).is_some_and(|style| {
-                    style.effects().mix_blend_mode != crate::css::css_enums::mix_blend_mode::NORMAL
-                })
-            {
+            // A box that isn't a stacking context (an SVG group, e.g.) can be isolated for the blending inside it by
+            // `isolation`, or when it is blended itself under force-dark.
+            if layout_arena.node_style_if_live(parent).is_some_and(|style| {
+                let effects = style.effects();
+                effects.isolation == crate::css::css_enums::isolation::ISOLATE
+                    || (force_dark && effects.mix_blend_mode != crate::css::css_enums::mix_blend_mode::NORMAL)
+            }) {
                 work.entry(parent)
                     .or_default()
                     .insert(VisualContextBoxDirtyKind::StyleValueChange);
