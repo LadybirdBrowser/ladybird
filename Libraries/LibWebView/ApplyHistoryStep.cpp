@@ -490,7 +490,7 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
 
         // 9. Let entriesForNavigationAPI be the result of getting session history entries for the navigation API
         //    given navigable and targetStep.
-        auto entries_for_navigation_api = m_session_history.get_session_history_entries_for_the_navigation_api(navigable, target_step());
+        auto entries_for_navigation_api = m_session_history.get_session_history_entries_for_the_navigation_api(navigable, target_step(), changing_navigable_continuation.history_entry_updates);
         if (!entries_for_navigation_api.has_value()) {
             // AD-HOC: The canonical mirror is reconciling the navigable, so its continuation cannot be applied.
             end_changing_navigable_job(changing_navigable_continuation);
