@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const pageURL = new URL("../../data/blank.html", location.href).href;
+        const base = document.createElement("base");
+        base.href = new URL("original/", location.href).href;
+        document.head.append(base);
+
+        const iframe = document.createElement("iframe");
+        async function navigate(url) {
+            const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+            iframe.src = url;
+            if (!iframe.isConnected) {
+                document.body.append(iframe);
+            }
+            await loaded;
+            // Let loading finish so the next navigation creates a history entry.
+            await timeout(0);
+        }
+
+        function printBlankDocument() {
+            const blankDocument = iframe.contentDocument;
+            println(`URL: ${blankDocument?.URL}`);
+            println(`Origin matches the parent: ${blankDocument?.defaultView.origin === self.origin}`);
+            println(`Base URL: ${blankDocument?.baseURI.split("/").at(-2)}/`);
+        }
+
+        await navigate(pageURL);
+        await navigate("about:blank");
+        println("Before navigating away:");
+        printBlankDocument();
+
+        const awayURL = pageURL + "?away";
+        await navigate(awayURL);
+        const awayDocument = iframe.contentDocument;
+        println(`Navigated away: ${awayDocument?.URL === awayURL}`);
+        base.href = new URL("changed/", location.href).href;
+
+        history.back();
+        // A restored document can become active without firing another load event.
+        if (!await waitForCondition(() => iframe.contentDocument !== awayDocument)) {
+            throw new Error("The iframe did not traverse back");
+        }
+
+        println("After going back:");
+        printBlankDocument();
+    });
+</script>
