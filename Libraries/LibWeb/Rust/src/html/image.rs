@@ -2186,15 +2186,21 @@ pub struct ImageDecodeFacts {
     pub image_data: Option<DecodedImageDataRef>,
     pub node_document_is_fully_active: bool,
     pub has_lazy_load_resumption_steps: bool,
+    /// Whether a change of the URL makes a new request the current one at once, rather than from a microtask.
+    pub starts_requests_at_once: bool,
     /// An IMAGE_REQUEST_STATE_*.
     pub state: u8,
     /// Tells the current request apart from the requests the img element has after it.
     pub serial: Generation,
 }
 
+/// What decode() on `img`, an img element or an SVG image element, needs to know.
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-decode
 pub fn image_decode_facts(cx: impl OnMainThread, img: &NodeCell) -> ImageDecodeFacts {
     let (_, img) = main_thread_and_node(cx, img);
+    if img.class_id() == NodeClassId::SVGImageElement {
+        return crate::svg::svg_image_element::decode_facts(img);
+    }
     let core = image_core(&img);
     let request = core.current_request_if_made();
     ImageDecodeFacts {
@@ -2202,6 +2208,7 @@ pub fn image_decode_facts(cx: impl OnMainThread, img: &NodeCell) -> ImageDecodeF
         image_data: request.as_ref().and_then(|request| request.image_data()),
         node_document_is_fully_active: is_fully_active(img.document()),
         has_lazy_load_resumption_steps: has_lazy_load_resumption_steps(img),
+        starts_requests_at_once: false,
         state: core.current_request_state(),
         serial: request.map_or(Generation::NEVER, |request| request.serial()),
     }

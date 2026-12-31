@@ -11,6 +11,8 @@ use crate::svg::reflection::reflecting_attributes;
 use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_length::{Directionality, LengthValue};
 
+// INTEROP: SVG image elements have the decode() method of img elements in other engines.
+pub(crate) use crate::html::html_image_element::decode;
 pub(crate) use crate::svg::svg_fit_to_view_box::preserve_aspect_ratio;
 pub(crate) use crate::svg::svg_uri_reference::href;
 

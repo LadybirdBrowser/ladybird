@@ -1,0 +1,7 @@
+PNG: resolved with undefined
+SVG: resolved with undefined
+Corrupt PNG: rejected with EncodingError
+No href: rejected with EncodingError
+Before a change of href: rejected with EncodingError
+After a change of href: resolved with undefined
+After the removal of href: rejected with EncodingError

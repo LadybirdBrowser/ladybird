@@ -7,6 +7,8 @@ interface SVGImageElement : SVGGraphicsElement {
     readonly attribute SVGAnimatedLength height;
     [SameObject] readonly attribute SVGAnimatedPreserveAspectRatio preserveAspectRatio;
     [Reflect=crossorigin, Enumerated=CORSSettingsAttribute] attribute DOMString? crossOrigin;
+
+    [CreatesPromise] Promise<undefined> decode();
 };
 
 SVGImageElement includes SVGURIReference;

@@ -12,20 +12,24 @@ use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_updat
 use crate::html::image_provider::push_shown_image_paint_facts;
 use core::cell::{Cell, RefCell};
 
+use ak::{Generation, GenerationCounter};
 use libgc_api::Trace;
 use liburl_rust::Url;
 use liburl_rust::url::ExcludeFragment;
 
 use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
-use crate::dom::document::is_temporary_document_for_fragment_parsing;
+use crate::dom::document::{is_fully_active, is_temporary_document_for_fragment_parsing};
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::as_element;
+use crate::dom::hooks::{
+    IMAGE_REQUEST_STATE_BROKEN, IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE, IMAGE_REQUEST_STATE_UNAVAILABLE,
+};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::html::event_loop::task::{TaskSource, queue_an_element_task};
 use crate::html::hyperlink::{href_or_xlink_href_value, svg_href_after_change};
-use crate::html::image::CORS_SETTING_NO_CORS;
+use crate::html::image::{CORS_SETTING_NO_CORS, ImageDecodeFacts};
 use crate::html::image_hooks::{self, ImageElementFetchEnd};
 use crate::html::image_provider::{
     ElementImage, SharedResourceRequestRef, fetch_image, shared_resource_request_for_url,
@@ -51,6 +55,8 @@ pub(crate) struct ImageElementState {
     image: ElementImage,
     load_event_delayer: RefCell<Option<DocumentLoadEventDelayer>>,
     current_fetch_id: Cell<u64>,
+    /// Tells the image requests of the element apart, which change as soon as its URL does.
+    request_generation: GenerationCounter,
     pending_event: Cell<Option<PendingEvent>>,
     current_event_task_id: Cell<u64>,
     /// Whether the current fetch ended without an image.
@@ -73,6 +79,28 @@ pub(crate) fn resource_request(image: NodeRef) -> Option<SharedResourceRequestRe
 /// Whether the state of the image request of `image`, an SVG image element, is broken.
 pub(crate) fn is_broken(image: NodeRef) -> bool {
     svg_image_state(image).is_some_and(|state| state.is_broken.get())
+}
+
+/// What decode() on `image`, an SVG image element, needs to know. An element without a URL to fetch counts as broken.
+pub(crate) fn decode_facts(image: NodeRef) -> ImageDecodeFacts {
+    let state = svg_image_state(image);
+    let shared_resource_request = resource_request(image);
+    let image_data = state.and_then(|state| state.image.image_data());
+    ImageDecodeFacts {
+        shared_resource_request,
+        node_document_is_fully_active: is_fully_active(image.document()),
+        has_lazy_load_resumption_steps: false,
+        starts_requests_at_once: true,
+        state: if shared_resource_request.is_none() || is_broken(image) {
+            IMAGE_REQUEST_STATE_BROKEN
+        } else if image_data.is_some() {
+            IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE
+        } else {
+            IMAGE_REQUEST_STATE_UNAVAILABLE
+        },
+        image_data,
+        serial: state.map_or(Generation::NEVER, |state| state.request_generation.current()),
+    }
 }
 
 pub(crate) fn finalize(image: NodeRef) {
@@ -144,6 +172,7 @@ fn abandon_the_current_fetch(main_thread: &mut MainThread<'_>, image: NodeRef, s
     //         not fire events or keep delaying the load event, and an image that has already loaded is no longer the
     //         element's image.
     state.current_fetch_id.set(state.current_fetch_id.get() + 1);
+    state.request_generation.advance();
     state.load_event_delayer.replace(None);
     state.is_broken.set(false);
     if state.image.resource_request().is_none() {
@@ -171,6 +200,7 @@ fn fetch_the_document(main_thread: &mut MainThread<'_>, image: NodeRef, state: &
     state.image.set_resource_request(image, Some(resource_request));
     let fetch_id = state.current_fetch_id.get() + 1;
     state.current_fetch_id.set(fetch_id);
+    state.request_generation.advance();
     state.is_broken.set(false);
     record_replaced_content_input(main_thread, image);
     fetch_image(main_thread, image, resource_request, fetch_id);
