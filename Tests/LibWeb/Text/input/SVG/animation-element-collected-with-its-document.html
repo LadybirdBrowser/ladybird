@@ -1,0 +1,55 @@
+<!doctype html>
+<script src="../include.js"></script>
+<svg id="svg" width="10" height="10">
+    <rect width="10" height="10">
+        <animate id="kept" attributeName="width" from="0" to="10" dur="20ms" repeatCount="indefinite" />
+    </rect>
+</svg>
+<script>
+    asyncTest(async done => {
+        const nextFrame = () => new Promise(requestAnimationFrame);
+        const animations = `<rect width="10" height="10">
+            <animate attributeName="width" from="0" to="10" dur="20ms" repeatCount="indefinite" />
+            <set attributeName="fill" to="green" />
+            <animateTransform attributeName="transform" type="rotate" from="0" to="90" dur="20ms" repeatCount="indefinite" />
+        </rect>`.repeat(20);
+
+        let foreignEvents = 0;
+        let keptEvents = 0;
+        const kept = document.getElementById("kept");
+        kept.addEventListener("repeatEvent", event => {
+            if (event.target === kept) ++keptEvents;
+            else ++foreignEvents;
+        });
+
+        async function runDocument() {
+            const iframe = document.createElement("iframe");
+            const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+            iframe.srcdoc = `<svg>${animations}</svg>`;
+            document.body.append(iframe);
+            await loaded;
+            let events = 0;
+            for (const element of iframe.contentDocument.querySelectorAll("animate"))
+                element.addEventListener("repeatEvent", () => ++events);
+            while (events === 0) await nextFrame();
+            iframe.remove();
+        }
+
+        for (let i = 0; i < 3; ++i) {
+            await runDocument();
+            await nextFrame();
+            internals.gc();
+            // The new elements can take the place of the collected ones.
+            const group = document.createElementNS("http://www.w3.org/2000/svg", "g");
+            group.innerHTML = animations;
+            await nextFrame();
+            await nextFrame();
+        }
+
+        keptEvents = 0;
+        while (keptEvents === 0) await nextFrame();
+        println("The remaining animation still sends its events");
+        println(`Events of other elements: ${foreignEvents}`);
+        done();
+    });
+</script>

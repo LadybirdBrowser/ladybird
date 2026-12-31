@@ -1116,7 +1116,8 @@ const SVG_ANIMATION_ELEMENT: ElementSteps = svg_element(BoxKindStep::Is(ElementB
     .with_insertion_steps(svg::animation::animation_insertion_steps)
     .with_removing_steps(svg::animation::animation_removing_steps)
     .with_moving_steps(svg::animation::animation_moving_steps)
-    .with_attribute_change_steps(svg::animation::animation_attribute_change_steps);
+    .with_attribute_change_steps(svg::animation::animation_attribute_change_steps)
+    .with_finalizer(svg::animation::finalize);
 
 static ELEMENT_STEPS: [ElementSteps; NODE_CLASS_ID_COUNT] = ELEMENT_STEPS_BY_CLASS;
 
