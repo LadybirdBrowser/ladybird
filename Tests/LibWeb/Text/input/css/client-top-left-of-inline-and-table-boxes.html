@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<style>
+    .test { border: 5px solid; }
+</style>
+<span class="test" id="inline">x</span>
+<span class="test" id="inline-list-item" style="display: inline list-item">x</span>
+<div class="test" id="table" style="display: table">x</div>
+<svg class="test" id="svg" width="10" height="10"></svg>
+<svg class="test" id="svg-inline-list-item" width="10" height="10" style="display: inline list-item"></svg>
+<svg class="test" id="svg-table" width="10" height="10" style="display: table"></svg>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const element of document.querySelectorAll(".test"))
+            println(`${element.id}: ${element.clientTop} ${element.clientLeft}`);
+    });
+</script>

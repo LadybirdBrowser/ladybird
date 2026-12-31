@@ -1,0 +1,6 @@
+inline: 0 0
+inline-list-item: 0 0
+table: 0 0
+svg: 5 5
+svg-inline-list-item: 5 5
+svg-table: 5 5
