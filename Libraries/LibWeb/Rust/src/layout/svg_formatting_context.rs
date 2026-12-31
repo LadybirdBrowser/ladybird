@@ -4727,7 +4727,8 @@ pub(crate) fn svg_root_natural_size(
 }
 
 /// Overwrites the content size of the document element's `<svg>`, which the layout entry sized as the viewport in
-/// `cells`, with its styled width and height (from <svg width height ...>) where they are lengths.
+/// `cells`, with its styled width and height (from <svg width height ...>) where they are lengths or percentages of
+/// the size of the viewport.
 pub(crate) fn size_document_element_svg_from_its_width_and_height(
     pass: &LayoutPass<'_>,
     svg: Node,
@@ -4738,13 +4739,12 @@ pub(crate) fn size_document_element_svg_from_its_width_and_height(
     }
     // NOTE: If a height had not been provided by the svg element, it was set to the height of the container
     let style = StyleValues::for_node(pass, svg);
-    if style.width().is_length() {
-        cells.set_content_inline_size(style.width().to_px(CssPixels::default()));
+    if style.width().is_length_percentage() {
+        cells.set_content_inline_size(style.width().to_px(cells.content_inline_size()));
     }
-    if style.height().is_length() {
-        cells.set_content_block_size(style.height().to_px(CssPixels::default()));
+    if style.height().is_length_percentage() {
+        cells.set_content_block_size(style.height().to_px(cells.content_block_size()));
     }
-    // FIXME: In SVG 2, length can also be a percentage. We'll need to support that.
 }
 
 /// The intrinsic aspect ratio must be calculated using the following algorithm. If the algorithm returns null, then
