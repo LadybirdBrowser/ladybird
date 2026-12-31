@@ -137,6 +137,7 @@ pub struct SystemFacts<'a> {
     pub installation_scope: Option<InstallationScope>,
     pub kernel_release: &'a str,
     pub macos_version: &'a str,
+    pub windows_version: &'a str,
     /// The hypervisor on macOS, which names it through a system call.
     pub macos_virtual_machine: &'a str,
     pub logical_cpus: u64,
@@ -536,6 +537,7 @@ pub fn describe_system_for_report(facts: &SystemFacts<'_>) -> String {
         .macos_version
         .as_deref()
         .or(system.os_release.version_id.as_deref())
+        .or(Some(facts.windows_version))
         .and_then(version_number_from)
         .map(str::to_owned);
     let package_target = system.package_target.as_ref().and_then(package_target_from);
