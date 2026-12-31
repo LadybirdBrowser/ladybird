@@ -75,8 +75,12 @@ jit.compile(characters);
 // CHECK-NEXT: BranchResolvedString ([[ADDRESS]])
 // CHECK: [[READABLE:v[0-9]+]]:pointer = RefineResolvedString ([[ADDRESS]])
 // CHECK-NEXT: [[UNIT:v[0-9]+]]:int32 = LoadStringCodeUnit ([[READABLE]], [[IN_BOUNDS]])
-// CHECK-NEXT: BoxInt32 ([[UNIT]])
-// CHECK: [[CHARACTER:v[0-9]+]]:int32 = LoadStringCodeUnit
+// CHECK: [[OTHER:v[0-9]+]]:int32 = CallIntrinsic StringCodeUnitAt
+// CHECK: [[NUMBER:v[0-9]+]]:int32 = Phi ([[UNIT]], [[OTHER]])
+// CHECK-NEXT: BoxInt32 ([[NUMBER]])
+// CHECK: [[HOT:v[0-9]+]]:int32 = LoadStringCodeUnit
+// CHECK: [[COLD:v[0-9]+]]:int32 = CallIntrinsic StringCodeUnitAt
+// CHECK: [[CHARACTER:v[0-9]+]]:int32 = Phi ([[HOT]], [[COLD]])
 // CHECK-NEXT: BranchInt32LessThan ([[CHARACTER]], #i32:256)
 // CHECK: [[LATIN1:v[0-9]+]]:int32 = RefineInt32LessThan ([[CHARACTER]], #i32:256)
 // CHECK-NEXT: SingleCharacterString ([[LATIN1]])
