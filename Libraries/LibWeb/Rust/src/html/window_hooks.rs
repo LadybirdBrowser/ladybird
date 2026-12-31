@@ -45,6 +45,9 @@ pub struct WindowHooks {
     pub queue_visibility_state_entry: fn(document: &NodeCell, timestamp: Option<f64>),
     /// https://w3c.github.io/navigation-timing/#queue-the-navigation-timing-entry
     pub queue_navigation_timing_entry: fn(document: &NodeCell),
+    /// Enables the client message queue of the ServiceWorkerContainer object whose associated service worker client is
+    /// the document's relevant settings object.
+    pub enable_client_message_queue: fn(document: &NodeCell),
 }
 
 type StepsForElement = Box<dyn FnOnce(&mut MainThread<'_>, NodeRef)>;

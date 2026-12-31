@@ -9,7 +9,6 @@
 
 #include <LibCore/StatsLog.h>
 #include <LibGC/Heap.h>
-#include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/Element.h>
@@ -23,12 +22,8 @@
 #include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTMLTokenizerRustFFI.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
-#include <LibWeb/Platform/Timer.h>
-#include <LibWeb/SVG/SVGDecodedImageData.h>
-#include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
@@ -92,49 +87,22 @@ void HTMLParser::abort(UpdateReadiness update_readiness)
 // The Document operations of "the end", which Rust/src/html/the_end.rs runs in the order the spec gives.
 enum class TheEndOperation : u8 {
     UpdateRenderingForReadiness,
-    SetDOMInteractiveTimeIfZero,
-    SetDOMCompleteTimeIfZero,
     ReportFinishedLoading,
     NotifyOfReadiness,
-    DiscardSpeculativePreloads,
-    StopSharingResponses,
-    UpdateLayoutIfContainerIsRendered,
-    SetDOMContentLoadedEventStartTime,
     LogDOMContentLoadedStatsEvent,
-    SetDOMContentLoadedEventEndTime,
+    QueueIdleContentScripts,
     ReleaseServiceWorkerJobs,
-    EnableClientMessageQueue,
     InvokeWebDriverBiDiDOMContentLoaded,
-    SetLoadEventStartTime,
     LogLoadStatsEvent,
     InvokeWebDriverBiDiLoadComplete,
-    SetLoadEventEndTime,
-};
-
-enum class TheEndTask : u8 {
-    FireDOMContentLoaded,
-    CompleteLoading,
 };
 
 extern "C" {
 // Defined in Rust/src/html/the_end.rs.
 void rust_html_the_end(DOM::Document&, HTMLParser const*, u64 parser_generation);
-void rust_html_the_end_run_progress_check(DOM::Document&, Platform::Timer&);
-void rust_html_the_end_run_task(DOM::Document&, Platform::Timer&, TheEndTask);
-void rust_html_the_end_timed_out(DOM::Document&);
 
 bool web_html_the_end_force_load_at_top(DOM::Document&);
 void web_html_the_end_run(DOM::Document&, TheEndOperation);
-void web_html_the_end_queue_task(DOM::Document&, Platform::Timer&, TheEndTask);
-void web_html_the_end_defer_progress_check(DOM::Document&, Platform::Timer&);
-Platform::Timer* web_html_the_end_start_timeout(DOM::Document&);
-void web_html_the_end_stop_timeout(Platform::Timer&);
-
-// Defined in Bindings/Rust/src/html/preload_entry.rs.
-void web_html_discard_speculative_preloads(DOM::Document&);
-
-// Defined in Bindings/Rust/src/html/shared_responses.rs.
-void web_html_stop_sharing_responses(DOM::Document&);
 }
 
 HTMLParser::ParserlessCompletionToken HTMLParser::parserless_completion_token(DOM::Document const& document)
@@ -173,16 +141,6 @@ static void log_document_stats_event(DOM::Document const& document, StringView n
     log->event(name, move(data));
 }
 
-static HighResolutionTime::DOMHighResTimeStamp current_high_resolution_time_of(DOM::Document& document)
-{
-    return HighResolutionTime::current_high_resolution_time(relevant_settings_object(document));
-}
-
-static HighResolutionTime::DOMHighResTimeStamp current_high_resolution_time_of(Window& window)
-{
-    return HighResolutionTime::current_high_resolution_time(relevant_settings_object(window));
-}
-
 static void invoke_webdriver_bidi_navigation_event(DOM::Document& document, StringView event)
 {
     if (!WebDriver::BiDi::is_active())
@@ -197,49 +155,20 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
     case TheEndOperation::UpdateRenderingForReadiness:
         document.update_rendering_for_readiness();
         return;
-    case TheEndOperation::SetDOMInteractiveTimeIfZero:
-        if (document.load_timing_info().dom_interactive_time == 0)
-            document.load_timing_info().dom_interactive_time = current_high_resolution_time_of(document);
-        return;
-    case TheEndOperation::SetDOMCompleteTimeIfZero:
-        if (document.load_timing_info().dom_complete_time == 0)
-            document.load_timing_info().dom_complete_time = current_high_resolution_time_of(document);
-        return;
     case TheEndOperation::ReportFinishedLoading:
         document.report_finished_loading();
         return;
     case TheEndOperation::NotifyOfReadiness:
         document.notify_of_readiness();
         return;
-    case TheEndOperation::DiscardSpeculativePreloads:
-        web_html_discard_speculative_preloads(document);
-        return;
-    case TheEndOperation::StopSharingResponses:
-        web_html_stop_sharing_responses(document);
-        return;
-    case TheEndOperation::UpdateLayoutIfContainerIsRendered:
-        if (auto navigable = document.navigable(); navigable && navigable->container()) {
-            auto& container = *navigable->container();
-            if (!container.document().update_style_for_element(DOM::AbstractElement { container }, DOM::Document::StyleUpdateMode::StopAtDisplayNone))
-                return;
-        }
-        document.update_layout(DOM::UpdateLayoutReason::DocumentReadinessComplete);
-        return;
-    case TheEndOperation::SetDOMContentLoadedEventStartTime:
-        document.load_timing_info().dom_content_loaded_event_start_time = current_high_resolution_time_of(document);
-        return;
     case TheEndOperation::LogDOMContentLoadedStatsEvent:
         log_document_stats_event(document, "DOMContentLoaded"sv);
         return;
-    case TheEndOperation::SetDOMContentLoadedEventEndTime:
-        document.load_timing_info().dom_content_loaded_event_end_time = current_high_resolution_time_of(document);
+    case TheEndOperation::QueueIdleContentScripts:
         WebExtensions::queue_idle_content_scripts(document);
         return;
     case TheEndOperation::ReleaseServiceWorkerJobs:
         document.page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(relevant_settings_object(document).id());
-        return;
-    case TheEndOperation::EnableClientMessageQueue:
-        ServiceWorker::enable_client_message_queue(relevant_settings_object(document));
         return;
     case TheEndOperation::InvokeWebDriverBiDiDOMContentLoaded:
         // NB: The browsing context's active document's node navigable is the navigable the steps report on.
@@ -248,50 +177,14 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         if (auto navigable = document.navigable())
             navigable->page().client().page_did_dispatch_dom_content_loaded(navigable->id(), document);
         return;
-    case TheEndOperation::SetLoadEventStartTime:
-        document.load_timing_info().load_event_start_time = current_high_resolution_time_of(relevant_window(document));
-        return;
     case TheEndOperation::LogLoadStatsEvent:
         log_document_stats_event(document, "load"sv);
         return;
     case TheEndOperation::InvokeWebDriverBiDiLoadComplete:
         invoke_webdriver_bidi_navigation_event(document, "browsingContext.load"sv);
         return;
-    case TheEndOperation::SetLoadEventEndTime:
-        document.load_timing_info().load_event_end_time = current_high_resolution_time_of(relevant_window(document));
-        return;
     }
     VERIFY_NOT_REACHED();
-}
-
-void web_html_the_end_queue_task(DOM::Document& document, Platform::Timer& timer, TheEndTask task)
-{
-    queue_global_task(HTML::Task::Source::DOMManipulation, relevant_settings_object(document), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(document), GC::Ref(timer), task), [](auto& document, auto& timer, auto task) {
-        rust_html_the_end_run_task(document, timer, task);
-    }));
-}
-
-void web_html_the_end_defer_progress_check(DOM::Document& document, Platform::Timer& timer)
-{
-    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(document), GC::Ref(timer)), [](auto& document, auto& timer) {
-        auto scope_guard = SVG::ScopedSVGImageDocument::create_if_needed(document, SVG::ScopedSVGImageDocument::FrameRequests::Suppress);
-        rust_html_the_end_run_progress_check(document, timer);
-    }));
-}
-
-Platform::Timer* web_html_the_end_start_timeout(DOM::Document& document)
-{
-    static constexpr int THE_END_TIMEOUT_MS = 15000;
-    auto timer = Platform::Timer::create_single_shot(GC::Heap::the(), AK::Duration::from_milliseconds(THE_END_TIMEOUT_MS), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(document)), [](auto& document) {
-        rust_html_the_end_timed_out(document);
-    }));
-    timer->start();
-    return timer.ptr();
-}
-
-void web_html_the_end_stop_timeout(Platform::Timer& timer)
-{
-    timer.stop();
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments

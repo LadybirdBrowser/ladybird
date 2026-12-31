@@ -21,13 +21,14 @@ use liburl_rust::Url;
 use libweb_rust::dom::bindings::{self as dom_bindings, KeptObject, OnMainThreadByContract};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::dom::document::CppDocument;
+use crate::dom::document::{CppDocument, document_of};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::requests::{CppRequest, Destination, InfrastructureRequest, describe};
 use crate::fetch::infrastructure::http::responses::CppResponse;
 use crate::html::fetching::SpeculativeCompilation;
 pub(crate) use crate::html::request_fields::RequestFields;
 use crate::platform::timer::CppTimer;
+use libweb_rust::dom::node::NodeCell;
 
 unsafe extern "C" {
     /// Calls `on_field` with the name and the value of each header field that fetching the request now would send, as far
@@ -414,10 +415,10 @@ pub(crate) fn set_preloaded_resource(vm: &Vm, document: &CppDocument, key: Prelo
 }
 
 /// AD-HOC: Speculative fetches' responses that the normal parser didn't use must not be handed to a later fetch.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_discard_speculative_preloads(document: &LentCppCell<cpp_class::Document>) {
-    if let Some(preloads) = map_of_preloaded_resources(&CppDocument::from_lent(document)) {
-        preloads.entries.borrow_mut(document.vm()).retain(|_, entry| {
+pub(crate) fn discard_speculative_preloads(document: &NodeCell) {
+    let vm = Vm::of_this_thread();
+    if let Some(preloads) = map_of_preloaded_resources(&document_of(vm, document)) {
+        preloads.entries.borrow_mut(vm).retain(|_, entry| {
             if !entry.is_speculative() {
                 return true;
             }

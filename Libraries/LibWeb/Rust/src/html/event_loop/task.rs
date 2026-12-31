@@ -35,6 +35,11 @@ unsafe extern "C" {
     /// Takes ownership of `steps`, a `Box<NodeTaskSteps>`.
     fn web_html_queue_a_task_without_a_document(node: RawNodeRef, task_source: TaskSource, steps: *mut c_void);
 
+    /// Runs `steps` with `document` from a deferred invocation, in the scope of the image that the document is of, if any.
+    ///
+    /// Takes ownership of `steps`, a `Box<NodeTaskSteps>`.
+    fn web_html_defer_steps_of_document(document: RawNodeRef, steps: *mut c_void);
+
     /// Queues a media element task given `element`.
     ///
     /// Takes ownership of `steps`, a `Box<NodeTaskSteps>`.
@@ -173,6 +178,16 @@ pub(crate) fn queue_a_task_without_a_document(
 ) {
     // SAFETY: The node is live, and C++ takes the steps.
     unsafe { web_html_queue_a_task_without_a_document(node, task_source, into_raw_of_one_node(steps)) };
+}
+
+/// Runs `steps` with `document` once the current task is done, ahead of the queued tasks.
+pub(crate) fn defer_steps_of_document(
+    _: &mut MainThread<'_>,
+    document: NodeRef,
+    steps: impl FnOnce(&mut MainThread<'_>, NodeRef) + 'static,
+) {
+    // SAFETY: The document is live, and C++ takes the steps.
+    unsafe { web_html_defer_steps_of_document(document, into_raw_of_one_node(steps)) };
 }
 
 /// Runs `discard_steps` if the event loop drops the task.

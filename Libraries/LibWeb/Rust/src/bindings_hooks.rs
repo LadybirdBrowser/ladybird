@@ -145,6 +145,8 @@ pub struct BindingsHooks {
     pub clipboard: ClipboardHooks,
     pub close_watchers: CloseWatcherScriptOps,
     pub custom_elements: CustomElementHooks,
+    /// Discards the fetches that the speculative HTML parser of the document started.
+    pub discard_speculative_preloads: fn(document: &NodeCell),
     pub embedded_content: EmbeddedContentHooks,
     pub events: EventHooks,
     /// Fetches the style sheet that the import, which holds the document, imports into the style sheet, and answers
@@ -170,6 +172,8 @@ pub struct BindingsHooks {
     pub scripts: ScriptHooks,
     pub scrolling: ScrollHooks,
     pub security: SecurityHooks,
+    /// Lets go of the responses that the requests of the document share while it loads, as its load has ended.
+    pub stop_sharing_responses: fn(document: &NodeCell),
     pub windows: WindowHooks,
 }
 

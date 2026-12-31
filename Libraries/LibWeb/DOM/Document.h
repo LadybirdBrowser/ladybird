@@ -718,7 +718,6 @@ public:
     bool window_is_taken_over_after_unload() const { return m_document_core.window_is_taken_over_after_unload; }
 
     // https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
-    RustFFI::DocumentLoadTimingInfo& load_timing_info() { return m_document_core.load_timing_info; }
     RustFFI::DocumentLoadTimingInfo const& load_timing_info() const { return m_document_core.load_timing_info; }
 
     // Whether the user changed the value of a text control or the content of an editing host in this document, which
