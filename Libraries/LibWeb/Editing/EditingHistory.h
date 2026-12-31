@@ -16,7 +16,6 @@ namespace Web::Editing {
 // document, the events and the user interface that C++ keeps.
 struct RustEditingHooks {
     static void editing_history_state_changed(DOM::Node* document, bool can_undo, bool can_redo);
-    static void set_inline_style_property(DOM::Node* element, u16 property, size_t value);
     static void did_make_user_edit(DOM::Node* document);
     static void writing_suggestion_changed(DOM::Node* text);
     static bool can_draw_writing_suggestion_at(DOM::Node* text);

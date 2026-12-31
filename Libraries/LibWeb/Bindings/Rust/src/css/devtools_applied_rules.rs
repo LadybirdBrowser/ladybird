@@ -13,7 +13,7 @@ use libweb_rust::applied_rules::{
     applied_rules,
 };
 use libweb_rust::dom::node::NodeCell;
-use libweb_rust::{NativeDeclarationBlock, NativeRuleType, NativeStyleSheet};
+use libweb_rust::{NativeRuleType, NativeStyleSheet};
 
 use super::css_rule::on_main_thread;
 use super::css_style_sheet::CSSStyleSheet;
@@ -154,13 +154,12 @@ fn json_of_rule(vm: &Vm, rule: &AppliedRule) -> Json {
     Json::Object(entry)
 }
 
-/// Appends to the builder an array of the rules that apply to the element, or to a pseudo-element of it where
-/// `is_pseudo_element` is set, whose style attribute declares `inline_declarations`.
+/// Appends to the builder an array of the rules that apply to the element, or to its pseudo-element unless that is
+/// u8::MAX.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_css_collect_devtools_applied_style_rules(
     element: &NodeCell,
-    is_pseudo_element: bool,
-    inline_declarations: Option<&NativeDeclarationBlock>,
+    pseudo_element: u8,
     include_inherited: bool,
     include_user_agent_styles: bool,
     builder: &JsonBuilder,
@@ -176,8 +175,7 @@ pub extern "C" fn web_css_collect_devtools_applied_style_rules(
     let rules = applied_rules(
         on_main_thread(),
         element,
-        is_pseudo_element,
-        inline_declarations,
+        (pseudo_element != u8::MAX).then_some(pseudo_element),
         AppliedRulesOptions {
             include_inherited,
             include_user_agent_styles,

@@ -21,7 +21,7 @@ use crate::css::style_value::StyleValueData;
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::document::{ElementCreationOptions, create_element};
 use crate::dom::editability::{self, is_editable};
-use crate::dom::element::inline_style_declarations;
+use crate::dom::element::{inline_style_declarations, set_inline_style_property};
 use crate::dom::element_factory::create_element_in_html_namespace;
 use crate::dom::element_factory::{self, CreatedElementName};
 use crate::dom::hooks;
@@ -789,11 +789,11 @@ fn delete_text_decoration_keyword(main_thread: &mut MainThread<'_>, element: Nod
     };
     drop(block);
     if remaining_values.is_empty() {
-        hooks::set_inline_style_property(main_thread, element, property_id::TEXT_DECORATION, None);
+        set_inline_style_property(main_thread, element, property_id::TEXT_DECORATION, None);
         return;
     }
     let new_value = remaining_values.join(&u16::from(b' '));
-    hooks::set_inline_style_property(
+    set_inline_style_property(
         main_thread,
         element,
         property_id::TEXT_DECORATION_LINE,
@@ -858,7 +858,7 @@ pub(crate) fn clear_the_value(
 
     // 7. If the relevant CSS property for command is not null, unset that property of element.
     if let Some(property) = command.relevant_css_property() {
-        hooks::set_inline_style_property(main_thread, element, property, None);
+        set_inline_style_property(main_thread, element, property, None);
     }
 
     // 8. If element is a font element:
@@ -1137,7 +1137,7 @@ pub(crate) fn force_the_value(main_thread: &mut MainThread<'_>, node: NodeRef, c
     if !effective_value_is_loosely_equivalent(main_thread, new_parent, command, new_value)
         && let Some(property) = command.relevant_css_property()
     {
-        hooks::set_inline_style_property(main_thread, new_parent, property, Some(new_value_string));
+        set_inline_style_property(main_thread, new_parent, property, Some(new_value_string));
     }
 
     // 18. If command is "strikethrough", and new value is "line-through", and the effective command value of
@@ -1153,7 +1153,7 @@ pub(crate) fn force_the_value(main_thread: &mut MainThread<'_>, node: NodeRef, c
         )
     {
         let value = string(decoration);
-        hooks::set_inline_style_property(main_thread, new_parent, property_id::TEXT_DECORATION, Some(&value));
+        set_inline_style_property(main_thread, new_parent, property_id::TEXT_DECORATION, Some(&value));
     }
 
     // 20. Append node to new parent as its last child, preserving ranges.
@@ -1716,7 +1716,7 @@ pub(crate) fn outdent(main_thread: &mut MainThread<'_>, node: NodeRef) {
 
         // 2. Unset the margin, padding, and border CSS properties of node.
         for property in [property_id::BORDER, property_id::MARGIN, property_id::PADDING] {
-            hooks::set_inline_style_property(main_thread, node, property, None);
+            set_inline_style_property(main_thread, node, property, None);
         }
 
         // 3. Set the tag name of node to "div".
@@ -1927,7 +1927,7 @@ pub(crate) fn justify_the_selection(main_thread: &mut MainThread<'_>, document: 
             history::remove_attribute(main_thread, element, &align);
 
             // 2. Unset the CSS property "text-align" on element, if it's set by a style attribute.
-            hooks::set_inline_style_property(main_thread, element, property_id::TEXT_ALIGN, None);
+            set_inline_style_property(main_thread, element, property_id::TEXT_ALIGN, None);
 
             // 3. If element is a div or span or center with no attributes, remove it, preserving its descendants.
             if has_local_name(element, &["div", "span", "center"]) && !has_attributes(element) {
@@ -2009,7 +2009,7 @@ pub(crate) fn justify_the_selection(main_thread: &mut MainThread<'_>, document: 
                 },
                 |main_thread| {
                     let div = create_html_element(main_thread, document, "div");
-                    hooks::set_inline_style_property(main_thread, div, property_id::TEXT_ALIGN, Some(&string(keyword)));
+                    set_inline_style_property(main_thread, div, property_id::TEXT_ALIGN, Some(&string(keyword)));
                     Some(div)
                 },
                 false,

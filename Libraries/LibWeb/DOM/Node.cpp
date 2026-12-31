@@ -20,7 +20,6 @@
 #include <LibGC/HeapRegion.h>
 #include <LibGC/RootVector.h>
 #include <LibJS/Runtime/ExternalMemory.h>
-#include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/CharacterData.h>
@@ -1323,7 +1322,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     },
     .editing = {
         .editing_history_state_changed = Editing::RustEditingHooks::editing_history_state_changed,
-        .set_inline_style_property = Editing::RustEditingHooks::set_inline_style_property,
         .did_make_user_edit = Editing::RustEditingHooks::did_make_user_edit,
         .writing_suggestion_changed = Editing::RustEditingHooks::writing_suggestion_changed,
         .can_draw_writing_suggestion_at = Editing::RustEditingHooks::can_draw_writing_suggestion_at,

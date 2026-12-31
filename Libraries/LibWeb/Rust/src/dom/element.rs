@@ -758,6 +758,26 @@ pub(crate) fn style(element: NodeRef) -> InterfaceObjectRef {
     style
 }
 
+/// Sets the property numbered `property` of the inline style of `element` to `value`, as setProperty() does, or
+/// removes it, as removeProperty() does, where `value` is none and `element` has an inline style.
+///
+/// Allocates. Runs no script.
+pub(crate) fn set_inline_style_property(
+    _: &mut MainThread<'_>,
+    element: NodeRef,
+    property: u16,
+    value: Option<&ak::Utf16String>,
+) {
+    let style = match value {
+        Some(_) => Some(style(element)),
+        None => inline_style(element),
+    };
+    if let Some(style) = style {
+        let value = value.cloned().unwrap_or_default();
+        (node_object_hooks::hooks().set_css_style_property)(style, property, &value);
+    }
+}
+
 /// https://drafts.css-houdini.org/css-typed-om-1/#dom-elementcssinlinestyle-attributestylemap
 pub(super) fn attribute_style_map(main_thread: &mut MainThread<'_>, element: NodeRef) -> InterfaceObjectRef {
     if let Some(map) = rare_core(&element).and_then(|core| core.attribute_style_map.get()) {
@@ -1141,18 +1161,6 @@ pub(crate) fn set_class(main_thread: &mut MainThread<'_>, element: NodeRef, clas
         None,
         None,
     );
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_inline_style(element: EntryNode<'_>) -> *mut c_void {
-    let (_, element) = element.enter();
-    inline_style(element).map_or(core::ptr::null_mut(), |style| style.cell().as_ptr())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_style(element: EntryNode<'_>) -> NonNull<c_void> {
-    let (_, element) = element.enter();
-    style(element).cell()
 }
 
 #[cfg(test)]

@@ -39,6 +39,8 @@ pub struct NodeObjectHooks {
     pub create_css_style_properties: fn(element: &NodeCell, DeclarationBlock) -> InterfaceObjectRef,
     pub css_style_properties_declarations: fn(properties: InterfaceObjectRef) -> SharedDeclarationBlock,
     pub with_css_style_properties_block: fn(properties: InterfaceObjectRef, DeclarationBlockCallback<'_>),
+    /// Sets the property to the text, or removes it if the text is empty.
+    pub set_css_style_property: fn(properties: InterfaceObjectRef, property: u16, value: &ak::Utf16String),
     /// https://drafts.csswg.org/cssom/#cssstyledeclaration-updating-flag
     pub css_style_properties_is_updating: fn(properties: InterfaceObjectRef) -> bool,
     /// A new StylePropertyMap of the declarations of the CSSStyleProperties.

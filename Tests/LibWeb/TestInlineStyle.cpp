@@ -9,7 +9,6 @@
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/SerializationMode.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
@@ -29,7 +28,7 @@ TEST_CASE(replacing_custom_property_only_inline_blocks_updates_dependent_style)
     auto child = MUST(Web::DOM::create_element(*document, "div"_utf16_fly_string, Web::Namespace::HTML));
     MUST(document->body()->append_child(parent));
     MUST(parent->append_child(child));
-    child->style()->set_property(Web::CSS::PropertyID::Color, "var(--paint, black)"_utf16);
+    child->set_attribute_value(Web::HTML::AttributeNames::style, "color: var(--paint, black)"_utf16);
     document->update_style();
 
     auto replace_block = [&](Utf16View declarations, Utf16View expected_color) {
@@ -77,7 +76,7 @@ static bool is_installed(Web::DOM::Document& document, Utf16FlyString const& fam
 {
     auto element = MUST(Web::DOM::create_element(document, "span"_utf16_fly_string, Web::Namespace::HTML));
     MUST(document.body()->append_child(element));
-    element->style()->set_property(Web::CSS::PropertyID::FontFamily, Utf16String::formatted("'{}'", family));
+    element->set_attribute_value(Web::HTML::AttributeNames::style, Utf16String::formatted("font-family: '{}'", family));
     document.update_style();
     auto installed = family_of_first_available_font(*element->computed_style()) == family;
     element->remove();
@@ -100,12 +99,12 @@ TEST_CASE(generic_font_families_follow_the_content_language)
         EXPECT_EQ(actual, installed ? expected : family_of_first_available_font(*parent->computed_style()));
     };
 
-    parent->style()->set_property(Web::CSS::PropertyID::FontFamily, "sans-serif, 'Songti SC'"_utf16);
+    parent->set_attribute_value(Web::HTML::AttributeNames::style, "font-family: sans-serif, 'Songti SC'"_utf16);
     check("zh"_utf16, "PingFang SC"_utf16_fly_string);
     check("zh-Hant-CN"_utf16, "PingFang TC"_utf16_fly_string);
     check("JA-jp"_utf16, "Hiragino Sans"_utf16_fly_string);
     check("ko"_utf16, "Apple SD Gothic Neo"_utf16_fly_string);
-    parent->style()->set_property(Web::CSS::PropertyID::FontFamily, "serif, 'Heiti SC'"_utf16);
+    parent->set_attribute_value(Web::HTML::AttributeNames::style, "font-family: serif, 'Heiti SC'"_utf16);
     check("zh-Hans-TW"_utf16, "Songti SC"_utf16_fly_string);
     check("zh-TW"_utf16, "Songti TC"_utf16_fly_string);
     check("zh-HK"_utf16, "Songti TC"_utf16_fly_string);
@@ -118,7 +117,6 @@ TEST_CASE(generic_fonts_follow_font_feature_values_changes)
     auto document = create_document();
     auto target = MUST(Web::DOM::create_element(*document, "span"_utf16_fly_string, Web::Namespace::HTML));
     MUST(document->body()->append_child(target));
-    target->style()->set_property(Web::CSS::PropertyID::FontVariantAlternates, "styleset(foo)"_utf16);
     auto has_styleset = [&] {
         document->update_style();
         auto features = first_available_font(*target->computed_style()).request.features;
@@ -130,7 +128,7 @@ TEST_CASE(generic_fonts_follow_font_feature_values_changes)
         if (!is_installed(document, family))
             return;
         target->set_attribute_value(Web::HTML::AttributeNames::lang, language);
-        target->style()->set_property(Web::CSS::PropertyID::FontFamily, generic);
+        target->set_attribute_value(Web::HTML::AttributeNames::style, Utf16String::formatted("font-variant-alternates: styleset(foo); font-family: {}", generic));
         auto style = MUST(Web::DOM::create_element(*document, "style"_utf16_fly_string, Web::Namespace::HTML));
         MUST(style->set_text_content(Utf16String::formatted("@font-feature-values '{}' {{ @styleset {{ foo: 1; }} }}", family)));
         MUST(document->body()->append_child(style));

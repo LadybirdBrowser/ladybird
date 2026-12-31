@@ -168,7 +168,6 @@ namespace Web::CSS {
 class CustomPropertyData;
 class ComputedValues;
 class ComputedStyleRecordView;
-class CSSStyleProperties;
 class CursorStyleValue;
 class Display;
 class PropertyNameAndID;

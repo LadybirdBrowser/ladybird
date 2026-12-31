@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/Text.h>
@@ -19,18 +18,6 @@ namespace Web::Editing {
 void RustEditingHooks::editing_history_state_changed(DOM::Node* document, bool can_undo, bool can_redo)
 {
     document->document().page().client().page_did_update_editing_history_state(can_undo, can_redo);
-}
-
-void RustEditingHooks::set_inline_style_property(DOM::Node* element, u16 property, size_t value)
-{
-    auto& target = as<DOM::Element>(*element);
-    auto property_id = static_cast<CSS::PropertyID>(property);
-    if (!value) {
-        if (auto inline_style = target.inline_style())
-            inline_style->set_property(property_id, {});
-        return;
-    }
-    target.style()->set_property(property_id, Utf16String::from_raw(value));
 }
 
 void RustEditingHooks::did_make_user_edit(DOM::Node* document)

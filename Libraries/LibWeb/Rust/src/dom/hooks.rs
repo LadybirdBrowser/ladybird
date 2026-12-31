@@ -167,7 +167,6 @@ pub struct KeyInputHooks {
 #[repr(C)]
 pub struct EditingHooks {
     pub editing_history_state_changed: extern "C" fn(document: RawNodeRef, can_undo: bool, can_redo: bool),
-    pub set_inline_style_property: unsafe extern "C" fn(element: RawNodeRef, property: u16, value: usize),
     pub did_make_user_edit: extern "C" fn(document: RawNodeRef),
     pub writing_suggestion_changed: extern "C" fn(text: RawNodeRef),
     pub can_draw_writing_suggestion_at: extern "C" fn(text: RawNodeRef) -> bool,
@@ -1107,22 +1106,6 @@ pub(crate) fn editing_history_state_changed(
     can_redo: bool,
 ) {
     (hooks(main_thread).editing.editing_history_state_changed)(document, can_undo, can_redo);
-}
-
-/// Sets the property numbered `property` of the inline style of `element` to `value`, as setProperty() does, or
-/// removes it, as removeProperty() does, where `value` is none and `element` has an inline style.
-///
-/// Allocates. Runs no script.
-#[inline]
-pub(crate) fn set_inline_style_property(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    property: u16,
-    value: Option<&ak::Utf16String>,
-) {
-    let value = value.map_or(0, ak::Utf16String::raw_identity);
-    // SAFETY: The callback is called on the main thread with a live element, and reads the value during the call.
-    unsafe { (hooks(main_thread).editing.set_inline_style_property)(element, property, value) }
 }
 
 /// What handles the input events of the navigable whose active document is `document`, or null if none has it. Runs no

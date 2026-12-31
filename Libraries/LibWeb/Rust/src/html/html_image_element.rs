@@ -26,12 +26,11 @@ use crate::css::style::element_facts::record_element_facts;
 use crate::dom::bindings::main_thread_and_node;
 use crate::dom::cssom_view::{viewport_and_page_facts, viewport_rect};
 use crate::dom::document::is_fully_active;
-use crate::dom::element::Element;
 use crate::dom::element::as_element;
+use crate::dom::element::{Element, set_inline_style_property};
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_BROKEN;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_UNAVAILABLE;
 use crate::dom::hooks::IsSubtreeRoot;
@@ -390,7 +389,7 @@ fn update_image_document_zoom(main_thread: &mut MainThread<'_>, img: NodeRef) {
         (property_id::MAX_HEIGHT, &max_height),
     ] {
         let value = ak::Utf16String::from_ascii(value.as_bytes());
-        hooks::set_inline_style_property(main_thread, img, property, Some(&value));
+        set_inline_style_property(main_thread, img, property, Some(&value));
     }
 }
 

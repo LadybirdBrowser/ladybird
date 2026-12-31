@@ -66,7 +66,6 @@ public:
             return nullptr;
         return &CSS::style_record_group<StyleGroup>(groups);
     }
-    CSS::Parser::ValueParserFFI::DeclarationBlock const* inline_style_declarations() const;
 
     [[nodiscard]] RefPtr<CSS::CustomPropertyData const> custom_property_data() const;
 
