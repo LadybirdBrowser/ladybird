@@ -122,11 +122,17 @@ A renderer may be taken over by a page it hosts, so documents of different sites
 
 With `--debug-process ladybird-render`, each new renderer waits for a debugger. A cross-site navigation or frame can start another renderer, so you may need to attach again.
 
-Documents that can script each other synchronously belong to one agent, and an agent runs in one process. A document with an opaque origin goes with the document that created it, unless it is sandboxed or displays a response from another site, as the PDF viewer does. Local file content and WebUI documents are kept in processes of their own, because those processes hold privileges that a website must not get.
+Documents that can script each other synchronously belong to one agent, and an agent runs in one process. When sandboxing gives a document an opaque origin, its content runs in a separate process from the site's unsandboxed content. Within a browsing context group, sandboxed documents with the same precursor origin can share a process.
 
-The first document that **Hub** places in a renderer gives it an `IsolationKey`, which says whose content it may hold from then on. An existing renderer without a key cannot take a privileged key. A document with another key goes to another renderer, unless this one already hosts its agent.
+Local file content, WebUI documents and extension pages have separate processes because those processes hold privileges that a website must not get.
 
-`CanonicalNavigable::process_to_host()` in **LibWebView** makes this decision.
+**Hub** determines a document's `IsolationKey` before choosing a renderer. A document with an opaque origin can inherit the owner from its creator's key. **Hub** records the initiator's key in the history entry's document state and the creator's key in each blob URL entry.
+
+**Hub** uses the same creator's key to determine a `data:` document's key across history traversals and reloads, even after the creator's process has exited. Saved sessions omit the creator's key. After a restart, **Hub** derives a new key from the document's origin and its precursor, if any.
+
+If a document's agent already has a renderer, that renderer must be able to host the document.
+
+The first keyed document in a renderer sets its key for life. An existing renderer without a key cannot take a privileged key.
 
 ## How processes are spawned
 

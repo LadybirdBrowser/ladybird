@@ -71,9 +71,22 @@
             if (kind === "srcdoc") frame.srcdoc = html;
             if (kind === "data") frame.src = "data:text/html," + encodeURIComponent(html);
             if (kind === "blob") frame.src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+            let worker;
+            if (kind === "workerBlob") {
+                const script =
+                    'onmessage = event => postMessage(URL.createObjectURL(new Blob([event.data], { type: "text/html" })))';
+                const url = URL.createObjectURL(new Blob([script], { type: "text/javascript" }));
+                worker = new Worker(url);
+                frame.src = await new Promise(resolve => {
+                    worker.onmessage = event => resolve(event.data);
+                    worker.postMessage(html);
+                });
+                URL.revokeObjectURL(url);
+            }
             document.body.append(frame);
             const value = await reply;
-            if (kind === "blob") URL.revokeObjectURL(frame.src);
+            if (kind === "blob" || kind === "workerBlob") URL.revokeObjectURL(frame.src);
+            worker?.terminate();
             frame.remove();
             return value;
         };
@@ -130,12 +143,14 @@
         results.sandbox = await child("srcdoc", true);
         results.dataInSandbox = await child("network", true, "data");
         results.blobInSandbox = await child("network", true, "blob");
+        results.workerBlobInSandbox = await child("network", true, "workerBlob");
         results.dataAcrossHosts = await child("crossHost", true, "data");
         results.blobAcrossHosts = await child("crossHost", true, "blob");
         results.srcdocInData = await child("data", false, "srcdoc");
         results.dataInData = await child("data", false, "data");
         results.dataInBlob = await child("blob", false, "data");
         results.blobInData = await child("data", false, "blob");
+        results.workerBlobInData = await child("data", false, "workerBlob");
         results.blankInBlob = await child("blob", false, "blank");
         results.srcdocInBlob = await child("blob", false, "srcdoc");
         results.blankInData = await child("data", false, "blank");

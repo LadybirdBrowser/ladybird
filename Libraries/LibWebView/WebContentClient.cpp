@@ -334,7 +334,7 @@ bool WebContentClient::can_host(CanonicalDocument const& document, ProcessUse pr
     if (process_use == ProcessUse::New && !m_isolation_key.has_value())
         return true;
     if (!IsolationKey::allows_hosting(m_isolation_key, document))
-        return document.isolation_key().has_value() && !document.isolation_key()->is_privileged() && document.relevant_global_object().agent().hosting_process() == this;
+        return false;
     auto const& key = document.isolation_key();
     if (!key.has_value())
         return true;
@@ -2534,6 +2534,8 @@ void WebContentClient::request_webrtc_client_connection(IPC::ChannelEnd<WebRTCCl
 
 void WebContentClient::did_host_document(CanonicalDocument const& document)
 {
+    VERIFY(IsolationKey::allows_hosting(m_isolation_key, document));
+
     // The process makes the document's requests through the RequestServer of the document's top-level site.
     m_request_server_site_bindings.bind_sites_of(document);
     if (auto site = URL::Site::serialize_for_partitioning(document.origin()); site.has_value())

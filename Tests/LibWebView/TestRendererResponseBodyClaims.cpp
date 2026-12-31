@@ -299,7 +299,7 @@ public:
 
     void place_document(WebView::HeadlessWebView& view, Function<void(WebView::NavigationParams&)> adjust_params = {})
     {
-        auto params = m_loader->choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string }, WebView::NavigationLoader::IsNavigationFailure::No).navigation_params;
+        auto params = m_loader->choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string }, WebView::NavigationLoader::IsNavigationFailure::No, {}).navigation_params;
         if (adjust_params)
             adjust_params(params);
         auto initialized = view.traversable().create_and_initialize_a_document(params, {});
@@ -423,7 +423,7 @@ TEST_CASE(document_is_placed_with_the_headers_of_the_fetched_response)
         response->header_list()->append({ "Origin-Agent-Cluster"sv, "?1"sv });
     }));
 
-    auto const& params = population.loader().choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string }, WebView::NavigationLoader::IsNavigationFailure::No).navigation_params;
+    auto const& params = population.loader().choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string }, WebView::NavigationLoader::IsNavigationFailure::No, {}).navigation_params;
     auto document = view->traversable().create_and_initialize_a_document(params, {});
     EXPECT(document.initialization.agent_cluster_is_origin_keyed);
 }

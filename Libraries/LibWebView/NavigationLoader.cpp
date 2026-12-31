@@ -15,6 +15,7 @@
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
+#include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/DocumentLoading.h>
 #include <LibWebCommon/HTML/EmbedderPolicy.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
@@ -95,42 +96,53 @@ NavigationParams NavigationLoader::create_navigation_params_for_inline_content(U
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#process-a-navigate-response
-NavigationLoader::DocumentToPlace NavigationLoader::choose_the_document(Web::HTML::NavigationDocumentContent content, IsNavigationFailure is_navigation_failure)
+NavigationLoader::DocumentToPlace NavigationLoader::choose_the_document(Web::HTML::NavigationDocumentContent content, IsNavigationFailure is_navigation_failure, Optional<DocumentCreator> const& initiator)
 {
     VERIFY(!m_document_content.has_value());
     if (is_navigation_failure == IsNavigationFailure::Yes)
         report_navigation_failed(content.get<Web::HTML::NavigationErrorPage>().failed_url);
-    auto const& initiator_origin = m_request.history_entry.document_state.initiator_origin;
 
     // 5.4.1. Set entry's document state's document to the result of creating a document for inline content that
     //        doesn't have a DOM, given navigable, null, navTimingType, and userInvolvement.
     //        The inline content should indicate to the user the sort of error that occurred.
     if (auto const* error_page = content.get_pointer<Web::HTML::NavigationErrorPage>()) {
-        // NB: The page shows the failed URL, which the initiator must not learn if a redirect led there.
-        Optional<URL::Origin> creator_origin;
-        if (auto failed_origin = error_page->failed_url.origin(); !failed_origin.is_opaque())
-            creator_origin = move(failed_origin);
-        else if (error_page->failed_url == m_requested_url)
-            creator_origin = initiator_origin;
+        // NB: The error page displays the failed URL, which a redirect may have hidden from the initiator.
+        auto const& failed_url = error_page->failed_url;
+        Optional<DocumentCreator> creator;
+        if (failed_url.scheme() == "blob"sv) {
+            if (m_result->blob_url_source.has_value())
+                creator = m_result->blob_url_source->creator;
+        } else if (auto origin = failed_url.origin(); !origin.is_opaque())
+            creator = DocumentCreator { move(origin) };
+        if (!creator.has_value() && failed_url == m_requested_url)
+            creator = initiator;
 
         m_document_content = move(content);
-        m_inline_document_params = create_navigation_params_for_inline_content(URL::about_error(), {}, creator_origin);
+        m_inline_document_params = create_navigation_params_for_inline_content(URL::about_error(), {}, creator.map([](auto const& creator) { return creator.origin; }));
         return {
             .navigation_params = *m_inline_document_params,
-            .fallback_creator_origin = move(creator_origin),
+            .creator = move(creator),
         };
     }
 
     auto const& fetched_navigation_params = m_result->navigation_params.get<NavigationParams>();
-    auto const& source = m_result->blob_url_source;
-    bool is_local_file_blob = source.has_value() && source->is_local_file_content && source->creator.origin.is_same_origin(fetched_navigation_params.origin);
+    auto const& url = m_request.history_entry.url;
+    Optional<DocumentCreator> creator;
+    bool is_local_file_blob = false;
+    if (auto const& source = m_result->blob_url_source; url.scheme() == "blob"sv && source.has_value()) {
+        creator = source->creator;
+        is_local_file_blob = source->is_local_file_content && source->creator.origin.is_same_origin(fetched_navigation_params.origin);
+    }
+
     auto const& document_type = content.get<Web::HTML::NavigationResponseLoadsADocument>();
     if (document_type.algorithm != Web::HTML::DocumentLoadingAlgorithm::PDF) {
+        if (url.scheme().is_one_of("data"sv, "file"sv) || Web::HTML::url_matches_about_blank(url) || Web::HTML::url_matches_about_srcdoc(url))
+            creator = initiator;
         m_document_content = move(content);
         return {
             .navigation_params = fetched_navigation_params,
+            .creator = move(creator),
             .is_local_file_blob = is_local_file_blob,
-            .fallback_creator_origin = initiator_origin,
         };
     }
 
@@ -143,8 +155,8 @@ NavigationLoader::DocumentToPlace NavigationLoader::choose_the_document(Web::HTM
     // NB: A file-backed PDF is placed with local file content, even though its viewer has a new opaque origin.
     return {
         .navigation_params = *m_inline_document_params,
+        .creator = move(creator),
         .is_local_file_blob = is_local_file_blob,
-        .fallback_creator_origin = {},
     };
 }
 
@@ -621,7 +633,8 @@ void NavigationLoader::populate_document(Web::HTML::NavigationDocumentContent co
         return;
     }
     m_document_state = m_entry->document_state;
-    auto placed_or_error = navigable.place_document(*m_document_state, choose_the_document(move(content), is_navigation_failure));
+    auto document_to_place = choose_the_document(move(content), is_navigation_failure, m_document_state->initiator);
+    auto placed_or_error = navigable.place_document(*m_document_state, document_to_place);
     if (!placed_or_error.is_error()) {
         m_populated_document = placed_or_error.value().document;
         if (!m_document_content->has<Web::HTML::NavigationResponseLoadsADocument>())

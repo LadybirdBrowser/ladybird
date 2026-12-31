@@ -7,12 +7,14 @@ matching blob: manifest origin registered
 matching sandbox: manifest origin registered
 matching dataInSandbox: manifest origin registered
 matching blobInSandbox: manifest origin registered
+matching workerBlobInSandbox: manifest origin registered
 matching dataAcrossHosts: none
 matching blobAcrossHosts: none
 matching srcdocInData: manifest origin registered
 matching dataInData: manifest origin registered
 matching dataInBlob: manifest origin registered
 matching blobInData: manifest origin registered
+matching workerBlobInData: manifest origin registered
 matching blankInBlob: manifest origin registered
 matching srcdocInBlob: manifest origin registered
 matching blankInData: manifest origin registered
@@ -31,12 +33,14 @@ other blob: none
 other sandbox: none
 other dataInSandbox: none
 other blobInSandbox: none
+other workerBlobInSandbox: none
 other dataAcrossHosts: manifest origin registered
 other blobAcrossHosts: manifest origin registered
 other srcdocInData: none
 other dataInData: none
 other dataInBlob: none
 other blobInData: none
+other workerBlobInData: none
 other blankInBlob: none
 other srcdocInBlob: none
 other blankInData: none

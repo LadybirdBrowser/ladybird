@@ -342,9 +342,9 @@ private:
     Optional<Handoff> m_handoff;
 
     // Returns nullptr if the document needs a new process.
-    RefPtr<WebContentClient> process_to_host(CanonicalDocument const&, Optional<URL::Origin> const& creator_origin) const;
-    ErrorOr<NonnullRefPtr<WebContentPage>> obtain_page_to_host(CanonicalDocument const&, Optional<URL::Origin> const& creator_origin);
-    RefPtr<WebContentClient> preferred_process_for(CanonicalDocument const&, Optional<URL::Origin> const& creator_origin) const;
+    ErrorOr<RefPtr<WebContentClient>> process_to_host(CanonicalDocument const&, Optional<DocumentCreator> const& creator) const;
+    ErrorOr<NonnullRefPtr<WebContentPage>> obtain_page_to_host(CanonicalDocument const&, Optional<DocumentCreator> const& creator);
+    RefPtr<WebContentClient> preferred_process_for(CanonicalDocument const&, Optional<DocumentCreator> const& creator) const;
     ErrorOr<NonnullRefPtr<WebContentPage>> obtain_page_to_host_in(RefPtr<WebContentClient> process);
 
     BlobURLStore* blob_url_store() const;
