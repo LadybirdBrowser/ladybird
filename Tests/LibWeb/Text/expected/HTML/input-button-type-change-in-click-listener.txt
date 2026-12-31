@@ -1,0 +1,2 @@
+Submit button without a form in a link: #followed
+Checkbox checked by its canceled click: true

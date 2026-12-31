@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<a id="link" href="#followed"><input id="submit" type="button"></a>
+<input id="checkbox" type="button">
+<script>
+    test(() => {
+        submit.addEventListener("click", () => submit.type = "submit");
+        submit.click();
+        println(`Submit button without a form in a link: ${location.hash}`);
+
+        checkbox.addEventListener("click", event => {
+            checkbox.type = "checkbox";
+            checkbox.checked = true;
+            event.preventDefault();
+        });
+        checkbox.click();
+        println(`Checkbox checked by its canceled click: ${checkbox.checked}`);
+    });
+</script>
