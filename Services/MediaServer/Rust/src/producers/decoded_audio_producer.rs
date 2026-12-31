@@ -93,7 +93,6 @@ struct DecodeThreadState {
     last_decoded_sample_specification: Option<SampleSpecification>,
     decoder_is_draining_before_unavailable_data: bool,
     decoder: Option<Box<dyn AudioDecoder>>,
-    last_output_frame: i64,
     seek_reason: SeekReason,
 }
 
@@ -178,7 +177,6 @@ impl DecodedAudioProducer {
             last_decoded_sample_specification: None,
             decoder_is_draining_before_unavailable_data: false,
             decoder: None,
-            last_output_frame: i64::MIN,
             seek_reason: SeekReason::Normal,
         };
         let thread = std::thread::Builder::new()
@@ -816,8 +814,6 @@ impl ThreadData {
     }
 
     fn queue_block(self: &Arc<Self>, state: &mut State, block: &AudioBlock) {
-        // FIXME: Specify trailing samples in the demuxer, and drop them here or in the audio decoder implementation.
-
         assert!(!block.is_empty());
         if state.queue.capacity() < QUEUE_CAPACITY {
             state.queue.reserve_exact(QUEUE_CAPACITY);
@@ -836,7 +832,6 @@ impl ThreadData {
             decoder.flush();
         }
         self.converter.lock().unwrap().flush();
-        decode_thread.last_output_frame = i64::MIN;
     }
 
     fn retrieve_next_block(&self, decode_thread: &mut DecodeThreadState, block: &mut AudioBlock) -> DecoderErrorOr<()> {
@@ -845,10 +840,6 @@ impl ThreadData {
         loop {
             let retrieve_result = self.converter.lock().unwrap().retrieve_block(block);
             let Err(retrieve_error) = retrieve_result else {
-                if block.first_frame_index() < decode_thread.last_output_frame {
-                    block.set_first_frame_index(decode_thread.last_output_frame);
-                }
-                decode_thread.last_output_frame = block.end_frame_index();
                 return Ok(());
             };
             if retrieve_error.category() != DecoderErrorCategory::NeedsMoreInput {

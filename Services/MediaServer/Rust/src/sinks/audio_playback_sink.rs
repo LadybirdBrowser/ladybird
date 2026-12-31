@@ -335,17 +335,14 @@ impl OutputThreadData {
                 break;
             };
             let channel_count = usize::from(head_block.channel_count());
-            let block_start_frame = head_block.first_frame_index();
-            let block_end_frame = block_start_frame.saturating_add(head_block.frame_count() as i64);
-
-            if data.next_frame_to_play >= block_end_frame {
+            let placement = head_block.placement_at(data.next_frame_to_play);
+            if placement.source_offset == head_block.frame_count() {
                 data.blocks.advance_front();
                 continue;
             }
 
-            if data.next_frame_to_play < block_start_frame {
-                let silence_samples =
-                    (block_start_frame.saturating_sub(data.next_frame_to_play) as usize).wrapping_mul(channel_count);
+            if placement.silent_frames > 0 {
+                let silence_samples = placement.silent_frames.saturating_mul(channel_count);
                 let samples_to_silence = silence_samples.min(buffer.len().wrapping_sub(samples_written));
                 buffer[samples_written..samples_written.wrapping_add(samples_to_silence)].fill(0.0);
                 samples_written = samples_written.wrapping_add(samples_to_silence);
@@ -355,7 +352,7 @@ impl OutputThreadData {
                 continue;
             }
 
-            let offset_in_head_frames = data.next_frame_to_play.saturating_sub(block_start_frame) as usize;
+            let offset_in_head_frames = placement.source_offset;
             let samples_to_copy = head_block.copy_to_interleaved(&mut buffer[samples_written..], offset_in_head_frames);
 
             samples_written = samples_written.wrapping_add(samples_to_copy);

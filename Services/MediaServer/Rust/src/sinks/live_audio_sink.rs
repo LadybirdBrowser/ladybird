@@ -269,22 +269,23 @@ impl OutputThreadData {
                     *next_frame = next_frame.saturating_add(frame_count.wrapping_sub(frames_written) as i64);
                     break;
                 };
-                if block.end_frame_index() <= *next_frame || *block.sample_specification() != data.sample_specification
+                let placement = block.placement_at(*next_frame);
+                if placement.source_offset == block.frame_count()
+                    || *block.sample_specification() != data.sample_specification
                 {
                     data.blocks.advance_front();
                     continue;
                 }
 
-                if *next_frame < block.first_frame_index() {
-                    let silent_frames = (block.first_frame_index().saturating_sub(*next_frame) as usize)
-                        .min(frame_count.wrapping_sub(frames_written));
+                if placement.silent_frames > 0 {
+                    let silent_frames = placement.silent_frames.min(frame_count.wrapping_sub(frames_written));
                     output[..silent_frames.wrapping_mul(channel_count)].fill(0.0);
                     frames_written = frames_written.wrapping_add(silent_frames);
                     *next_frame = next_frame.saturating_add(silent_frames as i64);
                     continue;
                 }
 
-                let offset_in_block = next_frame.saturating_sub(block.first_frame_index()) as usize;
+                let offset_in_block = placement.source_offset;
                 let copied_frames = block
                     .copy_to_interleaved(output, offset_in_block)
                     .checked_div(channel_count)

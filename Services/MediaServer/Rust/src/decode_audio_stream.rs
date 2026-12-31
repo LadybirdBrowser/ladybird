@@ -37,6 +37,12 @@ fn append_block_samples(
         return Ok(());
     }
 
+    let cursor = data.channels.first().map_or(0, Vec::len);
+    let placement = block.placement_at(cursor as i64);
+    if placement.source_offset == block.frame_count() {
+        return Ok(());
+    }
+
     if !data.sample_specification.is_valid() {
         data.sample_specification = *block.sample_specification();
         let channel_count = usize::from(block.channel_count());
@@ -50,7 +56,10 @@ fn append_block_samples(
     }
     assert!(usize::from(block.channel_count()) == data.channels.len());
 
-    let new_frame_count = data.channels[0].len().checked_add(block.frame_count());
+    let frames = block.frame_count().wrapping_sub(placement.source_offset);
+    let new_frame_count = cursor
+        .checked_add(placement.silent_frames)
+        .and_then(|start| start.checked_add(frames));
     let new_byte_count = new_frame_count
         .and_then(|frame_count| frame_count.checked_mul(data.channels.len()))
         .and_then(|sample_count| sample_count.checked_mul(size_of::<f32>()));
@@ -62,13 +71,17 @@ fn append_block_samples(
     }
 
     for (channel, channel_samples) in data.channels.iter_mut().enumerate() {
-        let channel_data = block.channel_data(channel);
-        if channel_samples.try_reserve(channel_data.len()).is_err() {
+        let channel_data = &block.channel_data(channel)[placement.source_offset..];
+        if channel_samples
+            .try_reserve(new_frame_count.unwrap().wrapping_sub(cursor))
+            .is_err()
+        {
             return Err(DecoderError::with_description(
                 DecoderErrorCategory::Memory,
                 "Unable to allocate sample storage",
             ));
         }
+        channel_samples.resize(cursor.wrapping_add(placement.silent_frames), 0.0);
         channel_samples.extend_from_slice(channel_data);
     }
     Ok(())
