@@ -1605,8 +1605,7 @@ pub(crate) fn set_value_as_number(
     let type_state = type_state(input);
 
     // On setting, if the new value is infinite, then throw a TypeError exception.
-    // NB: This throws for NaN as well.
-    if !value.is_finite() {
+    if value.is_infinite() {
         return Err(InputException::TypeError("valueAsNumber: Value is infinite"));
     }
 
@@ -1617,9 +1616,13 @@ pub(crate) fn set_value_as_number(
     }
 
     // Otherwise, if the new value is a Not-a-Number (NaN) value, then set the value of the element to the empty string.
+    if value.is_nan() {
+        return input_state::set_value_binding(main_thread, input, string(""));
+    }
+
     // Otherwise, run the algorithm to convert a number to a string, as defined for that state, on the new value, and
     // set the value of the element to the resulting string.
-    set_value(main_thread, input, &convert_number_to_string(type_state, value))
+    input_state::set_value_binding(main_thread, input, string(&convert_number_to_string(type_state, value)))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasdate
