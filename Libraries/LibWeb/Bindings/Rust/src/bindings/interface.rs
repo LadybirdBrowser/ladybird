@@ -1120,6 +1120,7 @@ pub(crate) fn install_direct_indexed_getter(vm: &Vm) {
         current_generation: libweb_rust::dom::tree_version::last_stamp_address() as u64,
         length: CollectionCore::LENGTH_OFFSET as u32,
         items: CollectionCore::ITEMS_OFFSET as u32,
+        items_length: CollectionCore::ITEMS_LENGTH_OFFSET,
         cached_item: CollectionCore::CURSOR_OFFSET as u32,
         cached_index: CollectionCore::CURSOR_INDEX_OFFSET as u32,
         fixed: Some(FixedIndexedStorage {

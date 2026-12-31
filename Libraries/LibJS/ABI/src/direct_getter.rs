@@ -147,7 +147,11 @@ pub struct DirectIndexedGetter {
     pub generation: u32,
     pub current_generation: u64,
     pub length: u32,
+    /// The first item of the array, or null where there is none.
     pub items: u32,
+    /// Where the 32-bit length of the array is from its first item. Reads of the array are checked against it, and not
+    /// against `length`, which can be known without an array.
+    pub items_length: i32,
     /// When the array is absent, only a non-null entry at this exact index is usable.
     pub cached_item: u32,
     pub cached_index: u32,

@@ -27,6 +27,9 @@ impl<T> ThinSlice<T> {
         size_of::<usize>()
     };
 
+    /// Where the length is from the first element, for compiled code, which must not look for it in an empty slice.
+    pub const LENGTH_OFFSET_FROM_ELEMENTS: i32 = -(Self::HEADER as i32);
+
     fn layout(length: usize) -> Layout {
         let bytes = length
             .checked_mul(size_of::<T>())

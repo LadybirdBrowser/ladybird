@@ -3310,6 +3310,7 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
         fixed: Some(FixedIndexedStorage { flags: 17, mask: 8 }),
         length: 20,
         items: 32,
+        items_length: -8,
         cached_item: 40,
         cached_index: 44,
     };
@@ -3330,13 +3331,14 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
         let result = [0u64; 2];
         let mut result_weak = [result.as_ptr() as u64];
         let target = low_cell(&[result_weak.as_ptr() as u64]);
-        let items = [0, compressed(target) as u32];
+        // The length of the items in a word before them, and the items
+        let items = [2, 0, 0, compressed(target) as u32];
         let mut implementation = [
             object.as_ptr() as u64,
             GENERATION,
             2 << 32,
             0,
-            items.as_ptr() as u64,
+            items[2..].as_ptr() as u64,
             0, // A single cached entry and its index
         ];
         object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
@@ -3366,11 +3368,16 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
         result_weak[0] = 0;
         assert_eq!(read(&object, 1), fallback);
 
-        // A live list with no known length or no cached items needs the ordinary getter.
+        // Only the length of the items themselves bounds the reads of them, whatever length the implementation has.
         result_weak[0] = result.as_ptr() as u64;
         implementation[1] = GENERATION;
-        implementation[2] = u64::from(u32::MAX) << 32;
-        assert_eq!(read(&object, 1), fallback);
+        for length in [0, 1, 3, u32::MAX] {
+            implementation[2] = u64::from(length) << 32;
+            assert_eq!(read(&object, 1), object_value(&result));
+            assert_eq!(read(&object, 2), fallback);
+        }
+
+        // A list with no cached items needs the ordinary getter.
         implementation[2] = 2 << 32;
         implementation[4] = 0;
         assert_eq!(read(&object, 1), fallback);
@@ -3421,6 +3428,7 @@ fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
             fixed,
             length: 8,
             items: 0,
+            items_length: 0,
             cached_item: 0,
             cached_index: 0,
         };
