@@ -161,17 +161,16 @@ def terminate_process(process):
     # Members of the process group can outlive its leader, so the group is killed once the leader has exited.
     stop_process_group(process)
     try:
-        output = process.communicate(timeout=PROCESS_TERMINATION_TIMEOUT_SECONDS)
+        process.communicate(timeout=PROCESS_TERMINATION_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired:
         stop_process_group(process, force=True)
         try:
-            return process.communicate(timeout=PROCESS_TERMINATION_TIMEOUT_SECONDS)
+            process.communicate(timeout=PROCESS_TERMINATION_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
             # A process outside the group still holds the output pipes open.
             process.wait()
-            return None, None
+        return
     stop_process_group(process, force=True)
-    return output
 
 
 def changed_test_files(repo_root, base_ref):
@@ -429,15 +428,21 @@ class WebTest:
     def repeat(self):
         return self.args.repeat
 
-    def keep_results(self, level, results_dir, description, stdout, stderr):
+    def output_path(self, level, stream):
+        return self.results_root / f"j{level}.{stream}.txt"
+
+    def read_output(self, level, stream):
+        return self.output_path(level, stream).read_text(encoding="utf-8", errors="replace")
+
+    def keep_results(self, level, results_dir, description):
         directory_name = re.sub(r"[^A-Za-z0-9._-]+", "_", self.name)[:150]
         digest = hashlib.sha256(self.name.encode()).hexdigest()[:8]
         kept_dir = self.args.build_dir / FAILED_RUNS_RELATIVE / f"{directory_name}-{digest}-j{level}"
         try:
             shutil.rmtree(kept_dir, ignore_errors=True)
             kept_dir.mkdir(parents=True)
-            (kept_dir / "test-web.stdout.txt").write_text(stdout or "", encoding="utf-8")
-            (kept_dir / "test-web.stderr.txt").write_text(stderr or "", encoding="utf-8")
+            for stream in ("stdout", "stderr"):
+                (kept_dir / f"test-web.{stream}.txt").write_text(self.read_output(level, stream), encoding="utf-8")
             if results_dir.exists():
                 shutil.copytree(results_dir, kept_dir, dirs_exist_ok=True)
         except OSError as error:
@@ -447,14 +452,14 @@ class WebTest:
         for line in description:
             log(f"    {line}")
 
-    def keep_interrupted_run(self, level, results_dir, reason, stdout, stderr):
+    def keep_interrupted_run(self, level, results_dir, reason):
         results = load_results(results_dir / "results.js")
         description = [reason, *(read_harness_status(results_dir / "harness-status.txt") or "").splitlines()]
         if results is None:
             description.append(UNREADABLE_RESULTS)
         else:
             description += describe_failed_runs(results_dir, list(self.failed_entries(results)))
-        self.keep_results(level, results_dir, description, stdout, stderr)
+        self.keep_results(level, results_dir, description)
 
     def failed_entries(self, results):
         # The results name a variant with an @ where the test name has a ?.
@@ -492,14 +497,11 @@ class WebTest:
         if remaining is not None and remaining <= 0:
             return None
 
-        process = subprocess.Popen(
-            command,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            encoding="utf-8",
-            errors="replace",
-            start_new_session=True,
-        )
+        # The output goes to files, since a process that outlives test-web can keep a pipe open.
+        self.results_root.mkdir(parents=True, exist_ok=True)
+        with open(self.output_path(level, "stdout"), "wb") as stdout:
+            with open(self.output_path(level, "stderr"), "wb") as stderr:
+                process = subprocess.Popen(command, stdout=stdout, stderr=stderr, start_new_session=True)
         detected_timeout = False
         status_at_timeout = None
         stopped_by_deadline = False
@@ -507,7 +509,7 @@ class WebTest:
             while True:
                 remaining = None if deadline is None else deadline - time.monotonic()
                 if remaining is not None and remaining <= 0:
-                    stdout, stderr = terminate_process(process)
+                    terminate_process(process)
                     stopped_by_deadline = True
                     break
 
@@ -516,25 +518,25 @@ class WebTest:
                     poll_timeout = min(poll_timeout, remaining)
 
                 try:
-                    stdout, stderr = process.communicate(timeout=poll_timeout)
+                    process.wait(timeout=poll_timeout)
                     break
                 except subprocess.TimeoutExpired:
                     if harness_status_has_timeout(results_dir / "harness-status.txt"):
                         detected_timeout = True
                         status_at_timeout = read_harness_status(results_dir / "harness-status.txt")
-                        stdout, stderr = terminate_process(process)
+                        terminate_process(process)
                         break
         except BaseException:
             if process.returncode is None:
-                stdout, stderr = terminate_process(process)
-                self.keep_interrupted_run(level, results_dir, "Stopped along with the check", stdout, stderr)
+                terminate_process(process)
+                self.keep_interrupted_run(level, results_dir, "Stopped along with the check")
             else:
                 stop_process_group(process, force=True)
             raise
 
         if stopped_by_deadline:
             log(f"  {self.name} at -j{level}: deadline reached, skipped.")
-            self.keep_interrupted_run(level, results_dir, "Stopped by the deadline", stdout, stderr)
+            self.keep_interrupted_run(level, results_dir, "Stopped by the deadline")
             return None
 
         runs = harness_status_completed_runs(results_dir / "harness-status.txt", self.repeat)
@@ -544,11 +546,11 @@ class WebTest:
         if results is None:
             if detected_timeout:
                 description = ["Timeout", *(status_at_timeout or "").splitlines()]
-                self.keep_results(level, results_dir, description, stdout, stderr)
+                self.keep_results(level, results_dir, description)
                 return LevelResult(level=level, repeat=self.repeat, runs=None, failures=1, timed_out=True)
-            log(stdout)
-            log(stderr)
-            self.keep_results(level, results_dir, [UNREADABLE_RESULTS], stdout, stderr)
+            log(self.read_output(level, "stdout"))
+            log(self.read_output(level, "stderr"))
+            self.keep_results(level, results_dir, [UNREADABLE_RESULTS])
             raise RuntimeError(f"Could not parse {results_path} for {self.name} at -j{level}")
 
         failed_entries = list(self.failed_entries(results))
@@ -558,10 +560,10 @@ class WebTest:
             if timed_out:
                 status = status_at_timeout or read_harness_status(results_dir / "harness-status.txt")
                 description += (status or "").splitlines()
-            self.keep_results(level, results_dir, description, stdout, stderr)
+            self.keep_results(level, results_dir, description)
         elif process.returncode != 0 and all(entry.get("result") == "Skipped" for entry in results.get("tests", [])):
             description = [f"test-web exited with status {process.returncode}, although no run failed"]
-            self.keep_results(level, results_dir, description, stdout, stderr)
+            self.keep_results(level, results_dir, description)
         return LevelResult(
             level=level, repeat=self.repeat, runs=runs, failures=len(failed_entries), timed_out=timed_out
         )

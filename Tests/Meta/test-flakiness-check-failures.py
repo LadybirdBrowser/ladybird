@@ -25,15 +25,19 @@ WEB_TEST = MODULE["WebTest"]
 NAME = "Text/input/example.html"
 
 # Stands in for test-web: Writes the results it is given, if any, along with the diffs of the runs that have one. It can
-# go on until it is stopped, and writes the results then. Its output isn't valid UTF-8.
+# go on until it is stopped, and writes the results then. It can leave a process of another session behind, which has the
+# same output, and ends once the results are deleted. Its output isn't valid UTF-8.
 FAKE_TEST_WEB = """
-import json, pathlib, signal, sys
+import json, pathlib, signal, subprocess, sys
 results_dir = pathlib.Path(sys.argv[sys.argv.index("--results-dir") + 1])
 results_dir.mkdir(parents=True)
 if {waits_for_a_signal}:
     signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])
 sys.stdout.buffer.write(b"\\xff")
 sys.stdout.flush()
+if {leaves_a_process}:
+    code = "import pathlib, sys, time\\nwhile pathlib.Path(sys.argv[1]).exists(): time.sleep(0.05)"
+    subprocess.Popen([sys.executable, "-c", code, str(results_dir)], start_new_session=True)
 # The check can stop this process as soon as the status says that a test timed out.
 (results_dir / "harness-status.txt").write_text({status!r})
 tests = json.loads({tests!r})
@@ -54,7 +58,9 @@ sys.exit({exit_status})
 
 
 class TestFlakinessCheckFailures(unittest.TestCase):
-    def run_with_results(self, tests, stopped_by=None, status="completed: 100/100\n", exit_status=0):
+    def run_with_results(
+        self, tests, stopped_by=None, status="completed: 100/100\n", exit_status=0, leaves_a_process=False
+    ):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
@@ -63,6 +69,7 @@ class TestFlakinessCheckFailures(unittest.TestCase):
         script.write_text(
             FAKE_TEST_WEB.format(
                 exit_status=exit_status,
+                leaves_a_process=leaves_a_process,
                 status=status,
                 tests=json.dumps(tests),
                 waits_for_a_signal=stopped_by is not None,
@@ -162,6 +169,11 @@ class TestFlakinessCheckFailures(unittest.TestCase):
                 self.assertTrue(result.timed_out)
                 self.assertIn("timeout: 1\n", output)
                 self.assert_results_are_kept()
+
+    def test_output_is_kept_when_a_process_outlives_test_web(self):
+        result, _, _ = self.run_with_results(None, stopped_by="timeout", status="timeout: 1\n", leaves_a_process=True)
+        self.assertTrue(result.timed_out)
+        self.assert_results_are_kept()
 
     def test_results_are_kept_when_test_web_does_not_write_any(self):
         with self.assertRaises(RuntimeError):
