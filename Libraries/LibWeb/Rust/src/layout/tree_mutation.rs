@@ -58,13 +58,16 @@ impl OwedHostWork {
             .filter_map(|call| {
                 Some(match call {
                     OwedHostCall::RowDetached { row, kind } => DueHostCall::RowDetached { row, kind },
-                    OwedHostCall::Freed(freed) => DueHostCall::Freed(freed),
+                    OwedHostCall::Freed(mut freed) => {
+                        arena.unpin_styles_of(&mut freed);
+                        DueHostCall::Freed(freed)
+                    }
                     OwedHostCall::RowStyleChanged { row, attach_resources } => {
                         let kind = arena.node_kind_if_live(row)?;
                         DueHostCall::RowStyleChanged {
                             facts: crate::layout::host_tables::RowFacts { id: row, kind },
                             record: arena.node_style_record(row),
-                            payloads: arena.data(row).style.get(),
+                            style: arena.held_node_style(row),
                             derived: arena.node_style_record_is_derived(row),
                             attach_resources,
                         }
@@ -90,11 +93,11 @@ enum DueHostCall {
         kind: NodeKind,
     },
     Freed(FreedSubtree),
-    /// The host hears the row's style record and payloads, and whether the arena derived the record.
+    /// The host hears the row's style, which it holds from then on, and whether the arena derived it.
     RowStyleChanged {
         facts: crate::layout::host_tables::RowFacts,
         record: u64,
-        payloads: Option<crate::layout::node_data::LayoutStyleRef>,
+        style: Option<std::sync::Arc<crate::css::style::pipeline::Record>>,
         derived: bool,
         attach_resources: bool,
     },
@@ -127,6 +130,18 @@ impl HostWorkDue {
             .collect()
     }
 
+    /// The styles the work tells the host of.
+    #[cfg(test)]
+    pub(crate) fn told_styles(&self) -> Vec<&std::sync::Arc<crate::css::style::pipeline::Record>> {
+        self.calls
+            .iter()
+            .filter_map(|call| match call {
+                DueHostCall::RowStyleChanged { style, .. } => style.as_ref(),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// What the host is to hear of the boxes of nodes.
     #[cfg(test)]
     pub(crate) fn box_presence(&self) -> &[crate::layout::layout_node_arena::BoxPresence] {
@@ -152,15 +167,14 @@ impl HostWorkDue {
     }
 
     /// Has what the work tells the host of the styles of rows read as `arena` does as the job or frame that owes it
-    /// ends, which is when the host pays it. A row may have moved on since the work came to owe it and let go of the
-    /// record it held then, while the record it holds now stays alive until a later job writes the row, which the host
-    /// pays for in turn. A row that has gone is owed nothing.
+    /// ends, which is when the host pays it. A row may have moved on since the work came to owe it. A row that has gone
+    /// is owed nothing.
     pub(crate) fn follow_rows(&mut self, arena: &LayoutNodeArena) {
         self.calls.retain_mut(|call| {
             let DueHostCall::RowStyleChanged {
                 facts,
                 record,
-                payloads,
+                style,
                 derived,
                 ..
             } = call
@@ -171,8 +185,11 @@ impl HostWorkDue {
                 return false;
             };
             facts.kind = kind;
-            *record = arena.node_style_record(facts.id);
-            *payloads = arena.data(facts.id).style.get();
+            let shown_record = arena.node_style_record(facts.id);
+            if *record != shown_record {
+                *record = shown_record;
+                *style = arena.held_node_style(facts.id);
+            }
             *derived = arena.node_style_record_is_derived(facts.id);
             true
         });
@@ -191,11 +208,11 @@ impl HostWorkDue {
                 DueHostCall::RowStyleChanged { .. } | DueHostCall::RowStyleDamaged { .. } if cfg!(test) => {}
                 DueHostCall::RowStyleChanged {
                     facts,
-                    record,
-                    payloads,
+                    style,
                     derived,
                     attach_resources,
-                } => tell_of_style_change(main_thread, facts, record, payloads, derived, attach_resources),
+                    ..
+                } => tell_of_style_change(main_thread, facts, style, derived, attach_resources),
                 DueHostCall::RowStyleDamaged { facts, damage } => {
                     if let Some(host) = main_thread.host() {
                         let damage = StyleInvalidation::unpack(damage);

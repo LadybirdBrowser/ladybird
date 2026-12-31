@@ -12,16 +12,17 @@ use super::layout_changes::{LayoutChange, queue, render_state_set_node_flag};
 use super::layout_node_arena::main_thread_entries::{
     render_state_propagate_root_styles_to_viewport, render_state_reinherit_anonymous_descendants,
 };
-use super::node_data::{LayoutStyleRef, NodeFlag, NodeKind, NodeSlotId};
+use super::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use super::node_facts::kind_and_style_make_scroll_container;
-use super::row_reads::RowIdentities;
+use super::row_reads::{RowIdentities, RowStyles};
 use super::style_images;
 use super::tree_builder::{DerivedBoxStyle, box_can_show_style};
 use super::tree_update_marks::{FfiBoxMarks, render_state_mark_row_box};
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::scroll_snap_strictness;
 use crate::css::scroll_state::forget_snapped_areas;
-use crate::css::style::bridge::{FfiAnimationInvalidation, host_record_identity};
+use crate::css::style::bridge::{FfiAnimationInvalidation, host_record_identity, retain_host_record};
+use crate::css::style::pipeline::Record;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::style_invalidation::StyleInvalidation;
@@ -37,44 +38,58 @@ use crate::painting::ffi::{is_scroll_snap_container, render_state_has_paintable_
 use crate::painting::paint_changes::{queue_paint_facts_of_node, render_state_note_visual_context_style_change};
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use std::sync::Arc;
 
 crate::render_state::held_node_entries!();
 
 /// The style a box shows, as far as the main thread knows: a frame may have given the row of the box another since,
 /// which the main thread hears of as the frame lands. A box is given a style by a write that waits for the next job,
 /// which this answers for meanwhile.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct ShownStyle {
     style: PublishedStyle,
     /// Whether the arena derived the style from the one its element or pseudo-element holds, such as that of a body
     /// whose overflow went to the viewport. Only applying a style derives it again.
     is_derived: bool,
-    /// Whether the row holds a pin of the record, for the box to keep it when its element lets go of it.
-    is_pinned: bool,
+    /// Whether the box keeps the style when its element lets go of it, see [`LayoutChange::SetNodeKeepsStyle`].
+    is_kept: bool,
 }
 
-/// A style as a row takes it.
-#[derive(Clone, Copy)]
-struct PublishedStyle {
-    record: u64,
-    groups: LayoutStyleRef,
-}
+/// A style as a row takes it. The main thread reads it for as long as it knows of it, which can be after the row took
+/// another and the engine let go of the record.
+#[derive(Clone)]
+struct PublishedStyle(Arc<Record>);
 
 impl PublishedStyle {
     /// The style `target` holds, which has one where it has a box.
     fn installed(main_thread: &MainThread<'_>, target: AbstractElement) -> Self {
-        let record = target
-            .installed_style(main_thread)
-            .expect("an element or pseudo-element with a box has a style");
-        Self {
-            record: host_record_identity(record),
-            groups: LayoutStyleRef::of(record.computed_values().record_groups()),
-        }
+        Self(
+            target
+                .held_style(main_thread)
+                .expect("an element or pseudo-element with a box has a style"),
+        )
     }
 
-    fn view<'a>(self) -> ComputedValuesView<'a> {
-        // SAFETY: The row, or the element it is generated for, keeps the style alive while the box shows it.
-        unsafe { self.groups.view() }
+    /// The style `row` shows in `styles`.
+    fn of_row(styles: &RowStyles, row: NodeSlotId) -> Self {
+        let groups = styles.style(row).expect("a box has a style");
+        // SAFETY: The groups are at the front of the record, which lives in an Arc. And `styles` read as the arena does
+        //         as of every write the host made, where the row pins the record.
+        let record = unsafe { retain_host_record(groups.as_ptr().cast()) };
+        Self(record.expect("a style is not null"))
+    }
+
+    /// The identity the engine names the record by.
+    fn record(&self) -> u64 {
+        host_record_identity(&self.0)
+    }
+
+    fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    fn view(&self) -> ComputedValuesView<'_> {
+        self.0.computed_values()
     }
 }
 
@@ -178,14 +193,15 @@ impl<'a> StyledBox<'a> {
 
     /// Whether the render side installed `style` in the row ahead of the host, with everything below that follows from
     /// it in the layout tree, and the relayout and the repaint it asks for.
-    fn render_state_installed(&self, style: PublishedStyle) -> bool {
-        style.record != 0 && self.host.render_state_installed_box_record(self.row) == Some(style.record)
+    fn render_state_installed(&self, style: &PublishedStyle) -> bool {
+        let record = style.record();
+        record != 0 && self.host.render_state_installed_box_record(self.row) == Some(record)
     }
 
-    /// The element holds `style` from now on, so a box that can't show it pins the record that it keeps, until the
+    /// The element holds `style` from now on, so a box that can't show it keeps the one that it shows, until the
     /// layout tree update that the display change marks replaces or removes the box. A record the render side installed
     /// in the box already passed its own check.
-    fn keeps_style_until_rebuilt(&self, shown: ShownStyle, style: PublishedStyle) -> bool {
+    fn keeps_style_until_rebuilt(&self, shown: &ShownStyle, style: &PublishedStyle) -> bool {
         let flags = self
             .host
             .row_identities(self.host.begun_read_of_held_node(node_read()))
@@ -202,69 +218,47 @@ impl<'a> StyledBox<'a> {
         if box_can_show_style(self.kind, derived_style, shown.style.view(), style.view()) {
             return false;
         }
-        self.pin_style();
+        self.set_keeps_style(true);
         true
     }
 
     /// Has the row show `style`, which the render side may have installed in it already.
     fn show(&self, style: PublishedStyle, is_installed: bool) {
+        if !is_installed {
+            // A row the render side styled is never published with another record behind its back.
+            debug_assert!(self.host.render_state_installed_box_record(self.row).is_none());
+            let change = LayoutChange::SetNodeStyle {
+                node: self.row,
+                style: style.0.clone(),
+            };
+            queue(self.host, change);
+        }
         self.set_shown(ShownStyle {
             style,
             is_derived: false,
-            is_pinned: self.shown().is_pinned,
-        });
-        if is_installed {
-            return;
-        }
-        // A row the render side styled is never published with another record behind its back.
-        debug_assert!(self.host.render_state_installed_box_record(self.row).is_none());
-        let change = LayoutChange::SetNodeStyle {
-            node: self.row,
-            record: style.record,
-            payloads: Some(style.groups),
-        };
-        queue(self.host, change);
-    }
-
-    fn pin_style(&self) {
-        let shown = self.shown();
-        // A row holds one such pin, so pinning again keeps the record pinned first.
-        if shown.is_pinned {
-            return;
-        }
-        let change = LayoutChange::PinNodeStyleRecordForHost {
-            node: self.row,
-            record: shown.style.record,
-        };
-        queue(self.host, change);
-        self.set_shown(ShownStyle {
-            is_pinned: true,
-            ..shown
+            is_kept: self.shown().is_kept,
         });
     }
 
-    /// Answers whether the row held a pin.
-    fn release_pinned_style(&self) -> bool {
+    fn set_keeps_style(&self, is_kept: bool) {
         let shown = self.shown();
-        if shown.is_pinned {
-            queue(
-                self.host,
-                LayoutChange::ReleaseNodeStyleRecordPinForHost { node: self.row },
-            );
-            self.set_shown(ShownStyle {
-                is_pinned: false,
-                ..shown
-            });
+        if shown.is_kept == is_kept {
+            return;
         }
-        shown.is_pinned
+        let change = LayoutChange::SetNodeKeepsStyle {
+            node: self.row,
+            keeps_style: is_kept,
+        };
+        queue(self.host, change);
+        self.set_shown(ShownStyle { is_kept, ..shown });
     }
 
     fn apply_style(&self, main_thread: &mut MainThread<'_>, style: PublishedStyle, attach_images: AttachImages) {
         let shown = self.shown();
-        let is_installed = self.render_state_installed(style);
-        let changes_shown_style = shown.style.record != style.record || shown.is_derived;
+        let is_installed = self.render_state_installed(&style);
+        let changes_shown_style = !shown.style.is(&style) || shown.is_derived;
         // When the box already shows this record, the display check would compare the record with itself.
-        if changes_shown_style && !is_installed && self.keeps_style_until_rebuilt(shown, style) {
+        if changes_shown_style && !is_installed && self.keeps_style_until_rebuilt(&shown, &style) {
             return;
         }
         // OPTIMIZATION: Taking the style its element installed already gave it to a box that follows its element.
@@ -273,7 +267,6 @@ impl<'a> StyledBox<'a> {
             self.show(style, is_installed);
         }
         self.did_change_style(main_thread);
-        self.release_pinned_style();
         let is_viewport_propagation_source = self.element().is_some_and(is_viewport_propagation_source);
         if !is_installed {
             render_state_set_node_flag(self.host, self.row, NodeFlag::HasAnimatedOpacityOrTransform, false);
@@ -298,16 +291,14 @@ impl<'a> StyledBox<'a> {
         } else {
             self.attach_images(main_thread);
         }
-        // The box of a pseudo-element can outlive replacement of the pseudo-element's record until the layout
-        // tree is rebuilt. Root its record across that gap, including metadata-only style changes that
-        // keep the existing box.
-        if self.generator.is_some() {
-            self.pin_style();
-        }
+        // The box of a pseudo-element can outlive replacement of the pseudo-element's record until the layout tree is
+        // rebuilt, including metadata-only style changes that keep the existing box.
+        self.set_keeps_style(self.generator.is_some());
     }
 
     fn attach_images(&self, main_thread: &mut MainThread<'_>) {
-        let style = self.shown().style.view();
+        let shown = self.shown();
+        let style = shown.style.view();
         style_images::attach_style_resources(
             main_thread,
             self.host,
@@ -323,7 +314,8 @@ impl<'a> StyledBox<'a> {
     fn did_change_style(&self, main_thread: &mut MainThread<'_>) {
         let host = self.host;
         let document = document_of(host);
-        let style = self.shown().style.view();
+        let shown = self.shown();
+        let style = shown.style.view();
         let element = self.element();
         if let Some(element) = element {
             push_highlight_pseudo_styles_if_any(main_thread, element);
@@ -367,18 +359,15 @@ impl<'a> StyledBox<'a> {
 
 /// The style the box in `row` shows, see [`ShownStyle`].
 fn shown_style(host: &DocumentHost, row: NodeSlotId) -> ShownStyle {
-    let known = host.host_tables().shown_styles.borrow().get(&row).copied();
+    let known = host.host_tables().shown_styles.borrow().get(&row).cloned();
     known.unwrap_or_else(|| {
         let styles = host.row_styles_of(row, node_read());
         let shown = ShownStyle {
-            style: PublishedStyle {
-                record: styles.style_record(row),
-                groups: styles.style(row).expect("a box has a style"),
-            },
+            style: PublishedStyle::of_row(&styles, row),
             is_derived: styles.style_is_derived(row),
-            is_pinned: false,
+            is_kept: false,
         };
-        host.host_tables().shown_styles.borrow_mut().insert(row, shown);
+        host.host_tables().shown_styles.borrow_mut().insert(row, shown.clone());
         shown
     })
 }
@@ -412,19 +401,16 @@ pub(crate) fn take_installed_style(main_thread: &mut MainThread<'_>, read: &Begu
         return;
     }
     let style = PublishedStyle::installed(main_thread, target);
-    if shown.style.record == style.record {
+    if shown.style.is(&style) {
         styled_box.did_change_style(main_thread);
         return;
     }
-    let is_installed = styled_box.render_state_installed(style);
-    if !is_installed && styled_box.keeps_style_until_rebuilt(shown, style) {
+    let is_installed = styled_box.render_state_installed(&style);
+    if !is_installed && styled_box.keeps_style_until_rebuilt(&shown, &style) {
         return;
     }
     styled_box.show(style, is_installed);
     styled_box.did_change_style(main_thread);
-    if styled_box.release_pinned_style() {
-        styled_box.pin_style();
-    }
 
     // The anonymous content box of a button or a fieldset also takes properties of this style that it does not inherit.
     if styled_box.kind == NodeKind::FieldSetBox
@@ -434,10 +420,10 @@ pub(crate) fn take_installed_style(main_thread: &mut MainThread<'_>, read: &Begu
     }
 }
 
-/// Keeps the style that the box of `target`, if it has one, shows alive until the box is given another.
-pub(crate) fn pin_style_of_box(_: &mut MainThread<'_>, read: &BegunRead, target: AbstractElement) {
+/// Has the box of `target`, if it has one, keep the style that it shows until the box is given another.
+pub(crate) fn keep_style_of_box(_: &mut MainThread<'_>, read: &BegunRead, target: AbstractElement) {
     if let Some(styled_box) = StyledBox::of(&target.element.document(), read, target) {
-        styled_box.pin_style();
+        styled_box.set_keeps_style(true);
     }
 }
 
@@ -464,7 +450,7 @@ pub(crate) fn apply_style_to_box(
     styled_box.apply_style(main_thread, style, AttachImages::Yes);
     // The render side repainted a box it installed the record of itself, which leaves the document to record its
     // display list again.
-    if styled_box.render_state_installed(styled_box.shown().style) {
+    if styled_box.render_state_installed(&styled_box.shown().style) {
         if damage.needs_repaint() {
             request_document_repaint(main_thread, document, damage.display_list_invalidation());
         }
@@ -500,17 +486,16 @@ pub(crate) fn apply_animated_style_to_box(
     }
 }
 
-/// Takes in that a job or a frame gave the box `facts` describes `record`, whose groups are `groups`, where the main
-/// thread knew of the style the box showed, or the box is owed the images its style asks for.
+/// Takes in that a job or a frame gave the box `facts` describes the style `style`, where the main thread knew of the
+/// style the box showed, or the box is owed the images its style asks for.
 pub(super) fn tell_of_style_change(
     main_thread: &mut MainThread<'_>,
     facts: RowFacts,
-    record: u64,
-    groups: Option<LayoutStyleRef>,
+    style: Option<Arc<Record>>,
     is_derived: bool,
     attach_images: bool,
 ) {
-    let (Some(host), Some(groups)) = (main_thread.host(), groups) else {
+    let (Some(host), Some(style)) = (main_thread.host(), style) else {
         return;
     };
     let is_known = host.host_tables().shown_styles.borrow().contains_key(&facts.id);
@@ -518,11 +503,13 @@ pub(super) fn tell_of_style_change(
         return;
     }
     let styled_box = StyledBox::of_row(host, facts);
-    styled_box.release_pinned_style();
+    if is_known {
+        styled_box.set_keeps_style(false);
+    }
     styled_box.set_shown(ShownStyle {
-        style: PublishedStyle { record, groups },
+        style: PublishedStyle(style),
         is_derived,
-        is_pinned: false,
+        is_kept: false,
     });
     styled_box.did_change_style(main_thread);
     if attach_images {
