@@ -4,12 +4,12 @@
 <div class="card">Ad</div>
 <script>
     promiseTest(async () => {
-        spoofCurrentURL("https://example.com/");
+        const site = location.hostname;
         const frame = () => new Promise(requestAnimationFrame);
         const card = document.querySelector(".card");
         const display = element => getComputedStyle(element).display;
-        const rules = ["example.com#?#.card:has-text(Ad)", "example.com#?#[data-ad]:has-text(Ad)",
-            "example.com#?#input:checked + label:has-text(Ad)", "example.com#?#.moves p:has-text(Ad)"].join("\n");
+        const rules = [".card:has-text(Ad)", "[data-ad]:has-text(Ad)",
+            "input:checked + label:has-text(Ad)", ".moves p:has-text(Ad)"].map(s => site + "#?#" + s).join("\n");
         const records = [];
         const observer = new MutationObserver(list => records.push(...list));
         observer.observe(card, { attributes: true, childList: true, characterData: true, subtree: true });
@@ -81,7 +81,7 @@
             const first = box.firstChild;
             const hidden = box.lastChild.firstChild;
             const extra = ["div:has(+ b:has-text(Ad))", "b:not(:has-text(Ad))", ".parent:has(> b:has-text(Ad))",
-                ".parent:has-text(Ad) + aside"].map(s => "example.com#?#" + s);
+                ".parent:has-text(Ad) + aside"].map(s => site + "#?#" + s);
             const aside = document.createElement("aside");
             box.after(aside);
             box.className = "parent";
@@ -152,7 +152,7 @@
             println("moved element " + display(moved));
             moved.remove();
             card.className = "";
-            internals.setContentBlockers("example.com#?#div:has-text(Other)");
+            internals.setContentBlockers(site + "#?#div:has-text(Other)");
             await frame();
             await frame();
             println("replaced " + display(child));
@@ -172,8 +172,9 @@
             internals.setContentBlockers(rules);
             println("restored after a geometry read " + display(card));
             await change("before URL change", "none", () => card.className = "card");
-            await change("after URL change", "block", () => spoofCurrentURL("https://other.test/"));
-            await change("return to site", "none", () => internals.spoofCurrentURLInThisProcess("https://example.com/"));
+            const originalURL = location.href;
+            await change("after URL change", "block", () => internals.spoofCurrentURLInThisProcess("https://other.test/"));
+            await change("return to site", "none", () => internals.spoofCurrentURLInThisProcess(originalURL));
         } finally {
             observer.disconnect();
             internals.setContentBlockers("");
