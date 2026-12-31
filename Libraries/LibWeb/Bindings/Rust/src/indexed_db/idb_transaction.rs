@@ -16,7 +16,6 @@ use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, RecordedCell, Trace, Vm};
 
 use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -94,7 +93,7 @@ pub(crate) struct IDBTransaction {
     request_list: RequestList,
 
     // A transaction optionally has a cleanup event loop which is an event loop.
-    cleanup_event_loop: GcRefCell<Option<CppCell>>,
+    has_cleanup_event_loop: Cell<bool>,
 
     object_store_handles: GcRefCell<Vec<(ObjectStoreRef, Ref<IDBObjectStore>)>>,
     index_handles: GcRefCell<Vec<Ref<IDBIndex>>>,
@@ -141,7 +140,7 @@ impl IDBTransaction {
             aborted: Cell::new(false),
             scope: GcRefCell::new(scope.to_vec()),
             request_list: RequestList::new(defer),
-            cleanup_event_loop: GcRefCell::new(None),
+            has_cleanup_event_loop: Cell::new(false),
             object_store_handles: GcRefCell::new(Vec::new()),
             index_handles: GcRefCell::new(Vec::new()),
             store_mutation_logs: GcRefCell::new(Vec::new()),
@@ -234,8 +233,8 @@ impl IDBTransaction {
         scope
     }
 
-    pub(crate) fn cleanup_event_loop(&self) -> Option<*mut c_void> {
-        self.cleanup_event_loop.borrow().as_ref().map(CppCell::as_ptr)
+    pub(crate) fn has_cleanup_event_loop(&self) -> bool {
+        self.has_cleanup_event_loop.get()
     }
 
     pub(crate) fn set_error(&self, vm: &Vm, error: Option<AnyDOMException>) {
@@ -250,8 +249,9 @@ impl IDBTransaction {
         self.aborted.set(aborted);
     }
 
-    pub(crate) fn set_cleanup_event_loop(&self, vm: &Vm, event_loop: Option<CppCell>) {
-        *self.cleanup_event_loop.borrow_mut(vm) = event_loop;
+    /// Sets the cleanup event loop to the event loop of this thread, or clears it.
+    pub(crate) fn set_has_cleanup_event_loop(&self, has_cleanup_event_loop: bool) {
+        self.has_cleanup_event_loop.set(has_cleanup_event_loop);
     }
 
     pub(crate) fn set_state(&self, state: TransactionState) {

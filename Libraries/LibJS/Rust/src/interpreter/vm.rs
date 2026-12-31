@@ -1046,7 +1046,7 @@ impl Vm {
     }
 
     /// The heap, unless the VM let go of it, as it does while the heap is destroyed.
-    pub(crate) fn heap_if_held(&self) -> Option<&Heap> {
+    pub fn heap_if_held(&self) -> Option<&Heap> {
         self.heap.get()
     }
 

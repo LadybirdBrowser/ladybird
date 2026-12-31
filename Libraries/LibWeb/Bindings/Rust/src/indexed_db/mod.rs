@@ -7,7 +7,6 @@
 //! Indexed Database API, https://w3c.github.io/IndexedDB/
 
 pub(crate) mod client;
-pub(crate) mod cpp;
 pub(crate) mod devtools;
 pub(crate) mod idb_cursor;
 pub(crate) mod idb_cursor_with_value;

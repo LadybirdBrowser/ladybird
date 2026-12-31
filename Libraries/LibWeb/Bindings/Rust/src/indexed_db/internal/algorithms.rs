@@ -20,11 +20,12 @@ use libunicode_rust::character_types::{
 };
 
 use crate::bindings::conversions::{ToJs, buffer_source_type_of};
-use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{
     Interface, Ref, implementation_if, implementation_of, with_temporary_execution_context_and_callbacks,
 };
+use crate::bindings::promise::TaskSource;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
@@ -609,7 +610,7 @@ pub(crate) fn abort_a_transaction(vm: &Vm, transaction: Ref<IDBTransaction>, err
     // AD-HOC: Clear the cleanup event loop so that the microtask checkpoint doesn't set the state to inactive on a
     //         finished transaction.
     //         https://github.com/w3c/IndexedDB/issues/489
-    transaction.set_cleanup_event_loop(vm, None);
+    transaction.set_has_cleanup_event_loop(false);
 
     // 5. Set transaction’s error to error.
     transaction.set_error(vm, error);
@@ -882,7 +883,7 @@ pub(crate) fn commit_a_transaction(vm: &Vm, transaction: Ref<IDBTransaction>) {
     // AD-HOC: Clear the cleanup event loop so that the microtask checkpoint
     //         does not reset the state back to inactive.
     //         https://github.com/w3c/IndexedDB/issues/489
-    transaction.set_cleanup_event_loop(vm, None);
+    transaction.set_has_cleanup_event_loop(false);
 
     // 2. Run the following steps in parallel:
     // 2.1. Wait until every item in transaction’s request list is processed.
@@ -1448,7 +1449,7 @@ pub(crate) fn asynchronously_execute_a_remote_request(
                             //         transaction aborts rather than committing without the requests they would make,
                             //         unless it already asked the backend to commit.
                             if transaction.state() != TransactionState::Committing
-                                && !crate::indexed_db::cpp::responsible_document_is_fully_active(transaction.realm())
+                                && settings_object_of_realm(vm, transaction.realm()).is_of_inactive_window()
                             {
                                 abort_a_transaction(
                                     vm,
@@ -1800,18 +1801,19 @@ pub(crate) enum RecordKind {
 }
 
 // https://w3c.github.io/IndexedDB/#queue-a-database-task
-pub(crate) fn queue_a_database_task(vm: &Vm, steps: Function) {
+pub(crate) fn queue_a_database_task(_: &Vm, steps: Function) {
     // To queue a database task, perform queue a task on the database access task source.
-    crate::indexed_db::cpp::queue_a_task_on_the_database_access_task_source(vm, steps);
+    steps.queue_a_task(TaskSource::DatabaseAccess);
 }
 
 // https://w3c.github.io/IndexedDB/#cleanup-indexed-database-transactions
-pub(crate) fn cleanup_indexed_database_transactions(vm: &Vm, event_loop: &CppCell) -> bool {
+pub(crate) fn cleanup_indexed_database_transactions(vm: &Vm) -> bool {
     let mut has_matching_event_loop = false;
 
     remote::for_each_transaction(vm, |transaction| {
         // 2. For each transaction transaction with cleanup event loop matching the current event loop:
-        if transaction.cleanup_event_loop() == Some(event_loop.as_ptr()) {
+        // NB: A transaction only has the event loop of this thread, which is the current one.
+        if transaction.has_cleanup_event_loop() {
             has_matching_event_loop = true;
 
             // 2.1. Set transaction’s state to inactive.
@@ -1828,7 +1830,7 @@ pub(crate) fn cleanup_indexed_database_transactions(vm: &Vm, event_loop: &CppCel
             }
 
             // 2.2. Clear transaction’s cleanup event loop.
-            transaction.set_cleanup_event_loop(vm, None);
+            transaction.set_has_cleanup_event_loop(false);
         }
     });
 

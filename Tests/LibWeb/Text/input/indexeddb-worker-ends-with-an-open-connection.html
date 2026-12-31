@@ -1,0 +1,19 @@
+<!doctype html>
+<script src="include.js"></script>
+<script>
+    // The last garbage collection of a worker finalizes the connections that it left open.
+    const workerSource = `
+        const request = indexedDB.open("open-when-the-worker-ends");
+        request.onsuccess = () => {
+            self.connection = request.result;
+            postMessage("PASS: opened");
+        };
+    `;
+    promiseTest(async () => {
+        const worker = new Worker(URL.createObjectURL(new Blob([workerSource])));
+        println((await new Promise(resolve => (worker.onmessage = resolve))).data);
+        worker.terminate();
+        // Give the worker's thread the time to end while this test runs.
+        await timeout(200);
+    });
+</script>

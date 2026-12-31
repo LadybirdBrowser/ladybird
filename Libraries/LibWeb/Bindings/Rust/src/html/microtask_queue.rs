@@ -402,7 +402,7 @@ pub(crate) fn perform_a_microtask_checkpoint(vm: &Vm) {
     }
 
     // 5. Cleanup Indexed Database transactions.
-    cleanup_indexed_database_transactions(vm, &event_loop.event_loop);
+    cleanup_indexed_database_transactions(vm);
 
     // 6. Perform ClearKeptObjects().
     vm.clear_kept_objects();
