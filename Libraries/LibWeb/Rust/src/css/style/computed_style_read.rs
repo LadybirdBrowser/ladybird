@@ -129,13 +129,11 @@ fn is_keyword(value: &StyleValueData, expected: u16) -> bool {
 
 /// The computed style value `value` of an element with the effective zoom `zoom`, with its lengths unscaled.
 /// https://drafts.csswg.org/css-viewport/#zoom-om
-fn unscaled_by_zoom(property: u16, value: StyleValueArc, zoom: f32) -> RetainedStyleValueData {
-    if zoom != 1.0 && property != property_id::ZOOM {
-        let unscaled = crate::css::absolutize::rust_style_value_unscaled_by_zoom(&value, f64::from(zoom));
-        if !unscaled.is_null() {
-            // SAFETY: The call hands over one strong reference.
-            return RetainedStyleValueData::from_arc(unsafe { StyleValueArc::from_raw(unscaled) });
-        }
+pub(crate) fn unscaled_by_zoom(property: u16, value: StyleValueArc, zoom: f32) -> RetainedStyleValueData {
+    if property != property_id::ZOOM
+        && let Some(unscaled) = crate::css::absolutize::unscaled_by_zoom(&value, f64::from(zoom))
+    {
+        return unscaled;
     }
     RetainedStyleValueData::from_arc(value)
 }

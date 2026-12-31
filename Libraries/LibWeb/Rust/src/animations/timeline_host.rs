@@ -452,21 +452,6 @@ pub(crate) fn update_timelines_to(
     }
 }
 
-/// Runs `run` with `context`, with the timelines associated with a document whose animations are `animations` that
-/// script observed ahead of their current time in this task at the times it observed.
-///
-/// # Safety
-/// `animations` must be what a live document knows of animations.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_document_animations_at_times_observed_ahead(
-    animations: *mut DocumentAnimations,
-    context: *mut c_void,
-    run: unsafe extern "C" fn(context: *mut c_void),
-) {
-    // SAFETY: The host runs synchronously.
-    DocumentAnimations::at_observed_times(animations, false, || unsafe { run(context) });
-}
-
 /// Keeps alive the animations a procedure hands the host, which `keep_alive` keeps with `context`.
 pub(crate) fn keep_alive_with(keep_alive: FfiKeepAlive, context: *mut c_void) -> impl Fn(&AnimationCell) {
     move |animation| {

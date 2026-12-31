@@ -42,6 +42,11 @@ impl RetainedUtf16FlyString {
         &self.raw
     }
 
+    pub fn to_fly_string(&self) -> ak::Utf16FlyString {
+        // SAFETY: The string holds a reference to the raw string.
+        unsafe { ak::Utf16FlyString::from_raw_borrowed(self.raw) }
+    }
+
     /// The code units the string holds, borrowed where it stores them as UTF-16.
     pub fn to_utf16(&self) -> std::borrow::Cow<'_, [u16]> {
         if self.raw == 0 {

@@ -30,14 +30,7 @@ public:
     void ref() const;
     void unref() const;
 
-    Optional<StyleProperty> get(Utf16FlyString const& name) const;
-
     void for_each_property(Function<void(Utf16FlyString const&, StyleProperty const&)> callback) const;
-
-    // The node this one lies over in its chain, or, for the values an element's animations sample, the environment they
-    // lie over. An environment the style engine resolved names the one it was resolved over as its parent instead,
-    // instead.
-    RefPtr<CustomPropertyData const> parent() const;
 
     // The environment's identity: the address of its store, which the style engine's catalogs keep alive for as long
     // as they name it, so no other store takes the address while they do.

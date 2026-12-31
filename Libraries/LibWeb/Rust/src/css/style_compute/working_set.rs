@@ -46,6 +46,19 @@ pub struct AnimationWorkingSet {
 }
 
 impl AnimationWorkingSet {
+    /// The effective value of the longhand `property`.
+    pub(crate) fn effective_value(&self, property: u16) -> &RetainedStyleValueData {
+        crate::css::style::ViewLonghands::of_record(&self.record).effective_value(self.overlay(), property)
+    }
+
+    /// The value the effects composed for the custom property `name_raw` names, if they did.
+    pub(crate) fn animated_custom_property(&self, name_raw: usize) -> Option<&RetainedStyleValueData> {
+        self.animated_custom_properties
+            .iter()
+            .find(|(name, _)| name.raw() == name_raw)
+            .map(|(_, value)| value)
+    }
+
     /// The overlay keeps what the overlay of `installed` composes that the element inherits.
     pub(crate) fn over(installed: &Arc<crate::css::style::pipeline::Record>) -> Self {
         let installed = StyleRecordView::of_host_record(installed);
@@ -274,17 +287,6 @@ pub extern "C" fn rust_animation_working_set_destroy(working_set: OwnedBox<Anima
     drop(working_set);
 }
 
-/// The effective value of the longhand `property` in the working set, borrowed while it lives.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animation_working_set_effective_value(
-    working_set: &AnimationWorkingSet,
-    property: u16,
-) -> *const StyleValueData {
-    crate::css::style::ViewLonghands::of_record(&working_set.record)
-        .effective_value(working_set.overlay(), property)
-        .pointer()
-}
-
 /// The sampled SMIL value before the cascade. SVGLength checks whether CSS can override the attribute.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_animation_working_set_animated_value(
@@ -295,18 +297,4 @@ pub extern "C" fn rust_animation_working_set_animated_value(
         .overlay()
         .and_then(|overlay| overlay.get(property))
         .map_or(std::ptr::null(), |entry| entry.value.pointer())
-}
-
-/// The value the working set's effects composed for the custom property `name_raw` names, or null, borrowed while the
-/// working set lives.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animation_working_set_animated_custom_property(
-    working_set: &AnimationWorkingSet,
-    name_raw: usize,
-) -> *const StyleValueData {
-    working_set
-        .animated_custom_properties
-        .iter()
-        .find(|(name, _)| name.raw() == name_raw)
-        .map_or(std::ptr::null(), |(_, value)| value.pointer())
 }

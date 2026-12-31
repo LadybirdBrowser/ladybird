@@ -760,7 +760,7 @@ fn inline_style(element: NodeRef) -> Option<InterfaceObjectRef> {
 }
 
 /// https://drafts.csswg.org/cssom/#dom-elementcssinlinestyle-style
-pub(super) fn style(element: NodeRef) -> InterfaceObjectRef {
+pub(crate) fn style(element: NodeRef) -> InterfaceObjectRef {
     // The style attribute must return a CSSStyleProperties object whose readonly flag is unset, whose parent CSS rule is
     // null, and whose owner node is this.
     if let Some(style) = inline_style(element) {

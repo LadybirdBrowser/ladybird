@@ -17,6 +17,7 @@ use libjs_rust::api::{
 use libweb_rust::computed_style_read::ComputedStyleDeclarations;
 use libweb_rust::dom::bindings::InterfaceObjectRef;
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::web_animations::CommittedStyles;
 use libweb_rust::{NativeDeclarationBlock, SharedDeclarationBlock, css_property_names};
 
 use super::css_rule::AnyCSSRule;
@@ -290,10 +291,14 @@ pub extern "C" fn web_css_style_properties_set_property(properties: &InterfaceCe
     declared.set_supported_property(property_id, &Utf16String::default(), &value, &Utf16String::default());
 }
 
-/// Sets the properties that the block declares.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_style_properties_set_properties(properties: &InterfaceCell, block: &NativeDeclarationBlock) {
-    let properties = properties.object::<CSSStyleProperties>();
-    let declared = properties.declared();
-    declared.change_declarations(|declarations| declarations.cssom_set_all(block));
+/// Sets the declarations an animation commits in the inline style of its target.
+pub(crate) fn commit_styles(styles: CommittedStyles) {
+    let properties = interface_cell(&styles.inline_style).implementation::<CSSStyleProperties>();
+    properties.declared().change_declarations(|block| {
+        let mut updated = false;
+        for (property, name, value) in styles.declarations {
+            updated |= block.cssom_set(property, &name, value, false);
+        }
+        updated
+    });
 }

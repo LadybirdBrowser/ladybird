@@ -6,15 +6,7 @@
 
 #include <LibGC/RootVector.h>
 #include <LibWeb/Animations/RecordHandles.h>
-#include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/ComputedStyleWorkingSet.h>
-#include <LibWeb/CSS/CustomPropertyData.h>
-#include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
-#include <LibWeb/CSS/Zoom.h>
-#include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -22,20 +14,15 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
-#include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
-#include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/SVG/SVGAnimationElement.h>
-#include <LibWeb/SVG/SVGElement.h>
 
 namespace Web::Animations {
 
@@ -68,14 +55,6 @@ void web_animation_with_root_vector(void* context, void (*run)(void*, void*))
 {
     GC::RootVector<AnimationRef> root_vector;
     run(context, &root_vector);
-}
-
-Optional<CSS::PseudoElement> EffectRef::pseudo_element_type() const
-{
-    auto pseudo_element = RustFFI::animations_effect_target(&record()).pseudo_element;
-    if (!pseudo_element.serialization)
-        return {};
-    return static_cast<CSS::PseudoElement>(pseudo_element.kind);
 }
 
 extern "C" {
@@ -318,133 +297,6 @@ RustFFI::FfiDocumentClock web_animation_document_clock(DOM::Document* document)
         .task_generation = settings.responsible_event_loop().task_generation(),
         .navigation_start_time = HighResolutionTime::relative_high_resolution_time(document->load_timing_info().navigation_start_time, settings),
     };
-}
-
-// NB: What committing the computed styles of an animation answers its bindings.
-enum class CommitStylesResult : u8 {
-    Committed,
-    TargetCannotHaveInlineStyle,
-    TargetIsNotBeingRendered,
-};
-
-extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::AnimationCell const* animation_cell);
-
-// https://drafts.csswg.org/web-animations-1/#commit-computed-styles
-extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::AnimationCell const* animation_cell)
-{
-    AnimationRef animation { *animation_cell };
-
-    // 1. Let targets be the set of all effect targets for animation effects associated with animation.
-    auto effect = animation.effect();
-    if (!effect.has_value() || !effect->target())
-        return CommitStylesResult::Committed;
-    GC::Ref<DOM::Element> target = *effect->target();
-
-    // 2. For each target in targets:
-    //    1. If target is not an element capable of having a style attribute (for example, it is a pseudo-element or is
-    //       an element in a document format for which style attributes are not defined) throw a
-    //       "NoModificationAllowedError" DOMException and abort these steps.
-    // NB: An element that stands for a pseudo-element of another element, as the elements of a view transition tree
-    //     do, is that pseudo-element.
-    auto const& namespace_uri = target->namespace_uri();
-    if (effect->pseudo_element_type().has_value() || target->associated_shadow_host_pseudo_element().has_value() || (namespace_uri != Namespace::HTML && namespace_uri != Namespace::SVG && namespace_uri != Namespace::MathML))
-        return CommitStylesResult::TargetCannotHaveInlineStyle;
-
-    Vector<CSS::StyleProperty> declared_properties;
-    OrderedHashMap<Utf16FlyString, CSS::StyleProperty> declared_custom_properties;
-    {
-        // 2. If, after applying any pending style changes, target is not being rendered, throw an "InvalidStateError"
-        //    DOMException and abort these steps.
-        auto& document = target->document();
-        Layout::ForcedReadScope read { document };
-        document.update_layout(DOM::UpdateLayoutReason::AnimationCommitStyles);
-        if (!target->is_connected() || !target->has_style())
-            return CommitStylesResult::TargetIsNotBeingRendered;
-        auto computed_style = target->computed_style();
-        if (!target->unsafe_layout_node(read) && (!computed_style->display().is_contents() || computed_style->in_display_none_subtree()))
-            return CommitStylesResult::TargetIsNotBeingRendered;
-
-        // 4. Let targeted properties be the set of physical longhand properties that are a target property for at
-        //    least one animation effect associated with animation whose effect target is target.
-        HashTable<CSS::PropertyNameAndID> targeted_properties;
-        auto add_longhand = [&](u16 property) {
-            auto physical_property = CSS::ComputedValuesFFI::rust_map_logical_alias_to_physical(property, to_underlying(computed_style->writing_mode()), to_underlying(computed_style->direction()));
-            targeted_properties.set(CSS::PropertyNameAndID::from_id(static_cast<CSS::PropertyID>(physical_property)));
-        };
-        RustFFI::FfiKeyframeSetFacts facts {};
-        if (auto const* keyframe_set = effect->keyframe_set())
-            facts = RustFFI::animations_keyframe_set_facts(keyframe_set);
-        for (auto property : ReadonlySpan<u16> { facts.target_properties, facts.target_property_count }) {
-            size_t longhand_count = 0;
-            auto const* longhands = CSS::ComputedValuesFFI::rust_expanded_longhands_for_shorthand(property, &longhand_count);
-            if (longhand_count == 0)
-                add_longhand(property);
-            for (auto longhand : ReadonlySpan<u16> { longhands, longhand_count })
-                add_longhand(longhand);
-        }
-        for (auto name : ReadonlySpan<FlatPtr> { reinterpret_cast<FlatPtr const*>(facts.target_custom_properties), facts.target_custom_property_count })
-            targeted_properties.set(CSS::PropertyNameAndID::from_name(Utf16FlyString::from_raw(name)).release_value());
-
-        // 5. For each property, property, in targeted properties:
-        //    1. Let partialEffectStack be a copy of the effect stack for property on target.
-        //    2. If animation's replace state is removed, add all animation effects associated with animation whose
-        //       effect target is target and that include property as a target property to partialEffectStack.
-        //    3. Remove from partialEffectStack any animation effects whose associated animation has a higher composite
-        //       order than animation.
-        Vector<void const*> effects;
-        for (auto other_animation : target->associated_animations_in_composite_order()) {
-            auto other_effect = other_animation.effect();
-            if (other_effect.has_value() && !other_effect->pseudo_element_type().has_value()
-                && RustFFI::animations_animation_composite_order(&other_animation.record(), animation_cell) < 0)
-                effects.append(&other_effect->record());
-        }
-        effects.append(&effect->record());
-
-        // 4. Let effect value be the result of calculating the result of partialEffectStack for property using
-        //    target's computed style (see §5.4.3 Calculating the result of an effect stack) and setting the
-        //    endpoint-inclusive active interval flag to true when calculating the animation effect phase
-        //    (see §4.6.6 Animation effect phases and states).
-        DOM::AbstractElement element { target, {} };
-        // NB: A timeline script observed ahead of its current time in this task is sampled at that time, as the style
-        //     update above was, so the committed values are those of the time script read.
-        CSS::AnimationWorkingSet committed_style;
-        auto commit = [&] { committed_style = CSS::AnimationWorkingSet { CSS::StyleEngineFFI::rust_css_compute_style_for_animation_commit(target.ptr(), read, effects.data(), effects.size()) }; };
-        using Commit = decltype(commit);
-        RustFFI::animations_document_animations_at_times_observed_ahead(&document.document_animations(), &commit, [](void* context) { (*static_cast<Commit*>(context))(); });
-        VERIFY(committed_style);
-        auto custom_properties = element.custom_property_data();
-        if (custom_properties && element.custom_property_data_is_animation_overlay())
-            custom_properties = custom_properties->parent();
-        for (auto const& property : targeted_properties) {
-            if (property.is_custom_property()) {
-                CSS::RustStyleValueHandle value;
-                if (auto const* animated_value = CSS::ComputedValuesFFI::rust_animation_working_set_animated_custom_property(committed_style.ptr(), property.name().raw_identity()))
-                    value = CSS::RustStyleValueHandle::retained(animated_value);
-                else if (custom_properties) {
-                    if (auto base_value = custom_properties->get(property.name()); base_value.has_value())
-                        value = base_value->value;
-                }
-                if (!value) {
-                    if (auto const* initial_value = CSS::StyleEngineFFI::style_engine_registered_custom_property_initial_value(&document, property.name().raw_identity()))
-                        value = CSS::RustStyleValueHandle { initial_value };
-                }
-                if (value)
-                    declared_custom_properties.set(property.name(), { .property_id = CSS::PropertyID::Custom, .value = move(value) });
-            } else {
-                auto value = CSS::RustStyleValueHandle::retained(CSS::ComputedValuesFFI::rust_animation_working_set_effective_value(committed_style.ptr(), to_underlying(property.id())));
-                declared_properties.append({ .property_id = property.id(), .value = CSS::unscaled_by_zoom(property.id(), move(value), computed_style->effective_zoom()) });
-            }
-        }
-    }
-
-    // 3. Let inline style be the result of getting the CSS declaration block corresponding to target's style
-    //    attribute. If target does not have a style attribute, let inline style be a new empty CSS declaration block
-    //    with the owner node set to target.
-    auto inline_style = target->style();
-    // 5.5. Set a CSS declaration of property for effect value in inline style.
-    // 6. Update style attribute for inline style.
-    inline_style->set_properties({ move(declared_properties), move(declared_custom_properties) });
-    return CommitStylesResult::Committed;
 }
 
 // NB: What the timeline records ask of the document a timeline is associated with.

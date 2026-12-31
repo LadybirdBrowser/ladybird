@@ -177,7 +177,6 @@ class CustomPropertyData;
 class ComputedValues;
 class ComputedStyleRecordView;
 class CSSStyleProperties;
-class RustDeclarationBlock;
 class CursorStyleValue;
 class Display;
 class PropertyNameAndID;

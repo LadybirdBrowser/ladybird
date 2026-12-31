@@ -227,9 +227,6 @@ public:
     Element* assigned_slot_in_core() const { return m_element_core.assigned_slot.ptr(); }
 
     [[nodiscard]] RefPtr<CSS::CustomPropertyData const> custom_property_data(Optional<CSS::PseudoElement>) const;
-    // Whether the environment `custom_property_data()` answers is the overlay of what the element's or the
-    // pseudo-element's own animations sample.
-    [[nodiscard]] bool custom_property_data_is_animation_overlay(Optional<CSS::PseudoElement>) const;
 
     // Publish the environment the element's custom-property data moved to on its record, so the
     // engine reads the environment the element holds.

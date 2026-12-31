@@ -21,7 +21,6 @@ set(SOURCES
     CSS/ColorResolutionStyle.cpp
     CSS/ComputedValues.cpp
     CSS/ProcessStyleData.cpp
-    CSS/RustDeclarationBlock.cpp
     CSS/CSSStyleProperties.cpp
     CSS/CustomPropertyData.cpp
     CSS/MediaList.cpp

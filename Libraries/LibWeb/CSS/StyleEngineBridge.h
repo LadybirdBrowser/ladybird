@@ -55,7 +55,6 @@ enum class StyleRecordDependencyFlag : u8;
 
 class CustomPropertyData;
 class StyleComputer;
-class RustDeclarationBlock;
 
 // Owns one document's StyleEngine. The engine itself lives entirely on the Rust side: selector
 // evaluation, cascade, computed values, and every index and identity they are keyed by. C++ keeps

@@ -2451,12 +2451,11 @@ mod color_channel_tests {
 /// https://drafts.csswg.org/css-viewport/#zoom-om
 /// Computed style APIs (i.e., all values returned by getComputedStyle()) that are non-auto and non-percentage lengths
 /// must be unscaled.
-/// The computed value `value` of an element whose effective zoom is `zoom`, with its lengths unscaled, retained for the
-/// caller; null where unscaling changes nothing.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_unscaled_by_zoom(value: &StyleValueData, zoom: f64) -> *const StyleValueData {
+/// The computed value `value` of an element whose effective zoom is `zoom`, with its lengths unscaled, or none
+/// where unscaling changes nothing.
+pub(crate) fn unscaled_by_zoom(value: &StyleValueData, zoom: f64) -> Option<RetainedStyleValueData> {
     if zoom == 1.0 || !zoom.is_normal() || zoom < 0.0 {
-        return std::ptr::null();
+        return None;
     }
     let length = crate::css::style_compute::FfiLengthResolutionContext {
         zoom: 1.0 / zoom,
@@ -2472,12 +2471,8 @@ pub extern "C" fn rust_style_value_unscaled_by_zoom(value: &StyleValueData, zoom
         style_sheet_resource_context: None,
         current_color: None,
     };
-    match crate::css::absolutize::absolutize(value, &context) {
-        Some(crate::css::absolutize::Absolutized::Changed(unscaled)) => {
-            let pointer = unscaled.pointer();
-            std::mem::forget(unscaled);
-            pointer
-        }
-        _ => std::ptr::null(),
+    match absolutize(value, &context) {
+        Some(Absolutized::Changed(unscaled)) => Some(unscaled),
+        _ => None,
     }
 }

@@ -112,10 +112,6 @@ public:
 
     // https://www.w3.org/TR/web-animations-1/#effect-target
     DOM::Element* target() const { return static_cast<DOM::Element*>(RustFFI::animations_effect_target(&record()).element); }
-    Optional<CSS::PseudoElement> pseudo_element_type() const;
-
-    // The keyframes the effect runs, which the effect holds until they change.
-    RustFFI::KeyframeSet const* keyframe_set() const { return RustFFI::animations_effect_keyframe_set(&record()); }
 
     bool can_skip_per_frame_style_update() const { return RustFFI::animations_effect_can_skip_per_frame_style_update(&record()); }
 };
