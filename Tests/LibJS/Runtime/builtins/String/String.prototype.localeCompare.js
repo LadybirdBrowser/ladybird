@@ -73,3 +73,35 @@ test("identical strings are equal", () => {
         expect(copy.localeCompare(string)).toBe(0);
     }
 });
+
+test("long common prefixes and case-only differences", () => {
+    const collator = new Intl.Collator();
+    for (const length of [31, 32, 63, 64, 65, 257]) {
+        for (const prefix of ["a", "Z", "あ", "😀"]) {
+            const a = prefix.repeat(length);
+            for (const b of [a, a.toUpperCase(), a.toLowerCase()]) {
+                for (const [left, right] of [
+                    ["", "\0"],
+                    ["[", "{"],
+                    ["\t", " "],
+                    ["z", "a"],
+                    ["\ud800", "\udc00"],
+                ])
+                    expect((a + left).localeCompare(b + right)).toBe(collator.compare(a + left, b + right));
+            }
+        }
+    }
+});
+
+test("mixed encodings with a common prefix", () => {
+    for (const length of [0, 1, 63, 64, 65, 512]) {
+        const prefix = "a".repeat(length);
+        const ascii = prefix + "b";
+        const wide = prefix + "雪";
+        expect(ascii.localeCompare(wide)).toBe(-1);
+        expect(wide.localeCompare(ascii)).toBe(1);
+        expect((prefix + "é").localeCompare(prefix + "e\u0301")).toBe(0);
+        expect((prefix + "\u0000").localeCompare(prefix)).toBe(0);
+        expect(("x" + ascii).localeCompare("y" + wide)).toBe(-1);
+    }
+});

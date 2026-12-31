@@ -828,6 +828,9 @@ impl StringPrototype {
         that_value: Gc<PrimitiveString>,
         making_collator: bool,
     ) -> ThrowCompletionOr<Option<Value>> {
+        if string == that_value {
+            return Ok(Some(Value::from_i32(0)));
+        }
         let (view, that_view) = (string.utf16_string_view(), that_value.utf16_string_view());
         // NB: The ASCII comparison finds identical strings equal too.
         if let (Utf16View::Ascii(view), Utf16View::Ascii(that_view)) = (view, that_view)
@@ -2449,15 +2452,38 @@ const ASCII_COLLATION_TERTIARY_WEIGHTS: [u8; 128] = [
     1,  1,  1,  1,  1,  1,  1,  1,  1,  1,  1,  1,  1,  1,  1,  0,
 ];
 
+// OPTIMIZATION: Skip equal blocks before looking up individual collation weights. Once the first
+//               case difference is known, later case differences cannot change the result.
+#[inline(never)]
+fn equal_ascii_prefix_length<const IGNORE_CASE: bool>(a: &[u8], b: &[u8]) -> usize {
+    let blocks = a.as_chunks::<64>().0.iter().zip(b.as_chunks::<64>().0);
+    blocks
+        .take_while(|(left, right)| {
+            if IGNORE_CASE {
+                ak::Utf16View::Latin1(*left).equals_ignoring_ascii_case(ak::Utf16View::Latin1(*right))
+            } else {
+                left == right
+            }
+        })
+        .count()
+        * 64
+}
+
+#[inline(always)]
 fn try_fast_ascii_string_compare(a: &[u8], b: &[u8]) -> Option<i32> {
     let length = a.len().min(b.len());
     let ordering = |less: bool| if less { -1 } else { 1 };
     let mut tertiary_result = 0;
 
-    for i in 0..length {
+    let mut i = if length >= 64 && a[0] == b[0] {
+        equal_ascii_prefix_length::<false>(a, b)
+    } else {
+        0
+    };
+    while i < length {
         let a_character = a[i];
         let b_character = b[i];
-
+        i += 1;
         if a_character != b_character {
             let a_primary_weight = ASCII_COLLATION_PRIMARY_WEIGHTS[usize::from(a_character)];
             // We bail for control characters so that we don't have to compare secondary weights.
@@ -2476,6 +2502,9 @@ fn try_fast_ascii_string_compare(a: &[u8], b: &[u8]) -> Option<i32> {
                 let b_tertiary_weight = ASCII_COLLATION_TERTIARY_WEIGHTS[usize::from(b_character)];
                 if a_tertiary_weight != b_tertiary_weight {
                     tertiary_result = ordering(a_tertiary_weight < b_tertiary_weight);
+                    if length - i >= 64 {
+                        i += equal_ascii_prefix_length::<true>(&a[i..], &b[i..]);
+                    }
                 }
             }
         }
