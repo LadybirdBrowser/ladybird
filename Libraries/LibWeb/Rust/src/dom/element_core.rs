@@ -18,6 +18,7 @@ use super::node_core::NodePointer;
 use super::node_core::ShadowRootMember;
 use super::prefix::CUSTOM_ELEMENT_STATE_UNDEFINED;
 use super::prefix::HTML_ELEMENT_STATE_OF_NEW_ELEMENT;
+use ak::SmallGeneration;
 use core::alloc::Layout;
 use core::cell::Cell;
 use core::cell::UnsafeCell;
@@ -1555,9 +1556,10 @@ pub struct ElementCore {
     class_state: Cell<u8>,
     /// https://dom.spec.whatwg.org/#concept-element-shadow-root
     shadow_root: ShadowRootMember,
-    /// The generation of the parent's child list that `child_index` and `child_index_of_type` were counted in, or 0
-    /// for none. See child_index.rs.
-    parent_child_index_generation: Cell<u32>,
+    /// The generation of the parent's child list that `child_index` and `child_index_of_type` were counted in.
+    /// See child_index.rs.
+    #[gc(untraced)]
+    parent_child_index_generation: Cell<SmallGeneration>,
     /// The element's 1-based index among its element siblings, or 0 where it is not counted yet.
     child_index: Cell<u32>,
     /// The element's 1-based index among its element siblings with its local name and namespace, or 0 where it is not
@@ -1695,7 +1697,7 @@ impl ElementCore {
             extra_flags: Cell::new(0),
             class_state: Cell::new(0),
             shadow_root: ShadowRootMember::null(),
-            parent_child_index_generation: Cell::new(0),
+            parent_child_index_generation: Cell::new(SmallGeneration::NEVER),
             child_index: Cell::new(0),
             child_index_of_type: Cell::new(0),
             assigned_slot: ElementMember::new(None),
@@ -1731,7 +1733,7 @@ impl ElementCore {
             && self.extra_flags.get() == 0
             && self.class_state.get() == 0
             && self.shadow_root.get().is_none()
-            && self.parent_child_index_generation.get() == 0
+            && self.parent_child_index_generation.get() == SmallGeneration::NEVER
             && self.child_index.get() == 0
             && self.child_index_of_type.get() == 0
             && self.assigned_slot.get().is_none()
@@ -1952,7 +1954,7 @@ impl ElementCore {
     }
 
     #[inline(always)]
-    pub(super) fn parent_child_index_generation(&self) -> &Cell<u32> {
+    pub(super) fn parent_child_index_generation(&self) -> &Cell<SmallGeneration> {
         &self.parent_child_index_generation
     }
 
@@ -1992,7 +1994,7 @@ impl ElementCore {
             extra_flags: Cell::new(0),
             class_state: Cell::new(0),
             shadow_root: ShadowRootMember::null_for_test(),
-            parent_child_index_generation: Cell::new(0),
+            parent_child_index_generation: Cell::new(SmallGeneration::NEVER),
             child_index: Cell::new(0),
             child_index_of_type: Cell::new(0),
             assigned_slot: ElementMember::null_for_test(),

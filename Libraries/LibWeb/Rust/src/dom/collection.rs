@@ -267,9 +267,7 @@ pub enum CollectionValidity {
     ElementTree,
     /// A change to the children of the root that adds or removes an element, as child_index::element_children_stamp()
     /// tells them, or a change to an attribute that the collection's attribute type counts, for a collection of
-    /// elements whose scope is the root's children. NB: The stamp is the generation of the root's child list and its
-    ///     last element child, and so would be mistaken for the same after its generation wrapped around exactly while
-    ///     the last element child stayed, which would take billions of insertions into it with no read in between.
+    /// elements whose scope is the root's children.
     ElementChildren,
     /// A change to the children of any node of the root's node document.
     NodeTree,
@@ -2000,6 +1998,41 @@ mod tests {
         assert_eq!(
             items(&mut main_thread, children, &[0, 1, 2]),
             [Some(a), Some(nested), Some(c)]
+        );
+    }
+
+    #[test]
+    fn a_collection_of_children_finds_its_nodes_again_after_the_generations_start_over() {
+        let mut main_thread = MainThread::for_test();
+        let document = NodeRef::from(test_tree::node(&main_thread, NodeType::DOCUMENT_NODE));
+        let root = element(&main_thread, "ul", &[]);
+        let [a, b, c] = core::array::from_fn(|_| element(&main_thread, "li", &[]));
+        for node in [root, a, b, c] {
+            test_tree::set_document(node.read(&main_thread), document.read(&main_thread));
+        }
+        insert_child(&mut main_thread, root, a, None);
+        insert_child(&mut main_thread, root, b, None);
+
+        let children = collection_with_validity(
+            root,
+            CollectionScope::Children,
+            CollectionFilter::All,
+            0,
+            None,
+            &[],
+            CollectionValidity::ElementChildren,
+        );
+        assert_eq!(length(&mut main_thread, children), 2);
+
+        // NB: The child list ends up in the generation that the collection saw, with the same last element child.
+        let generation = root.core().child_index_generation().current();
+        root.core().child_index_generation().skip_to_last_for_test();
+        insert_child(&mut main_thread, root, c, Some(b));
+        assert_eq!(root.core().child_index_generation().current(), generation);
+        assert_eq!(length(&mut main_thread, children), 3);
+        assert_eq!(
+            items(&mut main_thread, children, &[0, 1, 2]),
+            [Some(a), Some(c), Some(b)]
         );
     }
 

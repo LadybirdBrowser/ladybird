@@ -134,8 +134,9 @@ pub(super) fn last_garbage_collection_stamp(main_thread: &MainThread<'_>) -> u64
     last_stamp::of_last_garbage_collection(main_thread)
 }
 
-/// Takes a stamp for a garbage collection, see last_garbage_collection_stamp().
-pub(super) fn did_collect_garbage(main_thread: &mut MainThread<'_>) {
+/// Takes a stamp for a garbage collection, see last_garbage_collection_stamp(), which also has the caches that hold nodes
+/// without keeping them alive find them again where nothing was collected.
+pub(super) fn forget_weakly_held_nodes(main_thread: &mut MainThread<'_>) {
     let stamp = take_next_stamp(main_thread);
     last_stamp::set_of_last_garbage_collection(main_thread, stamp);
 }
@@ -150,7 +151,7 @@ pub(super) fn did_collect_garbage(main_thread: &mut MainThread<'_>) {
 pub unsafe extern "C" fn rust_dom_did_collect_garbage() {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
-    did_collect_garbage(&mut main_thread);
+    forget_weakly_held_nodes(&mut main_thread);
 }
 
 /// Calls `f` with the counters that count the changes to the tree `node` is in: those of its document while it is

@@ -43,7 +43,7 @@ pub(crate) fn insert_child_with_subtree_roots(
     child: Option<NodeRef>,
     roots: SubtreeRoots,
 ) {
-    link_child(parent, node, child, roots);
+    link_child(main_thread, parent, node, child, roots);
     tree_version::child_list_changed(main_thread, parent, node.is_element());
     account_for_linked_child(parent, node);
 }
@@ -68,7 +68,7 @@ pub(crate) fn remove_child_with_subtree_roots(
     if count != 0 {
         change_associated_animation_count(parent, -(count as i32));
     }
-    unlink_child(parent, node, roots);
+    unlink_child(main_thread, parent, node, roots);
     tree_version::child_list_changed(main_thread, parent, node.is_element());
 }
 
@@ -143,7 +143,13 @@ fn update_last_child(parent: NodeRef, node: NodeRef) {
 }
 
 #[inline]
-fn link_child(parent: NodeRef, node: NodeRef, child: Option<NodeRef>, roots: SubtreeRoots) {
+fn link_child(
+    main_thread: &mut MainThread<'_>,
+    parent: NodeRef,
+    node: NodeRef,
+    child: Option<NodeRef>,
+    roots: SubtreeRoots,
+) {
     assert!(node.parent().is_none(), "an inserted node has no parent");
     let node_core = node.core();
     match child {
@@ -168,13 +174,13 @@ fn link_child(parent: NodeRef, node: NodeRef, child: Option<NodeRef>, roots: Sub
     if roots == SubtreeRoots::All {
         set_descendant_roots(node, |_| {});
     }
-    child_index::child_linked(parent, node, child);
+    child_index::child_linked(main_thread, parent, node, child);
 }
 
 #[inline]
-fn unlink_child(parent: NodeRef, node: NodeRef, roots: SubtreeRoots) {
+fn unlink_child(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef, roots: SubtreeRoots) {
     assert!(node.parent() == Some(parent), "a removed node is a child of the parent");
-    child_index::child_about_to_unlink(parent, node);
+    child_index::child_about_to_unlink(main_thread, parent, node);
     let node_core = node.core();
     let previous_sibling = node_core.previous_sibling();
     let next_sibling = node_core.next_sibling();
@@ -271,7 +277,7 @@ pub(crate) fn append_new_text_for_parser(
 /// across the write.
 #[cfg(test)]
 pub(crate) fn append_child_for_test(parent: NodeRef, node: NodeRef) {
-    link_child(parent, node, None, SubtreeRoots::All);
+    link_child(&mut MainThread::for_test(), parent, node, None, SubtreeRoots::All);
 }
 
 #[cfg(test)]
