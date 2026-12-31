@@ -169,8 +169,10 @@ pub(crate) fn is_required(main_thread: &MainThread<'_>, select: NodeRef) -> bool
 pub(crate) fn display_size(main_thread: &MainThread<'_>, select: NodeRef) -> u32 {
     // The display size of a select element is the result of applying the rules for parsing non-negative integers to
     // the value of element's size attribute, if it has one and parsing it is successful.
+    // INTEROP: Other engines treat a size of zero like no size.
     if let Some(size) = attribute(as_element(main_thread, select), ak::fly_string_raw!("size"))
         && let Some(size) = parse_non_negative_integer(&code_units(size.units()))
+        && size != 0
     {
         return size;
     }
