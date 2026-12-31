@@ -585,3 +585,15 @@ for (const string of ["", "a", "ab", "😃", "a雪水", "é".repeat(4096)]) {
         }
     }
 }
+
+function readCharacters(string, index) {
+    return string.at(index) + string.charAt(index) + string[index];
+}
+for (const part of ["abc", "é", "雪", "😀"]) {
+    for (let i = 0; i < 128; ++i) {
+        const string = part.repeat(2048).slice(3, -2);
+        const index = i & 31;
+        const expected = part[(index + 3) % part.length];
+        if (readCharacters(string, index) !== expected.repeat(3)) throw new Error("deferred characters");
+    }
+}

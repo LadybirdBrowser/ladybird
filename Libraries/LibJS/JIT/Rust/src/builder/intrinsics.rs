@@ -631,13 +631,7 @@ impl<'a> GraphBuilder<'a, '_> {
             self.branch_to_slow_path(&mut slow_paths, BranchCondition::Builtin(builtin), &[callee], true);
         }
         let index = self.string_character_index(&mut slow_paths, index);
-        if matches!(character, StringCharacter::CodeUnit | StringCharacter::CodePoint) {
-            let result = self.string_character_number(slow_paths, string, index, character);
-            self.write(dst, result)?;
-            return Ok(Flow::Continue);
-        }
-        let code_unit = self.string_code_unit(&mut slow_paths, string, index, Some(character));
-        let result = self.character_string(&mut slow_paths, code_unit);
+        let result = self.string_character(&mut slow_paths, string, index, Some(character));
         self.finish(slow_paths, result, dst)
     }
 
@@ -775,24 +769,23 @@ impl<'a> GraphBuilder<'a, '_> {
         self.refine(condition, true, inputs)
     }
 
-    /// The numeric result of charCodeAt or codePointAt. For a deferred
-    /// string the helper can follow its pieces at the checked index. Both
-    /// paths produce an int32 and neither runs user code.
-    fn string_character_number(
+    /// The string and its length are known. Check the index against
+    /// that length before reading from flat storage or asking the helper
+    /// to follow the pieces of a deferred string.
+    fn checked_string_character(
         &mut self,
-        mut slow_paths: SlowPaths<'a>,
+        slow_paths: &mut SlowPaths<'a>,
         string: NodeId,
+        address: NodeId,
+        length: NodeId,
         index: NodeId,
-        character: StringCharacter,
+        method: Option<StringCharacter>,
     ) -> NodeId {
-        let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[string], true);
-        let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
-        let length = self.int32_string_length(&mut slow_paths, address);
-        let index = self.string_index(&mut slow_paths, index, length, Some(character));
-        let intrinsic = match character {
-            StringCharacter::CodeUnit => Intrinsic::StringCodeUnitAt,
-            StringCharacter::CodePoint => Intrinsic::StringCodePointAt,
-            _ => unreachable!("only numeric string reads"),
+        let index = self.string_index(slow_paths, index, length, method);
+        let intrinsic = if method == Some(StringCharacter::CodePoint) {
+            Intrinsic::StringCodePointAt
+        } else {
+            Intrinsic::StringCodeUnitAt
         };
         let condition = BranchCondition::ResolvedString;
         let (readable, deferred) = if (self.runtime.helper_calls.0)(intrinsic) != 0 {
@@ -800,25 +793,28 @@ impl<'a> GraphBuilder<'a, '_> {
             self.block = hot;
             (self.refine(condition, true, &[address]), Some(cold))
         } else {
-            (
-                self.branch_to_slow_path(&mut slow_paths, condition, &[address], true),
-                None,
-            )
+            (self.branch_to_slow_path(slow_paths, condition, &[address], true), None)
         };
         let code_unit = self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32));
-        if character == StringCharacter::CodePoint {
-            self.return_surrogate_pair_if_present(&mut slow_paths, readable, code_unit, index, length);
+        if method == Some(StringCharacter::CodePoint) {
+            self.return_surrogate_pair_if_present(slow_paths, readable, code_unit, index, length);
         }
-        let result = self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged));
-        self.end_hot_path(&mut slow_paths, &[result]);
-
-        if let Some(deferred) = deferred {
+        let number = if let Some(deferred) = deferred {
+            let hot = self.block;
             self.block = deferred;
-            let number = self.emit(Op::CallIntrinsic { intrinsic }, &[string, index], Some(Repr::Int32));
-            let result = self.emit(Op::BoxInt32, &[number], Some(Repr::Tagged));
-            self.end_hot_path(&mut slow_paths, &[result]);
+            let unit = self.emit(Op::CallIntrinsic { intrinsic }, &[string, index], Some(Repr::Int32));
+            self.join_blocks(&[hot, deferred]);
+            let phi = self.add_phi(&[code_unit, unit]);
+            self.graph.nodes[phi.index()].repr = Some(Repr::Int32);
+            phi
+        } else {
+            code_unit
+        };
+        if matches!(method, Some(StringCharacter::CodeUnit | StringCharacter::CodePoint)) {
+            self.emit(Op::BoxInt32, &[number], Some(Repr::Tagged))
+        } else {
+            self.character_string(slow_paths, number)
         }
-        self.join_hot_paths(slow_paths).expect("the instruction has a value")
     }
 
     /// Finish the path for a valid pair, continuing with the first code
@@ -871,10 +867,10 @@ impl<'a> GraphBuilder<'a, '_> {
         assert!(single, "a code point can consist of a single code unit");
     }
 
-    /// The code unit at `index`, a `Repr::Int32`, of the tagged `string`,
+    /// The result at `index`, a `Repr::Int32`, of the tagged `string`,
     /// for a String method or a keyed read. A negative index counts from
     /// the end only for String.prototype.at.
-    pub(super) fn string_code_unit(
+    pub(super) fn string_character(
         &mut self,
         slow_paths: &mut SlowPaths<'a>,
         string: NodeId,
@@ -883,7 +879,6 @@ impl<'a> GraphBuilder<'a, '_> {
     ) -> NodeId {
         let string = self.branch_to_slow_path(slow_paths, BranchCondition::String, &[string], true);
         let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
-        let readable = self.branch_to_slow_path(slow_paths, BranchCondition::ResolvedString, &[address], true);
         let length = self.int32_string_length(slow_paths, address);
         let index = if method == Some(StringCharacter::At) {
             // NB: The length where the index is negative (all of whose bits its sign makes), and 0 otherwise. The sum
@@ -899,13 +894,12 @@ impl<'a> GraphBuilder<'a, '_> {
         } else {
             index
         };
-        let index = self.string_index(slow_paths, index, length, method);
-        self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32))
+        self.checked_string_character(slow_paths, string, address, length, index, method)
     }
 
     /// Reuse a Latin-1 string from the VM table or look up a wider character
     /// without repeating the indexed read in the slow path.
-    pub(super) fn character_string(&mut self, slow_paths: &mut SlowPaths<'a>, code_unit: NodeId) -> NodeId {
+    fn character_string(&mut self, slow_paths: &mut SlowPaths<'a>, code_unit: NodeId) -> NodeId {
         let limit = self.int32_constant(0x100);
         let latin1 = BranchCondition::Int32(Comparison::LessThan);
         let inputs = &[code_unit, limit];
@@ -2590,11 +2584,14 @@ impl<'a> GraphBuilder<'a, '_> {
                             Some(Repr::Int32),
                         );
                     }
-                    let index = self.string_index(slow_paths, index, length, Some(StringCharacter::String));
-                    let readable =
-                        self.branch_to_slow_path(slow_paths, BranchCondition::ResolvedString, &[address], true);
-                    let unit = self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32));
-                    return Some(self.character_string(slow_paths, unit));
+                    return Some(self.checked_string_character(
+                        slow_paths,
+                        inputs[0],
+                        address,
+                        length,
+                        index,
+                        Some(StringCharacter::String),
+                    ));
                 }
                 intrinsic != Intrinsic::StringPrototypeSubstr && start == end
             }
