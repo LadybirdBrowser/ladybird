@@ -1437,17 +1437,14 @@ void CanonicalNavigable::populate_document(NonnullRefPtr<CanonicalDocumentState>
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-to-a-javascript:-url
-// NB: newDocument's URL is the active document's. The checks below keep its local file and WebUI capabilities
-//     within those of the active document, whose process supplies the new document's contents.
 void CanonicalNavigable::populate_document_for_javascript_url(CanonicalNavigation& navigation, NonnullRefPtr<CanonicalSessionHistoryEntry> history_entry, NonnullRefPtr<CanonicalDocument> document)
 {
     document->determine_whether_it_is_local_file_content(blob_url_store(), document->origin());
-    if (document->is_local_file_content() && !active_document().is_local_file_content())
+    // NB: The document takes the URL of the active document, which must not give it access that document does not have.
+    if (auto key = IsolationKey::for_document(*document, {}, {}); key.has_value() && key->is_privileged() && key != IsolationKey::for_document(active_document(), {}, {}))
         return;
-    if (document->web_ui_host().has_value() && document->web_ui_host() != active_document().web_ui_host())
-        return;
-    if (document->extension_uuid().has_value() && document->extension_uuid() != active_document().extension_uuid())
-        return;
+    auto host = active_document().host();
+    document->determine_isolation_key(document->origin(), host ? &host->client() : nullptr);
     navigation.history_entry = move(history_entry);
     populate_document(navigation.history_entry->document_state, move(document));
 }
