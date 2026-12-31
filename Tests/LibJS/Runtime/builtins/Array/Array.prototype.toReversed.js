@@ -37,3 +37,13 @@ describe("errors", () => {
         }).toThrowWithMessage(TypeError, "ToObject on null or undefined");
     });
 });
+
+test("creates own properties for holes and reads inherited elements", () => {
+    const array = [0, , 2, , 4];
+    const copy = array.toReversed();
+    expect(copy).toEqual([4, undefined, 2, undefined, 0]);
+    expect(Object.hasOwn(copy, 1)).toBeTrue();
+    expect(Object.hasOwn(copy, 3)).toBeTrue();
+    Object.setPrototypeOf(array, { 1: "inherited" });
+    expect(Array.prototype.toReversed.call(array)).toEqual([4, undefined, 2, "inherited", 0]);
+});

@@ -122,18 +122,6 @@ fn min(a: f64, b: f64) -> f64 {
     if b < a { b } else { a }
 }
 
-/// AK::clamp(value, min, max) for doubles.
-fn clamp(value: f64, min: f64, max: f64) -> f64 {
-    assert!(max >= min);
-    if value > max {
-        return max;
-    }
-    if value < min {
-        return min;
-    }
-    value
-}
-
 static TO_STRING_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayPrototype::to_string);
 
 /// The native functions of Array.prototype.concat, includes, indexOf, join, pop, push, reverse, shift, slice, splice
@@ -1342,6 +1330,16 @@ impl ArrayPrototype {
         let length = length_of_array_like(vm, &object)?;
 
         // 3. Let A be ? ArrayCreate(𝔽(len)).
+        // OPTIMIZATION: Copy directly into the result in reverse order, reading holes as undefined.
+        if is_fully_backed_array(object, length) {
+            // SAFETY: Only the elements of the new array are written.
+            let result = Array::create_with_elements(vm, realm, |defer_gc| unsafe {
+                object.with_dense_elements(|elements| {
+                    NewElements::from_values(vm, defer_gc, elements.iter().rev().copied().map(read_through_hole))
+                })
+            });
+            return Ok(Value::from_object(result));
+        }
         let array = Array::create(vm, realm, length, None)?;
 
         // 4. Let k be 0.
@@ -1416,130 +1414,16 @@ impl ArrayPrototype {
 
     // 23.1.3.35 Array.prototype.toSpliced ( start, skipCount, ...items ), https://tc39.es/ecma262/#sec-array.prototype.tospliced
     fn to_spliced(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a builtin runs in a realm");
-
-        let start = vm.argument(0);
-        let skip_count = vm.argument(1);
-
         // 1. Let O be ? ToObject(this value).
         let object = vm.this_value().to_object(vm)?;
 
         // 2. Let len be ? LengthOfArrayLike(O).
         let length = length_of_array_like(vm, &object)?;
 
-        // 3. Let relativeStart be ? ToIntegerOrInfinity(start).
-        let relative_start = start.to_integer_or_infinity(vm)?;
-
-        // 4. If relativeStart is -∞, let actualStart be 0.
-        // 5. Else if relativeStart < 0, let actualStart be max(len + relativeStart, 0).
-        // 6. Else, let actualStart be min(relativeStart, len).
-        let actual_start = clamp_relative_index(relative_start, length as f64) as u64;
-
-        // Sanity check
-        assert!(actual_start <= length);
-
-        // 7. Let insertCount be the number of elements in items.
-        let insert_count = if vm.argument_count() >= 2 {
-            vm.argument_count() - 2
-        } else {
-            0
-        };
-
-        // 8. If start is not present, then
-        let actual_skip_count = if vm.argument_count() == 0 {
-            // a. Let actualSkipCount be 0.
-            0
-        }
-        // 9. Else if deleteCount is not present, then
-        else if vm.argument_count() == 1 {
-            // a. Let actualSkipCount be len - actualStart.
-            length - actual_start
-        }
-        // 10. Else,
-        else {
-            // a. Let sc be ? ToIntegerOrInfinity(skipCount).
-            let sc = skip_count.to_integer_or_infinity(vm)?;
-
-            // b. Let actualSkipCount be the result of clamping sc between 0 and len - actualStart.
-            clamp(sc, 0.0, (length - actual_start) as f64) as u64
-        };
-
-        // Sanity check
-        assert!(actual_skip_count <= length - actual_start);
-
-        // 11. Let newLen be len + insertCount - actualSkipCount.
-        let new_length_double = length as f64 + insert_count as f64 - actual_skip_count as f64;
-
-        // 12. If newLen > 2^53 - 1, throw a TypeError exception.
-        if new_length_double > MAX_ARRAY_LIKE_INDEX {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::ArrayMaxSize, &[]);
-        }
-
-        let new_length = new_length_double as u64;
-
-        // 13. Let A be ? ArrayCreate(𝔽(newLen)).
-        let array = Array::create(vm, realm, new_length, None)?;
-
-        // 14. Let i be 0.
-        let mut i: u64 = 0;
-
-        // 15. Let r be actualStart + actualSkipCount.
-        let mut r = actual_start + actual_skip_count;
-
-        // 16. Repeat, while i < actualStart,
-        while i < actual_start {
-            // a. Let Pi be ! ToString(𝔽(i)).
-            let property_key = property_key(i);
-
-            // b. Let iValue be ? Get(O, Pi).
-            let i_value = object.get(vm, &property_key)?;
-
-            // c. Perform ! CreateDataPropertyOrThrow(A, Pi, iValue).
-            array.create_data_property_or_throw(vm, &property_key, i_value).must();
-
-            // d. Set i to i + 1.
-            i += 1;
-        }
-
-        // 17. For each element E of items, do
-        for element_index in 2..vm.argument_count() {
-            let element = vm.argument(element_index);
-
-            // a. Let Pi be ! ToString(𝔽(i)).
-            let property_key = property_key(i);
-
-            // b. Perform ! CreateDataPropertyOrThrow(A, Pi, E).
-            array.create_data_property_or_throw(vm, &property_key, element).must();
-
-            // c. Set i to i + 1.
-            i += 1;
-        }
-
-        // 18. Repeat, while i < newLen,
-        while i < new_length {
-            // a. Let Pi be ! ToString(𝔽(i)).
-            let property_key = property_key(i);
-
-            // b. Let from be ! ToString(𝔽(r)).
-            let from = self::property_key(r);
-
-            // c. Let fromValue be ? Get(O, from).
-            let from_value = object.get(vm, &from)?;
-
-            // d. Perform ! CreateDataPropertyOrThrow(A, Pi, fromValue).
-            array
-                .create_data_property_or_throw(vm, &property_key, from_value)
-                .must();
-
-            // e. Set i to i + 1.
-            i += 1;
-
-            // f. Set r to r + 1.
-            r += 1;
-        }
-
-        // 19. Return A.
-        Ok(Value::from_object(array))
+        let (range, new_length) = Self::splice_range(vm, length)?;
+        let arguments = vm.running_execution_context_ref().arguments();
+        let items = arguments.iter().skip(2).map(core::cell::Cell::get);
+        copy_with_replacement(vm, object, length, range, items, new_length)
     }
 
     // 23.1.3.36 Array.prototype.toString ( ), https://tc39.es/ecma262/#sec-array.prototype.tostring
@@ -1617,8 +1501,6 @@ impl ArrayPrototype {
 
     // 23.1.3.39 Array.prototype.with ( index, value ), https://tc39.es/ecma262/#sec-array.prototype.with
     fn with(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a builtin runs in a realm");
-
         let index = vm.argument(0);
         let value = vm.argument(1);
 
@@ -1649,34 +1531,8 @@ impl ArrayPrototype {
             );
         }
 
-        // 7. Let A be ? ArrayCreate(𝔽(len)).
-        let array = Array::create(vm, realm, length, None)?;
-
-        // 8. Let k be 0.
-        // 9. Repeat, while k < len,
-        for k in 0..length {
-            // a. Let Pk be ! ToString(𝔽(k)).
-            let property_key = property_key(k);
-
-            // b. If k is actualIndex, let fromValue be value.
-            let from_value = if k == actual_index as u64 {
-                value
-            }
-            // c. Else, let fromValue be ? Get(O, Pk).
-            else {
-                object.get(vm, &property_key)?
-            };
-
-            // d. Perform ! CreateDataPropertyOrThrow(A, Pk, fromValue).
-            array
-                .create_data_property_or_throw(vm, &property_key, from_value)
-                .must();
-
-            // e. Set k to k + 1.
-        }
-
-        // 10. Return A.
-        Ok(Value::from_object(array))
+        let index = actual_index as u64;
+        copy_with_replacement(vm, object, length, index..index + 1, core::iter::once(value), length)
     }
 }
 
@@ -1890,6 +1746,56 @@ fn is_fully_backed_array(object: Gc<Object>, length: u64) -> bool {
 
 fn read_through_hole(value: Value) -> Value {
     if value.is_empty() { Value::UNDEFINED } else { value }
+}
+
+/// Array.prototype.toSpliced, steps 13-19, and Array.prototype.with, steps 7-10.
+/// Both read through holes and leave the replaced indices entirely unobserved.
+fn copy_with_replacement(
+    vm: &Vm,
+    object: Gc<Object>,
+    length: u64,
+    range: Range<u64>,
+    items: impl ExactSizeIterator<Item = Value>,
+    new_length: u64,
+) -> ThrowCompletionOr<Value> {
+    let realm = vm.current_realm().expect("a builtin runs in a realm");
+
+    // 13. Let A be ? ArrayCreate(𝔽(newLen)).
+    let array = Array::create(vm, realm, new_length, None)?;
+    if new_length <= u64::from(value_storage::MAX_CAPACITY) && is_fully_backed_array(object, length) {
+        array.set_indexed_property_elements_to_undefined(new_length as u32);
+        // SAFETY: Only the fresh result is written. Copying cannot run code or collect.
+        unsafe {
+            object.with_dense_elements(|source| {
+                array.change_indexed_dense_elements(|destination| {
+                    let (before, rest) = destination.split_at_mut(range.start as usize);
+                    let (inserted, after) = rest.split_at_mut(items.len());
+                    before.copy_from_slice(&source[..range.start as usize]);
+                    after.copy_from_slice(&source[range.end as usize..]);
+                    for (slot, value) in inserted.iter_mut().zip(items) {
+                        *slot = value;
+                    }
+                    for value in destination {
+                        *value = read_through_hole(*value);
+                    }
+                });
+            });
+        }
+        return Ok(Value::from_object(array));
+    }
+
+    // NB: Only the retained ranges perform Get, in ascending index order.
+    let get = |index| iterated_array_like_element(vm, &object, index);
+    let values = (0..range.start)
+        .map(get)
+        .chain(items.map(Ok))
+        .chain((range.end..length).map(get));
+    for (index, value) in values.enumerate() {
+        array.indexed_put(index as u32, value?, DEFAULT_ATTRIBUTES);
+    }
+
+    // 19. Return A.
+    Ok(Value::from_object(array))
 }
 
 /// Where Array.prototype.indexOf and includes of an object of `length` elements start to search for a fromIndex
