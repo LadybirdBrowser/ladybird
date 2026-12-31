@@ -246,6 +246,9 @@ test("scripts that share their code do not share what is known about their captu
     delete globalThis.makersOfSharedCode;
     const nothing = () => {};
     first("first", nothing);
+    // NB: Tiering up second on entry can leave a stale pointer on the native stack that keeps the first
+    //     executable alive during flushCode. Compile it before the call instead.
+    expect(jit.compile(second)).toBe(jit.enabled);
     second("second", (read, assign) => {
         const callbacks = [nothing, () => {}, () => {}, () => {}, () => {}, () => {}];
         compileCaptured(read, () => callbacks.forEach(callback => read(callback)));
