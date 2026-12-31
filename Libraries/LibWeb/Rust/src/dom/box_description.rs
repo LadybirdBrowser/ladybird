@@ -18,7 +18,6 @@ use crate::painting::paint_read::PaintRow;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use libcompositing_rust::scrolling::{AsyncScrollNodeKind, AsyncScrollNodeStableID};
-use std::ffi::c_void;
 
 /// The DOM node of `document` the row `row` of its layout stands for, if any. Runs no script.
 pub(crate) fn dom_node_of_row(
@@ -86,30 +85,6 @@ pub(crate) fn describe_node(main_thread: &MainThread<'_>, node: NodeRef) -> Stri
         }
     }
     description
-}
-
-/// Hands the description of the box of the row `id` of the layout of `document` to `append` as UTF-8, for a debug
-/// log. Runs no script.
-///
-/// # Safety
-///
-/// `host` must be the host of the live document `document`, the row must be live, `append` must copy the bytes it is
-/// handed before it returns, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_layout_row_describe(
-    document: &NodeCell,
-    host: EntryHost<'_>,
-    read: &BegunRead,
-    id: NodeSlotId,
-    sink: *mut c_void,
-    append: unsafe extern "C" fn(*mut c_void, *const u8, usize),
-) {
-    let (main_thread, host) = host.enter();
-    let document = NodeRef::from_cell(document, &main_thread);
-    let rows = host.fresh_rows(read);
-    let description = describe_row(&main_thread, document, &rows, id);
-    // SAFETY: Guaranteed by the caller.
-    unsafe { append(sink, description.as_ptr(), description.len()) };
 }
 
 /// What names the scroll node of a box across layouts: the unique ID of the element or document it stands for, or of

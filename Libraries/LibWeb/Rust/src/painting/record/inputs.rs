@@ -5,10 +5,11 @@
  */
 
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect};
+use crate::dom::inspector_overlays::GridOverlayOptions;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::ffi::FfiChromeMetrics;
 use crate::painting::force_dark::ForceDarkSettings;
-use crate::painting::host::{FfiFlexOverlayInput, FfiGridOverlayInput, RootBackgroundSource};
+use crate::painting::host::RootBackgroundSource;
 use crate::painting::recording_slot::FrozenFrame;
 use crate::painting::space::PageRect;
 use libgfx_rust::{Color, IntRect, IntSize};
@@ -114,13 +115,10 @@ pub(crate) struct RecordingInputs {
     pub records_without_visual_contexts: bool,
     // The paintable the assistive technology's browse-mode focus is on, which paints the AT focus ring.
     pub accessibility_focus_target: Option<NodeSlotId>,
-    pub inspector_highlight: Option<InspectorHighlight>,
+    pub inspector_overlays: InspectorOverlayInputs,
     pub tooltip_color: Color,
     pub tooltip_text_color: Color,
     pub tooltip_border_color: Color,
-    pub grid_overlays: Box<[FfiGridOverlayInput]>,
-    // These array elements are already plain values without pointers or optional-value tags.
-    pub flex_overlays: Box<[FfiFlexOverlayInput]>,
     pub caret_debug_rect: Option<CssPixelRect>,
     pub caret: Option<CaretPaint>,
     pub focused_text_control: Option<FocusedTextControlSelection>,
@@ -176,6 +174,20 @@ pub(crate) struct FocusedAreaOutline {
     pub image: NodeSlotId,
     /// The style-tree identity of the area.
     pub area: u32,
+}
+
+/// What the developer tools have the recording paint over the boxes.
+#[derive(Clone, Default)]
+pub(crate) struct InspectorOverlayInputs {
+    pub highlight: Option<InspectorHighlight>,
+    pub grids: Vec<(NodeSlotId, GridOverlayOptions)>,
+    pub flexboxes: Vec<(NodeSlotId, Color)>,
+}
+
+impl InspectorOverlayInputs {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.highlight.is_none() && self.grids.is_empty() && self.flexboxes.is_empty()
+    }
 }
 
 #[derive(Clone)]

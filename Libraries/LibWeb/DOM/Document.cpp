@@ -588,11 +588,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_page);
     visitor.visit(m_relevant_global_event_target);
     visitor.visit(m_inspected_node);
-    visitor.visit(m_highlighted_node);
-    for (auto const& flexbox_highlight : m_flexbox_highlights)
-        visitor.visit(flexbox_highlight.node);
-    for (auto const& grid_highlight : m_grid_highlights)
-        visitor.visit(grid_highlight.node);
     visitor.visit(m_accessibility_focus_target);
     visitor.visit(m_associated_inert_template_document);
     visitor.visit(m_style_computer);
@@ -1185,8 +1180,8 @@ bool Document::needs_style_update_after_layout(Layout::BegunRead const& read)
 
 void Document::clear_devtools_layout_inspection_data()
 {
-    clear_grid_highlighted_node(nullptr);
-    clear_flexbox_highlighted_node(nullptr);
+    remove_inspector_overlays(RustFFI::InspectorOverlayKind::Grid);
+    remove_inspector_overlays(RustFFI::InspectorOverlayKind::Flexbox);
 }
 
 bool Document::layout_is_up_to_date() const
@@ -1404,109 +1399,24 @@ void Document::set_inspected_node(GC::Ptr<Node> node)
     m_inspected_node = node;
 }
 
-void Document::set_highlighted_node(GC::Ptr<Node> node, Optional<CSS::PseudoElement> pseudo_element)
+void Document::highlight_node(Node& node, Optional<CSS::PseudoElement> pseudo_element)
 {
-    Layout::ForcedReadScope read { *this };
-    if (m_highlighted_node == node && m_highlighted_pseudo_element == pseudo_element)
-        return;
-
-    if (auto layout_node = highlighted_layout_node(read); layout_node && Painting::has_committed_box(*layout_node))
-        Painting::set_needs_repaint(*layout_node, InvalidateDisplayList::PaintCommands);
-
-    m_highlighted_node = node;
-    m_highlighted_pseudo_element = pseudo_element;
-
-    if (auto layout_node = highlighted_layout_node(read); layout_node && Painting::has_committed_box(*layout_node))
-        Painting::set_needs_repaint(*layout_node, InvalidateDisplayList::PaintCommands);
+    RustFFI::rust_dom_put_inspector_highlight(&node, pseudo_element.has_value() ? to_underlying(*pseudo_element) : NumericLimits<u8>::max());
 }
 
-void Document::set_grid_highlighted_node(GC::Ptr<Node> node, Painting::GridInspectorOverlayOptions options)
+void Document::put_grid_overlay(Node& grid, RustFFI::GridOverlayOptions const& options)
 {
-    if (!node)
-        return;
-
-    for (auto& grid_highlight : m_grid_highlights) {
-        if (grid_highlight.node != node)
-            continue;
-
-        grid_highlight.options = options;
-        node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
-        return;
-    }
-
-    m_grid_highlights.append({ node, options });
-    node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    RustFFI::rust_dom_put_grid_overlay(&grid, &options);
 }
 
-void Document::set_flexbox_highlighted_node(GC::Ptr<Node> node, Painting::FlexboxInspectorOverlayOptions options)
+void Document::put_flexbox_overlay(Node& flexbox, Color color)
 {
-    if (!node)
-        return;
-
-    for (auto& flexbox_highlight : m_flexbox_highlights) {
-        if (flexbox_highlight.node != node)
-            continue;
-
-        flexbox_highlight.options = options;
-        node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
-        return;
-    }
-
-    m_flexbox_highlights.append({ node, options });
-    node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    RustFFI::rust_dom_put_flexbox_overlay(&flexbox, &color);
 }
 
-void Document::clear_flexbox_highlighted_node(GC::Ptr<Node> node)
+void Document::remove_inspector_overlays(RustFFI::InspectorOverlayKind kind, UniqueNodeID node_id)
 {
-    if (!node) {
-        for (auto const& flexbox_highlight : m_flexbox_highlights) {
-            if (flexbox_highlight.node)
-                flexbox_highlight.node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
-        }
-        m_flexbox_highlights.clear();
-        return;
-    }
-
-    auto old_size = m_flexbox_highlights.size();
-    m_flexbox_highlights.remove_all_matching([&](auto const& flexbox_highlight) {
-        return flexbox_highlight.node == node;
-    });
-
-    if (m_flexbox_highlights.size() != old_size)
-        node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
-}
-
-void Document::clear_grid_highlighted_node(GC::Ptr<Node> node)
-{
-    if (!node) {
-        for (auto const& grid_highlight : m_grid_highlights) {
-            if (grid_highlight.node)
-                grid_highlight.node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
-        }
-        m_grid_highlights.clear();
-        return;
-    }
-
-    auto old_size = m_grid_highlights.size();
-    m_grid_highlights.remove_all_matching([&](auto const& grid_highlight) {
-        return grid_highlight.node == node;
-    });
-
-    if (m_grid_highlights.size() != old_size)
-        node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
-}
-
-Layout::Node* Document::highlighted_layout_node(Layout::BegunRead const& read)
-{
-    if (!m_highlighted_node)
-        return nullptr;
-
-    // NB: Called during painting inside update_layout().
-    if (!m_highlighted_pseudo_element.has_value() || !m_highlighted_node->is_element())
-        return m_highlighted_node->unsafe_layout_node(read);
-
-    auto const& element = static_cast<Element const&>(*m_highlighted_node);
-    return element.pseudo_element_unsafe_layout_node(read, m_highlighted_pseudo_element.value());
+    RustFFI::rust_dom_remove_inspector_overlays(this, kind, node_id.value());
 }
 
 void Document::set_source(Utf16String source)
@@ -3212,25 +3122,7 @@ Optional<Painting::DisplayListRecording> Document::start_recording(Layout::Begun
         page().client().page_did_change_background_color(canvas_background_color);
     }
 
-    Painting::InspectorOverlayInputs overlay_inputs;
-    if (auto const* layout_node = highlighted_layout_node(read); layout_node && Painting::has_committed_box(*layout_node))
-        overlay_inputs.highlighted_layout_node = layout_node;
-    auto const& palette = page().palette();
-    overlay_inputs.tooltip_color = palette.color(Gfx::ColorRole::Tooltip);
-    overlay_inputs.tooltip_text_color = palette.color(Gfx::ColorRole::TooltipText);
-    overlay_inputs.tooltip_border_color = palette.threed_shadow1();
-    for (auto const& flexbox_highlight : m_flexbox_highlights) {
-        if (auto const* layout_node = flexbox_highlight.node ? flexbox_highlight.node->unsafe_layout_node(read) : nullptr; layout_node && Painting::has_committed_box(*layout_node))
-            overlay_inputs.flex_highlights.append({ layout_node, flexbox_highlight.options });
-    }
-    for (auto const& grid_highlight : m_grid_highlights) {
-        if (auto const* layout_node = grid_highlight.node ? grid_highlight.node->unsafe_layout_node(read) : nullptr; layout_node && Painting::has_committed_box(*layout_node))
-            overlay_inputs.grid_highlights.append({ layout_node, grid_highlight.options });
-    }
-    if (config.should_show_caret_hit_test_debug_overlay)
-        overlay_inputs.caret_debug_rect = m_caret_hit_test_debug_rect;
-
-    return Painting::start_rust_display_list_recording(read, *this, visual_context_tree_structural_epoch, surface_clear_color, cache_mode, config, overlay_inputs, move(committed));
+    return Painting::start_rust_display_list_recording(read, *this, visual_context_tree_structural_epoch, surface_clear_color, cache_mode, config, move(committed));
 }
 
 void Document::finish_display_list_recording(Layout::BegunRead const& read, Painting::DisplayListRecording const& recording, Painting::HitTestItemsStand hit_test_items_stand)

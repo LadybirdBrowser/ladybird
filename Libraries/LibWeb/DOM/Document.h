@@ -48,9 +48,7 @@
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Painting/DisplayListRecording.h>
-#include <LibWeb/Painting/FlexboxInspectorOverlay.h>
 #include <LibWeb/Painting/Forward.h>
-#include <LibWeb/Painting/GridInspectorOverlay.h>
 #include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/ValueParserRustFFI.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -255,13 +253,11 @@ public:
     void set_inspected_node(GC::Ptr<Node>);
     GC::Ptr<Node const> inspected_node() const { return m_inspected_node; }
 
-    void set_highlighted_node(GC::Ptr<Node>, Optional<CSS::PseudoElement>);
-    Layout::Node* highlighted_layout_node(Layout::BegunRead const& read);
-    Layout::Node const* highlighted_layout_node(Layout::BegunRead const& read) const { return const_cast<Document*>(this)->highlighted_layout_node(read); }
-    void set_flexbox_highlighted_node(GC::Ptr<Node>, Painting::FlexboxInspectorOverlayOptions);
-    void clear_flexbox_highlighted_node(GC::Ptr<Node>);
-    void set_grid_highlighted_node(GC::Ptr<Node>, Painting::GridInspectorOverlayOptions);
-    void clear_grid_highlighted_node(GC::Ptr<Node>);
+    static void highlight_node(Node&, Optional<CSS::PseudoElement>);
+    static void put_grid_overlay(Node& grid, RustFFI::GridOverlayOptions const&);
+    static void put_flexbox_overlay(Node& flexbox, Color);
+    // Removes the overlays from the node with the given ID, or all of them if it is 0.
+    void remove_inspector_overlays(RustFFI::InspectorOverlayKind, UniqueNodeID = 0);
 
     Element* document_element();
     Element const* document_element() const;
@@ -887,6 +883,7 @@ public:
     // frame of the compositor's shows them.
 
     void set_caret_hit_test_debug_rect(Optional<CSSPixelRect>);
+    Optional<CSSPixelRect> const& caret_hit_test_debug_rect() const { return m_caret_hit_test_debug_rect; }
 
     RenderingStats* rendering_stats() const { return m_rendering_stats.ptr(); }
     RenderingStats& ensure_rendering_stats() const;
@@ -1085,21 +1082,6 @@ private:
     mutable OwnPtr<RenderingStats> m_rendering_stats;
 
     GC::Ptr<Node> m_inspected_node;
-    GC::Ptr<Node> m_highlighted_node;
-    Optional<CSS::PseudoElement> m_highlighted_pseudo_element;
-
-    struct GridHighlight {
-        GC::Ptr<Node> node;
-        Painting::GridInspectorOverlayOptions options;
-    };
-
-    struct FlexboxHighlight {
-        GC::Ptr<Node> node;
-        Painting::FlexboxInspectorOverlayOptions options;
-    };
-
-    Vector<FlexboxHighlight> m_flexbox_highlights;
-    Vector<GridHighlight> m_grid_highlights;
 
     struct PendingMarqueeFrame {
         GC::Ref<Element> marquee;

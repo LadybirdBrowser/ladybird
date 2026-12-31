@@ -731,7 +731,7 @@ fn frame_inputs(
 /// # Safety
 ///
 /// `host` must be the live document host of the live document `document`, on its document's thread, and the text
-/// fragment ranges must be live. Input arrays and byte buffers must be valid and immutable for this call.
+/// fragment ranges must be live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_record_display_list(
     document: &crate::dom::node::NodeCell,
@@ -744,8 +744,7 @@ pub unsafe extern "C" fn render_state_record_display_list(
     let document_facts = crate::dom::highlight_states::document_recording_facts(&mut main_thread, document, host, read);
     let recorder = take_recorder_for_recording(host, read);
     let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
-    // SAFETY: The host lends the input arrays and buffers for this call, and the inputs copy what they read of them.
-    let inputs = unsafe { inputs.recording_inputs(document_facts) };
+    let inputs = inputs.recording_inputs(document_facts);
     let Some(frame) = read_arena(
         host,
         read,
@@ -872,8 +871,7 @@ unsafe fn record_isolated(
     let document_facts = crate::dom::highlight_states::document_recording_facts(main_thread, document, host, read);
     let mut recorder = crate::painting::record::recorder_state::RecorderState::default();
     let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
-    // SAFETY: The host lends the input arrays and buffers for this call, and the inputs copy what they read of them.
-    let inputs = unsafe { inputs.recording_inputs(document_facts) };
+    let inputs = inputs.recording_inputs(document_facts);
     let frozen = read_arena(
         host,
         read,
@@ -908,6 +906,7 @@ unsafe fn record_isolated(
     };
     let mut inputs = inputs.for_frame(&frozen);
     inputs.isolated_subtree = Some(subtree);
+    inputs.inspector_overlays = Default::default();
     inputs.shown_frames = Some(shown_frames);
     let viewport_rect = inputs.bitmap_rect().to_float();
     let frame = frozen.frame;
@@ -1264,8 +1263,7 @@ unsafe fn record_document_element(
     let document_facts = crate::dom::highlight_states::document_recording_facts(main_thread, document, host, read);
     let mut recorder = crate::painting::record::recorder_state::RecorderState::default();
     let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
-    // SAFETY: The host lends the input arrays and buffers for this call, and the inputs copy what they read of them.
-    let inputs = unsafe { inputs.recording_inputs(document_facts) };
+    let inputs = inputs.recording_inputs(document_facts);
     let frozen = read_arena(
         host,
         read,
@@ -1277,6 +1275,7 @@ unsafe fn record_document_element(
     let tree = frozen.frame.paint_state().visual_context_tree.clone()?;
     let mut inputs = inputs.for_frame(&frozen);
     inputs.captures_document_element = !shows_view_transition;
+    inputs.inspector_overlays = Default::default();
     inputs.shown_frames = Some(shown_frames);
     let bounds = inputs.bitmap_rect().to_float();
     let frame = frozen.frame;
@@ -1366,8 +1365,7 @@ pub unsafe extern "C" fn render_state_commit_recorded_frame(
     let recorder = take_recorder_for_recording(host, read);
     let content = crate::render_state::CommittedContent::Recording {
         frame_inputs: frame_inputs(viewport, &inputs, &recorder),
-        // SAFETY: The host lends the input arrays and buffers for this call, and the inputs copy what they read of them.
-        inputs: unsafe { inputs.recording_inputs(document_facts) },
+        inputs: inputs.recording_inputs(document_facts),
     };
     let held_for_testing = crate::painting::recording_slot::take_recording_hold_for_testing();
     // SAFETY: Guaranteed by the caller.
