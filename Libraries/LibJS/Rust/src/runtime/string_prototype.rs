@@ -156,7 +156,7 @@ pub fn string_last_index_of(string: Utf16View<'_>, search_value: Utf16View<'_>, 
 }
 
 // 7.2.9 Static Semantics: IsStringWellFormedUnicode ( string )
-fn is_string_well_formed_unicode(string: Utf16View<'_>) -> bool {
+pub(crate) fn is_string_well_formed_unicode(string: Utf16View<'_>) -> bool {
     string.validate()
 }
 
@@ -298,6 +298,10 @@ fn replacing_string_pattern_cannot_throw(string: Gc<PrimitiveString>, replacemen
 
 /// The native functions of String.prototype builtins that JIT code knows.
 pub(crate) static CONCAT_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::concat);
+pub(crate) static IS_WELL_FORMED_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::is_well_formed);
+pub(crate) static TO_WELL_FORMED_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::to_well_formed);
+pub(crate) static NORMALIZE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::normalize);
+pub(crate) static REPEAT_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::repeat);
 pub(crate) static PAD_START_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::pad_start);
 pub(crate) static PAD_END_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::pad_end);
 pub(crate) static LOCALE_COMPARE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::locale_compare);
@@ -322,7 +326,7 @@ pub(crate) static SLICE_FUNCTION: RawNativeFunctionPointer = raw_native!(StringP
 pub(crate) static SUBSTRING_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::substring);
 pub(crate) static SUBSTR_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::substr);
 /// %String.prototype%[@@iterator], which is_symbol_iterator_function() looks for.
-static SYMBOL_ITERATOR_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::symbol_iterator);
+pub(crate) static SYMBOL_ITERATOR_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::symbol_iterator);
 pub(crate) static TRIM_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::trim);
 pub(crate) static TRIM_START_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::trim_start);
 pub(crate) static TRIM_END_FUNCTION: RawNativeFunctionPointer = raw_native!(StringPrototype::trim_end);
@@ -429,15 +433,15 @@ impl StringPrototype {
                 method("endsWith", ENDS_WITH_FUNCTION, 1),
                 method("includes", INCLUDES_FUNCTION, 1),
                 method("indexOf", INDEX_OF_FUNCTION, 1),
-                method("isWellFormed", raw_native!(StringPrototype::is_well_formed), 0),
+                method("isWellFormed", IS_WELL_FORMED_FUNCTION, 0),
                 method("lastIndexOf", LAST_INDEX_OF_FUNCTION, 1),
                 method("localeCompare", LOCALE_COMPARE_FUNCTION, 1),
                 method("match", MATCH_FUNCTION, 1),
                 method("matchAll", MATCH_ALL_FUNCTION, 1),
-                method("normalize", raw_native!(StringPrototype::normalize), 0),
+                method("normalize", NORMALIZE_FUNCTION, 0),
                 method("padEnd", PAD_END_FUNCTION, 1),
                 method("padStart", PAD_START_FUNCTION, 1),
-                method("repeat", raw_native!(StringPrototype::repeat), 1),
+                method("repeat", REPEAT_FUNCTION, 1),
                 method("replace", REPLACE_FUNCTION, 2),
                 method("replaceAll", REPLACE_ALL_FUNCTION, 2),
                 method("search", SEARCH_FUNCTION, 1),
@@ -450,7 +454,7 @@ impl StringPrototype {
                 method("toLowerCase", TO_LOWERCASE_FUNCTION, 0),
                 method("toString", TO_STRING_FUNCTION, 0),
                 method("toUpperCase", TO_UPPERCASE_FUNCTION, 0),
-                method("toWellFormed", raw_native!(StringPrototype::to_well_formed), 0),
+                method("toWellFormed", TO_WELL_FORMED_FUNCTION, 0),
                 method("trim", TRIM_FUNCTION, 0),
                 method("trimEnd", TRIM_END_FUNCTION, 0),
                 method("trimStart", TRIM_START_FUNCTION, 0),
@@ -1052,8 +1056,14 @@ impl StringPrototype {
         // 2. Let S be ? ToString(O).
         let string = primitive_string_from(vm)?;
 
-        let form_value = vm.argument(0);
+        Self::normalize_string(vm, string, vm.argument(0))
+    }
 
+    pub(crate) fn normalize_string(
+        vm: &Vm,
+        string: Gc<PrimitiveString>,
+        form_value: Value,
+    ) -> ThrowCompletionOr<Value> {
         // 3. If form is undefined, let f be "NFC".
         let form = if form_value.is_undefined() {
             NormalizationForm::NFC
@@ -1134,6 +1144,10 @@ impl StringPrototype {
         // 3. Let n be ? ToIntegerOrInfinity(count).
         let n = vm.argument(0).to_integer_or_infinity(vm)?;
 
+        Self::repeat_string(vm, string, n)
+    }
+
+    pub(crate) fn repeat_string(vm: &Vm, string: Gc<PrimitiveString>, n: f64) -> ThrowCompletionOr<Value> {
         // 4. If n < 0 or n = +∞, throw a RangeError exception.
         if n < 0.0 {
             return vm.throw_completion(
@@ -2231,6 +2245,10 @@ impl StringPrototype {
         // 2. Let S be ? ToString(O).
         let string = primitive_string_from(vm)?;
 
+        Ok(Self::to_well_formed_string(vm, string))
+    }
+
+    pub(crate) fn to_well_formed_string(vm: &Vm, string: Gc<PrimitiveString>) -> Value {
         // 3. Let strLen be the length of S.
         // 4. Let k be 0.
         // 5. Let result be the empty String.
@@ -2243,9 +2261,9 @@ impl StringPrototype {
         //     d. Set k to k + cp.[[CodeUnitCount]].
         // OPTIMIZATION: Keep valid strings, including deferred substrings, in place.
         let Some(replacement) = string.utf16_string_view().as_ak_view().replace_unpaired_surrogates() else {
-            return Ok(Value::from_string(string));
+            return Value::from_string(string);
         };
-        Ok(Value::from_utf16_string(vm, replacement))
+        Value::from_utf16_string(vm, replacement)
     }
 
     // 22.1.3.32 String.prototype.trim ( ), https://tc39.es/ecma262/#sec-string.prototype.trim

@@ -84,7 +84,8 @@ use crate::runtime::shared_array_buffer_prototype::shared_array_buffer_byte_leng
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_prototype::{
-    PadPlacement, StringPrototype, TargetCase, pad_string, transform_case_string, trim_primitive_string,
+    PadPlacement, StringPrototype, TargetCase, is_string_well_formed_unicode, pad_string, transform_case_string,
+    trim_primitive_string,
 };
 use crate::runtime::symbol_constructor::SymbolConstructor;
 use crate::runtime::symbol_prototype::SymbolPrototype;
@@ -416,6 +417,10 @@ jit_intrinsics! {
         StringPrototypeValueOf: native(string_prototype::VALUE_OF_FUNCTION)
             native(string_prototype::TO_STRING_FUNCTION);
         StringPrototypeConcat: native(string_prototype::CONCAT_FUNCTION);
+        StringPrototypeIsWellFormed: native(string_prototype::IS_WELL_FORMED_FUNCTION) helper(string_is_well_formed);
+        StringPrototypeToWellFormed: native(string_prototype::TO_WELL_FORMED_FUNCTION) helper(string_to_well_formed);
+        StringPrototypeNormalize: native(string_prototype::NORMALIZE_FUNCTION) helper(string_normalize);
+        StringPrototypeRepeat: native(string_prototype::REPEAT_FUNCTION) helper(string_repeat);
         StringPrototypePadStart: native(string_prototype::PAD_START_FUNCTION) helper(string_pad_start);
         StringPrototypePadEnd: native(string_prototype::PAD_END_FUNCTION) helper(string_pad_end);
         StringPrototypeLocaleCompare: native(string_prototype::LOCALE_COMPARE_FUNCTION) helper(string_locale_compare);
@@ -495,7 +500,7 @@ jit_intrinsics! {
         MapIteratorStep: helper(map_iterator_step);
         SetIteratorStep: helper(set_iterator_step);
         StringIteratorStep: helper(string_iterator_step);
-        GetStringIterator: helper(get_string_iterator);
+        GetStringIterator: native(string_prototype::SYMBOL_ITERATOR_FUNCTION) helper(get_string_iterator);
         GetMapIterator: helper(get_map_iterator);
         GetSetIterator: helper(get_set_iterator);
         GetArrayIterator: helper(get_array_iterator);
@@ -1312,6 +1317,40 @@ extern "C" fn string_substr(vm: &Vm, string_value: u64, start: i32, length: i32)
             Some(f64::from(length)),
         )
         .0,
+    )
+}
+
+#[jit_abi]
+extern "C" fn string_is_well_formed(_vm: &Vm, string_value: u64) -> BoolResult {
+    let string = string(string_value).as_string();
+    BoolResult(u64::from(is_string_well_formed_unicode(string.utf16_string_view())))
+}
+
+#[jit_abi]
+extern "C" fn string_to_well_formed(vm: &Vm, string_value: u64) -> StringResult {
+    StringResult(StringPrototype::to_well_formed_string(vm, string(string_value).as_string()).0)
+}
+
+#[jit_abi]
+extern "C" fn string_normalize(vm: &Vm, string_value: u64, form: u64) -> ValueResult {
+    let form = match Value::from_bits(form) {
+        absent if absent == Value::EMPTY => Value::UNDEFINED,
+        form if form.is_string() || form.is_undefined() => form,
+        _ => return ValueResult::DECLINED,
+    };
+    ValueResult(
+        StringPrototype::normalize_string(vm, string(string_value).as_string(), form)
+            .unwrap_or(Value::EMPTY)
+            .0,
+    )
+}
+
+#[jit_abi]
+extern "C" fn string_repeat(vm: &Vm, string_value: u64, count: i32) -> ValueResult {
+    ValueResult(
+        StringPrototype::repeat_string(vm, string(string_value).as_string(), f64::from(count))
+            .unwrap_or(Value::EMPTY)
+            .0,
     )
 }
 

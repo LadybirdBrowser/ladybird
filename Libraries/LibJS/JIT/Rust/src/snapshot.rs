@@ -1364,6 +1364,11 @@ intrinsics! {
     StringPrototypeSubstring: like(StringPrototypeSlice);
     /// `String.prototype.substr`.
     StringPrototypeSubstr: like(StringPrototypeSlice);
+    StringPrototypeIsWellFormed: helper(String; [] => Bool);
+    StringPrototypeToWellFormed: helper(String; [] => String);
+    // NB: Decline where converting the normalization form can run code, and where the builtins throw.
+    StringPrototypeNormalize: helper(String; [OptionalValue] => Value);
+    StringPrototypeRepeat: helper(String; [Int32 { absent: Some(0) }] => Value);
     /// `String.prototype.trim`.
     StringPrototypeTrim: helper(String; [] => String);
     /// `String.prototype.trimStart`.
