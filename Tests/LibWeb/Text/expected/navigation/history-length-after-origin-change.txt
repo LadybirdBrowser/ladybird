@@ -1,0 +1,4 @@
+Upload origin: null
+Has another origin: true
+Steps removed, as the document sees it while it loads: 1
+Steps removed, as its parent sees it afterwards: 1

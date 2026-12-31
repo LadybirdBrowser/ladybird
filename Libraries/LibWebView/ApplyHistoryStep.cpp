@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWebView/Application.h>
 #include <LibWebView/ApplyHistoryStep.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalDocument.h>
@@ -192,6 +193,22 @@ void ApplyHistoryStep::after_document_populated(ChangingNavigable& changing_navi
         //    API state to StructuredSerializeForStorage(null).
         if (target_document.origin() != old_origin)
             changing_navigable_continuation.history_entry_updates.clear_classic_history_api_state = true;
+
+        // AD-HOC: Entries that share a document state share its document, so a document of another origin gets a document
+        //         state of its own, as one that a redirect led to does.
+        // NB: A document with an opaque origin gets a new one each time it loads.
+        auto both_origins_are_opaque = old_origin.has_value() && old_origin->is_opaque() && target_document.origin().is_opaque();
+        if (auto& updates = changing_navigable_continuation.history_entry_updates;
+            target_document.origin() != old_origin
+            && !both_origins_are_opaque
+            && changing_navigable_continuation.population_loader()
+            && !updates.replacement_document_state.has_value()) {
+            auto document_state = changing_navigable_continuation.target_entry->document_state->descriptor();
+            document_state.id = Application::the().allocate_ui_process_cross_process_id();
+            document_state.reload_pending = false;
+            document_state.reload_bypasses_cache = false;
+            updates.replacement_document_state = move(document_state);
+        }
 
         // 3. If all of the following are true:
         //     - navigable's parent is null;
