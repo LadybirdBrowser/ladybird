@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Unparsable number user input triggers sanitization and causes badInput to be set.
+Pass	Setting .value to an unparsable number triggers sanitization but doesn't set badInput.
+Pass	Users inputting a parsable but invalid floating point number doesn't trigger sanitization and doesn't set badInput.
+Pass	Setting .value to a parsable but invalid floating point number triggers sanitization but doesn't set badInput.
+Pass	Unparsable number user input causes valueMissing to be set on required input.

@@ -1,5 +1,5 @@
 number "2026": value="2026" badInput=false
-number "2026 JUN": value="2026" badInput=true
+number "2026 JUN": value="" badInput=true
 date "06082026": value="2026-06-08" badInput=false
 date "02312026": value="" badInput=true
 month "062026": value="2026-06" badInput=false
