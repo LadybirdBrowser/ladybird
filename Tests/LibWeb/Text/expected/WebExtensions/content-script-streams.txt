@@ -1,0 +1,64 @@
+cancel()
+  the page got reason {"a":1} of its own realm
+cancel() of a reader
+  the page got reason {"a":1} of its own realm
+for await
+  the page got arguments [] of its own realm
+  the page got reason undefined of its own realm
+cancel() of an iterator that throws
+  the page got reason {"a":1} of its own realm
+  the script caught {"b":2}
+cancel() of an iterator with a wrong return
+  the script caught TypeError
+new ReadableStreamDefaultReader()
+  the page got arguments [] of its own realm
+getReader()
+  the page got arguments [] of its own realm
+pipeTo()
+  the page got arguments [] of its own realm
+  the page got arguments [] of its own realm
+pipeTo() a stream that fails
+  the page got arguments [] of its own realm
+  the page got reason {"a":1} of its own realm
+  the script caught {"a":1}
+tee()
+  the page got reasons [{"a":1},{"b":2}] of its own realm
+  the page got reason {"a":1} of its own realm
+  the page got reason {"b":2} of its own realm
+tee() of a byte stream
+  the page got reasons [{"a":1},{"b":2}] of its own realm
+  the page got reason {"a":1} of its own realm
+  the page got reason {"b":2} of its own realm
+one branch of a tee()
+  the page got reasons [{"a":1},{"b":2}] of its own realm
+  the page got reason {"a":1} of its own realm
+  the page got reason {"b":2} of its own realm
+cancel() with a promise
+  the page got reason {} of its own realm
+byte stream that responds, read
+  the page got buffer {} of its own realm
+  the script read 1 of its own realm
+byte stream that responds, read into a view
+  the page got buffer {} of its own realm
+  the script read 1 of its own realm
+byte stream that enqueues, read
+  the script read 1,2 of its own realm
+byte stream that enqueues, read into a view
+  the script read 1,2 of its own realm
+branch of a byte stream, read into a view
+  the script read 1,2 of its own realm
+byte stream of script
+  the page got chunk 1,2 with a buffer {} of its own realm
+byte stream into view of script
+  the page got chunk 1,2 with a buffer {} of its own realm
+TextEncoderStream
+  the script read text
+  the page got arguments [] of its own realm
+  the script read converted
+FileSystemWritableFileStream
+  the page got arguments [] of its own realm
+  the file has data
+getWriter()
+  the page got chunk {"a":1} of its own realm
+abort()
+  the page got reason {"a":1} of its own realm
