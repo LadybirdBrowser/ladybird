@@ -14,6 +14,7 @@
 #include <LibURL/Parser.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalTraversable.h>
@@ -142,6 +143,61 @@ void expect_hub_records(Web::HTML::SerializedEnvironmentSettingsObject const& se
     EXPECT(window->navigable_is_top_level);
 }
 
+}
+
+TEST_CASE(a_service_worker_gets_a_process_keyed_by_its_origin)
+{
+    Test::HeadlessTestEnvironment environment { "TestWorkerSettings"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto& manager = WebView::WorkerAgentManager::the();
+    Test::PageServer server { [](StringView) -> Test::PageResponse {
+        return { .headers = "Origin-Agent-Cluster: ?1\r\n"sv, .body = "<!DOCTYPE html>"sv };
+    } };
+    auto url = server.url("localhost"sv, "/sw.js"sv);
+    auto agent = TRY_OR_FAIL(manager.start_service_worker_agent(WebView::Application::default_session(), url.origin(), url, url.origin(), false));
+
+    auto& host = *agent.client->host();
+    EXPECT(host.isolation_key() == WebView::IsolationKey { url.origin() });
+    EXPECT(host.is_available_for_reuse());
+
+    auto view = Test::create_view();
+    view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+    VERIFY(Test::spin_until([&] { return !view->is_loading() && view->traversable().active_document().origin() == url.origin(); }));
+    auto const& document = view->traversable().active_document();
+    VERIFY(host.site_for_image_decoder().has_value());
+    EXPECT(host.site_for_image_decoder() == view->page().client().site_for_image_decoder());
+    EXPECT(host.can_reuse_for(document));
+    EXPECT(host.prepare_to_host(document, WebView::WebContentClient::ProcessUse::Reuse));
+    EXPECT(host.isolation_key() == document.isolation_key());
+    EXPECT_NE(view->web_content_pid(), host.pid());
+    manager.close_service_worker_agent(agent.id);
+}
+
+TEST_CASE(a_data_url_shared_worker_in_its_own_process_uses_its_opaque_origin)
+{
+    Test::HeadlessTestEnvironment environment { "TestWorkerSettings"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Test::PageServer server { [](StringView) -> Test::PageResponse {
+        return {
+            .headers = "Cross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\n"sv,
+            .body = R"html(<!DOCTYPE html><script>
+                const worker = new SharedWorker("data:text/javascript,onconnect = event => event.ports[0].postMessage('running');");
+                worker.port.onmessage = event => document.title = event.data;
+            </script>)html"sv,
+        };
+    } };
+    auto view = Test::create_view();
+    view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+    VERIFY(Test::spin_until([&] { return view->title() == "running"sv; }));
+
+    auto& manager = WebView::WorkerAgentManager::the();
+    VERIFY(manager.client_count() == 1);
+    manager.for_each_agent_environment([&](WebView::WebWorkerClient& worker, auto const& settings, auto const*, auto) {
+        EXPECT(worker.host() != &view->page().client());
+        EXPECT(settings.origin().is_opaque());
+        EXPECT(worker.host()->isolation_key() == WebView::IsolationKey { settings.origin() });
+        EXPECT(!worker.host()->site_for_image_decoder().has_value());
+    });
 }
 
 TEST_CASE(only_workers_of_a_file_origin_in_a_file_process_may_read_files)

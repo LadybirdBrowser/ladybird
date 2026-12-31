@@ -88,6 +88,7 @@ class MediaServerEndpoint;
 class ScreenCaptureServerEndpoint;
 class WebRTCClientServerEndpoint;
 class WebWorkerClientEndpoint;
+class WebWorkerServerEndpoint;
 
 namespace WebView {
 
@@ -190,6 +191,7 @@ public:
     };
     bool can_reuse_for(CanonicalDocument const& document) const { return can_host(document, ProcessUse::Reuse); }
     [[nodiscard]] bool prepare_to_host(CanonicalDocument const&, ProcessUse);
+    void start_worker_thread(WebWorkerClient const&, IPC::ChannelEnd<WebWorkerServerEndpoint>);
 
     bool may_read_local_files() const { return m_isolation_key.has_value() && m_isolation_key->may_read_local_files(); }
     Optional<String> hosted_web_ui() const;

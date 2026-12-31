@@ -169,12 +169,9 @@ WorkerAgentManager::StartedWorkerAgent WorkerAgentManager::start_worker_agent(We
     Optional<IPC::ChannelEnd<WebWorkerServerEndpoint>> worker_end;
     auto client_or_error = [&]() -> ErrorOr<NonnullRefPtr<WebWorkerClient>> {
         auto channel = TRY((IPC::create_channel<WebWorkerClientEndpoint, WebWorkerServerEndpoint>()));
-        if (host_has_only_this_worker) {
+        if (host_has_only_this_worker)
             host = TRY(Application::the().launch_web_content_process_without_page(owner_client.session()));
-            host->async_start_worker_thread(move(channel.second), request.agent_type);
-        } else {
-            worker_end = move(channel.second);
-        }
+        worker_end = move(channel.second);
         return create_worker_client(channel.first, agent_id, request.agent_type, *host, [&](RequestServerSiteBindings& bindings) {
             bindings.bind_sites_of(owner_client.request_server_site_bindings());
         });
@@ -208,6 +205,8 @@ WorkerAgentManager::StartedWorkerAgent WorkerAgentManager::start_worker_agent(We
     m_agents.set(agent_id, move(agent));
 
     set_up_worker(*client, request, outside_settings);
+    if (host_has_only_this_worker)
+        host->start_worker_thread(*client, worker_end.release_value());
     auto serialized_outside_settings = outside_settings.serialize(request.outside_settings);
     run_a_shared_worker(owner_client.session(), m_agents.find(agent_id)->value, move(request), move(serialized_outside_settings), host_has_only_this_worker);
 
@@ -611,7 +610,6 @@ ErrorOr<WorkerAgentManager::ServiceWorkerAgent> WorkerAgentManager::start_servic
     auto agent_id = ++m_next_agent_id;
     auto channel = TRY((IPC::create_channel<WebWorkerClientEndpoint, WebWorkerServerEndpoint>()));
     auto host = TRY(Application::the().launch_web_content_process_without_page(session));
-    host->async_start_worker_thread(move(channel.second), Web::HTML::AgentType::ServiceWorker);
 
     auto client_or_error = create_worker_client(channel.first, agent_id, Web::HTML::AgentType::ServiceWorker, *host, [&](RequestServerSiteBindings& bindings) {
         bindings.bind_sites_of_service_worker(origin, *top_level_origin, has_cross_site_ancestor);
@@ -639,6 +637,7 @@ ErrorOr<WorkerAgentManager::ServiceWorkerAgent> WorkerAgentManager::start_servic
         Web::HTML::EnvironmentId::generate());
     auto environment_id = inside_settings->id();
     client->set_inside_settings(move(inside_settings));
+    host->start_worker_thread(*client, move(channel.second));
 
     // The task manager lists a process with the site of its pages, and this one has none.
     if (auto process = Application::process_manager().find_child(client->child_id()); process.has_value()) {

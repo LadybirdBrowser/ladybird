@@ -15,6 +15,7 @@
 #include <LibTest/TestCase.h>
 #include <LibURL/URL.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/ProcessManager.h>
 #include <LibWebView/Utilities.h>
@@ -204,6 +205,10 @@ static void two_tabs_share_one_worker_that_outlives_the_tab_hosting_it(Browser& 
     EXPECT_EQ(worker_count(), 1u);
     EXPECT(hosts_shared_worker(*host_tab));
     EXPECT(!hosts_shared_worker(*other_tab));
+    auto host = host_tab->page().client().make_weak_ptr<WebView::WebContentClient>();
+    EXPECT(host->isolation_key() == other_tab->page().client().isolation_key());
+    auto decoder_site = host->site_for_image_decoder();
+    EXPECT(decoder_site.has_value());
     EXPECT_EQ(browser.worker_status_of(*host_tab).id, browser.worker_status_of(*other_tab).id);
     EXPECT_EQ(browser.worker_status_of(*other_tab).owners, 2u);
 
@@ -211,6 +216,8 @@ static void two_tabs_share_one_worker_that_outlives_the_tab_hosting_it(Browser& 
     browser.expect_worker_answers(*other_tab);
     EXPECT(!browser.has_exited(host_pid));
     EXPECT_EQ(worker_count(), 1u);
+    VERIFY(host);
+    EXPECT(host->site_for_image_decoder() == decoder_site);
 
     // That took the last owner, and with it the only thing the host still had to do.
     browser.close(move(other_tab));
@@ -375,14 +382,25 @@ static void cross_site_pages_never_share_a_process(Browser& browser)
 
 static void cross_origin_isolated_owner_gets_a_process_without_a_page_for_its_worker(Browser& browser)
 {
-    auto tab = browser.open(browser.server().url("127.0.0.1"sv, "/isolated-page?name=isolated&script=/isolated-worker.js"sv));
+    auto url = browser.server().url("127.0.0.1"sv, "/isolated-page?name=isolated&script=/isolated-worker.js"sv);
+    auto tab = browser.open(url);
     EXPECT_EQ(worker_count(), 1u);
     EXPECT(!hosts_shared_worker(*tab));
 
     Optional<pid_t> host_pid;
     WebView::WebContentClient::for_each_client([&](WebView::WebContentClient& client) {
-        if (WebView::WorkerAgentManager::the().hosts_shared_worker(client))
+        if (WebView::WorkerAgentManager::the().hosts_shared_worker(client)) {
             host_pid = client.pid();
+            auto const& document = tab->traversable().active_document();
+            EXPECT(client.isolation_key() == WebView::IsolationKey { url.origin() });
+            VERIFY(document.isolation_key().has_value());
+            EXPECT(document.isolation_key()->is_cross_origin_isolated);
+            EXPECT(client.isolation_key() != document.isolation_key());
+            EXPECT(!client.can_reuse_for(document));
+            EXPECT(!client.can_reuse_for_first_document_of_tab(document));
+            VERIFY(client.site_for_image_decoder().has_value());
+            EXPECT(client.site_for_image_decoder() == tab->page().client().site_for_image_decoder());
+        }
         return IterationDecision::Continue;
     });
     EXPECT(host_pid.has_value());
