@@ -36,6 +36,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_directory::unique_id;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::pseudo_element::referenced_element;
 use crate::dom::render_state_testing::debug_description;
 use crate::dom::selector_query::matches_selector;
 use crate::html::presentational_hints::attribute;
@@ -573,11 +574,17 @@ pub struct AppliedRulesOptions {
 pub fn applied_rules(
     cx: impl OnMainThread,
     element: &NodeCell,
-    is_pseudo_element: bool,
-    inline_declarations: Option<&DeclarationBlock>,
+    pseudo_element: Option<u8>,
     options: AppliedRulesOptions,
 ) -> Vec<AppliedRule> {
     let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let styled_element = match pseudo_element {
+        Some(pseudo_element) => referenced_element(element, pseudo_element),
+        None => Some(element),
+    };
+    let inline_declarations = styled_element
+        .and_then(|element| inline_style_declarations(&main_thread, element))
+        .map(DeclarationBlock::new);
     let document = element.document();
     let mut collector = RuleCollector {
         document,
@@ -585,7 +592,7 @@ pub fn applied_rules(
         include_user_agent_styles: options.include_user_agent_styles,
         rules: Vec::new(),
     };
-    collector.append_rules_for_element(&mut main_thread, element, inline_declarations, None);
+    collector.append_rules_for_element(&mut main_thread, element, inline_declarations.as_ref(), None);
     if !options.include_inherited {
         return collector.rules;
     }
@@ -595,7 +602,7 @@ pub fn applied_rules(
             .element_to_inherit_style_from()
             .map(|parent| NodeRef::from(parent.node()))
     };
-    let mut ancestor = if is_pseudo_element {
+    let mut ancestor = if pseudo_element.is_some() {
         Some(element)
     } else {
         parent_of(&main_thread, element)

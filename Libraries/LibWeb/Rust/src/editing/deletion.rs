@@ -19,6 +19,7 @@ use crate::css::rule::{NativeRuleList, NativeRuleType};
 use crate::css::style::scope_sheets::{FfiScopeSheets, for_each_sheet};
 use crate::css::style_sheet::NativeStyleSheetFlag;
 use crate::dom::editability::{is_editable, is_editable_or_editing_host, is_editing_host};
+use crate::dom::element::set_inline_style_property;
 use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
@@ -387,13 +388,13 @@ fn restore_white_space_of_nodes(
         }
 
         if index - group_start == 1 && is_html_element(first) && !is_br(first) {
-            hooks::set_inline_style_property(main_thread, first, property_id::WHITE_SPACE, Some(&value));
+            set_inline_style_property(main_thread, first, property_id::WHITE_SPACE, Some(&value));
             continue;
         }
 
         let span = create_html_element(main_thread, document, "span");
         history::insert_node_before(main_thread, span, parent, Some(first));
-        hooks::set_inline_style_property(main_thread, span, property_id::WHITE_SPACE, Some(&value));
+        set_inline_style_property(main_thread, span, property_id::WHITE_SPACE, Some(&value));
         let active_range = active_range(main_thread, document);
         for group_index in group_start..index {
             let node = recorded_nodes.get(group_index);

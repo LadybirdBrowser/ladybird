@@ -18,7 +18,6 @@ set(SOURCES
     CSS/ColorResolutionStyle.cpp
     CSS/ComputedValues.cpp
     CSS/ProcessStyleData.cpp
-    CSS/CSSStyleProperties.cpp
     CSS/CustomPropertyData.cpp
     CSS/MediaList.cpp
     CSS/Screen.cpp

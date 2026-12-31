@@ -24,7 +24,6 @@
 #include <AK/QuickSort.h>
 #include <AK/Utf8View.h>
 #include <LibGC/Heap.h>
-#include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -59,7 +58,7 @@
 namespace Web::CSS {
 
 // NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/devtools_applied_rules.rs.
-extern "C" void web_css_collect_devtools_applied_style_rules(DOM::Node const* element, bool is_pseudo_element, Parser::ValueParserFFI::DeclarationBlock const* inline_declarations, bool include_inherited, bool include_user_agent_styles, WebDriver::JSONBuilder& builder);
+extern "C" void web_css_collect_devtools_applied_style_rules(DOM::Node const* element, u8 pseudo_element, bool include_inherited, bool include_user_agent_styles, WebDriver::JSONBuilder& builder);
 
 GC_DEFINE_ALLOCATOR(StyleComputer);
 
@@ -209,9 +208,10 @@ JsonValue StyleComputer::collect_devtools_applied_style_rules(Layout::BegunRead 
     // while mutation facts are still staged, which the committed arrangement does not know.
     if (style_engine().has_pending_transaction(read))
         StyleEngineFFI::rust_css_flush_style_engine(&document());
+    auto pseudo_element = abstract_element.pseudo_element();
     return WebDriver::build_json_value([&](WebDriver::JSONBuilder& builder) {
-        web_css_collect_devtools_applied_style_rules(&abstract_element.element(), abstract_element.pseudo_element().has_value(),
-            abstract_element.inline_style_declarations(), include_inherited, include_user_agent_styles, builder);
+        web_css_collect_devtools_applied_style_rules(&abstract_element.element(), pseudo_element.has_value() ? to_underlying(*pseudo_element) : NumericLimits<u8>::max(),
+            include_inherited, include_user_agent_styles, builder);
     });
 }
 

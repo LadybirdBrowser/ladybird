@@ -35,6 +35,7 @@ use crate::dom::document::{
     is_running_update_layout, lay_out_skipped_contents_for_read, layout_is_up_to_date, update_layout,
     update_layout_if_needed_for_node, update_layout_that_sizes_viewport_of,
 };
+use crate::dom::element::set_inline_style_property;
 use crate::dom::element_visibility::nodes_touched_by_range;
 use crate::dom::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
 use crate::dom::hooks;
@@ -1782,7 +1783,7 @@ fn resize_element(
             continue;
         }
         let value = format!("{}px", length.round().to_int().max(0));
-        hooks::set_inline_style_property(
+        set_inline_style_property(
             main_thread,
             element,
             property,

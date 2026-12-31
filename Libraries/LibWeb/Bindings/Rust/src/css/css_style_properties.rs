@@ -26,7 +26,7 @@ use super::css_style_declaration::{
 };
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::interface::{InterfaceCell, Ref, allocate, inherits, interface_cell, interface_object_ref};
+use crate::bindings::interface::{Ref, allocate, inherits, interface_cell, interface_object_ref};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::environments::agent_data;
 
@@ -270,25 +270,17 @@ pub(crate) fn with_css_style_properties_block(
     callback(properties.declared().block());
 }
 
-/// The declarations, which live as long as the object.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_style_properties_declarations(properties: &InterfaceCell) -> *const NativeDeclarationBlock {
-    properties.object::<CSSStyleProperties>().declared().block()
-}
-
 pub(crate) fn css_style_properties_is_updating(properties: InterfaceObjectRef) -> bool {
     let properties = interface_cell(&properties).implementation::<CSSStyleProperties>();
     properties.declared().is_updating()
 }
 
-/// Sets the property to the text, or removes it if the text is empty.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_style_properties_set_property(properties: &InterfaceCell, property_id: u16, value: usize) {
-    // SAFETY: LibWeb hands over the string.
-    let value = unsafe { Utf16String::from_raw_owned(value) };
-    let properties = properties.object::<CSSStyleProperties>();
-    let declared = properties.declared();
-    declared.set_supported_property(property_id, &Utf16String::default(), &value, &Utf16String::default());
+pub(crate) fn set_css_style_property(properties: InterfaceObjectRef, property: u16, value: &Utf16String) {
+    let properties = interface_cell(&properties).implementation::<CSSStyleProperties>();
+    let default = Utf16String::default();
+    properties
+        .declared()
+        .set_supported_property(property, &default, value, &default);
 }
 
 /// Sets the declarations an animation commits in the inline style of its target.

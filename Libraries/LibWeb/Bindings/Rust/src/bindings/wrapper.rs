@@ -63,7 +63,7 @@ use crate::bindings::world_realms::{is_window, realm_of_world_for_window, window
 use crate::bindings::wrapper_world::WrapperWorld;
 use crate::css::css_style_properties::{
     create_css_style_properties, css_style_properties_declarations, css_style_properties_is_updating,
-    with_css_style_properties_block,
+    set_css_style_property, with_css_style_properties_block,
 };
 use crate::css::style_property_map::create_style_property_map;
 use crate::dom::adopted_style_sheets::clear_adopted_style_sheets;
@@ -190,6 +190,7 @@ pub(crate) const HOOKS: NodeObjectHooks = NodeObjectHooks {
     create_css_style_properties,
     css_style_properties_declarations,
     with_css_style_properties_block,
+    set_css_style_property,
     css_style_properties_is_updating,
     create_style_property_map,
     create_text_track: create_text_track_of_element,

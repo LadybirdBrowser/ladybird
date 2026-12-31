@@ -184,14 +184,6 @@ public:
             callback(static_cast<CSS::PseudoElement>(count_trailing_zeroes(pseudo_elements)));
     }
 
-    // The CSSOM object of the element's own declarations, made on first use; null if it has none.
-    GC::Ptr<CSS::CSSStyleProperties> inline_style();
-    // The element's own declarations, without making their CSSOM object; null if it has none.
-    CSS::Parser::ValueParserFFI::DeclarationBlock const* inline_style_declarations() const;
-    bool has_inline_style_declarations() const;
-
-    GC::Ref<CSS::CSSStyleProperties> style();
-
     [[nodiscard]] GC::Ptr<Element const> element_to_inherit_style_from(Optional<CSS::PseudoElement>) const;
 
     // NB: Empty if the steps threw.

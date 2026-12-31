@@ -25,7 +25,6 @@
 #include <LibURL/RustIntegration.h>
 #include <LibUnicode/Locale.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
@@ -391,29 +390,6 @@ bool Element::is_shadow_host() const
 {
     // An element is a shadow host if its shadow root is non-null.
     return m_element_core.shadow_root != nullptr;
-}
-
-GC::Ptr<CSS::CSSStyleProperties> Element::inline_style()
-{
-    return static_cast<CSS::CSSStyleProperties*>(RustFFI::rust_dom_element_inline_style(this));
-}
-
-CSS::Parser::ValueParserFFI::DeclarationBlock const* Element::inline_style_declarations() const
-{
-    if (m_element_core.inline_style)
-        return m_element_core.inline_style->declarations();
-    return m_element_core.data.inline_declarations();
-}
-
-bool Element::has_inline_style_declarations() const
-{
-    auto const* declarations = inline_style_declarations();
-    return declarations && !CSS::Parser::ValueParserFFI::rust_declaration_block_is_empty(declarations);
-}
-
-GC::Ref<CSS::CSSStyleProperties> Element::style()
-{
-    return *static_cast<CSS::CSSStyleProperties*>(RustFFI::rust_dom_element_style(this));
 }
 
 bool RustFFI::web_dom_page_listens_for_dom_mutations(Node* document)

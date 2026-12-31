@@ -1575,7 +1575,7 @@ pub struct ElementCore {
     html_element_state: Cell<u8>,
     /// The CSSOM object of the declarations of the element's style attribute, from the first time it is asked for.
     /// https://drafts.csswg.org/cssom/#dom-elementcssinlinestyle-style
-    inline_style: CssStylePropertiesMember,
+    inline_style: InterfaceCellMember,
     /// The cached language of the element, see language.rs.
     lang_value: OptionalStringField,
     /// The style C++ installed for the element last.
@@ -1585,8 +1585,7 @@ pub struct ElementCore {
     animation_subtree_style_generation: Cell<u64>,
 }
 
-// NB: C++ sees these as GC::Members of the object they hold, see build.rs.
-type CssStylePropertiesMember = InterfaceObjectMember;
+// NB: C++ sees this as a GC::Member of the object it holds, see build.rs.
 type InterfaceCellMember = InterfaceObjectMember;
 
 /// What the element's latest style computation read, and what style computations read of the element.

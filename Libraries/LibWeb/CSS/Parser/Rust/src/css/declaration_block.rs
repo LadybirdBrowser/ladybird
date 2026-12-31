@@ -1399,11 +1399,6 @@ impl DeclarationBlock {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_declaration_block_is_empty(block: &DeclarationBlock) -> bool {
-    block.is_empty()
-}
-
 /// Visit the declaration itself for a longhand, or the longhands a shorthand expands to in order.
 fn for_each_declaration(declaration: DeclaredProperty, mut visit: impl FnMut(DeclaredProperty)) {
     if !property_is_shorthand(declaration.property_id) {
@@ -2039,7 +2034,7 @@ mod tests {
         let borrowed = block.data();
         assert_eq!(borrowed.properties().len(), 1);
         assert_eq!(borrowed.custom_properties().len(), 1);
-        assert!(!rust_declaration_block_is_empty(block));
+        assert!(!block.is_empty());
         assert!(block.cssom_external_memory_size() > 0);
         let fork = DeclarationBlock::new(block.data());
         assert!(!fork.remove_expanding_shorthands(property_id::HEIGHT));
