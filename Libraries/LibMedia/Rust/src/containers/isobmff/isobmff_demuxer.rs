@@ -411,12 +411,15 @@ impl DemuxerTrackReader for ISOBMFFTrackReader {
             target,
             SeekMode::FastBefore,
         )?;
-        let Some(point) = point else {
+        let Some(mut point) = point else {
             return Err(DecoderError::with_description(
                 DecoderErrorCategory::EndOfStream,
                 "Track has no samples",
             ));
         };
+        if let Some(preroll) = point.iterator.seek_to_preroll(&*self.cursor)? {
+            point.sample = preroll;
+        }
         if !has_flag(options, DemuxerSeekOptions::Force)
             && self.last_keyframe_decode_timestamp == Some(point.sample.decode_timestamp)
         {

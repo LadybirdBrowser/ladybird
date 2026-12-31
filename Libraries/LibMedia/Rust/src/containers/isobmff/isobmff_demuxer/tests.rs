@@ -2372,3 +2372,69 @@ fn avc_mp4_demuxes_to_the_reference_values() {
     assert_eq!(ranges[0].start, Duration::zero());
     assert_eq!(ranges[0].end, Duration::from_nanoseconds(200_000_000));
 }
+
+#[test]
+fn seeking_to_zero_keeps_the_aac_priming_packet() {
+    let demuxer = create_demuxer(IncrementallyPopulatedStream::create_from_data(&read_test_file(
+        "aac-priming.m4a",
+    )));
+    let track = demuxer.get_tracks_for_type(TrackType::Audio).unwrap().remove(0);
+    let mut reader = demuxer.create_context_for_track(&track).unwrap();
+    let first = reader.get_next_sample_for_track().unwrap();
+    reader.get_next_sample_for_track().unwrap();
+    reader
+        .seek_to_most_recent_keyframe(Duration::zero(), DemuxerSeekOptions::Force)
+        .unwrap();
+    let after_seek = reader.get_next_sample_for_track().unwrap();
+    assert_eq!(after_seek.data(), first.data());
+    assert_eq!(after_seek.presentation_timestamp().to_time_units(1, 44100), -1024);
+}
+
+#[test]
+fn audio_roll_distance_moves_the_decode_start_before_the_fast_seek_target() {
+    let mut bytes = read_test_file("aac-priming.m4a");
+    let sgpd = bytes.windows(4).position(|name| name == b"sgpd").unwrap();
+    let sbgp = bytes.windows(4).position(|name| name == b"sbgp").unwrap();
+    let target = Duration::from_time_units(2048, 1, 44100);
+    for (distance, count, group, first_pts) in [
+        (-1i16, 4, 1, 1024),
+        (-2, 4, 1, 0),
+        (-8, 4, 1, -1024),
+        (-1, 3, 1, 2048),
+        (-1, 4, 0, 2048),
+        (0, 4, 1, 2048),
+    ] {
+        bytes[sgpd + 20..sgpd + 22].copy_from_slice(&distance.to_be_bytes());
+        patch_u32(&mut bytes, sbgp + 16, count);
+        patch_u32(&mut bytes, sbgp + 20, group);
+        let demuxer = create_demuxer(IncrementallyPopulatedStream::create_from_data(&bytes));
+        let track = demuxer.get_tracks_for_type(TrackType::Audio).unwrap().remove(0);
+        assert_eq!(
+            demuxer.select_fast_seek_target_for_track(&track, target, SeekMode::FastBefore),
+            target
+        );
+        let mut reader = demuxer.create_context_for_track(&track).unwrap();
+        reader
+            .seek_to_most_recent_keyframe(target, DemuxerSeekOptions::Force)
+            .unwrap();
+        let first = reader.get_next_sample_for_track().unwrap();
+        assert_eq!(first.presentation_timestamp().to_time_units(1, 44100), first_pts);
+    }
+}
+
+#[test]
+fn seeking_to_zero_without_a_roll_group_starts_at_the_sync_sample_at_zero() {
+    let mut bytes = read_test_file("aac-priming.m4a");
+    let sbgp = bytes.windows(4).position(|name| name == b"sbgp").unwrap();
+    bytes[sbgp..sbgp + 4].copy_from_slice(b"free");
+    let demuxer = create_demuxer(IncrementallyPopulatedStream::create_from_data(&bytes));
+    let track = demuxer.get_tracks_for_type(TrackType::Audio).unwrap().remove(0);
+    let mut reader = demuxer.create_context_for_track(&track).unwrap();
+    reader
+        .seek_to_most_recent_keyframe(Duration::zero(), DemuxerSeekOptions::Force)
+        .unwrap();
+    assert_eq!(
+        reader.get_next_sample_for_track().unwrap().presentation_timestamp(),
+        Duration::zero()
+    );
+}

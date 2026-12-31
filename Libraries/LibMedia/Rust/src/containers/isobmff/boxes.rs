@@ -153,6 +153,12 @@ impl SampleSizes {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SampleToGroupEntry {
+    pub sample_count: u32,
+    pub group_description_index: u32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SampleTables {
     pub time_to_sample: Option<Vec<TimeToSampleEntry>>,
@@ -161,6 +167,8 @@ pub struct SampleTables {
     pub sample_sizes: Option<SampleSizes>,
     pub chunk_offsets: Option<Vec<u64>>,
     pub sync_samples: Option<Vec<u32>>,
+    pub roll_distances: Option<Vec<i16>>,
+    pub roll_groups: Option<Vec<SampleToGroupEntry>>,
 }
 
 #[derive(Debug)]

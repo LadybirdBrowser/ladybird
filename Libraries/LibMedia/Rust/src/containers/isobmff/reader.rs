@@ -49,6 +49,8 @@ const DATA_REFERENCE_IS_SELF_CONTAINED: u32 = 0x1;
 
 const COMPOSITION_OFFSET_BOX: FourCC = FourCC::from_characters(b"ctts");
 const COMPACT_SAMPLE_SIZE_BOX: FourCC = FourCC::from_characters(b"stz2");
+const SAMPLE_GROUP_DESCRIPTION_BOX: FourCC = FourCC::from_characters(b"sgpd");
+const SAMPLE_TO_GROUP_BOX: FourCC = FourCC::from_characters(b"sbgp");
 const SYNC_SAMPLE_BOX: FourCC = FourCC::from_characters(b"stss");
 
 // A box may only extend to the end of the file if it is in a top-level container (ISO/IEC 14496-12 § 4.2), which
@@ -194,7 +196,7 @@ fn validate_sample_table_entries(
     bits_per_entry: u8,
 ) -> DecoderErrorOr<()> {
     let required_bytes = u64::from(count).wrapping_mul(u64::from(bits_per_entry)).wrapping_add(7) / 8;
-    if required_bytes > header.end_position().unwrap().wrapping_sub(streamer.position()) as u64 {
+    if required_bytes > header.end_position().unwrap().saturating_sub(streamer.position()) as u64 {
         return Err(DecoderError::corrupted(
             "Sample table is smaller than the entries it declares",
         ));
@@ -710,6 +712,49 @@ impl Reader {
         })
     }
 
+    fn parse_audio_roll_group(
+        streamer: &mut Streamer<'_>,
+        header: &BoxHeader,
+        tables: &mut SampleTables,
+    ) -> DecoderErrorOr<()> {
+        let full_box = Self::read_full_box_header(streamer)?;
+        if full_box.version > 1 || streamer.read_four_cc()? != FourCC::from_characters(b"roll") {
+            return Ok(());
+        }
+        if header.r#type == SAMPLE_TO_GROUP_BOX {
+            if full_box.version == 1 {
+                streamer.skip(4)?; // grouping_type_parameter
+            }
+            let count = streamer.read_u32()?;
+            return read_sample_table_entries(streamer, header, &mut tables.roll_groups, count, 64, |streamer| {
+                Ok(SampleToGroupEntry {
+                    sample_count: streamer.read_u32()?,
+                    group_description_index: streamer.read_u32()?,
+                })
+            });
+        }
+
+        let default_length = if full_box.version == 1 { streamer.read_u32()? } else { 2 };
+        if default_length != 0 && default_length != 2 {
+            return Err(DecoderError::corrupted("Invalid roll recovery description length"));
+        }
+        let count = streamer.read_u32()?;
+        let bits_per_entry = if default_length == 0 { 48 } else { 16 };
+        read_sample_table_entries(
+            streamer,
+            header,
+            &mut tables.roll_distances,
+            count,
+            bits_per_entry,
+            |streamer| {
+                if default_length == 0 && streamer.read_u32()? != 2 {
+                    return Err(DecoderError::corrupted("Invalid roll recovery description length"));
+                }
+                streamer.read_i16()
+            },
+        )
+    }
+
     fn parse_sample_table_box(
         streamer: &mut Streamer<'_>,
         header: &BoxHeader,
@@ -730,6 +775,8 @@ impl Reader {
                     | CHUNK_OFFSET_BOX
                     | CHUNK_LARGE_OFFSET_BOX
                     | SYNC_SAMPLE_BOX
+                    | SAMPLE_GROUP_DESCRIPTION_BOX
+                    | SAMPLE_TO_GROUP_BOX
             ) {
                 return Ok(ControlFlow::Continue(()));
             }
@@ -738,13 +785,19 @@ impl Reader {
             if child.content_size.unwrap() < (if is_size_table { 12 } else { 8 }) {
                 return Err(DecoderError::corrupted("Sample table is smaller than its header"));
             }
+            let tables = Arc::get_mut(&mut track.sample_tables)
+                .expect("the sample tables of a track being parsed to be unshared");
+            if matches!(child.r#type, SAMPLE_GROUP_DESCRIPTION_BOX | SAMPLE_TO_GROUP_BOX) {
+                if track.handler_type == HandlerType::Audio {
+                    Self::parse_audio_roll_group(streamer, child, tables)?;
+                }
+                return Ok(ControlFlow::Continue(()));
+            }
             let full_box = Self::read_full_box_header(streamer)?;
             if full_box.version > (if child.r#type == COMPOSITION_OFFSET_BOX { 1 } else { 0 }) {
                 return Err(DecoderError::corrupted("Unsupported sample table version"));
             }
 
-            let tables = Arc::get_mut(&mut track.sample_tables)
-                .expect("the sample tables of a track being parsed to be unshared");
             if is_size_table {
                 if tables.sample_sizes.is_some() {
                     return Err(DecoderError::corrupted("Duplicate sample table"));
