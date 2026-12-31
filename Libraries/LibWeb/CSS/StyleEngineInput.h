@@ -37,8 +37,4 @@ class StyleEngine;
 // the document's style node identity, which is the parent every top-level child names.
 WEB_API void record_document_tree_tracked(DOM::Document&);
 
-// The host of the style engine an element's facts are recorded into, once the element has taken its style node
-// identity, or null.
-Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element&);
-
 }

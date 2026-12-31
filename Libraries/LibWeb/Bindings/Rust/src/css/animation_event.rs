@@ -9,7 +9,7 @@
 use core::cell::RefCell;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Trace, Visitor, Vm};
+use libjs_rust::api::{Trace, Visitor, Vm};
 use libweb_rust::AnimationRecordRef;
 use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
 
@@ -53,14 +53,11 @@ impl EventAnimation {
     }
 }
 
-// SAFETY: Visits the cells of the host that keep the record's object, or the elements the record names, alive.
+// SAFETY: Visits the cells that keep alive what the record names.
 unsafe impl Trace for EventAnimation {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         if let Some(animation) = self.0.borrow().as_ref() {
-            animation.for_each_host_cell(|cell, _| {
-                // SAFETY: The record names live cells of the host, which the event keeps alive.
-                visitor.visit(unsafe { Gc::from_non_null(cell) });
-            });
+            animation.visit_host_cells(visitor);
         }
     }
 }

@@ -228,6 +228,7 @@ unsafe extern "C" {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_create_agent_vm() {
     register_bindings_hooks(BindingsHooks {
+        animations: crate::animations::animation::HOOKS,
         clipboard: clipboard_actions::HOOKS,
         close_watchers: close_watcher::HOOKS,
         custom_elements: custom_element_registry::HOOKS,

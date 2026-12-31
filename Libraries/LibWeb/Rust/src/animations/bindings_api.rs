@@ -8,20 +8,20 @@
 //! effects and of the parsing their attributes do.
 
 use std::ffi::c_void;
+use std::num::NonZeroU64;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use super::animation::{AnimationCell, AnimationHandle, AnimationKind, AnimationRecordRef};
+use super::animation::{AnimationCell, AnimationHandle, AnimationKind, AnimationRecordRef, HostTaskId};
 use super::composite_order::composite_order;
 use super::easing::CompactEasing;
 use super::effect::{AnimationEffectCell, EffectHandle};
 use super::effect::{EffectTimingAtLocalTime, resolve_effect_timing};
-use super::ffi::animations_effect_invalidate;
 use super::ffi::element_tree_order;
+use super::ffi::invalidate_effect;
 use super::ffi::{SCROLLER_NEAREST, retained_view_inset};
-use super::ffi::{
-    invalidate, perform_host_effects, run_procedure, run_procedure_on, web_animation_perform_host_effect,
-};
+use super::ffi::{invalidate, run_procedure, run_procedure_on};
+use super::host_effects::perform_host_effects;
 use super::keyframes::{KeyframeProperty, KeyframeSet, NamedRangeKeyframeOffset, ProcessedKeyframe, key_of_offset};
 use super::procedures::{self, AnimationError};
 use super::timeline::{TimelineHandle, TimelineKind, ViewTimelineInset, ViewTimelineInsetEdge};
@@ -36,9 +36,9 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::{MainThread, OnMainThread};
 use libcompositing_rust::easing::{Easing, FfiEasingKind};
+use libgc_api::Visitor;
 
 pub use super::commit_styles::{CommitStylesError, CommittedStyles, commit_computed_styles};
-pub use super::ffi::{FfiHostEffect as HostEffect, HostEffectPerformer};
 pub use super::keyframes::CompositeOperationOrAuto;
 pub use crate::css::animation::FfiCompositeOperation as CompositeOperation;
 pub use libcompositing_rust::animation_timing::{AnimationPlayState, AnimationReplaceState};
@@ -319,10 +319,7 @@ impl KeyframeSetRef {
 /// the element and invalidates the style the effect produces.
 pub(crate) fn set_effect_target_element(effect: &EffectHandle, element: Option<NonNull<c_void>>, update: bool) {
     // NB: The record associates the associated animation with the new target rather than the old.
-    perform_host_effects(
-        procedures::set_effect_target(effect, element),
-        web_animation_perform_host_effect,
-    );
+    perform_host_effects(procedures::set_effect_target(effect, element));
     if !update {
         return;
     }
@@ -330,7 +327,7 @@ pub(crate) fn set_effect_target_element(effect: &EffectHandle, element: Option<N
     if let Some(target) = element {
         note_attr_names_read_by_keyframes(effect, target);
     }
-    animations_effect_invalidate(effect);
+    invalidate_effect(effect);
     // FIXME: We don't remove the animated style from the old target element as part of normal animated style update and
     //        it will remain "stuck" until its style is fully invalidated for some other reason.
 }
@@ -383,24 +380,24 @@ impl EffectRecordRef {
         Self(EffectHandle::new())
     }
 
-    /// Takes a reference of its own to an effect the host holds a reference to.
-    ///
-    /// # Safety
-    /// `effect` must be an effect the host holds a reference to.
-    pub unsafe fn retained_from_host(effect: *const c_void) -> Self {
-        // SAFETY: Guaranteed by the caller.
-        Self(unsafe { EffectHandle::retained_from_host(effect.cast()) })
-    }
-
-    /// The effect, as the host names it.
-    #[must_use]
-    pub fn as_host_ptr(&self) -> *const c_void {
-        std::ptr::from_ref::<AnimationEffectCell>(&self.0).cast()
+    /// Visits the cells that keep alive the effect's associated animation and the element it targets.
+    pub fn visit_host_cells(&self, visitor: &mut Visitor<'_>) {
+        let (animation, target) = {
+            let effect = self.0.borrow();
+            (effect.associated_animation(), effect.target_element())
+        };
+        if let Some(animation) = animation {
+            AnimationRecordRef::from_handle(animation).visit_host_cells(visitor);
+        }
+        if let Some(target) = target {
+            // SAFETY: The effect names a live element.
+            unsafe { visitor.visit_foreign_cell(target) };
+        }
     }
 
     /// Invalidates the style the effect produces, forgetting what the host concluded of it.
     pub fn invalidate(&self) {
-        animations_effect_invalidate(&self.0);
+        invalidate_effect(&self.0);
     }
 
     /// Sets the host's `DOM::Element` that the effect targets, or none, and where `update`, notes what its keyframes
@@ -743,7 +740,10 @@ impl TimelineRecordRef {
     /// As script observes it.
     #[must_use]
     pub fn current_time_for_observation(&self) -> Option<TimeValue> {
-        super::timeline_host::prepare_to_take_frame_in(&self.0);
+        // SAFETY: The document of a timeline that is observed is live.
+        super::timeline_host::observe_intersections_in_layout_in_flight_of(unsafe {
+            NodeRef::from_cell_unchecked(self.0.document().cast())
+        });
         super::timeline_host::current_time_for_observation(&self.0)
     }
 
@@ -755,19 +755,9 @@ impl TimelineRecordRef {
     }
 
     /// Sets the current time of the Internals interface's timeline to `time`, in milliseconds, or where
-    /// `for_observation`, the time a read of it observes, keeping alive each animation it updates with `keep_alive`,
-    /// which is handed the cells that keep it alive, and performing what they ask for through `perform`.
-    pub fn set_internal_time(
-        &self,
-        time: Option<f64>,
-        for_observation: bool,
-        keep_alive: &dyn Fn(NonNull<c_void>),
-        perform: HostEffectPerformer,
-    ) {
-        let keep_alive = |animation: &super::animation::AnimationCell| {
-            animation.for_each_host_cell(|cell, _| keep_alive(cell));
-        };
-        super::timeline_host::set_internal_time(&self.0, time, for_observation, &keep_alive, perform);
+    /// `for_observation`, the time a read of it observes.
+    pub fn set_internal_time(&self, time: Option<f64>, for_observation: bool) {
+        super::timeline_host::set_internal_time(&self.0, time, for_observation);
     }
 
     /// The timeline, as the host names it.
@@ -943,9 +933,9 @@ pub enum AnimationProcedure {
 }
 
 impl AnimationRecordRef {
-    /// Runs `procedure` on the animation, and then has the host perform what it asked for through `perform`.
-    pub fn run(&self, procedure: AnimationProcedure, perform: HostEffectPerformer) -> Result<(), AnimationException> {
-        run_procedure_on(self.cell(), perform, |procedures| match procedure {
+    /// Runs `procedure` on the animation, and then performs what it asked for.
+    pub fn run(&self, procedure: AnimationProcedure) -> Result<(), AnimationException> {
+        run_procedure_on(self.handle(), |procedures| match procedure {
             AnimationProcedure::Cancel => {
                 procedures.cancel(invalidate(true));
                 Ok(())
@@ -1160,9 +1150,9 @@ impl AnimationRecordRef {
         self.cell().borrow_mut().set_owning_element(None);
     }
 
-    /// Calls `visit` with each GC cell of the host that keeps alive the elements the record names.
-    pub fn for_each_host_cell(&self, visit: impl FnMut(NonNull<c_void>, HostCellKind)) {
-        self.cell().for_each_host_cell(visit);
+    /// Runs the finish notification steps of the animation, from the task the host queued.
+    pub fn run_finish_notification_steps(&self) {
+        run_procedure(self.handle(), |procedures| procedures.finish_notification_steps());
     }
 
     /// Calls `visit` with each GC cell of the host the record names, which the object of the animation keeps alive.
@@ -1227,35 +1217,31 @@ impl AnimationRecordRef {
     }
 
     /// https://www.w3.org/TR/web-animations-1/#animation-set-the-associated-effect-of-an-animation
-    pub fn set_effect(&self, effect: Option<&EffectRecordRef>, perform: HostEffectPerformer) {
+    pub fn set_effect(&self, effect: Option<&EffectRecordRef>) {
         let effect = effect.map(|effect| effect.0.clone());
-        run_procedure(self.cell(), perform, |procedures| {
+        run_procedure(self.handle(), |procedures| {
             procedures.set_the_associated_effect(effect.as_ref(), invalidate(true));
         });
     }
 
     /// https://www.w3.org/TR/web-animations-1/#animation-set-the-timeline-of-an-animation
-    pub fn set_timeline(&self, timeline: Option<&TimelineRecordRef>, perform: HostEffectPerformer) {
+    pub fn set_timeline(&self, timeline: Option<&TimelineRecordRef>) {
         let timeline = timeline.map(|timeline| timeline.0.clone());
-        run_procedure(self.cell(), perform, |procedures| procedures.set_timeline(timeline));
+        run_procedure(self.handle(), |procedures| procedures.set_timeline(timeline));
     }
 
     /// https://www.w3.org/TR/web-animations-1/#set-the-start-time
     /// To the validated `start_time`.
-    pub fn set_start_time(&self, start_time: Option<TimeValue>, perform: HostEffectPerformer) {
-        run_procedure(self.cell(), perform, |procedures| {
+    pub fn set_start_time(&self, start_time: Option<TimeValue>) {
+        run_procedure(self.handle(), |procedures| {
             procedures.set_start_time_for_bindings(start_time);
         });
     }
 
     /// https://www.w3.org/TR/web-animations-1/#animation-set-the-current-time
     /// To the validated `seek_time`.
-    pub fn set_current_time(
-        &self,
-        seek_time: Option<TimeValue>,
-        perform: HostEffectPerformer,
-    ) -> Result<(), AnimationException> {
-        run_procedure_on(self.cell(), perform, |procedures| {
+    pub fn set_current_time(&self, seek_time: Option<TimeValue>) -> Result<(), AnimationException> {
+        run_procedure_on(self.handle(), |procedures| {
             procedures.set_current_time_for_bindings(seek_time)
         })
         .map_err(AnimationException::from)
@@ -1263,8 +1249,8 @@ impl AnimationRecordRef {
 
     /// https://www.w3.org/TR/web-animations-1/#play-an-animation
     /// With the auto-rewind flag set to true.
-    pub fn play_an_animation(&self, perform: HostEffectPerformer) -> Result<(), AnimationException> {
-        run_procedure_on(self.cell(), perform, |procedures| {
+    pub fn play_an_animation(&self) -> Result<(), AnimationException> {
+        run_procedure_on(self.handle(), |procedures| {
             procedures.play_an_animation(super::procedures::AutoRewind::Yes, invalidate(true))
         })
         .map_err(AnimationException::from)
@@ -1273,13 +1259,8 @@ impl AnimationRecordRef {
     /// https://www.w3.org/TR/web-animations-1/#update-an-animations-finished-state
     /// With the did seek flag false and the synchronously notify flag true, where `observed_current_time`, if resolved,
     /// is the unconstrained current time.
-    pub fn update_finished_state(
-        &self,
-        should_invalidate: bool,
-        observed_current_time: Option<TimeValue>,
-        perform: HostEffectPerformer,
-    ) {
-        run_procedure(self.cell(), perform, |procedures| {
+    pub fn update_finished_state(&self, should_invalidate: bool, observed_current_time: Option<TimeValue>) {
+        run_procedure(self.handle(), |procedures| {
             procedures.update_finished_state(
                 super::procedures::DidSeek::No,
                 super::procedures::SynchronouslyNotify::Yes,
@@ -1292,7 +1273,8 @@ impl AnimationRecordRef {
     /// Notes `task`, the host's identity of the task it queued to run the finish notification steps of the animation,
     /// or to dispatch its finish event.
     pub fn set_finish_notification_task(&self, task: u64) {
-        super::ffi::animations_animation_set_finish_notification_task(self.cell(), task);
+        let task = NonZeroU64::new(task).expect("the host's tasks have nonzero identities");
+        self.cell().borrow_mut().finish_notification_task = Some(HostTaskId(task));
     }
 
     /// https://drafts.csswg.org/scroll-animations-1/#animation-attachment-range
@@ -1313,7 +1295,7 @@ impl AnimationRecordRef {
     }
 
     /// Sets the start edge of the attachment range, or the end edge where `is_end`, taking in what that changes.
-    pub fn set_range_edge(&self, is_end: bool, edge: AttachmentRangeEdgeValue, perform: HostEffectPerformer) {
+    pub fn set_range_edge(&self, is_end: bool, edge: AttachmentRangeEdgeValue) {
         let mut range = self.cell().borrow().range();
         range[usize::from(is_end)] = super::animation::AttachmentRangeEdge {
             name: edge.name,
@@ -1326,7 +1308,7 @@ impl AnimationRecordRef {
         if !self.cell().borrow_mut().set_range(range) {
             return;
         }
-        run_procedure(self.cell(), perform, |procedures| procedures.attachment_range_changed());
+        run_procedure(self.handle(), |procedures| procedures.attachment_range_changed());
     }
 
     /// Notes that script overrode what `flag` names of the CSS animation.
@@ -1385,8 +1367,7 @@ impl TimelineRecordRef {
 }
 
 pub use super::animation::CssAnimationFlag;
-pub use super::ffi::FfiHostEffectKind as HostEffectKind;
-pub use super::host_effects::PlaybackEventType;
+pub use super::host_effects::{AnimationHooks, AnimationRoots, ObjectEffect, PlaybackEventType};
 
 /// The time a calculation of the numeric type gives: milliseconds of a number or a time, or a percentage, where it gives
 /// one of those.

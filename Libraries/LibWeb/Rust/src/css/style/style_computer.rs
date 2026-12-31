@@ -41,9 +41,10 @@ use crate::animations::animation_effect;
 use crate::animations::effect::EffectHandle;
 use crate::animations::element_animations::{AnimationOwnerSlot, StyleEngineTarget, ensure_element_animations};
 use crate::animations::ffi::{
-    AnimationRoots, CssAnimationApplication, TransitionStep, adopt_lane_transitions, apply_css_animation_definitions,
+    CssAnimationApplication, TransitionStep, adopt_lane_transitions, apply_css_animation_definitions,
     commit_provisional_transitions, describe_sampled_effects, run_transition_step,
 };
+use crate::animations::host_effects::AnimationRoots;
 use crate::animations::keyframes::ResourceContext;
 use crate::animations::provisional_transitions::TransitionTarget;
 use crate::animations::timeline_host::{default_document_timeline, document_animations};

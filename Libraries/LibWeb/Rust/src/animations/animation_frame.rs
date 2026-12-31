@@ -16,10 +16,8 @@
 use super::animated_style_updates::{animations_of, request_rendering_update};
 use super::animation::AnimationRecordRef;
 use super::compositor_update::service_compositor_animation_wakeup;
-use super::ffi::{
-    AnimationRoots, element_tree_order, queue_animation_events, remove_replaced_animations,
-    web_animation_perform_host_effect,
-};
+use super::ffi::{element_tree_order, queue_animation_events, remove_replaced_animations};
+use super::host_effects::AnimationRoots;
 use super::pending_animation_events::PendingAnimationEvent;
 use super::rendering_trace::note_rendering_trace_event;
 use super::rendering_update::frame_pump;
@@ -40,7 +38,7 @@ unsafe extern "C" {
     fn web_animation_schedule_wakeup(document: NonNull<c_void>, delay_ms: f64);
 }
 
-fn schedule_wakeup(document: NodeRef, delay_ms: f64) {
+pub(super) fn schedule_wakeup(document: NodeRef, delay_ms: f64) {
     // SAFETY: The document is live.
     unsafe { web_animation_schedule_wakeup(document.as_host_pointer(), delay_ms) };
 }
@@ -82,12 +80,7 @@ fn update_animations_and_send_events(main_thread: &mut MainThread<'_>, document:
         // 1. Update the current time of all timelines associated with doc passing now as the timestamp.
         // NB: The animations the timelines update stay alive through it, which can run script.
         AnimationRoots::scope(|roots| {
-            update_timelines_to(
-                animations,
-                timestamp,
-                &|animation| roots.keep_alive(animation),
-                web_animation_perform_host_effect,
-            );
+            update_timelines_to(animations, timestamp, roots);
         });
 
         AnimationRoots::scope(|roots| {

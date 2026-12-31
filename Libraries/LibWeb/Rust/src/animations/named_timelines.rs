@@ -16,11 +16,12 @@ use std::rc::Rc;
 
 use super::animation::OwningElement;
 use super::ffi::{SCROLLER_NEAREST, retained_view_inset};
+use super::host_effects::AnimationRoots;
 use super::timeline::{
     SCROLL_AXIS_BLOCK, ScrollTimelineSource, ScrollTimelineState, TimelineHandle, TimelineKind, ViewTimelineInset,
     ViewTimelineState,
 };
-use super::timeline_host::{TimelineUpdateHost, create_timeline, document_animations, update_current_time_from_layout};
+use super::timeline_host::{create_timeline, document_animations, update_current_time_from_layout};
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style_compute::{TimelineScope, timeline_declarations, timeline_scope};
 use crate::dom::cssom_view::document_element;
@@ -287,7 +288,7 @@ fn timeline_for(
     document: NonNull<c_void>,
     element: NodeRef,
     name: usize,
-    host: &TimelineUpdateHost<'_>,
+    roots: AnimationRoots<'_>,
 ) -> TimelineHandle {
     let key = (element.pointer().compressed(), name);
     let (existing, axis, is_view, view_inset, name) = {
@@ -310,7 +311,7 @@ fn timeline_for(
     {
         // An element may only define one timeline per name, which keeps its identity while its axis and inset change.
         if timeline.set_axis_and_inset(axis, is_view.then_some(view_inset)) {
-            update_current_time_from_layout(&timeline, false, host);
+            update_current_time_from_layout(&timeline, false, roots);
         }
         return timeline;
     }
@@ -368,7 +369,7 @@ fn refreshed_state(
 
 /// https://drafts.csswg.org/scroll-animations-1/#target-timeline
 /// The target timeline of `owner` for the timeline name `name`, where the timeline declarations of its document are at
-/// `declarations_generation`, updating a timeline whose axis or inset changed through `host`.
+/// `declarations_generation`, updating a timeline whose axis or inset changed.
 ///
 /// # Safety
 /// Must be called on the main thread, with a live owner.
@@ -376,7 +377,7 @@ pub(crate) unsafe fn target_timeline(
     owner: OwningElement,
     name: &RetainedUtf16FlyString,
     declarations_generation: u64,
-    host: &TimelineUpdateHost<'_>,
+    roots: AnimationRoots<'_>,
 ) -> Option<TimelineHandle> {
     if name.raw() == 0 {
         return None;
@@ -391,7 +392,7 @@ pub(crate) unsafe fn target_timeline(
         .borrow()
         .target_timeline_declaration(owner, document_node, name.raw());
     match target {
-        TargetTimeline::DeclaredBy(element) => Some(timeline_for(&state, document, element, name.raw(), host)),
+        TargetTimeline::DeclaredBy(element) => Some(timeline_for(&state, document, element, name.raw(), roots)),
         TargetTimeline::InactiveScopedBy(element) => Some(inactive_timeline_for(&state, document, element, name)),
         TargetTimeline::None => None,
     }

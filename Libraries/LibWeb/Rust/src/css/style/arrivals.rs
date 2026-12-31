@@ -1050,9 +1050,7 @@ pub(super) fn record_shadow_host_connected(host: &DocumentHost, shadow_host: Nod
 
 /// An animated element keeps its style while hidden, so it cannot wait to arrive itself, and an animation can hold a
 /// display:none element visible, revealing whatever waited to arrive below it.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_element_associated_with_animation(element: EntryNode<'_>) {
-    let (main_thread, element) = element.enter();
+pub(crate) fn record_element_associated_with_animation(main_thread: &MainThread<'_>, element: NodeRef) {
     let Some(host) = tracking_host(&element) else {
         return;
     };
@@ -1064,7 +1062,7 @@ pub extern "C" fn style_engine_record_element_associated_with_animation(element:
     }
     // NB: A list item without animations may hold no style for its ::marker, which the animation applies to.
     if has_marker_animation(element) {
-        record_published_style_to_recompute(&main_thread, element);
+        record_published_style_to_recompute(main_thread, element);
     }
 }
 

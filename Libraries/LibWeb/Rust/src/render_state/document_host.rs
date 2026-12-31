@@ -660,7 +660,7 @@ impl DocumentHost {
 
     /// Notes that script changed an animation of the document: the animations of the plans sealed before no longer
     /// stand.
-    pub(super) fn note_animation_change(&self) {
+    pub(crate) fn note_animation_change(&self) {
         if !self.adopts_lane_transitions.get() {
             self.ticks.note_animation_change();
         }

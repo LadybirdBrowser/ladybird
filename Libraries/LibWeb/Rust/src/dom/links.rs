@@ -20,7 +20,6 @@ use super::node_objects::ParserAllocations;
 use super::node_objects::create_text_with_links;
 use super::node_ref::NodeRef;
 use super::tree_version;
-use crate::dom::entry_node::EntryNode;
 use crate::stage::MainThread;
 
 /// Inserts `node`, the root of a tree of its own, into `parent`'s children before `child`, or appends it if `child` is
@@ -266,14 +265,6 @@ pub(crate) fn append_new_text_for_parser(
         core.initialize_as_last_child(parent);
     });
     update_last_child(parent, text);
-}
-
-/// Adds `delta` to the count of animations associated with the shadow-including inclusive subtree of `node` and of each
-/// of its shadow-including ancestors, for the animations of an element and for a shadow root that is attached.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_change_associated_animation_count(node: EntryNode<'_>, delta: i32) {
-    let (_, node) = node.enter();
-    change_associated_animation_count(node, delta);
 }
 
 /// Appends `node`, the root of a tree of its own, to `parent`'s children, for a test tree, whose read handles stay

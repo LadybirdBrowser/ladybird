@@ -15,16 +15,17 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 pub(crate) use libcompositing_rust::animation_timing::{AnimationPlayState, AnimationReplaceState};
 use libcompositing_rust::animation_timing::{TimeValue, TimeValueType};
-use libjs_rust::api::{Gc, Realm, RecordedCell, ThrowCompletionOr, Trace, Value, Visitor, Vm};
+use libjs_rust::api::{Gc, MarkedVec, Realm, RecordedCell, ThrowCompletionOr, Trace, Value, Visitor, Vm};
 use libweb_rust::AnimationRecordRef;
 use libweb_rust::dom::bindings::EventTargetCell;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::web_animations::{
-    AnimationException, AnimationInterfaceKind, AnimationProcedure, AttachmentRangeEdgeValue, CommitStylesError,
-    CssAnimationFlag, CssEventType, EffectRecordRef, HostEffect, HostEffectKind, PROPERTY_ID_ANIMATION_RANGE_END,
-    PROPERTY_ID_ANIMATION_RANGE_START, PendingAnimationEvent, PendingAnimationEventKind, PlaybackEventType,
-    TimeEventType, absolutize_style_value, append_pending_animation_event, attachment_range_edge_from_computed_value,
-    commit_computed_styles, numeric_type_matches_time, parse_property_value, style_value_has_relative_length,
+    AnimationException, AnimationHooks, AnimationInterfaceKind, AnimationProcedure, AnimationRoots,
+    AttachmentRangeEdgeValue, CommitStylesError, CssAnimationFlag, CssEventType, EffectRecordRef, ObjectEffect,
+    PROPERTY_ID_ANIMATION_RANGE_END, PROPERTY_ID_ANIMATION_RANGE_START, PendingAnimationEvent,
+    PendingAnimationEventKind, PlaybackEventType, TimeEventType, absolutize_style_value,
+    append_pending_animation_event, attachment_range_edge_from_computed_value, commit_computed_styles,
+    numeric_type_matches_time, parse_property_value, style_value_has_relative_length,
 };
 
 use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
@@ -35,7 +36,6 @@ use super::animation_playback_event::{
 };
 use super::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use crate::bindings::conversions::{ToJs, window_proxy_object};
-use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{
@@ -54,7 +54,6 @@ use crate::dom::event::{AnyEvent, EventInit};
 use crate::dom::event_target::dispatch;
 
 unsafe extern "C" {
-    fn web_animation_perform_host_effect(effect: *const c_void);
     fn web_animation_update_style_of_element(
         node: *mut c_void,
         has_pseudo_element: bool,
@@ -77,12 +76,6 @@ pub(crate) enum TimelineRangeValue {
     DOMString(Utf16String),
 }
 
-/// Has the host perform what a procedure asked for.
-pub(crate) extern "C" fn perform_host_effect(effect: &HostEffect) {
-    // SAFETY: The host performs the effects of the procedures of its animations.
-    unsafe { web_animation_perform_host_effect(core::ptr::from_ref(effect).cast()) };
-}
-
 fn exception_of(exception: AnimationException) -> Exception {
     match exception {
         AnimationException::InvalidState(message) => Exception::dom("InvalidStateError", message),
@@ -91,7 +84,7 @@ fn exception_of(exception: AnimationException) -> Exception {
 }
 
 fn run(animation: &AnimationRecordRef, procedure: AnimationProcedure) -> WebIdlResult<()> {
-    animation.run(procedure, perform_host_effect).map_err(exception_of)
+    animation.run(procedure).map_err(exception_of)
 }
 
 /// What the host computes the style of as script observes an animation.
@@ -146,7 +139,7 @@ pub(crate) fn current_time_for_observation(animation: &AnimationRecordRef) -> Op
 
 /// AD-HOC: What an update of the timing of the associated effect tells the animation.
 pub(crate) fn effect_timing_changed(animation: &AnimationRecordRef) {
-    animation.update_finished_state(true, None, perform_host_effect);
+    animation.update_finished_state(true, None);
 }
 
 /// The realm of the node document's relevant global object of `element`, a live `DOM::Element` of the host.
@@ -411,11 +404,11 @@ impl Animation {
         // 2. Run the procedure to set the timeline of an animation on animation passing timeline as the new timeline;
         //    or, if the timeline argument is missing, passing the default document timeline of the Document associated
         //    with the Window that is the current global object.
-        animation.record.set_timeline(timeline, perform_host_effect);
+        animation.record.set_timeline(timeline);
 
         // 3. Run the procedure to set the associated effect of an animation on animation passing source as the new
         //    effect.
-        animation.record.set_effect(effect, perform_host_effect);
+        animation.record.set_effect(effect);
 
         animation
     }
@@ -451,8 +444,7 @@ impl Animation {
         //     sets that one's associated effect too, on that one's timeline. The old effect stays alive while the host
         //     performs what the procedure asks, which recomputes the style of its target.
         let _old_effect: Option<EffectRecordRef> = self.record.effect();
-        self.record
-            .set_effect(effect.as_ref().map(|effect| effect.record()), perform_host_effect);
+        self.record.set_effect(effect.as_ref().map(|effect| effect.record()));
         Ok(())
     }
 
@@ -480,7 +472,7 @@ impl Animation {
         }
         // NB: The procedure runs in the record.
         self.record
-            .set_timeline(timeline.as_ref().map(|timeline| timeline.record()), perform_host_effect);
+            .set_timeline(timeline.as_ref().map(|timeline| timeline.record()));
         Ok(())
     }
 
@@ -581,7 +573,7 @@ impl Animation {
         let new_start_time = self.validate_a_css_numberish_time(new_start_time)?;
 
         // NB: The other steps run in the record.
-        self.record.set_start_time(new_start_time, perform_host_effect);
+        self.record.set_start_time(new_start_time);
         Ok(())
     }
 
@@ -603,9 +595,7 @@ impl Animation {
         let seek_time = self.validate_a_css_numberish_time(seek_time)?;
 
         // NB: The procedure runs in the record.
-        self.record
-            .set_current_time(seek_time, perform_host_effect)
-            .map_err(exception_of)
+        self.record.set_current_time(seek_time).map_err(exception_of)
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-playbackrate
@@ -643,7 +633,7 @@ impl Animation {
     fn set_range_edge(&self, cx: &BrandedCallContext<'_>, value: TimelineRangeValue, is_end: bool) -> WebIdlResult<()> {
         let document = realm_window_associated_document(self.realm);
         let edge = parse_timeline_range_edge(cx, document.cell(), value, is_end)?;
-        self.record.set_range_edge(is_end, edge, perform_host_effect);
+        self.record.set_range_edge(is_end, edge);
         // AD-HOC: Like the timeline, a range edge script sets takes precedence over the animation-range-start or
         //         animation-range-end property from then on, as WPT expects
         //         (scroll-animations/css/animation-range-ignored.html).
@@ -731,16 +721,15 @@ impl Animation {
             {
                 let previous_override = timeline.style_sampling_override();
                 timeline.set_style_sampling_override(Some(observed_timeline_time));
-                self.record
-                    .update_finished_state(false, observed_current_time, perform_host_effect);
+                self.record.update_finished_state(false, observed_current_time);
                 timeline.set_style_sampling_override(previous_override);
             }
         }
         Ok(self.current_finished_promise(cx.vm()).load(cx))
     }
 
-    /// Settles a promise of the animation, as a procedure asked.
-    fn perform_promise_effect(&self, vm: &Vm, kind: HostEffectKind) {
+    /// Settles a promise of the animation, or queues a playback event of it, as a procedure asked.
+    fn perform_effect(&self, vm: &Vm, effect: ObjectEffect) {
         let reject = |promise: &RecordedCell<Option<StoredPromise>>| {
             // OPTIMIZATION: A promise that was never created is one nothing can observe. Rejecting it does nothing,
             //               and the new promise the record then implies is just like it, so this only matters for a
@@ -764,23 +753,34 @@ impl Animation {
             };
             promise.resolve(vm, self.object());
         };
-        match kind {
+        match effect {
             // NB: The new promise is the pending one the record now implies, which script creates as it asks for it.
-            HostEffectKind::ReplaceReadyPromise => self.current_ready_promise.set(None),
-            HostEffectKind::ResolveReadyPromise => resolve(&self.current_ready_promise),
-            HostEffectKind::RejectReadyPromise => reject(&self.current_ready_promise),
-            HostEffectKind::ReplaceFinishedPromise => self.current_finished_promise.set(None),
-            HostEffectKind::ResolveFinishedPromise => resolve(&self.current_finished_promise),
-            HostEffectKind::RejectFinishedPromise => reject(&self.current_finished_promise),
-            _ => unreachable!("the effect is one of the promises of the animation"),
+            ObjectEffect::ReplaceReadyPromise => self.current_ready_promise.set(None),
+            ObjectEffect::ResolveReadyPromise => resolve(&self.current_ready_promise),
+            ObjectEffect::RejectReadyPromise => reject(&self.current_ready_promise),
+            ObjectEffect::ReplaceFinishedPromise => self.current_finished_promise.set(None),
+            ObjectEffect::ResolveFinishedPromise => resolve(&self.current_finished_promise),
+            ObjectEffect::RejectFinishedPromise => reject(&self.current_finished_promise),
+            ObjectEffect::QueuePlaybackEvent {
+                r#type,
+                current_time,
+                timeline_time,
+                scheduled_timeline_time,
+            } => self.queue_playback_event(vm, r#type, current_time, timeline_time, scheduled_timeline_time),
         }
     }
 
     /// Creates an AnimationPlaybackEvent of the animation and appends it to the pending animation event queue of the
     /// animation's document for timing, or queues a task to dispatch it at the animation without one, as a procedure
     /// asked.
-    fn queue_playback_event(&self, vm: &Vm, effect: &HostEffect) {
-        let r#type = effect.playback_event_type;
+    fn queue_playback_event(
+        &self,
+        vm: &Vm,
+        r#type: PlaybackEventType,
+        current_time: Option<TimeValue>,
+        timeline_time: Option<TimeValue>,
+        scheduled_timeline_time: Option<TimeValue>,
+    ) {
         let unsafe_creation_time = unsafe_shared_current_time();
 
         // If animation has a document for timing, then append finishEvent to its document for timing's pending
@@ -790,9 +790,7 @@ impl Animation {
             let document = timeline.document();
             // https://www.w3.org/TR/web-animations-1/#animation-time-to-origin-relative-time
             // NB: The procedure converted the time to a timeline time.
-            let scheduled_event_time = effect
-                .scheduled_timeline_time
-                .get()
+            let scheduled_event_time = scheduled_timeline_time
                 .and_then(|time| timeline.convert_a_timeline_time_to_an_origin_relative_time(time));
             // NB: The queue holds what the event is, which the document creates as it dispatches it, with the time
             //     stamp of now, when the event is created in the spec.
@@ -808,8 +806,8 @@ impl Animation {
                         time_event_type: TimeEventType::Begin,
                         detail: 0,
                         elapsed_time: 0.0,
-                        current_time: effect.current_time,
-                        timeline_time: effect.timeline_time,
+                        current_time: current_time.into(),
+                        timeline_time: timeline_time.into(),
                         scheduled_event_time: scheduled_event_time.into(),
                         unsafe_creation_time,
                     },
@@ -818,13 +816,7 @@ impl Animation {
             return;
         }
 
-        let event = create_animation_playback_event(
-            vm,
-            unsafe_creation_time,
-            r#type,
-            effect.current_time.get(),
-            effect.timeline_time.get(),
-        );
+        let event = create_animation_playback_event(vm, unsafe_creation_time, r#type, current_time, timeline_time);
 
         // Otherwise, queue a task to dispatch finishEvent at animation. The task source for this task is the DOM
         // manipulation task source.
@@ -1020,40 +1012,47 @@ pub(crate) fn parse_timeline_range_edge(
     }
 }
 
-/// The settings object of the realm of the object of the animation, or null where it has none.
-///
-/// # Safety
-///
-/// `animation` must be an animation the host holds a reference to.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_animation_object_settings_object(animation: *const c_void) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let animation = unsafe { AnimationRecordRef::retained_from_host(animation) };
-    existing_animation_object(&animation).map_or(core::ptr::null_mut(), |object| {
-        settings_object_of_realm(Vm::of_this_thread(), object.realm).as_ptr()
-    })
+/// The realm of the object of the animation, or of the element it animates where script never saw it.
+fn relevant_realm(animation: &AnimationRecordRef) -> Gc<Realm> {
+    if let Some(object) = existing_animation_object(animation) {
+        return object.realm;
+    }
+    let element = animation.owning_element().map(|(element, _)| element);
+    realm_of_element(
+        element
+            .or_else(|| animation.smil_animation_element())
+            .expect("an animation without an object has an owning element or an SVG animation element"),
+    )
 }
 
-/// Performs what a procedure asked of the object of the animation `effect` names, where it has one: settles one of its
-/// promises, or queues one of its playback events.
-///
-/// # Safety
-///
-/// and `effect` an effect the host performs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_animation_perform_object_effect(effect: &HostEffect) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The effect names an animation the host holds a reference to.
-    let animation = unsafe { AnimationRecordRef::retained_from_host(effect.animation.as_ptr().cast()) };
-    // NB: Only an animation with an object has promises script can observe, and hears its playback events.
-    let Some(object) = existing_animation_object(&animation) else {
-        return;
-    };
-    match effect.kind {
-        HostEffectKind::QueuePlaybackEvent => object.queue_playback_event(vm, effect),
-        kind => object.perform_promise_effect(vm, kind),
-    }
-}
+pub(crate) const HOOKS: AnimationHooks = AnimationHooks {
+    perform_object_effect: |animation, effect| {
+        // NB: Only an animation with an object has promises script can observe, and hears its playback events.
+        if let Some(object) = existing_animation_object(animation) {
+            object.perform_effect(Vm::of_this_thread(), effect);
+        }
+    },
+    queue_finish_notification_task: |animation| {
+        let realm = relevant_realm(animation);
+        let task = queue_a_global_task(
+            Vm::of_this_thread(),
+            realm.global_object(),
+            TaskSource::DOMManipulation,
+            (animation.clone(), realm),
+            |_, (animation, realm)| {
+                with_temporary_execution_context(realm, || animation.run_finish_notification_steps());
+            },
+        );
+        animation.set_finish_notification_task(task.host_id());
+    },
+    with_temporary_execution_context: |animation, steps| {
+        with_temporary_execution_context(relevant_realm(animation), steps);
+    },
+    with_animation_roots: |steps| {
+        let animations = MarkedVec::new(Vm::of_this_thread());
+        steps(AnimationRoots::new(&|animation| animations.push(animation)));
+    },
+};
 
 /// Dispatches a queued AnimationPlaybackEvent with its original creation time.
 fn dispatch_pending_playback_event(vm: &Vm, animation: &AnimationRecordRef, event: &PendingAnimationEvent) {

@@ -34,6 +34,7 @@ use super::pseudo_element::{self, ensure_synthetic_pseudo_element, referenced_el
 use super::slots::{is_slot, slot_core};
 use super::tree::for_each_shadow_including_descendant;
 use super::view_transition_tree::view_transition_tree_root;
+use crate::animations::animatable::{cancel_css_animations_and_transitions, play_or_pause_css_animations};
 use crate::animations::element_animations::AnimationOwnerSlot;
 use crate::css::computed_value_types::AnimationValues;
 use crate::css::custom_properties::CustomPropertyStore;
@@ -92,10 +93,6 @@ unsafe extern "C" {
 
     /// Answers whether `node` has a committed box.
     fn web_dom_repaint_committed_box_subtree(node: RawNodeRef, read: &BegunRead) -> bool;
-
-    fn web_dom_element_cancel_css_animations_and_transitions(element: RawNodeRef);
-    fn web_dom_element_cancel_css_animations_and_transitions_of(element: RawNodeRef, pseudo_element: u8);
-    fn web_dom_element_play_or_pause_css_animations(element: RawNodeRef);
 
     fn web_dom_document_add_element_with_viewport_dependent_style(element: RawNodeRef);
     fn web_dom_document_did_change_timeline_declarations(document: RawNodeRef);
@@ -850,16 +847,6 @@ pub(crate) fn note_subtree_style_moved(element: NodeRef) {
     set_subtree_style_generation(element, generation);
 }
 
-fn cancel_css_animations_and_transitions(_: &mut MainThread<'_>, element: NodeRef) {
-    // SAFETY: The element is live.
-    unsafe { web_dom_element_cancel_css_animations_and_transitions(element) };
-}
-
-fn cancel_css_animations_and_transitions_of(_: &mut MainThread<'_>, element: NodeRef, pseudo_element: u8) {
-    // SAFETY: The element is live.
-    unsafe { web_dom_element_cancel_css_animations_and_transitions_of(element, pseudo_element) };
-}
-
 /// Swaps in the style record the render side installed for the element, or for one of its synthetic pseudo-elements, in
 /// its box too. The side effects of the move are left to [`apply_style_main_effects`].
 pub(crate) fn swap_in_style_record(
@@ -891,7 +878,7 @@ pub(crate) fn swap_in_style_record(
         // element.
         // NB: A pseudo-element that holds no style any more is no longer rendered, as an element under display: none
         //     is not.
-        cancel_css_animations_and_transitions_of(main_thread, element, pseudo_element);
+        cancel_css_animations_and_transitions(element, Some(AnimationOwnerSlot(pseudo_element + 1)));
         return;
     }
     note_style_moved_for_animations(element);
@@ -963,7 +950,7 @@ pub(crate) fn compose_style_pseudo_element_records(
                 !animations.css_animations(slot).is_empty() || !animations.transitions(slot).is_empty()
             })
         {
-            cancel_css_animations_and_transitions_of(main_thread, element, pseudo_element);
+            cancel_css_animations_and_transitions(element, Some(slot));
             // NB: The animations and transitions this terminated compose no more over the record.
             style_computer::compose_installed_engine_record(main_thread, read, abstract_element, None);
         }
@@ -1199,7 +1186,7 @@ pub(crate) fn apply_display_none_change(main_thread: &mut MainThread<'_>, elemen
     }
     // NB: A transition that displays the element until it ends keeps the animations below it running, but not its own.
     if after.display_ignoring_animations_is_none {
-        cancel_css_animations_and_transitions(main_thread, element);
+        cancel_css_animations_and_transitions(element, None);
     }
     // Terminates or resumes the animations of the element and of what is below it in the flat tree.
     for_each_inclusive_descendant_element_in_flat_tree(element, &mut |element| {
@@ -1588,12 +1575,11 @@ pub(crate) fn play_or_cancel_animations_after_display_property_change(
     // FIXME: Do we need to open a spec issue for this?
 
     if has_inclusive_ancestor_hidden_by_display_none(main_thread, element) {
-        cancel_css_animations_and_transitions(main_thread, element);
+        cancel_css_animations_and_transitions(element, None);
         return;
     }
 
-    // SAFETY: The element is live.
-    unsafe { web_dom_element_play_or_pause_css_animations(element) };
+    play_or_pause_css_animations(main_thread, element);
 }
 
 /// The caller takes over a reference to the store.

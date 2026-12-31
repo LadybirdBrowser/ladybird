@@ -27,7 +27,6 @@ use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT;
 use super::node_ref::NodeRef;
-use super::node_ref::RawNodeRef;
 use super::range::live_range_pre_remove_steps;
 use super::range::live_range_pre_remove_steps_for_all_children;
 use super::rooted_nodes::RootedNodes;
@@ -42,6 +41,7 @@ use super::tree::for_each_shadow_including_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 use super::tree_version::bump_dom_tree_version;
 use super::tree_version::dom_tree_version;
+use crate::animations::animatable::cancel_css_animations_and_transitions;
 use crate::css::state_invalidation::invalidate_after_form_control_left;
 use crate::css::state_invalidation::invalidate_after_subtree_holding_a_state_source_left;
 use crate::css::state_invalidation::subtree_holds_focus_within_source;
@@ -57,10 +57,6 @@ use crate::html::focus::focused_area;
 use crate::html::named_properties;
 use crate::layout::layout_changes::queue_detach_for_removal;
 use crate::stage::MainThread;
-
-unsafe extern "C" {
-    fn web_dom_element_cancel_css_animations_and_transitions(element: RawNodeRef);
-}
 
 /// https://dom.spec.whatwg.org/#concept-node-remove
 pub(crate) fn remove(main_thread: &mut MainThread<'_>, node: NodeRef, suppress_observers: bool) {
@@ -708,12 +704,8 @@ fn cancel_animations_and_run_removing_steps(
     was_tracked_by_style_engine: bool,
 ) {
     // OPTIMIZATION: An element whose animations were never created has none to cancel.
-    if was_tracked_by_style_engine
-        // SAFETY: The node is live, and its prefix does not change during the call.
-        && node.element_prefix().is_some_and(|prefix| unsafe { prefix.has_animations() })
-    {
-        // SAFETY: The element is live.
-        unsafe { web_dom_element_cancel_css_animations_and_transitions(node) };
+    if was_tracked_by_style_engine && node.is_element() && node.element_animations().is_some() {
+        cancel_css_animations_and_transitions(node, None);
     }
     run_removing_steps(main_thread, node, is_subtree_root, parent, parent_root);
 }

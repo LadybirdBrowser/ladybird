@@ -8,12 +8,11 @@
 //! Sampling animation effects into the styles of their targets.
 
 use super::document_animations::DocumentAnimations;
-use super::effect::{AnimationEffectCell, EffectHandle};
+use super::effect::EffectHandle;
 use super::ffi::element_tree_order;
 use super::provisional_transitions::TransitionTarget;
 use super::timeline_host::document_animations;
 use super::timing::AnimationPlayState;
-use crate::css::ffi_support::RcRef;
 use crate::css::property_metadata::property_id;
 use crate::css::style::bridge::{
     AnimationOverlayPublication, FIRST_ELEMENT_REFERENCE_PSEUDO_ELEMENT_KIND,
@@ -38,7 +37,6 @@ use crate::css::style_compute::AnimationWorkingSet;
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::cssom_view::forced_read;
 use crate::dom::element_style::{refresh_computed_style, set_needs_layout_tree_rebuild};
-use crate::dom::entry_node::EntryNode;
 use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, LayoutUpdateReason, set_needs_layout_update};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -390,11 +388,9 @@ pub(crate) fn update_computed_properties(
     context.add_effect(main_thread, target, effect)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_effect_recompute_style(target: EntryNode<'_>, effect: RcRef<'_, AnimationEffectCell>) {
-    let (mut main_thread, _) = target.enter();
-    let effect = EffectHandle::retained_from_lent(effect);
-    AnimationUpdateContext::update(&mut main_thread, |main_thread, context| {
-        update_computed_properties(main_thread, &effect, context);
+/// Recomputes the style of the target of `effect`, which no longer applies as it did.
+pub(super) fn recompute_style(main_thread: &mut MainThread<'_>, effect: &EffectHandle) {
+    AnimationUpdateContext::update(main_thread, |main_thread, context| {
+        update_computed_properties(main_thread, effect, context);
     });
 }

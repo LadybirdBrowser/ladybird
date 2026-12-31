@@ -2793,7 +2793,6 @@ struct CompositorAnimationUpdatePass {
     GC::Ref<Document> document;
     Layout::BegunRead const& read;
     Layout::RustFFI::FfiViewportMapping viewport_mapping {};
-    GC::RootVector<Animations::AnimationRef> animations;
     // The target the keyframes of the compositor animation being built resolve their values against.
     Optional<Animations::RustFFI::FfiCompositorTarget> keyframe_target;
 
@@ -2862,10 +2861,6 @@ struct CompositorAnimationUpdatePass {
         pass.viewport_mapping = Painting::viewport_mapping(pass.document);
     }
 
-    static void keep_alive(void* context, Animations::RustFFI::AnimationCell const* animation)
-    {
-        Animations::web_animation_keep_alive_in(&of(context).animations, animation);
-    }
 };
 
 void const* CompositorAnimationUpdatePass::resolved_keyframe_value(void* context, u16 property_id, void const* declared_value)
@@ -3000,7 +2995,6 @@ void Document::update_compositor_animations(Layout::BegunRead const& read)
         .viewport_mapping = &pass.viewport_mapping,
         .force_dark_applies = navigable && navigable->force_dark_applies_to_active_document(),
         .time_origin = relevant_settings_object().time_origin(),
-        .keep_alive = CompositorAnimationUpdatePass::keep_alive,
         .layout_node = CompositorAnimationUpdatePass::layout_node,
         .set_retains_animated_content = CompositorAnimationUpdatePass::set_retains_animated_content,
         .prepare_compositor_animation = CompositorAnimationUpdatePass::prepare_compositor_animation,

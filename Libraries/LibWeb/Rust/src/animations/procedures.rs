@@ -15,7 +15,7 @@ use super::animation::{
 };
 use super::composite_order::{TreeOrder, composite_order};
 use super::effect::{EffectFlag, EffectHandle};
-use super::host_effects::{HostEffectKind, HostEffects, PlaybackEventType};
+use super::host_effects::{HostEffectKind, HostEffects, ObjectEffect, PlaybackEventType};
 use super::timeline::{TimelineCell, TimelineHandle};
 use super::timeline_state::{TimelineState, zero_time};
 use super::timing::{
@@ -408,7 +408,7 @@ impl Procedures<'_> {
             self.set_has_pending_pause_task(false);
 
             // 5. Resolve animation’s current ready promise with animation.
-            self.emit(HostEffectKind::ResolveReadyPromise);
+            self.emit(HostEffectKind::Object(ObjectEffect::ResolveReadyPromise));
         }
 
         // 3. Run the procedure to update an animation’s finished state for animation with the did seek flag set to
@@ -468,7 +468,7 @@ impl Procedures<'_> {
         if self.pending() {
             self.set_has_pending_play_task(false);
             self.set_has_pending_pause_task(false);
-            self.emit(HostEffectKind::ResolveReadyPromise);
+            self.emit(HostEffectKind::Object(ObjectEffect::ResolveReadyPromise));
         }
 
         // 11. Run the procedure to update an animation’s finished state for animation with the did seek flag set to
@@ -580,7 +580,7 @@ impl Procedures<'_> {
         // 6. If current finished state is false and animation’s current finished promise is already resolved, set
         //    animation’s current finished promise to a new promise in the relevant Realm of animation.
         if !current_finished_state && self.playback().is_finished {
-            self.emit(HostEffectKind::ReplaceFinishedPromise);
+            self.emit(HostEffectKind::Object(ObjectEffect::ReplaceFinishedPromise));
             self.update_playback(|playback| playback.is_finished = false);
         }
 
@@ -682,7 +682,7 @@ impl Procedures<'_> {
         }
 
         // 2. Resolve animation’s current finished promise object with animation.
-        self.emit(HostEffectKind::ResolveFinishedPromise);
+        self.emit(HostEffectKind::Object(ObjectEffect::ResolveFinishedPromise));
         self.update_playback(|playback| playback.is_finished = true);
 
         // 3. Create an AnimationPlaybackEvent, finishEvent.
@@ -702,12 +702,12 @@ impl Procedures<'_> {
         let timeline_time = self.timeline_time();
         let scheduled_timeline_time =
             self.convert_an_animation_time_to_timeline_time(Some(self.associated_effect_end()));
-        self.emit(HostEffectKind::QueuePlaybackEvent {
+        self.emit(HostEffectKind::Object(ObjectEffect::QueuePlaybackEvent {
             r#type: PlaybackEventType::Finish,
             current_time,
             timeline_time,
             scheduled_timeline_time,
-        });
+        }));
     }
 
     /// https://www.w3.org/TR/web-animations-1/#animation-time-to-timeline-time
@@ -754,7 +754,7 @@ impl Procedures<'_> {
         // 6. Set the [[PromiseIsHandled]] internal slot of animation’s current ready promise to true.
         // 7. Let animation’s current ready promise be the result of creating a new resolved Promise object with value
         //    animation in the relevant Realm of animation.
-        self.emit(HostEffectKind::RejectReadyPromise);
+        self.emit(HostEffectKind::Object(ObjectEffect::RejectReadyPromise));
     }
 
     /// https://www.w3.org/TR/web-animations-1/#cancel-an-animation
@@ -767,7 +767,7 @@ impl Procedures<'_> {
             // 2. Reject the current finished promise with a DOMException named "AbortError".
             // 3. Set the [[PromiseIsHandled]] internal slot of the current finished promise to true.
             // 4. Let current finished promise be a new promise in the relevant Realm of animation.
-            self.emit(HostEffectKind::RejectFinishedPromise);
+            self.emit(HostEffectKind::Object(ObjectEffect::RejectFinishedPromise));
             self.update_playback(|playback| playback.is_finished = false);
 
             // 5. Create an AnimationPlaybackEvent, cancelEvent.
@@ -785,12 +785,12 @@ impl Procedures<'_> {
             //     DOM manipulation task source.
             // NB: The host creates and queues the event.
             let timeline_time = self.timeline_time();
-            self.emit(HostEffectKind::QueuePlaybackEvent {
+            self.emit(HostEffectKind::Object(ObjectEffect::QueuePlaybackEvent {
                 r#type: PlaybackEventType::Cancel,
                 current_time: None,
                 timeline_time,
                 scheduled_timeline_time: timeline_time,
-            });
+            }));
         }
 
         // 2. Make animation’s hold time unresolved.
@@ -889,7 +889,7 @@ impl Procedures<'_> {
         }
 
         if should_resolve_ready_promise {
-            self.emit(HostEffectKind::ResolveReadyPromise);
+            self.emit(HostEffectKind::Object(ObjectEffect::ResolveReadyPromise));
         }
 
         // 8. Run the procedure to update an animation’s finished state for animation with the did seek flag set to
@@ -1022,7 +1022,7 @@ impl Procedures<'_> {
         // 11. If has pending ready promise is false, let animation’s current ready promise be a new promise in the
         //     relevant Realm of animation.
         if !has_pending_ready_promise {
-            self.emit(HostEffectKind::ReplaceReadyPromise);
+            self.emit(HostEffectKind::Object(ObjectEffect::ReplaceReadyPromise));
         }
 
         // 12. Schedule a task to run as soon as animation is ready. The task shall perform the following steps:
@@ -1108,7 +1108,7 @@ impl Procedures<'_> {
         // 9. If has pending ready promise is false, set animation’s current ready promise to a new promise in the
         //    relevant Realm of animation.
         if !has_pending_ready_promise {
-            self.emit(HostEffectKind::ReplaceReadyPromise);
+            self.emit(HostEffectKind::Object(ObjectEffect::ReplaceReadyPromise));
         }
 
         // 10. Schedule a task to be executed at the first possible moment where both of the following conditions are
@@ -1374,7 +1374,7 @@ impl Procedures<'_> {
         }
 
         // 4. Resolve animation’s current ready promise with animation.
-        self.emit(HostEffectKind::ResolveReadyPromise);
+        self.emit(HostEffectKind::Object(ObjectEffect::ResolveReadyPromise));
 
         // 5. Run the procedure to update an animation’s finished state for animation with the did seek flag set to
         //    false, and the synchronously notify flag set to false.
@@ -1444,7 +1444,7 @@ impl Procedures<'_> {
         self.set_start_time(None);
 
         // 5. Resolve animation’s current ready promise with animation.
-        self.emit(HostEffectKind::ResolveReadyPromise);
+        self.emit(HostEffectKind::Object(ObjectEffect::ResolveReadyPromise));
 
         // 6. Run the procedure to update an animation’s finished state for animation with the did seek flag set to
         //    false, and the synchronously notify flag set to false.
@@ -1744,7 +1744,7 @@ impl Procedures<'_> {
                 // AD-HOC: As the play procedure does, an animation that had no pending task waits on a new ready
                 //         promise for it. This matches other engines.
                 if !self.pending() {
-                    self.emit(HostEffectKind::ReplaceReadyPromise);
+                    self.emit(HostEffectKind::Object(ObjectEffect::ReplaceReadyPromise));
                 }
                 self.set_has_pending_play_task(true);
             }
@@ -2068,12 +2068,12 @@ impl Procedures<'_> {
         //   manipulation task source.
         // NB: The host creates and queues the event.
         let timeline_time = self.timeline_time();
-        self.emit(HostEffectKind::QueuePlaybackEvent {
+        self.emit(HostEffectKind::Object(ObjectEffect::QueuePlaybackEvent {
             r#type: PlaybackEventType::Remove,
             current_time: self.current_time(),
             timeline_time,
             scheduled_timeline_time: timeline_time,
-        });
+        }));
     }
 
     // NB: The procedures below run as script asks for them through the Animation interface. Script that changes the
@@ -2546,10 +2546,10 @@ mod tests {
             .filter_map(|(animation, kind)| {
                 matches!(
                     kind,
-                    HostEffectKind::QueuePlaybackEvent {
+                    HostEffectKind::Object(ObjectEffect::QueuePlaybackEvent {
                         r#type: PlaybackEventType::Remove,
                         ..
-                    }
+                    })
                 )
                 .then_some(animation)
             })

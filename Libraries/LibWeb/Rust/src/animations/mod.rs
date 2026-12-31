@@ -6,6 +6,7 @@
 
 //! Web Animations.
 
+pub(crate) mod animatable;
 pub(crate) mod animated_style_updates;
 pub(crate) mod animation;
 pub(crate) mod animation_effect;
