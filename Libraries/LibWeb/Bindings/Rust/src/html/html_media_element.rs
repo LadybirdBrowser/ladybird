@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::rc::Rc;
 
-use ak::Utf16String;
+use ak::{Generation, Utf16String};
 use libhttp_rust::header_list::{ExtractedHeaderListValues, ExtractedLength, HeaderListView};
 use libjs_rust::api::{Date, Object, Trace, Value, Vm};
 use libmedia_rust::media_support::MediaSupport;
@@ -162,7 +162,7 @@ pub(crate) const HOOKS: MediaElementOps = MediaElementOps {
 };
 
 /// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
-fn fetch_media_resource(element: &NodeCell, first_byte: u64, fetch_generation: u32) -> NonNull<c_void> {
+fn fetch_media_resource(element: &NodeCell, first_byte: u64, fetch_generation: Generation) -> NonNull<c_void> {
     let element = DomNode::from(element);
     let fetch_data = dom_bindings::media_remote_fetch_data(element.on_main_thread(), element.cell())
         .expect("the element fetches its media resource");
@@ -247,7 +247,7 @@ struct ProcessMediaResponse {
     #[gc(untraced)]
     first_byte: u64,
     #[gc(untraced)]
-    fetch_generation: u32,
+    fetch_generation: Generation,
 }
 
 impl ProcessResponse for ProcessMediaResponse {
@@ -270,7 +270,7 @@ struct ResponseBodySteps {
     #[gc(untraced)]
     first_byte: u64,
     #[gc(untraced)]
-    fetch_generation: u32,
+    fetch_generation: Generation,
     #[gc(untraced)]
     response_is_cors_cross_origin: bool,
     #[gc(untraced)]
@@ -327,7 +327,7 @@ fn process_media_response(
     element: DomNode,
     response: &CppResponseView,
     first_byte: u64,
-    fetch_generation: u32,
+    fetch_generation: Generation,
 ) {
     let Some(fetch_data) = dom_bindings::media_remote_fetch_data(element.on_main_thread(), element.cell()) else {
         return;

@@ -11,6 +11,7 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use ak::Generation;
 use ak::Utf16String;
 use libgc_api::visitor::EdgeStores;
 use libgc_api::{Trace, Visitor};
@@ -88,8 +89,8 @@ pub const IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET: u8 = 1 << 3;
 /// What an ImageContinuation continues with.
 #[derive(Clone)]
 pub struct ImageContinuationState {
-    /// The serial of the image request that a fetch is for, or 0.
-    pub(crate) image_request: u32,
+    /// The serial of the image request that a fetch is for, or Generation::NEVER.
+    pub(crate) image_request: Generation,
     /// What fetches the image of that request.
     pub shared_resource_request: Option<SharedResourceRequestRef>,
     /// The document that a fetch belongs to.
@@ -108,7 +109,7 @@ impl ImageContinuationState {
     /// A state with no strings and no request.
     pub(crate) fn new(update_the_image_data_count: u64, flags: u8) -> Self {
         Self {
-            image_request: 0,
+            image_request: Generation::NEVER,
             shared_resource_request: None,
             document: None,
             url: Utf16String::default(),

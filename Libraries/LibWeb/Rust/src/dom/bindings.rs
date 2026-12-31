@@ -6863,7 +6863,11 @@ pub fn media_remote_fetch_data(cx: impl OnMainThread, this: &NodeCell) -> Option
 }
 
 /// Whether `fetch_generation` names the latest fetch of the media resource of `this`, a media element.
-pub fn media_is_current_fetch_generation(cx: impl OnMainThread, this: &NodeCell, fetch_generation: u32) -> bool {
+pub fn media_is_current_fetch_generation(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    fetch_generation: ak::Generation,
+) -> bool {
     crate::html::media_data::is_current_fetch_generation(&node(cx, this), fetch_generation)
 }
 

@@ -1569,7 +1569,7 @@ impl<V: Version> RenderingContext<V> {
         // NB: GL refuses to change the program while transform feedback is active and not paused, or to one that was never
         //     linked.
         // FIXME: It also refuses a program that failed to link, which only the Compositor knows.
-        if program.is_none_or(|program| program.link_count() != 0)
+        if program.is_none_or(|program| program.was_linked())
             && !self.transform_feedback_activity(|activity| activity.is_active_and_unpaused())
         {
             self.set_current_program(program);

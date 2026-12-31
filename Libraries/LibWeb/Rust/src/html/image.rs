@@ -20,6 +20,7 @@ use crate::dom::entry_node::EntryNode;
 use crate::dom::layout_invalidation::mark_box;
 use crate::layout::tree_update_marks::FfiBoxMarks;
 use crate::stage::OnMainThread;
+use ak::{Generation, GenerationCounter};
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use std::collections::VecDeque;
@@ -96,7 +97,7 @@ pub(super) struct ImageCore {
     /// https://html.spec.whatwg.org/multipage/images.html#pending-request
     pending_request: RefCell<Option<Rc<ImageRequest>>>,
     /// The serial of the image request the core made last.
-    last_request_serial: Cell<u32>,
+    request_serial: GenerationCounter,
     /// The state of the crossorigin attribute, as C++'s HTML::CORSSettingAttribute has it.
     cors_setting: Cell<u8>,
     /// The IMAGE_* flags of the img element.
@@ -180,7 +181,7 @@ impl RustPayload for ImageCore {
             last_selected_source: RefCell::new(None),
             current_request: RefCell::new(None),
             pending_request: RefCell::new(None),
-            last_request_serial: Cell::new(0),
+            request_serial: GenerationCounter::new(),
             cors_setting: Cell::new(CORS_SETTING_NO_CORS),
             flags: Cell::new(0),
             recorded_box_kind: Cell::new(ElementBoxKind::Image as u8),
@@ -222,7 +223,7 @@ pub const CORS_SETTING_ANONYMOUS: u8 = 1;
 /// https://html.spec.whatwg.org/multipage/images.html#image-request
 pub(super) struct ImageRequest {
     /// Tells the request apart from the other requests of its img element, for what waits for it to change.
-    serial: u32,
+    serial: Generation,
     /// https://html.spec.whatwg.org/multipage/images.html#img-req-state
     /// An image request's state is initially unavailable. An IMAGE_REQUEST_STATE_*.
     state: Cell<u8>,
@@ -246,7 +247,7 @@ pub(super) struct ImageRequest {
 }
 
 impl ImageRequest {
-    fn serial(&self) -> u32 {
+    fn serial(&self) -> Generation {
         self.serial
     }
 
@@ -352,10 +353,9 @@ impl ImageCore {
 
     /// A new image request, with the current URL and the current pixel density it has initially.
     fn new_request(&self) -> Rc<ImageRequest> {
-        let serial = self.last_request_serial.get().wrapping_add(1).max(1);
-        self.last_request_serial.set(serial);
+        self.request_serial.advance();
         Rc::new(ImageRequest {
-            serial,
+            serial: self.request_serial.current(),
             state: Cell::new(IMAGE_REQUEST_STATE_UNAVAILABLE),
             current_url: RefCell::new(ak::Utf16String::default()),
             image_data: Cell::new(None),
@@ -401,8 +401,8 @@ impl ImageCore {
     }
 
     /// The current or pending request with the serial, if one of them has it.
-    fn request_with_serial(&self, serial: u32) -> Option<Rc<ImageRequest>> {
-        if serial == 0 {
+    fn request_with_serial(&self, serial: Generation) -> Option<Rc<ImageRequest>> {
+        if serial == Generation::NEVER {
             return None;
         }
         let current = self.current_request();
@@ -2189,7 +2189,7 @@ pub struct ImageDecodeFacts {
     /// An IMAGE_REQUEST_STATE_*.
     pub state: u8,
     /// Tells the current request apart from the requests the img element has after it.
-    pub serial: u32,
+    pub serial: Generation,
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-decode
@@ -2203,7 +2203,7 @@ pub fn image_decode_facts(cx: impl OnMainThread, img: &NodeCell) -> ImageDecodeF
         node_document_is_fully_active: is_fully_active(img.document()),
         has_lazy_load_resumption_steps: has_lazy_load_resumption_steps(img),
         state: core.current_request_state(),
-        serial: request.map_or(0, |request| request.serial()),
+        serial: request.map_or(Generation::NEVER, |request| request.serial()),
     }
 }
 
