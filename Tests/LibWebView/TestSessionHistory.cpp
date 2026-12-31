@@ -2338,3 +2338,25 @@ TEST_CASE(push_in_a_frame_of_a_document_before_the_current_step)
     histories.push(frame, named_entry(0, "f2"sv, document_f));
     EXPECT_EQ(histories.visits(), "0:a f1 | 1:c - | *2:a f2"sv);
 }
+
+TEST_CASE(navigation_api_entries_of_a_document_with_another_origin)
+{
+    FrameHistories histories;
+    histories.initialize({ named_entry(0, "a1"sv, document_a), named_entry(1, "a2"sv, document_a) }, { 0, 1 }, 1);
+    auto entry_count = [&](Web::HTML::HistoryEntryUpdates const& updates) {
+        return histories.history.get_session_history_entries_for_the_navigation_api(histories.top, 1, updates)->size();
+    };
+    auto& document_state = *histories.history.entry_at(1)->document_state;
+    EXPECT_EQ(&document_state, histories.history.entry_at(0)->document_state.ptr());
+    document_state.origin = parse_url("https://a.test/"sv).origin();
+    EXPECT_EQ(entry_count({}), 2uz);
+
+    Web::HTML::HistoryEntryUpdates updates;
+    updates.replacement_document_state = document_state.descriptor();
+    updates.replacement_document_state->id = allocate_test_ui_process_document_state_id();
+    updates.origin = document_state.origin;
+    EXPECT_EQ(entry_count(updates), 2uz);
+
+    updates.origin = parse_url("https://b.test/"sv).origin();
+    EXPECT_EQ(entry_count(updates), 1uz);
+}
