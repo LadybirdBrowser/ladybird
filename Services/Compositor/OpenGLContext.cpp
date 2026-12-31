@@ -538,11 +538,6 @@ OwnPtr<OpenGLContext> OpenGLContext::create_on_display(RefPtr<Gfx::SkiaBackendCo
         // WebGL has no client arrays. With them, ANGLE's GL backend shares a default vertex array between contexts.
         EGL_CONTEXT_CLIENT_ARRAYS_ENABLED_ANGLE,
         EGL_FALSE,
-#    ifdef USE_VULKAN_DMABUF_IMAGES
-        // we need GL_OES_EGL_image
-        EGL_EXTENSIONS_ENABLED_ANGLE,
-        EGL_TRUE,
-#    endif
         // NB: This has to stay the last attribute, since EGL_NONE ends the list.
         can_report_loss ? EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT : EGL_NONE,
         can_report_loss ? EGL_LOSE_CONTEXT_ON_RESET_EXT : EGL_NONE,
@@ -555,7 +550,7 @@ OwnPtr<OpenGLContext> OpenGLContext::create_on_display(RefPtr<Gfx::SkiaBackendCo
         return {};
     }
 
-#    ifdef USE_DIRECTX
+#    if defined(USE_DIRECTX) || defined(USE_VULKAN_DMABUF_IMAGES)
     if (!use_cpu_painting_surface) {
         eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context);
         // Drawing buffers are imported as EGL images, which a WebGL context leaves disabled.

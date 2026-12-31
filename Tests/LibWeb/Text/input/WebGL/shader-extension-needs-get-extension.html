@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const gl = document.createElement("canvas").getContext("webgl");
+        function compiles() {
+            const shader = gl.createShader(gl.FRAGMENT_SHADER);
+            gl.shaderSource(shader, `
+                #extension GL_OES_standard_derivatives : enable
+                precision mediump float;
+                void main() { gl_FragColor = vec4(dFdx(gl_FragCoord.x)); }
+            `);
+            gl.compileShader(shader);
+            return gl.getShaderParameter(shader, gl.COMPILE_STATUS);
+        }
+        println(`before getExtension: ${compiles()}`);
+        println(`supported: ${gl.getExtension("OES_standard_derivatives") !== null}`);
+        println(`after getExtension: ${compiles()}`);
+    });
+</script>

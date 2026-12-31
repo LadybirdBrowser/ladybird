@@ -1,0 +1,3 @@
+before getExtension: false
+supported: true
+after getExtension: true
