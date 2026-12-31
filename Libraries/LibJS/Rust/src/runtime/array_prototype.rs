@@ -39,6 +39,7 @@ use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, Propert
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
+use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 use crate::runtime::value::{
     DecimalDigits, PreferredType, append_number_to_string, is_strictly_equal, same_value_zero,
@@ -1247,6 +1248,15 @@ impl ArrayPrototype {
         // 3. Let separator be the implementation-defined list-separator String value appropriate for the host environment's current locale (such as ", ").
         let separator = Utf16View::Ascii(b",");
 
+        // OPTIMIZATION: With the builtin methods, a string's toLocaleString calls its
+        //               toString and returns the string itself. Such arrays join normally.
+        if let Some(array) = simple_dense_array(this_object, length)
+            && can_join_for_locale_string(vm, &array)
+            && let Some(result) = join_elements_without_running_code(vm, this_object, length, separator)
+        {
+            return Ok(Value::from_utf16_string(vm, result));
+        }
+
         // 4. Let R be the empty String.
         let mut builder = Utf16StringBuilder::new();
 
@@ -1837,6 +1847,26 @@ fn join_builder(length: u64, separator: Utf16View) -> Utf16StringBuilder {
     let element_capacity = length.min(1024) as usize * 8;
     let separator_capacity = length.saturating_sub(1).min(1024) as usize * separator.length_in_code_units().min(8);
     Utf16StringBuilder::with_capacity(element_capacity + separator_capacity)
+}
+
+fn can_join_for_locale_string(vm: &Vm, array: &Array) -> bool {
+    let is_string_or_empty = |value: &Value| value.is_string() || value.is_nullish() || value.is_empty();
+    // SAFETY: Checking the value tags cannot mutate the array.
+    if !unsafe { array.with_dense_elements(|values| values.iter().all(is_string_or_empty)) } {
+        return false;
+    }
+
+    let realm = vm.current_realm().expect("a builtin runs in a realm");
+    if !realm_watchpoints::string_objects_convert_to_their_string_data(vm, realm) {
+        return false;
+    }
+    // NB: Object.prototype.toLocaleString looks up toString in its own realm.
+    let method = realm
+        .string_prototype(vm)
+        .get_without_side_effects(vm, &NAMES.toLocaleString);
+    method.is_function()
+        && method.as_function().realm() == Some(realm)
+        && is_raw_native_function_running(vm, method.as_function(), object_prototype::TO_LOCALE_STRING_FUNCTION)
 }
 
 /// Array.prototype.join of `length` elements of an object with `separator`: the empty string if there are none, and
