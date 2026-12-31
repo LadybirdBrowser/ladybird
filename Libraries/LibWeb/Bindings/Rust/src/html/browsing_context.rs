@@ -14,6 +14,7 @@ use ak::Utf16FlyString;
 use libjs_rust::api::Vm;
 use liburl_rust::origin::Origin;
 use liburl_rust::{FfiOrigin, RustUrl};
+use libweb_html_tokenizer::parser::QuirksMode;
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::document::OriginList;
 use libweb_rust::dom::document_loading::populate;
@@ -349,6 +350,7 @@ unsafe fn create_a_new_browsing_context_and_document(
     let cell = document.cell();
     dom_bindings::set_document_content_type(main_thread, cell, Utf16FlyString::from_utf8("text/html"));
     document.set_origin(origin);
+    dom_bindings::set_document_mode(main_thread, cell, QuirksMode::Yes);
     // SAFETY: The document, the browsing context and the embedder are live.
     unsafe {
         web_dom_document_initialize_for_a_new_browsing_context(

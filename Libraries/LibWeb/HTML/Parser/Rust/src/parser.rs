@@ -42,12 +42,12 @@ pub enum RustFfiHtmlNamespace {
 
 const HTML_PARSER_DEBUG: bool = false;
 
-#[repr(C)]
+/// https://dom.spec.whatwg.org/#concept-document-mode
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RustFfiHtmlQuirksMode {
-    No = 0,
-    Limited = 1,
-    Yes = 2,
+pub enum QuirksMode {
+    No,
+    Limited,
+    Yes,
 }
 
 #[repr(C)]
@@ -186,7 +186,7 @@ pub struct ElementForToken<'a> {
 pub struct TreeHost {
     pub document_node: fn(&HostParser<'_>) -> TreeNode,
     pub document_html_element: fn(&HostParser<'_>) -> Option<TreeNode>,
-    pub set_document_quirks_mode: fn(&mut HostParser<'_>, mode: RustFfiHtmlQuirksMode),
+    pub set_document_quirks_mode: fn(&mut HostParser<'_>, mode: QuirksMode),
     pub document_is_iframe_srcdoc_document: fn(&HostParser<'_>) -> bool,
     pub create_document_type:
         fn(&mut HostParser<'_>, name: Utf16View<'_>, public_id: Utf16View<'_>, system_id: Utf16View<'_>) -> TreeNode,
@@ -391,7 +391,7 @@ struct FragmentParsingContext {
     root: TreeNode,
     root_insertion_target: TreeNode,
     context_element: StackNode,
-    document_quirks_mode: RustFfiHtmlQuirksMode,
+    document_quirks_mode: QuirksMode,
     allow_declarative_shadow_roots: bool,
     form_element: Option<TreeNode>,
 }
@@ -475,7 +475,7 @@ struct ParserState {
     stack_of_template_insertion_modes: Vec<InsertionMode>,
     insertion_mode: InsertionMode,
     original_insertion_mode: InsertionMode,
-    document_quirks_mode: RustFfiHtmlQuirksMode,
+    document_quirks_mode: QuirksMode,
     head_element: Option<TreeNode>,
     form_element: Option<TreeNode>,
     parsing_fragment: bool,
@@ -516,7 +516,7 @@ impl ParserState {
             stack_of_template_insertion_modes: Vec::new(),
             insertion_mode: InsertionMode::Initial,
             original_insertion_mode: InsertionMode::Initial,
-            document_quirks_mode: RustFfiHtmlQuirksMode::No,
+            document_quirks_mode: QuirksMode::No,
             head_element: None,
             form_element: None,
             parsing_fragment: false,
@@ -994,7 +994,7 @@ impl<'run> TreeBuilder<'run> {
         // mode flag is false, set the Document to quirks mode.
         if !self.document_is_iframe_srcdoc_document() {
             self.parse_error("anything else in initial insertion mode");
-            self.set_document_quirks_mode(RustFfiHtmlQuirksMode::Yes);
+            self.set_document_quirks_mode(QuirksMode::Yes);
         }
 
         // In any case, switch the insertion mode to "before html", then reprocess the token.
@@ -1788,7 +1788,7 @@ impl<'run> TreeBuilder<'run> {
         }
 
         if token.is_start_tag_named(tag_id!("table")) {
-            if self.document_quirks_mode != RustFfiHtmlQuirksMode::Yes && self.has_in_button_scope(tag_name!("p")) {
+            if self.document_quirks_mode != QuirksMode::Yes && self.has_in_button_scope(tag_name!("p")) {
                 self.close_a_p_element();
             }
             self.insert_html_element_for(token);
@@ -3392,13 +3392,13 @@ impl<'run> TreeBuilder<'run> {
     }
 
     // https://html.spec.whatwg.org/multipage/parsing.html#quirks-mode-doctypes
-    fn which_quirks_mode(&self, token: &Token) -> RustFfiHtmlQuirksMode {
+    fn which_quirks_mode(&self, token: &Token) -> QuirksMode {
         let doctype = token.doctype_data();
         if doctype.force_quirks {
-            return RustFfiHtmlQuirksMode::Yes;
+            return QuirksMode::Yes;
         }
         if doctype.name != "html" {
-            return RustFfiHtmlQuirksMode::Yes;
+            return QuirksMode::Yes;
         }
         let public_identifier = doctype.public_identifier.as_slice();
         let system_identifier = doctype.system_identifier.as_slice();
@@ -3407,29 +3407,29 @@ impl<'run> TreeBuilder<'run> {
             || public_identifier.eq_ignore_ascii_case("HTML")
             || system_identifier.eq_ignore_ascii_case("http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd")
         {
-            return RustFfiHtmlQuirksMode::Yes;
+            return QuirksMode::Yes;
         }
         if QUIRKS_PUBLIC_IDS
             .iter()
             .any(|public_id| public_identifier.starts_with_ignore_ascii_case(public_id))
         {
-            return RustFfiHtmlQuirksMode::Yes;
+            return QuirksMode::Yes;
         }
         if public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD HTML 4.01 Frameset//")
             || public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD HTML 4.01 Transitional//")
         {
             return if system_identifier.is_empty() {
-                RustFfiHtmlQuirksMode::Yes
+                QuirksMode::Yes
             } else {
-                RustFfiHtmlQuirksMode::Limited
+                QuirksMode::Limited
             };
         }
         if public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD XHTML 1.0 Frameset//")
             || public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD XHTML 1.0 Transitional//")
         {
-            return RustFfiHtmlQuirksMode::Limited;
+            return QuirksMode::Limited;
         }
-        RustFfiHtmlQuirksMode::No
+        QuirksMode::No
     }
 
     fn document_node(&self) -> TreeNode {
@@ -4126,7 +4126,7 @@ impl<'run> TreeBuilder<'run> {
         self.reset_the_insertion_mode_appropriately();
     }
 
-    fn set_document_quirks_mode(&mut self, mode: RustFfiHtmlQuirksMode) {
+    fn set_document_quirks_mode(&mut self, mode: QuirksMode) {
         self.document_quirks_mode = mode;
         (self.dom.set_document_quirks_mode)(&mut self.host, mode);
     }
@@ -6029,7 +6029,7 @@ pub struct FragmentToParse<'a> {
     pub context_namespace_uri: Option<Vec<u16>>,
     pub context_local_name: HtmlName,
     pub context_attributes: Vec<TreeAttribute<'a>>,
-    pub document_quirks_mode: RustFfiHtmlQuirksMode,
+    pub document_quirks_mode: QuirksMode,
     pub allow_declarative_shadow_roots: bool,
     pub form_element: Option<TreeNode>,
 }

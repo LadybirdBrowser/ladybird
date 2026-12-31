@@ -54,7 +54,7 @@ use crate::html::text_control::text_control_core;
 use crate::html::the_end::run_the_end_without_an_html_parser;
 use crate::namespace;
 use crate::stage::MainThread;
-use libweb_html_tokenizer::parser::RustFfiHtmlQuirksMode;
+use libweb_html_tokenizer::parser::QuirksMode;
 
 /// The interned string with the code units of `input` in `start..start + length`, which are lowercase ASCII letters,
 /// digits and hyphens.
@@ -556,7 +556,7 @@ pub(crate) fn try_parse_document(main_thread: &mut MainThread<'_>, document: Nod
 
     // NB: These are what creating the parser for a decoded string and running it would have set.
     set_document_encoding(document, "UTF-8");
-    set_document_mode(main_thread, document, RustFfiHtmlQuirksMode::Yes);
+    set_document_mode(main_thread, document, QuirksMode::Yes);
 
     let insert_html_element = |main_thread: &mut MainThread<'_>, parent: NodeRef, local_name: &str| {
         let local_name = ak::Utf16FlyString::from_utf8(local_name);

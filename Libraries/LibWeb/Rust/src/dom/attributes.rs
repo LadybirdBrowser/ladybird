@@ -1750,7 +1750,7 @@ impl SharedElementDataField {
     }
 
     /// Lets go of the lists. The elements that share one of them keep it.
-    pub(super) fn release(&self, main_thread: &mut MainThread<'_>) {
+    pub(crate) fn release(&self, main_thread: &mut MainThread<'_>) {
         let Some(shared) = self.0.take() else {
             return;
         };
@@ -1793,10 +1793,9 @@ pub(crate) fn shared_element_data(document: NodeRef) -> Rc<SharedElementDataOfDo
     shared
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_drop_shared_element_data(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    document.document_core().shared_element_data.release(&mut main_thread);
+/// Lets go of the attribute lists that new elements of `document` could share.
+pub(crate) fn drop_shared_element_data(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    document.document_core().shared_element_data.release(main_thread);
 }
 
 /// Shared initial attribute lists, indexed by a hash of the names and values of their attributes.

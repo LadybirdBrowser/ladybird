@@ -35,7 +35,6 @@ use super::node_core::{DOCUMENT_IS_HTML_DOCUMENT, DocumentLoadingFlag, NodeType}
 use super::node_objects;
 use super::node_ref::NodeRef;
 use super::node_ref::NullableNodeRef;
-use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
 use super::pre_insert::PreInsertValidity;
 use super::pre_insert::pre_insert;
@@ -61,20 +60,9 @@ use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::custom_element_registry::set_custom_element_registry_of_document;
 use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
 use crate::html::html_or_svg_element;
+use crate::html::parser::set_document_mode;
 use crate::namespace;
 use crate::stage::MainThread;
-
-unsafe extern "C" {
-    /// Sets the mode of the document `copy` to that of the document `node`.
-    fn web_dom_document_copy_mode(copy: RawNodeRef, node: RawNodeRef);
-}
-
-/// Gives the document `copy` the mode of the document `node`.
-/// https://dom.spec.whatwg.org/#concept-document-mode
-pub(crate) fn copy_document_mode(_: &mut MainThread<'_>, copy: NodeRef, node: NodeRef) {
-    // SAFETY: The documents are live.
-    unsafe { web_dom_document_copy_mode(copy, node) };
-}
 
 /// Whether the children of `node`, which is cloned with the fallback registry of the scope where
 /// `uses_fallback_registry` says so, are cloned with it too, as childFallbackRegistry of step 5 says.
@@ -201,7 +189,7 @@ fn clone_single_document(main_thread: &mut MainThread<'_>, document: NodeRef, no
     if is_html_document {
         core.add_flags(DOCUMENT_IS_HTML_DOCUMENT);
     }
-    copy_document_mode(main_thread, copy, node);
+    set_document_mode(main_thread, copy, source.mode());
     core.set_loading_flag(
         DocumentLoadingFlag::AllowDeclarativeShadowRoots,
         source.has_loading_flag(DocumentLoadingFlag::AllowDeclarativeShadowRoots),

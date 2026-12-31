@@ -20,6 +20,7 @@ use libhttp_rust::header_list::HeaderList;
 use libjs_rust::api::{Trace, Value, Vm};
 use liburl_rust::Url;
 use liburl_rust::url::ExcludeFragment;
+use libweb_html_tokenizer::parser::QuirksMode;
 use libweb_rust::dom::bindings::{self as dom_bindings, DocumentParser};
 use libweb_rust::dom::document_loading::{
     MediaDocumentKind, XmlScriptingSupport, decode_xml, determine_xml_encoding, parse_xml_document, populate,
@@ -337,7 +338,7 @@ fn load_text_document(vm: &Vm, document: &CppDocument, navigation_params: &CppNa
     set_navigation_parser_is_pending(vm, document, true);
 
     // 3. Set document's mode to "no-quirks".
-    dom_bindings::set_document_to_no_quirks_mode(on_main_thread(vm), document.cell());
+    dom_bindings::set_document_mode(on_main_thread(vm), document.cell(), QuirksMode::No);
 
     // 4. Create an HTML parser and associate it with the document. Act as if the tokenizer had emitted a start tag token
     //    with the tag name "pre" followed by a single U+000A LINE FEED (LF) character, and switch the HTML parser's tokenizer
@@ -464,7 +465,7 @@ fn load_media_document(vm: &Vm, document: &CppDocument, navigation_params: &CppN
     //    navigationParams.
 
     // 2. Set document's mode to "no-quirks".
-    dom_bindings::set_document_to_no_quirks_mode(on_main_thread(vm), document.cell());
+    dom_bindings::set_document_mode(on_main_thread(vm), document.cell(), QuirksMode::No);
 
     // Steps 3 to 6 populate the document.
     let essence = r#type.essence();
