@@ -588,6 +588,8 @@ private:
     int m_vertical_tabs_toggle_to_width { 0 };
     // The page starts out under a sidebar that was expanded on hover, rather than beside it.
     int m_vertical_tabs_toggle_from_layout_width { 0 };
+    // How far from open the sidebar was.
+    qreal m_vertical_tabs_toggle_from_collapsedness { 0 };
     bool m_vertical_tabs_toggling { false };
     bool m_vertical_tabs_collapse_pending { false };
     // Hiding the sidebar, or showing it again, slides it past the window's edge, and the page takes the room it leaves.
