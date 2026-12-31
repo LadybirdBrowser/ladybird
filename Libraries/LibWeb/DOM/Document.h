@@ -200,9 +200,6 @@ public:
     Optional<URL::URL> get_the_base_url() const;
     // Lent until the document changes its URL.
     StringView serialized_url() const;
-    // Lent until the document base URL changes.
-    StringView serialized_base_url() const;
-    // What a hover of the render clock tells the page the link it is over with.
 
     URL::Origin origin() const;
     void set_origin(URL::Origin const& origin);

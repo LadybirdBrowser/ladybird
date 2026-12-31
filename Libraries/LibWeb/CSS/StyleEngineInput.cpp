@@ -30,23 +30,6 @@ static DOM::Document& document_of(DOM::Node const* document)
     return const_cast<DOM::Document&>(as<DOM::Document>(*document));
 }
 
-void StyleEngineFFI::web_css_font_computer_step(DOM::Node const* document, FontComputerStep step)
-{
-    auto const& font_computer = document_of(document).font_computer();
-    switch (step) {
-    case FontComputerStep::Publish:
-        web_css_font_computer_publish(font_computer);
-        return;
-    case FontComputerStep::TakeInResolutionsAgainstOlderTables:
-        web_css_font_computer_take_in_resolutions_against_older_tables(font_computer);
-        return;
-    case FontComputerStep::DidEndFlownStyleDrain:
-        web_css_font_computer_did_end_flown_style_drain(font_computer);
-        return;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 void const* StyleEngineFFI::web_css_style_engine_host(DOM::Node const* document)
 {
     return document_of(document).style_computer().style_engine().host();

@@ -49,6 +49,7 @@ use crate::render_state::BegunRead;
 use crate::stage::MainThread;
 use ak::Utf16FlyString;
 use libgfx_rust::Color;
+use smallvec::SmallVec;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -340,18 +341,12 @@ fn page_is_dark(document: NodeRef, read: &BegunRead, preferred: u8) -> bool {
     known.get() == PageDarkness::Dark
 }
 
-/// Writes the PreferredColorScheme codes of the color schemes `document` supports, each once and in order, and answers
-/// whether it has a list of them.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_supported_color_scheme_codes(
-    document: EntryNode<'_>,
-    codes: &mut [u8; 4],
-    count: &mut u8,
-) -> bool {
-    let (_, document) = document.enter();
+/// The PreferredColorScheme codes of the color schemes `document` supports, each once and in order, where it has a list
+/// of them.
+pub(super) fn supported_color_scheme_codes(document: NodeRef) -> Option<SmallVec<[u8; 2]>> {
     let schemes = style_of(&document).supported_color_schemes.borrow();
-    *count = 0;
-    for scheme in schemes.iter().flatten() {
+    let mut codes = SmallVec::new();
+    for scheme in schemes.as_ref()? {
         let name = scheme.as_units();
         let code = if name.eq_ignore_ascii_case("light") {
             LIGHT
@@ -360,12 +355,11 @@ pub extern "C" fn style_engine_supported_color_scheme_codes(
         } else {
             continue;
         };
-        if !codes[..usize::from(*count)].contains(&code) {
-            codes[usize::from(*count)] = code;
-            *count += 1;
+        if !codes.contains(&code) {
+            codes.push(code);
         }
     }
-    schemes.is_some()
+    Some(codes)
 }
 
 fn has_matching_dark_color_scheme_query(document: NodeRef) -> bool {

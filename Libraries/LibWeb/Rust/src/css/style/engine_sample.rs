@@ -730,32 +730,15 @@ impl super::StyleEngine {
         });
         let inheritance_parent_record = inheritance_parent.and_then(|parent| self.held_record(parent)).cloned();
         let inputs = &self.document_style_computation_inputs;
-        let environment = FfiStyleComputationEnvironment {
-            // SAFETY: As the host's value-initialized input, which an animation sample does not read.
-            box_type_input: unsafe { std::mem::zeroed() },
-            color_scheme_input: FfiEffectiveColorSchemeInput {
+        let environment = FfiStyleComputationEnvironment::outside_an_element(
+            FfiEffectiveColorSchemeInput {
                 preferred_color_scheme: inputs.preferred_color_scheme,
                 has_document_supported_schemes: inputs.has_document_supported_schemes,
                 document_supported_scheme_codes: inputs.document_supported_scheme_codes.as_ptr(),
                 document_supported_scheme_count: usize::from(inputs.document_supported_scheme_count),
             },
-            is_th_element: false,
-            has_new_font_size: false,
-            new_font_size_includes_cascaded_value: false,
-            has_tree_counting_context: false,
-            sibling_count: 0,
-            sibling_index: 0,
-            random_base_values: std::ptr::null(),
-            random_base_value_count: 0,
-            document_base_url: std::ptr::null(),
-            document_base_url_length: 0,
-            style_sheet_resource_contexts: std::ptr::null(),
-            style_sheet_resource_context_count: 0,
-            device_pixels_per_css_pixel: inputs.device_pixels_per_css_pixel,
-            initial_font_size_raw: inputs.initial_font_size_raw,
-            default_font_size_raw: inputs.default_font_size_raw,
-            root_effective_zoom: 0.0,
-        };
+            inputs.device_pixels_per_css_pixel,
+        );
         let input = AnimationSampleInput {
             record_dependencies: true,
             style_node: node.raw(),

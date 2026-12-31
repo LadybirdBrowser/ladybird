@@ -47,12 +47,9 @@ pub(super) fn hosted_engine() -> StyleEngine {
     engine.share_the_process_style_for_test();
     engine.host.font_resolver = Some(FontResolverHost::answering_with(resolve_font));
     engine.retained.font_resolution = Some(Default::default());
-    // NB: CSS pixels count in 64ths of a pixel raw.
     engine.retained.document_style_computation_inputs = FfiDocumentStyleComputationInputs {
         viewport_width: 800.0,
         viewport_height: 600.0,
-        initial_font_size_raw: 16 << 6,
-        default_font_size_raw: 16 << 6,
         device_pixels_per_css_pixel: 1.0,
         ..Default::default()
     };

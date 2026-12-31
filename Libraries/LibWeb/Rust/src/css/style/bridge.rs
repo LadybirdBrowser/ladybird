@@ -225,8 +225,6 @@ pub struct FfiDocumentStyleComputationInputs {
     pub in_quirks_mode: bool,
     pub viewport_width: f64,
     pub viewport_height: f64,
-    pub initial_font_size_raw: i32,
-    pub default_font_size_raw: i32,
     pub device_pixels_per_css_pixel: f64,
     pub font_environment_generation: u64,
     /// The page's preferred color scheme and the document's supported schemes, as
@@ -315,8 +313,6 @@ impl Default for FfiDocumentStyleComputationInputs {
             in_quirks_mode: false,
             viewport_width: 0.0,
             viewport_height: 0.0,
-            initial_font_size_raw: 0,
-            default_font_size_raw: 0,
             device_pixels_per_css_pixel: 0.0,
             font_environment_generation: 0,
             preferred_color_scheme: 0,

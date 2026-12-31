@@ -19,6 +19,7 @@ use crate::css::computed_values::{
     GroupValueLayout, GroupValues, GroupValuesWriter, StyleGroupMasks, font_group_carries_longhand,
 };
 use crate::css::style::input_types::StyleEnvironment;
+use crate::css::style::style_computer::DEFAULT_USER_FONT_SIZE;
 use crate::css::style_compute::{FfiFontMetrics, FfiLengthResolutionContext, RootFontReads};
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 pub use libweb_css_parser::css::style::pipeline::compute::*;
@@ -989,9 +990,7 @@ impl RetainedState {
                     FfiLengthResolutionContext::new(inputs.viewport_size(), initial, initial, true)
                 }
             };
-            let parentless_font_size = parent_view
-                .is_none()
-                .then(|| crate::css::css_pixels::CssPixels::from_raw(inputs.initial_font_size_raw));
+            let parentless_font_size = parent_view.is_none().then_some(DEFAULT_USER_FONT_SIZE);
             let scheme = u8::try_from(writer.effective_color_scheme()).ok();
             // The font longhands compute against the parent's font, line-height against the
             // element's own font, and the other values against the element's own font and line
@@ -1007,7 +1006,7 @@ impl RetainedState {
                             .filter(|&&(property, _)| (property == prop::LINE_HEIGHT) == line_height)
                             .map(|(property, value)| (*property, &**value)),
                         length,
-                        inputs.default_font_size_raw,
+                        DEFAULT_USER_FONT_SIZE.raw_value(),
                         parentless_font_size,
                     )
                 };

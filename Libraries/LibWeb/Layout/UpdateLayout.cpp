@@ -57,11 +57,6 @@ RustFFI::FfiLayoutUpdateHostFacts RustFFI::web_dom_document_layout_update_host_f
     };
 }
 
-u64 RustFFI::web_dom_document_intern_style(DOM::Node* document, BegunRead const* read)
-{
-    return as<DOM::Document>(*document).style_computer().intern_document_style(*read).value();
-}
-
 }
 
 namespace Web::DOM {

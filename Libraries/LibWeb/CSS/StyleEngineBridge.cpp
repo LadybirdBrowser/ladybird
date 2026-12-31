@@ -125,20 +125,6 @@ bool StyleEngine::has_recorded_input() const
     return StyleEngineFFI::style_engine_has_recorded_input(host());
 }
 
-void StyleEngineFFI::web_css_fill_document_computation_inputs(DOM::Node const* document_node, FfiDocumentStyleComputationInputs* inputs)
-{
-    auto const& document = as<DOM::Document>(*document_node);
-    auto document_base_url = document.serialized_base_url();
-    inputs->initial_font_size_raw = InitialValues::font_size().raw_value();
-    inputs->default_font_size_raw = StyleComputer::default_user_font_size().raw_value();
-    inputs->device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel_for_style();
-    inputs->font_environment_generation = web_css_font_computer_environment_generation(document.font_computer());
-    inputs->preferred_color_scheme = static_cast<u8>(to_underlying(document.page().preferred_color_scheme()));
-    inputs->document_base_url = reinterpret_cast<FfiHostHandle>(document_base_url.bytes().data());
-    inputs->document_base_url_length = document_base_url.bytes().size();
-    inputs->has_document_supported_schemes = style_engine_supported_color_scheme_codes(&document, &inputs->document_supported_scheme_codes, &inputs->document_supported_scheme_count);
-}
-
 bool StyleEngine::has_pending_transaction(Layout::BegunRead const& read) const
 {
     return StyleEngineFFI::rust_css_has_pending_style_transaction(&m_style_computer->document(), &read);

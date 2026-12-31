@@ -146,44 +146,9 @@ Optional<Utf16String> StyleComputer::user_agent_style_sheet_source(Utf16View nam
     return {};
 }
 
-static ComputedValuesFFI::FfiEffectiveColorSchemeInput color_scheme_input_of(DOM::Document const& document, u8 (&supported_scheme_codes)[4])
+u8 StyleEngineFFI::web_css_preferred_color_scheme(DOM::Node const* document)
 {
-    u8 supported_scheme_count = 0;
-    auto has_supported_schemes = StyleEngineFFI::style_engine_supported_color_scheme_codes(&document, &supported_scheme_codes, &supported_scheme_count);
-    return {
-        .preferred_color_scheme = static_cast<u8>(to_underlying(document.page().preferred_color_scheme())),
-        .has_document_supported_schemes = has_supported_schemes,
-        .document_supported_scheme_codes = supported_scheme_codes,
-        .document_supported_scheme_count = supported_scheme_count,
-    };
-}
-
-void StyleEngineFFI::web_css_with_style_computation_environment(DOM::Node const* document_node, void* context, void (*run)(void*, ComputedValuesFFI::FfiStyleComputationEnvironment const*))
-{
-    auto const& document = as<DOM::Document>(*document_node);
-    u8 supported_scheme_codes[4] {};
-    auto document_base_url_bytes = document.serialized_base_url().bytes();
-    ComputedValuesFFI::FfiStyleComputationEnvironment const environment {
-        .box_type_input = {},
-        .color_scheme_input = color_scheme_input_of(document, supported_scheme_codes),
-        .is_th_element = false,
-        .has_new_font_size = false,
-        .new_font_size_includes_cascaded_value = false,
-        .has_tree_counting_context = false,
-        .sibling_count = 0,
-        .sibling_index = 0,
-        .random_base_values = nullptr,
-        .random_base_value_count = 0,
-        .document_base_url = document_base_url_bytes.data(),
-        .document_base_url_length = document_base_url_bytes.size(),
-        .style_sheet_resource_contexts = nullptr,
-        .style_sheet_resource_context_count = 0,
-        .device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel_for_style(),
-        .initial_font_size_raw = InitialValues::font_size().raw_value(),
-        .default_font_size_raw = StyleComputer::default_user_font_size().raw_value(),
-        .root_effective_zoom = 0,
-    };
-    run(context, &environment);
+    return to_underlying(as<DOM::Document>(*document).page().preferred_color_scheme());
 }
 
 u64 StyleEngineFFI::web_css_timeline_declarations_generation(DOM::Node const* document)
@@ -195,28 +160,6 @@ bool StyleEngineFFI::web_css_is_in_rendering_update(DOM::Node const* document)
 {
     auto const& event_loop = HTML::main_thread_event_loop();
     return event_loop.running_rendering_task() || event_loop.has_rendering_update_in_flight_of(as<DOM::Document>(*document));
-}
-
-CSSPixels StyleComputer::default_user_font_size()
-{
-    // FIXME: This value should be configurable by the user.
-    return 16;
-}
-
-StyleRecordID StyleComputer::intern_document_style(Layout::BegunRead const& read) const
-{
-    u8 supported_scheme_codes[4] {};
-    ComputedValuesFFI::FfiDocumentLonghandInput const input {
-        .color_scheme_input = color_scheme_input_of(document(), supported_scheme_codes),
-        .device_pixels_per_css_pixel = m_document->page().client().device_pixels_per_css_pixel_for_style(),
-        .initial_font_size_raw = InitialValues::font_size().raw_value(),
-        .default_font_size_raw = default_user_font_size().raw_value(),
-    };
-    if (auto record = ComputedValuesFFI::rust_intern_document_style(m_style_engine.host(), &read, &input, document().style_node_id().value()))
-        return StyleRecordID { record };
-    // The engine resolves the document style's font, so a document never styled gives it its fonts first.
-    web_css_font_computer_publish(document().font_computer());
-    return StyleRecordID { ComputedValuesFFI::rust_intern_document_style(m_style_engine.host(), &read, &input, document().style_node_id().value()) };
 }
 
 // The FontStyleKeyword discriminants cross the boundary as the mapped keyword code; pin them.

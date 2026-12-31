@@ -17,6 +17,7 @@ use super::engine_calls::{
     has_pending_transaction, note_style_update_for_scratch_trim, publish_stale_rule_caches,
     record_deferred_validity_states, row_holds_attribute, style_engine_has_recorded_input, with_engine,
 };
+use super::font_computer::font_computer_hooks;
 use super::host_atoms;
 use super::input_types::StateFact;
 use super::sheet_input::host_of;
@@ -31,7 +32,6 @@ use crate::dom::cssom_view::forced_read;
 use crate::dom::element::as_element;
 use crate::dom::element_style::restyle_children_changed_beside_flown_transaction;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::slots::assign_slottables_of_document_if_needed;
@@ -41,26 +41,6 @@ use crate::painting::ffi::FfiFlightBlocker;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use std::time::Instant;
-
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FontComputerStep {
-    /// Gives the engine the table and the cascades, where they moved since it was last given them.
-    Publish,
-    /// Takes in the fonts passes resolved against a table older than the document's.
-    TakeInResolutionsAgainstOlderTables,
-    /// Has the elements whose styles use a font that resolves differently since the transaction flew styled again.
-    DidEndFlownStyleDrain,
-}
-
-unsafe extern "C" {
-    fn web_css_font_computer_step(document: &NodeCell, step: FontComputerStep);
-}
-
-fn font_computer_step(_: &mut MainThread<'_>, document: NodeRef, step: FontComputerStep) {
-    // SAFETY: The document is live, and the call is made on the main thread.
-    unsafe { web_css_font_computer_step(document.cell(), step) };
-}
 
 pub(super) struct StyleTransactionTimings {
     pub(super) submission_microseconds: u64,
@@ -184,9 +164,9 @@ pub(super) fn run(
 ) -> StyleTransactionTimings {
     let submission_started_at = Instant::now();
     submit_recorded_input(main_thread, document);
-    let inputs = gather_computation_inputs(document);
+    let inputs = gather_computation_inputs(main_thread, document);
     let bridge_started_at = Instant::now();
-    font_computer_step(main_thread, document, FontComputerStep::Publish);
+    (font_computer_hooks(main_thread).publish)(document.cell());
     // SAFETY: Nothing changed the document since the inputs were gathered.
     unsafe { style_job::run_style_job(host_of(document), read, root, inputs.inputs) };
     note_style_update_for_scratch_trim(document);
@@ -234,18 +214,14 @@ fn queue_changes_that_waited_for_flown_drain(main_thread: &mut MainThread<'_>, d
     // counted again.
     restyle_children_changed_beside_flown_transaction(main_thread, document);
     // So are the elements whose styles use a font that resolves differently since the transaction flew.
-    font_computer_step(main_thread, document, FontComputerStep::DidEndFlownStyleDrain);
+    (font_computer_hooks(main_thread).did_end_flown_style_drain)(document.cell());
 }
 
 /// Takes in the fonts passes resolved against a table older than that of `document`. Those of a transaction that flew
 /// wait for the end of its drain, as what was written beside it does; a drain's own later passes publish the newer table
 /// ahead of that.
 pub(super) fn take_in_fonts_resolved_against_older_tables(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    font_computer_step(
-        main_thread,
-        document,
-        FontComputerStep::TakeInResolutionsAgainstOlderTables,
-    );
+    (font_computer_hooks(main_thread).take_in_resolutions_against_older_tables)(document.cell());
 }
 
 /// Lets the pending transaction of `document` under `root`, its document element, fly beside the event loop where
@@ -258,8 +234,8 @@ pub(super) fn let_fly(
 ) -> bool {
     let host = host_of(document);
     submit_recorded_input(main_thread, document);
-    let inputs = gather_computation_inputs(document);
-    font_computer_step(main_thread, document, FontComputerStep::Publish);
+    let inputs = gather_computation_inputs(main_thread, document);
+    (font_computer_hooks(main_thread).publish)(document.cell());
     // The reactions are read inside the style record view epoch the transaction is taken in, which stays open until
     // drain_flown() takes them.
     style_engine_begin_style_record_view_epoch(host);
@@ -339,12 +315,4 @@ pub(super) fn flush_deferred(main_thread: &mut MainThread<'_>, document: NodeRef
 pub extern "C" fn rust_css_flush_deferred_style_change_event(document: EntryNode<'_>) {
     let (mut main_thread, document) = document.enter();
     flush_deferred(&mut main_thread, document);
-}
-
-#[cfg(test)]
-mod ffi_test_stubs {
-    use super::*;
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_font_computer_step(_: &NodeCell, _: FontComputerStep) {}
 }
