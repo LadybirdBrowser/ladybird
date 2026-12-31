@@ -15,6 +15,7 @@ pub mod bindings_api;
 pub(crate) mod clock_plan;
 pub(crate) mod commit_styles;
 pub(crate) mod composite_order;
+pub(crate) mod compositor_timers;
 pub(crate) mod compositor_update;
 pub(crate) mod css_events;
 pub(crate) mod document_animations;

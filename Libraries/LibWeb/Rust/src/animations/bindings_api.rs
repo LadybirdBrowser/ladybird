@@ -64,6 +64,10 @@ pub fn force_visual_context_tree_rebuild_on_next_compositor_animation_update_for
 }
 
 pub use super::commit_styles::{CommitStylesError, CommittedStyles, commit_computed_styles};
+pub use super::compositor_timers::{
+    arm_compositor_animation_timers_for_testing, armed_compositor_animation_timers,
+    fire_compositor_animation_wakeup_for_testing,
+};
 pub use super::keyframes::CompositeOperationOrAuto;
 pub use crate::css::animation::FfiCompositeOperation as CompositeOperation;
 pub use libcompositing_rust::animation_timing::{AnimationPlayState, AnimationReplaceState};

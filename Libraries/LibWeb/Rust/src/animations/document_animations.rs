@@ -15,6 +15,7 @@ use libgc_api::{Trace, Visitor};
 
 use super::animated_style_updates::AnimatedStyleUpdates;
 use super::animation::{AnimationCell, AnimationHandle, AnimationKind, WaitsForUpdate, WeakAnimationSet};
+use super::compositor_timers::CompositorAnimationTimers;
 use super::compositor_update::{ForcedCompositorFrames, request_observation_sample, set_needs_animated_style_update};
 use super::effect::{AnimationEffectCell, EffectFlag, EffectHandle, WeakEffectSet};
 use super::named_timelines::NamedTimelines;
@@ -86,6 +87,7 @@ pub struct DocumentAnimations {
     /// The animations that a rendering update left as they are, since they are in skipped contents.
     pub(crate) held_in_skipped_contents: WeakAnimationSet,
     pub(super) style_updates: Rc<AnimatedStyleUpdates>,
+    pub(super) compositor_timers: Rc<CompositorAnimationTimers>,
     pub(crate) last_frame_timestamp: Option<f64>,
     /// The effects whose animated style the next animated style update samples.
     needing_animated_style_update: WeakEffectSet,

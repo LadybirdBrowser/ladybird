@@ -1730,6 +1730,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/animations/animation_effect.rs"),
             manifest_dir.join("src/animations/animation_frame.rs"),
             manifest_dir.join("src/animations/effect.rs"),
+            manifest_dir.join("src/animations/compositor_timers.rs"),
             manifest_dir.join("src/animations/compositor_update.rs"),
             manifest_dir.join("src/animations/document_animations.rs"),
             manifest_dir.join("src/animations/element_animations.rs"),

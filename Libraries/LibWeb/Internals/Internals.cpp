@@ -1255,7 +1255,6 @@ GC::ForeignCell* web_internals_dispatch_pointer_input(DOM::Document&, WebDriver:
 void web_internals_send_key_input_through_ui_process(DOM::Document&, WebDriver::KeyInput const&);
 void web_internals_hold_next_frame(bool layout);
 u64 web_internals_wheel_event_listener_state_generation(HTML::Window&);
-void web_internals_compositor_animation_timers(HTML::Window&, bool* wakeup_is_armed, bool* observation_is_armed);
 void web_internals_for_each_active_document_of_frames(HTML::Window&, void* context, void (*append)(void* context, DOM::Document&));
 FlatPtr web_internals_last_frame_presented_by(GC::Cell& document);
 FlatPtr web_internals_display_list_window_scroll_positions(GC::Cell& document);
@@ -1263,8 +1262,6 @@ bool web_internals_last_frame_keyboard_scroll_state_is_current(HTML::Window&);
 void web_internals_release_held_frame();
 bool web_internals_rendering_update_holds_tasks_of(GC::Cell& document);
 bool web_internals_run_empty_animation_style_update_for_testing(HTML::Window&);
-void web_internals_arm_compositor_animation_timers_for_testing(HTML::Window&);
-void web_internals_fire_compositor_animation_wakeup_for_testing(HTML::Window&, double frame_time_ms);
 void web_internals_request_reentrant_animation_style_flush_for_testing(HTML::Window&, GC::Cell& node);
 void web_internals_request_full_layout_tree_update(HTML::Window&);
 void web_internals_did_finish_test(HTML::Window&, FlatPtr text);
@@ -1855,13 +1852,6 @@ u64 web_internals_wheel_event_listener_state_generation(HTML::Window& window)
     return window.associated_document().wheel_event_listener_state_generation();
 }
 
-void web_internals_compositor_animation_timers(HTML::Window& window, bool* wakeup_is_armed, bool* observation_is_armed)
-{
-    auto const& document = window.associated_document();
-    *wakeup_is_armed = document.compositor_animation_wakeup_timer_is_active();
-    *observation_is_armed = document.compositor_animation_observation_timer_is_active();
-}
-
 void web_internals_for_each_active_document_of_frames(HTML::Window& window, void* context, void (*append)(void* context, DOM::Document&))
 {
     for (auto const& navigable : window.associated_document().inclusive_descendant_navigables()) {
@@ -1911,16 +1901,6 @@ bool web_internals_rendering_update_holds_tasks_of(GC::Cell& document)
 bool web_internals_run_empty_animation_style_update_for_testing(HTML::Window& window)
 {
     return Animations::RustFFI::animations_document_run_empty_animation_style_update_for_testing(&window.associated_document());
-}
-
-void web_internals_arm_compositor_animation_timers_for_testing(HTML::Window& window)
-{
-    window.associated_document().arm_compositor_animation_timers_for_testing();
-}
-
-void web_internals_fire_compositor_animation_wakeup_for_testing(HTML::Window& window, double frame_time_ms)
-{
-    window.associated_document().fire_compositor_animation_wakeup_for_testing(frame_time_ms);
 }
 
 void web_internals_request_reentrant_animation_style_flush_for_testing(HTML::Window&, GC::Cell& node)

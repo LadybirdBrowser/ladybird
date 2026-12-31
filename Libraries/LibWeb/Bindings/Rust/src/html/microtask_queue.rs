@@ -56,13 +56,6 @@ unsafe extern "C" {
 
     /// The responsible document of the settings object if it is a decoded SVG document, and otherwise null.
     fn web_html_decoded_svg_responsible_document(settings_object: *mut c_void) -> *mut c_void;
-
-    /// Runs the steps with the context while the decoded SVG document is the one whose window runs script.
-    fn web_html_run_in_decoded_svg_document(
-        document: *mut c_void,
-        context: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void),
-    );
 }
 
 /// What the microtask checkpoint reads and writes of the C++ event loop, HTML::MicrotaskCheckpointState, which shares
@@ -182,20 +175,12 @@ pub(crate) fn did_reject_promise_without_handler(vm: &Vm) {
 }
 
 /// Runs the steps in the decoded SVG document if there is one, as a task with that document does.
-pub(crate) fn run_in_decoded_svg_document<F: FnOnce()>(decoded_svg_document: Option<&CppCell>, steps: F) {
-    unsafe extern "C" fn run_steps<F: FnOnce()>(context: *mut c_void) {
-        // SAFETY: The context is the steps, which outlive the call.
-        let steps = unsafe { &mut *context.cast::<Option<F>>() };
-        steps.take().expect("LibWeb runs the steps once")();
+pub(crate) fn run_in_decoded_svg_document(decoded_svg_document: Option<&CppCell>, steps: impl FnOnce()) {
+    match decoded_svg_document {
+        // SAFETY: The document is live.
+        Some(document) => unsafe { libweb_rust::run_in_decoded_svg_document(document.non_null(), steps) },
+        None => steps(),
     }
-
-    let Some(document) = decoded_svg_document else {
-        steps();
-        return;
-    };
-    let mut context = Some(steps);
-    // SAFETY: The document is live, and the context outlives the call, which runs the steps once.
-    unsafe { web_html_run_in_decoded_svg_document(document.as_ptr(), (&raw mut context).cast(), run_steps::<F>) };
 }
 
 /// Enqueues the microtask on the microtask queue of the surrounding agent's event loop.

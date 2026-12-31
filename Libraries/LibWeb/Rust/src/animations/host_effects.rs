@@ -12,7 +12,7 @@ use super::animatable::{associate_with_animation, disassociate_from_animation};
 use super::animated_style_updates::note_throttled_animation_style_update;
 use super::animation::{AnimationHandle, AnimationRecordRef};
 use super::animation_effect::recompute_style;
-use super::animation_frame::schedule_wakeup;
+use super::compositor_timers::schedule_wakeup;
 use super::effect::{AnimationEffectCell, EffectHandle};
 use super::ffi::{invalidate_effect, publish_effect_timing};
 use super::throttling::can_skip_per_frame_style_update;
