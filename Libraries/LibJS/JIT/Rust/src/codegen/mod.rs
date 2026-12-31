@@ -3344,6 +3344,13 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             BranchCondition::Int32Value => {
                 self.branch_on_tag(when(Condition::Equal), input, value::INT32_TAG, scratch, target);
             }
+            BranchCondition::Int32Payload => {
+                // NB: As signed bits, int32s, booleans, null and undefined are above every other
+                //     JS value. Keep NaN a double, as a boxed double passing this test must be an
+                //     exact int32 (see Int32ToFloat64 in simplification).
+                self.masm
+                    .branch64_imm(when(Condition::GreaterThan), input, value::CANONICAL_NAN as i64, target);
+            }
             BranchCondition::Int32OrBoolean => {
                 // NB: The int32 tag follows the boolean tag.
                 const _: () = assert!(value::INT32_TAG == value::BOOLEAN_TAG + 1);

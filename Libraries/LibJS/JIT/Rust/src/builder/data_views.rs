@@ -169,7 +169,7 @@ impl GraphBuilder<'_, '_> {
                 Some(if element.is_float() {
                     self.float64_of_number(&mut slow_paths, value)
                 } else {
-                    self.int32_of_operand_on_path(&mut slow_paths, value, true, false)
+                    self.int32_of_operand_on_path(&mut slow_paths, value, true, BranchCondition::Int32Value)
                 })
             }
         };
@@ -188,7 +188,9 @@ impl GraphBuilder<'_, '_> {
                     .and_then(|(bits, repr)| constant_truthiness(bits, repr))
                 {
                     Some(little_endian) => self.int32_constant(i32::from(little_endian)),
-                    None => self.int32_of_operand_on_path(&mut slow_paths, flag, false, true),
+                    None => {
+                        self.int32_of_operand_on_path(&mut slow_paths, flag, false, BranchCondition::Int32OrBoolean)
+                    }
                 }
             }
             _ => self.int32_constant(0),

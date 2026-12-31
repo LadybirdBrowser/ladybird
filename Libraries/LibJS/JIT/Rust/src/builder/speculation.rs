@@ -1135,24 +1135,18 @@ impl<'a> GraphBuilder<'a, '_> {
         )
     }
 
-    /// ToInt32 of `value`, as a `Repr::Int32`, where it is an int32, a
-    /// boolean if `booleans`, or a double if `doubles`: tests send other
-    /// values on.
+    /// ToInt32 of `value`, taking the low bits for values that pass
+    /// `integer` and converting doubles if `doubles`. Other values go on.
     pub(super) fn int32_of_operand_on_path(
         &mut self,
         paths: &mut SlowPaths<'a>,
         value: NodeId,
         doubles: bool,
-        booleans: bool,
+        integer: BranchCondition,
     ) -> NodeId {
-        if (!doubles && !booleans) || self.int32_value_of(value).is_some() || self.int32_constant_of(value).is_some() {
+        if self.int32_value_of(value).is_some() || self.int32_constant_of(value).is_some() {
             return self.int32_on_path(paths, value);
         }
-        let integer = if booleans {
-            BranchCondition::Int32OrBoolean
-        } else {
-            BranchCondition::Int32Value
-        };
         if !doubles {
             let refined = self.branch_to_next_case(paths, integer, &[value], true);
             return self.emit(Op::UnboxInt32, &[refined], Some(Repr::Int32));
@@ -1221,11 +1215,11 @@ impl<'a> GraphBuilder<'a, '_> {
     ) -> Result<Option<SlowPaths<'a>>, CompileFailure> {
         let int32_results =
             self.may_speculate_int32_results(feedback) && op != BinaryOp::Div && self.may_be_int32(&[lhs, rhs]);
-        // Comparators often subtract two predicates. For booleans and int32s,
-        // ToNumber and ToInt32 agree, so we can share the bitwise operand checks.
-        // Keep the overflow check in case int32 operands arrive later.
+        // NB: Comparators subtract predicates, and counters add them to integers.
+        //     ToNumber and ToInt32 agree for booleans and int32s. Addition and
+        //     subtraction still need to check for overflow.
         let boolean_arithmetic = matches!(op, BinaryOp::Add | BinaryOp::Sub)
-            && feedback == arith_feedback::BOOLEAN
+            && feedback & !arith_feedback::INT32 == arith_feedback::BOOLEAN
             && self.may_speculate(ExitKind::Overflow);
         if op.is_bitwise() || boolean_arithmetic {
             // NB: ToInt32 of a boolean is 0 or 1, like `(a < b) & (c < d)`
@@ -1248,8 +1242,13 @@ impl<'a> GraphBuilder<'a, '_> {
                 op.is_bitwise() && (feedback & arith_feedback::DOUBLE != 0 || !self.may_be_int32(&[lhs, rhs]));
             let mut paths = self.start_slow_paths(Some(Repr::Tagged))?;
             self.exit_for_rare_numeric_operands(&mut paths, feedback);
-            let lhs = self.int32_of_operand_on_path(&mut paths, lhs, doubles, booleans);
-            let rhs = self.int32_of_operand_on_path(&mut paths, rhs, doubles, booleans);
+            let integer = if boolean_arithmetic {
+                BranchCondition::Int32OrBoolean
+            } else {
+                BranchCondition::Int32Payload
+            };
+            let lhs = self.int32_of_operand_on_path(&mut paths, lhs, doubles, integer);
+            let rhs = self.int32_of_operand_on_path(&mut paths, rhs, doubles, integer);
             let result = if op == BinaryOp::UnsignedRightShift && !int32_results {
                 let bits = self.emit(Op::Int32WrappingBinary { op }, &[lhs, rhs], Some(Repr::Int32));
                 let number = self.emit(Op::Uint32ToFloat64, &[bits], Some(Repr::Float64));
@@ -1489,7 +1488,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 }
             }
             UnaryOp::BitwiseNot | UnaryOp::ToInt32 => {
-                let integer = self.int32_of_operand_on_path(&mut paths, value, doubles, booleans);
+                let integer = self.int32_of_operand_on_path(&mut paths, value, doubles, BranchCondition::Int32Payload);
                 let result = if op == UnaryOp::BitwiseNot {
                     let all_ones = self.int32_constant(-1);
                     self.int32_binary(BinaryOp::BitwiseXor, integer, all_ones)
