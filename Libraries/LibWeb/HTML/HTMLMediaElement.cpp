@@ -22,7 +22,6 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLTrackElement.h>
-#include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
@@ -32,7 +31,6 @@
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
 #include <LibWeb/MediaSourceExtensions/MediaSource.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/StorageAPI/StorageKey.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/HTML/CORSSettingAttribute.h>
@@ -193,22 +191,8 @@ bool run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argume
     case Step::RequestFrame:
         self.document().page().client().request_frame();
         return false;
-    case Step::VideoSizeDidChange: {
-        auto& video = as<HTMLVideoElement>(self);
-        self.document().page().picture_in_picture_controller().video_size_did_change(video, natural_video_media_size(video)->to_type<int>());
-        return false;
-    }
-    case Step::ExitPictureInPicture:
-        self.document().page().picture_in_picture_controller().enqueue_exit(self.document(), nullptr);
-        return false;
     }
     VERIFY_NOT_REACHED();
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-pause
-void pause_media(HTMLMediaElement& element)
-{
-    DOM::RustFFI::rust_html_media_pause(&element);
 }
 
 Optional<URL::URL> media_fetched_url(HTMLMediaElement const& element)
@@ -259,7 +243,15 @@ static void upon_has_ended_playback_possibly_changed(HTMLMediaElement& element)
 namespace Web::HTML {
 
 extern "C" {
+void web_html_media_element_queue_a_global_task(HTMLMediaElement&, EnvironmentSettingsObject&, GC::Cell*, void (*steps)(void*));
 void web_html_media_element_queue_task(HTMLMediaElement&, Task::Retention, GC::Cell*, void (*steps)(void*));
+}
+
+void web_html_media_element_queue_a_global_task(HTMLMediaElement& element, EnvironmentSettingsObject& global_settings_object, GC::Cell* cell, void (*steps)(void*))
+{
+    queue_global_task(media_element_event_task_source(element), global_settings_object, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps) {
+        steps(cell.ptr());
+    }));
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task

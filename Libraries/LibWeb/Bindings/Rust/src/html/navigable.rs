@@ -16,6 +16,7 @@ use ak::{FastHasher, Utf16FlyString, Utf16String};
 use indexmap::IndexMap;
 use libcompositing_rust::css_pixels::FfiCssPixelRect;
 use libgc_api::ForeignCellRoot;
+use libgfx_rust::IntSize;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
 use liburl_rust::origin::Origin;
 use liburl_rust::{FfiOrigin, RustUrl, Url};
@@ -127,6 +128,11 @@ unsafe extern "C" {
     fn web_html_navigable_set_closing(navigable: *mut c_void, is_closing: bool);
     fn web_html_navigable_is_script_closable(navigable: *mut c_void) -> bool;
     fn web_html_navigable_definitely_close(navigable: *mut c_void);
+    fn web_html_navigable_close_without_prompt(navigable: *mut c_void);
+    fn web_html_local_navigable_open_picture_in_picture_window(
+        navigable: *mut c_void,
+        video_size: &IntSize,
+    ) -> *mut c_void;
     fn web_html_navigable_stop_loading(navigable: *mut c_void);
     fn web_html_navigable_report_opener_browsing_context(navigable: *mut c_void);
     fn web_html_navigable_viewport_rect(navigable: *mut c_void, viewport_rect: &mut FfiCssPixelRect);
@@ -471,6 +477,24 @@ impl CppNavigable {
     pub(crate) fn definitely_close(&self) {
         // SAFETY: The navigable is live.
         unsafe { web_html_navigable_definitely_close(self.0.as_ptr()) };
+    }
+
+    /// Has the UI process open a Picture-in-Picture window for a video of the size in the active document. Answers the
+    /// traversable of the page that the window shows, if it opens one.
+    // NB: The navigable must be local.
+    pub(crate) fn open_picture_in_picture_window(&self, video_size: IntSize) -> Option<Self> {
+        // SAFETY: The navigable is live, and so is the traversable that this answers, if any.
+        unsafe {
+            let traversable = web_html_local_navigable_open_picture_in_picture_window(self.0.as_ptr(), &video_size);
+            (!traversable.is_null()).then(|| Self::from_raw(traversable))
+        }
+    }
+
+    /// Closes the traversable without asking the user whether to unload its documents.
+    // NB: The navigable must be a local top-level traversable.
+    pub(crate) fn close_without_prompt(&self) {
+        // SAFETY: The navigable is live.
+        unsafe { web_html_navigable_close_without_prompt(self.0.as_ptr()) };
     }
 
     /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#nav-stop

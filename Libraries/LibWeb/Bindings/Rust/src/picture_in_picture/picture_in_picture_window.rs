@@ -12,14 +12,16 @@ use core::ptr::NonNull;
 
 use libgfx_rust::IntSize;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, interface_cell};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::element::CppElement;
+use crate::dom::document::document_of;
 use crate::dom::event::Event;
+use crate::html::navigable::CppNavigable;
 
 const RESIZE: &str = "resize";
 
@@ -33,8 +35,8 @@ enum State {
 #[derive(Trace)]
 pub(crate) struct PictureInPictureWindow {
     event_target: CppEventTarget,
-    video: CppElement,
-    traversable: CppCell,
+    video: DomNode,
+    traversable: CppNavigable,
     #[gc(untraced)]
     size: Cell<IntSize>,
     #[gc(untraced)]
@@ -44,7 +46,9 @@ pub(crate) struct PictureInPictureWindow {
 impl Wrappable for PictureInPictureWindow {
     fn relevant_realm(&self) -> Option<Gc<Realm>> {
         // NB: The relevant global object is the Window of the video's node document, if it has one.
-        self.video.document().window().map(|window| window.realm())
+        document_of(Vm::of_this_thread(), self.video.cell())
+            .window()
+            .map(|window| window.realm())
     }
 
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {
@@ -53,7 +57,7 @@ impl Wrappable for PictureInPictureWindow {
 }
 
 impl PictureInPictureWindow {
-    fn create(vm: &Vm, video: CppElement, size: IntSize, traversable: CppCell) -> Ref<Self> {
+    pub(super) fn create(vm: &Vm, video: DomNode, size: IntSize, traversable: CppNavigable) -> Ref<Self> {
         // When instantiated, an instance of PictureInPictureWindow has its state set to opened.
         let object = allocate(vm, |_| PictureInPictureWindow {
             event_target: CppEventTarget::new(),
@@ -66,22 +70,31 @@ impl PictureInPictureWindow {
         object
     }
 
-    fn is_open(&self) -> bool {
+    pub(super) fn video(&self) -> DomNode {
+        self.video
+    }
+
+    /// The traversable of the page that the window shows.
+    pub(super) fn traversable(&self) -> &CppNavigable {
+        &self.traversable
+    }
+
+    pub(super) fn is_open(&self) -> bool {
         self.state.get() == State::Opened
     }
 
-    fn set_size(&self, size: IntSize) {
+    pub(super) fn set_size(&self, size: IntSize) {
         self.size.set(size);
     }
 
     /// https://w3c.github.io/picture-in-picture/#close-window-algorithm
-    fn close(&self) {
+    pub(super) fn close(&self) {
         // When the close window algorithm with an instance of PictureInPictureWindow is invoked, its state is set to
         // closed.
         self.state.set(State::Closed);
     }
 
-    fn fire_resize_event(&self) {
+    pub(super) fn fire_resize_event(&self) {
         self.event_target
             .dispatch_event(Event::create(RESIZE, false, false, false));
     }
@@ -101,50 +114,8 @@ impl PictureInPictureWindow {
     }
 }
 
-/// A new Picture-in-Picture window of the video, which shows the page of the traversable.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_picture_in_picture_window_create(
-    video: &LentCppCell<cpp_class::Element>,
-    width: i32,
-    height: i32,
-    traversable: &LentCppCell<cpp_class::Cell>,
-) -> *mut c_void {
-    cell_into_abi(PictureInPictureWindow::create(
-        video.vm(),
-        CppElement::from_lent(video),
-        IntSize { width, height },
-        CppCell::from_lent(traversable),
-    ))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_picture_in_picture_window_video(window: &InterfaceCell) -> *mut c_void {
-    window.implementation::<PictureInPictureWindow>().video.as_ptr()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_picture_in_picture_window_traversable(window: &InterfaceCell) -> *mut c_void {
-    window.implementation::<PictureInPictureWindow>().traversable.as_ptr()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_picture_in_picture_window_is_open(window: &InterfaceCell) -> bool {
-    window.implementation::<PictureInPictureWindow>().is_open()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_picture_in_picture_window_set_size(window: &InterfaceCell, width: i32, height: i32) {
-    window
-        .implementation::<PictureInPictureWindow>()
-        .set_size(IntSize { width, height });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_picture_in_picture_window_close(window: &InterfaceCell) {
-    window.implementation::<PictureInPictureWindow>().close();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_picture_in_picture_window_fire_resize_event(window: &InterfaceCell) {
-    window.implementation::<PictureInPictureWindow>().fire_resize_event();
+/// The Picture-in-Picture window associated with the video element, if any.
+pub(crate) fn window_of_video(video: &DomNode) -> Option<Ref<PictureInPictureWindow>> {
+    let window = dom_bindings::video_picture_in_picture_window(video.on_main_thread(), video.cell())?;
+    Some(interface_cell(&window).object())
 }

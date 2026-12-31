@@ -208,7 +208,7 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
     pub focus_step: unsafe extern "C" fn(node: RawNodeRef, step: FocusStep, result: &mut RawNullableNodeRef) -> bool,
     pub focus_action: extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8),
-    pub fullscreen_step: extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
+    pub request_rendering_update: extern "C" fn(document: RawNodeRef),
     pub keyboard_scroll_editability_changed: extern "C" fn(document: RawNodeRef),
     pub marquee_step: extern "C" fn(marquee: RawNodeRef, step: MarqueeStep, generation: u64),
     pub remove_task: extern "C" fn(task_id: u64),
@@ -570,29 +570,11 @@ pub(crate) fn focus_action(main_thread: &mut MainThread<'_>, node: NodeRef, acti
     (hooks(main_thread).element_steps.focus_action)(node, action, value);
 }
 
-/// A step that C++ takes for the fullscreen algorithms in Rust, see [`fullscreen_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FullscreenStep {
-    /// Responds to the fullscreen flag of the element, which changed to the flag: where it was set and the element is
-    /// the Picture-in-Picture element, exits Picture-in-Picture.
-    /// https://w3c.github.io/picture-in-picture/#fullscreen
-    FullscreenFlagChanged,
-    /// Has the event loop run a rendering update for the document, whose list of pending fullscreen events grew.
-    RequestRenderingUpdate,
-}
-
-/// Runs `step` for `node`, with `flag`, and answers what the step answers, or false.
+/// Has the event loop run a rendering update for `document`, whose list of pending fullscreen events grew.
 ///
 /// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn fullscreen_step(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    step: FullscreenStep,
-    flag: bool,
-) -> bool {
-    (hooks(main_thread).element_steps.fullscreen_step)(node, step, flag)
+pub(crate) fn request_rendering_update(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    (hooks(main_thread).element_steps.request_rendering_update)(document);
 }
 
 /// A step that C++ takes for a marquee element, whose animation frames the rendering updates of its document run, see
@@ -649,11 +631,6 @@ pub enum MediaStep {
     PictureInPicturePlayerControlsVisibilityChanged,
     /// Asks for a rendering update.
     RequestFrame,
-    /// Tells the Picture-in-Picture window that shows the video element, if any, that the size of the video changed.
-    VideoSizeDidChange,
-    /// Runs the exit Picture-in-Picture algorithm for the node document of the element.
-    /// https://w3c.github.io/picture-in-picture/#exit-pip
-    ExitPictureInPicture,
 }
 
 /// Runs `step` for `element`, a media element, with `argument` where it takes one, and answers what the step asks, or

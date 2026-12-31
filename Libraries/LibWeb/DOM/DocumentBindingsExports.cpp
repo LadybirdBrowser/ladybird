@@ -30,10 +30,8 @@ extern "C" {
 FlatPtr web_dom_document_cookie_string(Document*);
 void web_dom_document_receive_set_cookie_string(Document*, FlatPtr set_cookie_string);
 bool web_dom_document_set_design_mode(RustFFI::HookException*, Document*, FlatPtr value);
-bool web_dom_document_picture_in_picture_enabled(Document*);
 void* web_dom_document_object(Document*, DocumentObject);
 HTML::WindowProxy* web_dom_document_default_view(Document*);
-void web_dom_document_exit_picture_in_picture(Document*, WebIDL::Promise*);
 
 // Called by Bindings/Rust/src/css/font_face_set.rs.
 void web_css_record_loading_fonts(Document const&, size_t count);
@@ -52,11 +50,6 @@ void web_dom_document_receive_set_cookie_string(Document* document, FlatPtr set_
 bool web_dom_document_set_design_mode(RustFFI::HookException* exception, Document* document, FlatPtr value)
 {
     return completed_normally(*exception, document->set_design_mode(Utf16String::from_raw(value)));
-}
-
-bool web_dom_document_picture_in_picture_enabled(Document* document)
-{
-    return document->picture_in_picture_enabled();
 }
 
 void* web_dom_document_object(Document* document, DocumentObject which)
@@ -89,11 +82,6 @@ bool web_css_fonts_are_pending_on_the_environment(Document const& document, bool
 HTML::WindowProxy* web_dom_document_default_view(Document* document)
 {
     return document->default_view().ptr();
-}
-
-void web_dom_document_exit_picture_in_picture(Document* document, WebIDL::Promise* promise)
-{
-    document->exit_picture_in_picture(*promise);
 }
 }
 

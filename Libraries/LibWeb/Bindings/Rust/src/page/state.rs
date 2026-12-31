@@ -25,6 +25,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::promise::OnceSteps;
 use crate::dom::document::CppDocument;
 use crate::media_session::active_media_session::ActiveMediaSession;
+use crate::picture_in_picture::picture_in_picture_controller::PictureInPictureController;
 use crate::webdriver::input_commands::WebDriverInput;
 
 unsafe extern "C" {
@@ -41,13 +42,14 @@ unsafe extern "C" {
 pub(crate) struct PageState {
     page: CppCell,
     pub(crate) active_media_session: ActiveMediaSession,
-    pub(super) client: CppPageClient,
+    pub(crate) client: CppPageClient,
     pub(super) fullscreen: Fullscreen,
     pub(super) geolocation: GeolocationRequests,
     pub(super) media_context_menu: MediaContextMenu,
     pub(super) media_elements: MediaElements,
     pub(super) notifications: Notifications,
     pub(super) pickers: Pickers,
+    pub(crate) picture_in_picture: PictureInPictureController,
     pub(super) text_services: TextServices,
     pub(super) translation: Translation,
     pub(crate) webdriver_input: WebDriverInput,
@@ -108,6 +110,7 @@ pub extern "C" fn web_page_state_create(
         media_elements: MediaElements::default(),
         notifications: Notifications::default(),
         pickers: Pickers::default(),
+        picture_in_picture: PictureInPictureController::default(),
         text_services: TextServices::default(),
         translation: Translation::default(),
         webdriver_input: WebDriverInput::default(),

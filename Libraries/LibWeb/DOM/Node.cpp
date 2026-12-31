@@ -58,6 +58,7 @@
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLegendElement.h>
+#include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/HTMLStyleElement.h>
@@ -88,7 +89,6 @@
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/Scrolling.h>
-#include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
@@ -1194,33 +1194,11 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static bool fullscreen_step(Node* node, RustFFI::FullscreenStep step, bool flag)
+    static void request_rendering_update(Node* node)
     {
-        switch (step) {
-        case RustFFI::FullscreenStep::FullscreenFlagChanged: {
-            auto& element = as<Element>(*node);
-            // https://w3c.github.io/picture-in-picture/#fullscreen
-            // It is RECOMMENDED that when a Picture-in-Picture element's fullscreen flag is set, the user agent runs
-            // these steps:
-            // AD-HOC: These steps are from the overhaul proposed in https://github.com/w3c/picture-in-picture/pull/260.
-            if (flag && element.is_picture_in_picture_element()) {
-                // 1. Let doc be the Picture-in-Picture element's node document.
-                auto& document = element.document();
-
-                // 2. Enqueue the following steps to doc's picture-in-picture parallel queue:
-                //    1. Run the exit Picture-in-Picture algorithm given doc and null.
-                document.page().picture_in_picture_controller().enqueue_exit(document, nullptr);
-            }
-            return false;
-        }
-        case RustFFI::FullscreenStep::RequestRenderingUpdate: {
-            auto& document = as<Document>(*node);
-            set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
-            document.page().client().request_frame_for(document);
-            return false;
-        }
-        }
-        VERIFY_NOT_REACHED();
+        auto& document = as<Document>(*node);
+        set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
+        document.page().client().request_frame_for(document);
     }
 
     static void marquee_step(Node* marquee, RustFFI::MarqueeStep step, u64 generation)
@@ -1360,7 +1338,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,
-        .fullscreen_step = RustDOMHooks::fullscreen_step,
+        .request_rendering_update = RustDOMHooks::request_rendering_update,
         .keyboard_scroll_editability_changed = HTML::keyboard_scroll_editability_changed,
         .marquee_step = RustDOMHooks::marquee_step,
         .remove_task = RustDOMHooks::remove_task,

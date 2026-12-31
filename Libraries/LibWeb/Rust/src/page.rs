@@ -66,6 +66,11 @@ pub struct PageHooks {
     pub request_fullscreen: fn(element: &NodeCell),
     /// Runs the steps of exiting fullscreen that run in parallel, without a promise.
     pub run_remaining_exit_fullscreen_steps: fn(document: &NodeCell, resize: bool),
+    /// Runs the exit Picture-in-Picture algorithm for the document.
+    /// https://w3c.github.io/picture-in-picture/#exit-pip
+    pub exit_picture_in_picture: fn(document: &NodeCell),
+    /// Tells the Picture-in-Picture window that shows the video element, if any, that the size of the video changed.
+    pub video_size_did_change: fn(video: &NodeCell, width: u32, height: u32),
     /// See [`queue_editing_tasks`].
     pub queue_editing_tasks: fn(document: &NodeCell, tasks: u8),
     /// Asks the user interface to check the spelling of the text, and to hand the misspellings it finds to

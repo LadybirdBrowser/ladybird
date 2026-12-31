@@ -105,7 +105,6 @@
 #include <LibWeb/HTML/HTMLTableSectionElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/HTMLTitleElement.h>
-#include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -146,7 +145,6 @@
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
-#include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/PointerLock/PointerLock.h>
@@ -2522,7 +2520,7 @@ void Document::run_unloading_cleanup_steps_of_other_specifications()
     fully_exit_fullscreen();
     PointerLock::unloading_cleanup_steps(*this);
     FileSystem::run_unloading_cleanup_steps(*this);
-    PictureInPicture::run_unloading_cleanup_steps(*this);
+    web_picture_in_picture_run_unloading_cleanup_steps(*this);
     WebLocks::run_unloading_cleanup_steps(*this);
 
     // https://w3c.github.io/mediacapture-main/#dfn-stop-all-sources
@@ -3348,52 +3346,6 @@ void Document::fully_exit_fullscreen()
 void Document::exit_fullscreen(HTML::CrossProcessId const& requesting_navigable_id)
 {
     web_page_exit_fullscreen(*this, requesting_navigable_id);
-}
-
-void Document::set_picture_in_picture_element(GC::Ptr<Element> element)
-{
-    GC::Ptr<Element> old_element = m_document_core.picture_in_picture_element;
-    if (old_element == element)
-        return;
-
-    m_document_core.picture_in_picture_element = element;
-    if (old_element)
-        CSS::StyleEngineFFI::style_engine_record_element_state_changed(old_element.ptr(), CSS::StyleEngineFFI::FfiStateFact::PictureInPicture, false);
-    if (element)
-        CSS::StyleEngineFFI::style_engine_record_element_state_changed(element.ptr(), CSS::StyleEngineFFI::FfiStateFact::PictureInPicture, true);
-
-    for (auto changed_element : { old_element, element }) {
-        if (is<HTML::HTMLMediaElement>(changed_element.ptr()))
-            RustFFI::rust_html_media_picture_in_picture_element_changed(changed_element.ptr());
-    }
-}
-
-// https://w3c.github.io/picture-in-picture/#dom-document-pictureinpictureenabled
-bool Document::picture_in_picture_enabled() const
-{
-    // The pictureInPictureEnabled attribute's getter must return true if Picture-in-Picture support is true and this
-    // is allowed to use the feature indicated by attribute name picture-in-picture, and false otherwise.
-    return page().picture_in_picture_controller().has_picture_in_picture_support()
-        && is_allowed_to_use_feature(PolicyControlledFeature::PictureInPicture);
-}
-
-// https://w3c.github.io/picture-in-picture/#dom-document-exitpictureinpicture
-// AD-HOC: This follows the overhaul proposed in https://github.com/w3c/picture-in-picture/pull/260, since the current
-//         text mutates the DOM from its parallel steps.
-// NB: The bindings create the promise in the realm of the call, which is that of the world of the caller.
-void Document::exit_picture_in_picture(GC::Ref<WebIDL::Promise> promise)
-{
-    // 1. If this's Picture-in-Picture element is null or this is not fully active, return a promise rejected with
-    //    InvalidStateError DOMException.
-    if (!picture_in_picture_element() || !is_fully_active()) {
-        WebIDL::reject_promise(promise, WebIDL::InvalidStateError::create("There is no Picture-in-Picture element to exit"_utf16));
-        return;
-    }
-
-    // 2. Let p be a new promise created in this's relevant realm.
-
-    // 3. Return p, and enqueue the following steps to this's picture-in-picture parallel queue:
-    page().picture_in_picture_controller().enqueue_exit(*this, promise);
 }
 
 // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots

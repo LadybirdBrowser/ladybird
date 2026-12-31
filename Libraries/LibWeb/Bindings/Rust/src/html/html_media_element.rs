@@ -31,7 +31,7 @@ use libweb_rust::media_element_playback_manager;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, interface_cell, interface_object_ref, realm_of_node_document};
 use crate::bindings::promise::{pending_steps, run_pending_steps};
@@ -92,6 +92,12 @@ unsafe extern "C" {
         fetch_generation: u32,
     ) -> *mut c_void;
 
+    fn web_html_media_element_queue_a_global_task(
+        element: *mut c_void,
+        global_settings_object: *mut c_void,
+        cell: *mut c_void,
+        steps: unsafe extern "C" fn(*mut c_void),
+    );
     fn web_html_media_element_queue_task(
         element: *mut c_void,
         retention: TaskRetention,
@@ -662,6 +668,22 @@ pub(crate) fn queue_a_media_element_task<C: Trace + Clone + 'static>(
     let cell = pending_steps(vm, captures, steps);
     // SAFETY: The media element and the cell are live.
     unsafe { web_html_media_element_queue_task(element.as_ptr(), retention, cell, run_pending_steps) };
+}
+
+/// Queues a global task on the media element event task source of the element, given the global object of the settings
+/// object, that performs the steps with the captures.
+pub(crate) fn queue_a_global_task_on_the_media_element_event_task_source<C: Trace + Clone + 'static>(
+    vm: &Vm,
+    element: &DomNode,
+    settings: &CppEnvironmentSettingsObject,
+    captures: C,
+    steps: fn(&Vm, C),
+) {
+    let cell = pending_steps(vm, captures, steps);
+    // SAFETY: The media element, the settings object and the cell are live.
+    unsafe {
+        web_html_media_element_queue_a_global_task(element.as_ptr(), settings.as_ptr(), cell, run_pending_steps);
+    }
 }
 
 /// Queues a media element task given the element to fire an event with the name at the target.

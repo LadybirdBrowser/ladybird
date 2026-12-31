@@ -254,8 +254,8 @@ void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, 
         auto& video = as<HTMLVideoElement>(cell);
         facts.ready_state = to_underlying(media_ready_state(video));
         facts.is_cors_cross_origin = media_data_is_cors_cross_origin(video);
-        facts.width = video_width(video);
-        facts.height = video_height(video);
+        facts.width = DOM::RustFFI::rust_html_video_element_width(&video);
+        facts.height = DOM::RustFFI::rust_html_video_element_height(&video);
         return;
     }
     }

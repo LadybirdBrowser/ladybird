@@ -586,13 +586,6 @@ class PerformanceEntry;
 
 }
 
-namespace Web::PictureInPicture {
-
-class PictureInPictureController;
-class PictureInPictureWindow;
-
-}
-
 namespace Web::Platform {
 
 class Timer;

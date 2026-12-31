@@ -1255,6 +1255,7 @@ pub struct DocumentCore {
     needs_to_call_page_did_load: Cell<bool>,
     /// Whether the event loop has updated the rendering of the document.
     has_been_rendered: Cell<bool>,
+    video_frame_request_callback_identifier: Cell<u32>,
     /// Whether the document had a body element as the children of its html element last changed.
     had_body_element: Cell<bool>,
     /// The DOCUMENT_STYLE_UPDATE_* flags.
@@ -1419,6 +1420,7 @@ impl DocumentCore {
             window_is_taken_over_after_unload: Cell::new(false),
             needs_to_call_page_did_load: Cell::new(false),
             has_been_rendered: Cell::new(false),
+            video_frame_request_callback_identifier: Cell::new(0),
             had_body_element: Cell::new(false),
             style_update_flags: Cell::new(0),
             invalidated_viewport_axes: Cell::new(0),
@@ -2349,6 +2351,19 @@ impl DocumentCore {
         self.picture_in_picture_element
             .get()
             .map(|element| unsafe { NodeRef::from_pointer(element) })
+    }
+
+    /// Increments the video frame request callback identifier of the document by one, and answers it.
+    /// https://wicg.github.io/video-rvfc/#video-frame-request-callback-identifier
+    pub(crate) fn next_video_frame_request_callback_identifier(&self) -> u32 {
+        let identifier = self.video_frame_request_callback_identifier.get().wrapping_add(1);
+        self.video_frame_request_callback_identifier.set(identifier);
+        identifier
+    }
+
+    pub(crate) fn set_picture_in_picture_element(&self, element: Option<NodeRef>) {
+        self.picture_in_picture_element
+            .set(element.map(|element| element.pointer()));
     }
 
     /// The focused area of the document, or none where its viewport is focused.

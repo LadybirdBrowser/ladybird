@@ -4996,6 +4996,13 @@ pub fn picture_in_picture_element_of_document(cx: impl OnMainThread, this: &Node
     node(cx, this).document().document_core().picture_in_picture_element()
 }
 
+/// Sets the Picture-in-Picture element of `this`, a document, to the video element, or to none.
+pub fn set_picture_in_picture_element(cx: impl OnMainThread, this: &NodeCell, element: Option<&NodeCell>) {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let element = element.map(|element| NodeRef::from_cell(element, &main_thread));
+    crate::html::media_presentation::set_picture_in_picture_element(&mut main_thread, document, element);
+}
+
 /// https://w3c.github.io/picture-in-picture/#dom-documentorshadowroot-pictureinpictureelement
 pub fn picture_in_picture_element(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
     let this_node = node(cx, this);
@@ -6578,9 +6585,30 @@ pub fn video_height(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     crate::html::html_video_element::video_height(node(cx, this))
 }
 
-/// The live cell of the PictureInPictureWindow of `this`, a video element, if it has one.
-pub fn video_picture_in_picture_window(cx: impl OnMainThread, this: &NodeCell) -> Option<NonNull<c_void>> {
+/// The PictureInPictureWindow of `this`, a video element, if it has one.
+pub fn video_picture_in_picture_window(cx: impl OnMainThread, this: &NodeCell) -> Option<InterfaceObjectRef> {
     crate::html::html_video_element::picture_in_picture_window(node(cx, this))
+}
+
+pub fn set_video_picture_in_picture_window(cx: impl OnMainThread, this: &NodeCell, window: InterfaceObjectRef) {
+    crate::html::html_video_element::set_picture_in_picture_window(node(cx, this), window);
+}
+
+/// Has no element show the frames of `this`, a video element, in place of its own anymore.
+pub fn clear_visual_clones(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, video) = main_thread_and_node(cx, this);
+    crate::html::html_video_element::clear_visual_clones(&mut main_thread, video);
+}
+
+/// Whether `promise` is a pending promise of requestPictureInPicture() of `this`, a video element.
+pub fn has_pending_picture_in_picture_promise(cx: impl OnMainThread, this: &NodeCell, promise: PromiseRef) -> bool {
+    crate::html::html_video_element::has_pending_picture_in_picture_promise(node(cx, this), promise)
+}
+
+/// Removes `promise` from the pending promises of requestPictureInPicture() of `this`, a video element. Answers whether
+/// it was one.
+pub fn take_pending_picture_in_picture_promise(cx: impl OnMainThread, this: &NodeCell, promise: PromiseRef) -> bool {
+    crate::html::html_video_element::take_pending_picture_in_picture_promise(node(cx, this), promise)
 }
 
 /// Adds `promise` to the pending promises of requestPictureInPicture() of `this`, a video element.

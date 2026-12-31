@@ -66,6 +66,13 @@ MediaContextMenuABI web_page_open_media_context_menu(DOM::Node&);
 void web_page_run_media_context_menu_action(GC::ForeignCell&, MediaContextMenuAction);
 void web_page_set_media_context_menu_playback_rate(GC::ForeignCell&, double playback_rate);
 
+// Defined in Bindings/Rust/src/picture_in_picture/picture_in_picture_controller.rs.
+void web_page_set_has_picture_in_picture_support(GC::ForeignCell&, bool has_support);
+void web_page_did_open_picture_in_picture_window(GC::ForeignCell&, Gfx::IntSize const& window_size);
+void web_page_picture_in_picture_window_did_resize(GC::ForeignCell&, Gfx::IntSize const& window_size);
+void web_page_picture_in_picture_window_did_close(GC::ForeignCell&, bool pause_video);
+void web_picture_in_picture_run_unloading_cleanup_steps(DOM::Document&);
+
 // Defined in Bindings/Rust/src/page/media_elements.rs.
 bool web_html_document_is_playing_audio(DOM::Document&);
 void web_html_document_run_the_video_frame_request_callbacks(DOM::Document&, double now);

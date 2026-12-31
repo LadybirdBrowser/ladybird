@@ -1004,7 +1004,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/media_data.rs"),
             manifest_dir.join("src/html/media_controls.rs"),
             manifest_dir.join("src/html/media_presentation.rs"),
-            manifest_dir.join("src/html/picture_in_picture_player.rs"),
             manifest_dir.join("src/html/script.rs"),
             manifest_dir.join("src/html/option.rs"),
             manifest_dir.join("src/html/options_collection.rs"),

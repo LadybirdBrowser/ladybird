@@ -90,7 +90,6 @@
 #include <LibWeb/Painting/FlexboxInspectorOverlay.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/PermissionsAPI/PermissionStore.h>
-#include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/Platform/ImageDecoder.h>
@@ -4280,7 +4279,7 @@ void ConnectionFromClient::exit_fullscreen(Web::PageId page_id)
 void ConnectionFromClient::set_has_picture_in_picture_support(Web::PageId page_id, bool has_support)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().picture_in_picture_controller().set_has_picture_in_picture_support(has_support);
+        page->page().set_has_picture_in_picture_support(has_support);
 }
 
 void ConnectionFromClient::set_offers_to_trust_certificates(Web::PageId page_id, bool self_signed, bool invalid)
@@ -4294,19 +4293,19 @@ void ConnectionFromClient::set_offers_to_trust_certificates(Web::PageId page_id,
 void ConnectionFromClient::did_open_picture_in_picture_window(Web::PageId page_id, Gfx::IntSize window_size)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().picture_in_picture_controller().did_open_window(window_size);
+        page->page().did_open_picture_in_picture_window(window_size);
 }
 
 void ConnectionFromClient::picture_in_picture_window_did_resize(Web::PageId page_id, Gfx::IntSize window_size)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().picture_in_picture_controller().window_did_resize(window_size);
+        page->page().picture_in_picture_window_did_resize(window_size);
 }
 
 void ConnectionFromClient::picture_in_picture_window_did_close(Web::PageId page_id, bool pause_video)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().picture_in_picture_controller().window_did_close(pause_video);
+        page->page().picture_in_picture_window_did_close(pause_video);
 }
 
 void ConnectionFromClient::set_picture_in_picture_window_controls_in_use(Web::PageId page_id, bool in_use)
