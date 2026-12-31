@@ -22,8 +22,8 @@ use libjs_jit::snapshot::{
     KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot, List, ModuleBindingSnapshot, NamespaceExportSnapshot,
     NativeCallTarget, OrdinaryHasInstanceSnapshot, PrimitiveMethodSnapshot, PrimitiveReceiver, PrivateMethodSnapshot,
     PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, ProxyGetSnapshot,
-    Row, ShapeSnapshot, Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot, SuperConstructTarget,
-    TypedArraySnapshot,
+    Row, ShapeSnapshot, Snapshot, SnapshotWriter, StressOptions, StringIterationSnapshot, SuperBaseSnapshot,
+    SuperConstructTarget, TypedArraySnapshot,
 };
 
 use super::allocation::{
@@ -2128,14 +2128,16 @@ pub(super) fn capture_snapshot<'d>(
             intrinsics.string_iterator_prototype(),
             Builtin::StringIteratorPrototypeNext,
         ));
-        runtime.string_iteration_watchpoint_set =
-            builder.optional_cell(realm_watchpoints::string_iteration_watchpoint_set(vm, realm));
-        if runtime.string_iteration_watchpoint_set.is_some() {
+        if let Some(watchpoint) = builder.optional_cell(realm_watchpoints::string_iteration_watchpoint_set(vm, realm)) {
             let symbol = vm.well_known_symbols().iterator;
             let method = realm
                 .string_prototype(vm)
                 .get_without_side_effects(vm, &PropertyKey::from(symbol));
-            runtime.string_iterator_method = Some((Value::from_symbol(symbol).0, builder.cell(method.as_object())));
+            runtime.string_iteration = Some(StringIterationSnapshot {
+                symbol: Value::from_symbol(symbol).0,
+                method: builder.cell(method.as_object()),
+                watchpoint,
+            });
         }
         runtime.string_iterator_return_watchpoint_set =
             builder.optional_cell(realm_watchpoints::string_iterator_return_watchpoint_set(vm, realm));

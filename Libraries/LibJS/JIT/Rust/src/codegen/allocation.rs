@@ -32,6 +32,7 @@ use crate::relocation::CompressedCell;
 use crate::snapshot::CellId;
 use crate::snapshot::CellSlot;
 use crate::snapshot::CellSlotHolds;
+use crate::snapshot::List;
 use crate::snapshot::SampleSlot;
 
 /// The runtime call that allocates what an allocation node allocates.
@@ -354,6 +355,36 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .add64_to_memory_imm(&StoreAddress::outside_heap(Address::new(heap, allocated)), bytes);
     }
 
+    /// Allocate a cell, branching to the slow path if a collection or a refill is due.
+    pub(super) fn emit_allocate_cell(
+        &mut self,
+        allocator: u64,
+        cell_size: u32,
+        [cell, temp]: [Gpr; 2],
+        slow: Label,
+    ) -> NewCell {
+        self.emit_check_heap_threshold(cell_size, cell, temp, slow);
+        let new_cell = self.emit_pop_free_list(allocator, cell, temp, slow);
+        self.emit_count_allocation(cell_size, temp, false);
+        new_cell
+    }
+
+    /// Initialize a cell from a template, leaving the fields in `stored` for the caller.
+    pub(super) fn emit_template_fields(
+        &mut self,
+        cell: NewCell,
+        temp: Gpr,
+        words: List<u64>,
+        slots: List<CellSlot>,
+        stored: &[(u32, u32)],
+    ) -> Result<(), CompileFailure> {
+        let mut fields = self.spare_fields.take();
+        template_fields(&self.snapshot[words], &self.snapshot[slots], stored, &mut fields)?;
+        self.emit_constant_fields(NewMemory::Cell(cell), temp, &mut fields)?;
+        self.spare_fields = fields;
+        Ok(())
+    }
+
     /// Takes a local free cell of `allocator` into `cell`, or branches to
     /// `slow` if there is none. Clobbers `temp` and the scratch register.
     pub(super) fn emit_pop_free_list(&mut self, allocator: u64, cell: Gpr, temp: Gpr, slow: Label) -> NewCell {
@@ -584,19 +615,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let output = self.output(node);
         let parent = self.input(node, 0);
 
-        self.emit_check_heap_threshold(template.cell_size, environment, temp, entry);
-        let new_environment = self.emit_pop_free_list(template.allocator, environment, temp, entry);
-        self.emit_count_allocation(template.cell_size, temp, false);
-
-        let mut fields = self.spare_fields.take();
-        template_fields(
-            &self.snapshot[template.words],
-            &self.snapshot[template.slots],
-            &stored,
-            &mut fields,
-        )?;
-        self.emit_constant_fields(NewMemory::Cell(new_environment), temp, &mut fields)?;
-        self.spare_fields = fields;
+        let new_environment =
+            self.emit_allocate_cell(template.allocator, template.cell_size, [environment, temp], entry);
+        self.emit_template_fields(new_environment, temp, template.words, template.slots, &stored)?;
         if template.inline_values_offset != 0 {
             self.masm
                 .load_effective_address(temp, &Address::new(environment, template.inline_values_offset as i32));
@@ -662,19 +683,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // NB: Functions with a private environment have rare data, unlike the template.
         self.masm
             .branch_test64(Condition::NonZero, private_environment, u64::MAX, entry);
-        self.emit_check_heap_threshold(info.cell_size, function, temp, entry);
-        let new_function = self.emit_pop_free_list(info.allocator, function, temp, entry);
-        self.emit_count_allocation(info.cell_size, temp, false);
-
-        let mut fields = self.spare_fields.take();
-        template_fields(
-            &self.snapshot[closure.words],
-            &self.snapshot[closure.slots],
-            &stored,
-            &mut fields,
-        )?;
-        self.emit_constant_fields(NewMemory::Cell(new_function), temp, &mut fields)?;
-        self.spare_fields = fields;
+        let new_function = self.emit_allocate_cell(info.allocator, info.cell_size, [function, temp], entry);
+        self.emit_template_fields(new_function, temp, closure.words, closure.slots, &stored)?;
         self.masm
             .load_effective_address(temp, &at(function, objects.inline_storage_offset));
         self.masm
@@ -770,7 +780,7 @@ pub(super) fn stored_fields_fit(stored: &[(u32, u32)], template_bytes: u64) -> b
 /// `slots` without the fields at `stored` (see `stored_fields_fit()`): whole
 /// words, and the halves of the words that share theirs with a 4-byte stored
 /// field, which say what they hold (see `hold_image_slots()`).
-pub(super) fn template_fields(
+fn template_fields(
     words: &[u64],
     slots: &[CellSlot],
     stored: &[(u32, u32)],

@@ -19,7 +19,6 @@ use super::checks::SlowPaths;
 use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
-use crate::code::Dependency;
 use crate::code::Repr;
 use crate::ir::BinaryOp;
 use crate::ir::BranchCondition;
@@ -93,12 +92,11 @@ impl<'a> GraphBuilder<'a, '_> {
         iterable: Operand,
         mode: u8,
     ) -> Result<Option<Flow>, CompileFailure> {
-        let string_iteration =
-            self.runtime
-                .string_iteration_watchpoint_set
-                .zip(self.runtime.string_iterator_next.filter(|_| {
-                    mode != GetIteratorMode::Async as u8 && self.iterator_kind_seen(instruction, STRING_ITERATOR)
-                }));
+        let string_iteration = self.runtime.string_iteration.map(|iteration| iteration.watchpoint).zip(
+            self.runtime.string_iterator_next.filter(|_| {
+                mode != GetIteratorMode::Async as u8 && self.iterator_kind_seen(instruction, STRING_ITERATOR)
+            }),
+        );
         let watchpoint_set_addresses = match (
             self.runtime.array_iterator_next_watchpoint_set_address,
             self.runtime.array_iterator_method_watchpoint_set_address,
@@ -158,8 +156,7 @@ impl<'a> GraphBuilder<'a, '_> {
         if let Some((watchpoint_set, next)) = string_iteration {
             first_case = false;
             let string = self.branch_to_next_case(&mut slow_paths, BranchCondition::String, &[iterable], true);
-            self.embed(watchpoint_set);
-            self.assume(Dependency::WatchpointSetValid(watchpoint_set));
+            self.assume_watchpoint_set_valid(watchpoint_set);
             if mode == GetIteratorMode::SyncAllowFastArray as u8 {
                 let position = self.constant(value::int32(0));
                 self.end_hot_path(&mut slow_paths, &[position, string, not_done]);
@@ -221,8 +218,7 @@ impl<'a> GraphBuilder<'a, '_> {
             }
             first_case = false;
             let next = self.builtin_next(Some(next)).expect("the snapshot has the next method");
-            self.embed(watchpoint_set);
-            self.assume(Dependency::WatchpointSetValid(watchpoint_set));
+            self.assume_watchpoint_set_valid(watchpoint_set);
             let iterator = self.emit(Op::CallIntrinsic { intrinsic }, &[iterable], Some(Repr::Tagged));
             let iterator = self.branch_to_next_case(
                 &mut slow_paths,

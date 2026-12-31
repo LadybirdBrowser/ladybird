@@ -17,8 +17,8 @@ use super::inlining::InlineValue;
 use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
+use crate::bytecode::PropertyKeyTableIndex;
 use crate::bytecode::SlotKind;
-use crate::code::Dependency;
 use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::ir::BinaryOp;
@@ -84,13 +84,10 @@ impl StringCharacter {
     }
 }
 
-/// A string and its index, with negative indices of at() made relative
-/// to the end. The bounds check still depends on the operation.
-pub(super) struct StringPosition {
-    string: NodeId,
-    address: NodeId,
-    length: NodeId,
-    index: NodeId,
+/// An absolute code unit index or one that counts from the end when negative.
+pub(super) enum StringIndex {
+    Absolute(NodeId),
+    Relative(NodeId),
 }
 
 /// How many values `try_build_array_push()` appends inline at most.
@@ -127,6 +124,15 @@ const STRING_CHARACTERS: [StringCharacter; 4] = [
     StringCharacter::CodePoint,
     StringCharacter::At,
 ];
+
+/// A method lookup and call that consume the receiver and method in this block.
+struct FollowingCall<'a> {
+    property: PropertyKeyTableIndex,
+    cache: usize,
+    call_feedback: u16,
+    dst: Operand,
+    arguments: &'a [Operand],
+}
 
 impl<'a> GraphBuilder<'a, '_> {
     /// Calls the packed-array splice helper without a native frame. It
@@ -612,9 +618,9 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     /// Build charAt, charCodeAt, codePointAt and at calls on strings.
-    /// A missing or constant undefined argument starts at zero. Other
-    /// indices use the int32 path or fall back to the original call,
-    /// preserving argument conversions and the actual argument count.
+    /// Missing, null and undefined indices all start at zero. For
+    /// conversions that can run user code, fall back to the original
+    /// call with its original argument count.
     pub(super) fn build_string_character(
         &mut self,
         character: StringCharacter,
@@ -650,38 +656,45 @@ impl<'a> GraphBuilder<'a, '_> {
             self.branch_to_slow_path(&mut slow_paths, BranchCondition::Builtin(builtin), &[callee], true);
         }
         let index = self.string_character_index(&mut slow_paths, index);
-        let position = self.string_position(&mut slow_paths, string, index, Some(character));
+        // OPTIMIZATION: A check, unlike a branch to a slow path, can leave a
+        //               loop along with the address and length it guards.
+        let string = if self.may_speculate(ExitKind::BadType) {
+            self.emit_checked(Op::CheckString, &[string], None)
+        } else {
+            self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[string], true)
+        };
+        let index = if character == StringCharacter::At {
+            StringIndex::Relative(index)
+        } else {
+            StringIndex::Absolute(index)
+        };
         let method = if code_unit.is_some() {
             StringCharacter::CodeUnit
         } else {
             character
         };
-        let result = self.checked_string_character(&mut slow_paths, position, Some(method));
+        let result = self.read_string_character(&mut slow_paths, string, index, Some(method));
         self.finish(slow_paths, result, code_unit.unwrap_or(dst))
     }
 
-    /// A single code unit immediately read back with charCodeAt(0) or
-    /// codePointAt(0) needs no intermediate string, even for a surrogate.
-    /// Guard the lookup with the same prototype watchpoint as GetById.
-    /// All failures, including out-of-bounds indices, must exit at the
-    /// original character access before any user code can run.
-    pub(super) fn following_code_unit_read(&mut self, character: Operand) -> Result<Option<Operand>, CompileFailure> {
-        let index = self.function.instruction_index;
-        let Some(block) = self.function.cfg.block_for_pc(self.function.pc) else {
-            return Ok(None);
-        };
+    /// Only fold operations from this block that have run in the interpreter.
+    pub(super) fn following_instruction(&self, distance: usize) -> Option<Instruction<'a>> {
+        let block = self.function.cfg.block_for_pc(self.function.pc)?;
         let end = self.function.cfg.blocks[block].instructions.end;
-        let [read, call, ..] = &self.function.instructions[index + 1..end] else {
-            return Ok(None);
-        };
+        let next = self.function.instructions[..end].get(self.function.instruction_index + distance)?;
+        self.instruction_has_run(next).then_some(next.instruction)
+    }
+
+    fn following_method_call(&mut self, receiver: Operand) -> Option<FollowingCall<'a>> {
         let Instruction::GetById {
             base,
             dst: method,
+            property,
             cache,
             ..
-        } = read.instruction
+        } = self.following_instruction(1)?
         else {
-            return Ok(None);
+            return None;
         };
         let Instruction::Call {
             call_feedback,
@@ -690,39 +703,56 @@ impl<'a> GraphBuilder<'a, '_> {
             this_value,
             arguments,
             ..
-        } = call.instruction
+        } = self.following_instruction(2)?
         else {
-            return Ok(None);
+            return None;
         };
-        if base != character
-            || this_value != character
-            || method == character
+        let index = self.function.instruction_index + 2;
+        if base != receiver
+            || this_value != receiver
+            || method == receiver
             || callee != method
-            || !self.instruction_has_run(read)
-            || !self.instruction_has_run(call)
-            || !self.may_speculate(ExitKind::SlowPath)
+            || !self.consumed_by_read(receiver, index, dst)
+            || !self.consumed_by_read(method, index, dst)
         {
+            return None;
+        }
+        Some(FollowingCall {
+            property,
+            cache: cache as usize,
+            call_feedback,
+            dst,
+            arguments,
+        })
+    }
+
+    /// A single code unit immediately read back with charCodeAt(0) or
+    /// codePointAt(0) needs no intermediate string, even for a surrogate.
+    /// Guard the lookup with the same prototype watchpoint as GetById.
+    /// All failures, including out-of-bounds indices, must exit at the
+    /// original character access before any user code can run.
+    pub(super) fn following_code_unit_read(&mut self, character: Operand) -> Result<Option<Operand>, CompileFailure> {
+        if !self.may_speculate(ExitKind::SlowPath) {
             return Ok(None);
         }
-        let Some(property) = self.snapshot[self.function.executable.property_caches]
-            .get(cache as usize)
-            .and_then(|entry| entry.primitive_method)
-        else {
+        let Some(call) = self.following_method_call(character) else {
             return Ok(None);
         };
-        let Some(feedback) = self.call_feedback(call_feedback) else {
+        let caches = &self.snapshot[self.function.executable.property_caches];
+        let Some(property) = caches.get(call.cache).and_then(|entry| entry.primitive_method) else {
+            return Ok(None);
+        };
+        let Some(feedback) = self.call_feedback(call.call_feedback) else {
             return Ok(None);
         };
         if property.receiver != PrimitiveReceiver::String
             || ![Builtin::StringPrototypeCharCodeAt, Builtin::StringPrototypeCodePointAt]
                 .iter()
                 .any(|&builtin| feedback.monomorphic_builtin(builtin) == Some(property.method))
-            || !self.consumed_by_read(character, index + 2, dst)
-            || !self.consumed_by_read(method, index + 2, dst)
         {
             return Ok(None);
         }
-        match arguments {
+        match call.arguments {
             [] => {}
             [argument] if matches!(self.function.layout.slot_kind(*argument), SlotKind::Constant(_)) => {
                 let position = self.read(*argument)?;
@@ -732,10 +762,9 @@ impl<'a> GraphBuilder<'a, '_> {
             }
             _ => return Ok(None),
         }
-        self.embed(property.watchpoint);
-        self.assume(Dependency::WatchpointSetValid(property.watchpoint));
+        self.assume_watchpoint_set_valid(property.watchpoint);
         self.function.skipped_instructions = 2;
-        Ok(Some(dst))
+        Ok(Some(call.dst))
     }
 
     /// ToIntegerOrInfinity converts both null and undefined to zero.
@@ -872,21 +901,32 @@ impl<'a> GraphBuilder<'a, '_> {
         self.refine(condition, true, inputs)
     }
 
-    /// The string and its length are known. Check the index against
-    /// that length before reading from flat storage or asking the helper
-    /// to follow the pieces of a deferred string.
-    pub(super) fn checked_string_character(
+    /// Read a character from a checked string. Keep the index origin independent of
+    /// the result, since a single-unit slice and at() handle missing units differently.
+    pub(super) fn read_string_character(
         &mut self,
         slow_paths: &mut SlowPaths<'a>,
-        position: StringPosition,
+        string: NodeId,
+        index: StringIndex,
         method: Option<StringCharacter>,
     ) -> NodeId {
-        let StringPosition {
-            string,
-            address,
-            length,
-            index,
-        } = position;
+        let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
+        let length = self.int32_string_length(slow_paths, address);
+        let index = match index {
+            StringIndex::Absolute(index) => index,
+            StringIndex::Relative(index) => {
+                // NB: The length where the index is negative (all of whose bits its sign makes), and 0 otherwise. The sum
+                //     of a negative int32 and a length below 2^31 is an int32.
+                let thirty_one = self.int32_constant(31);
+                let sign = self.int32_binary(BinaryOp::RightShift, index, thirty_one);
+                let offset = self.int32_binary(BinaryOp::BitwiseAnd, sign, length);
+                self.emit(
+                    Op::Int32WrappingBinary { op: BinaryOp::Add },
+                    &[index, offset],
+                    Some(Repr::Int32),
+                )
+            }
+        };
         let index = self.string_index(slow_paths, index, length, method);
         let (unit, intrinsic) = if method == Some(StringCharacter::CodePoint) {
             let point = self.emit(Op::LoadStringCodePoint, &[address, index, length], Some(Repr::Int32));
@@ -898,68 +938,23 @@ impl<'a> GraphBuilder<'a, '_> {
         let zero = self.int32_constant(0);
         let condition = BranchCondition::Int32(Comparison::GreaterThanEquals);
         let inputs = &[unit, zero];
-        let (code_unit, deferred) = if (self.runtime.helper_calls.0)(intrinsic) != 0 {
-            let (hot, cold) = self.branch_with_cold_side(condition, inputs, true);
-            self.block = hot;
-            (self.refine(condition, true, inputs), Some(cold))
+        let number = if (self.runtime.helper_calls.0)(intrinsic) == 0 {
+            self.branch_to_slow_path(slow_paths, condition, inputs, true)
         } else {
-            (self.branch_to_slow_path(slow_paths, condition, inputs, true), None)
-        };
-        let number = if let Some(deferred) = deferred {
-            let hot = self.block;
+            let (hot, deferred) = self.branch_with_cold_side(condition, inputs, true);
+            self.block = hot;
+            let number = self.refine(condition, true, inputs);
             self.block = deferred;
-            let unit = self.emit(Op::CallIntrinsic { intrinsic }, &[string, index], Some(Repr::Int32));
+            let resolved = self.emit(Op::CallIntrinsic { intrinsic }, &[string, index], Some(Repr::Int32));
             self.join_blocks(&[hot, deferred]);
-            let phi = self.add_phi(&[code_unit, unit]);
+            let phi = self.add_phi(&[number, resolved]);
             self.graph.nodes[phi.index()].repr = Some(Repr::Int32);
             phi
-        } else {
-            code_unit
         };
         if matches!(method, Some(StringCharacter::CodeUnit | StringCharacter::CodePoint)) {
             self.emit(Op::BoxInt32, &[number], Some(Repr::Tagged))
         } else {
             self.character_string(slow_paths, number)
-        }
-    }
-
-    /// Prepare a string and int32 index for a character method or a
-    /// keyed read. Only String.prototype.at counts from the end.
-    pub(super) fn string_position(
-        &mut self,
-        slow_paths: &mut SlowPaths<'a>,
-        string: NodeId,
-        index: NodeId,
-        method: Option<StringCharacter>,
-    ) -> StringPosition {
-        // OPTIMIZATION: A check, unlike a branch to a slow path, can leave a
-        //               loop along with the address and length it guards.
-        let string = if method.is_some() && self.may_speculate(ExitKind::BadType) {
-            self.emit_checked(Op::CheckString, &[string], None)
-        } else {
-            self.branch_to_slow_path(slow_paths, BranchCondition::String, &[string], true)
-        };
-        let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
-        let length = self.int32_string_length(slow_paths, address);
-        let index = if method == Some(StringCharacter::At) {
-            // NB: The length where the index is negative (all of whose bits its sign makes), and 0 otherwise. The sum
-            //     of a negative int32 and a length below 2^31 is an int32.
-            let thirty_one = self.int32_constant(31);
-            let sign = self.int32_binary(BinaryOp::RightShift, index, thirty_one);
-            let offset = self.int32_binary(BinaryOp::BitwiseAnd, sign, length);
-            self.emit(
-                Op::Int32WrappingBinary { op: BinaryOp::Add },
-                &[index, offset],
-                Some(Repr::Int32),
-            )
-        } else {
-            index
-        };
-        StringPosition {
-            string,
-            address,
-            length,
-            index,
         }
     }
 
@@ -2413,15 +2408,11 @@ impl<'a> GraphBuilder<'a, '_> {
         if native_call.map(|native| native.realm) != Some(realm) {
             return Ok(None);
         }
-        if intrinsic == Intrinsic::GetStringIterator
-            && matches!(callee_check, HelperCallee::Feedback)
-            && let Some(flow) = self.try_build_first_string_step(instruction)?
-        {
-            return Ok(Some(flow));
-        }
-        if intrinsic == Intrinsic::StringIteratorPrototypeNext
-            && matches!(callee_check, HelperCallee::Feedback)
-            && let Some(flow) = self.try_build_string_iterator_value(instruction)?
+        if matches!(
+            intrinsic,
+            Intrinsic::GetStringIterator | Intrinsic::StringIteratorPrototypeNext
+        ) && matches!(callee_check, HelperCallee::Feedback)
+            && let Some(flow) = self.try_build_string_step(instruction, intrinsic)?
         {
             return Ok(Some(flow));
         }
@@ -2652,24 +2643,16 @@ impl<'a> GraphBuilder<'a, '_> {
                     return Some(inputs[0]);
                 }
                 if let Some(offset) = Self::single_code_unit_offset(intrinsic, start, end) {
-                    let address = self.emit(Op::StringAddress, &[inputs[0]], Some(Repr::Pointer));
-                    let length = self.int32_string_length(slow_paths, address);
-                    let mut index = self.int32_constant(offset);
-                    if offset < 0 {
-                        index = self.emit(
-                            Op::Int32WrappingBinary { op: BinaryOp::Add },
-                            &[length, index],
-                            Some(Repr::Int32),
-                        );
-                    }
-                    return Some(self.checked_string_character(
+                    let index = self.int32_constant(offset);
+                    let index = if offset < 0 {
+                        StringIndex::Relative(index)
+                    } else {
+                        StringIndex::Absolute(index)
+                    };
+                    return Some(self.read_string_character(
                         slow_paths,
-                        StringPosition {
-                            string: inputs[0],
-                            address,
-                            length,
-                            index,
-                        },
+                        inputs[0],
+                        index,
                         Some(StringCharacter::String),
                     ));
                 }
@@ -2731,16 +2714,16 @@ impl<'a> GraphBuilder<'a, '_> {
         !escapes
     }
 
-    /// A fresh string iterator immediately stepped once, with only the
-    /// value or done property used. The watchpoint protects the lookup
-    /// of next. Neither object nor the method may survive the sequence.
-    fn try_build_first_string_step(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
-        let Some(watchpoint) = self.runtime.string_iteration_watchpoint_set else {
-            return Ok(None);
-        };
+    /// Fold either a fresh string iterator and its first step or the value of
+    /// an existing iterator's next step. The intermediate results must be dead.
+    fn try_build_string_step(
+        &mut self,
+        instruction: &Instruction,
+        intrinsic: Intrinsic,
+    ) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
             call_feedback,
-            dst: iterator,
+            dst: receiver,
             callee,
             this_value,
             arguments: [],
@@ -2749,72 +2732,75 @@ impl<'a> GraphBuilder<'a, '_> {
         else {
             return Ok(None);
         };
-        let index = self.function.instruction_index;
-        let Some(block) = self.function.cfg.block_for_pc(self.function.pc) else {
+        if self.holds_virtual_arguments(this_value) || !self.may_speculate(ExitKind::SlowPath) {
             return Ok(None);
-        };
-        let end = self.function.cfg.blocks[block].instructions.end;
-        let [lookup, step, read, ..] = &self.function.instructions[index + 1..end] else {
-            return Ok(None);
-        };
-        let Instruction::GetById {
-            base,
-            dst: next,
-            property: next_name,
-            ..
-        } = lookup.instruction
-        else {
-            return Ok(None);
-        };
-        let Instruction::Call {
-            dst: result,
-            callee: method,
-            this_value: receiver,
-            arguments: [],
-            ..
-        } = step.instruction
-        else {
-            return Ok(None);
-        };
-        let Instruction::GetById {
-            base: object,
-            dst,
-            property,
-            ..
-        } = read.instruction
-        else {
-            return Ok(None);
-        };
+        }
+
         let keys = &self.snapshot[self.function.executable.property_key_names];
-        let key = keys.get(property.0 as usize).copied();
-        let done = key == Some(ak::utf16_short_string_raw("done").unwrap() as u64);
-        if base != iterator
-            || receiver != iterator
-            || next == iterator
-            || method != next
-            || object != result
-            || keys.get(next_name.0 as usize) != Some(&(ak::utf16_short_string_raw("next").unwrap() as u64))
-            || (!done && key != Some(ak::utf16_short_string_raw("value").unwrap() as u64))
-            || self.calling_realm() != self.runtime.realm
-            || self.runtime.layout.single_latin1_character_strings == 0
-            || (self.runtime.helper_calls.0)(Intrinsic::StringIteratorFirst) == 0
-            || !self.instruction_has_run(lookup)
-            || !self.instruction_has_run(step)
-            || !self.instruction_has_run(read)
-            || self.holds_virtual_arguments(this_value)
-            || !self.may_speculate(ExitKind::BadType)
-            || !self.may_speculate(ExitKind::SlowPath)
-            || !self.consumed_by_read(iterator, index + 2, result)
-            || !self.consumed_by_read(next, index + 2, result)
-            || !self.consumed_by_read(result, index + 3, dst)
+        let is_key = |key: PropertyKeyTableIndex, name| {
+            keys.get(key.0 as usize) == Some(&(ak::utf16_short_string_raw(name).unwrap() as u64))
+        };
+        let (result, skip, first) = if intrinsic == Intrinsic::GetStringIterator {
+            // The watchpoint protects the lookup of next on the fresh iterator.
+            let Some(iteration) = self.runtime.string_iteration else {
+                return Ok(None);
+            };
+            let Some(call) = self.following_method_call(receiver) else {
+                return Ok(None);
+            };
+            if !call.arguments.is_empty()
+                || !is_key(call.property, "next")
+                || self.calling_realm() != self.runtime.realm
+                || self.runtime.layout.single_latin1_character_strings == 0
+                || (self.runtime.helper_calls.0)(Intrinsic::StringIteratorFirst) == 0
+                || !self.may_speculate(ExitKind::BadType)
+            {
+                return Ok(None);
+            }
+            (call.dst, 3, Some(iteration.watchpoint))
+        } else {
+            (receiver, 1, None)
+        };
+
+        let Some(Instruction::GetById {
+            base, dst, property, ..
+        }) = self.following_instruction(skip)
+        else {
+            return Ok(None);
+        };
+        let done = first.is_some() && is_key(property, "done");
+        if base != result
+            || !(done || is_key(property, "value"))
+            || !self.consumed_by_read(result, self.function.instruction_index + skip, dst)
             || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
         {
             return Ok(None);
         }
-        let string = self.read(this_value)?;
+
+        let receiver = self.read(this_value)?;
+        let flow = if let Some(watchpoint) = first {
+            self.assume_watchpoint_set_valid(watchpoint);
+            self.build_first_string_step(receiver, done, dst)?
+        } else {
+            // An incompatible receiver or an exhausted iterator returns the
+            // empty value without advancing, so we can exit at next.
+            let value = self.emit(
+                Op::CallIntrinsic {
+                    intrinsic: Intrinsic::StringIteratorStep,
+                },
+                &[receiver],
+                Some(Repr::Tagged),
+            );
+            let value = self.exit_if_empty(value, ExitKind::SlowPath);
+            self.write(dst, value)?;
+            Flow::Continue
+        };
+        self.function.skipped_instructions = skip;
+        Ok(Some(flow))
+    }
+
+    fn build_first_string_step(&mut self, string: NodeId, done: bool, dst: Operand) -> Result<Flow, CompileFailure> {
         let string = self.emit_checked(Op::CheckString, &[string], None);
-        self.embed(watchpoint);
-        self.assume(Dependency::WatchpointSetValid(watchpoint));
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         self.exit_instead_of_slow_path(&mut slow_paths);
         let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
@@ -2845,65 +2831,7 @@ impl<'a> GraphBuilder<'a, '_> {
             let unit = self.refine(condition, true, &[point, limit]);
             self.character_string(&mut slow_paths, unit)
         };
-        let flow = self.finish(slow_paths, value, dst)?;
-        self.function.skipped_instructions = 3;
-        Ok(Some(flow))
-    }
-
-    /// The value of a string iterator step without the intermediate
-    /// iterator result object. The builtin always creates its own value
-    /// property. An incompatible receiver or an exhausted iterator
-    /// returns the empty value without advancing, so we can exit at next.
-    fn try_build_string_iterator_value(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
-        let Instruction::Call {
-            call_feedback,
-            dst: result,
-            callee,
-            this_value,
-            arguments: [],
-            ..
-        } = *instruction
-        else {
-            return Ok(None);
-        };
-        let index = self.function.instruction_index;
-        let Some(block) = self.function.cfg.block_for_pc(self.function.pc) else {
-            return Ok(None);
-        };
-        let end = self.function.cfg.blocks[block].instructions.end;
-        let Some(read) = self.function.instructions[index + 1..end].first() else {
-            return Ok(None);
-        };
-        let Instruction::GetById {
-            base, dst, property, ..
-        } = read.instruction
-        else {
-            return Ok(None);
-        };
-        let keys = self.function.executable.property_key_names;
-        let value_key = ak::utf16_short_string_raw("value").unwrap() as u64;
-        if base != result
-            || self.snapshot[keys].get(property.0 as usize) != Some(&value_key)
-            || !self.instruction_has_run(read)
-            || self.holds_virtual_arguments(this_value)
-            || !self.may_speculate(ExitKind::SlowPath)
-            || !self.consumed_by_read(result, index + 1, dst)
-            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
-        {
-            return Ok(None);
-        }
-        let iterator = self.read(this_value)?;
-        let value = self.emit(
-            Op::CallIntrinsic {
-                intrinsic: Intrinsic::StringIteratorStep,
-            },
-            &[iterator],
-            Some(Repr::Tagged),
-        );
-        let value = self.exit_if_empty(value, ExitKind::SlowPath);
-        self.write(dst, value)?;
-        self.function.skipped_instructions = 1;
-        Ok(Some(Flow::Continue))
+        self.finish(slow_paths, value, dst)
     }
 
     /// Compute Object.keys(obj).length without allocating the array when the length

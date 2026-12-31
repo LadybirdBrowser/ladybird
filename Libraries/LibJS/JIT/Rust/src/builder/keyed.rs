@@ -22,11 +22,11 @@ use super::Flow;
 use super::GenericInfo;
 use super::GraphBuilder;
 use super::checks::SlowPaths;
+use super::intrinsics::{StringCharacter, StringIndex};
 use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
 use crate::bytecode::PUT_KIND_NORMAL;
-use crate::code::Dependency;
 use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::ir::BinaryOp;
@@ -220,21 +220,15 @@ impl<'a> GraphBuilder<'a, '_> {
         base: Operand,
         key: Operand,
     ) -> Result<bool, CompileFailure> {
-        let Some((symbol, method)) = self.runtime.string_iterator_method else {
+        let Some(iteration) = self.runtime.string_iteration else {
             return Ok(false);
         };
-        let Some(watchpoint) = self.runtime.string_iteration_watchpoint_set else {
-            return Ok(false);
-        };
-        let Some(next) = self.function.instructions.get(self.function.instruction_index + 1) else {
-            return Ok(false);
-        };
-        let Instruction::Call {
+        let Some(Instruction::Call {
             call_feedback,
             callee,
             this_value,
             ..
-        } = next.instruction
+        }) = self.following_instruction(1)
         else {
             return Ok(false);
         };
@@ -244,7 +238,7 @@ impl<'a> GraphBuilder<'a, '_> {
             || self
                 .call_feedback(call_feedback)
                 .and_then(|site| site.monomorphic_intrinsic())
-                != Some((method, Intrinsic::GetStringIterator))
+                != Some((iteration.method, Intrinsic::GetStringIterator))
             || !self.may_speculate(ExitKind::BadType)
             || !self.may_speculate(ExitKind::UnexpectedValue)
         {
@@ -253,19 +247,18 @@ impl<'a> GraphBuilder<'a, '_> {
         let receiver = self.read(base)?;
         let key = self.read(key)?;
         self.emit_checked(Op::CheckString, &[receiver], None);
-        self.embed_value(symbol);
+        self.embed_value(iteration.symbol);
         self.emit_checked(
             Op::CheckValue {
-                expected: symbol,
+                expected: iteration.symbol,
                 kind: ExitKind::UnexpectedValue,
             },
             &[key],
             None,
         );
-        self.embed(method);
-        self.embed(watchpoint);
-        self.assume(Dependency::WatchpointSetValid(watchpoint));
-        let function = self.constant(self.boxed_object(method));
+        self.embed(iteration.method);
+        self.assume_watchpoint_set_valid(iteration.watchpoint);
+        let function = self.constant(self.boxed_object(iteration.method));
         self.write(dst, function)?;
         Ok(true)
     }
@@ -327,11 +320,12 @@ impl<'a> GraphBuilder<'a, '_> {
         {
             self.exit_instead_of_slow_path(&mut slow_paths);
             let index = self.int32_or_slow_path(&mut slow_paths, key);
-            let position = self.string_position(&mut slow_paths, object, index, None);
-            let unit = self.checked_string_character(
+            let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[object], true);
+            let unit = self.read_string_character(
                 &mut slow_paths,
-                position,
-                Some(super::intrinsics::StringCharacter::CodeUnit),
+                string,
+                StringIndex::Absolute(index),
+                Some(StringCharacter::CodeUnit),
             );
             return self.finish(slow_paths, unit, number);
         }
@@ -409,8 +403,8 @@ impl<'a> GraphBuilder<'a, '_> {
                     self.block = block;
                 }
                 // NB: The feedback counts the characters of strings as other keys.
-                let position = self.string_position(&mut slow_paths, object, index, None);
-                let character = self.checked_string_character(&mut slow_paths, position, None);
+                let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[object], true);
+                let character = self.read_string_character(&mut slow_paths, string, StringIndex::Absolute(index), None);
                 self.end_hot_path(&mut slow_paths, &[character]);
             }
         }
