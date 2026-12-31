@@ -623,17 +623,23 @@ pub fn sort_indexed_properties<'vm>(
     holes: Holes,
 ) -> ThrowCompletionOr<MarkedVec<'vm, Value>> {
     // 1. Let items be a new empty List.
-    // A packed array has an own data property for every index, so neither HasProperty
-    // nor Get can invoke user code. Keep a rooted snapshot across comparator calls.
-    if object.is_array_exotic_object()
-        && as_array(object).is_simple_packed_array()
-        && u64::from(object.indexed_packed_elements_span_size()) == length
-    {
-        let items = object.indexed_packed_elements(vm);
-        return sort_array_elements(vm, items, comparator);
-    }
-
     let items = MarkedVec::new(vm);
+    // OPTIMIZATION: Take a rooted snapshot before calling the comparator. Holes can only
+    //               be skipped if they cannot expose an inherited element. For toSorted,
+    //               every missing index contributes an undefined after the sorted values.
+    if object.is_array_exotic_object()
+        && as_array(object).is_simple_dense_array()
+        && u64::from(object.indexed_array_like_size()) == length
+        && (holes == Holes::SkipHoles || length <= u64::from(crate::runtime::value_storage::MAX_CAPACITY))
+    {
+        // SAFETY: Copying the allocated elements runs no code and collects no garbage.
+        unsafe { object.with_dense_elements(|values| items.extend_from_slice(values)) };
+        let sorted = sort_array_elements(vm, items, comparator)?;
+        if holes == Holes::ReadThroughHoles {
+            sorted.resize(length as usize, Value::UNDEFINED);
+        }
+        return Ok(sorted);
+    }
 
     // 2. Let k be 0.
     // 3. Repeat, while k < len,
@@ -682,13 +688,16 @@ fn sort_array_elements<'vm>(
     // 1. If x and y are both undefined, return +0𝔽.
     // 2. If x is undefined, return 1𝔽.
     // 3. If y is undefined, return -1𝔽.
-    // NB: So undefined goes last, and the comparator never sees it.
-    let length = items.len();
+    // NB: Undefined goes last and the comparator never sees it. Discard holes
+    //     in the same pass that sets undefined values aside.
+    let mut length = items.len();
     let defined_count = {
         let mut values = items.values_mut();
         let mut defined_count = 0;
-        for index in 0..length {
-            if !values[index].is_undefined() {
+        for index in 0..values.len() {
+            if values[index].is_empty() {
+                length -= 1;
+            } else if !values[index].is_undefined() {
                 values[defined_count] = values[index];
                 defined_count += 1;
             }
