@@ -720,7 +720,7 @@ void Document::tear_down_layout_tree()
     if (m_layout_node_arena)
         Layout::RustFFI::render_state_tear_down_layout_tree(m_layout_node_arena->host(), read);
     m_hit_test_items_on_screen = {};
-    m_has_paint_state = false;
+    m_document_core.has_paint_state = false;
     set_needs_full_layout_tree_update();
 }
 
@@ -927,13 +927,6 @@ void Document::flush_deferred_style_change_event()
 {
     if (may_have_deferred_style_change_event())
         CSS::StyleEngineFFI::rust_css_flush_deferred_style_change_event(this);
-}
-
-bool Document::needs_style_update_after_layout(Layout::BegunRead const& read)
-{
-    return has_size_containers_needing_evaluation_after_layout(read)
-        || needs_animated_style_update()
-        || style_computer().style_engine().has_pending_transaction(read);
 }
 
 void Document::clear_devtools_layout_inspection_data()
@@ -1993,7 +1986,7 @@ void Document::run_the_update_intersection_observations_steps(HighResolutionTime
 
 bool Document::has_boxes_with_auto_content_visibility() const
 {
-    return m_has_paint_state && Layout::RustFFI::document_host_has_boxes_with_auto_content_visibility(m_layout_node_arena->host());
+    return has_paint_state() && Layout::RustFFI::document_host_has_boxes_with_auto_content_visibility(m_layout_node_arena->host());
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#update-document-for-history-step-application

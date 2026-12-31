@@ -208,9 +208,7 @@ pub(super) fn note_throttled_animation_style_update(document: NodeRef) {
     updates_of(document).has_throttled.set(true);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_note_layout_tree_build(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
+pub(crate) fn note_layout_tree_build(document: NodeRef) {
     updates_of(document).needs_throttled_check.set(true);
 }
 

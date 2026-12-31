@@ -126,7 +126,7 @@ macro_rules! style_boundary {
     (
         |$engine:ident|
         writes {
-            $($write:ident => $(@$published:ident)? $Change:ident $({ $($field:ident: $type:ty),+ })? $(=> $apply:expr)?;)+
+            $($write:ident => $Change:ident $({ $($field:ident: $type:ty),+ })? $(=> $apply:expr)?;)+
         }
         rust_writes {
             $($RustChange:ident $({ $($rust_field:ident: $rust_type:ty),+ })? => $rust_apply:expr;)*
@@ -156,8 +156,6 @@ macro_rules! style_boundary {
                 abort_on_panic(|| {
                     // SAFETY: Guaranteed by the caller.
                     let change = StyleChange::$Change $({ $($field: unsafe { <$type>::carry($field) }),+ })?;
-                    // NB: A change that reads the projection rows as the host wrote them takes what it wrote first.
-                    $(let _ = stringify!($published); host.publish_element_writes();)?
                     host.queue_change(ArenaChange::Style(change));
                 });
             }
@@ -183,8 +181,6 @@ style_boundary! {
         mark_relation_only_style_node => MarkRelationOnlyStyleNode { node: StyleNodeID };
         set_element_unique_node_id => SetElementUniqueNodeId { node: StyleNodeID, unique_node_id: i64 };
         flush => Flush => engine.flush_without_document_root();
-        evaluate_size_containers_needing_evaluation_after_layout => @published
-            EvaluateSizeContainersNeedingEvaluationAfterLayout;
     }
 
     // NB: The writes that only Rust makes, which the host has no entry for.
@@ -201,6 +197,8 @@ style_boundary! {
         EndStyleRecordViewEpoch => engine.end_style_record_view_epoch();
         NoteSizeContainerNeedsEvaluationAfterLayout { node: StyleNodeID } =>
             engine.note_size_container_needs_evaluation_after_layout(node);
+        EvaluateSizeContainersNeedingEvaluationAfterLayout =>
+            engine.evaluate_size_containers_needing_evaluation_after_layout();
         RecordSizeContainerQueryDependents { container: StyleNodeID } =>
             engine.record_size_container_query_dependents(container);
         RecordContainerQueryInput { node: StyleNodeID } => engine.record_container_query_input(node);

@@ -40,7 +40,6 @@ void style_engine_set_fold_id_and_class_name_case(DocumentHost const*, bool fold
 void style_engine_mark_relation_only_style_node(DocumentHost const*, StyleNodeID node);
 void style_engine_set_element_unique_node_id(DocumentHost const*, StyleNodeID node, u64 unique_node_id);
 void style_engine_flush(DocumentHost const*);
-void style_engine_evaluate_size_containers_needing_evaluation_after_layout(DocumentHost const*);
 }
 
 }
@@ -86,8 +85,6 @@ public:
 
     // Requests a frame for the first input libweb_rust staged since the last barrier, unless an arrival does.
     void note_staged_first_input();
-    // Records the dependents of every container a style computation asked about before it had a box.
-    void evaluate_size_containers_needing_evaluation_after_layout(Layout::BegunRead const& read);
     [[nodiscard]] bool has_recorded_input() const;
     [[nodiscard]] bool has_pending_transaction(Layout::BegunRead const& read) const;
     [[nodiscard]] bool css_transitions_may_observe_style_changes() const { return StyleEngineFFI::style_engine_css_transitions_may_observe_style_changes(host()); }

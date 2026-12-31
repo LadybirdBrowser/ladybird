@@ -97,20 +97,8 @@ StyleAtomID StyleEngine::intern_atom(Utf16FlyString const& name)
     return StyleAtomID { StyleEngineFFI::document_host_intern_atom(host(), name.raw_identity()) };
 }
 
-// Recording input gives the next rendering update style work to do, but touches no layout tree
-// and no paintable, so nothing else asks the page for a frame. On a quiet document a change made
-// from a timer would otherwise sit unflushed indefinitely, and a transition it should start would
-// not run until something unrelated woke the rendering loop. Only the first input needs the poke:
-// the frame it schedules flushes everything recorded before it runs.
-static void request_frame_for_first_recorded_input(StyleEngine const& style_engine, GC::Ptr<StyleComputer> style_computer)
-{
-    if (style_engine.has_recorded_input() || !style_computer)
-        return;
-    set_rendering_pending(style_computer->document(), RenderingPendingReason::NeedsRenderingUpdate, 1);
-    style_computer->document().page().client().request_frame();
-}
-
-// The same, after the fact, for an entry that answers whether it staged the host's first input since its last barrier.
+// As web_css_request_frame_for_first_recorded_input(), after the fact, for an entry that answers whether it staged the
+// host's first input since its last barrier.
 static void request_frame_for_staged_first_input(StyleEngine const& style_engine, GC::Ptr<StyleComputer> style_computer, bool staged_first_input)
 {
     if (!staged_first_input || StyleEngineFFI::style_engine_has_pending_arrivals(style_engine.host()) || !style_computer)
@@ -119,36 +107,28 @@ static void request_frame_for_staged_first_input(StyleEngine const& style_engine
     style_computer->document().page().client().request_frame();
 }
 
-static void flush_deferred_geometry_transaction_before_non_replayable_input(GC::Ptr<StyleComputer> style_computer)
-{
-    if (style_computer)
-        style_computer->document().flush_deferred_style_change_event();
-}
-
+// Recording input gives the next rendering update style work to do, but touches no layout tree
+// and no paintable, so nothing else asks the page for a frame. On a quiet document a change made
+// from a timer would otherwise sit unflushed indefinitely, and a transition it should start would
+// not run until something unrelated woke the rendering loop. Only the first input needs the poke:
+// the frame it schedules flushes everything recorded before it runs.
 void StyleEngineFFI::web_css_request_frame_for_first_recorded_input(DOM::Node const* document_node, bool flush_deferred_geometry_transaction)
 {
     auto& document = const_cast<DOM::Document&>(as<DOM::Document>(*document_node));
     auto* style_computer = document.style_computer_if_created();
     if (!style_computer)
         return;
-    auto const& style_engine = style_computer->style_engine();
     if (flush_deferred_geometry_transaction)
-        flush_deferred_geometry_transaction_before_non_replayable_input(style_computer);
-    request_frame_for_first_recorded_input(style_engine, style_computer);
+        document.flush_deferred_style_change_event();
+    if (style_computer->style_engine().has_recorded_input())
+        return;
+    set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
+    document.page().client().request_frame();
 }
 
 void StyleEngine::note_staged_first_input()
 {
     request_frame_for_staged_first_input(*this, m_style_computer, true);
-}
-
-void StyleEngine::evaluate_size_containers_needing_evaluation_after_layout(Layout::BegunRead const& read)
-{
-    if (!StyleEngineFFI::style_engine_has_size_containers_needing_evaluation_after_layout(host(), &read))
-        return;
-    flush_deferred_geometry_transaction_before_non_replayable_input(m_style_computer);
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    StyleEngineFFI::style_engine_evaluate_size_containers_needing_evaluation_after_layout(host());
 }
 
 bool StyleEngine::has_recorded_input() const

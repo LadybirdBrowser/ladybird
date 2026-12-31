@@ -103,7 +103,7 @@ fn schedule_list_item_renumber(main_thread: &mut MainThread<'_>, list_owner: Nod
         .insert(list_owner.pointer());
 }
 
-pub(super) fn has_pending_list_item_renumbers(document: NodeRef) -> bool {
+pub(crate) fn has_pending_list_item_renumbers(document: NodeRef) -> bool {
     list_item_renumbers(document).is_some_and(|renumbers| !renumbers.pending.borrow().is_empty())
 }
 
@@ -314,7 +314,7 @@ fn list_item_renumber_affects_rendered_content(
         || subtree_renders_list_item_counters(main_thread, list_owner, read, true)
 }
 
-pub(super) fn process_pending_list_item_renumbers(
+pub(crate) fn process_pending_list_item_renumbers(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     read: &BegunRead,
@@ -346,12 +346,6 @@ pub(super) fn process_pending_list_item_renumbers(
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_process_pending_list_item_renumbers(document: EntryNode<'_>, read: &BegunRead) {
-    let (mut main_thread, document) = document.enter();
-    process_pending_list_item_renumbers(&mut main_thread, document, read);
-}
-
 pub(crate) fn did_render_list_item_counter_value(element: NodeRef) {
     let Some(renumbers) = list_item_renumbers(element.document()) else {
         return;
@@ -377,7 +371,7 @@ pub(crate) fn did_leave_list_item_counters_stale(main_thread: &mut MainThread<'_
         .insert(list_owner.pointer());
 }
 
-fn reconcile_stale_list_item_counters_after_tree_build(
+pub(crate) fn reconcile_stale_list_item_counters_after_tree_build(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     rebuilt_roots: &[FfiNodeIdentity],
@@ -423,21 +417,6 @@ fn reconcile_stale_list_item_counters_after_tree_build(
         }
     });
     true
-}
-
-/// # Safety
-///
-/// `rebuilt_roots` must point at `rebuilt_roots_length` identities.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_document_reconcile_stale_list_item_counters_after_tree_build(
-    document: EntryNode<'_>,
-    rebuilt_roots: *const FfiNodeIdentity,
-    rebuilt_roots_length: usize,
-) -> bool {
-    let (mut main_thread, document) = document.enter();
-    // SAFETY: Guaranteed by the caller.
-    let rebuilt_roots = unsafe { ak::slice_from_raw_parts(rebuilt_roots, rebuilt_roots_length) };
-    reconcile_stale_list_item_counters_after_tree_build(&mut main_thread, document, rebuilt_roots)
 }
 
 /// Whether a pending layout tree build may mark a list whose item counters are stale, in a way that reaches the boxes of
