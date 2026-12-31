@@ -127,6 +127,7 @@ static bool has_media_flag(HTMLMediaElement const& element, u32 flag)
     return media_core(element).flags & flag;
 }
 
+static void destroy_active_video_sink(HTMLMediaElement&);
 static void release_active_video_sink(HTMLMediaElement&);
 static void install_playback_debug_info_reporter(HTMLMediaElement&);
 static void playback_debug_info_reported(HTMLMediaElement&);
@@ -321,7 +322,7 @@ static void finalize(HTMLMediaElement& element)
 {
     presentation(element).screen_wake_lock.clear();
 
-    release_active_video_sink(element);
+    destroy_active_video_sink(element);
 
     if (presentation(element).playback_position_update_timer) {
         presentation(element).playback_position_update_timer->stop();
@@ -761,17 +762,22 @@ void detach_video_sink_edge(HTMLMediaElement& element)
     Compositor::RustFFI::active_video_sink_unregister(presentation(element).active_video_sink);
 }
 
-static void release_active_video_sink(HTMLMediaElement& element)
+static void destroy_active_video_sink(HTMLMediaElement& element)
 {
     auto handle = video_sink_handle(element);
     presentation(element).frame_counts_of_released_video_sinks = video_frame_counts(element);
     Compositor::RustFFI::active_video_sink_destroy(exchange(presentation(element).active_video_sink, nullptr));
     if (has_playback_manager(element) && handle.has_value())
         playback_manager_of(element).disable_video_sink_by_handle(handle.value());
-    if (auto* video_element = as_if<HTMLVideoElement>(&element)) {
+    if (auto* video_element = as_if<HTMLVideoElement>(&element))
         element.document().stop_observing_video_viewport_intersection(*video_element);
+}
+
+static void release_active_video_sink(HTMLMediaElement& element)
+{
+    destroy_active_video_sink(element);
+    if (auto* video_element = as_if<HTMLVideoElement>(&element))
         Painting::push_video_paint_facts(*video_element);
-    }
 }
 
 VideoFrameCounts video_frame_counts_since_last_load(HTMLMediaElement const& element)
