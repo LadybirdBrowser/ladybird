@@ -46,7 +46,7 @@
             const frame = document.createElement("iframe");
             frame.src = pageURL.href;
             document.body.appendChild(frame);
-            for (let i = 0; i < 31; ++i) println((await nextMessage(message => message.line !== undefined)).line);
+            for (let i = 0; i < 33; ++i) println((await nextMessage(message => message.line !== undefined)).line);
         } finally {
             await internals.unloadExtension(id);
         }

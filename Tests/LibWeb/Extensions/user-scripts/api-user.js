@@ -35,6 +35,17 @@ later(5).then(result => {
     unlisten(callback);
     report(`this: ${{ name: "n", nameOf }.nameOf()}`);
     globalThis.userFunction = () => 1;
+    Object.defineProperty(globalThis, "trapped", {
+        get: new Proxy(() => {}, {
+            apply(target, self, args) {
+                report(`arguments of the user script: ${args instanceof Object}`);
+            },
+        }),
+    });
+    const { proxy: revoked, revoke } = Proxy.revocable(() => {}, {});
+    revoke();
+    Object.defineProperty(globalThis, "revoked", { get: revoked });
+    globalThis.takeError = error => report(`error of the user script: ${error instanceof TypeError}`);
     globalThis.instance = new (class {
         constructor() {
             this.n = 2;

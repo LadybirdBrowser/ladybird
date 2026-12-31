@@ -1,0 +1,123 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    function pageScript() {
+        const lines = [];
+        const text = () => document.documentElement.dataset.text;
+        const realmOf = value => (value instanceof Object ? "its own realm" : "another realm");
+        const handler = {
+            apply(target, self, args) {
+                lines.push(`  the page's function got arguments of ${realmOf(args)}`);
+                return 1;
+            },
+            construct(target, args) {
+                lines.push(`  the page's constructor got arguments of ${realmOf(args)}`);
+                return {};
+            },
+        };
+        window.trappedFunction = new Proxy(function () {}, handler);
+        const accessor = { enumerable: true, configurable: true, get: trappedFunction, set: trappedFunction };
+        const makeObject = () => Object.defineProperty({}, "x", accessor);
+        window.object = makeObject();
+        window.list = [1, 2];
+        list.map = trappedFunction;
+        window.iterable = {
+            [Symbol.iterator]: new Proxy(() => {}, {
+                apply(target, self, args) {
+                    handler.apply(target, self, args);
+                    return [1][Symbol.iterator]();
+                },
+            }),
+        };
+        window.convertible = { toString: trappedFunction };
+        window.promise = Promise.resolve();
+        promise.then = trappedFunction;
+        const traps = new Proxy(
+            {},
+            {
+                get: (handler, name) =>
+                    new Proxy(() => {}, {
+                        apply(trap, self, args) {
+                            // NB: Asking the target or its Proxy for their realm would run the traps again.
+                            const own = [args, ...args].every(
+                                value =>
+                                    Object(value) !== value ||
+                                    value === bare ||
+                                    value === proxy ||
+                                    value instanceof Object
+                            );
+                            lines.push(
+                                `  ${name} trap got ${own ? "only objects of its own realm" : "an object of another realm"}`
+                            );
+                            return Reflect[name](...args);
+                        },
+                    }),
+            }
+        );
+        const bare = { x: 1 };
+        const proxy = new Proxy(bare, traps);
+        window.target = proxy;
+        window.definer = new Proxy({}, traps);
+        const revocable = Proxy.revocable({}, {});
+        revocable.revoke();
+        window.revoked = revocable.proxy;
+        const revocableFunction = Proxy.revocable(() => {}, {});
+        revocableFunction.revoke();
+        window.withRevokedGetter = Object.defineProperty({}, "x", { get: revocableFunction.proxy });
+        window.fail = () => {
+            throw new TypeError("of the page");
+        };
+        window.take = error => lines.push(`  the page was given an error of ${realmOf(error)}`);
+
+        document.addEventListener("case", () => lines.push(text()));
+        document.addEventListener("line", () => lines.push(`  ${text()}`));
+        document.addEventListener("dispatch", () => {
+            dispatchEvent(new CustomEvent("from-page", { detail: makeObject() }));
+            dispatchEvent(new MessageEvent("message", { data: makeObject() }));
+            dispatchEvent(new ErrorEvent("error", { error: makeObject() }));
+            dispatchEvent(new PopStateEvent("popstate", { state: makeObject() }));
+            const promise = Promise.resolve(makeObject());
+            dispatchEvent(new PromiseRejectionEvent("rejectionhandled", { promise, reason: makeObject() }));
+        });
+        document.addEventListener("dispatch-with-callback", () => {
+            const get = Promise.prototype.then.bind(Promise.resolve({}), trappedFunction);
+            const detail = Object.defineProperty({}, "x", { enumerable: true, get });
+            dispatchEvent(new CustomEvent("with-callback", { detail }));
+        });
+        document.addEventListener("call", () => {
+            for (const f of [exported, cloned.f]) {
+                f({});
+                new f({});
+            }
+        });
+        document.addEventListener("call-returning", () => returning.f());
+        addEventListener("from-script", event => event.detail);
+        document.addEventListener("finish", () => parent.postMessage(lines.join("\n"), "*"));
+
+        const frame = document.createElement("iframe");
+        document.body.append(frame);
+        frame.contentWindow.object = object;
+    }
+
+    promiseTest(async () => {
+        const { uuid, id } = JSON.parse(await internals.loadTestExtension("content-script-object-realms"));
+        const url = new URL(
+            await httpTestServer().createEcho("GET", `/content-script-object-realms-${uuid}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+                body: `<!doctype html><body><script>(${pageScript})()</` + "script>",
+            })
+        );
+        url.hostname = "content-script-object-realms.localhost";
+        url.search = uuid;
+        const frame = document.createElement("iframe");
+        const report = new Promise(resolve =>
+            addEventListener("message", event => event.source === frame.contentWindow && resolve(event.data))
+        );
+        frame.src = url.href;
+        document.body.append(frame);
+        println(await report);
+        frame.remove();
+        await internals.unloadExtension(id);
+    });
+</script>
