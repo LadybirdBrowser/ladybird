@@ -29,3 +29,18 @@ test("UTF-16", () => {
     expect(s.substring(1, 2)).toBe("\ude00");
     expect(s.substring(2, 2)).toBe("");
 });
+
+test("large slices of repetitions share the source storage", () => {
+    for (const pattern of ["x", "é", "雪", "😃", "ab雪"]) {
+        const source = pattern.repeat(1024);
+        const first = source.substring(20);
+        const second = first.slice(10);
+        expect(getStringExternalMemorySize(first)).toBe(0);
+        expect(getStringExternalMemorySize(second)).toBe(0);
+        expect(second.indexOf("!", 1)).toBe(-1);
+        expect(getStringExternalMemorySize(source)).toBeGreaterThan(0);
+        expect(getStringExternalMemorySize(first)).toBe(0);
+        expect(getStringExternalMemorySize(second)).toBe(0);
+        expect(second.charCodeAt(0)).toBe(pattern.charCodeAt(30 % pattern.length));
+    }
+});

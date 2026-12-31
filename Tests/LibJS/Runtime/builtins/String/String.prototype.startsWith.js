@@ -42,3 +42,18 @@ test("UTF-16", () => {
     expect(s.startsWith("\ude00")).toBeFalse();
     expect(s.startsWith("a")).toBeFalse();
 });
+
+test("prefixes and suffixes of concatenated and repeated strings", () => {
+    const left = "a".repeat(2048);
+    const right = "雪l".repeat(1024);
+    expect(left.concat(right).startsWith(left)).toBeTrue();
+    expect(left.concat(right).endsWith(right)).toBeTrue();
+    expect(left.concat(right).startsWith(right, left.length)).toBeTrue();
+    expect(left.concat(right).endsWith(left, left.length)).toBeTrue();
+    expect(left.concat(right).startsWith("a雪", left.length - 1)).toBeTrue();
+    expect(left.concat(right).endsWith("a雪", left.length + 1)).toBeTrue();
+    expect(right.startsWith("l雪", 1)).toBeTrue();
+    expect(right.endsWith("雪l")).toBeTrue();
+    expect(left.startsWith(left, 1)).toBeFalse();
+    expect(right.endsWith(right, right.length - 1)).toBeFalse();
+});
