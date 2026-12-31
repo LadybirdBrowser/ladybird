@@ -11,8 +11,8 @@
 //! it in each type attribute state is ladybird_input_type_facts, which C++ reads too.
 
 use crate::css::state_invalidation::invalidate_after_validity_change;
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::css::style::input_types::StateFact;
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
 use crate::dom::element::as_element;
@@ -279,7 +279,7 @@ pub(crate) fn set_is_open(input: NodeRef, open: bool) {
         return;
     }
     text_control_core(&input).set(INPUT_PICKER_IS_OPEN, open);
-    record_element_state_changed(input, FfiStateFact::Open, open);
+    record_element_state_changed(input, StateFact::Open, open);
 }
 
 /// The value of the value content attribute of `input` in no namespace, or the empty string where it has none.

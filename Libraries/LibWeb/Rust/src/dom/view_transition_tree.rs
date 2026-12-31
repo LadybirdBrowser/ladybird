@@ -41,9 +41,9 @@ use crate::animations::timeline::TimelineKind;
 use crate::animations::timeline_host::document_animations;
 use crate::animations::timing::AnimationPlayState;
 use crate::css::selector::{PseudoElementType, view_transition_type_state_name};
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::{record_element_custom_states_changed, record_element_state_changed};
 use crate::css::style::engine_calls::with_engine;
+use crate::css::style::input_types::StateFact;
 use crate::css::style::{arrival_walk, departure_walk};
 use crate::painting::replaced_paint_facts::ImagePaintFacts;
 pub use crate::painting::view_transition_image::{ViewTransitionCapture, ViewTransitionImage};
@@ -205,7 +205,7 @@ pub fn set_active_view_transition_types(
         return;
     };
     if was_active != is_active {
-        record_element_state_changed(document_element, FfiStateFact::ActiveViewTransition, is_active);
+        record_element_state_changed(document_element, StateFact::ActiveViewTransition, is_active);
     }
     record_element_custom_states_changed(&mut main_thread, document_element);
 }

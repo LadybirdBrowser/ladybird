@@ -18,7 +18,7 @@ use core::mem::offset_of;
 use libgc_api::Trace;
 
 use crate::css::state_invalidation::record_current_state;
-use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::input_types::StateFact;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::element_objects::PayloadClass;
@@ -125,7 +125,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, input: NodeRef) 
     update_radio_button_group_registration_if_needed(main_thread, input);
 
     // NB: Whether the placeholder shows can have changed while the element was inserted.
-    record_current_state(main_thread, input, FfiStateFact::PlaceholderShown);
+    record_current_state(main_thread, input, StateFact::PlaceholderShown);
 }
 
 /// The removing steps of input elements.

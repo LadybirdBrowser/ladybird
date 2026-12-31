@@ -19,8 +19,8 @@ use libgc_api::Trace;
 
 use std::collections::{HashMap, HashSet};
 
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::css::style::input_types::StateFact;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::dispatch::fire_beforetoggle_event;
@@ -318,7 +318,7 @@ fn set_popover_visibility_state(element: NodeRef, showing: bool) {
     }
     prefix.set_popover_is_showing(showing);
     // NB: :popover-open is a fact about the element, which the style engine is told.
-    record_element_state_changed(element, FfiStateFact::PopoverOpen, showing);
+    record_element_state_changed(element, StateFact::PopoverOpen, showing);
 }
 
 /// The popover showing or hiding flag of `element`.

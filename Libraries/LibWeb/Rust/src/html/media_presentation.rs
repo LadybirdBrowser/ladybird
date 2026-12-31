@@ -23,8 +23,8 @@ use crate::compositor::active_video_sink::{ActiveVideoSink, VideoFrameCounts};
 use crate::compositor::connection::CompositorConnection;
 use crate::css::css_enums::visibility;
 use crate::css::resolved_value::{has_committed_box, node_style};
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::css::style::input_types::StateFact;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::dom::cssom_view::{host_of, layout_node};
@@ -524,10 +524,10 @@ pub(crate) fn set_picture_in_picture_element(
     }
     document.document_core().set_picture_in_picture_element(element);
     if let Some(old_element) = old_element {
-        record_element_state_changed(old_element, FfiStateFact::PictureInPicture, false);
+        record_element_state_changed(old_element, StateFact::PictureInPicture, false);
     }
     if let Some(element) = element {
-        record_element_state_changed(element, FfiStateFact::PictureInPicture, true);
+        record_element_state_changed(element, StateFact::PictureInPicture, true);
     }
     for changed_element in [old_element, element].into_iter().flatten() {
         picture_in_picture_element_changed(main_thread, changed_element);

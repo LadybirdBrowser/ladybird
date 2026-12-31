@@ -24,8 +24,8 @@ use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use crate::css::css_enums;
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::css::style::input_types::StateFact;
 use crate::dom::bindings::{self, OnMainThread};
 use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
@@ -660,7 +660,7 @@ fn set_is_open(main_thread: &mut MainThread<'_>, select: NodeRef, open: bool) {
     }
     hooks::select_step(main_thread, select, SelectStep::ForgetTypeAhead);
     select::set_flag(select, SELECT_IS_OPEN, open);
-    record_element_state_changed(select, FfiStateFact::Open, open);
+    record_element_state_changed(select, StateFact::Open, open);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable

@@ -9,8 +9,7 @@
 //! host's side of the mirror.
 
 use super::bridge::{
-    FfiElementArrival, FfiFeatureKind, FfiFeatureValueKind, FfiLocalFeatureDelta, FfiStateDelta, FfiStateFact,
-    FfiTreeDelta, FfiTreeRelations,
+    FfiElementArrival, FfiFeatureKind, FfiFeatureValueKind, FfiLocalFeatureDelta, FfiTreeDelta, FfiTreeRelations,
 };
 use super::dom_tree_relations::{
     PreviousSiblings, arrived_element_at_or_after, arrived_element_at_or_before, dom_order_link_of, relations_of,
@@ -19,6 +18,7 @@ use super::dom_tree_relations::{
 use super::engine_calls::EngineWrite;
 use super::host_atoms;
 use super::index::{AttributeFact, StyleAtomID};
+use super::input_types::StateFact;
 use super::presentational_hints::republish_presentational_hints;
 use super::projection_writes::ElementArrivalFacts;
 use super::tree::StyleNodeID;
@@ -251,7 +251,7 @@ pub(crate) fn published_host(element: &NodeRef) -> Option<(&DocumentHost, StyleN
 
 /// Stages `element` taking the value `new_value` of the state `fact`, where its initial features are published, and
 /// otherwise notes it of an element that may wait in a display:none subtree.
-pub(crate) fn record_element_state_changed(element: NodeRef, fact: FfiStateFact, new_value: bool) {
+pub(crate) fn record_element_state_changed(element: NodeRef, fact: StateFact, new_value: bool) {
     let Some((host, node)) = published_host(&element) else {
         super::arrivals::record_waiting_element_state_changed(element, fact as u8);
         return;
@@ -259,11 +259,10 @@ pub(crate) fn record_element_state_changed(element: NodeRef, fact: FfiStateFact,
     let memo = host.engine_memo();
     memo.arrivals
         .request_frame_for_first_recorded_input(host, element.document(), false);
-    memo.projection.borrow_mut().writes().record_ffi_state(&FfiStateDelta {
-        node: node.raw(),
-        fact,
-        new_value,
-    });
+    memo.projection
+        .borrow_mut()
+        .writes()
+        .record_state(node, fact, new_value);
 }
 
 /// Stages whether `element` is now `:empty`, where `changing_child` went from counting towards its text as

@@ -81,7 +81,6 @@ use crate::css::css_pixels::CssPixelPoint;
 use crate::css::element_states::link_href;
 use crate::css::scroll_state::snapshot_post_layout_state;
 use crate::css::style::arrival_walk::has_pending_list_box_updates;
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::document_style::begin_style_stabilization_epoch;
 use crate::css::style::document_style::end_style_stabilization_epoch;
 use crate::css::style::document_style::has_dirty_style_attributes;
@@ -90,6 +89,7 @@ use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::engine_calls::has_size_containers_needing_evaluation_after_layout;
 use crate::css::style::engine_calls::may_have_styles_decided_by_size_containers;
 use crate::css::style::engine_calls::pending_layout_may_change_styles;
+use crate::css::style::input_types::StateFact;
 use crate::css::style::presentational_hints::republish_presentational_hints;
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style::sheet_input::host_of;
@@ -799,7 +799,7 @@ fn record_changed_local_links(
         };
         let is_local_link = is_local_link(new_target_url.as_ref(), new_document_url);
         if was_local_link != is_local_link {
-            record_element_state_changed(node, FfiStateFact::LocalLink, is_local_link);
+            record_element_state_changed(node, StateFact::LocalLink, is_local_link);
         }
     }
 }

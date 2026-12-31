@@ -27,7 +27,6 @@
 use super::engine_calls::with_engine;
 use super::rule_writes::RuleWrite;
 use crate::render_state::DocumentHost;
-pub use libweb_css_parser::css::style::input_types::{FfiStateFact, decode_state_fact};
 use std::ffi::c_void;
 
 use crate::abort_on_panic;
@@ -597,7 +596,7 @@ pub struct FfiTreeDelta {
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiElementArrival {
-    /// The element's states, a bit per `FfiStateFact`.
+    /// The element's states, a bit per `StateFact`.
     pub states: u64,
     pub node: u32,
     pub language_atom: u32,
@@ -938,14 +937,6 @@ pub struct FfiLocalFeatureDelta {
     pub new_atom: u32,
 }
 
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiStateDelta {
-    pub node: u32,
-    pub fact: FfiStateFact,
-    pub new_value: bool,
-}
-
 /// One change to a declaration block sourced from a style node. Zero means "no block".
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -1038,14 +1029,6 @@ impl super::projection_writes::ProjectionWrites<'_> {
             decode_feature_value(delta.new_kind, delta.new_atom),
         );
     }
-
-    /// Write the state the host published as `delta`.
-    pub(crate) fn record_ffi_state(&mut self, delta: &FfiStateDelta) {
-        let Some(node) = StyleNodeID::from_raw(delta.node) else {
-            return;
-        };
-        self.record_state(node, decode_state_fact(delta.fact), delta.new_value);
-    }
 }
 
 /// An element's arrival as a test publishes it: what the host gathers, and the facts read from the element itself, whose
@@ -1073,7 +1056,7 @@ impl StyleEngine {
         tree_deltas: &[FfiTreeDelta],
         arrival_columns: (&[TestElementArrival], &[u32]),
         local_feature_deltas: &[FfiLocalFeatureDelta],
-        state_deltas: &[FfiStateDelta],
+        new_states: &[(StyleNodeID, super::input_types::StateFact, bool)],
         element_declaration_deltas: &[FfiElementDeclarationDelta],
         element_style_inputs: &[FfiElementStyleInput],
     ) {
@@ -1088,8 +1071,8 @@ impl StyleEngine {
             for delta in local_feature_deltas {
                 writes.record_ffi_local_feature(delta);
             }
-            for delta in state_deltas {
-                writes.record_ffi_state(delta);
+            for &(node, fact, new_value) in new_states {
+                writes.record_state(node, fact, new_value);
             }
         });
         for TestElementArrival { arrival, .. } in element_arrivals {
@@ -1837,11 +1820,7 @@ mod tests {
             new_kind: FfiFeatureValueKind::Present,
             new_atom: 0,
         }];
-        let states = [FfiStateDelta {
-            node: nodes[1],
-            fact: FfiStateFact::Hover,
-            new_value: true,
-        }];
+        let states = [(StyleNodeID::from_raw(nodes[1]).unwrap(), StateFact::Hover, true)];
         let declarations = [FfiElementDeclarationDelta {
             node: nodes[1],
             old_block: 0,

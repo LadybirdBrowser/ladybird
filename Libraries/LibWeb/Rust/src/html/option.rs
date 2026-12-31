@@ -25,8 +25,8 @@ use ak::Utf16StringUnits;
 use libgc_api::Trace;
 
 use crate::css::state_invalidation::invalidate_after_validity_change;
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::css::style::input_types::StateFact;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::collection::CollectionAttributeType;
 use crate::dom::collection::collection_state_changed;
@@ -133,8 +133,8 @@ pub(crate) fn selectedness(option: NodeRef) -> bool {
 pub(crate) fn set_selectedness(main_thread: &mut MainThread<'_>, option: NodeRef, selected: bool) {
     if selectedness(option) != selected {
         // An option's selectedness is what `:checked` tests on it, and `:unchecked` is its negation.
-        record_element_state_changed(option, FfiStateFact::Checked, selected);
-        record_element_state_changed(option, FfiStateFact::Unchecked, !selected);
+        record_element_state_changed(option, StateFact::Checked, selected);
+        record_element_state_changed(option, StateFact::Unchecked, !selected);
         collection_state_changed(main_thread, option, CollectionAttributeType::OptionSelectedness);
         document_accessibility::invalidate_node(main_thread, option);
         if let Some(select) = cached_nearest_ancestor_select(option) {

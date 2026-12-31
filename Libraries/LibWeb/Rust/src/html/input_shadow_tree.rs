@@ -16,8 +16,8 @@ use crate::css::css_enums;
 use crate::css::selector::PseudoElementType;
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::state_invalidation::record_current_state;
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::computed_style_read::is_in_display_none_subtree;
+use crate::css::style::input_types::StateFact;
 use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::pre_insert::append;
 use crate::dom::pseudo_element::set_associated_shadow_host_pseudo_element;
@@ -455,7 +455,7 @@ pub(crate) fn update_text_input_decorations(main_thread: &mut MainThread<'_>, in
 fn update_text_decorations(main_thread: &mut MainThread<'_>, input: NodeRef, placeholder_update: PlaceholderUpdate) {
     // Whether the placeholder shows is decided by the control's value, which no attribute carries,
     // so `:placeholder-shown` moves with it and the style engine has to be told.
-    record_current_state(main_thread, input, FfiStateFact::PlaceholderShown);
+    record_current_state(main_thread, input, StateFact::PlaceholderShown);
 
     if let Some(button) = shadow_parts(input).and_then(|parts| part(&parts.search_clear_button)) {
         if text_control_core(&input).value.units().is_empty() {

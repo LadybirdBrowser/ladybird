@@ -22,7 +22,7 @@ use libgc_api::Trace;
 
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::state_invalidation::record_current_state;
-use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::input_types::StateFact;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
@@ -434,8 +434,8 @@ pub(crate) fn set_checkedness(main_thread: &mut MainThread<'_>, input: NodeRef, 
     }
     core.set(INPUT_CHECKED, checked);
     document_accessibility::invalidate_node(main_thread, input);
-    record_current_state(main_thread, input, FfiStateFact::Checked);
-    record_current_state(main_thread, input, FfiStateFact::Unchecked);
+    record_current_state(main_thread, input, StateFact::Checked);
+    record_current_state(main_thread, input, StateFact::Unchecked);
     // NB: Checkedness decides value-missing validity: for a checkbox its own, and for a radio button that of every
     //     member of its radio button group.
     invalidate_after_validity_change(main_thread, input);
@@ -555,7 +555,7 @@ pub(crate) fn set_indeterminateness(main_thread: &mut MainThread<'_>, input: Nod
     }
     core.set(INPUT_INDETERMINATE, indeterminate);
     document_accessibility::invalidate_node(main_thread, input);
-    record_current_state(main_thread, input, FfiStateFact::Indeterminate);
+    record_current_state(main_thread, input, StateFact::Indeterminate);
     push_form_control_paint_facts(main_thread, input);
     set_needs_repaint(main_thread, input);
 }

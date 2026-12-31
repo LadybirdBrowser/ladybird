@@ -35,8 +35,8 @@ use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::css::style::input_types::StateFact;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::dispatch::fire_an_event;
 use crate::dom::document::is_fully_active;
@@ -1098,8 +1098,8 @@ pub(crate) fn set_paused(main_thread: &mut MainThread<'_>, element: NodeRef, pau
     update_screen_wake_lock(main_thread, element);
 
     update_representation(main_thread, element);
-    record_element_state_changed(element, FfiStateFact::Paused, paused);
-    record_element_state_changed(element, FfiStateFact::Playing, !paused);
+    record_element_state_changed(element, StateFact::Paused, paused);
+    record_element_state_changed(element, StateFact::Playing, !paused);
     update_pending_activity(main_thread, element);
 }
 
@@ -1122,7 +1122,7 @@ pub(crate) fn set_seeking(main_thread: &mut MainThread<'_>, element: NodeRef, se
         return;
     }
     core.set(MEDIA_SEEKING, seeking);
-    record_element_state_changed(element, FfiStateFact::Seeking, seeking);
+    record_element_state_changed(element, StateFact::Seeking, seeking);
     update_download_suspension(main_thread, element);
     update_pending_activity(main_thread, element);
 }
@@ -1340,7 +1340,7 @@ pub(crate) fn set_ready_state(main_thread: &mut MainThread<'_>, element: NodeRef
     core.ready_state.set(ready_state);
     (ops().media_session_changed)(element.cell());
     if core.blocked() != was_buffering {
-        record_element_state_changed(element, FfiStateFact::Buffering, core.blocked());
+        record_element_state_changed(element, StateFact::Buffering, core.blocked());
     }
     request_rendering_update_for_video_frame_callbacks(main_thread, element);
 
@@ -1846,7 +1846,7 @@ pub(crate) fn set_muted(main_thread: &mut MainThread<'_>, element: NodeRef, mute
     // 4. Queue a media element task given element to fire an event named volumechange at element.
     volume_or_muted_attribute_changed(main_thread, element);
     if was_muted != muted {
-        record_element_state_changed(element, FfiStateFact::Muted, muted);
+        record_element_state_changed(element, StateFact::Muted, muted);
     }
 }
 
@@ -1881,7 +1881,7 @@ fn muted_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
         //        https://github.com/whatwg/html/pull/12473
         queue_a_media_element_task(main_thread, element, TaskRetention::KeptUntilRunnable, apply_audibility);
     }
-    record_element_state_changed(element, FfiStateFact::Muted, muted);
+    record_element_state_changed(element, StateFact::Muted, muted);
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-defaultplaybackrate

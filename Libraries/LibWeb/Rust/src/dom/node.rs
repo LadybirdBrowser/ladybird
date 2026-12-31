@@ -46,10 +46,10 @@ use crate::css::style::arrival_walk::record_shadow_root_connected;
 use crate::css::style::arrivals::ElementInputChange;
 use crate::css::style::arrivals::record_connected_node_waits_to_arrive;
 use crate::css::style::arrivals::record_element_input_changed;
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_emptiness_changed;
 use crate::css::style::element_facts::ELEMENT_FACTS_CONSTRUCTION;
 use crate::css::style::element_facts::record_element_facts;
+use crate::css::style::input_types::StateFact;
 use crate::css::style::tree::TreeScopeID;
 use crate::html::focus::publish_is_in_focused_text_control;
 use crate::html::focus::set_focus_changed_during_ongoing_navigation;
@@ -506,7 +506,7 @@ pub(super) fn removing_steps(
         if old_root.is_shadow_root()
             && let Some(host) = old_root.host()
         {
-            invalidate_after_pseudo_class_state_change(main_thread, FfiStateFact::Focus, Some(host), None);
+            invalidate_after_pseudo_class_state_change(main_thread, StateFact::Focus, Some(host), None);
         }
         set_focused_area(main_thread, document, None, true);
         set_focus_changed_during_ongoing_navigation(main_thread, document, false);

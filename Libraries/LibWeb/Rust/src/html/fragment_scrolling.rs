@@ -22,7 +22,7 @@ use libgc_api::{Trace, Visitor};
 use liburl_rust::origin::Origin;
 
 use crate::css::state_invalidation::invalidate_after_pseudo_class_state_change;
-use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::input_types::StateFact;
 use crate::dom::bindings;
 use crate::dom::cssom_view::{snap_align_positions, viewport_and_page_facts};
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, fire_an_event};
@@ -168,7 +168,7 @@ fn set_target_element(main_thread: &mut MainThread<'_>, document: NodeRef, eleme
         return;
     }
 
-    invalidate_after_pseudo_class_state_change(main_thread, FfiStateFact::Target, old_target_element, element);
+    invalidate_after_pseudo_class_state_change(main_thread, StateFact::Target, old_target_element, element);
     document.document_core().set_target_element(element);
     // SAFETY: The document is live.
     unsafe { web_dom_document_set_needs_to_record_display_list(document) };

@@ -50,7 +50,3 @@ impl StateFact {
 //
 // Returning `None` means the pseudo-class is an operator instead, not that it lacks a state fact.
 include!(concat!(env!("OUT_DIR"), "/style_state_fact_compiler_generated.rs"));
-
-// An element or document state fact. Values mirror `StateFact` one for one, so the boundary can
-// publish every boolean pseudo-class the parser can produce.
-include!(concat!(env!("OUT_DIR"), "/ffi_state_fact_generated.rs"));

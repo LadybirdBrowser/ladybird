@@ -22,8 +22,8 @@ use crate::css::css_enums::{overflow, visibility};
 use crate::css::state_invalidation::{
     invalidate_after_pseudo_class_state_change, push_focus_within_chain, record_focus_of_elements_that_have_the_focus,
 };
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::css::style::input_types::StateFact;
 use crate::dom::cssom_view::{document_element, host_of, layout_node};
 use crate::dom::dispatch::relevant_window;
 use crate::dom::dispatch::{self, FocusEventAt, FocusEventType, retarget_node};
@@ -1541,7 +1541,7 @@ pub extern "C" fn rust_html_note_keyboard_interaction(document: EntryNode<'_>) {
     if let Some(focused_element) = focused_element
         && should_indicate_focus(&main_thread, focused_element) != indicated_focus
     {
-        record_element_state_changed(focused_element, FfiStateFact::FocusVisible, !indicated_focus);
+        record_element_state_changed(focused_element, StateFact::FocusVisible, !indicated_focus);
     }
 }
 
@@ -1683,11 +1683,7 @@ pub(crate) fn set_focused_area(
     }
 
     if invalidate_focus_pseudo_classes {
-        for fact in [
-            FfiStateFact::Focus,
-            FfiStateFact::FocusWithin,
-            FfiStateFact::FocusVisible,
-        ] {
+        for fact in [StateFact::Focus, StateFact::FocusWithin, StateFact::FocusVisible] {
             invalidate_after_pseudo_class_state_change(main_thread, fact, old_focused_area, focused_area);
         }
     }
@@ -2039,7 +2035,7 @@ struct FocusTransition<'list, 'nodes> {
 /// Has the style engine hear that each of `elements` matches :focus-within where `matches` is true, and not otherwise.
 fn record_focus_within_state(elements: &[NodeRef], matches: bool) {
     for &element in elements {
-        record_element_state_changed(element, FfiStateFact::FocusWithin, matches);
+        record_element_state_changed(element, StateFact::FocusWithin, matches);
     }
 }
 
@@ -2050,7 +2046,7 @@ impl FocusTransition<'_, '_> {
         };
         record_focus_of_elements_that_have_the_focus(source, focused);
         if self.source_indicated_focus {
-            record_element_state_changed(source, FfiStateFact::FocusVisible, focused);
+            record_element_state_changed(source, StateFact::FocusVisible, focused);
         }
         record_focus_within_state(self.old_focus_within_chain.as_slice(), focused);
     }
@@ -2067,8 +2063,8 @@ impl FocusTransition<'_, '_> {
         };
         self.restore_focus_state_for_focusability_check();
 
-        invalidate_after_pseudo_class_state_change(main_thread, FfiStateFact::Focus, Some(source), destination);
-        invalidate_after_pseudo_class_state_change(main_thread, FfiStateFact::FocusVisible, Some(source), destination);
+        invalidate_after_pseudo_class_state_change(main_thread, StateFact::Focus, Some(source), destination);
+        invalidate_after_pseudo_class_state_change(main_thread, StateFact::FocusVisible, Some(source), destination);
 
         let old_focus_within_chain = &*self.old_focus_within_chain;
         with_rooted_nodes(main_thread, |main_thread, new_focus_within_chain| {
