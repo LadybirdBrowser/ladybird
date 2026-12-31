@@ -757,15 +757,13 @@ void CookieJar::TransientStorage::set_cookie(CookieStorageKey key, HTTP::Cookie:
     }
 
     auto cookie_changed = true;
-    auto cookie_value_changed = true;
     Optional<HTTP::Cookie::Cookie> replaced_cookie;
     if (cookie.expiry_time >= now) {
         if (auto old_cookie = m_cookies.get(key); old_cookie.has_value()) {
             replaced_cookie = *old_cookie;
-            cookie_value_changed = old_cookie->value != cookie.value;
 
             // AD-HOC: Overwriting a cookie with an identical one is not a cookie change, as in other engines.
-            cookie_changed = cookie_value_changed
+            cookie_changed = old_cookie->value != cookie.value
                 || old_cookie->same_site != cookie.same_site
                 || old_cookie->expiry_time != cookie.expiry_time
                 || old_cookie->secure != cookie.secure
@@ -787,7 +785,7 @@ void CookieJar::TransientStorage::set_cookie(CookieStorageKey key, HTTP::Cookie:
                 m_on_cookie_change(*replaced_cookie, { .removed = true, .cause = replaced_cookie->expiry_time < now ? CookieChange::Cause::Expired : CookieChange::Cause::Overwrite });
             m_on_cookie_change(cookie_for_notification, { .removed = false, .cause = CookieChange::Cause::Explicit });
         }
-        send_cookie_changed_notifications({ { CookieEntry { {}, move(cookie_for_notification) } } }, cookie_value_changed);
+        send_cookie_changed_notifications({ { CookieEntry { {}, move(cookie_for_notification) } } });
     }
 }
 
@@ -902,23 +900,21 @@ Requests::CacheSizes CookieJar::TransientStorage::estimate_storage_size_accessed
     return sizes;
 }
 
-void CookieJar::TransientStorage::send_cookie_changed_notifications(ReadonlySpan<CookieEntry> cookies, bool inform_web_view_about_changed_domains)
+void CookieJar::TransientStorage::send_cookie_changed_notifications(ReadonlySpan<CookieEntry> cookies)
 {
+    HashTable<String> changed_domains;
+    for (auto const& cookie : cookies)
+        changed_domains.set(cookie.value.domain);
+
     ViewImplementation::for_each_view([&](ViewImplementation& view) {
         // Resetting private browsing can leave views from two different private sessions alive.
         auto const& jar = view.session().cookie_jar;
         if (!jar || &jar->m_transient_storage != this)
             return IterationDecision::Continue;
 
+        view.invalidate_document_cookie_versions(changed_domains);
+
         auto retrieval_host_canonical = HTTP::Cookie::canonicalize_domain(view.url());
-
-        HashTable<String> changed_domains;
-        if (inform_web_view_about_changed_domains) {
-            for (auto const& cookie : cookies)
-                changed_domains.set(cookie.value.domain);
-            view.invalidate_document_cookie_versions(changed_domains);
-        }
-
         if (!retrieval_host_canonical.has_value())
             return IterationDecision::Continue;
 

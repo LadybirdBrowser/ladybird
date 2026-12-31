@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	A cookie set without HttpOnly is not http-only
+Pass	A cookie set with HttpOnly is http-only
+Pass	Adding HttpOnly to a cookie with an unchanged value makes it http-only
+Pass	Removing HttpOnly from a cookie with an unchanged value makes it not http-only
+Pass	Adding HttpOnly through a second Set-Cookie in the same response
+Pass	Removing HttpOnly through a second Set-Cookie in the same response
+Pass	Adding HttpOnly to a cookie with an unchanged value hides it from document.cookie
+Pass	Removing HttpOnly from a cookie with an unchanged value exposes it to document.cookie
