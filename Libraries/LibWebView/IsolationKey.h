@@ -1,0 +1,41 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/String.h>
+#include <AK/Variant.h>
+#include <LibURL/Origin.h>
+#include <LibURL/Site.h>
+
+namespace WebView {
+
+struct IsolationKey {
+    struct SandboxedOrigin {
+        bool operator==(SandboxedOrigin const&) const = default;
+
+        URL::Origin origin;
+    };
+    struct LocalFiles {
+        bool operator==(LocalFiles const&) const = default;
+    };
+    struct WebUI {
+        bool operator==(WebUI const&) const = default;
+
+        String host;
+    };
+    struct Extension {
+        bool operator==(Extension const&) const = default;
+
+        String uuid;
+    };
+
+    bool operator==(IsolationKey const&) const = default;
+
+    Variant<URL::Site, URL::Origin, SandboxedOrigin, LocalFiles, WebUI, Extension> owner;
+};
+
+}

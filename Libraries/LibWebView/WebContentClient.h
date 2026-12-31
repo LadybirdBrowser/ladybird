@@ -72,6 +72,7 @@
 #include <LibWebView/ChildIdentity.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/IndexedDBRegistry.h>
+#include <LibWebView/IsolationKey.h>
 #include <LibWebView/RequestServerSiteBindings.h>
 #include <LibWebView/StorageAreaRegistry.h>
 #include <LibWebView/WebContentPage.h>
@@ -181,6 +182,15 @@ public:
 
     // Connects a client to the ImageDecoder of this process, for its main thread or for a worker on a thread of it.
     void connect_new_image_decoder_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> client, Optional<u64>& client_generation);
+
+    Optional<IsolationKey> const& isolation_key() const { return m_isolation_key; }
+    [[nodiscard]] bool ensure_isolation_key(IsolationKey const& key)
+    {
+        if (m_isolation_key.has_value())
+            return m_isolation_key == key;
+        m_isolation_key = key;
+        return true;
+    }
 
     // A process that has hosted local file content may read local files. Site isolation gives such content processes
     // of its own, which host nothing else.
@@ -387,6 +397,7 @@ private:
     Optional<Utf16String> m_site_of_hosted_documents;
     Optional<u64> m_image_decoder_client_generation;
     bool m_has_hosted_documents_of_several_sites { false };
+    Optional<IsolationKey> m_isolation_key;
     bool m_has_hosted_local_file_content { false };
     Optional<String> m_hosted_web_ui;
     Optional<String> m_hosted_extension_uuid;

@@ -120,7 +120,9 @@ This process runs the WebRTC connections of a **WebContent** process, outside of
 
 A renderer may be taken over by a page it hosts, so documents of different sites, cross-site frames included, are kept in different processes. The Memory section of `about:settings` chooses whether tabs of one origin or one site share a process. `--debug-process ladybird-render` turns isolation off, so that every document of a tab stays in the process a debugger is attached to.
 
-Documents that can script each other synchronously belong to one agent, and an agent runs in one process. A document with an opaque origin goes with the document that created it. Local file content and WebUI documents are kept in processes of their own, because those processes hold privileges that a website must not get.
+Documents that can script each other synchronously belong to one agent, and an agent runs in one process. A document with an opaque origin goes with the document that created it, unless it is sandboxed or displays a response from another site, as the PDF viewer does. Local file content and WebUI documents are kept in processes of their own, because those processes hold privileges that a website must not get.
+
+The first document that **Hub** places in a renderer gives it an `IsolationKey`, which says whose content it may hold from then on. A document with another key goes to another renderer, unless this one already hosts its agent.
 
 `CanonicalNavigable::process_to_host()` in **LibWebView** makes this decision.
 
