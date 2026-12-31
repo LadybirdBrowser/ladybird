@@ -39,7 +39,6 @@
 #include <LibWeb/HTML/TargetSnapshotParams.h>
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Page/EventHandler.h>
-#include <LibWeb/Painting/Scrolling.h>
 #include <LibWeb/XHR/FormDataEntry.h>
 #include <LibWebCommon/Bindings/CSS.h>
 #include <LibWebCommon/Bindings/Navigation.h>
@@ -88,6 +87,17 @@ struct ScrollingWork {
     bool has_wheel_latched_scroller;
     Web::AsyncScrollNodeStableID wheel_latched_scroller;
     CSSPixelPoint middle_button_scroll_origin;
+};
+
+// Laid out as in Bindings/Rust/src/html/navigable_scrolling/mod.rs.
+enum class CompositorScrollRequest : u8 {
+    None,
+    // The compositor reports where it keeps the box, without moving it.
+    OffsetReport,
+    ProgrammaticJump,
+    UserInputJump,
+    // A programmatic jump that the compositor is asked for even if the box was already where it is stored to.
+    ProgrammaticJumpEvenIfUnmoved,
 };
 
 class WEB_API LocalNavigable : public Navigable {
@@ -248,7 +258,7 @@ public:
     void clamp_viewport_scroll_offset();
     // The viewport's part of storing a scroll offset of it, which answers whether the offset moved the viewport.
     bool store_viewport_scroll_offset(DOM::Document&, CSSPixelPoint);
-    bool store_scroll_offset(Web::AsyncScrollNodeStableID, CSSPixelPoint, Painting::CompositorScrollRequest);
+    bool store_scroll_offset(Web::AsyncScrollNodeStableID, CSSPixelPoint, CompositorScrollRequest);
     // The scrolls of the boxes of this navigable, a cell of Bindings/Rust/src/html/navigable_scrolling.
     GC::ForeignCell& scrolling();
     bool has_scrolling_work(ScrollingWork::Flag flag) const { return m_scrolling_work && (m_scrolling_work->flags & flag); }
@@ -494,8 +504,8 @@ extern "C" {
 // Defined in Bindings/Rust/src/html/navigable_scrolling/exports.rs.
 GC::ForeignCell* web_navigable_scrolling_create(LocalNavigable&, DOM::Document* active_document, ScrollingWork const** work);
 void web_navigable_scrolling_set_active_document(GC::ForeignCell&, DOM::Document*);
-bool web_navigable_scrolling_store_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, CSSPixelPoint, Painting::CompositorScrollRequest);
-void web_navigable_scrolling_did_store_viewport_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, Painting::CompositorScrollRequest, bool moved);
+bool web_navigable_scrolling_store_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, CSSPixelPoint, CompositorScrollRequest);
+void web_navigable_scrolling_did_store_viewport_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, CompositorScrollRequest, bool moved);
 bool web_navigable_scrolling_box_may_leave_its_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID);
 bool web_navigable_scrolling_re_snap(GC::ForeignCell&, DOM::Document&, u32 slot, DOM::Node const* focused_node, DOM::Node const* targeted_element);
 void web_navigable_scrolling_extend_user_scroll_gesture_of(GC::ForeignCell&, Web::AsyncScrollNodeStableID);

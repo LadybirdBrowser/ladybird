@@ -80,7 +80,6 @@
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/Painting/Scrolling.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>

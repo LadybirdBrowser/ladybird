@@ -47,9 +47,6 @@ public:
     RustFFI::NodeKind kind() const { return RustFFI::layout_row_kind(document_host(), m_slot); }
     NodeArena& node_arena() const { return *m_arena; }
     RustFFI::DocumentHost* document_host() const;
-    // The read this node was reached in, which it lends the calls the host makes about its document: a layout node is
-    // reached only through an entry that takes a read, which took the document's frame in.
-    BegunRead const& held_read() const { return *RustFFI::layout_row_read_of_held_node(document_host()); }
 
     Node* parent_ptr() { return linked_node(RustFFI::FfiNodeLink::Parent); }
     Node const* parent_ptr() const { return linked_node(RustFFI::FfiNodeLink::Parent); }

@@ -30,36 +30,6 @@ impl Default for RootBackgroundSource {
     }
 }
 
-/// What geometry tells the document. The fields are private, so the callbacks are reached only
-/// through the methods below, which take the main thread token.
-///
-/// NB: The callbacks are typed as safe functions because the table only comes from the host through an export
-///     whose safety contract keeps them callable, and the private fields let nothing else call them.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiGeometryHostCallbacks {
-    context: *mut std::ffi::c_void,
-    set_scroll_offset: extern "C" fn(
-        *mut std::ffi::c_void,
-        &crate::render_state::BegunRead,
-        crate::layout::node_data::NodeSlotId,
-        crate::layout::used_values::FfiCssPixelPoint,
-    ),
-}
-
-impl FfiGeometryHostCallbacks {
-    /// Stores a scroll offset the overflow pass settled on, after the pass, in `read`.
-    pub(crate) fn set_scroll_offset(
-        &self,
-        _: &crate::stage::MainThread,
-        read: &crate::render_state::BegunRead,
-        slot: crate::layout::node_data::NodeSlotId,
-        offset: crate::layout::used_values::FfiCssPixelPoint,
-    ) {
-        (self.set_scroll_offset)(self.context, read, slot, offset);
-    }
-}
-
 /// The viewport a document's paint and hit testing properties are prepared for, which only the document knows.
 #[derive(Clone, Copy)]
 #[repr(C)]

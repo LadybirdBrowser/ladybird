@@ -20,7 +20,6 @@ namespace Web::Layout {
 NodeArena::NodeArena(RenderDocument& render_document)
     : m_render_document(render_document)
 {
-    Painting::register_geometry_host(*this);
 }
 
 NodeArena::~NodeArena() = default;

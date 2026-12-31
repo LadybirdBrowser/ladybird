@@ -53,36 +53,20 @@ pub(crate) fn resizer_cursor(
     .map(crate::render_state::standard_cursor_for_css_cursor)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_paintable_minimum_scroll_offset(
+/// The minimum and maximum scroll offsets of the box in `slot`.
+pub(crate) fn scroll_range(
     host: &crate::render_state::DocumentHost,
     slot: NodeSlotId,
-    out: &mut FfiCssPixelPoint,
-) {
-    *out = {
-        read_measured_rows(host, super::node_read(), |rows| {
-            crate::painting::chrome_geometry::minimum_scroll_offset(rows, slot)
-        })
-    }
-    .into();
+) -> (CssPixelPoint, CssPixelPoint) {
+    read_measured_rows(host, super::node_read(), |rows| {
+        (
+            crate::painting::chrome_geometry::minimum_scroll_offset(rows, slot),
+            crate::painting::chrome_geometry::maximum_scroll_offset(rows, slot),
+        )
+    })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_paintable_maximum_scroll_offset(
-    host: &crate::render_state::DocumentHost,
-    slot: NodeSlotId,
-    out: &mut FfiCssPixelPoint,
-) {
-    *out = {
-        read_measured_rows(host, super::node_read(), |rows| {
-            crate::painting::chrome_geometry::maximum_scroll_offset(rows, slot)
-        })
-    }
-    .into();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_paintable_wheel_scrollable_axes(
+pub(crate) fn layout_row_paintable_wheel_scrollable_axes(
     host: &crate::render_state::DocumentHost,
     slot: NodeSlotId,
 ) -> FfiPhysicalResizeAxes {
@@ -361,8 +345,7 @@ pub(crate) fn scroll_target_for_text_position(
     )
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_box_ending_scroll_chain(
+pub(crate) fn render_state_box_ending_scroll_chain(
     host: &crate::render_state::DocumentHost,
     start: NodeSlotId,
     delta_x: f64,
@@ -378,8 +361,7 @@ pub extern "C" fn render_state_box_ending_scroll_chain(
     )
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_first_wheel_scrollable_box_in_containing_block_chain(
+pub(crate) fn render_state_first_wheel_scrollable_box_in_containing_block_chain(
     host: &crate::render_state::DocumentHost,
     start: NodeSlotId,
 ) -> NodeSlotId {

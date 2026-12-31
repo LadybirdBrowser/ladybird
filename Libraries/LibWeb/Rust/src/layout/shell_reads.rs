@@ -19,6 +19,7 @@ use super::row_reads::{RowIdentities, RowSnapshot};
 use crate::css::style::tree::StyleNodeID;
 use crate::painting::paint_read::{PaintRead, PaintSource};
 use crate::render_state::{BegunRead, DocumentHost, RenderWait};
+use libcompositing_rust::css_pixels::CssPixelPoint;
 use std::ffi::c_void;
 use std::rc::Rc;
 
@@ -33,6 +34,11 @@ pub(crate) fn read_arena<A, R>(
     answer: fn(&mut super::LayoutNodeArena, A) -> R,
 ) -> R {
     host.ask(wait, |state| answer(state.arena_mut(), args))
+}
+
+/// What the row is scrolled to, as the document published it.
+pub(crate) fn row_scroll_offset(host: &DocumentHost, slot: NodeSlotId) -> CssPixelPoint {
+    read_arena(host, node_read(), slot, |arena, slot| arena.row_scroll_offset(slot))
 }
 
 /// The rows of `host`'s document as of every write the host made, spending `wait`.
@@ -162,12 +168,6 @@ pub extern "C" fn layout_row_bound_pseudo_element_shell(
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_row_bound_viewport_shell(host: &DocumentHost, read: &BegunRead) -> *mut c_void {
     bound_shell(host, read, RowIdentities::bound_viewport_row)
-}
-
-/// The read of the layout node the host holds, which the host lends the entries it calls about the node's document.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_read_of_held_node(host: &DocumentHost) -> *const BegunRead {
-    host.begun_read_of_held_node(node_read())
 }
 
 /// The row of the box whose content box the row is laid out against, or the invalid slot. It makes no layout node.

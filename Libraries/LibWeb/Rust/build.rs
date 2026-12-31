@@ -583,6 +583,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "LibWebCommon/Forward.h".to_string(),
         "LibWebCommon/HTML/CrossProcessId.h".to_string(),
         "LibWebCommon/HTML/WindowType.h".to_string(),
+        "LibWebCommon/Page/AsyncScrollNodeStableID.h".to_string(),
     ];
     dom_config.export.include = vec![
         "NodeCore".to_string(),
@@ -764,6 +765,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("OptionalStepField", "AK::Optional<int32_t>"),
         ("OptionalCssPixelPointField", "AK::Optional<Web::CSSPixelPoint>"),
         ("OptionalUniqueNodeIdField", "AK::Optional<Web::UniqueNodeID>"),
+        ("FfiAsyncScrollNodeStableId", "Web::AsyncScrollNodeStableID"),
         ("OptionalCrossProcessIdField", "AK::Optional<Web::HTML::CrossProcessId>"),
         ("ReferrerPolicy", "Web::ReferrerPolicy::ReferrerPolicy"),
         ("SameSiteStatus", "HTTP::Cookie::SameSiteStatus"),

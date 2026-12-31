@@ -35,7 +35,6 @@ WEB_API Utf16String dump_stacking_context_tree(Layout::BegunRead const&, DOM::Do
 WEB_API void dump_layout_tree(StringBuilder&, Layout::Node const&, bool interactive);
 
 WEB_API Compositing::RustFFI::FfiVisualContextTreeInputs visual_context_tree_inputs(DOM::Document&);
-WEB_API void register_geometry_host(Layout::NodeArena&);
 struct ElementSnapshot {
     Compositor::Snapshot snapshot;
     CSSPixelSize size;

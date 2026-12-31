@@ -43,6 +43,7 @@ use crate::dom::document::{
 };
 use crate::dom::element::set_inline_style_property;
 use crate::dom::element_visibility::nodes_touched_by_range;
+use crate::dom::entry_node::{EntryNode, LentNode};
 use crate::dom::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
@@ -62,6 +63,7 @@ use crate::layout::layout_changes::set_element_scroll_offset;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts::{NodeShape as _, kind_is_box};
 use crate::layout::script_entries::{TextRange, text_range_rects, unrendered_text_rect};
+use crate::layout::shell_reads::row_scroll_offset;
 use crate::layout::used_values::FfiCssPixelSize;
 use crate::painting::ffi::render_state_has_paintable_row;
 use crate::painting::hit_test::to_css_point;
@@ -113,6 +115,12 @@ pub enum LayoutMetric {
 
 unsafe extern "C" {
     fn web_dom_document_viewport_and_page_facts(document: RawNodeRef, facts: &mut ViewportAndPageFacts);
+    /// Stores the scroll offset of a scroll node of `document`, which the compositor reports its own of, without moving it.
+    fn web_dom_document_report_scroll_offset(
+        document: RawNodeRef,
+        id: &FfiAsyncScrollNodeStableId,
+        offset: FfiCssPixelPoint,
+    );
 }
 
 /// The viewport of the navigable of a document, or zero without a navigable, and the scales of its page.
@@ -2006,6 +2014,102 @@ pub(super) fn scroll_offset_host<'a>(
     }
 }
 
+/// Has the navigable of `document` store the scroll offset that layout settled on for the box in `slot`.
+// NB: The compositor keeps the box in the same scroll range as it takes in the frame of this layout, from wherever the
+//     user has scrolled it since. A jump to the offset this thread knows would take that scroll back. But a later layout
+//     can widen the range again before any frame has this one's in it, and the compositor then never clamps the box, so
+//     it reports where it keeps the box instead.
+pub(crate) fn report_clamped_scroll_offset(
+    main_thread: &MainThread<'_>,
+    host: &DocumentHost,
+    slot: NodeSlotId,
+    offset: CssPixelPoint,
+) {
+    let document = crate::layout::document_of(host);
+    let scroll_box = ScrollBox {
+        cx: OnMainThreadByContract::of(main_thread),
+        document: document.cell(),
+        slot,
+    };
+    if let Some((id, offset)) = scroll_box.move_to(offset) {
+        // SAFETY: The document is live.
+        unsafe { web_dom_document_report_scroll_offset(document, &id, offset.into()) };
+    }
+}
+
+/// Clamps `offset` to the scroll range of the viewport of `document`, where its layout is up to date.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_clamp_viewport_scroll_offset(
+    document: EntryNode<'_>,
+    offset: &mut FfiCssPixelPoint,
+) {
+    let (main_thread, document) = document.enter();
+    let cx = OnMainThreadByContract::of(&main_thread);
+    if layout_is_up_to_date(document)
+        && let Some(viewport) = ScrollBox::of_node(cx, document.cell(), document.cell())
+    {
+        *offset = viewport.clamp_scroll_offset((*offset).into()).into();
+    }
+}
+
+/// Writes what names the scroll node of the box of `element` to `out`. Answers whether it has one.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_async_scroll_node_stable_id(
+    element: EntryNode<'_>,
+    out: &mut FfiAsyncScrollNodeStableId,
+) -> bool {
+    let (main_thread, element) = element.enter();
+    let document = element.document();
+    let scroll_box = ScrollBox::of_node(
+        OnMainThreadByContract::of(&main_thread),
+        document.cell(),
+        element.cell(),
+    );
+    write_scroll_node_of(scroll_box, out)
+}
+
+/// Writes what names the scroll node that the compositor scrolls for a key pressed in `document` to `out`, where such a
+/// key scrolls from the box of `scroll_target`, or from the viewport where that is none. Answers whether there is one.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_scroll_node_of_keys(
+    document: EntryNode<'_>,
+    scroll_target: Option<&LentNode>,
+    out: &mut FfiAsyncScrollNodeStableId,
+) -> bool {
+    let (main_thread, document) = document.enter();
+    let scroll_target = scroll_target.map(|scroll_target| scroll_target.hold(&main_thread));
+    let cx = OnMainThreadByContract::of(&main_thread);
+    let Some(viewport) = ScrollBox::of_node(cx, document.cell(), document.cell()) else {
+        return false;
+    };
+    let target = scroll_target
+        .and_then(|scroll_target| ScrollBox::of_node(cx, document.cell(), scroll_target.cell()))
+        .unwrap_or(viewport);
+    if target.is_viewport() {
+        return write_scroll_node_of(Some(target), out);
+    }
+    // The compositor starts a key scroll at the first box a wheel can scroll. If a box around the target keeps the
+    // scrolls of keys to itself, the keys are scrolled by here, where every box in the chain is seen.
+    let a_box_keeps_scrolls_to_itself = [(1.0, 0.0), (0.0, 1.0)].into_iter().any(|(delta_x, delta_y)| {
+        target
+            .box_ending_scroll_chain(delta_x, delta_y)
+            .is_some_and(|scroll_box| {
+                let facts = scroll_box.facts();
+                !facts.is_viewport && !facts.scrolls_horizontally_by_wheel && !facts.scrolls_vertically_by_wheel
+            })
+    });
+    if a_box_keeps_scrolls_to_itself {
+        return false;
+    }
+    let scroll_box = target.first_wheel_scrollable_box_in_containing_block_chain();
+    write_scroll_node_of(Some(scroll_box.unwrap_or(viewport)), out)
+}
+
+fn write_scroll_node_of(scroll_box: Option<ScrollBox<'_>>, out: &mut FfiAsyncScrollNodeStableId) -> bool {
+    let id = scroll_box.and_then(|scroll_box| scroll_box.facts().stable_id);
+    id.inspect(|&id| *out = id).is_some()
+}
+
 /// Stores what `element` has scrolled to, for C++. Returns whether that changed it.
 ///
 /// # Safety
@@ -2418,30 +2522,30 @@ impl<'a> ScrollBox<'a> {
             slot,
         );
         let has_committed_box = render_state_has_paintable_row(host, slot);
-        let mut scroll_offset = FfiCssPixelPoint::default();
-        if has_committed_box {
-            crate::layout::render_state_row_scroll_offset(host, slot, &mut scroll_offset);
-        }
         let axes = crate::painting::ffi::layout_row_paintable_wheel_scrollable_axes(host, slot);
         let is_viewport =
             host.read_rows(forced_read(), false, |rows| rows.node_kind_if_live(slot)) == Some(NodeKind::Viewport);
         ScrollBoxFacts {
             has_committed_box,
             stable_id,
-            scroll_offset: scroll_offset.into(),
+            scroll_offset: self.scroll_offset(),
             scrolls_horizontally_by_wheel: axes.horizontal,
             scrolls_vertically_by_wheel: axes.vertical,
             is_viewport,
         }
     }
 
+    /// What the box has scrolled to, or zero without a committed box.
+    pub(crate) fn scroll_offset(self) -> CssPixelPoint {
+        if !self.has_committed_box() {
+            return CssPixelPoint::default();
+        }
+        row_scroll_offset(self.host(), self.slot)
+    }
+
     /// The minimum and maximum scroll offsets of the box.
     pub fn scroll_range(self) -> (CssPixelPoint, CssPixelPoint) {
-        let host = self.host();
-        let (mut minimum, mut maximum) = (FfiCssPixelPoint::default(), FfiCssPixelPoint::default());
-        crate::painting::ffi::layout_row_paintable_minimum_scroll_offset(host, self.slot, &mut minimum);
-        crate::painting::ffi::layout_row_paintable_maximum_scroll_offset(host, self.slot, &mut maximum);
-        (minimum.into(), maximum.into())
+        crate::painting::ffi::scroll_range(self.host(), self.slot)
     }
 
     fn has_scrollable_overflow_ignoring_committed_box(self) -> bool {
@@ -2481,6 +2585,20 @@ impl<'a> ScrollBox<'a> {
             offset.x.clamp(minimum.x, maximum.x),
             offset.y.clamp(minimum.y, maximum.y),
         )
+    }
+
+    /// The scroll node that scrolling the box to `offset`, clamped to its scroll range, moves, and where to, if it moves
+    /// one.
+    pub fn move_to(self, offset: CssPixelPoint) -> Option<(FfiAsyncScrollNodeStableId, CssPixelPoint)> {
+        if !self.has_scrollable_overflow() {
+            return None;
+        }
+        let facts = self.facts();
+        let offset = self.clamp_scroll_offset(offset);
+        facts
+            .stable_id
+            .filter(|_| offset != facts.scroll_offset)
+            .zip(Some(offset))
     }
 
     /// https://drafts.csswg.org/css-scroll-snap-1/#choosing

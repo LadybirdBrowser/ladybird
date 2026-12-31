@@ -8,10 +8,8 @@
 //! name it by.
 
 use super::bindings::html_uppercased_qualified_name;
-use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
-use crate::dom::entry_node::EntryHost;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::row_reads::RowSnapshot;
 use crate::painting::paint_read::PaintRow;
@@ -133,25 +131,6 @@ impl From<FfiAsyncScrollNodeStableId> for AsyncScrollNodeStableID {
             pseudo_element_type: id.pseudo_element_type,
         }
     }
-}
-
-/// Writes what names the scroll node of the box of the row `id` of the layout of `document` to `out`, and answers
-/// whether it has one: a box of no element, document or generating element has none. Runs no script.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_layout_row_async_scroll_node_stable_id(
-    document: &NodeCell,
-    host: EntryHost<'_>,
-    read: &BegunRead,
-    id: NodeSlotId,
-    out: &mut FfiAsyncScrollNodeStableId,
-) -> bool {
-    let (mut main_thread, host) = host.enter();
-    let document = NodeRef::from_cell(document, &main_thread);
-    let Some(id) = async_scroll_node_stable_id(&mut main_thread, document, host, read, id) else {
-        return false;
-    };
-    *out = id;
-    true
 }
 
 /// What names the scroll node of the box of the row `id` of the layout of `document`, if it has one: a box of no

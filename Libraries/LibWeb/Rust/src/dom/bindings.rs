@@ -700,6 +700,13 @@ impl OnMainThreadByContract {
             not_send_or_sync: core::marker::PhantomData,
         }
     }
+
+    /// The proof that `main_thread` gives.
+    pub(crate) fn of(_main_thread: &MainThread<'_>) -> Self {
+        Self {
+            not_send_or_sync: core::marker::PhantomData,
+        }
+    }
 }
 
 // SAFETY: Only made on the main thread, see new(), and neither Send nor Sync.

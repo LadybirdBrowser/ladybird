@@ -8,6 +8,7 @@
 //! and writes the arena alone: what it owes the host, such as the scroll offsets it clamped, comes back in its answer.
 
 use crate::css::css_pixels::CssPixelPoint;
+use crate::dom::cssom_view::report_clamped_scroll_offset;
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::host::{FfiPaintPreparationHostCallbacks, FfiVisualContextTreeInputs, RootBackgroundSource};
@@ -483,10 +484,8 @@ fn settle_scrollable_overflow_and_root_background(
     let prepared = run(read, host, PassEffect::RewritesRows, move |arena| {
         pending.prepare(arena, (!visual_contexts_need_update).then_some(&inputs))
     });
-    if let Some(geometry_host) = host.host_tables().geometry_host.get() {
-        for (slot, offset) in prepared.clamped_scroll_offsets {
-            geometry_host.set_scroll_offset(main_thread, read, slot, offset.into());
-        }
+    for (slot, offset) in prepared.clamped_scroll_offsets {
+        report_clamped_scroll_offset(main_thread, host, slot, offset);
     }
     if prepared.outcome.requires_visual_context_update {
         notes.visual_contexts_need_update.set(true);

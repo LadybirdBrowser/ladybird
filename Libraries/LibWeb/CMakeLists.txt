@@ -208,7 +208,6 @@ set(SOURCES
     Painting/PaintFacts.cpp
     Painting/DocumentPaintState.cpp
     Painting/PaintingRustBridge.cpp
-    Painting/Scrolling.cpp
     PermissionsAPI/Permissions.cpp
     PermissionsAPI/PermissionStore.cpp
     PointerLock/PointerLock.cpp
