@@ -1,6 +1,7 @@
 ladybird_test_suite(LibCore)
 
 set(TEST_SOURCES
+    TestLibCoreAddressSpace.cpp
     TestLibCoreAnonymousBuffer.cpp
     TestLibCoreArgsParser.cpp
     TestLibCoreDeferredInvoke.cpp
