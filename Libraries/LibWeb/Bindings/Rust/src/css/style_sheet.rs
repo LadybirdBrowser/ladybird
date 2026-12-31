@@ -92,10 +92,6 @@ impl StyleSheet {
     // https://drafts.csswg.org/cssom/#dom-stylesheet-ownernode
     pub(crate) fn owner_node(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         // The ownerNode attribute must return the owner node.
-        // NB: An imported style sheet has none, but keeps that of the importing one for its own use.
-        if self.importing_style_sheet.is_some() {
-            return Ok(None);
-        }
         // SAFETY: The node is wrapped before anything calls into C++.
         let Some(node) = (unsafe { self.sheet.owner_node_cell(cx) }) else {
             return Ok(None);

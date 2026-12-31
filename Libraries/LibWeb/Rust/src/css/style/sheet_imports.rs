@@ -202,10 +202,6 @@ impl StyleSheetImport {
             .set(Some(ScopeSheet::for_document(main_thread, sheet, self.document())));
         sheet.owner_import.set(Rc::downgrade(&self.0));
         if let Some(parent) = &parent {
-            sheet
-                .engine
-                .owner_node
-                .set(parent.engine.owner_node().map(NodeRef::pointer));
             for_each_owner(parent, |owner| sheet_input::add_owner(sheet, owner));
             // The rules the import brings in arrive now, at the position the import already holds.
             sheet_input::import_loaded(parent, self.rule());
@@ -268,7 +264,6 @@ fn report_loading_if_over(main_thread: &mut MainThread<'_>, sheet: &NativeStyleS
     if !state.is_over() {
         return;
     }
-    // NB: An imported sheet has the owner node of the sheet that imports it, which can still wait for other imports.
     if let Some(import) = sheet.owner_import() {
         return import.set_loading_state(main_thread, state);
     }
@@ -318,6 +313,15 @@ impl NativeStyleSheet {
         let import = self.owner_import.take();
         self.owner_import.set(import.clone());
         import.upgrade().map(StyleSheetImport)
+    }
+
+    /// The owner node of this sheet or, for an imported sheet, which has none, of the sheet at the head of the chain of
+    /// sheets that import it.
+    pub(super) fn owner_node_of_import_chain(&self) -> Option<NodeRef> {
+        match self.parent() {
+            Some(parent) => parent.owner_node_of_import_chain(),
+            None => self.engine.owner_node(),
+        }
     }
 
     /// Calls `callback` with the import that loaded this sheet.

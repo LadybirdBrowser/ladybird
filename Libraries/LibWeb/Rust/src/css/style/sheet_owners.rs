@@ -232,7 +232,7 @@ impl NativeStyleSheet {
         if !self.engine.owners.is_empty() {
             return Some(self.engine.owners.get(0).document());
         }
-        self.engine.owner_node().map(NodeRef::document)
+        self.owner_node_of_import_chain().map(NodeRef::document)
     }
 
     pub(super) fn occurrence_id(&self) -> u64 {
