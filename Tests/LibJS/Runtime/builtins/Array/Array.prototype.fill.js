@@ -48,6 +48,18 @@ test("filling the entire array leaves unused storage empty and handles changes d
     expect(array).toEqual(Array(28).fill(42));
 });
 
+test("a partial fill only creates properties in the requested range", () => {
+    const array = [, 1, , 3, , 5];
+    Object.defineProperty(array, "length", { writable: false });
+    const value = {};
+    expect(array.fill(value, 1, -2)).toBe(array);
+    expect(Object.keys(array)).toEqual(["1", "2", "3", "5"]);
+    expect(array[1]).toBe(value);
+    expect(array[2]).toBe(value);
+    expect(array[3]).toBe(value);
+    expect(array[5]).toBe(5);
+});
+
 test("coercing the end of a fill can install an indexed setter", () => {
     const array = [1, 2, 3];
     let stored;

@@ -436,52 +436,38 @@ impl ArrayPrototype {
     // 23.1.3.4 Array.prototype.copyWithin ( target, start [ , end ] ), https://tc39.es/ecma262/#sec-array.prototype.copywithin
     fn copy_within(vm: &Vm) -> ThrowCompletionOr<Value> {
         let this_object = vm.this_value().to_object(vm)?;
-        let length = length_of_array_like(vm, &this_object)? as f64;
-
-        let relative_target = vm.argument(0).to_integer_or_infinity(vm)?;
-
-        let mut to = clamp_relative_index(relative_target, length);
-
-        let relative_start = vm.argument(1).to_integer_or_infinity(vm)?;
-
-        let mut from = clamp_relative_index(relative_start, length);
-
-        let relative_end = if vm.argument(2).is_undefined() {
+        let length = length_of_array_like(vm, &this_object)?;
+        let to = clamp_relative_index(vm.argument(0).to_integer_or_infinity(vm)?, length as f64) as u64;
+        let from = clamp_relative_index(vm.argument(1).to_integer_or_infinity(vm)?, length as f64) as u64;
+        let end = if vm.argument(2).is_undefined() {
             length
         } else {
-            vm.argument(2).to_integer_or_infinity(vm)?
+            clamp_relative_index(vm.argument(2).to_integer_or_infinity(vm)?, length as f64) as u64
         };
-
-        let final_ = clamp_relative_index(relative_end, length);
-
-        let count = min(final_ - from, length - to);
-
-        let mut direction: i64 = 1;
-
-        if from < to && to < from + count {
-            direction = -1;
-            from = from + count - 1.0;
-            to = to + count - 1.0;
-        }
-
-        if count < 0.0 {
+        let count = end.saturating_sub(from).min(length - to);
+        if count == 0 {
             return Ok(Value::from_object(this_object));
         }
 
-        let mut from_i = from as u64;
-        let mut to_i = to as u64;
-        let mut count_i = count as u64;
+        // OPTIMIZATION: Once the arguments have been converted, copying a hole deletes the
+        //               destination element when neither range can observe inherited properties.
+        if let Some(array) = this_object.downcast::<Array>()
+            && can_write_array_elements_directly(&array)
+            && from.max(to) + count <= u64::from(array.indexed_packed_element_count())
+        {
+            array.copy_indexed_elements_within(from as u32..(from + count) as u32, to as u32);
+            return Ok(Value::from_object(this_object));
+        }
 
-        while count_i > 0 {
-            if let Some(from_value) = this_object.get_if_present(vm, &property_key(from_i))? {
-                this_object.set(vm, &property_key(to_i), from_value, ShouldThrowExceptions::Yes)?;
+        let backwards = from < to && to < from + count;
+        for i in 0..count {
+            let offset = if backwards { count - i - 1 } else { i };
+            let target = property_key(to + offset);
+            if let Some(value) = this_object.get_if_present(vm, &property_key(from + offset))? {
+                this_object.set(vm, &target, value, ShouldThrowExceptions::Yes)?;
             } else {
-                this_object.delete_property_or_throw(vm, &property_key(to_i))?;
+                this_object.delete_property_or_throw(vm, &target)?;
             }
-
-            from_i = from_i.wrapping_add_signed(direction);
-            to_i = to_i.wrapping_add_signed(direction);
-            count_i -= 1;
         }
 
         Ok(Value::from_object(this_object))
@@ -529,14 +515,14 @@ impl ArrayPrototype {
         // NB: A holey array can have billions of elements without any backing storage. Limit the amount
         //     we allocate up front for it to 128 MiB of values.
         const MAX_FILL_CAPACITY: u64 = 1 << 24;
-        if from == 0
-            && to == length
-            && (1..=MAX_FILL_CAPACITY).contains(&length)
+        if from < to
             && let Some(array) = this_object.downcast::<Array>()
             && u64::from(array.indexed_array_like_size()) == length
             && can_write_array_elements_directly(&array)
+            && (to <= u64::from(array.indexed_packed_element_count())
+                || (from == 0 && to == length && length <= MAX_FILL_CAPACITY))
         {
-            array.fill_indexed_elements(vm.argument(0));
+            array.fill_indexed_elements(from as u32..to as u32, vm.argument(0));
             return Ok(Value::from_object(this_object));
         }
 
@@ -869,9 +855,9 @@ impl ArrayPrototype {
     fn pop(vm: &Vm) -> ThrowCompletionOr<Value> {
         let this_object = vm.this_value().to_object(vm)?;
 
-        // OPTIMIZATION: Fast path for packed arrays.
+        // OPTIMIZATION: A hole at the end reads as undefined when there is no inherited element.
         if let Some(array) = this_object.downcast::<Array>()
-            && array.is_simple_packed_array()
+            && array.is_simple_dense_array()
             && array.length_is_writable()
         {
             if array.indexed_array_like_size() == 0 {
@@ -1095,7 +1081,7 @@ impl ArrayPrototype {
         {
             // SAFETY: Copying the values runs no code and collects no garbage.
             unsafe {
-                array.change_indexed_packed_elements(|elements| elements.copy_from_slice(&sorted_list.values()));
+                array.change_indexed_dense_elements(|elements| elements.copy_from_slice(&sorted_list.values()));
             }
             return Ok(Value::from_object(object));
         }
@@ -2004,6 +1990,10 @@ pub(crate) fn try_concat_arrays(vm: &Vm, receiver: Value, argument: Value) -> Op
     Some(Value::from_object(result))
 }
 
+fn read_through_hole(value: Value) -> Value {
+    if value.is_empty() { Value::UNDEFINED } else { value }
+}
+
 /// Where Array.prototype.indexOf and includes of an object of `length` elements start to search for a fromIndex
 /// whose ToIntegerOrInfinity is `n`, or `None` where they search nothing.
 fn search_start(length: u64, n: f64) -> Option<u64> {
@@ -2212,7 +2202,7 @@ fn sort_packed_strings(object: Gc<Object>, length: u64) -> Option<Value> {
     }
     // SAFETY: Comparing strings runs no code and collects no garbage, see above.
     unsafe {
-        array.change_indexed_packed_elements(|elements| {
+        array.change_indexed_dense_elements(|elements| {
             // The tag of every element was checked above, and sorting
             // only rearranges those elements.
             elements.sort_by(|x, y| {
@@ -2244,18 +2234,14 @@ pub(crate) fn try_unshift_array(object: Gc<Object>, items: impl ExactSizeIterato
     Some(number(new_length))
 }
 
-/// Reverse a simple packed or empty array without invoking user code, or decline before changing anything.
-// OPTIMIZATION: The elements of such an array are own writable data properties at every index below its length, so
-//               every Get of the steps reads an element and every Set writes one, and no Delete runs.
+/// Reverse a dense array whose elements and holes can all be moved without invoking user code.
 pub(crate) fn try_reverse_array(object: Gc<Object>) -> Option<Value> {
     let array = object.downcast::<Array>()?;
-    if !is_simple_packed_or_empty_array(&array) {
+    if !can_write_array_elements_directly(&array) || array.has_unallocated_holes() {
         return None;
     }
-    if array.indexed_storage_kind() == IndexedStorageKind::Packed {
-        // SAFETY: Reversing the elements runs no code and collects no garbage.
-        unsafe { array.change_indexed_packed_elements(<[Value]>::reverse) };
-    }
+    // SAFETY: Reversing the elements runs no code and collects no garbage.
+    unsafe { array.change_indexed_dense_elements(<[Value]>::reverse) };
     Some(Value::from_object(object))
 }
 
@@ -2268,19 +2254,14 @@ pub(crate) fn try_shift_array(object: Gc<Object>) -> Option<Value> {
     if array.indexed_array_like_size() == 0 {
         return Some(Value::UNDEFINED);
     }
-    let first = array.indexed_take_first().value;
-    Some(if first.is_empty() { Value::UNDEFINED } else { first })
+    Some(read_through_hole(array.indexed_take_first().value))
 }
 
 /// A packed array already has an own data property at every index below its length.
 /// Writing into a hole can invoke an inherited setter or fail on a non-extensible array.
+#[inline]
 fn can_write_array_elements_directly(array: &Array) -> bool {
-    array.is_simple_packed_array()
-        || (array.indexed_storage_kind() == IndexedStorageKind::Holey
-            && !array.is_proxy_target()
-            && !array.may_interfere_with_indexed_property_access()
-            && array.extensible()
-            && array.default_prototype_chain_intact())
+    array.is_simple_dense_array() && (array.indexed_storage_kind() != IndexedStorageKind::Holey || array.extensible())
 }
 
 fn fast_array_species_result(object: Gc<Object>) -> Option<Gc<Array>> {

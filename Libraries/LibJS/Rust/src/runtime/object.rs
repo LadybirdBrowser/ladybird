@@ -5620,6 +5620,23 @@ impl Object {
         self.set_indexed_array_like_size_field(new_size);
     }
 
+    /// Move a range of dense elements, preserving holes even where the ranges overlap.
+    #[inline]
+    pub(crate) fn copy_indexed_elements_within(&self, range: Range<u32>, to: u32) {
+        if range.is_empty() {
+            return;
+        }
+        let count = self.indexed_packed_element_count();
+        let to = to as usize;
+        // SAFETY: The count is within the buffer and copy_within checks both ranges.
+        //         Moving the elements runs no code and cannot collect garbage.
+        unsafe {
+            let elements = ak::slice_from_raw_parts_mut(self.indexed_elements.get(), count as usize);
+            elements.copy_within(range.start as usize..range.end as usize, to);
+            value_storage::remember_range(elements[to..].as_ptr(), range.len());
+        }
+    }
+
     pub fn indexed_take_first(&self) -> ValueAndAttributes {
         let length = self.indexed_array_like_size();
         assert!(length > 0);
@@ -5641,14 +5658,7 @@ impl Object {
             Value::EMPTY
         };
 
-        if available_elements > 1 {
-            let elements = self.indexed_elements.get();
-            // SAFETY: Both ranges lie within the first available_elements elements of the buffer.
-            unsafe {
-                core::ptr::copy(elements.add(1), elements, available_elements as usize - 1);
-                value_storage::remember_range(elements, available_elements as usize - 1);
-            }
-        }
+        self.copy_indexed_elements_within(1..available_elements, 0);
 
         let new_size = self.indexed_array_like_size() - 1;
         if available_elements > 0 && available_elements <= new_size {
@@ -5771,28 +5781,30 @@ impl Object {
         }
     }
 
-    /// Fills every element of an array whose indexed writes the caller established have no observable effects.
-    pub(crate) fn fill_indexed_elements(&self, value: Value) {
+    /// Fills a range of an array whose indexed writes the caller established have no observable effects.
+    pub(crate) fn fill_indexed_elements(&self, range: Range<u32>, value: Value) {
         let length = self.indexed_array_like_size();
-        assert!(length != 0 && !value.is_empty());
-        let needs_storage = self.indexed_elements_capacity() < length;
+        assert!(!range.is_empty() && range.end <= length && !value.is_empty());
+        let needs_storage = self.indexed_elements_capacity() < range.end;
         let elements = if needs_storage {
+            assert_eq!(range, 0..length);
             self.initialize_indexed_storage(length as usize)
                 .expect("a nonempty array")
         } else {
             self.indexed_elements.get()
         };
-        // SAFETY: Both new and existing storage have room for the entire array. Fresh storage is young,
+        // SAFETY: Both new and existing storage have room for the requested range. Fresh storage is young,
         //         and installing it already dirtied the owner's card.
         unsafe {
-            for index in 0..length as usize {
-                elements.add(index).write(value);
-            }
+            let start = elements.add(range.start as usize);
+            ak::slice_from_raw_parts_mut(start, range.len()).fill(value);
             if value.is_cell() && !needs_storage {
-                value_storage::remember_range(elements, length as usize);
+                value_storage::remember_range(start, range.len());
             }
         }
-        self.indexed_storage_kind.set(IndexedStorageKind::Packed);
+        if range == (0..length) {
+            self.indexed_storage_kind.set(IndexedStorageKind::Packed);
+        }
     }
 
     /// Replaces the indexed storage with `size` packed undefined elements, which the caller overwrites with
@@ -5856,14 +5868,17 @@ impl Object {
         unsafe { self.with_indexed_packed_elements_from(0, visit) }
     }
 
-    /// Calls `change` with the elements of the packed storage to change in place, and remembers them all for the
+    /// Calls `change` with the allocated elements of dense storage to change in place, and remembers them all for the
     /// next collection afterwards, as `change` writes them without barriers.
     ///
     /// # Safety
     /// `change` must not run code that could read or write the indexed storage of the object, and must not collect
     /// garbage.
-    pub(crate) unsafe fn change_indexed_packed_elements<R>(&self, change: impl FnOnce(&mut [Value]) -> R) -> R {
-        let count = self.indexed_packed_elements_span_size();
+    pub(crate) unsafe fn change_indexed_dense_elements<R>(&self, change: impl FnOnce(&mut [Value]) -> R) -> R {
+        let count = self.indexed_packed_element_count();
+        if count == 0 {
+            return change(&mut []);
+        }
         let elements = self.indexed_elements.get();
         // SAFETY: The count is within the elements buffer, which nothing else reads or writes while `change` runs.
         let result = change(unsafe { ak::slice_from_raw_parts_mut(elements, count as usize) });
