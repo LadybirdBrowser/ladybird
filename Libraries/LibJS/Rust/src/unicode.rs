@@ -25,13 +25,15 @@ pub mod time_zone;
 pub(crate) struct UnicodeTextMappingOutput {
     context: *mut c_void,
     allocate_text: unsafe extern "C" fn(context: *mut c_void, length: usize) -> *mut u16,
-    append_edit: unsafe extern "C" fn(
-        context: *mut c_void,
-        source_start: usize,
-        source_length: usize,
-        destination_start: usize,
-        destination_length: usize,
-    ),
+    append_edit: Option<
+        unsafe extern "C" fn(
+            context: *mut c_void,
+            source_start: usize,
+            source_length: usize,
+            destination_start: usize,
+            destination_length: usize,
+        ),
+    >,
 }
 
 unsafe extern "C" {
@@ -119,8 +121,6 @@ unsafe extern "C" fn allocate_text(context: *mut c_void, length: usize) -> *mut 
     output.as_mut_ptr()
 }
 
-unsafe extern "C" fn ignore_edit(_: *mut c_void, _: usize, _: usize, _: usize, _: usize) {}
-
 /// Calls a LibUnicode export that writes text through a UnicodeTextMappingOutput, and collects the text it writes,
 /// along with what the export returns.
 pub(crate) fn collect_text<R>(write: impl FnOnce(UnicodeTextMappingOutput) -> R) -> (R, Vec<u16>) {
@@ -128,7 +128,7 @@ pub(crate) fn collect_text<R>(write: impl FnOnce(UnicodeTextMappingOutput) -> R)
     let result = write(UnicodeTextMappingOutput {
         context: (&raw mut output).cast(),
         allocate_text,
-        append_edit: ignore_edit,
+        append_edit: None,
     });
     (result, output)
 }

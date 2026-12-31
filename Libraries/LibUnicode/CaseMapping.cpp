@@ -43,18 +43,30 @@ static bool apply_case_mapping_to(Utf16View const& string, CaseMapping mapping, 
         VERIFY_NOT_REACHED();
     };
 
+    // OPTIMIZATION: LibJS needs only the mapped text. Try the input size first so mappings that do not
+    //               expand the text take a single pass. Callers tracking edits need an exact allocation.
+    auto const capacity = !output.append_edit && static_cast<size_t>(source_length) <= max_length ? source_length : 0;
+    auto* destination = capacity ? reinterpret_cast<char16_t*>(output.allocate_text(output.context, capacity)) : nullptr;
     UErrorCode status = U_ZERO_ERROR;
-    auto const destination_length = map(nullptr, 0, nullptr, status);
+    auto const destination_length = map(destination, capacity, nullptr, status);
     if (destination_length < 0 || static_cast<size_t>(destination_length) > max_length || status == U_INDEX_OUTOFBOUNDS_ERROR)
         return false;
     if (status != U_BUFFER_OVERFLOW_ERROR)
         verify_icu_success(status);
 
+    if (!output.append_edit && destination_length <= capacity) {
+        if (destination_length < capacity)
+            output.allocate_text(output.context, destination_length);
+        return true;
+    }
+
     status = U_ZERO_ERROR;
-    auto* destination = reinterpret_cast<char16_t*>(output.allocate_text(output.context, destination_length));
+    destination = reinterpret_cast<char16_t*>(output.allocate_text(output.context, destination_length));
     icu::Edits icu_edits;
-    VERIFY(map(destination, destination_length, &icu_edits, status) == destination_length);
+    VERIFY(map(destination, destination_length, output.append_edit ? &icu_edits : nullptr, status) == destination_length);
     verify_icu_success(status);
+    if (!output.append_edit)
+        return true;
 
     auto iterator = icu_edits.getFineChangesIterator();
     while (iterator.next(status)) {

@@ -37,6 +37,8 @@ struct UnicodeTimeZoneOffsetPeriod {
 };
 
 extern "C" {
+// NB: For case mapping without an append_edit callback, allocate_text may be called more than once.
+//     When shrinking the buffer it must preserve the requested prefix.
 void unicode_apply_case_mapping(u16 const* text, size_t length, u8 mapping, u16 const* locale, size_t locale_length, bool preserve_existing, UnicodeTextMappingOutput);
 bool unicode_try_apply_case_mapping(u16 const* text, size_t length, u8 mapping, u16 const* locale, size_t locale_length, bool preserve_existing, size_t max_length, UnicodeTextMappingOutput);
 void unicode_apply_fullwidth_mapping(u16 const* text, size_t length, UnicodeTextMappingOutput);
