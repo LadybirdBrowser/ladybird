@@ -713,9 +713,10 @@ fn update_the_image_data_once_fully_active(
 
     // INTEROP: When the element has no source, its image stops being available right away, rather than only when the
     //          microtask below breaks the current request. So, for example, a canvas does not draw the old image in
-    //          the meantime.
+    //          the meantime. Its current URL also becomes the empty string right away.
     if selected_source.is_none() && !uses_srcset_or_picture {
         let current_request = image.current_request();
+        current_request.current_url.replace(ak::Utf16String::default());
         if current_request.state() == IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE {
             current_request.set_state(IMAGE_REQUEST_STATE_UNAVAILABLE);
         }
