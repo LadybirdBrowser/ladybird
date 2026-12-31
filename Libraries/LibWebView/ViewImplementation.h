@@ -509,7 +509,8 @@ public:
     // Sends the theme to every page hosting documents of the tab, including the pages of out-of-process iframes.
     void update_system_theme(Core::AnonymousBuffer const&);
 
-    void notify_cookies_changed(HashTable<String> const& changed_domains, ReadonlySpan<HTTP::Cookie::Cookie> page_cookies, ReadonlySpan<HTTP::Cookie::Cookie> host_cookies);
+    void invalidate_document_cookie_versions(HashTable<String> const& changed_domains);
+    void notify_cookies_changed(ReadonlySpan<HTTP::Cookie::Cookie> page_cookies, ReadonlySpan<HTTP::Cookie::Cookie> host_cookies);
     void listen_for_host_cookie_changes(DevTools::DevToolsDelegate::OnHostCookieChange);
     void stop_listening_for_host_cookie_changes();
     void notify_indexed_database_changed(JsonObject);
