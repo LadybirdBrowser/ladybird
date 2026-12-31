@@ -4328,6 +4328,16 @@ pub fn element_directionality_is_rtl(cx: impl OnMainThread, this: &NodeCell) -> 
     crate::html::directionality::directionality(&mut main_thread, element) == crate::dom::hooks::DIRECTIONALITY_RTL
 }
 
+/// The language that the text of `this`, an element, is shaped in.
+/// https://html.spec.whatwg.org/multipage/dom.html#language
+pub fn element_shaping_language(cx: impl OnMainThread, this: &NodeCell) -> libgfx_rust::text_layout::ShapingLanguage {
+    use libgfx_rust::text_layout::ShapingLanguage;
+    let (main_thread, element) = main_thread_and_node(cx, this);
+    crate::dom::language::language(&main_thread, element).map_or_else(ShapingLanguage::default, |language| {
+        ShapingLanguage::from_tag(&language.to_utf16_string().to_utf16())
+    })
+}
+
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-width
 pub fn canvas_width(cx: impl OnMainThread, this: &NodeCell) -> u32 {
     let (main_thread, canvas) = main_thread_and_node(cx, this);

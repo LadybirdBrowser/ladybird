@@ -33,6 +33,7 @@ pub(crate) fn shape_text(
     baseline_start: FloatPoint,
     letter_spacing: f32,
     word_spacing: f32,
+    language: ShapingLanguage,
 ) -> Vec<ShapedRun> {
     let mut runs = Vec::new();
     if text.is_empty() {
@@ -58,7 +59,7 @@ pub(crate) fn shape_text(
                 0.0,
                 letter_spacing,
                 word_spacing,
-                ShapingLanguage::default(),
+                language,
             );
             runs.push(ShapedRun {
                 font: font.clone(),

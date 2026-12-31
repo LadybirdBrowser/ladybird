@@ -17,6 +17,7 @@ use libcompositing_rust::display_list::canvas_2d_recorder::{AlphaType, ColorSpac
 use libcompositing_rust::display_list::commands::{Canvas2DShadow, CanvasId};
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::path::Path;
+use libgfx_rust::text_layout::ShapingLanguage;
 use libgfx_rust::{
     AffineTransform, CapStyle, Color, CompositingAndBlendingOperator, FloatRect, IntRect, IntSize, JoinStyle,
     ScalingMode, WindingRule,
@@ -747,6 +748,24 @@ impl ContextState {
         }
         self.drawing_state_mut(vm).font = Some(resolved_font);
         true
+    }
+
+    /// The language of text, as steps 4 to 6 of the text preparation algorithm determine it,
+    /// https://html.spec.whatwg.org/multipage/canvas.html#text-preparation-algorithm
+    pub(crate) fn text_language(&self) -> ShapingLanguage {
+        // 4. Let language be the target's language.
+        let state = self.drawing_state();
+        // 5. If language is "inherit":
+        if state.language == "inherit" {
+            // 1. Let sourceObject be target's font style source object.
+            // 2. If sourceObject is a canvas element, then set language to the sourceObject's language.
+            // 3. Otherwise:
+            //    1. Assert: sourceObject is an OffscreenCanvas object.
+            //    2. Set language to the sourceObject's inherited language.
+            return self.canvas.language();
+        }
+        // 6. If language is the empty string, then set language to explicitly unknown.
+        ShapingLanguage::from_tag(&state.language.to_utf16())
     }
 
     /// Whether the direction of text is 'rtl', as step 7 of the text preparation algorithm determines it,
