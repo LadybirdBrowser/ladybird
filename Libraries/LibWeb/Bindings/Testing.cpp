@@ -34,6 +34,7 @@ void web_bindings_define_rust_interface_global_for_testing(HTML::EnvironmentSett
 void web_bindings_define_rtc_encoded_audio_frame_global_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr name, ReadonlyBytes payload, u32 ssrc, u8 payload_type, u32 rtp_timestamp, u16 sequence_number);
 bool web_bindings_structured_serialize_with_transfer_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr value_source, FlatPtr transfer_source, HTML::SerializedTransferRecord** out_record);
 bool web_bindings_structured_serialize_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr value_source, bool record_is_for_storage, u8 allow_shared_array_buffers, void* record, ScriptResultForTestingABI* thrown);
+bool web_bindings_structured_serialize_rejects_empty_value_for_testing(HTML::EnvironmentSettingsObject&);
 void web_bindings_structured_deserialize_for_testing(HTML::EnvironmentSettingsObject&, HTML::IPCSerializationRecord const*, ReadonlyBytes const* storage_bytes, FlatPtr name, ScriptResultForTestingABI*);
 void web_bindings_define_shared_array_buffer_constructor_global_for_testing(HTML::EnvironmentSettingsObject&, FlatPtr name);
 bool web_bindings_structured_deserialize_with_transfer_for_testing(HTML::EnvironmentSettingsObject&, HTML::SerializedTransferRecord*, FlatPtr name, size_t* out_count);
@@ -142,6 +143,11 @@ ErrorOr<HTML::StorageSerializationRecord, ScriptResultForTesting> structured_ser
     if (!web_bindings_structured_serialize_for_testing(settings_object, value_source.raw_identity(), true, to_underlying(AllowSharedArrayBuffersForTesting::CrossOriginIsolatedOnly), &record, &thrown))
         return script_result_from_abi(thrown);
     return record;
+}
+
+bool structured_serialize_rejects_empty_value_for_testing(HTML::EnvironmentSettingsObject& settings_object)
+{
+    return web_bindings_structured_serialize_rejects_empty_value_for_testing(settings_object);
 }
 
 ScriptResultForTesting structured_deserialize_for_testing(HTML::EnvironmentSettingsObject& settings_object, HTML::IPCSerializationRecord const& record, Utf16FlyString const& name)
