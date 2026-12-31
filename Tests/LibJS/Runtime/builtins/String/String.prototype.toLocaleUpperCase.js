@@ -45,3 +45,50 @@ test("special case folding", () => {
     expect("j\u0307".toLocaleUpperCase(["en", "lt"])).toBe("J\u0307");
     expect("j\u0307".toLocaleUpperCase(["lt", "en"])).toBe("J");
 });
+
+test("locale-specific mappings include language aliases and regional variants", () => {
+    expect("և".toLocaleUpperCase("hy-AM")).toBe("ԵՎ");
+    expect("և".toLocaleUpperCase("en")).toBe("ԵՒ");
+    expect("Αθήνα".toLocaleUpperCase("el-GR")).toBe("ΑΘΗΝΑ");
+    expect("i".toLocaleUpperCase("aze")).toBe("İ");
+    expect("i".toLocaleUpperCase("TR-latn-tr")).toBe("İ");
+    expect("i\u0307".toLocaleUpperCase("lt-LT")).toBe("I");
+});
+
+test("validate all requested locales even if the first uses default casing", () => {
+    const locales = ["en", "not_a_locale"];
+    expect(() => "".toLocaleUpperCase(locales)).toThrow(RangeError);
+    expect(() => "a".toLocaleUpperCase(locales)).toThrow(RangeError);
+    expect(() => "A".toLocaleLowerCase(locales)).toThrow(RangeError);
+
+    const events = [];
+    const receiver = {
+        toString() {
+            events.push("string");
+            return "AΣ";
+        },
+    };
+    const second = {
+        toString() {
+            events.push("locale");
+            return "tr";
+        },
+    };
+    expect(String.prototype.toLocaleLowerCase.call(receiver, ["en", second])).toBe("aς");
+    expect(events).toEqual(["string", "locale"]);
+});
+
+test("ASCII with and without a Turkic I", () => {
+    const prefix = "A".repeat(129);
+    for (const locale of ["tr", "tr-TR", "az", "az-Latn"]) {
+        expect(prefix.toLocaleLowerCase(locale)).toBe(prefix.toLowerCase());
+        expect((prefix + "I").toLocaleLowerCase(locale)).toBe(prefix.toLowerCase() + "ı");
+        expect((prefix + "i").toLocaleUpperCase(locale)).toBe(prefix + "İ");
+    }
+
+    expect("i".toLocaleUpperCase("en-US")).toBe("I");
+    expect("i".toLocaleUpperCase("EN-us")).toBe("I");
+    expect(() => "i".toLocaleUpperCase("en_US")).toThrow(RangeError);
+    expect(() => "i".toLocaleUpperCase("1a")).toThrow(RangeError);
+    expect(() => "i".toLocaleUpperCase("en-99")).toThrow(RangeError);
+});

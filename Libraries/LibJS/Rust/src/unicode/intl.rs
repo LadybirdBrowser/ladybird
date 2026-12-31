@@ -72,7 +72,7 @@ unsafe extern "C" {
     fn unicode_add_likely_subtags(locale: UnicodeIntlText, output: UnicodeTextMappingOutput) -> bool;
     fn unicode_remove_likely_subtags(locale: UnicodeIntlText, output: UnicodeTextMappingOutput) -> bool;
     fn unicode_is_script_right_to_left(script: UnicodeIntlText, right_to_left: *mut bool) -> bool;
-    fn unicode_default_locale(output: UnicodeTextMappingOutput);
+    fn unicode_default_locale(locale: *mut *const u8) -> usize;
 
     fn unicode_available_keyword_values(
         locale: UnicodeIntlText,
@@ -564,8 +564,12 @@ pub fn canonicalize_unicode_extension_values(key: Utf16View<'_>, value: Utf16Vie
 
 /// Unicode::default_locale.
 pub fn default_locale() -> Utf16String {
-    // SAFETY: The output writes into a Vec.
-    text_output(|output| unsafe { unicode_default_locale(output) })
+    let mut locale = core::ptr::null();
+    // SAFETY: LibUnicode returns ASCII bytes from a string literal or the immutable table of available locales.
+    unsafe {
+        let length = unicode_default_locale(&raw mut locale);
+        Utf16String::from_ascii(ak::slice_from_raw_parts(locale, length))
+    }
 }
 
 /// Unicode::is_locale_available.

@@ -2566,37 +2566,58 @@ pub(crate) enum TargetCase {
     Upper,
 }
 
-/// TransformCase(string, locales, target_case), as a string value.
+// 20.1.2.1 TransformCase ( S, locales, targetCase ), https://tc39.es/ecma402/#sec-transform-case
 pub(crate) fn transform_case_string(
     vm: &Vm,
     string: Gc<PrimitiveString>,
     locales: Value,
     target_case: TargetCase,
 ) -> ThrowCompletionOr<Value> {
-    let transformed = transform_case(vm, &string.utf16_string(), locales, target_case)?;
-    Ok(Value::from_utf16_string(vm, transformed))
-}
-
-// 20.1.2.1 TransformCase ( S, locales, targetCase ), https://tc39.es/ecma402/#sec-transform-case
-fn transform_case(
-    vm: &Vm,
-    string: &Utf16String,
-    locales: Value,
-    target_case: TargetCase,
-) -> ThrowCompletionOr<Utf16String> {
     // 1. Let requestedLocales be ? CanonicalizeLocaleList(locales).
-    let requested_locales = canonicalize_locale_list(vm, locales)?;
-
     // 2. If requestedLocales is not an empty List, then
     //     a. Let requestedLocale be requestedLocales[0].
     // 3. Else,
     //     a. Let requestedLocale be ! DefaultLocale().
-    let requested_locale = requested_locales
-        .into_iter()
-        .next()
-        .unwrap_or_else(unicode_intl::default_locale);
+    let requested_locale = if locales.is_undefined() {
+        unicode_intl::default_locale()
+    } else if locales.is_string()
+        && let view @ Utf16View::Ascii([_, _] | [_, _, b'-', _, _]) = locales.as_string().utf16_string_view()
+        && unicode_intl::is_locale_available(view)
+    {
+        // OPTIMIZATION: The available locale identifiers are already canonical language tags.
+        locales.as_string().utf16_string()
+    } else {
+        canonicalize_locale_list(vm, locales)?
+            .into_iter()
+            .next()
+            .unwrap_or_else(unicode_intl::default_locale)
+    };
 
     // 4. Let availableLocales be an Available Locales List which includes the language tags for which the Unicode Character Database contains language-sensitive case mappings. If the implementation supports additional locale-sensitive case mappings, availableLocales should also include their corresponding language tags.
+    // OPTIMIZATION: Looking up a shorter prefix cannot change the language. All but these
+    //               languages use default casing. Only Turkic I needs special handling in ASCII.
+    let tailored = match Utf16View::of_string(&requested_locale) {
+        Utf16View::Ascii(bytes) => match bytes.split(|&byte| byte == b'-').next() {
+            Some(b"az" | b"tr") => {
+                let special = match target_case {
+                    TargetCase::Lower => b'I',
+                    TargetCase::Upper => b'i',
+                };
+                let view = string.utf16_string_view();
+                !view.has_ascii_storage() || view.contains_code_unit(u16::from(special))
+            }
+            Some(b"lt" | b"el" | b"hy") => !string.utf16_string_view().has_ascii_storage(),
+            _ => false,
+        },
+        _ => true,
+    };
+    if !tailored {
+        return match target_case {
+            TargetCase::Lower => StringPrototype::to_lowercase_string(vm, string),
+            TargetCase::Upper => StringPrototype::to_uppercase_string(vm, string),
+        };
+    }
+
     // 5. Let match be LookupMatchingLocaleByPrefix(availableLocales, « requestedLocale »).
     let match_ = lookup_matching_locale_by_prefix(core::slice::from_ref(&requested_locale));
 
@@ -2606,7 +2627,7 @@ fn transform_case(
     let locale = Utf16View::of_string(&locale);
 
     // 7. Let codePoints be StringToCodePoints(S).
-    let string = Utf16View::of_string(string);
+    let string = string.utf16_string_view();
 
     let new_code_points = match target_case {
         // 8. If targetCase is lower, then
@@ -2624,7 +2645,7 @@ fn transform_case(
 
     // 10. Return CodePointsToString(newCodePoints).
     match new_code_points {
-        Some(mapped) => Ok(mapped),
+        Some(mapped) => Ok(Value::from_utf16_string(vm, mapped)),
         None => vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]),
     }
 }

@@ -875,12 +875,11 @@ Utf16String LocaleID::to_utf16_string() const
 
 }
 
-extern "C" void unicode_default_locale(UnicodeTextMappingOutput output)
+extern "C" size_t unicode_default_locale(u8 const** locale)
 {
-    auto locale = Unicode::default_locale();
-    auto* destination = output.allocate_text(output.context, locale.length_in_code_units());
-    for (size_t i = 0; i < locale.length_in_code_units(); ++i)
-        destination[i] = locale.code_unit_at(i);
+    auto bytes = Unicode::default_locale().ascii_bytes();
+    *locale = bytes.data();
+    return bytes.size();
 }
 
 extern "C" size_t unicode_quotation_mark(u16 const* language, size_t length, bool open, bool alternate, u16 const** result)
