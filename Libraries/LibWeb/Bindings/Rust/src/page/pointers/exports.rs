@@ -9,11 +9,12 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libcompositing_rust::css_pixels::{CssPixels, FfiCssPixelPoint, FfiCssPixelRect};
+use libcompositing_rust::css_pixels::{CssPixels, FfiCssPixelPoint};
 use libjs_rust::api::{EmbedderCell, Vm};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::drag_and_drop::draggable_inclusive_ancestor;
 use libweb_rust::html::key_input::EventResult;
+use libweb_rust::html::mouse_selection::SelectionDragForLanes;
 
 use super::contact::{PointerInput, PointerInputOutcome};
 use super::context_menu::{ContextMenu, ContextMenuTarget, ContextMenuText};
@@ -262,18 +263,6 @@ pub(crate) unsafe extern "C" fn web_page_pointers_run_auto_scrolls(pointers: &Le
     }
 }
 
-/// What a clock lane reads of a drag selecting the page's text by characters, which it shows beside a task. Laid out as
-/// SelectionDragForLanes in Page/Pointers.h.
-#[repr(C)]
-pub(crate) struct SelectionDragForLanes {
-    /// See [`libweb_rust::html::mouse_selection::SelectionDrag`]. No drag has an anchor of 0.
-    anchor: u32,
-    anchor_offset: u32,
-    anchor_child: u32,
-    /// The scrollport that an auto scroll keeps the mouse in, or an empty one.
-    scrollport: FfiCssPixelRect,
-}
-
 /// Writes the drag to `lanes_drag`, if there is one.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_page_pointers_selection_drag_for_lanes(
@@ -306,10 +295,8 @@ pub(crate) extern "C" fn web_page_pointers_selection_drag_for_lanes(
         .then(|| scrolls::auto_scroll_scrollport(document.cell()))
         .flatten();
     *lanes_drag = SelectionDragForLanes {
-        anchor: drag.anchor,
-        anchor_offset: drag.anchor_offset,
-        anchor_child: drag.anchor_child,
         scrollport: scrollport.map(Into::into).unwrap_or_default(),
+        ..drag
     };
 }
 

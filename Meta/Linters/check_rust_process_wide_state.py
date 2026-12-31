@@ -196,6 +196,7 @@ RENDER_STATE_ALLOWED = {
     **render_state_entries(
         ENVIRONMENT_SWITCH,
         [
+            "html/event_loop/clock_plan.rs:ENABLED",
             "layout/parallel_layout.rs:FORK_SETTINGS",
             "layout/parallel_layout.rs:SUBTREE_LEASES_ARE_VERIFIED",
             "layout/run_repeatability.rs:ENABLED",

@@ -41,6 +41,8 @@ pub struct WindowHooks {
     pub close_watcher_manager: fn(&EventTargetCell) -> NonNull<CloseWatcherManager>,
     /// https://drafts.csswg.org/cssom-view/#dom-window-innerheight
     pub inner_height: fn(&EventTargetCell) -> i32,
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#script-settings-for-window-objects:concept-settings-object-time-origin
+    pub time_origin: fn(&EventTargetCell) -> f64,
     /// Runs the steps along with the next animation frame callbacks of the Window.
     pub request_animation_frame: fn(&EventTargetCell, AnimationFrameSteps),
     /// Queues a new VisibilityStateEntry whose visibility state is that of the document and whose timestamp is the

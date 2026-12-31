@@ -11,9 +11,8 @@ use super::animated_style_updates::animations_of;
 use super::animation::{
     AnimationCell, AnimationHandle, AnimationKind, AnimationRecord, AttachmentRangeEdge, AttachmentRangeEdgeOffset,
     CSS_ANIMATION_PLAY_STATE_PAUSED, CSS_ANIMATION_PLAY_STATE_RUNNING, CssAnimationFlag, CssAnimationState,
-    CssTransitionState, HostCellKind, HostTaskId, OwningElement, TransitionPhase, WeakAnimationSet,
+    CssTransitionState, HostCellKind, HostTaskId, OwningElement, TransitionPhase,
 };
-use super::clock_plan::ClockPlanAnimation;
 use super::composite_order::composite_order;
 use super::document_animations::{DocumentAnimationSetKind, DocumentAnimations};
 use super::easing::CompactEasing;
@@ -33,8 +32,8 @@ use super::rendering_trace::note_rendering_trace_event;
 use super::snapshot::{CompactEffectTiming, EffectTimingSnapshot};
 use super::throttling::is_held_in_skipped_contents;
 use super::timeline::{
-    ScrollTimelineSource, ScrollTimelineState, TimelineCell, TimelineHandle, TimelineKind, ViewTimelineInset,
-    ViewTimelineInsetEdge, ViewTimelineState,
+    ScrollTimelineSource, ScrollTimelineState, TimelineHandle, TimelineKind, ViewTimelineInset, ViewTimelineInsetEdge,
+    ViewTimelineState,
 };
 use super::timeline_host::{create_timeline, default_document_timeline};
 use super::timing::{AnimationPlayState, OptionalTimeValue, TimeValue};
@@ -351,8 +350,6 @@ pub struct FfiKeyframeSetFacts {
     pub target_property_count: usize,
     pub target_custom_properties: *const usize,
     pub target_custom_property_count: usize,
-    pub animates_what_a_tick_cannot: bool,
-    pub animates_an_inherited_property: bool,
 }
 
 /// What follows from the keyframes of a set alone.
@@ -363,8 +360,6 @@ pub extern "C" fn animations_keyframe_set_facts(set: &KeyframeSet) -> FfiKeyfram
         target_property_count: set.target_properties().len(),
         target_custom_properties: set.target_custom_properties().as_ptr().cast(),
         target_custom_property_count: set.target_custom_properties().len(),
-        animates_what_a_tick_cannot: set.animates_what_a_tick_cannot(),
-        animates_an_inherited_property: set.animates_an_inherited_property(),
     }
 }
 
@@ -392,11 +387,6 @@ pub extern "C" fn animations_effect_object_cell(effect: &AnimationEffectCell) ->
 pub unsafe extern "C" fn animations_effect_release(effect: *const AnimationEffectCell) {
     // SAFETY: Guaranteed by the caller.
     drop(unsafe { EffectHandle::from_raw(effect) });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_effect_id(effect: &AnimationEffectCell) -> AnimationEffectId {
-    effect.borrow().id()
 }
 
 /// The keyframe set `effect` runs, borrowed until its keyframes change, or null where it has none.
@@ -452,11 +442,6 @@ pub extern "C" fn animations_effect_target(effect: &AnimationEffectCell) -> FfiE
             },
         ),
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_effect_has_flag(effect: &AnimationEffectCell, flag: EffectFlag) -> bool {
-    effect.borrow().has_flag(flag)
 }
 
 /// Has `effect` forget what the host concluded of it as it was, since it changed: what the host built of it for the
@@ -531,29 +516,6 @@ pub extern "C" fn animations_animation_effect(animation: &AnimationCell) -> *con
     })
 }
 
-/// https://www.w3.org/TR/web-animations-1/#animation-timeline
-/// The record of the timeline of `animation`, or null where it has none. The pointer stays valid while the animation
-/// keeps that timeline.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_animation_timeline(animation: &AnimationCell) -> *const TimelineCell {
-    animation
-        .borrow()
-        .timeline()
-        .map_or(std::ptr::null(), |timeline| &raw const **timeline)
-}
-
-/// https://www.w3.org/TR/web-animations-1/#play-states
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_animation_play_state(animation: &AnimationCell) -> AnimationPlayState {
-    animation.borrow().play_state()
-}
-
-/// https://www.w3.org/TR/web-animations-1/#playback-rate
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_animation_playback_rate(animation: &AnimationCell) -> f64 {
-    animation.borrow().playback().playback_rate
-}
-
 /// The host's function that keeps `animation`, which it holds a reference to, alive to it with `context` until the call
 /// that handed it the function returns, since what it performs for the animation can run the GC.
 pub type FfiKeepAlive = unsafe extern "C" fn(context: *mut c_void, animation: &AnimationCell);
@@ -572,66 +534,6 @@ pub(super) fn remove_replaced_animations(document: NodeRef, roots: AnimationRoot
         roots.keep_alive(animation);
     }
     perform_host_effects(effects, web_animation_perform_host_effect);
-}
-
-/// What the render clock's plan makes of `animation`: its play is pending and a tick holds its element still, a tick
-/// cannot move it, or a tick moves it.
-#[repr(u8)]
-#[derive(Clone, Copy)]
-pub enum FfiClockPlanAnimationKind {
-    Held,
-    NotTicked,
-    Ticked,
-}
-
-/// What the render clock's plan makes of an animation, and, where a tick moves it, the local time of its effect and,
-/// on a document timeline, the time its active interval ends at.
-#[repr(C)]
-pub struct FfiClockPlanAnimation {
-    pub kind: FfiClockPlanAnimationKind,
-    pub local_time: TimeValue,
-    pub active_end: TimeValue,
-}
-
-/// What the render clock's plan makes of `animation`, of a keyframe effect with a target, on its timeline.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_animation_clock_plan(animation: &AnimationCell) -> FfiClockPlanAnimation {
-    let unresolved = TimeValue::milliseconds(0.0);
-    let animation = animation.borrow();
-    let timeline = animation.timeline().expect("the plan runs on animations of timelines");
-    let on_scroll_timeline = timeline.borrow().scroll().is_some();
-    let plan = match animation.clock_plan(timeline.current_time(), on_scroll_timeline) {
-        // NB: A tick moves an animation of a scroll timeline only where it follows the timeline as the plan seals it.
-        ClockPlanAnimation::Ticked { .. } if on_scroll_timeline && timeline.clock_snapshot().is_none() => {
-            ClockPlanAnimation::NotTicked
-        }
-        plan => plan,
-    };
-    match plan {
-        ClockPlanAnimation::Held => FfiClockPlanAnimation {
-            kind: FfiClockPlanAnimationKind::Held,
-            local_time: unresolved,
-            active_end: unresolved,
-        },
-        ClockPlanAnimation::NotTicked => FfiClockPlanAnimation {
-            kind: FfiClockPlanAnimationKind::NotTicked,
-            local_time: unresolved,
-            active_end: unresolved,
-        },
-        ClockPlanAnimation::Ticked { local_time, active_end } => FfiClockPlanAnimation {
-            kind: FfiClockPlanAnimationKind::Ticked,
-            local_time,
-            active_end,
-        },
-    }
-}
-
-/// The timing a hover of the render clock's lane runs `animation`, of a keyframe effect, with, on its timeline.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_animation_hover_timing(animation: &AnimationCell) -> EffectTimingSnapshot {
-    let animation = animation.borrow();
-    let timeline = animation.timeline().expect("the hover runs animations of timelines");
-    animation.hover_timing(timeline.sample(), true, timeline.clock())
 }
 
 /// The owning element of a CSS animation or transition: the host's `DOM::Element`, or null where it has none, and the
@@ -2281,30 +2183,6 @@ pub extern "C" fn animations_document_animations_visit_edges(
     }
 }
 
-/// Drops the entries of the animations in `set` that died, as the host begins to enumerate it.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_weak_animation_set_prune(set: &mut WeakAnimationSet) {
-    set.prune();
-}
-
-/// The number of entries of `set`, live or dead, which the host enumerates by index.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_weak_animation_set_entry_count(set: &WeakAnimationSet) -> usize {
-    set.entry_count()
-}
-
-/// A reference, handed to the host, to the animation of the entry at `index` of `set`, or null where it died.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_weak_animation_set_get(set: &WeakAnimationSet, index: usize) -> *const AnimationCell {
-    set.get(index).map_or(std::ptr::null(), AnimationHandle::into_raw)
-}
-
-/// Whether `set` holds `animation`.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_weak_animation_set_contains(set: &WeakAnimationSet, animation: &AnimationCell) -> bool {
-    set.contains(animation)
-}
-
 /// New empty lists of the animations of an element, which the element owns.
 #[unsafe(no_mangle)]
 pub extern "C" fn animations_element_animations_create() -> *mut ElementAnimations {
@@ -2692,57 +2570,4 @@ mod ffi_test_stubs {
     extern "C" fn ladybird_animations_document_is_active(_document: std::ptr::NonNull<std::ffi::c_void>) -> bool {
         true
     }
-}
-
-/// What kind of timeline the host makes.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum FfiTimelineKind {
-    Document,
-    Scroll,
-    View,
-    Internal,
-}
-
-/// What the host reads of a timeline: its kind and its current time, which is unresolved where the timeline is
-/// inactive.
-#[repr(C)]
-pub struct FfiTimeline {
-    pub kind: FfiTimelineKind,
-    pub current_time: OptionalTimeValue,
-}
-
-/// What the host reads of `timeline`.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_timeline_read(timeline: &TimelineCell) -> FfiTimeline {
-    let current_time = timeline.sample().current_time;
-    let kind = match &timeline.borrow().kind {
-        TimelineKind::Document { .. } => FfiTimelineKind::Document,
-        TimelineKind::Scroll(scroll) if scroll.view.is_some() => FfiTimelineKind::View,
-        TimelineKind::Scroll(_) => FfiTimelineKind::Scroll,
-        TimelineKind::Internal { .. } => FfiTimelineKind::Internal,
-    };
-    FfiTimeline { kind, current_time }
-}
-
-/// The animations associated with `timeline`, which lives as long as the timeline.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_timeline_associated_animations(timeline: &TimelineCell) -> *mut WeakAnimationSet {
-    timeline.associated_animations().as_ptr()
-}
-
-/// The animations associated with `timeline` that an update of its current time may change, which lives as long as the
-/// timeline. The others have finished on a monotonically increasing timeline and have no pending task.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_timeline_animations_needing_update(timeline: &TimelineCell) -> *mut WeakAnimationSet {
-    timeline.animations_needing_update().as_ptr()
-}
-
-/// The animations associated with the elements of a document whose animations are `animations`, which lives as long as
-/// the document.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_associated_animations(
-    animations: &mut DocumentAnimations,
-) -> *mut WeakAnimationSet {
-    animations.set_mut(DocumentAnimationSetKind::Associated)
 }

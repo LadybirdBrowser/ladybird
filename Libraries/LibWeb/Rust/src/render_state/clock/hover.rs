@@ -14,8 +14,9 @@
 //! as it handles the move. The host hovers the move in its own state as it handles it, or as the lanes' report says.
 
 use super::{Lane, RenderState, TickRecording, WaitsForTickRecording};
+use crate::animations::effect::AnimationEffectId;
 use crate::animations::snapshot::EffectTimingSnapshot;
-use crate::css::css_pixels::{CssPixelPoint, CssPixels};
+use crate::css::css_pixels::{CssPixelPoint, CssPixels, FfiCssPixelRect};
 use crate::css::style::hover_lane::{HoverBoxRebuild, HoverInstall, hover_row_generated_for};
 use crate::css::style::style_job::SealedStyleInputs;
 use crate::css::style::tree::StyleNodeID;
@@ -36,32 +37,36 @@ use crate::stage_thread::Riding;
 use libgfx_rust::FloatPoint;
 use std::sync::Arc;
 
-/// What the host seals for a clock lane's hover with the plan, at the end of a rendering update.
+/// What a hover of the render clock reads of the page of its document, which C++ holds.
 #[repr(C)]
+#[derive(Default)]
 pub struct FfiHoverPlanInputs {
     pub device_pixels_per_css_pixel: f64,
     pub chrome_metrics: FfiChromeMetrics,
-    /// The cursor of the document's page, which the hover asks to show the cursor of what it hovers.
+    /// The cursor of the page, which the hover asks to show the cursor of what it hovers.
     pub page_cursor: FfiPageCursor,
-    /// The link of the document's page, which the hover tells of what it is over, and the links of the document.
+    /// The link of the page, which the hover tells of what it is over.
     pub page_hover_link: *const PageHoverLink,
-    pub document_hover_links: *const DocumentHoverLinks,
-    /// The timings the host runs the effects of elements on without sampling them, as the compositor runs them: the
-    /// element's style node, the effect's identity, and the timing, an `EffectTimingSnapshot`, by effect.
-    pub effect_timing_nodes: *const u32,
-    pub effect_timing_identities: *const crate::animations::effect::AnimationEffectId,
-    pub effect_timings: *const std::ffi::c_void,
-    pub effect_timing_count: usize,
-    /// Where a drag selecting text the lane may follow is anchored, if one runs: the style node of a text node or an
-    /// element, or 0, and the offset in that text, or the style node of the child of that element right after the anchor,
-    /// or 0 after its last child.
-    pub selection_drag_anchor: u32,
-    pub selection_drag_anchor_offset: usize,
-    pub selection_drag_anchor_child: u32,
-    /// The scrollport the host's autoscroll keeps the pointer of that drag in, in CSS pixels of the viewport. Empty where
-    /// none does.
-    pub selection_drag_scrollport: crate::layout::svg_formatting_context::FfiFloatRect,
+    pub selection_drag: SelectionDragForLanes,
 }
+
+/// What a clock lane reads of a drag selecting the page's text by characters, which it shows beside a task.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct SelectionDragForLanes {
+    /// The StyleNodeID of the node of the anchor, a text node or an element, or 0 where there is no such drag.
+    pub anchor: u32,
+    /// Where the anchor is a text node, the offset in its text.
+    pub anchor_offset: u32,
+    /// Where the anchor is an element, the StyleNodeID of the first child after the boundary point that the lane knows
+    /// of, or 0.
+    pub anchor_child: u32,
+    /// The scrollport that an auto scroll keeps the pointer in, in CSS pixels of the viewport, or an empty one.
+    pub scrollport: FfiCssPixelRect,
+}
+
+/// The timings the host runs effects on without sampling them, as the compositor runs them.
+pub(crate) type EffectTimings = Vec<(StyleNodeID, AnimationEffectId, EffectTimingSnapshot)>;
 
 /// The cursors a page can ask its client to show, as Gfx::StandardCursor numbers them.
 #[repr(u8)]
@@ -154,7 +159,7 @@ pub(crate) fn resolve_predefined_cursor(cursor: u8, shows_text: bool, writing_mo
 /// The cursor of a page, which the host hands a hover with its plan: what the page asks its client to show, and the
 /// calls that reach it from any thread. The cursor is retained for as long as a plan holds it.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct FfiPageCursor {
     pub cursor: *const std::ffi::c_void,
     pub retain: Option<unsafe extern "C" fn(*const std::ffi::c_void)>,
@@ -246,46 +251,26 @@ pub(crate) struct HoverPlan {
     link_reporter: Option<HoverLinkReporter>,
     /// The timings the host runs effects on without sampling them, which the descriptions of their elements' effects
     /// hold from before: the step a hover decides over the transitions they run reads them.
-    effect_timings: Vec<(
-        StyleNodeID,
-        crate::animations::effect::AnimationEffectId,
-        EffectTimingSnapshot,
-    )>,
+    effect_timings: EffectTimings,
     /// The drag selecting text the ticks show, until the button goes up.
     selection_drag: Option<super::selection::SelectionDrag>,
 }
 
 impl HoverPlan {
-    /// The plan `inputs` describes, with `scroll_offsets`, the scroll offsets of the frame the rendering update
-    /// presented, in device pixels, by scroll frame.
+    /// The plan for a document whose page `inputs` describes and whose links are `document_links`, with
+    /// `scroll_offsets`, the scroll offsets of the frame the rendering update presented, in device pixels, by scroll
+    /// frame.
     ///
     /// # Safety
     ///
-    /// The effect timing arrays of `inputs` must point at `inputs.effect_timing_count` entries each, or be null,
-    /// `inputs.page_cursor` must name a live page cursor, or none, and its links must be null or held by a live
-    /// page and document.
-    pub(crate) unsafe fn from_ffi(inputs: &FfiHoverPlanInputs, scroll_offsets: Vec<FloatPoint>) -> Self {
-        let effect_timings = if inputs.effect_timing_count == 0 {
-            Vec::new()
-        } else {
-            // SAFETY: Guaranteed by the caller.
-            let (nodes, identities, timings) = unsafe {
-                (
-                    ak::slice_from_raw_parts(inputs.effect_timing_nodes, inputs.effect_timing_count),
-                    ak::slice_from_raw_parts(inputs.effect_timing_identities, inputs.effect_timing_count),
-                    ak::slice_from_raw_parts(
-                        inputs.effect_timings.cast::<EffectTimingSnapshot>(),
-                        inputs.effect_timing_count,
-                    ),
-                )
-            };
-            nodes
-                .iter()
-                .zip(identities)
-                .zip(timings)
-                .filter_map(|((&node, &identity), timing)| Some((StyleNodeID::from_raw(node)?, identity, *timing)))
-                .collect()
-        };
+    /// `inputs.page_cursor` must name a live page cursor, or none, and its link must be null or held by a live page.
+    /// `document_links` must be held by a live document.
+    pub(crate) unsafe fn new(
+        inputs: &FfiHoverPlanInputs,
+        document_links: &DocumentHoverLinks,
+        effect_timings: EffectTimings,
+        scroll_offsets: Vec<FloatPoint>,
+    ) -> Self {
         Self {
             read_only_frame: None,
             device_pixels_per_css_pixel: inputs.device_pixels_per_css_pixel,
@@ -295,14 +280,9 @@ impl HoverPlan {
             // SAFETY: Guaranteed by the caller.
             page_cursor: unsafe { PageCursor::retained(inputs.page_cursor) },
             // SAFETY: Guaranteed by the caller.
-            link_reporter: unsafe { HoverLinkReporter::retained(inputs.page_hover_link, inputs.document_hover_links) },
+            link_reporter: unsafe { HoverLinkReporter::retained(inputs.page_hover_link, document_links) },
             effect_timings,
-            selection_drag: super::selection::SelectionDrag::new(
-                inputs.selection_drag_anchor,
-                inputs.selection_drag_anchor_offset,
-                inputs.selection_drag_anchor_child,
-                inputs.selection_drag_scrollport,
-            ),
+            selection_drag: super::selection::SelectionDrag::new(&inputs.selection_drag),
         }
     }
 

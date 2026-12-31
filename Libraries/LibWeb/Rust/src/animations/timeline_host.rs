@@ -16,6 +16,7 @@ use super::rendering_trace::note_rendering_trace_event;
 use super::throttling::{can_skip_per_frame_animation_tick, is_held_in_skipped_contents};
 use super::timeline::{ScrollTimelineSource, TimelineCell, TimelineHandle, TimelineKind, TimelineUpdate};
 use super::timeline_source::{FoundBoxes, find_scroll_timeline_boxes, source_for_observation};
+use super::timing::TimeValueType;
 use super::timing::{TimeValue, is_at_timeline_boundary};
 use crate::dom::cssom_view::forced_read;
 use std::ffi::c_void;
@@ -324,6 +325,22 @@ pub(crate) fn default_document_timeline(document: NonNull<c_void>) -> TimelineHa
     timeline
 }
 
+/// The time of the default document timeline of the host's `DOM::Document` `document`, in milliseconds, if it is
+/// active.
+pub(crate) fn document_timeline_time(document: NonNull<c_void>) -> Option<f64> {
+    default_document_timeline(document)
+        .current_time()
+        .filter(|time| time.r#type == TimeValueType::Milliseconds)
+        .map(|time| time.value)
+}
+
+/// The time of the document's timeline its rendering update sampled the animations at: the frames sampled after the
+/// update's never show them before it.
+#[unsafe(no_mangle)]
+pub extern "C" fn animations_document_rendering_update_timestamp(document: NonNull<c_void>) -> f64 {
+    document_timeline_time(document).unwrap_or(f64::NEG_INFINITY)
+}
+
 /// A new timeline associated with the host's `DOM::Document` `document`, of `kind`.
 pub(crate) fn create_timeline(document: NonNull<c_void>, kind: TimelineKind) -> TimelineHandle {
     let timeline = TimelineHandle::new(document, kind);
@@ -433,26 +450,6 @@ pub(crate) fn update_timelines_to(
     for timeline in &timelines {
         update_current_time(timeline, timestamp, false, &host);
     }
-}
-
-/// The default document timeline of the host's `DOM::Document` `document`, which the document keeps alive.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_timeline(document: NonNull<c_void>) -> *const TimelineCell {
-    // NB: The document keeps the timeline alive.
-    let timeline = default_document_timeline(document);
-    std::ptr::from_ref::<TimelineCell>(&*timeline)
-}
-
-/// The timeline associated with a document whose animations are `animations` at `index`, in the order they were
-/// associated with it, or null past the last. The document keeps each alive.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_animations_timeline_at(
-    animations: &DocumentAnimations,
-    index: usize,
-) -> *const TimelineCell {
-    animations.timelines.get(index).map_or(std::ptr::null(), |timeline| {
-        std::ptr::from_ref::<TimelineCell>(timeline)
-    })
 }
 
 /// Runs `run` with `context`, with the timelines associated with a document whose animations are `animations` that

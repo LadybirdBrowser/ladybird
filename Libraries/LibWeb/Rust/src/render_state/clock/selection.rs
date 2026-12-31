@@ -18,6 +18,7 @@
 //! and the highlight waits where it was. A word or paragraph selection, and a selection in a text control or an editing
 //! host, are the host's altogether.
 
+use super::hover::SelectionDragForLanes;
 use super::{Lane, RenderState, hover};
 use crate::css::css_enums::user_select;
 use crate::css::css_pixels::{CssPixelPoint, CssPixels};
@@ -51,20 +52,24 @@ pub(crate) struct SelectionDrag {
 }
 
 impl SelectionDrag {
-    /// The drag anchored in the node `anchor` names, if it names one: `anchor_offset` code units into it where it is a
-    /// text node, or right before its child `anchor_child` otherwise, or after its last child for 0. A `scrollport`
-    /// without an area stands for none.
-    pub(crate) fn new(anchor: u32, anchor_offset: usize, anchor_child: u32, scrollport: FfiFloatRect) -> Option<Self> {
-        let node = StyleNodeID::from_raw(anchor)?;
+    /// The drag that the host describes as `drag`, if there is one.
+    pub(crate) fn new(drag: &SelectionDragForLanes) -> Option<Self> {
+        let node = StyleNodeID::from_raw(drag.anchor)?;
         let anchor = match node.text_index() {
             Some(_) => Boundary::InText {
                 node,
-                offset: anchor_offset,
+                offset: drag.anchor_offset as usize,
             },
             None => Boundary::InElement {
                 container: node,
-                child: StyleNodeID::from_raw(anchor_child),
+                child: StyleNodeID::from_raw(drag.anchor_child),
             },
+        };
+        let scrollport = FfiFloatRect {
+            x: drag.scrollport.x.to_float(),
+            y: drag.scrollport.y.to_float(),
+            width: drag.scrollport.width.to_float(),
+            height: drag.scrollport.height.to_float(),
         };
         Some(Self {
             anchor,

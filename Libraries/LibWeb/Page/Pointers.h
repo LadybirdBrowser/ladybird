@@ -174,17 +174,6 @@ struct ContextMenuText {
     bool has_selection { false };
 };
 
-// What a clock lane reads of a drag selecting the page's text by characters, which it shows beside a task.
-struct SelectionDragForLanes {
-    // A StyleNodeID, or 0 where there is no such drag.
-    u32 anchor { 0 };
-    // Where the anchor is a text node, the offset in its text.
-    u32 anchor_offset { 0 };
-    // Where the anchor is an element, the first child after the boundary point that the lane knows of.
-    u32 anchor_child { 0 };
-    CSSPixelRect scrollport {};
-};
-
 // A file that the user drags into the page from outside it, whose contents pass to the drag data store.
 struct DraggedFile {
     ByteBuffer* contents_owner;
@@ -258,7 +247,7 @@ bool web_page_find_context_menu_target(ContextMenu const&, ContextMenuTarget&);
 void web_page_pointers_select_text_for_context_menu(GC::ForeignCell&, ContextMenu const&, DOM::Node const* link, ContextMenuText&);
 void web_page_pointers_open_keyboard_context_menu(GC::ForeignCell&, u32 modifiers, PointerInputOutcome&);
 void web_page_pointers_run_auto_scrolls(GC::ForeignCell&, double frame_timestamp);
-void web_page_pointers_selection_drag_for_lanes(GC::ForeignCell const&, SelectionDragForLanes&);
+void web_page_pointers_selection_drag_for_lanes(GC::ForeignCell const&, Layout::RustFFI::SelectionDragForLanes&);
 void web_page_pointers_release_mouse(GC::ForeignCell&, MouseRelease);
 void web_page_pointers_forget_active_document(GC::ForeignCell&);
 void web_page_pointers_clear_hover_for_next_test(GC::ForeignCell&, MouseContext const&);

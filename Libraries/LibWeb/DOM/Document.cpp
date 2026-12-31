@@ -2776,24 +2776,6 @@ void Document::set_deferred_parser_start(GC::Ref<GC::Function<void()>> callback)
     m_document_core.deferred_parser_start = callback;
 }
 
-// https://www.w3.org/TR/web-animations-1/#dom-document-timeline
-Animations::TimelineView Document::timeline()
-{
-    return Animations::TimelineView { *Animations::RustFFI::animations_document_timeline(this) };
-}
-
-// https://www.w3.org/TR/web-animations-1/#timeline-associated-with-a-document
-Vector<Animations::TimelineView> Document::associated_animation_timelines() const
-{
-    Vector<Animations::TimelineView> timelines;
-    for (size_t index = 0;; ++index) {
-        auto const* timeline = Animations::RustFFI::animations_document_animations_timeline_at(m_animations, index);
-        if (!timeline)
-            return timelines;
-        timelines.append(Animations::TimelineView { *timeline });
-    }
-}
-
 bool Document::has_associated_animations() const
 {
     return Animations::RustFFI::animations_document_animations_query(m_animations, Animations::RustFFI::DocumentAnimationsQuery::AssociatedCount) != 0;

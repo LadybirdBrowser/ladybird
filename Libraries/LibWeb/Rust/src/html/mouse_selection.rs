@@ -65,6 +65,7 @@ use crate::painting::host::{
 use crate::painting::paint_passes::prepare_paint_properties;
 use crate::painting::paint_read::GeometryRead as _;
 use crate::render_state::DocumentHost;
+pub use crate::render_state::SelectionDragForLanes;
 use crate::selection::caret_navigation::mouse_paragraph_bounds;
 use crate::selection::core::get_selection;
 use crate::selection::user_selection::{
@@ -105,17 +106,6 @@ unsafe impl Trace for MouseSelection {
     }
 }
 
-/// What a clock lane reads of a drag selecting the page's text by characters, which it shows beside a task.
-pub struct SelectionDrag {
-    /// The StyleNodeID of the node of the anchor.
-    pub anchor: u32,
-    /// Where the anchor is a text node, the offset in its text.
-    pub anchor_offset: u32,
-    /// Where the anchor is an element, the StyleNodeID of the first child after the boundary point that the lane knows
-    /// of, or 0.
-    pub anchor_child: u32,
-}
-
 impl MouseSelection {
     /// A selection that follows no mouse.
     pub fn idle() -> Self {
@@ -154,8 +144,8 @@ impl MouseSelection {
         self.mode.get() != MouseSelectionMode::None
     }
 
-    /// What a clock lane reads of the drag of the selection in `document`, if it is one that a lane can show.
-    pub fn drag_for_lanes(&self, cx: impl OnMainThread, document: &NodeCell) -> Option<SelectionDrag> {
+    /// The drag of the selection in `document`, without its scrollport, if it is one that a lane can show.
+    pub fn drag_for_lanes(&self, cx: impl OnMainThread, document: &NodeCell) -> Option<SelectionDragForLanes> {
         if self.mode.get() != MouseSelectionMode::Character || self.target.get().is_some() {
             return None;
         }
@@ -178,7 +168,7 @@ impl MouseSelection {
         if anchor_offset != 0 && anchor.first_child().is_some() && anchor.children().find_map(style_node_of).is_none() {
             return None;
         }
-        Some(SelectionDrag {
+        Some(SelectionDragForLanes {
             anchor: style_node_of(anchor)?,
             anchor_offset,
             anchor_child: anchor
@@ -186,6 +176,7 @@ impl MouseSelection {
                 .skip(anchor_offset as usize)
                 .find_map(style_node_of)
                 .unwrap_or(0),
+            ..SelectionDragForLanes::default()
         })
     }
 }

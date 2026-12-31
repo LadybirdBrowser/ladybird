@@ -222,6 +222,11 @@ impl DocumentAnimations {
         self.associated.alive()
     }
 
+    /// Whether `animation` is associated with an element of the document.
+    pub(crate) fn is_associated(&self, animation: &AnimationCell) -> bool {
+        self.associated.contains(animation)
+    }
+
     /// The effects whose animated style the next animated style update samples.
     pub(crate) fn needing_animated_style_update(&mut self) -> &mut WeakEffectSet {
         &mut self.needing_animated_style_update

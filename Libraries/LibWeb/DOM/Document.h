@@ -772,9 +772,6 @@ public:
 
     void update_for_history_step_application(HTML::SessionHistoryEntry&, bool do_not_reactivate, size_t script_history_length, size_t script_history_index, Optional<HTML::NavigationType> navigation_type, Optional<Vector<NonnullRefPtr<HTML::SessionHistoryEntry>>> const& entries_for_navigation_api = {}, RefPtr<HTML::SessionHistoryEntry> previous_entry_for_activation = {}, bool previous_entry_for_activation_document_is_initial_about_blank = false, Optional<URL::Origin> const& initiator_origin = {}, Optional<HTML::UserNavigationInvolvement> user_involvement = {});
 
-    // https://www.w3.org/TR/web-animations-1/#dom-document-timeline
-    Animations::TimelineView timeline();
-
     // Moves on whenever the timelines an element declares by name, or the timeline names it scopes, may have changed.
     u64 timeline_declarations_generation() const { return m_timeline_declarations_generation; }
     void did_change_timeline_declarations() { ++m_timeline_declarations_generation; }
@@ -786,9 +783,6 @@ public:
     // Appends an event of `animation` to the document's pending animation event queue, which holds what the event is
     // and creates it only as the document dispatches it.
     void update_compositor_animations(Layout::BegunRead const& read);
-
-    // https://www.w3.org/TR/web-animations-1/#timeline-associated-with-a-document
-    Vector<Animations::TimelineView> associated_animation_timelines() const;
 
     bool ready_to_run_scripts() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::ReadyToRunScripts); }
     void set_deferred_parser_start(GC::Ref<GC::Function<void()>>);

@@ -4,4 +4,5 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+pub(crate) mod clock_plan;
 pub mod task;

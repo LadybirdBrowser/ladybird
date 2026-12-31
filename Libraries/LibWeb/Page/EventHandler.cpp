@@ -21,7 +21,6 @@
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/Gamepad/NavigatorGamepad.h>
 #include <LibWeb/HTML/DecodedImageData.h>
-#include <LibWeb/HTML/EventLoop/ClockPlan.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
@@ -55,6 +54,20 @@ static EventResult from_rust(DOM::RustFFI::EventResult result)
     return static_cast<EventResult>(to_underlying(result));
 }
 
+// The page's cursor, as what the mouse hovers asks it to show a cursor: a hover of the render clock does so on the
+// Render thread.
+static Layout::RustFFI::FfiPageCursor ffi_page_cursor(PageCursor& cursor)
+{
+    return {
+        .cursor = &cursor,
+        .retain = [](void const* cursor) { static_cast<PageCursor const*>(cursor)->ref(); },
+        .release = [](void const* cursor) { static_cast<PageCursor const*>(cursor)->unref(); },
+        .request = [](void const* cursor, Layout::RustFFI::StandardCursor standard_cursor) {
+            auto& page_cursor = const_cast<PageCursor&>(*static_cast<PageCursor const*>(cursor));
+            page_cursor.request(static_cast<Gfx::StandardCursor>(standard_cursor)); },
+    };
+}
+
 EventHandler::EventHandler(Badge<HTML::LocalNavigable>, HTML::LocalNavigable& navigable)
     : m_navigable(navigable)
 {
@@ -82,7 +95,7 @@ MouseContext EventHandler::mouse_context() const
         .page_id = page.client().id().value(),
         .page_client = &page.client(),
         .hover_link = &page.hover_link(),
-        .page_cursor = HTML::ffi_page_cursor(page.cursor()),
+        .page_cursor = ffi_page_cursor(page.cursor()),
         .input_event_id = m_handling_input_event_id,
         .locked_movement = page.locked_pointer_movement(),
         .handles_outdated_input = m_handling_outdated_input,
@@ -855,12 +868,25 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
     }
 }
 
-SelectionDragForLanes EventHandler::selection_drag_for_lanes() const
+// Called by Rust/src/html/event_loop/clock_plan.rs.
+bool Layout::RustFFI::web_page_hover_plan_inputs(DOM::Node* document, FfiHoverPlanInputs* inputs)
 {
-    SelectionDragForLanes drag;
+    auto& page = document->document().page();
+    if (PointerLock::pointer_lock_target(page))
+        return false;
+    inputs->device_pixels_per_css_pixel = page.client().device_pixels_per_css_pixel();
+    inputs->chrome_metrics = page.chrome_metrics();
+    inputs->page_cursor = ffi_page_cursor(page.cursor());
+    inputs->page_hover_link = &page.hover_link();
+    if (auto navigable = document->document().navigable())
+        navigable->event_handler().read_selection_drag_for_lanes(inputs->selection_drag);
+    return true;
+}
+
+void EventHandler::read_selection_drag_for_lanes(Layout::RustFFI::SelectionDragForLanes& drag) const
+{
     if (m_pointers)
         web_page_pointers_selection_drag_for_lanes(*m_pointers, drag);
-    return drag;
 }
 
 // https://w3c.github.io/pointerevents/#firing-events-using-the-pointerevent-interface
