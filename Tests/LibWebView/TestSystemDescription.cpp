@@ -74,6 +74,18 @@ TEST_CASE(a_report_names_the_desktop_session_and_ui_toolkit)
 #endif
 }
 
+#if defined(AK_OS_WINDOWS)
+TEST_CASE(windows_reports_its_build_and_revision)
+{
+    auto os_version = reported_value("OS version"sv);
+    auto kernel_release = reported_value("Kernel release"sv);
+    VERIFY(os_version.has_value() && kernel_release.has_value());
+    EXPECT_EQ(os_version->bytes_as_string_view().count("."sv), 2uz);
+    EXPECT_EQ(kernel_release->bytes_as_string_view().count("."sv), 3uz);
+    EXPECT(kernel_release->starts_with_bytes(MUST(String::formatted("{}.", os_version.value()))));
+}
+#endif
+
 TEST_CASE(only_a_package_reports_its_target)
 {
     RestoreSystem restore;

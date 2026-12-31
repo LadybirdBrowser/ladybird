@@ -22,6 +22,7 @@ pub struct FfiSystemFacts {
     pub installation_scope: *const InstallationScope,
     pub kernel_release: FfiBytes,
     pub macos_version: FfiBytes,
+    pub windows_version: FfiBytes,
     pub macos_virtual_machine: FfiBytes,
     pub logical_cpus: u64,
     pub memory_bytes: u64,
@@ -41,6 +42,7 @@ impl FfiSystemFacts {
                 [
                     self.kernel_release,
                     self.macos_version,
+                    self.windows_version,
                     self.macos_virtual_machine,
                     self.ui_toolkit,
                     self.ui_toolkit_version,
@@ -52,6 +54,7 @@ impl FfiSystemFacts {
         let [
             kernel_release,
             macos_version,
+            windows_version,
             macos_virtual_machine,
             ui_toolkit,
             ui_toolkit_version,
@@ -63,6 +66,7 @@ impl FfiSystemFacts {
             installation_scope: unsafe { self.installation_scope.as_ref() }.copied(),
             kernel_release,
             macos_version,
+            windows_version,
             macos_virtual_machine,
             logical_cpus: self.logical_cpus,
             memory_bytes: self.memory_bytes,
