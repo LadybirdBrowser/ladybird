@@ -1514,6 +1514,17 @@ impl<'pass> TableFormattingContext<'pass> {
         participant_box.content_offset.set(content_offset);
     }
 
+    fn total_border_spacing_inline(&self) -> CssPixels {
+        // The total inline-axis border spacing is defined for each table:
+        // - For tables laid out in separated-borders mode containing at least one column, the inline-axis component of the computed value of the border-spacing property times one plus the number of columns in the table
+        // - Otherwise, 0
+        if self.columns.is_empty() {
+            CssPixels::default()
+        } else {
+            (self.columns.len() + 1) * self.border_spacing_inline()
+        }
+    }
+
     fn border_spacing_inline(&self) -> CssPixels {
         let style = self.style(self.run.box_);
         // When a table is laid out in collapsed-borders mode, the border-spacing of the table-root is ignored (as if it was set to 0px):
@@ -2767,7 +2778,7 @@ impl<'pass> TableFormattingContext<'pass> {
 
     fn table_inline_size_measures(&mut self) -> TableInlineSizeMeasures {
         // Compute undistributable space due to border spacing: https://www.w3.org/TR/css-tables-3/#computing-undistributable-space.
-        let spacing = (self.columns.len() + 1) * self.border_spacing_inline();
+        let spacing = self.total_border_spacing_inline();
         // The row/column-grid inline-size minimum (GRIDMIN) is the sum of the min-content inline size
         // of all the columns plus cell spacing or borders.
         let grid_min = self
@@ -4329,16 +4340,8 @@ impl<'pass> TableFormattingContext<'pass> {
             return;
         }
 
-        // The total inline-axis border spacing is defined for each table:
-        // - For tables laid out in separated-borders mode containing at least one column, the inline-axis component of the computed value of the border-spacing property times one plus the number of columns in the table
-        // - Otherwise, 0
-        let total_spacing = if self.columns.is_empty() {
-            CssPixels::default()
-        } else {
-            (self.columns.len() + 1) * self.border_spacing_inline()
-        };
         // The assignable table inline size is its used inline size minus the inline-axis border spacing.
-        let assignable = self.table_box_cells.content_inline_size() - total_spacing;
+        let assignable = self.table_box_cells.content_inline_size() - self.total_border_spacing_inline();
         // Distribute the inline size of the table among columns.
         distribute_inline_size(&mut self.columns, assignable, self.fixed_layout);
         self.remove_collapsed_columns();
