@@ -548,44 +548,6 @@ inline ComputedValuesFFI::ResetBits style_record_reset_bits(ComputedValuesFFI::S
     return *reinterpret_cast<ComputedValuesFFI::ResetBits const*>(slots + root_count + 3);
 }
 
-// The groups of a style, laid out as a style record's are, over `payloads`, one per group in group
-// order, with `values` beside the inherited ones and `reset` after the set pointers, for a reader of
-// a style record's groups to read a style no record holds. It counts no reference, and `payloads`
-// must outlive it.
-struct StyleRecordGroupsOverPayloads {
-    AK_MAKE_NONCOPYABLE(StyleRecordGroupsOverPayloads);
-    AK_MAKE_NONMOVABLE(StyleRecordGroupsOverPayloads);
-
-public:
-    StyleRecordGroupsOverPayloads(Array<void const*, to_underlying(StyleGroupIndex::Count)> const& payloads, ComputedValuesFFI::InheritedSetValues values, ComputedValuesFFI::ResetBits reset)
-        : root { payloads[ComputedValuesFFI::STYLE_GROUP_ROOT_START], payloads[ComputedValuesFFI::STYLE_GROUP_ROOT_START + 1], payloads[ComputedValuesFFI::STYLE_GROUP_ROOT_START + 2] }
-        , inherited(inherited_set.groups)
-        , rare(payloads.data() + ComputedValuesFFI::STYLE_GROUP_RARE_SET_START)
-        , visual(payloads.data() + ComputedValuesFFI::STYLE_GROUP_VISUAL_SET_START)
-        , reset(reset)
-    {
-        static_assert(to_underlying(StyleGroupIndex::Count) - ComputedValuesFFI::STYLE_GROUP_ROOT_START == 3);
-        for (size_t index = 0; index < ComputedValuesFFI::STYLE_GROUP_RARE_SET_START; ++index)
-            inherited_set.groups[index] = payloads[index];
-        inherited_set.values = values;
-    }
-
-    void const* root[3];
-    void const* const* inherited;
-    void const* const* rare;
-    void const* const* visual;
-    ComputedValuesFFI::ResetBits reset;
-
-private:
-    // Laid out as a style's inherited set is: its groups, then what it holds beside them, with no
-    // custom properties.
-    struct {
-        void const* groups[ComputedValuesFFI::STYLE_GROUP_RARE_SET_START];
-        ComputedValuesFFI::InheritedSetValues values;
-        void const* custom_properties { nullptr };
-    } inherited_set;
-};
-
 template<typename StyleGroup>
 StyleGroup const& style_record_group(ComputedValuesFFI::StyleRecordGroups const* record)
 {

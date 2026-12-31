@@ -9,11 +9,9 @@
 //! SVGLength, https://svgwg.org/svg2-draft/types.html#InterfaceSVGLength
 
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{GcRefCell, Trace, Vm};
-use libweb_rust::dom::node::NodeCell;
 pub(crate) use libweb_rust::svg_length_value::LengthValue;
 use libweb_rust::svg_length_value::{
     self, CssLengthValue, length_unit, length_unit_is_container_relative, length_unit_name, parse_css_length_value,
@@ -21,16 +19,11 @@ use libweb_rust::svg_length_value::{
 };
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::world::{BrandedCallContext, on_main_thread};
+use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::CppElement;
 use crate::svg::svg_length_list::SVGLengthList;
 use crate::svg::svg_list::reserialize_reflected_attribute;
-
-unsafe extern "C" {
-    fn web_svg_animated_length(element: *mut c_void, name: usize) -> usize;
-    fn web_svg_length_viewport_size(element: *mut c_void, out_width: &mut f64, out_height: &mut f64);
-}
 
 const SVG_LENGTHTYPE_UNKNOWN: u16 = 0;
 const SVG_LENGTHTYPE_NUMBER: u16 = 1;
@@ -209,13 +202,6 @@ impl SVGLength {
         *stored_value.borrow_mut() = InternalValue::Scalar(value);
     }
 
-    fn element_ptr(&self) -> *mut c_void {
-        self.element
-            .borrow()
-            .as_ref()
-            .map_or(core::ptr::null_mut(), CppElement::as_ptr)
-    }
-
     // An SVGLength object maintains an internal <length> or <percentage> or <number> value, which is called its value.
     pub(crate) fn internal_value(&self) -> InternalValue {
         match &self.source {
@@ -228,15 +214,8 @@ impl SVGLength {
                 let animated = self
                     .read_only
                     .get()
-                    .then(|| {
-                        // SAFETY: The reflecting length keeps its element and attribute name alive for the call.
-                        unsafe { web_svg_animated_length(self.element_ptr(), name.raw_identity()) }
-                    })
-                    .filter(|&value| value != 0)
-                    .map(|value| {
-                        // SAFETY: The host transferred ownership of the serialized value.
-                        unsafe { Utf16String::from_raw_owned(value) }
-                    });
+                    .then(|| svg_length_value::animated_length(element.on_main_thread(), element.cell(), name))
+                    .flatten();
                 let Some(attribute_value) = animated.or_else(|| element.get_attribute(name)) else {
                     return InternalValue::Scalar(*default_value);
                 };
@@ -277,15 +256,12 @@ impl SVGLength {
         //         we factor it out here to avoid duplication.
 
         // - has no associated element
-        let element = self.element_ptr();
-        if element.is_null() {
+        let Some(element) = self.element.borrow().clone() else {
             // size is 100
             return 100.0;
-        }
+        };
 
-        let (mut width, mut height) = (0.0, 0.0);
-        // SAFETY: The element is live, and the width and the height outlive the call.
-        unsafe { web_svg_length_viewport_size(element, &mut width, &mut height) };
+        let (width, height) = svg_length_value::up_to_date_viewport_size(element.on_main_thread(), element.cell());
 
         match self.directionality.get() {
             // - has an associated element and horizontal directionality
@@ -302,26 +278,23 @@ impl SVGLength {
 
     /// The associated element, with the style up to date that font size bases are read from, and with `update_layout`
     /// the sizes of its query containers.
-    fn element_with_font_size_basis(&self, update_layout: bool) -> Option<&NodeCell> {
+    fn element_with_font_size_basis(&self, update_layout: bool) -> Option<CppElement> {
         // AD-HOC: This is defined in the algorithms of both SVGLength::value and SVGLength::convertToSpecifiedUnits so
         //         we factor it out here to avoid duplication.
 
         // - has no associated element
-        let element = self.element_ptr();
-        if element.is_null() {
+        let Some(element) = self.element.borrow().clone() else {
             // font size is the absolute length of the initial value of the font-size property
             // AD-HOC: Browsers disagree on what we should actually do here, WebKit implements the spec, Gecko uses a
             //         LRC with all zeros, and Blink throws an error. We return None and callers should throw an error
             //         matching Blink's behavior since that's the easiest to implement.
             return None;
-        }
+        };
 
         // - has an associated element
         //     size is the computed value of the associated element's font-size property
-        // SAFETY: The element is live.
-        let element = unsafe { &*element.cast::<NodeCell>() };
-        let cx = on_main_thread(Vm::of_this_thread());
-        svg_length_value::update_style_for_element(cx, element, update_layout).then_some(element)
+        svg_length_value::update_style_for_element(element.on_main_thread(), element.cell(), update_layout)
+            .then_some(element)
     }
 
     // https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__value
@@ -353,8 +326,7 @@ impl SVGLength {
         //    element, return 0.
         match self.element_with_font_size_basis(true) {
             Some(element) => {
-                let cx = on_main_thread(Vm::of_this_thread());
-                svg_length_value::resolve_for_element(cx, element, &value, viewport_size)
+                svg_length_value::resolve_for_element(element.on_main_thread(), element.cell(), &value, viewport_size)
             }
             None => svg_length_value::resolve_without_element(&value, viewport_size),
         }
@@ -377,7 +349,7 @@ impl SVGLength {
             LengthValue::Length { unit, .. } => {
                 let px_per_unit = px_per_absolute_length_unit(unit).or_else(|| {
                     let element = self.element_with_font_size_basis(false)?;
-                    px_per_length_unit(on_main_thread(Vm::of_this_thread()), element, unit)
+                    px_per_length_unit(element.on_main_thread(), element.cell(), unit)
                 });
                 let Some(px_per_unit) = px_per_unit else {
                     return Err(Exception::dom(

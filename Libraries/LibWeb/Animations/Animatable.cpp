@@ -60,23 +60,6 @@ RustFFI::ElementAnimations& Animatable::ensure_animations()
     return *m_animations;
 }
 
-ElementAnimationList Animatable::associated_animations_in_composite_order()
-{
-    if (m_animations)
-        RustFFI::animations_element_animations_sort_in_composite_order(m_animations);
-    return associated_animations_unordered();
-}
-
-ElementAnimationList Animatable::associated_animations_unordered() const
-{
-    return { m_animations, RustFFI::ElementAnimationListKind::Associated, RustFFI::AnimationOwnerSlot { 0 } };
-}
-
-bool Animatable::has_associated_animations() const
-{
-    return !associated_animations_unordered().is_empty();
-}
-
 void Animatable::associate_with_animation(AnimationRef const& animation)
 {
     auto& element = static_cast<DOM::Element&>(*this);

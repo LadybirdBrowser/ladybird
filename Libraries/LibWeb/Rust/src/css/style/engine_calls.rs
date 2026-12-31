@@ -13,14 +13,15 @@
 use super::StyleEngine;
 use super::atoms::AtomLease;
 use super::bridge::{
-    FfiDemandedPseudoElement, FfiElementDeclarationDelta, FfiRecordDemand, FfiRecordDemandAnswer,
-    PseudoElementRecordDemand,
+    ElementRecordDemand, FfiDemandedPseudoElement, FfiElementDeclarationDelta, FfiRecordDemandAnswer,
+    PseudoElementRecordDemand, retain_host_record,
 };
 use super::custom_property_environments::{environment_identity, retained_store};
 use super::font_resolution::{FontResolverHost, PublishedFontFaces};
 use super::identities::MintedElements;
 use super::inputs::RetainedCustomPropertyData;
 use super::instrumentation::Counter;
+use super::pipeline::Record;
 use super::pipeline::compute::DocumentFonts;
 use super::pipeline::projection::ProjectionPublication;
 use super::publication::RecordDemand;
@@ -604,19 +605,16 @@ pub(crate) fn unpark_element_random_base_values(host: &DocumentHost, node: Style
     queue(host, EngineWrite::UnparkRandomBaseValues { node, slot });
 }
 
-/// Answer a read of one element's style the host makes before the next style update.
-///
-/// NB: The demand arrives as a `u32`. rustc assumes a narrower parameter arrives zero-extended, which x86-64 callers
-///     need not do, and GCC does not.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_answer_record_demand(
+/// The record that answers a read of one element's style the host makes before the next style update.
+pub(crate) fn answer_element_record_demand(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
-    node: u32,
-    demand: u32,
-) -> FfiRecordDemandAnswer {
-    let demand = FfiRecordDemand::from_raw(demand).expect("the host demands a record it names");
-    ask_record_demand(host, read, node, RecordDemand::Element(demand))
+    node: StyleNodeID,
+    demand: ElementRecordDemand,
+) -> Option<Arc<Record>> {
+    let answer = ask_record_demand(host, read, node, RecordDemand::Element(demand));
+    // SAFETY: The engine holds the record it answers with until the element's styles are next read or settled.
+    unsafe { retain_host_record(answer.record.host_record.cast()) }
 }
 
 /// Answer a read of one of an element's pseudo-elements the host makes before the next style update. `name_argument`
@@ -633,7 +631,7 @@ pub(crate) fn answer_pseudo_element_record_demand(
     ask_record_demand(
         host,
         read,
-        node.raw(),
+        node,
         RecordDemand::PseudoElement(demand, pseudo_element, name_argument),
     )
 }
@@ -641,12 +639,9 @@ pub(crate) fn answer_pseudo_element_record_demand(
 fn ask_record_demand(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
-    node: u32,
+    node: StyleNodeID,
     demand: RecordDemand,
 ) -> FfiRecordDemandAnswer {
-    let Some(node) = StyleNodeID::from_raw(node) else {
-        return FfiRecordDemandAnswer::default();
-    };
     with_engine(read, host, |engine| {
         super::bridge::answer_record_demand(engine, node, demand)
     })

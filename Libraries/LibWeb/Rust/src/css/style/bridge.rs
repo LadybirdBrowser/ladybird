@@ -35,7 +35,6 @@ use crate::css::host_shared::HostShared;
 use crate::css::selector::SelectorListRef;
 use crate::css::style_compute::FfiFontMetrics;
 use crate::css::style_value::RetainedStyleValueData;
-use crate::dom::entry_node::EntryNode;
 
 use super::compiler::ImplicitScopeRoot;
 use super::index::FeatureValue;

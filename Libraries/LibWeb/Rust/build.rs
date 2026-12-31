@@ -1248,8 +1248,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "FfiNodeRecordReads".to_string(),
         "FfiStyleSheetResourceContextEntry".to_string(),
         "FfiCustomFunctionEntry".to_string(),
-        // Record demands cross as their raw values, as rustc assumes a narrower parameter arrives zero-extended.
-        "FfiRecordDemand".to_string(),
         "FfiDemandedPseudoElement".to_string(),
     ];
     expose_css_pixel_types_as_web_types(&mut style_engine_config);
@@ -1342,12 +1340,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
 
     // An element's style record and the sizer of a memory report are opaque to C++, which holds each by pointer, and so
     // is an element's animation overlay, which crosses as the computed values header declares it.
-    // So are the working set an overlay is sampled in, and the environment it is sampled against.
-    for name in [
-        "AnimatedOverlay",
-        "AnimationWorkingSet",
-        "FfiStyleComputationEnvironment",
-    ] {
+    // So is the environment it is sampled against.
+    for name in ["AnimatedOverlay", "FfiStyleComputationEnvironment"] {
         style_engine_config
             .export
             .rename
@@ -1357,7 +1351,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .after_includes
         .get_or_insert_with(String::new)
         .push_str(
-            "\nnamespace Web::CSS::StyleEngineFFI { struct Record; struct HeapSizer; }\nnamespace Web::CSS::ComputedValuesFFI { struct AnimatedOverlay; struct AnimationWorkingSet; struct FfiStyleComputationEnvironment; }",
+            "\nnamespace Web::CSS::StyleEngineFFI { struct Record; struct HeapSizer; }\nnamespace Web::CSS::ComputedValuesFFI { struct AnimatedOverlay; struct FfiStyleComputationEnvironment; }",
         );
     // A list style type is read as the style value header declares it.
     style_engine_config.export.rename.insert(

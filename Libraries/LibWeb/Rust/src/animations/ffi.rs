@@ -1923,11 +1923,6 @@ pub(crate) unsafe fn adopt_lane_transitions(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_animation_is_smil(animation: &AnimationCell) -> bool {
-    matches!(animation.borrow().kind(), AnimationKind::Smil { .. })
-}
-
 /// The host's `SVGAnimationElement` whose animation the SMIL animation `animation` is.
 #[unsafe(no_mangle)]
 pub extern "C" fn animations_smil_animation_element(animation: &AnimationCell) -> *mut c_void {
@@ -2227,59 +2222,6 @@ pub extern "C" fn animations_element_animations_move_to_document(
         old_document.disassociate(animation, effect.as_deref());
         new_document.associate(animation, in_style_stabilization_epoch);
     }
-}
-
-/// Sorts the animations associated with the element in composite order.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_element_animations_sort_in_composite_order(animations: &mut ElementAnimations) {
-    animations.sort_in_composite_order(&mut element_tree_order());
-}
-
-/// One of the lists of the animations of an element.
-#[expect(dead_code, reason = "C++ constructs the variants")]
-#[repr(u8)]
-#[derive(Clone, Copy)]
-pub enum ElementAnimationListKind {
-    /// The animations associated with the element.
-    Associated,
-    /// The CSS animations of one owner.
-    CssAnimations,
-    /// The CSS transitions of one owner.
-    Transitions,
-}
-
-fn element_animation_list(
-    animations: &ElementAnimations,
-    kind: ElementAnimationListKind,
-    slot: AnimationOwnerSlot,
-) -> &[AnimationHandle] {
-    match kind {
-        ElementAnimationListKind::Associated => animations.associated(),
-        ElementAnimationListKind::CssAnimations => animations.css_animations(slot),
-        ElementAnimationListKind::Transitions => animations.transitions(slot),
-    }
-}
-
-/// The number of animations in the list `kind`, of the owner at `slot` where it is one of an owner's.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_element_animations_count(
-    animations: &ElementAnimations,
-    kind: ElementAnimationListKind,
-    slot: AnimationOwnerSlot,
-) -> usize {
-    element_animation_list(animations, kind, slot).len()
-}
-
-/// The animation at `index` in the list `kind`, of the owner at `slot` where it is one of an owner's, which it borrows
-/// for as long as the list holds it.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_element_animations_get(
-    animations: &ElementAnimations,
-    kind: ElementAnimationListKind,
-    slot: AnimationOwnerSlot,
-    index: usize,
-) -> *const AnimationCell {
-    std::ptr::from_ref::<AnimationCell>(&element_animation_list(animations, kind, slot)[index])
 }
 
 /// The style engine of `host`, or none where it is null, which knows the element as `node`, or not at all where it is

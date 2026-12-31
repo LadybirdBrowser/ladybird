@@ -9,13 +9,23 @@
 
 use std::cell::Cell;
 
+use ak::{Utf16FlyString, Utf16String};
+use libgfx_rust::FloatRect;
+
+use crate::animations::animation::AnimationKind;
+use crate::animations::ffi::element_tree_order;
 use crate::css::absolutize::{
     AbsolutizationContext, Absolutized, ElementFacts, absolutize, absolutize_with_element_facts,
 };
 use crate::css::calc::resolve_calculated_number_without_context;
 use crate::css::parser::value_parser::parse_svg_presentation_attribute_as_css_type;
+use crate::css::property_metadata::{property_id, property_id_from_name};
 use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
+use crate::css::style::StyleRecordView;
+use crate::css::style::arrivals::has_associated_animations;
 use crate::css::style::reaction_application::FfiStyleUpdateMode;
+use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::style_computer::compute_style_for_animation_commit;
 use crate::css::style::style_update;
 pub use crate::css::style_compute::length_unit_is_container_relative;
 use crate::css::style_compute::{
@@ -27,10 +37,18 @@ use crate::css::typed_om::{DimensionType, dimension_for_unit, serialize_a_number
 use crate::css::value_codes::{VALUE_TYPE_LENGTH_PERCENTAGE, VALUE_TYPE_NUMBER};
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings::main_thread_and_node;
+use crate::dom::cssom_view::{forced_read, host_of, layout_node};
 use crate::dom::document::{self, UpdateLayoutReason};
 use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::svg_graphics_element::owner_svg_element;
 use crate::html::navigable_container::node_navigable;
-use crate::stage::OnMainThread;
+use crate::layout::svg_formatting_context::SvgGeometry;
+use crate::painting::paint_read::GeometryRead as _;
+use crate::painting::paintable_geometry::committed_svg_geometry;
+use crate::stage::{MainThread, OnMainThread};
+use crate::svg::svg_svg_element::active_view_box;
 
 pub type CssLengthValue = RetainedStyleValueData;
 
@@ -196,4 +214,113 @@ pub fn update_style_for_element(cx: impl OnMainThread, element: &NodeCell, updat
         document::update_layout(&mut main_thread, element.document(), UpdateLayoutReason::SVGLengthValue);
     }
     true
+}
+
+/// Brings the layout up to date that [`viewport_size`] reads.
+pub(crate) fn update_layout_for_viewport_size(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    reason: UpdateLayoutReason,
+) {
+    document::update_layout(main_thread, element.document(), reason);
+    // NB: The viewport may be in contents that an element skips, which are only laid out for a read of what is in them.
+    document::update_layout_if_needed_for_node(main_thread, element, reason);
+    if let Some(viewport_element) = owner_svg_element(element) {
+        document::update_layout_if_needed_for_node(main_thread, viewport_element, reason);
+    }
+}
+
+fn committed_geometry(main_thread: &MainThread<'_>, element: NodeRef) -> Option<SvgGeometry> {
+    // NB: A disconnected element may have stale layout objects from before it was removed.
+    if !element.is_connected() {
+        return None;
+    }
+    let host = host_of(main_thread, element)?;
+    let row = layout_node(main_thread, host, element)?;
+    host.read_rows(forced_read(), false, |rows| {
+        rows.paintable_row_is_populated(row)
+            .then(|| committed_svg_geometry(rows, row))?
+    })
+}
+
+/// The width and the height of the SVG viewport that the percentages of the lengths of `element` resolve against.
+pub(crate) fn viewport_size(main_thread: &MainThread<'_>, element: NodeRef) -> (f64, f64) {
+    let size_of = |rect: FloatRect| (f64::from(rect.width), f64::from(rect.height));
+
+    // NB: Layout committed the SVG viewport that a rendered element's own lengths resolve against. An outermost svg
+    //     element resolves against its own size, irrespective of its viewBox.
+    if let Some(geometry) = committed_geometry(main_thread, element) {
+        return size_of(geometry.viewport_user_rect);
+    }
+
+    // An element without geometry resolves against the SVG viewport that its nearest svg ancestor establishes.
+    let Some(viewport_element) = owner_svg_element(element) else {
+        return (0.0, 0.0);
+    };
+    if let Some(geometry) = committed_geometry(main_thread, viewport_element)
+        && geometry.establishes_viewport
+    {
+        return size_of(geometry.established_viewport_user_rect);
+    }
+    active_view_box(main_thread, viewport_element)
+        .filter(|view_box| view_box.width > 0.0 && view_box.height > 0.0)
+        .map_or((0.0, 0.0), |view_box| (view_box.width, view_box.height))
+}
+
+/// The width and the height of the SVG viewport of `element`, laid out first.
+pub fn up_to_date_viewport_size(cx: impl OnMainThread, element: &NodeCell) -> (f64, f64) {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    // NB: Make sure the SVG layout is up to date so the viewport size is up to date.
+    update_layout_for_viewport_size(&mut main_thread, element, UpdateLayoutReason::SVGLengthValue);
+    viewport_size(&main_thread, element)
+}
+
+/// What the SMIL animations of `element` give the length attribute `name`, which CSS presents as a property, or none
+/// where they do not animate it.
+pub fn animated_length(cx: impl OnMainThread, element: &NodeCell, name: &Utf16FlyString) -> Option<Utf16String> {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    if !has_associated_animations(element) {
+        return None;
+    }
+    let property = property_id_from_name(&Utf16String::from(name).to_utf16())?;
+    let document = element.document();
+    style_update::update_style(&mut main_thread, document);
+    let target = AbstractElement::of_element(element);
+    let record = target.held_style(&main_thread)?;
+    let style = StyleRecordView::of_host_record(&record);
+
+    // NB: The size attributes on use are independent of CSS. Their animation can be active even if an
+    //     important declaration wins the cascade or the sampled length is identical to the CSS value.
+    let is_use_size = matches!(property, property_id::WIDTH | property_id::HEIGHT)
+        && element.class_id().is_a(NodeClassId::SVGUseElement);
+    let animated_value = style.animated_overlay.and_then(|overlay| overlay.get(property));
+    if !is_use_size && (animated_value.is_none() || style.longhands().is_important(property)) {
+        return None;
+    }
+
+    let animations = element.element_animations_pointer()?;
+    // SAFETY: The element is live, and nothing else holds a reference to its lists.
+    let animations = unsafe { &mut *animations.as_ptr() };
+    animations.sort_in_composite_order(&mut element_tree_order());
+    let animations = animations.associated();
+    let smil_effects: Vec<_> = animations
+        .iter()
+        .map(|animation| animation.borrow())
+        .filter(|animation| matches!(animation.kind(), AnimationKind::Smil { .. }))
+        .filter_map(|animation| animation.effect().cloned())
+        .collect();
+    if smil_effects.is_empty() {
+        return None;
+    }
+    let serialized = |value: &RetainedStyleValueData| value.serialize(SerializationMode::Normal as u8);
+    if let Some(animated_value) = animated_value
+        && smil_effects.len() == animations.len()
+    {
+        return Some(serialized(&animated_value.value));
+    }
+
+    let host = layout_node_arena_host(document, true)?;
+    let read = host.begun_read_of_script_call(forced_read());
+    let sample = compute_style_for_animation_commit(&mut main_thread, host, read, target, &smil_effects);
+    sample.animated_value(property).map(serialized)
 }

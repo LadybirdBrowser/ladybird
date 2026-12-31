@@ -11,6 +11,7 @@ use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::FastMap;
 use crate::layout::used_transform;
+use crate::stage::MainThread;
 use crate::svg::marker::{MarkerVertex, SegmentDirection, line_direction, orient_subpath};
 use ak::unicode_utils::{is_utf16_high_surrogate, is_utf16_low_surrogate};
 use libgfx_rust::{FloatPoint, FloatRect, FloatSize};
@@ -1850,43 +1851,22 @@ impl SvgShapeGeometry {
     }
 }
 
-/// A shape element whose geometry the DOM measures: the element, whose attributes name its shape, the computed style in
-/// `style`, and the size of the viewport the element sits in.
-#[repr(C)]
-pub struct FfiSvgGeometryElementShape {
-    pub element: NodeRef,
-    pub style: *const c_void,
-    pub viewport_size: FfiCssPixelSize,
-}
-
-impl FfiSvgGeometryElementShape {
-    /// What `measure` answers of the geometry the element draws, in the user units of its viewport, built by the same
-    /// shape builders layout uses, of the element's style, and of what its attributes give its geometry.
-    ///
-    /// # Safety
-    /// `element` must be live, `style` must point at the groups of a live style record, and the call must be made on
-    /// the main thread.
-    pub(crate) unsafe fn measure<R>(
-        &self,
-        measure: impl FnOnce(&libgfx_rust::path::Path, StyleValues<'_>, &SvgAttributeFacts) -> R,
-    ) -> R {
-        // SAFETY: Guaranteed by the caller.
-        let style = unsafe { crate::layout::node_data::LayoutStyleRef::from_raw(self.style) }
-            .expect("an SVG geometry element's style record is not null");
-        // SAFETY: Guaranteed by the caller.
-        let (geometry, points) = unsafe { crate::svg::geometry::shape_of(self.element) };
-        let shape_geometry = SvgShapeGeometry {
-            viewport_width: self.viewport_size.width,
-            viewport_height: self.viewport_size.height,
-        };
-        // SAFETY: Guaranteed by the caller.
-        let style = StyleValues::new(unsafe { style.view() });
-        measure(
-            &shape_geometry.path(&geometry, style, || Some(points)),
-            style,
-            &geometry,
-        )
-    }
+/// What `measure` answers of the geometry the shape element `element`, with the style `style` in a viewport of
+/// `viewport_size`, draws in the user units of the viewport, built by the same shape builders layout uses, and of what
+/// its attributes give its geometry.
+pub(crate) fn measure_shape<R>(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+    style: StyleValues<'_>,
+    viewport_size: FfiCssPixelSize,
+    measure: impl FnOnce(&libgfx_rust::path::Path, &SvgAttributeFacts) -> R,
+) -> R {
+    let (geometry, points) = crate::svg::geometry::shape_of(main_thread, element);
+    let shape_geometry = SvgShapeGeometry {
+        viewport_width: viewport_size.width,
+        viewport_height: viewport_size.height,
+    };
+    measure(&shape_geometry.path(&geometry, style, || Some(points)), &geometry)
 }
 
 impl<'pass> SvgFormattingContext<'pass> {

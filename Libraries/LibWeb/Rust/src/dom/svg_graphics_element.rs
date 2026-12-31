@@ -8,7 +8,6 @@
 //! map their coordinate systems.
 //! https://svgwg.org/svg2-draft/types.html#InterfaceSVGGraphicsElement
 
-use crate::dom::entry_node::EntryNode;
 use crate::stage::OnMainThread;
 use libgfx_rust::{AffineTransform, FloatRect, multiply_affine, scale_matrix};
 
@@ -66,18 +65,6 @@ pub(crate) fn owner_svg_element(element: NodeRef) -> Option<NodeRef> {
         parent_or_shadow_host_element(element)
     })
     .find(|element| element.class_id().is_a(NodeClassId::SVGSVGElement))
-}
-
-/// The nearest ancestor svg element of the SVG element `element`, see owner_svg_element(), for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_owner_svg_element(element: EntryNode<'_>) -> Option<&NodeCell> {
-    let (_, element) = element.enter();
-    // SAFETY: The ancestor is live as long as the element is.
-    owner_svg_element(element).map(|owner| unsafe { &*core::ptr::from_ref(owner.cell()) })
 }
 
 /// https://svgwg.org/svg2-draft/struct.html#TermOutermostSVGElement

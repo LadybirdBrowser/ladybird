@@ -9,7 +9,6 @@ use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::{DomPaintFact, NodeSlotId};
 use crate::layout::query::inline_cursor::{CaretPosition, InlineCursor, InlineLine, LineEdge, OppositeRun};
 use crate::layout::script_entries::FfiCaretPosition;
-use crate::layout::svg_formatting_context;
 use crate::layout::used_values::FfiCssPixelPoint;
 use crate::layout::used_values::FfiCssPixelRect;
 use crate::painting::hit_test::to_css_point;
@@ -219,27 +218,6 @@ pub struct FfiBoxModelMetrics {
     pub padding: crate::painting::paintable_data::FfiPixelBox,
     pub border: crate::painting::paintable_data::FfiPixelBox,
     pub inset: crate::painting::paintable_data::FfiPixelBox,
-}
-
-/// The geometry the box of an SVG element committed, in the user units of the SVG viewport it is laid out in. Returns
-/// false, writing nothing, for a box without one.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_svg_geometry(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    out: &mut svg_formatting_context::SvgGeometry,
-) -> bool {
-    let geometry = read_arena(host, node_read(), slot, |arena, slot| {
-        if !arena.paintable_row_is_populated(slot) {
-            return None;
-        }
-        crate::painting::paintable_geometry::committed_svg_geometry(arena, slot)
-    });
-    let Some(geometry) = geometry else {
-        return false;
-    };
-    *out = geometry;
-    true
 }
 
 #[unsafe(no_mangle)]

@@ -53,7 +53,6 @@ WEB_API CSSPixelRect visible_rect_in_containing_blocks(Layout::Node const&, CSSP
 // hide it.
 WEB_API CSSPixelPoint point_to_page(Layout::Node const&, CSSPixelPoint, Layout::RustFFI::ViewportSpace);
 
-WEB_API Optional<Layout::RustFFI::SvgGeometry> svg_geometry(Layout::Node const&);
 WEB_API Optional<String> grid_layout_json(Layout::Node const&, UniqueNodeID);
 WEB_API Optional<String> flex_layout_json(Layout::Node const&, UniqueNodeID);
 
