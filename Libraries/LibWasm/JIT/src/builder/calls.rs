@@ -199,7 +199,7 @@ impl Builder {
             let value = Self::append(func, Node::new(Op::CallResult, result_type, 0, [call, index as u32, 0]));
             self.push(value);
         }
-        self.call_epoch += 1;
+        self.begin_call_epoch();
         self.check_exception(func, call);
     }
 }

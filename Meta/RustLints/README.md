@@ -1,4 +1,4 @@
-# Rust GC lints
+# Rust lints
 
 A rustc driver with lints for the Rust crates that use libjs_rust's GC, the first two ported from the LibJSGC clang
 plugin:
@@ -19,6 +19,14 @@ plugin:
   that its owner traces it, or tie it to a deferral.
 - `gc_ref_cell_without_gc_pointers`: a `GcRefCell` field whose state the collector never reads, because the field is
   untraced or its type holds no GC pointer and no type with a hand-written `Trace`. Such state takes a `RefCell`.
+
+One more lint is not about the GC:
+
+- `raw_generation_counter`: an integer of fewer than 64 bits whose name ends in `generation`, `stamp`, `epoch` or
+  `serial` is counted up by one. Such a count can come around again, where what a cache remembered long ago looks
+  current. Use `ak::GenerationCounter`, or `ak::SmallGenerationCounter` where the size matters, which says when its
+  generations start over. Like the other lints, it only sees the crates that `run.sh` checks: LibJS, LibWeb and what
+  they depend on.
 
 A GC pointer is a reference to a `GcCell`, a value of a type of the crate that implements `Trace` by hand, as `Gc`,
 `Value` and `PropertyKey` do, a trait object whose trait requires `Trace`, or LibWasm's runtime `Value`. A type that

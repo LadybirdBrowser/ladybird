@@ -1508,8 +1508,19 @@ impl Builder {
             self.stack[height + index as usize] = phi;
         }
         // Calls and global.set in the body may change globals before the header runs again.
-        self.call_epoch += 1;
+        self.begin_call_epoch();
         Self::append(func, Node::new(Op::CheckInterrupt, Type::None, 0, [0, 0, 0]));
+    }
+
+    /// Notes that a call or a loop may have changed globals, so that no earlier read of one stands for a later one.
+    fn begin_call_epoch(&mut self) {
+        #[cfg_attr(
+            ladybird_gc_lints,
+            expect(raw_generation_counter, reason = "a function has fewer than 2^32 calls and loops")
+        )]
+        {
+            self.call_epoch += 1;
+        }
     }
 
     /// Begins a loop an OSR compile enters from the frame (see `Osr`): the loop the frame is at if `target`, else a

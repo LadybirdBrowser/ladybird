@@ -77,7 +77,13 @@ impl InstallScratch {
         if self.marks.len() < slot_count {
             self.marks.resize(slot_count, 0);
         }
-        self.generation += 1;
+        #[cfg_attr(
+            ladybird_gc_lints,
+            expect(raw_generation_counter, reason = "the marks are cleared below as it runs out")
+        )]
+        {
+            self.generation += 1;
+        }
         if self.generation > LAST_GENERATION {
             self.marks.fill(0);
             self.generation = 1;

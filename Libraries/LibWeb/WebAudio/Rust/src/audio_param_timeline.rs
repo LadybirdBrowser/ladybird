@@ -153,6 +153,13 @@ impl AudioParamTimeline {
 
     fn edit<R>(&self, current_value: Option<f32>, edit: impl FnOnce(&mut TimelineState, f32) -> R) -> R {
         let mut writer = self.writer.lock().unwrap();
+        #[cfg_attr(
+            ladybird_gc_lints,
+            expect(
+                raw_generation_counter,
+                reason = "only a snapshot that is in use over 2^32 edits could be taken for a later one"
+            )
+        )]
         let generation = writer.state.generation.wrapping_add(1);
         let version = u64::from(generation) << 32;
         let previous_value = self

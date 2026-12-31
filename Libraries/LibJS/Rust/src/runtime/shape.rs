@@ -1403,6 +1403,10 @@ impl Shape {
     fn increment_dictionary_generation(&self) {
         let generation = self.dictionary_generation.get();
         assert!(generation < u32::MAX);
+        #[cfg_attr(
+            ladybird_gc_lints,
+            expect(raw_generation_counter, reason = "the assertion stops it before it runs out")
+        )]
         self.dictionary_generation.set(generation + 1);
     }
 
