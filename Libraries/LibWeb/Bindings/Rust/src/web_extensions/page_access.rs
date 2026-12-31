@@ -19,6 +19,7 @@ use crate::bindings::interface::interface_prototype_object;
 use crate::bindings::realm_data::{realm_data, wrapper_world_if_set_up};
 use crate::bindings::world::same_platform_object_in_realm;
 use crate::bindings::wrapper::NODE_INTERFACE_NAMES;
+use crate::html::environments::run_in_realm;
 use crate::html::structured_serialize::clone_with_local_objects;
 
 impl Membrane {
@@ -192,10 +193,10 @@ fn export_function(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
     let page = page_realm(vm, membrane, target)?;
     let exported = membrane.page_function(vm, page, function.as_object(), Some(&name));
     if !define_as.is_undefined() {
-        target
-            .as_object()
-            .create_data_property_or_throw(vm, &name, exported)
-            .map_err(|error| Exception::from(error).throw_in_current_realm(vm))?;
+        run_in_realm(vm, page, || {
+            target.as_object().create_data_property_or_throw(vm, &name, exported)
+        })
+        .map_err(|error| Exception::from(error).throw_in_current_realm(vm))?;
     }
     Ok(membrane.view_of(vm, exported))
 }
@@ -213,14 +214,16 @@ pub(super) fn invoke_export(
     }
     let function = Value::from_object(function);
     let result = if constructing {
-        construct(vm, function.as_function(), &arguments.values(), None).map(Value::from_object)
+        membrane
+            .run_in_api_script(vm, || construct(vm, function.as_function(), &arguments.values(), None))
+            .map(Value::from_object)
     } else {
         let this = if vm.this_value().is_nullish() {
             Value::from_object(membrane.api_script_realm.global_environment().global_this_value())
         } else {
             membrane.view_of(vm, vm.this_value())
         };
-        call(vm, function, this, &arguments.values())
+        membrane.run_in_api_script(vm, || call(vm, function, this, &arguments.values()))
     };
     let result = result
         .map_err(|_| Exception::dom("InvalidStateError", "An exception was thrown").throw_in_current_realm(vm))?;
@@ -296,9 +299,11 @@ pub(super) fn invoke_clone(
     check_page_access(vm, source)?;
     let function = Value::from_object(function);
     let result = if constructing {
-        construct(vm, function.as_function(), &args.values(), None).map(Value::from_object)
+        membrane
+            .run_in_api_script(vm, || construct(vm, function.as_function(), &args.values(), None))
+            .map(Value::from_object)
     } else {
-        call(vm, function, Value::UNDEFINED, &args.values())
+        membrane.run_in_api_script(vm, || call(vm, function, Value::UNDEFINED, &args.values()))
     };
     if let Ok(value) = result
         && let Ok(clone) = clone_with_local_objects(vm, source, page, value, reject)

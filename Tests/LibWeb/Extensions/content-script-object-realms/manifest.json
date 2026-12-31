@@ -1,0 +1,13 @@
+{
+    "manifest_version": 2,
+    "name": "content-script-object-realms",
+    "version": "1.0",
+    "content_scripts": [
+        {
+            "matches": ["http://content-script-object-realms.localhost/*"],
+            "all_frames": true,
+            "run_at": "document_end",
+            "js": ["content.js"]
+        }
+    ]
+}

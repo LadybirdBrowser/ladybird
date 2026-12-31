@@ -45,6 +45,12 @@ browser.userScripts.onBeforeScript.addListener(script => {
         },
         probeBuiltIns: async () => {
             report(`same function: ${global.userFunction === global.userFunction}`);
+            global.trapped;
+            try {
+                global.revoked;
+            } catch (error) {
+                global.takeError(error);
+            }
             report(`JSON.parse: ${global.JSON.parse('{"a":1}').a}`);
             report(`Object.keys: ${global.Object.keys({ x: 1, y: 2 }).join()}`);
             report(`method: ${global.instance.double()}`);

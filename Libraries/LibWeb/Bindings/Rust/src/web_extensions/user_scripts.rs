@@ -49,6 +49,7 @@ use libjs_rust::api::{
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::world::same_platform_object_in_realm;
+use crate::html::environments::run_in_realm;
 
 /// How deep a value that passes between the two worlds may nest, and how many properties all its objects may have.
 const MAX_DEPTH: usize = 64;
@@ -199,6 +200,15 @@ impl Membrane {
         if !value.is_object() {
             return Ok(value);
         }
+        // NB: What the engine throws can be of the world that the value goes to already, and needs no handle there then.
+        if !value
+            .as_object()
+            .shape()
+            .realm()
+            .is_isolated_from(self.realm_of(direction))
+        {
+            return Ok(value);
+        }
         if let Some(stand_in) = self.cache_of(direction).weak_map_get(value.as_cell()) {
             return Ok(stand_in);
         }
@@ -274,10 +284,17 @@ impl Membrane {
         }
     }
 
-    /// What the steps give, with what they throw converted for the API script, for the steps of a handle that run
-    /// script of the user script, as a getter.
-    fn into_api_script<T>(self, vm: &Vm, result: ThrowCompletionOr<T>) -> ThrowCompletionOr<T> {
-        result.or_else(|throw| Err(Throw::new(self.convert(vm, throw.value(), Direction::IntoApiScript)?)))
+    /// Runs the steps, which use an object of the user script, in the realm of the user script, so that what the engine
+    /// creates for script that they run, as an error or the array of arguments of a Proxy trap, is of that world. What
+    /// they throw is converted for the API script.
+    fn run_in_user_script<T>(self, vm: &Vm, steps: impl FnOnce() -> ThrowCompletionOr<T>) -> ThrowCompletionOr<T> {
+        run_in_realm(vm, self.user_script_realm, steps)
+            .or_else(|throw| Err(Throw::new(self.convert(vm, throw.value(), Direction::IntoApiScript)?)))
+    }
+
+    /// Runs the steps, which call a function of the API script, in the realm of the API script.
+    pub(super) fn run_in_api_script<T>(self, vm: &Vm, steps: impl FnOnce() -> T) -> T {
+        run_in_realm(vm, self.api_script_realm, steps)
     }
 
     /// A copy of the plain object or array in the world that it goes to, with its own enumerable data properties.
@@ -546,7 +563,10 @@ fn call_exported_function(vm: &Vm, exported: &ExportedFunction) -> ThrowCompleti
     for index in 0..vm.argument_count() {
         arguments.push(membrane.convert(vm, vm.argument(index), Direction::IntoApiScript)?);
     }
-    match call(vm, Value::from_object(target), this_value, &arguments.values()) {
+    let result = membrane.run_in_api_script(vm, || {
+        call(vm, Value::from_object(target), this_value, &arguments.values())
+    });
+    match result {
         Ok(result) => membrane.convert(vm, result, Direction::IntoUserScript),
         Err(throw) => {
             if throw.value().is_object() {
@@ -707,10 +727,10 @@ fn is_frozen_data(descriptor: &PropertyDescriptor) -> bool {
 /// Makes the shadow non-extensible once the object is, with its prototype and a property for each of its properties, as
 /// a Proxy checks what it is told of a non-extensible target against all of the target.
 fn follow_extensibility(vm: &Vm, membrane: Membrane, shadow: Gc<Object>, target: Gc<Object>) -> ThrowCompletionOr<()> {
-    if !shadow.internal_is_extensible(vm)? || membrane.into_api_script(vm, target.internal_is_extensible(vm))? {
+    if !shadow.internal_is_extensible(vm)? || membrane.run_in_user_script(vm, || target.internal_is_extensible(vm))? {
         return Ok(());
     }
-    let prototype = membrane.into_api_script(vm, target.internal_get_prototype_of(vm))?;
+    let prototype = membrane.run_in_user_script(vm, || target.internal_get_prototype_of(vm))?;
     let prototype = membrane.convert(
         vm,
         prototype.map_or(Value::NULL, Value::from_object),
@@ -728,10 +748,10 @@ fn follow_extensibility(vm: &Vm, membrane: Membrane, shadow: Gc<Object>, target:
             shadow.internal_delete(vm, &key)?;
         }
     }
-    let keys = membrane.into_api_script(vm, target.internal_own_property_keys(vm))?;
+    let keys = membrane.run_in_user_script(vm, || target.internal_own_property_keys(vm))?;
     for index in 0..keys.len() {
         let key = PropertyKey::from_value(vm, keys.get(index).expect("the index is in bounds"))?;
-        let Some(descriptor) = membrane.into_api_script(vm, target.internal_get_own_property(vm, &key))? else {
+        let Some(descriptor) = membrane.run_in_user_script(vm, || target.internal_get_own_property(vm, &key))? else {
             continue;
         };
         if descriptor.configurable == Some(false) {
@@ -761,7 +781,7 @@ fn trap_get_prototype_of(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Valu
             .internal_get_prototype_of(vm)?
             .map_or(Value::NULL, Value::from_object));
     }
-    let prototype = membrane.into_api_script(vm, target.internal_get_prototype_of(vm))?;
+    let prototype = membrane.run_in_user_script(vm, || target.internal_get_prototype_of(vm))?;
     membrane.convert(
         vm,
         prototype.map_or(Value::NULL, Value::from_object),
@@ -773,7 +793,7 @@ fn trap_set_prototype_of(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Valu
     let (_, target) = trap_target(vm, membrane)?;
     let prototype = membrane.convert(vm, vm.argument(1), Direction::IntoUserScript)?;
     let prototype = prototype.is_object().then(|| prototype.as_object());
-    let result = membrane.into_api_script(vm, target.internal_set_prototype_of(vm, prototype))?;
+    let result = membrane.run_in_user_script(vm, || target.internal_set_prototype_of(vm, prototype))?;
     Ok(Value::from_bool(result))
 }
 
@@ -785,7 +805,7 @@ fn trap_is_extensible(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> 
 
 fn trap_prevent_extensions(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
     let (shadow, target) = trap_target(vm, membrane)?;
-    let result = membrane.into_api_script(vm, target.internal_prevent_extensions(vm))?;
+    let result = membrane.run_in_user_script(vm, || target.internal_prevent_extensions(vm))?;
     follow_extensibility(vm, *membrane, shadow, target)?;
     Ok(Value::from_bool(result))
 }
@@ -794,7 +814,7 @@ fn trap_get_own_property_descriptor(vm: &Vm, membrane: &Membrane) -> ThrowComple
     let (shadow, target) = trap_target(vm, membrane)?;
     let key = trap_key(vm)?;
     follow_extensibility(vm, *membrane, shadow, target)?;
-    let Some(descriptor) = membrane.into_api_script(vm, target.internal_get_own_property(vm, &key))? else {
+    let Some(descriptor) = membrane.run_in_user_script(vm, || target.internal_get_own_property(vm, &key))? else {
         // NB: A configurable property that the shadow of a non-extensible object has may be gone since.
         shadow.internal_delete(vm, &key)?;
         return Ok(Value::UNDEFINED);
@@ -808,12 +828,13 @@ fn trap_define_property(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value
     let key = trap_key(vm)?;
     let given = to_property_descriptor(vm, vm.argument(2))?;
     let mut descriptor = converted_descriptor(vm, *membrane, &given, Direction::IntoUserScript)?;
-    let result = target.internal_define_own_property(vm, &key, &mut descriptor, None);
-    if !membrane.into_api_script(vm, result)? {
+    if !membrane.run_in_user_script(vm, || {
+        target.internal_define_own_property(vm, &key, &mut descriptor, None)
+    })? {
         return Ok(Value::FALSE);
     }
     follow_extensibility(vm, *membrane, shadow, target)?;
-    let defined = membrane.into_api_script(vm, target.internal_get_own_property(vm, &key))?;
+    let defined = membrane.run_in_user_script(vm, || target.internal_get_own_property(vm, &key))?;
     if let Some(defined) = defined
         && defined.configurable == Some(false)
     {
@@ -830,7 +851,7 @@ fn trap_define_property(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value
 fn trap_has(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
     let (shadow, target) = trap_target(vm, membrane)?;
     let key = trap_key(vm)?;
-    let result = membrane.into_api_script(vm, target.internal_has_property(vm, &key))?;
+    let result = membrane.run_in_user_script(vm, || target.internal_has_property(vm, &key))?;
     if !result {
         shadow.internal_delete(vm, &key)?;
     }
@@ -847,14 +868,15 @@ fn trap_get(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
     {
         return Ok(value);
     }
-    let value = target.internal_get(
-        vm,
-        &key,
-        Value::from_object(target),
-        None,
-        PropertyLookupPhase::OwnProperty,
-    );
-    let value = membrane.into_api_script(vm, value)?;
+    let value = membrane.run_in_user_script(vm, || {
+        target.internal_get(
+            vm,
+            &key,
+            Value::from_object(target),
+            None,
+            PropertyLookupPhase::OwnProperty,
+        )
+    })?;
     membrane.convert(vm, value, Direction::IntoApiScript)
 }
 
@@ -862,21 +884,23 @@ fn trap_set(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
     let (_, target) = trap_target(vm, membrane)?;
     let key = trap_key(vm)?;
     let value = membrane.convert(vm, vm.argument(2), Direction::IntoUserScript)?;
-    let result = target.internal_set(
-        vm,
-        &key,
-        value,
-        Value::from_object(target),
-        None,
-        PropertyLookupPhase::OwnProperty,
-    );
-    Ok(Value::from_bool(membrane.into_api_script(vm, result)?.succeeded()))
+    let result = membrane.run_in_user_script(vm, || {
+        target.internal_set(
+            vm,
+            &key,
+            value,
+            Value::from_object(target),
+            None,
+            PropertyLookupPhase::OwnProperty,
+        )
+    })?;
+    Ok(Value::from_bool(result.succeeded()))
 }
 
 fn trap_delete_property(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
     let (shadow, target) = trap_target(vm, membrane)?;
     let key = trap_key(vm)?;
-    let result = membrane.into_api_script(vm, target.internal_delete(vm, &key))?;
+    let result = membrane.run_in_user_script(vm, || target.internal_delete(vm, &key))?;
     if result {
         shadow.internal_delete(vm, &key)?;
     }
@@ -886,14 +910,14 @@ fn trap_delete_property(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value
 fn trap_own_keys(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
     let (shadow, target) = trap_target(vm, membrane)?;
     follow_extensibility(vm, *membrane, shadow, target)?;
-    let keys = membrane.into_api_script(vm, target.internal_own_property_keys(vm))?;
+    let keys = membrane.run_in_user_script(vm, || target.internal_own_property_keys(vm))?;
     // NB: The keys of a non-extensible object are those of its shadow, less those of configurable properties gone since.
     if !shadow.internal_is_extensible(vm)? {
         let own_keys = shadow.internal_own_property_keys(vm)?;
         for index in 0..own_keys.len() {
             let key = PropertyKey::from_value(vm, own_keys.get(index).expect("the index is in bounds"))?;
             if membrane
-                .into_api_script(vm, target.internal_get_own_property(vm, &key))?
+                .run_in_user_script(vm, || target.internal_get_own_property(vm, &key))?
                 .is_none()
             {
                 shadow.internal_delete(vm, &key)?;
@@ -919,8 +943,9 @@ fn apply_target(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
     let (_, target) = trap_target(vm, membrane)?;
     let this_value = membrane.convert(vm, vm.argument(1), Direction::IntoUserScript)?;
     let arguments = converted_arguments(vm, *membrane, vm.argument(2))?;
-    let result = call(vm, Value::from_object(target), this_value, &arguments.values());
-    membrane.into_api_script(vm, result)
+    membrane.run_in_user_script(vm, || {
+        call(vm, Value::from_object(target), this_value, &arguments.values())
+    })
 }
 
 fn construct_target(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
@@ -936,8 +961,9 @@ fn construct_target(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
         .then(|| new_target.as_object().downcast::<FunctionObject>())
         .flatten()
         .filter(|new_target| Value::from_object(new_target.upcast::<Object>()).is_constructor());
-    let result = construct(vm, target, &arguments.values(), new_target);
-    membrane.into_api_script(vm, result).map(Value::from_object)
+    membrane
+        .run_in_user_script(vm, || construct(vm, target, &arguments.values(), new_target))
+        .map(Value::from_object)
 }
 
 fn trap_apply(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
@@ -1002,7 +1028,7 @@ fn view_set(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
             value: Some(value),
             ..PropertyDescriptor::default()
         };
-        membrane.into_api_script(vm, target.internal_define_own_property(vm, &key, &mut update, None))?
+        membrane.run_in_user_script(vm, || target.internal_define_own_property(vm, &key, &mut update, None))?
     } else {
         let realm = membrane.api_script_realm;
         if realm.object_prototype().has_own_property(vm, &key)?
@@ -1013,7 +1039,7 @@ fn view_set(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
                 "Not allowed to shadow non-own Xray-resolved property on [Object] or [Array] XrayWrapper".to_owned(),
             );
         }
-        membrane.into_api_script(vm, target.create_data_property(vm, &key, value, None, None))?
+        membrane.run_in_user_script(vm, || target.create_data_property(vm, &key, value, None, None))?
     };
     Ok(Value::from_bool(success))
 }

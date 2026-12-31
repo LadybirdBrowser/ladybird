@@ -20,6 +20,8 @@ listeners: 0
 this: n
 cycles: true true
 same function: true
+arguments of the user script: true
+error of the user script: true
 JSON.parse: 1
 Object.keys: x,y
 method: 4
