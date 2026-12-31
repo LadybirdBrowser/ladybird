@@ -11,6 +11,7 @@ marginLeft: 115px
 backgroundPositionX: 30px, 50px, 60px, 35px, 45px, 65px
 zIndex: -2147483647
 transform: matrix(1.5, 0, 0, 1.5, 0, 0)
+aspectRatio: 0.5 / 1
 flexGrow: 340282346638528859811704183484516925440
 backwards: 0px
 marginLeft: 1000000px
