@@ -5695,7 +5695,7 @@ fn is_scope_boundary(node: &StackNode) -> bool {
         || (node.namespace_ == RustFfiHtmlNamespace::MathMl && node.local_name == tag_name!("annotation-xml"))
 }
 
-fn is_foreign_content_breakout_token(token: &Token) -> bool {
+pub(crate) fn is_foreign_content_breakout_token(token: &Token) -> bool {
     // -> A start tag whose tag name is one of: "b", "big", "blockquote", "body", "br", "center", "code", "dd", "div", "dl", "dt", "em", "embed", "h1", "h2", "h3", "h4", "h5", "h6", "head", "hr", "i", "img", "li", "listing", "menu", "meta", "nobr", "ol", "p", "pre", "ruby", "s", "small", "span", "strong", "strike", "sub", "sup", "table", "tt", "u", "ul", "var"
     if token.is_start_tag_one_of(tag_set![
         "b",

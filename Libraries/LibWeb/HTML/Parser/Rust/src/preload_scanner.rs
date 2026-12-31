@@ -7,6 +7,7 @@
 use crate::code_units::CodeUnits;
 use crate::known_names::attribute_name;
 use crate::known_names::tag_name;
+use crate::parser::is_foreign_content_breakout_token;
 use crate::token::Attribute;
 use crate::token::HtmlName;
 use crate::token::KnownName;
@@ -110,13 +111,47 @@ struct OpenPicture {
     may_have_other_open_element: bool,
 }
 
+/// The template elements that the scanner is in.
+#[derive(Default)]
+struct OpenTemplates {
+    /// Whether the contents of each open template element are inert, with the innermost one last. Those of a template
+    /// element that declares a shadow root are not, unless that is in the contents of another one that are.
+    are_inert: Vec<bool>,
+}
+
+impl OpenTemplates {
+    fn push(&mut self, declares_shadow_root: bool) {
+        self.are_inert.push(!declares_shadow_root || self.contents_are_inert());
+    }
+
+    fn pop(&mut self) {
+        self.are_inert.pop();
+    }
+
+    fn is_empty(&self) -> bool {
+        self.are_inert.is_empty()
+    }
+
+    fn contents_are_inert(&self) -> bool {
+        self.are_inert.last().is_some_and(|&is_inert| is_inert)
+    }
+}
+
+/// The svg and math elements that the scanner is in.
+#[derive(Default)]
+struct OpenForeignContent {
+    depth: u64,
+    /// Whether there may be an open element in the foreign content whose contents are HTML.
+    may_have_integration_point: bool,
+}
+
 /// A preload scanner that keeps its place in the parser's input from one run to the next, so that a speculative HTML
 /// parser started while another script blocks the parser goes on from where the last one stopped, rather than scanning
 /// the same input again.
 pub struct PreloadScanner {
     tokenizer: HtmlTokenizer,
-    template_depth: u64,
-    foreign_depth: u64,
+    templates: OpenTemplates,
+    foreign_content: OpenForeignContent,
     /// The picture elements that the scanner is in, with the innermost one last.
     pictures: Vec<OpenPicture>,
     scripting_enabled: bool,
@@ -130,8 +165,8 @@ impl PreloadScanner {
         tokenizer.set_input_stream_closed(false);
         PreloadScanner {
             tokenizer,
-            template_depth: 0,
-            foreign_depth: 0,
+            templates: OpenTemplates::default(),
+            foreign_content: OpenForeignContent::default(),
             pictures: Vec::new(),
             scripting_enabled,
         }
@@ -185,8 +220,8 @@ impl PreloadScanner {
                 TokenType::StartTag => {
                     let should_continue = process_start_tag(
                         &token,
-                        &mut self.template_depth,
-                        &mut self.foreign_depth,
+                        &mut self.templates,
+                        &mut self.foreign_content,
                         &mut self.pictures,
                         self.scripting_enabled,
                         callback,
@@ -194,7 +229,7 @@ impl PreloadScanner {
 
                     // The tree builder switches the tokenizer out of the data state for these elements, so their
                     // contents are text rather than markup. It never does so for foreign content.
-                    if self.foreign_depth == 0
+                    if self.foreign_content.depth == 0
                         && let Some(state) = tokenizer_state_after_start_tag(token.tag_name(), self.scripting_enabled)
                     {
                         self.tokenizer.switch_to(state);
@@ -204,8 +239,8 @@ impl PreloadScanner {
                 TokenType::EndTag => {
                     process_end_tag(
                         &token,
-                        &mut self.template_depth,
-                        &mut self.foreign_depth,
+                        &mut self.templates,
+                        &mut self.foreign_content,
                         &mut self.pictures,
                     );
                     true
@@ -244,8 +279,8 @@ pub(crate) fn scan_utf16(
 
 fn process_start_tag(
     token: &Token,
-    template_depth: &mut u64,
-    foreign_depth: &mut u64,
+    templates: &mut OpenTemplates,
+    foreign_content: &mut OpenForeignContent,
     pictures: &mut Vec<OpenPicture>,
     scripting_enabled: bool,
     callback: &mut impl FnMut(&PreloadScannerEntry<'_>) -> bool,
@@ -253,19 +288,36 @@ fn process_start_tag(
     let tag_name = token.tag_name();
 
     if *tag_name == tag_name!("template") {
-        *template_depth = template_depth.saturating_add(1);
+        templates.push(foreign_content.depth == 0 && declares_shadow_root(token));
+        // NB: A picture element is no shadow host, so nothing in the template element is a child of it.
+        if let Some(picture) = pictures.last_mut().filter(|_| !templates.contents_are_inert()) {
+            picture.may_have_other_open_element = true;
+        }
         return true;
+    }
+
+    // A start tag that has no place in foreign content ends it, unless it's in an element whose contents are HTML.
+    if foreign_content.depth > 0
+        && !foreign_content.may_have_integration_point
+        && is_foreign_content_breakout_token(token)
+    {
+        foreign_content.depth = 0;
     }
 
     if *tag_name == tag_name!("svg") || *tag_name == tag_name!("math") {
         // A self-closing svg or math element leaves no element open.
         if !token.is_self_closing() {
-            *foreign_depth = foreign_depth.saturating_add(1);
+            foreign_content.depth = foreign_content.depth.saturating_add(1);
         }
         return true;
     }
 
-    if *template_depth > 0 || *foreign_depth > 0 {
+    if foreign_content.depth > 0 {
+        foreign_content.may_have_integration_point |= may_be_integration_point(tag_name);
+        return true;
+    }
+
+    if templates.contents_are_inert() {
         return true;
     }
 
@@ -281,7 +333,7 @@ fn process_start_tag(
     if let Some(picture) = pictures.last_mut() {
         if *tag_name == tag_name!("source") {
             picture.sources.extend(picture_source_from_attributes(attributes));
-        } else if *tag_name != tag_name!("img")
+        } else if !is_element_without_contents(tag_name)
             && *tag_name != tag_name!("script")
             && (*tag_name != tag_name!("noscript") || !scripting_enabled)
         {
@@ -290,22 +342,65 @@ fn process_start_tag(
     }
 
     if *tag_name == tag_name!("base") {
-        process_base(attributes, callback)
+        // NB: A base element in a shadow tree has no effect.
+        !templates.is_empty() || process_base(attributes, callback)
     } else if *tag_name == tag_name!("script") {
         process_script(attributes, callback)
     } else if *tag_name == tag_name!("link") {
         process_link(attributes, callback)
-    } else if *tag_name == tag_name!("img") {
+    } else if *tag_name == tag_name!("img") || *tag_name == tag_name!("image") {
+        // NB: The parser takes an image start tag for one of an img element.
         process_img(attributes, pictures.last(), scripting_enabled, callback)
+    } else if *tag_name == tag_name!("video") {
+        process_video(attributes, scripting_enabled, callback)
     } else {
         true
     }
 }
 
-fn process_end_tag(token: &Token, template_depth: &mut u64, foreign_depth: &mut u64, pictures: &mut Vec<OpenPicture>) {
+/// Whether the template element whose start tag is `token` declares a shadow root, if its parent can host one.
+fn declares_shadow_root(token: &Token) -> bool {
+    let TokenPayload::Tag { attributes, .. } = &token.payload else {
+        return false;
+    };
+    attribute_value(attributes, attribute_name!("shadowrootmode"))
+        .is_some_and(|mode| mode.eq_ignore_ascii_case("open") || mode.eq_ignore_ascii_case("closed"))
+}
+
+/// Whether an element in foreign content whose tag name is `tag_name` may be an HTML integration point or a MathML text
+/// integration point.
+fn may_be_integration_point(tag_name: &HtmlName) -> bool {
+    tag_name.equals("foreignobject")
+        || *tag_name == tag_name!("desc")
+        || *tag_name == tag_name!("title")
+        || *tag_name == tag_name!("annotation-xml")
+        || *tag_name == tag_name!("mi")
+        || *tag_name == tag_name!("mo")
+        || *tag_name == tag_name!("mn")
+        || *tag_name == tag_name!("ms")
+        || *tag_name == tag_name!("mtext")
+}
+
+/// Whether the parser closes an HTML element whose tag name is `tag_name` as soon as it has inserted it.
+fn is_element_without_contents(tag_name: &HtmlName) -> bool {
+    *tag_name == tag_name!("img")
+        || *tag_name == tag_name!("image")
+        || *tag_name == tag_name!("br")
+        || *tag_name == tag_name!("wbr")
+        || *tag_name == tag_name!("input")
+        || *tag_name == tag_name!("link")
+        || *tag_name == tag_name!("meta")
+}
+
+fn process_end_tag(
+    token: &Token,
+    templates: &mut OpenTemplates,
+    foreign_content: &mut OpenForeignContent,
+    pictures: &mut Vec<OpenPicture>,
+) {
     let tag_name = token.tag_name();
-    if *template_depth == 0
-        && *foreign_depth == 0
+    if !templates.contents_are_inert()
+        && foreign_content.depth == 0
         && let Some(open_picture) = pictures.last_mut()
     {
         if *tag_name == tag_name!("picture") {
@@ -322,10 +417,13 @@ fn process_end_tag(token: &Token, template_depth: &mut u64, foreign_depth: &mut 
         }
     }
 
-    if *tag_name == tag_name!("template") && *template_depth > 0 {
-        *template_depth -= 1;
-    } else if (*tag_name == tag_name!("svg") || *tag_name == tag_name!("math")) && *foreign_depth > 0 {
-        *foreign_depth -= 1;
+    if *tag_name == tag_name!("template") {
+        templates.pop();
+    } else if (*tag_name == tag_name!("svg") || *tag_name == tag_name!("math")) && foreign_content.depth > 0 {
+        foreign_content.depth -= 1;
+        if foreign_content.depth == 0 {
+            foreign_content.may_have_integration_point = false;
+        }
     }
 }
 
@@ -575,11 +673,7 @@ fn process_img(
     scripting_enabled: bool,
     callback: &mut impl FnMut(&PreloadScannerEntry<'_>) -> bool,
 ) -> bool {
-    // NB: An image that loads lazily is fetched once it is close to the viewport, if ever. Without scripting, none does.
-    if scripting_enabled
-        && attribute_value(attributes, attribute_name!("loading"))
-            .is_some_and(|loading| loading.eq_ignore_ascii_case("lazy"))
-    {
+    if loads_lazily(attributes, scripting_enabled) {
         return true;
     }
 
@@ -610,6 +704,39 @@ fn process_img(
 }
 
 const EMPTY_VALUE: Utf16View<'static> = Utf16View::Latin1(&[]);
+
+/// The fetch of the poster frame of a video element.
+fn process_video(
+    attributes: &[Attribute],
+    scripting_enabled: bool,
+    callback: &mut impl FnMut(&PreloadScannerEntry<'_>) -> bool,
+) -> bool {
+    let Some(poster) = attribute_value(attributes, attribute_name!("poster")).filter(|poster| !poster.is_empty())
+    else {
+        return true;
+    };
+    if loads_lazily(attributes, scripting_enabled) {
+        return true;
+    }
+
+    // NB: The other attributes of a video element have no say in the fetch of its poster frame.
+    emit_entry(
+        callback,
+        PreloadScannerAction::Image,
+        poster,
+        PreloadScannerDestination::Image,
+        PreloadScannerCorsSetting::NoCors,
+        None,
+    )
+}
+
+/// Whether the loading attribute has an element fetch its resource once it is close to the viewport, if ever.
+fn loads_lazily(attributes: &[Attribute], scripting_enabled: bool) -> bool {
+    // NB: Without scripting, no element loads lazily.
+    scripting_enabled
+        && attribute_value(attributes, attribute_name!("loading"))
+            .is_some_and(|loading| loading.eq_ignore_ascii_case("lazy"))
+}
 
 fn emit_entry(
     callback: &mut impl FnMut(&PreloadScannerEntry<'_>) -> bool,
@@ -1097,6 +1224,60 @@ mod tests {
         let urls = collect_urls(r#"<plaintext><img src="./trap.png">"#, true);
 
         assert_eq!(urls, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_start_tag_that_has_no_place_in_foreign_content_ends_it() {
+        let urls = collect_urls(
+            r#"
+                <math><font><img-like></font><font face><script src="./a.js"></script></font></math>
+                <svg><script src="./trap.js"></script><p><img src="./b.png"></p></svg>
+                <svg><foreignObject><p></p></foreignObject><script src="./trap.js"></script></svg>
+                <svg><script src="./trap.js"></script></svg>
+            "#,
+            true,
+        );
+
+        assert_eq!(urls, vec!["./a.js".to_string(), "./b.png".to_string()]);
+    }
+
+    #[test]
+    fn scans_the_contents_of_declarative_shadow_roots() {
+        let urls = collect_urls(
+            r#"
+                <div><template shadowrootmode="OPEN">
+                    <base href="./trap/">
+                    <img src="./a.png">
+                    <template><img src="./trap.png"></template>
+                    <img src="./b.png">
+                </template></div>
+                <template><div><template shadowrootmode="open"><img src="./trap.png"></template></div></template>
+                <div><template shadowrootmode="bogus"><img src="./trap.png"></template></div>
+                <img src="./c.png">
+            "#,
+            true,
+        );
+
+        assert_eq!(
+            urls,
+            vec!["./a.png".to_string(), "./b.png".to_string(), "./c.png".to_string()]
+        );
+    }
+
+    #[test]
+    fn finds_image_start_tags_and_poster_frames() {
+        let images = collect_images(
+            r#"
+                <image src="a.png">
+                <video poster="b.png" src="trap.webm" crossorigin></video>
+                <video poster="trap.png" loading="lazy"></video>
+                <video poster></video>
+                <picture><source srcset="c.webp"><br><img src="c.png"></picture>
+            "#,
+            true,
+        );
+
+        assert_eq!(images, vec!["a.png||", "b.png||", "c.png|| <c.webp|-|-|->"]);
     }
 
     #[test]
