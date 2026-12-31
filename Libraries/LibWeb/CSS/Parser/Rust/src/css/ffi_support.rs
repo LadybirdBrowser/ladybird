@@ -18,95 +18,9 @@ pub enum StyleNestingParent {
     Scope,
 }
 
-/// An object C++ holds a strong reference to, through a pointer `Rc::into_raw()` gave it, lent for `'a`.
-///
-/// Only C++ makes one, and a test from a borrowed `Rc`, so it is never null.
-#[repr(transparent)]
-pub struct RcRef<'a, T> {
-    pointer: *const T,
-    lent: PhantomData<&'a std::rc::Rc<T>>,
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl<'a, T> RcRef<'a, T> {
-    pub fn new(rc: &'a std::rc::Rc<T>) -> Self {
-        Self {
-            pointer: std::rc::Rc::as_ptr(rc),
-            lent: PhantomData,
-        }
-    }
-}
-
-impl<T> RcRef<'_, T> {
-    /// A strong reference of Rust's own to the object.
-    pub fn to_rc(&self) -> std::rc::Rc<T> {
-        assert!(!self.pointer.is_null(), "C++ lends a live object");
-        // SAFETY: The pointer comes from `Rc::into_raw()`, and the object is live for 'a.
-        unsafe {
-            std::rc::Rc::increment_strong_count(self.pointer);
-            std::rc::Rc::from_raw(self.pointer)
-        }
-    }
-}
-
-/// [`RcRef`] for an object C++ holds through a pointer `Arc::into_raw()` gave it.
-#[repr(transparent)]
-pub struct ArcRef<'a, T> {
-    pointer: *const T,
-    lent: PhantomData<&'a std::sync::Arc<T>>,
-}
-
-#[cfg(test)]
-impl<'a, T> ArcRef<'a, T> {
-    pub fn new(arc: &'a std::sync::Arc<T>) -> Self {
-        Self {
-            pointer: std::sync::Arc::as_ptr(arc),
-            lent: PhantomData,
-        }
-    }
-}
-
-impl<T> ArcRef<'_, T> {
-    /// A strong reference of Rust's own to the object.
-    pub fn to_arc(&self) -> std::sync::Arc<T> {
-        assert!(!self.pointer.is_null(), "C++ lends a live object");
-        // SAFETY: The pointer comes from `Arc::into_raw()`, and the object is live while it is lent.
-        unsafe {
-            std::sync::Arc::increment_strong_count(self.pointer);
-            std::sync::Arc::from_raw(self.pointer)
-        }
-    }
-}
-
-/// A strong reference C++ hands back, through a pointer `Rc::into_raw()` gave it, or null for none.
+/// A strong reference C++ hands back, through a pointer `Arc::into_raw()` gave it, or null for none.
 ///
 /// Only C++ makes one, so the reference is Rust's own once it is handed over, and dropping one releases it.
-#[repr(transparent)]
-pub struct OwnedRc<T> {
-    pointer: *const T,
-    owned: PhantomData<std::rc::Rc<T>>,
-}
-
-impl<T> OwnedRc<T> {
-    pub fn get(&self) -> Option<&T> {
-        // SAFETY: A non-null pointer is a reference this handle owns.
-        unsafe { self.pointer.as_ref() }
-    }
-
-    fn take(&mut self) -> Option<std::rc::Rc<T>> {
-        let pointer = std::mem::replace(&mut self.pointer, std::ptr::null());
-        // SAFETY: A non-null pointer comes from `Rc::into_raw()`, and its reference is this handle's own.
-        (!pointer.is_null()).then(|| unsafe { std::rc::Rc::from_raw(pointer) })
-    }
-}
-
-impl<T> Drop for OwnedRc<T> {
-    fn drop(&mut self) {
-        drop(self.take());
-    }
-}
-
-/// [`OwnedRc`] for a reference C++ hands back through a pointer `Arc::into_raw()` gave it.
 #[repr(transparent)]
 pub struct OwnedArc<T> {
     pointer: *const T,

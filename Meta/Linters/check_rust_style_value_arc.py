@@ -26,7 +26,7 @@ PATTERNS = [
     re.compile(r"\bArc<\s*(crate::css::style_value::)?StyleValueData\s*>"),
     re.compile(r"\bArc::<\s*(crate::css::style_value::)?StyleValueData\s*>"),
     re.compile(r"(?<!StyleValue)\bArc::new\(\s*(crate::css::style_value::)?StyleValueData::"),
-    re.compile(r"\b(OwnedArc|ArcRef)<[^>]*StyleValueData\s*>"),
+    re.compile(r"\bOwnedArc<[^>]*StyleValueData\s*>"),
 ]
 
 

@@ -1586,7 +1586,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "FfiStylePayloads".to_string(),
         "FfiUtf16View".to_string(),
         // Lent and handed back through the layout header, which builds on this one.
-        "ArcRef".to_string(),
         "OwnedArc".to_string(),
         "OwnedBox".to_string(),
         "NodeFlag".to_string(),
