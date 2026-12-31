@@ -5,12 +5,10 @@ Transactions for first and repeated reads: 1, 0
 #after::after: 25px 25px
 dialog::backdrop: 25px 25px
 #hidden::first-letter: 25px 25px
-#item::marker: 25px 25px
 #before::before back to fallback: true
 #after::after back to fallback: true
 dialog::backdrop back to fallback: true
 #hidden::first-letter back to fallback: true
-#item::marker back to fallback: true
 Generated: true -> 25px 25px
 Generated back to fallback: true
 Pending: true -> 25px 25px

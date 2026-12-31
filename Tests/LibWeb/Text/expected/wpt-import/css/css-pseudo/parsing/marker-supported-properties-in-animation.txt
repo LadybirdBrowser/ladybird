@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 96 tests
 
-82 Pass
-14 Fail
+88 Pass
+8 Fail
 Pass	Animation of font in ::marker
 Pass	Animation of font-family in ::marker
 Pass	Animation of font-feature-settings in ::marker
@@ -93,10 +93,10 @@ Pass	Transition of text-emphasis-position in ::marker
 Pass	Transition of text-emphasis-style in ::marker
 Pass	Transition of text-shadow in ::marker
 Pass	Transition of cursor in ::marker
-Fail	Transition of display in ::marker
-Fail	Transition of position in ::marker
-Fail	Transition of float in ::marker
+Pass	Transition of display in ::marker
+Pass	Transition of position in ::marker
+Pass	Transition of float in ::marker
 Fail	Transition of list-style in ::marker
-Fail	Transition of list-style-image in ::marker
-Fail	Transition of list-style-position in ::marker
-Fail	Transition of list-style-type in ::marker
+Pass	Transition of list-style-image in ::marker
+Pass	Transition of list-style-position in ::marker
+Pass	Transition of list-style-type in ::marker
