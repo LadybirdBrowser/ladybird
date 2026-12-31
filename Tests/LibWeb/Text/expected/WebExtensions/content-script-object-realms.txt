@@ -12,6 +12,7 @@ reason
 result of a promise of the page
 promise callback that the page adds as the script reads its object
   the page's function got arguments of its own realm
+  the page was given an error of its own realm
 get
   the page's function got arguments of its own realm
 set
