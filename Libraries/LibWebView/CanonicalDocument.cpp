@@ -5,7 +5,6 @@
  */
 
 #include <LibURL/ExtensionScheme.h>
-#include <LibURL/Site.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
@@ -152,11 +151,7 @@ void CanonicalDocument::set_host(RefPtr<WebContentPage> host)
     m_host = move(host);
     if (m_host) {
         m_relevant_global_object->agent().set_hosting_process_if_unset(m_host->client());
-        // The process makes the document's requests through the RequestServer of the document's top-level site.
-        m_host->client().request_server_site_bindings().bind_sites_of(*this);
-        if (auto site = URL::Site::serialize_for_partitioning(m_origin); site.has_value())
-            m_host->client().did_host_document_of_site(site.release_value());
-        m_host->client().note_hosted_document(*this);
+        m_host->client().did_host_document(*this);
     } else {
         m_navigation_client = nullptr;
     }

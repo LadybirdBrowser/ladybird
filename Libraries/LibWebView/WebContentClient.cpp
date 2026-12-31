@@ -329,6 +329,49 @@ Optional<WebContentClient&> WebContentClient::client_for_compositor_context_id(W
     return client;
 }
 
+bool WebContentClient::can_host(CanonicalDocument const& document) const
+{
+    if (auto const& key = document.isolation_key(); key.has_value() && key->is_privileged()) {
+        // NB: A process that acted for an extension that unloaded since acts for none, even if it loaded again.
+        if (document.extension_uuid().has_value() && !hosted_extension())
+            return false;
+        if (auto precursor = document.sandboxed_document_precursor(); precursor.has_value()) {
+            if (auto extension = Application::extension_registry().extension_for_origin(*precursor); extension && extension != extension_of_hosted_sandboxed_documents())
+                return false;
+        }
+        return m_isolation_key == key;
+    }
+
+    // An agent runs in one process.
+    return IsolationKey::allows_hosting(m_isolation_key, document)
+        || document.relevant_global_object().agent().hosting_process() == this;
+}
+
+bool WebContentClient::prepare_to_host(CanonicalDocument const& document)
+{
+    if (auto const& key = document.isolation_key(); key.has_value()) {
+        if (!m_isolation_key.has_value())
+            m_isolation_key = key;
+        else if (!can_host(document))
+            return false;
+
+        if (auto precursor = document.sandboxed_document_precursor(); precursor.has_value()) {
+            // NB: A sandboxed srcdoc or data: URL iframe of local file content loads files as that content can.
+            if (precursor->is_file_origin())
+                m_has_hosted_local_file_content = true;
+            if (auto extension = Application::extension_registry().extension_for_origin(*precursor); extension && !m_extension_of_hosted_sandboxed_documents)
+                m_extension_of_hosted_sandboxed_documents = extension;
+        }
+    }
+    if (document.is_local_file_content())
+        m_has_hosted_local_file_content = true;
+    if (auto const& extension_uuid = document.extension_uuid(); extension_uuid.has_value())
+        set_hosted_extension_uuid(*extension_uuid);
+    if (auto const& web_ui_host = document.web_ui_host(); web_ui_host.has_value())
+        m_hosted_web_ui = web_ui_host;
+    return true;
+}
+
 void WebContentClient::set_hosted_extension_uuid(String uuid)
 {
     // NB: A process acts for one extension at most, for as long as it lives, and never for one it hosts a page of
@@ -361,18 +404,12 @@ RefPtr<Extension> WebContentClient::extension_of_hosted_sandboxed_documents() co
     return m_extension_of_hosted_sandboxed_documents;
 }
 
-void WebContentClient::set_extension_of_hosted_sandboxed_documents(Extension& extension)
-{
-    if (!m_extension_of_hosted_sandboxed_documents)
-        m_extension_of_hosted_sandboxed_documents = extension;
-}
-
 RefPtr<WebContentClient> WebContentClient::process_hosting_extension(StringView extension_uuid, IsPrivate is_private)
 {
     RefPtr<WebContentClient> process;
     for_each_client([&](WebContentClient& client) {
         auto hosted_extension = client.hosted_extension();
-        if (client.is_open() && !client.has_requested_close() && client.is_private() == is_private && hosted_extension && hosted_extension->uuid() == extension_uuid) {
+        if (client.is_available_for_reuse() && client.is_private() == is_private && hosted_extension && hosted_extension->uuid() == extension_uuid) {
             process = client;
             return IterationDecision::Break;
         }
@@ -1030,7 +1067,7 @@ void WebContentClient::did_lose_process()
     if (auto extension = hosted_extension()) {
         bool is_last_host = true;
         for_each_client([&](WebContentClient& client) {
-            if (&client != this && client.is_open() && !client.has_requested_close() && client.hosted_extension() == extension) {
+            if (&client != this && client.is_available_for_reuse() && client.hosted_extension() == extension) {
                 is_last_host = false;
                 return IterationDecision::Break;
             }
@@ -2494,6 +2531,15 @@ void WebContentClient::request_webrtc_client_connection(IPC::ChannelEnd<WebRTCCl
     if (auto result = launch_webrtc_client_process(*this, client); result.is_error())
         warnln("Unable to launch a WebRTCClient: {}", result.error());
     did_change_activity();
+}
+
+void WebContentClient::did_host_document(CanonicalDocument const& document)
+{
+    // The process makes the document's requests through the RequestServer of the document's top-level site.
+    m_request_server_site_bindings.bind_sites_of(document);
+    if (auto site = URL::Site::serialize_for_partitioning(document.origin()); site.has_value())
+        did_host_document_of_site(site.release_value());
+    note_hosted_document(document);
 }
 
 void WebContentClient::did_host_document_of_site(Utf16String site)

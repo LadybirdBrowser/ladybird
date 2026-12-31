@@ -56,4 +56,22 @@ Optional<IsolationKey> IsolationKey::for_document(CanonicalDocument const& docum
     return IsolationKey { URL::Site::obtain(*precursor) };
 }
 
+bool IsolationKey::allows_hosting(Optional<IsolationKey> const& key_of_process, CanonicalDocument const& document)
+{
+    auto const& key = document.isolation_key();
+    if (key.has_value() && key_of_process.has_value())
+        return key == key_of_process;
+    // NB: Privileged documents and others never share a process, but for about:blank documents, which are empty.
+    if (key.has_value())
+        return !key->is_privileged();
+    return !key_of_process.has_value() || !key_of_process->is_privileged() || Web::HTML::url_matches_about_blank(document.creation_url());
+}
+
+bool IsolationKey::is_privileged() const
+{
+    if (auto const* sandboxed = owner.get_pointer<SandboxedOrigin>(); sandboxed && sandboxed->origin.is_file_origin())
+        return true;
+    return owner.has<LocalFiles>() || is_for_a_web_ui_or_extension(*this);
+}
+
 }
