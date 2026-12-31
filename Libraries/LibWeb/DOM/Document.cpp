@@ -180,8 +180,6 @@ void web_rust_update_document_for_history_step_application(Document*, HTML::Sess
 // Defined in Bindings/Rust/src/paint_timing/paint_timing.rs.
 bool web_rust_paint_timing_has_reported_paint(Document const&, bool contentful);
 
-// Defined in Bindings/Rust/src/css/document_media_query_lists.rs.
-void web_media_query_lists_evaluate_and_report_changes(DOM::Document*);
 // Defined in Bindings/Rust/src/html/history.rs.
 void* web_rust_document_history(Document*);
 // Defined in Bindings/Rust/src/resize_observer/document_resize_observers.rs.
@@ -532,13 +530,6 @@ Layout::NodeArena& Document::layout_node_arena()
     return *m_layout_node_arena;
 }
 
-void Document::bump_style_environment_version()
-{
-    ++m_document_core.style_environment_version;
-    HTML::note_rendering_trace_event("style environment changed"sv);
-}
-
-// A document without an arena has no layout nodes, so its next build creates every box anyway.
 void Document::set_needs_full_layout_tree_update()
 {
     if (m_layout_node_arena)
@@ -1138,9 +1129,6 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
     case RustFFI::DocumentLayoutStep::PrepareElementsForStyleComputation:
         style_computer().prepare_elements_for_style_computation();
         return false;
-    case RustFFI::DocumentLayoutStep::EvaluateMediaRules:
-        evaluate_media_rules();
-        return false;
     case RustFFI::DocumentLayoutStep::DidDrainStyleUpdateBesideRenderingUpdate:
         HTML::main_thread_event_loop().did_drain_style_update_beside_rendering_update(*this);
         return false;
@@ -1232,68 +1220,7 @@ void Document::set_quirks_mode(QuirksMode mode)
 
 void Document::record_style_environment_change(StyleEnvironmentChange changes)
 {
-    bump_style_environment_version();
-    if (has_flag(changes, StyleEnvironmentChange::ColorScheme)) {
-        forget_page_darkness();
-    }
-    if (has_flag(changes, StyleEnvironmentChange::MediaFeatures))
-        set_needs_media_query_evaluation();
-    // NB: An engine created later starts from the environment as it is then.
-    if (auto* style_computer = style_computer_if_created())
-        CSS::StyleEngineFFI::style_engine_record_environment_change(style_computer->style_engine().host(), to_underlying(changes));
-}
-
-void Document::invalidate_style_for_viewport_change(CSSPixelSize previous_viewport_size)
-{
-    Layout::ForcedReadScope read { *this };
-    auto& style_engine = style_computer().style_engine();
-
-    // NB: The render clock's lanes tick the document's animations in the layout of the last rendering update, which
-    //     was made for the previous viewport. Frames of that size are of no use any more, and animated values that
-    //     depend on the viewport no longer stand, so the lanes stop until the next rendering update plans them again.
-    if (auto* arena = layout_node_arena_if_created())
-        Layout::RustFFI::document_host_note_animation_change(arena->host());
-
-    CSS::StyleEngineFFI::style_engine_invalidate_registered_initial_values_for_viewport_change(this);
-
-    CSS::StyleEngineFFI::rust_invalidate_counter_styles_that_read_the_viewport(this);
-
-    // The viewport is one of the document's published inputs, and the style engine drives a record
-    // that read it again once it moves, so the readers are rows the engine settles. They are still
-    // named here: what moved is in none of their winners.
-    auto viewport_size = viewport_rect().size();
-    StyleEnvironmentChange moved_axes {};
-    if (viewport_size.width() != previous_viewport_size.width())
-        moved_axes |= StyleEnvironmentChange::ViewportWidth;
-    if (viewport_size.height() != previous_viewport_size.height())
-        moved_axes |= StyleEnvironmentChange::ViewportHeight;
-
-    // Several resizes can arrive before style is updated. Readers of an axis we already invalidated
-    // will resolve against the latest viewport when the style computer takes the new rect.
-    auto const invalidated_axes = static_cast<StyleEnvironmentChange>(m_document_core.invalidated_viewport_axes);
-    moved_axes &= ~invalidated_axes;
-    if (moved_axes == StyleEnvironmentChange {})
-        return;
-    m_document_core.invalidated_viewport_axes = to_underlying(invalidated_axes | moved_axes);
-
-    for (auto style_node : style_engine.viewport_dependent_style_nodes(read, to_underlying(moved_axes))) {
-        auto element = style_computer().element_for_style_node(style_node.value());
-        if (!element || !element->is_connected() || &element->document() != this)
-            continue;
-        style_engine.record_derived_element_style_input_change(style_node, CSS::StyleEngine::PublishedStyle | CSS::StyleEngine::ViewportMoved);
-    }
-
-    // Descendants that inherit changed values are reached by the normal inherited-style reaction path.
-    // Container query conditions that resolved a container unit against the viewport have no
-    // computed-value dependency for the retained style engine to discover.
-    auto elements = move(m_elements_with_viewport_dependent_style);
-    for (auto& element : elements) {
-        if (&element.document() != this || (!element.style_uses_if_css_function() && !element.style_uses_custom_function() && !element.style_depends_on_viewport_metrics()))
-            continue;
-        m_elements_with_viewport_dependent_style.set(element);
-        if (element.is_connected())
-            style_engine.record_derived_element_style_input_change(element.style_node_id(), CSS::StyleEngine::PublishedStyle | CSS::StyleEngine::RecomputeStyle);
-    }
+    CSS::StyleEngineFFI::rust_css_record_style_environment_change(this, to_underlying(changes));
 }
 
 bool Document::needs_animated_style_update() const
@@ -1867,80 +1794,6 @@ void Document::run_the_scroll_steps(double frame_timestamp)
 
     // NB: libweb_rust runs the steps, see Rust/src/dom/cssom_view.rs.
     RustFFI::rust_dom_run_the_scroll_steps(this);
-}
-
-void Document::invalidate_dark_color_scheme_query_cache()
-{
-    if (CSS::StyleEngineFFI::style_engine_forget_matching_dark_color_scheme_query(this))
-        set_needs_repaint(InvalidateDisplayList::PaintCommands);
-}
-
-void Document::did_match_dark_color_scheme_query()
-{
-    if (auto navigable = this->navigable(); navigable && navigable->force_dark_enabled())
-        set_needs_repaint(InvalidateDisplayList::PaintCommands);
-}
-
-static constexpr CSS::Parser::ValueParserFFI::FfiSteadyViewport every_viewport {
-    .wider_than = -AK::Infinity<double>,
-    .narrower_than = AK::Infinity<double>,
-    .taller_than = -AK::Infinity<double>,
-    .shorter_than = AK::Infinity<double>,
-};
-
-// https://drafts.csswg.org/cssom-view/#evaluate-media-queries-and-report-changes
-void Document::evaluate_media_queries_and_report_changes()
-{
-    if (!m_document_core.needs_media_query_list_evaluation && !needs_media_rule_evaluation())
-        return;
-
-    bool evaluate_media_query_lists = m_document_core.needs_media_query_list_evaluation;
-    m_document_core.needs_media_query_list_evaluation = false;
-
-    if (evaluate_media_query_lists) {
-        m_steady_viewport_for_media_query_lists = every_viewport;
-        web_html_update_favicon_for_media_queries(*this);
-
-        web_media_query_lists_evaluate_and_report_changes(this);
-
-        RustFFI::rust_html_images_did_evaluate_media_queries(this);
-    }
-
-    // Also not in the spec, but this is as good a place as any to evaluate @media rules!
-    if (needs_media_rule_evaluation())
-        evaluate_media_rules();
-}
-
-void Document::set_needs_media_query_evaluation_for_viewport_change()
-{
-    auto window = this->window();
-    auto is_steady = [&](auto const& steady) {
-        return window && window->inner_width() > steady.wider_than && window->inner_width() < steady.narrower_than
-            && window->inner_height() > steady.taller_than && window->inner_height() < steady.shorter_than;
-    };
-    m_document_core.needs_media_query_list_evaluation |= !is_steady(m_steady_viewport_for_media_query_lists);
-    if (!is_steady(m_steady_viewport_for_media_rules))
-        set_needs_media_rule_evaluation(true);
-}
-
-void Document::evaluate_media_rules()
-{
-    set_needs_media_rule_evaluation(false);
-    m_steady_viewport_for_media_rules = every_viewport;
-    CSS::StyleEngineFFI::rust_css_evaluate_media_rules(this);
-    invalidate_dark_color_scheme_query_cache();
-}
-
-bool Document::style_follows_viewport(Layout::BegunRead const& read)
-{
-    auto const& steady = m_steady_viewport_for_media_rules;
-    if (steady.wider_than != every_viewport.wider_than || steady.narrower_than != every_viewport.narrower_than
-        || steady.taller_than != every_viewport.taller_than || steady.shorter_than != every_viewport.shorter_than)
-        return true;
-    if (!m_elements_with_viewport_dependent_style.is_empty())
-        return true;
-    auto axes = to_underlying(StyleEnvironmentChange::ViewportWidth | StyleEnvironmentChange::ViewportHeight);
-    return !style_computer().style_engine().viewport_dependent_style_nodes(read, axes).is_empty();
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#has-focus-steps

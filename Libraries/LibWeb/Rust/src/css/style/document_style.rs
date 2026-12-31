@@ -7,7 +7,9 @@
 //! What a document keeps for its style whether or not it has a style engine yet.
 
 use super::engine_calls::with_engine;
+use super::environment_changes::supported_color_schemes_changed;
 use super::host_atoms;
+use super::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use super::scope_sheets::{FfiScopeSheets, for_each_sheet};
 use super::sheet_input::{MediaEnvironmentReaders, flush_deferred_style_change_event, host_of, with_media_environment};
 use super::style_computer::{commit_transition_stabilization_epoch, record_first_pass_transition_baselines};
@@ -21,12 +23,12 @@ use crate::css::css_enums::keyword;
 use crate::css::custom_properties::CustomPropertyRegistry;
 use crate::css::custom_property_registration::CustomPropertyRegistration;
 use crate::css::inline_style_blocks::InlineStyleBlocks;
+use crate::css::parser::query_parser::FfiSteadyViewport;
 use crate::css::style::presentational_hints::publish_presentational_hints;
 use crate::css::style_sheet::style_sheet_matches_dark_color_scheme;
 use crate::dom::cssom_view::document_element;
 use crate::dom::document_shadow_roots::shadow_roots;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DocumentReadyState, PageDarkness};
@@ -54,12 +56,10 @@ unsafe extern "C" {
     /// Holds back scripts and microtasks until the epoch ends.
     fn web_css_enter_style_stabilization_epoch(document: &NodeCell);
     fn web_css_leave_style_stabilization_epoch(document: &NodeCell);
-    /// Repaints `document` where its dark colors are forced.
-    fn web_css_note_matching_dark_color_scheme_query(document: &NodeCell);
 }
 
 /// Elements by their unique IDs, which do not keep them alive.
-type WeakElementIds = RefCell<FastSet<i64>>;
+pub(super) type WeakElementIds = RefCell<FastSet<i64>>;
 
 pub(crate) struct DocumentStyle {
     /// https://drafts.css-houdini.org/css-properties-values-api/#dom-window-registeredpropertyset-slot
@@ -77,6 +77,13 @@ pub(crate) struct DocumentStyle {
     script_matched_dark_color_scheme: Cell<bool>,
     dark_color_scheme_query_generation: Cell<u64>,
     style_sheets_match_dark_color_scheme: Cell<Option<bool>>,
+
+    /// How far the viewport may move before a media rule of the document answers otherwise.
+    pub(super) steady_viewport_for_media_rules: Cell<FfiSteadyViewport>,
+    /// The same for its MediaQueryLists and the media attributes of its elements.
+    pub(super) steady_viewport_for_media_query_lists: Cell<FfiSteadyViewport>,
+    /// The elements to restyle as the viewport changes that the engine does not know to read it.
+    pub(super) elements_with_viewport_dependent_style: WeakElementIds,
 
     /// The colors that the link, alink and vlink attributes of the document's body elements give its links.
     pub(crate) link_colors: Cell<LinkColors>,
@@ -113,6 +120,9 @@ impl Default for DocumentStyle {
             script_matched_dark_color_scheme: Cell::default(),
             dark_color_scheme_query_generation: Cell::default(),
             style_sheets_match_dark_color_scheme: Cell::default(),
+            steady_viewport_for_media_rules: Cell::new(FfiSteadyViewport::NOWHERE),
+            steady_viewport_for_media_query_lists: Cell::new(FfiSteadyViewport::NOWHERE),
+            elements_with_viewport_dependent_style: RefCell::default(),
             link_colors: Cell::default(),
             inline_style_blocks: RefCell::new(InlineStyleBlocks::new()),
             elements_with_dirty_style_attributes: RefCell::default(),
@@ -175,19 +185,14 @@ const DARK: u8 = 1;
 const LIGHT: u8 = 2;
 
 /// Sets the color schemes `document` supports, if it says which, and restyles what depends on them where they changed.
-pub(crate) fn set_supported_color_schemes(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    schemes: Option<Vec<Utf16FlyString>>,
-    only: bool,
-) {
+pub(crate) fn set_supported_color_schemes(document: NodeRef, schemes: Option<Vec<Utf16FlyString>>, only: bool) {
     let style = style_of(&document);
     if *style.supported_color_schemes.borrow() == schemes && style.supported_color_schemes_are_only.get() == only {
         return;
     }
     *style.supported_color_schemes.borrow_mut() = schemes;
     style.supported_color_schemes_are_only.set(only);
-    hooks::supported_color_schemes_changed(main_thread, document);
+    supported_color_schemes_changed(document);
 }
 
 #[unsafe(no_mangle)]
@@ -392,12 +397,6 @@ fn has_matching_dark_color_scheme_query(document: NodeRef) -> bool {
 }
 
 /// Forgets whether a style sheet of `document` matched a dark color scheme, and answers whether that was known.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_forget_matching_dark_color_scheme_query(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
-    forget_matching_dark_color_scheme_query(document)
-}
-
 pub(super) fn forget_matching_dark_color_scheme_query(document: NodeRef) -> bool {
     style_of(&document)
         .style_sheets_match_dark_color_scheme
@@ -405,15 +404,14 @@ pub(super) fn forget_matching_dark_color_scheme_query(document: NodeRef) -> bool
         .is_some()
 }
 
-pub(super) fn note_matching_dark_color_scheme_query(document: NodeRef) {
+pub(super) fn note_matching_dark_color_scheme_query(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // A script can discard its MediaQueryList as soon as it has picked a theme.
     if !style_of(&document).script_matched_dark_color_scheme.replace(true) {
-        // SAFETY: The document is live.
-        unsafe { web_css_note_matching_dark_color_scheme_query(document.cell()) };
+        request_document_repaint(main_thread, document, DisplayListInvalidation::PaintCommands);
     }
 }
 
-fn insert_element(main_thread: &mut MainThread<'_>, elements: &WeakElementIds, element: NodeRef) {
+pub(super) fn insert_element(main_thread: &mut MainThread<'_>, elements: &WeakElementIds, element: NodeRef) {
     let id = unique_id(main_thread, element);
     insert_element_id(main_thread, elements, id);
 }
@@ -426,7 +424,7 @@ fn insert_element_id(main_thread: &mut MainThread<'_>, elements: &WeakElementIds
     elements.insert(id);
 }
 
-fn holds_live_element(main_thread: &mut MainThread<'_>, elements: &WeakElementIds) -> bool {
+pub(super) fn holds_live_element(main_thread: &mut MainThread<'_>, elements: &WeakElementIds) -> bool {
     elements
         .borrow()
         .iter()
@@ -458,7 +456,7 @@ pub(crate) fn presentation_attribute_style_changed(main_thread: &mut MainThread<
 }
 
 /// Visits the live elements among `ids` that are still connected in `document`.
-fn visit_connected_elements(
+pub(super) fn visit_connected_elements(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     ids: FastSet<i64>,

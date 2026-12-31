@@ -552,35 +552,24 @@ pub(crate) fn held_environment(host: &DocumentHost, node: StyleNodeID, pseudo: O
     }
 }
 
-/// The nodes whose style depends on the axes of the viewport `moved_axes` names, as `StyleEnvironment` bits, handed
-/// to `append` one by one.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `append` must take each node synchronously.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_viewport_dependent_nodes(
+/// The nodes whose style depends on the axes of the viewport `moved_axes` names.
+pub(super) fn viewport_dependent_nodes(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
-    moved_axes: u8,
-    context: *mut c_void,
-    append: unsafe extern "C" fn(*mut c_void, u32),
-) {
-    let moved = super::input_types::StyleEnvironment::from_bits(moved_axes);
-    let nodes = with_engine_and_arena(read, host, |engine, arena| {
+    moved_axes: super::input_types::StyleEnvironment,
+) -> Vec<StyleNodeID> {
+    with_engine_and_arena(read, host, |engine, arena| {
         let mut nodes = engine.computed_group_sets.viewport_dependent_nodes();
         if let Some(live) = engine.retained.live_style.as_ref() {
-            nodes.retain(|&node| StyleNodeID::from_raw(node).is_none_or(|node| live.reads_viewport_axes(node, moved)));
+            nodes.retain(|&node| {
+                StyleNodeID::from_raw(node).is_none_or(|node| live.reads_viewport_axes(node, moved_axes))
+            });
         }
         nodes.extend(arena.nodes_with_first_line_reading_viewport().map(StyleNodeID::raw));
         nodes.sort_unstable();
         nodes.dedup();
-        nodes
-    });
-    for node in nodes {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { append(context, node) };
-    }
+        nodes.into_iter().filter_map(StyleNodeID::from_raw).collect()
+    })
 }
 
 /// Has the engine keep the random base values of the keys that name the element whose style node `node` was, as the
@@ -1011,11 +1000,9 @@ impl DeferredInputs {
                 reaction,
                 inherited_style_groups,
             } => (node, reaction, inherited_style_groups),
-            StyleChange::RecordContainerQueryInput { node } => (
-                Some(node),
-                STYLE_REACTION_PUBLISHED_STYLE | STYLE_REACTION_RECOMPUTE_STYLE,
-                0,
-            ),
+            StyleChange::RecordContainerQueryInput { node } => {
+                (node, STYLE_REACTION_PUBLISHED_STYLE | STYLE_REACTION_RECOMPUTE_STYLE, 0)
+            }
             StyleChange::ConsumeElementStyleInput { node } => {
                 if let Ok(index) = self.search(node) {
                     self.inputs.remove(index);
@@ -1032,9 +1019,6 @@ impl DeferredInputs {
                 return;
             }
             _ => return,
-        };
-        let Some(node) = node else {
-            return;
         };
         if reaction == 0 {
             return;

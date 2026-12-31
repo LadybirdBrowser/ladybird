@@ -82,10 +82,4 @@ void web_html_iframe_element_mark_resource_timing(Node* iframe, double start_tim
         0);
 }
 
-void web_html_iframe_element_dimensions_changed(Node* iframe)
-{
-    // FIXME: This should only invalidate the layout, not the style.
-    as<Element>(*iframe).record_style_environment_change();
-}
-
 }

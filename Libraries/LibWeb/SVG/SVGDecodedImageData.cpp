@@ -377,7 +377,7 @@ Layout::RustFFI::DocumentHost const* web_svg_image_render(SVGSVGElement& root, i
     auto* host = document.layout_node_arena().host();
     if (!document.decoded_svg_holds_foreign_content()) {
         // NB: A document whose style follows the viewport, or that animates, needs more than a layout at another size.
-        bool only_host_renders = document.style_follows_viewport(read) || document.has_associated_animations() || document.has_boxes_with_auto_content_visibility();
+        bool only_host_renders = CSS::StyleEngineFFI::rust_css_style_follows_viewport(&document, read) || document.has_associated_animations() || document.has_boxes_with_auto_content_visibility();
         Layout::RustFFI::render_state_keep_last_recording_as_vector_image(&document, host, read, &ffi_key, only_host_renders);
         return host;
     }

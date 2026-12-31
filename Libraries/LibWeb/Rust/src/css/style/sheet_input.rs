@@ -25,12 +25,15 @@ use crate::css::rule::compilation::{
 use crate::css::rule::mutation::Insertion;
 use crate::css::rule::read::RuleRef;
 use crate::css::rule::{NativeRule, NativeRuleType};
+use crate::css::style::document_style::style_of;
 use crate::css::style_sheet::{
     NativeStyleSheet, NativeStyleSheetFlag, NativeStyleSheetMediaEvaluation, NativeStyleSheetMediaState,
+    UserAgentIndexThread, prepare_user_agent_style_sheet,
 };
 use crate::dom::bindings::OnMainThread;
 use crate::dom::cssom_view::forced_read;
 use crate::dom::dispatch::document_with_api_base_url;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::{FastMap, FastSet};
@@ -45,9 +48,8 @@ use std::sync::OnceLock;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 /// What reads a media environment.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MediaEnvironmentReaders {
+pub(super) enum MediaEnvironmentReaders {
     /// The @media rules of the document.
     MediaRules,
     /// The MediaQueryLists of the document, and the media attributes of its elements.
@@ -57,14 +59,8 @@ pub enum MediaEnvironmentReaders {
 unsafe extern "C" {
     /// The Layout::RustFFI::DocumentHost of the style engine of `document`.
     fn web_css_style_engine_host(document: &NodeCell) -> *const c_void;
-    /// Lends the media environment of `document` to `call`, which it makes with `context`. What `readers` read of the
-    /// viewport narrows the sizes over which they answer the same.
-    fn web_css_lend_media_environment(
-        document: &NodeCell,
-        readers: MediaEnvironmentReaders,
-        context: *mut c_void,
-        call: unsafe extern "C" fn(*mut c_void, FfiMediaEnvironment<'_>),
-    );
+    /// Writes the media features of the window of `document` to `features`, or answers that it has no window.
+    fn web_css_media_features(document: &NodeCell, features: *mut MediaFeatureEnvironment) -> bool;
     /// Whether the render owner takes the rules of a sheet in beside the host as `document` parses: until its first
     /// style update, while it has a navigable.
     fn web_css_streams_rule_writes(document: &NodeCell) -> bool;
@@ -160,30 +156,38 @@ pub(crate) fn flush_style_engine(document: NodeRef) {
     super::transaction::flush(&mut unsafe { main_thread() }, document);
 }
 
+/// Calls `visit` with the media environment of `document`. What `readers` read of the viewport narrows the sizes over
+/// which they answer the same.
 pub(super) fn with_media_environment(
     document: NodeRef,
     readers: MediaEnvironmentReaders,
     visit: &mut dyn FnMut(FfiMediaEnvironment<'_>),
 ) {
-    unsafe extern "C" fn call(visit: *mut c_void, environment: FfiMediaEnvironment<'_>) {
-        // SAFETY: The context is the visit below, for the duration of the call.
-        let visit = unsafe { &mut *visit.cast::<&mut dyn FnMut(FfiMediaEnvironment<'_>)>() };
-        visit(environment);
-    }
-    let mut visit = visit;
-    // SAFETY: The document is live, and the visit outlives the call.
-    unsafe {
-        web_css_lend_media_environment(document.cell(), readers, (&raw mut visit).cast(), call);
-    }
+    let features = media_features(document);
+    let style = style_of(&document);
+    let steady_viewport = match readers {
+        MediaEnvironmentReaders::MediaRules => &style.steady_viewport_for_media_rules,
+        MediaEnvironmentReaders::MediaQueryLists => &style.steady_viewport_for_media_query_lists,
+    };
+    visit(FfiMediaEnvironment::new(features.as_ref()).keeping_steady(steady_viewport));
 }
 
 /// The media features of the window of `document`, or none where it has no window.
 pub(crate) fn media_features(document: NodeRef) -> Option<MediaFeatureEnvironment> {
-    let mut features = None;
-    with_media_environment(document, MediaEnvironmentReaders::MediaRules, &mut |environment| {
-        features = environment.features().copied();
-    });
-    features
+    let mut features = MediaFeatureEnvironment::default();
+    // SAFETY: The document is live, and the features are written during the call.
+    unsafe { web_css_media_features(document.cell(), &raw mut features) }.then_some(features)
+}
+
+/// Prepares the rules and the index of the default user agent sheet beside this thread, as `document` answers the
+/// conditions of the sheet.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_css_prepare_user_agent_rules(document: EntryNode<'_>) {
+    let features = media_features(document.enter().1);
+    prepare_user_agent_style_sheet(
+        FfiMediaEnvironment::new(features.as_ref()),
+        UserAgentIndexThread::OfItsOwn,
+    );
 }
 
 /// Whether `queries` match `document`. A list of script's, which `is_of_script` says they are of, turns off the forced
@@ -194,23 +198,31 @@ pub fn media_queries_match_document(
     queries: &MediaQueries,
     is_of_script: bool,
 ) -> bool {
-    let (_, document) = crate::dom::bindings::main_thread_and_node(cx, document);
-    media_queries_match(document, queries, is_of_script)
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let mut matches_dark_color_scheme = false;
+    let matches = media_queries_match(
+        document,
+        queries,
+        is_of_script.then_some(&mut matches_dark_color_scheme),
+    );
+    if matches_dark_color_scheme {
+        note_matching_dark_color_scheme_query(&mut main_thread, document);
+    }
+    matches
 }
 
-/// See [`media_queries_match_document`].
-pub(crate) fn media_queries_match(document: NodeRef, queries: &MediaQueries, is_of_script: bool) -> bool {
+/// Whether `queries` match `document`. Notes in `matches_dark_color_scheme` whether a query that matches asks for a
+/// dark color scheme.
+pub(crate) fn media_queries_match(
+    document: NodeRef,
+    queries: &MediaQueries,
+    matches_dark_color_scheme: Option<&mut bool>,
+) -> bool {
     let mut matches = false;
-    let mut matches_dark_color_scheme = false;
+    let mut matches_dark_color_scheme = matches_dark_color_scheme;
     with_media_environment(document, MediaEnvironmentReaders::MediaQueryLists, &mut |environment| {
-        matches = queries.evaluate(
-            environment.borrow(),
-            is_of_script.then_some(&mut matches_dark_color_scheme),
-        );
+        matches = queries.evaluate(environment.borrow(), matches_dark_color_scheme.as_deref_mut());
     });
-    if matches_dark_color_scheme {
-        note_matching_dark_color_scheme_query(document);
-    }
     matches
 }
 
@@ -1475,15 +1487,9 @@ mod ffi_test_stubs {
         std::ptr::null()
     }
     #[unsafe(no_mangle)]
-    extern "C" fn web_css_lend_media_environment(
-        _: &NodeCell,
-        _: MediaEnvironmentReaders,
-        _: *mut c_void,
-        _: unsafe extern "C" fn(*mut c_void, FfiMediaEnvironment<'_>),
-    ) {
+    extern "C" fn web_css_media_features(_: &NodeCell, _: *mut MediaFeatureEnvironment) -> bool {
+        false
     }
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_note_matching_dark_color_scheme_query(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_streams_rule_writes(_: &NodeCell) -> bool {
         false

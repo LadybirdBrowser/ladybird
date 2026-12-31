@@ -1899,7 +1899,7 @@ void Page::invalidate_style_for_preference_change()
         //         without a rendering opportunity, as it would get none.
         if (m_is_never_rendered) {
             HTML::queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_settings_object(*document), GC::create_function(heap(), GC::captures(*document), [](auto& document) {
-                document.evaluate_media_queries_and_report_changes();
+                web_media_query_lists_evaluate_and_report_changes(document);
             }));
         }
     }

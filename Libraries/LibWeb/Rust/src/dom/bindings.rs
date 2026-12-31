@@ -2258,9 +2258,9 @@ pub fn document_abort_pending_navigation_parser_for_open(cx: impl OnMainThread, 
 
 /// Lets `this`, a document that says nothing about color schemes, be light or dark.
 pub fn document_support_light_and_dark_color_schemes(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let (_, document) = main_thread_and_node(cx, this);
     let schemes = vec![ak::fly_string!("light"), ak::fly_string!("dark")];
-    crate::css::style::document_style::set_supported_color_schemes(&mut main_thread, document, Some(schemes), false);
+    crate::css::style::document_style::set_supported_color_schemes(document, Some(schemes), false);
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks

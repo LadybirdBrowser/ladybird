@@ -1262,7 +1262,7 @@ void EventLoop::update_the_rendering()
 
     // 10. For each doc of docs, evaluate media queries and report changes for doc. [CSSOMVIEW]
     for (auto& document : docs) {
-        document->evaluate_media_queries_and_report_changes();
+        web_media_query_lists_evaluate_and_report_changes(*document);
     }
 
     // 11. For each doc of docs, update animations and send events for doc, passing in relative high resolution time given frameTimestamp and doc's relevant global object as the timestamp [WEBANIMATIONS]

@@ -39,6 +39,7 @@ use crate::css::custom_property_registration::{
     republish_custom_property_environments_if_needed, update_custom_property_registry,
 };
 use crate::css::ffi_stats::{begin_complete_style_update, end_complete_style_update};
+use crate::css::style::environment_changes::evaluate_media_rules;
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::cssom_view::{document_element, viewport_rect};
 use crate::dom::document::{
@@ -313,7 +314,7 @@ fn begin_inputs(main_thread: &mut MainThread<'_>, document: NodeRef, read: &Begu
 
 fn evaluate_media_rules_if_needed(main_thread: &mut MainThread<'_>, document: NodeRef) {
     if document.document_core().needs_media_rule_evaluation() {
-        layout_step(main_thread, document, DocumentLayoutStep::EvaluateMediaRules);
+        evaluate_media_rules(main_thread, document);
     }
 }
 

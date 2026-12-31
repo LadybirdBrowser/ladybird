@@ -140,12 +140,12 @@ fn obtain_supported_color_schemes(main_thread: &mut MainThread<'_>, document: No
         {
             let names = color_scheme.schemes.as_slice().iter();
             let names = names.map(|name| Utf16FlyString::from_utf16(name.units())).collect();
-            return set_supported_color_schemes(main_thread, document, Some(names), color_scheme.only);
+            return set_supported_color_schemes(document, Some(names), color_scheme.only);
         }
     }
 
     // 3. Return null.
-    set_supported_color_schemes(main_thread, document, None, false);
+    set_supported_color_schemes(document, None, false);
 }
 
 /// The theme color of `document`, or transparent where the page has none.

@@ -785,7 +785,7 @@ pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: N
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#matches-the-environment
 pub(crate) fn media_matches_the_environment(document: NodeRef, media: &ak::Utf16String) -> bool {
-    media_queries_match(document, &MediaList::parse(media.as_units()).queries(), false)
+    media_queries_match(document, &MediaList::parse(media.as_units()).queries(), None)
 }
 
 /// Whether the user agent supports the image MIME type whose `length` code units are Latin-1 at `latin1`, where it is

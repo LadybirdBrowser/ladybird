@@ -1657,14 +1657,7 @@ pub(crate) fn counter_styles_read_the_viewport(document: NodeRef) -> bool {
 }
 
 /// Has the scopes of `document` whose counter styles read the viewport, which moved, resolve them again.
-///
-/// # Safety
-///
-/// `document` must be a live document, on its thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_invalidate_counter_styles_that_read_the_viewport(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let document = unsafe { node(document) };
+pub(super) fn invalidate_counter_styles_that_read_the_viewport(document: NodeRef) {
     let reads_the_viewport = |scope| has_flag(scope, STYLE_SCOPE_COUNTER_STYLES_READ_THE_VIEWPORT);
     let mut any_scope_reads_the_viewport = false;
     let mut mark_reader = |scope| {

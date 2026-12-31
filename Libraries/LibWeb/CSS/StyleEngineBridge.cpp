@@ -142,15 +142,6 @@ void StyleEngine::note_staged_first_input()
     request_frame_for_staged_first_input(*this, m_style_computer, true);
 }
 
-void StyleEngine::record_derived_element_style_input_change(StyleNodeID style_node, u8 reaction, u8 inherited_style_groups)
-{
-    if (style_node != 0 && reaction != 0) {
-        flush_deferred_geometry_transaction_before_non_replayable_input(m_style_computer);
-        request_frame_for_first_recorded_input(*this, m_style_computer);
-        StyleEngineFFI::style_engine_record_derived_element_style_input(host(), style_node, reaction, inherited_style_groups);
-    }
-}
-
 void StyleEngine::record_size_container_query_dependents(StyleNodeID container)
 {
     if (container == 0)
@@ -167,15 +158,6 @@ void StyleEngine::evaluate_size_containers_needing_evaluation_after_layout(Layou
     flush_deferred_geometry_transaction_before_non_replayable_input(m_style_computer);
     request_frame_for_first_recorded_input(*this, m_style_computer);
     StyleEngineFFI::style_engine_evaluate_size_containers_needing_evaluation_after_layout(host());
-}
-
-Vector<StyleNodeID> StyleEngine::viewport_dependent_style_nodes(Layout::BegunRead const& read, u8 moved_axes)
-{
-    Vector<StyleNodeID> nodes;
-    StyleEngineFFI::style_engine_viewport_dependent_nodes(m_render_document->host(), &read, moved_axes, &nodes, [](void* context, u32 node) {
-        static_cast<Vector<StyleNodeID>*>(context)->append(StyleNodeID { node });
-    });
-    return nodes;
 }
 
 bool StyleEngine::has_recorded_input() const

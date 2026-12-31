@@ -53,6 +53,7 @@ use crate::css::style::custom_property_environments::environment_identity;
 use crate::css::style::engine_calls::{
     held_environment, set_element_custom_property_data, set_pseudo_element_custom_property_data,
 };
+use crate::css::style::environment_changes::note_element_whose_style_may_read_viewport;
 use crate::css::style::input_types::{STYLE_REACTION_PUBLISHED_STYLE, STYLE_REACTION_RECOMPUTE_STYLE};
 use crate::css::style::pipeline::Record;
 use crate::css::style::reaction_application::Application;
@@ -94,7 +95,6 @@ unsafe extern "C" {
     /// Answers whether `node` has a committed box.
     fn web_dom_repaint_committed_box_subtree(node: RawNodeRef, read: &BegunRead) -> bool;
 
-    fn web_dom_document_add_element_with_viewport_dependent_style(element: RawNodeRef);
     fn web_dom_document_did_change_timeline_declarations(document: RawNodeRef);
     fn web_dom_document_schedule_scroll_container_resnap(document: RawNodeRef);
 }
@@ -654,10 +654,9 @@ pub extern "C" fn rust_dom_element_set_is_size_query_container(element: EntryNod
     set_is_size_query_container(&main_thread, element);
 }
 
-fn set_style_depends_on_viewport_metrics(element: NodeRef) {
+fn set_style_depends_on_viewport_metrics(main_thread: &mut MainThread<'_>, element: NodeRef) {
     if set_style_flag(element, ELEMENT_STYLE_DEPENDS_ON_VIEWPORT_METRICS) {
-        // SAFETY: The element is live.
-        unsafe { web_dom_document_add_element_with_viewport_dependent_style(element) };
+        note_element_whose_style_may_read_viewport(main_thread, element.document(), element);
     }
 }
 
@@ -665,19 +664,17 @@ pub(crate) fn set_style_uses_attr_css_function(element: NodeRef) {
     set_style_flag(element, ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION);
 }
 
-pub(crate) fn set_style_uses_if_css_function(element: NodeRef) {
+pub(crate) fn set_style_uses_if_css_function(main_thread: &mut MainThread<'_>, element: NodeRef) {
     if set_style_flag(element, ELEMENT_STYLE_USES_IF_CSS_FUNCTION) {
-        // SAFETY: The element is live.
-        unsafe { web_dom_document_add_element_with_viewport_dependent_style(element) };
+        note_element_whose_style_may_read_viewport(main_thread, element.document(), element);
     }
 }
 
 // A custom function's declarations may be gated by @media conditions, which a viewport change
 // moves, as it moves an if() condition.
-pub(crate) fn set_style_uses_custom_function(element: NodeRef) {
+pub(crate) fn set_style_uses_custom_function(main_thread: &mut MainThread<'_>, element: NodeRef) {
     if set_style_flag(element, ELEMENT_STYLE_USES_CUSTOM_FUNCTION) {
-        // SAFETY: The element is live.
-        unsafe { web_dom_document_add_element_with_viewport_dependent_style(element) };
+        note_element_whose_style_may_read_viewport(main_thread, element.document(), element);
     }
 }
 
@@ -832,7 +829,9 @@ pub(crate) fn record_engine_container_query_effects(
                     set_needs_container_query_evaluation_after_layout(main_thread, container);
                 }
             }
-            ContainerEffectKind::SubjectViewportDependency => set_style_depends_on_viewport_metrics(element),
+            ContainerEffectKind::SubjectViewportDependency => {
+                set_style_depends_on_viewport_metrics(main_thread, element);
+            }
         }
     }
     if taken.depends_on_size {
@@ -1273,7 +1272,7 @@ pub(crate) fn clear_computed_style_below_display_none(
             host,
             document,
             StyleChange::RecordDerivedElementStyleInput {
-                node: Some(style_node),
+                node: style_node,
                 reaction: STYLE_REACTION_PUBLISHED_STYLE | STYLE_REACTION_RECOMPUTE_STYLE,
                 inherited_style_groups: 0,
             },

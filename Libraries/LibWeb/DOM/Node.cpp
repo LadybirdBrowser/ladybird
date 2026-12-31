@@ -992,13 +992,6 @@ public:
         document->document().page().client().page_did_change_theme_color(Color::from_bgra(color));
     }
 
-    static void supported_color_schemes_changed(Node* document_node)
-    {
-        auto& document = as<Document>(*document_node);
-        document.record_style_environment_change(StyleEnvironmentChange::ColorScheme);
-        document.set_needs_media_query_evaluation();
-    }
-
     // https://html.spec.whatwg.org/multipage/semantics.html#meta-referrer
     static void set_referrer_policy_from_meta_content(Node* document, size_t raw_content)
     {
@@ -1323,7 +1316,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .document_title_changed = RustDOMHooks::document_title_changed,
         .keyboard_scroll_dom_tree_changed = RustDOMHooks::keyboard_scroll_dom_tree_changed,
         .theme_color_changed = RustDOMHooks::theme_color_changed,
-        .supported_color_schemes_changed = RustDOMHooks::supported_color_schemes_changed,
         .set_referrer_policy_from_meta_content = RustDOMHooks::set_referrer_policy_from_meta_content,
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,

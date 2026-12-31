@@ -658,8 +658,8 @@ impl DocumentHost {
         self.adopts_lane_transitions.set(false);
     }
 
-    /// Notes that script changed an animation of the document: the animations of the plans sealed before no longer
-    /// stand.
+    /// Notes that script changed an animation of the document, or that its viewport changed: the animations of the
+    /// plans sealed before no longer stand.
     pub(crate) fn note_animation_change(&self) {
         if !self.adopts_lane_transitions.get() {
             self.ticks.note_animation_change();
@@ -2137,7 +2137,7 @@ mod tests {
 
     fn record_input(host: &DocumentHost, node: StyleNodeID) {
         host.queue_change(ArenaChange::Style(StyleChange::RecordDerivedElementStyleInput {
-            node: Some(node),
+            node,
             reaction: STYLE_REACTION_PSEUDO_INPUTS_MAY_HAVE_CHANGED,
             inherited_style_groups: INHERITED_STYLE_GROUPS,
         }));

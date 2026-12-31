@@ -441,9 +441,8 @@ pub extern "C" fn rust_html_images_did_set_viewport_rect(document: EntryNode<'_>
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_images_did_evaluate_media_queries(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+pub fn images_did_evaluate_media_queries(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
     for_each_image_element_of(&mut main_thread, document, |main_thread, img| {
         update_dimension_attribute_source(main_thread, img);
         image::queue_reaction_to_changes_in_the_environment(main_thread, img);

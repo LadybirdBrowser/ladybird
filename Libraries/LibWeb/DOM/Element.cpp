@@ -597,11 +597,6 @@ bool RustFFI::web_dom_repaint_committed_box_subtree(Node* node, Layout::BegunRea
     return true;
 }
 
-void RustFFI::web_dom_document_add_element_with_viewport_dependent_style(Node* element)
-{
-    element->document().add_element_with_viewport_dependent_style(as<Element>(*element));
-}
-
 void RustFFI::web_dom_document_did_change_timeline_declarations(Node* document)
 {
     as<Document>(*document).did_change_timeline_declarations();
@@ -610,17 +605,6 @@ void RustFFI::web_dom_document_did_change_timeline_declarations(Node* document)
 void RustFFI::web_dom_document_schedule_scroll_container_resnap(Node* document)
 {
     as<Document>(*document).schedule_scroll_container_resnap();
-}
-
-void Element::record_style_environment_change()
-{
-    document().bump_style_environment_version();
-
-    // An element names its own environment input; StyleEngine routes any consequences of its changed facts
-    // separately. The environment version this bumped is a published document input, so what the element's row
-    // needs is a drive against the new one, which the engine can do for itself. What the host knows that the engine
-    // does not is only WHICH nodes to drive, and that is what the reaction carries.
-    document().style_computer().style_engine().record_derived_element_style_input_change(style_node_id(), CSS::StyleEngine::PublishedStyle | CSS::StyleEngine::RecomputeStyle);
 }
 
 Layout::NodeWithStyle* Element::pseudo_element_layout_node(Layout::BegunRead const& read, CSS::PseudoElement pseudo_element) const
@@ -989,16 +973,6 @@ void scroll_element_into_view(Element& element, Bindings::ScrollBehavior behavio
 }
 
 namespace Web::DOM::RustFFI {
-
-// NB: What changes for an element as it is adopted into another document, see Rust/src/dom/adopt.rs.
-void web_dom_element_did_change_document(DOM::Node* node, DOM::Node* document_node)
-{
-    auto& element = as<DOM::Element>(*node);
-    auto& document = as<DOM::Document>(*document_node);
-
-    if (element.style_uses_if_css_function() || element.style_uses_custom_function() || element.style_depends_on_viewport_metrics())
-        document.add_element_with_viewport_dependent_style(element);
-}
 
 void web_dom_element_queue_a_microtask_to_process_the_backup_element_queue(DOM::Node* node)
 {

@@ -200,7 +200,7 @@ pub struct FfiMediaEnvironment<'a> {
 
 /// The viewport sizes over which every media query evaluated since this was last reset answers what it answered: those
 /// wider than `wider_than` and narrower than `narrower_than`, and the same of their heights, in CSS pixels.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 #[repr(C)]
 pub struct FfiSteadyViewport {
     pub wider_than: f64,
@@ -210,12 +210,22 @@ pub struct FfiSteadyViewport {
 }
 
 impl FfiSteadyViewport {
-    const NOWHERE: Self = Self {
+    pub const NOWHERE: Self = Self {
         wider_than: f64::INFINITY,
         narrower_than: f64::NEG_INFINITY,
         taller_than: f64::INFINITY,
         shorter_than: f64::NEG_INFINITY,
     };
+    pub const EVERYWHERE: Self = Self {
+        wider_than: f64::NEG_INFINITY,
+        narrower_than: f64::INFINITY,
+        taller_than: f64::NEG_INFINITY,
+        shorter_than: f64::INFINITY,
+    };
+
+    pub fn contains(&self, width: f64, height: f64) -> bool {
+        width > self.wider_than && width < self.narrower_than && height > self.taller_than && height < self.shorter_than
+    }
 
     /// The sizes of these over which comparing the media feature `id`, which is `queried` now, with `value` answers the
     /// same. `value_reads_viewport` says whether `value` itself moves with the viewport.
@@ -265,6 +275,12 @@ impl<'a> FfiMediaEnvironment<'a> {
             steady_viewport: std::ptr::null_mut(),
             lent: PhantomData,
         }
+    }
+
+    /// This environment, whose evaluations narrow `steady_viewport` to the sizes over which they answer the same.
+    pub fn keeping_steady(mut self, steady_viewport: &'a Cell<FfiSteadyViewport>) -> Self {
+        self.steady_viewport = steady_viewport.as_ptr();
+        self
     }
 
     pub fn features(&self) -> Option<&'a MediaFeatureEnvironment> {

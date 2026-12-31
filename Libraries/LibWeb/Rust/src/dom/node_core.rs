@@ -1661,6 +1661,24 @@ impl DocumentCore {
         self.style_update_flags.get() & DOCUMENT_STYLE_UPDATE_NEEDS_MEDIA_RULE_EVALUATION != 0
     }
 
+    pub(crate) fn set_needs_media_rule_evaluation(&self, value: bool) {
+        let flags = self.style_update_flags.get() & !DOCUMENT_STYLE_UPDATE_NEEDS_MEDIA_RULE_EVALUATION;
+        self.style_update_flags.set(match value {
+            true => flags | DOCUMENT_STYLE_UPDATE_NEEDS_MEDIA_RULE_EVALUATION,
+            false => flags,
+        });
+    }
+
+    /// Has the next rendering update evaluate the media query lists and the media rules of the document.
+    pub(crate) fn set_needs_media_query_evaluation(&self) {
+        self.set_needs_media_query_list_evaluation();
+        self.set_needs_media_rule_evaluation(true);
+    }
+
+    pub(crate) fn take_needs_media_query_list_evaluation(&self) -> bool {
+        self.needs_media_query_list_evaluation.take()
+    }
+
     pub(crate) fn invalidated_viewport_axes(&self) -> &Cell<u8> {
         &self.invalidated_viewport_axes
     }
@@ -1810,7 +1828,7 @@ impl DocumentCore {
 
     /// Has the next rendering update evaluate the media query lists of the document.
     #[inline(always)]
-    pub(super) fn set_needs_media_query_list_evaluation(&self) {
+    pub(crate) fn set_needs_media_query_list_evaluation(&self) {
         self.needs_media_query_list_evaluation.set(true);
     }
 

@@ -7,7 +7,6 @@
 
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/AbstractElement.h>
@@ -70,18 +69,6 @@ void StyleEngineFFI::web_css_font_computer_step(DOM::Node const* document, FontC
 void const* StyleEngineFFI::web_css_style_engine_host(DOM::Node const* document)
 {
     return document_of(document).style_computer().style_engine().host();
-}
-
-void StyleEngineFFI::web_css_lend_media_environment(DOM::Node const* document_node, MediaEnvironmentReaders readers, void* context, void (*call)(void*, Parser::ValueParserFFI::FfiMediaEnvironment))
-{
-    auto& document = document_of(document_node);
-    MediaEnvironmentSnapshot environment { document };
-    call(context, environment.ffi_environment(readers == MediaEnvironmentReaders::MediaRules ? &document.steady_viewport_for_media_rules() : &document.steady_viewport_for_media_query_lists()));
-}
-
-void StyleEngineFFI::web_css_note_matching_dark_color_scheme_query(DOM::Node const* document)
-{
-    document_of(document).did_match_dark_color_scheme_query();
 }
 
 void StyleEngineFFI::web_css_enter_style_stabilization_epoch(DOM::Node const*)
