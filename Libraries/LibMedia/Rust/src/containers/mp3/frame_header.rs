@@ -190,12 +190,21 @@ impl audio_frames::FrameHeader for FrameHeader {
         &self,
         cursor: &mut Cursor,
         position: usize,
-    ) -> DecoderErrorOr<Option<StreamInfo>> {
+    ) -> DecoderErrorOr<Option<audio_frames::StreamInfo>> {
         let mut frame = vec![0u8; usize::from(self.frame_byte_size)];
         if !read_exact(cursor, position, &mut frame)? {
             return Ok(None);
         }
-        Ok(StreamInfo::parse(&frame, self))
+        Ok(StreamInfo::parse(&frame, self).map(|info| {
+            let sample_count = info.total_sample_count(self.sample_count);
+            audio_frames::StreamInfo {
+                sample_count,
+                byte_count: info.byte_count,
+                timing: sample_count
+                    .and_then(|count| info.audio_timing(count, self.sample_rate))
+                    .unwrap_or_default(),
+            }
+        }))
     }
 
     fn codec(&self) -> DecoderErrorOr<(ParsedCodec, Box<[u8]>)> {

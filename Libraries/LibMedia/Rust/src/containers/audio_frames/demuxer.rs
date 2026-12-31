@@ -8,8 +8,8 @@ use crate::codec_id::CodecID;
 use crate::codec_parameters::ParsedCodec;
 use crate::coded_frame::CodedFrame;
 use crate::container_id::{ContainerID, ContainerMediaType, ContainerMimeType};
-use crate::containers::audio_frames::FrameHeader;
 use crate::containers::audio_frames::reader::{FrameIterator, Reader, Resynchronize};
+use crate::containers::audio_frames::{AudioTiming, FrameHeader};
 use crate::containers::frame_scan_timeline::{
     self, DurationSource, FrameScanTimeline, SampleDuration, absorb_data_errors, duration_from_ticks,
     frame_duration_in_ticks,
@@ -23,7 +23,7 @@ use crate::demuxer_scan_state::DemuxerScanState;
 use crate::demuxer_scan_thread::DemuxerScanThread;
 use crate::frame_flags::FrameFlags;
 use crate::media_stream::{MediaStream, MediaStreamCursor};
-use crate::time_ranges::BufferedRangesScan;
+use crate::time_ranges::{BufferedRangesScan, TimeRanges};
 use crate::track::{self, AudioData, Track};
 use crate::track_type::TrackType;
 use ak::time::Duration;
@@ -219,6 +219,7 @@ impl<Header: FrameHeader> AudioFrameDemuxer<Header> {
         };
 
         let timeline = self.timeline.clone();
+        let timing = self.reader.timing();
         self.buffered_scan_thread = Some(DemuxerScanThread::start(
             self.stream.clone(),
             initial_state,
@@ -228,9 +229,20 @@ impl<Header: FrameHeader> AudioFrameDemuxer<Header> {
                 if !byte_ranges.is_empty() {
                     scan = timeline.buffered_time_ranges(&mut *scan_cursor, byte_ranges, availability.expected_size);
                 }
+                if !timing.delay.is_zero() || timing.output_end.is_some() {
+                    let mut presented = TimeRanges::new();
+                    for range in &scan.time_ranges {
+                        presented.add_range(
+                            (range.start - timing.delay).max(Duration::zero()),
+                            (range.end - timing.delay).min(timing.output_end.unwrap_or(Duration::max())),
+                            Duration::zero(),
+                        );
+                    }
+                    scan.time_ranges = presented;
+                }
                 DemuxerScanState::create_from_track_scans(
                     vec![scan],
-                    timeline.duration(),
+                    timing.presented_duration(timeline.duration()),
                     availability.closing_bytes_are_available(),
                 )
             }),
@@ -247,7 +259,7 @@ impl<Header: FrameHeader> AudioFrameDemuxer<Header> {
         if self.reader.duration_is_estimated() && self.stream.expected_size().is_none() {
             return Duration::max();
         }
-        self.reader.duration()
+        self.reader.timing().presented_duration(self.reader.duration())
     }
 }
 
@@ -275,6 +287,7 @@ impl<Header: FrameHeader> Demuxer for AudioFrameDemuxer<Header> {
             codec_configuration: self.codec_configuration.clone(),
             timeline: self.timeline.clone(),
             seek_scanning_cursor: self.seek_scanning_cursor.clone(),
+            timing: self.reader.timing(),
             status: TrackStatus {
                 iterator: FrameIterator::new(cursor, self.reader.first_audio_frame_position(), Resynchronize::Yes),
                 read_start_timestamp: Duration::zero(),
@@ -325,6 +338,7 @@ struct TrackStatus<Header> {
 }
 
 struct TrackContext<Header> {
+    timing: AudioTiming,
     stream: Arc<dyn MediaStream>,
     codec_configuration: Arc<[u8]>,
     timeline: Arc<FrameScanTimeline>,
@@ -363,8 +377,8 @@ impl<Header: FrameHeader> DemuxerTrackReader for TrackContext<Header> {
             codec_configuration = Some(try_copy_bytes(&self.codec_configuration)?);
         }
 
-        // Every frame can begin decoding, so every frame is a keyframe to seek to.
-        Ok(CodedFrame::new(
+        let timestamp = timestamp - self.timing.delay;
+        let mut coded_frame = CodedFrame::new(
             Header::CODEC_ID,
             timestamp,
             timestamp,
@@ -372,7 +386,11 @@ impl<Header: FrameHeader> DemuxerTrackReader for TrackContext<Header> {
             FrameFlags::Keyframe,
             frame.data,
             codec_configuration,
-        ))
+        );
+        if let Some(end) = self.timing.output_end {
+            coded_frame.constrain_output(Duration::zero()..end);
+        }
+        Ok(coded_frame)
     }
 
     fn seek_to_most_recent_keyframe(
@@ -382,6 +400,11 @@ impl<Header: FrameHeader> DemuxerTrackReader for TrackContext<Header> {
     ) -> DecoderErrorOr<DemuxerSeekResult> {
         let status = &mut self.status;
 
+        let timestamp = if timestamp > Duration::zero() {
+            timestamp + (self.timing.delay - self.timing.seek_preroll)
+        } else {
+            Duration::zero()
+        };
         let seeked = self.timeline.seek_to_timestamp(
             &mut **self.seek_scanning_cursor.lock().unwrap(),
             status.iterator.cursor(),

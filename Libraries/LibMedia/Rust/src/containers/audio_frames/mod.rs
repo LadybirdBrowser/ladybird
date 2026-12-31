@@ -10,13 +10,39 @@
 use crate::codec_id::CodecID;
 use crate::codec_parameters::ParsedCodec;
 use crate::container_id::ContainerID;
-use crate::containers::mp3::stream_info::StreamInfo;
 use crate::decoder_error::DecoderErrorOr;
 use crate::media_stream::MediaStreamCursor;
+use ak::time::Duration;
 use std::fmt::Debug;
 
 pub mod demuxer;
 pub mod reader;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AudioTiming {
+    pub delay: Duration,
+    pub seek_preroll: Duration,
+    pub output_end: Option<Duration>,
+}
+
+impl AudioTiming {
+    pub fn presented_duration(&self, coded_duration: Duration) -> Duration {
+        if let Some(end) = self.output_end {
+            return end;
+        }
+        if coded_duration == Duration::max() {
+            return coded_duration;
+        }
+        (coded_duration - self.delay).max(Duration::zero())
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct StreamInfo {
+    pub sample_count: Option<u64>,
+    pub byte_count: Option<u32>,
+    pub timing: AudioTiming,
+}
 
 /// The header of a frame, which decides the format of the stream.
 pub trait FrameHeader: Copy + Debug + Default + Send + Sync + 'static {
@@ -36,6 +62,10 @@ pub trait FrameHeader: Copy + Debug + Default + Send + Sync + 'static {
     fn channel_count(&self) -> u8;
     fn sample_count(&self) -> u16;
     fn frame_byte_size(&self) -> u16;
+
+    fn default_timing(&self) -> AudioTiming {
+        AudioTiming::default()
+    }
 
     /// Whether the two agree on what holds for all the frames of a stream.
     fn describes_the_same_stream_as(&self, other: &Self) -> bool;

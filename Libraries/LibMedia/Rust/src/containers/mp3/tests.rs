@@ -57,7 +57,10 @@ fn reader_takes_an_exact_duration_from_a_stream_info_frame() {
     let reader = reader.unwrap();
 
     assert!(reader.stream_info().is_some());
-    assert_eq!(reader.stream_info().unwrap().frame_count, Some(335));
+    assert_eq!(reader.stream_info().unwrap().sample_count, Some(385920));
+    let timing = reader.timing();
+    assert_eq!(timing.delay.to_time_units(1, 48000), 1105);
+    assert_eq!(timing.output_end, Some(Duration::from_seconds(8)));
     assert_eq!(reader.frame_header().sample_rate, 48000);
 
     // The identification tag and the frame describing the stream both precede the audio.
@@ -197,7 +200,7 @@ fn demuxer_describes_the_only_track_of_the_stream() {
     assert_eq!(tracks[0].audio_data().sample_specification.channel_count(), 2);
     assert_eq!(tracks[0].parsed_codec().codec_id(), CodecID::MP3);
 
-    assert_eq!(demuxer.total_duration().unwrap(), Duration::from_milliseconds(8_040));
+    assert_eq!(demuxer.total_duration().unwrap(), Duration::from_seconds(8));
 }
 
 #[test]
@@ -215,21 +218,17 @@ fn demuxer_reads_every_frame_after_the_stream_info_frame() {
                 break;
             }
         };
-        assert_eq!(frame.presentation_timestamp(), expected_timestamp);
+        assert_eq!(frame.presented_start_timestamp(), expected_timestamp);
         assert_eq!(frame.data().len(), 384);
         assert!(frame.is_keyframe());
-        expected_timestamp += frame.duration();
+        expected_timestamp += frame.presented_duration();
         frame_count += 1;
     }
 
     // The Info frame describing the stream is not one of the 335 frames it counts.
     assert_eq!(frame_count, 335);
-    assert_eq!(expected_timestamp, Duration::from_milliseconds(8_040));
+    assert_eq!(expected_timestamp, Duration::from_seconds(8));
 
-    // The duration is what the frames of the stream add up to, because it also anchors the
-    // interpolation that gives a time to every byte a scan has not reached. Trimming the samples an
-    // encoder padded the stream with would take 40ms off this stream, and has to change both at
-    // once or neither.
     expect_durations_within(
         expected_timestamp,
         demuxer.total_duration().unwrap(),

@@ -7,7 +7,6 @@
 use crate::ffi::load_bundled_ffmpeg;
 use crate::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
 use crate::ffmpeg::ffmpeg_video_decoder::tests::demux_preferred_track;
-use ak::time::Duration;
 use libmedia_rust::audio_block::AudioBlock;
 use libmedia_rust::track_type::TrackType;
 
@@ -30,21 +29,15 @@ fn frames_after_the_first_of_a_packet_follow_on_from_the_previous_frame() {
     joined_data.extend_from_slice(third_frame.data());
     let joined_frame = second_frame.with_data(joined_data.into_boxed_slice(), None);
 
-    let mut block_start_timestamps = Vec::new();
+    let mut block_starts = Vec::new();
     let mut block = Box::<AudioBlock>::default();
     for coded_frame in [&first_frame, &joined_frame] {
         decoder.receive_coded_data(coded_frame).unwrap();
         while decoder.write_next_block(&mut block).is_ok() {
-            block_start_timestamps.push(block.media_time_start());
+            block_starts.push(block.first_frame_index());
         }
     }
 
-    assert_eq!(
-        block_start_timestamps,
-        [
-            Duration::zero(),
-            Duration::from_milliseconds(24),
-            Duration::from_milliseconds(48)
-        ]
-    );
+    let first_frame_samples = first_frame.presented_duration().to_time_units(1, 48000);
+    assert_eq!(block_starts, [0, first_frame_samples, first_frame_samples + 1152]);
 }
