@@ -748,7 +748,7 @@ impl SourceBufferProcessor {
 
                 // 2. Let frame duration be a double precision floating point representation of the coded
                 //    frame's duration in seconds.
-                let mut frame_duration = frame.duration();
+                let frame_duration = frame.duration();
 
                 // 3. If mode equals "sequence" and [[group start timestamp]] is set, then run the following steps:
                 if self.mode == AppendMode::Sequence
@@ -848,11 +848,7 @@ impl SourceBufferProcessor {
                         demuxer.carry_codec_configuration_of_dropped_frame(&track, &frame);
                         continue 'coded_frames;
                     }
-                    let discarded_duration = self.append_window_start - presentation_timestamp;
-                    frame.set_leading_discard(frame.leading_discard() + discarded_duration);
-                    presentation_timestamp += discarded_duration;
-                    decode_timestamp += discarded_duration;
-                    frame_duration -= discarded_duration;
+                    presentation_timestamp = self.append_window_start;
                 }
 
                 // 9. If frame end timestamp is greater than appendWindowEnd, then set the need random access point flag
@@ -863,9 +859,6 @@ impl SourceBufferProcessor {
                         demuxer.carry_codec_configuration_of_dropped_frame(&track, &frame);
                         continue 'coded_frames;
                     }
-                    let discarded_duration = frame_end_timestamp - self.append_window_end;
-                    frame.set_trailing_discard(frame.trailing_discard() + discarded_duration);
-                    frame_duration -= discarded_duration;
                     frame_end_timestamp = self.append_window_end;
                 }
 
@@ -926,9 +919,12 @@ impl SourceBufferProcessor {
                 //     Otherwise:
                 //         Add the coded frame with the presentation timestamp, decode timestamp, and frame
                 //         duration to the track buffer.
-                frame.set_presentation_timestamp(presentation_timestamp);
-                frame.set_decode_timestamp(decode_timestamp);
-                frame.set_duration(frame_duration);
+                if !self.timestamp_offset.is_zero() {
+                    frame.offset_timestamps(self.timestamp_offset);
+                }
+                if is_audio {
+                    frame.constrain_output(self.append_window_start..self.append_window_end);
+                }
                 demuxer.add_coded_frame(&track, frame);
 
                 // 17. Set last decode timestamp for track buffer to decode timestamp.

@@ -217,8 +217,11 @@ LadybirdMediaFFmpegResult ladybird_media_ffmpeg_decoder_create(FFmpegFunctions c
     }
     if (options->limits_pixel_count)
         VERIFY(functions.av_opt_set_int(codec_context, "max_pixels", options->max_pixel_count, 0) == 0);
-    if (options->sets_sample_rate)
+    if (options->sets_sample_rate) {
         VERIFY(functions.av_opt_set_int(codec_context, "ar", options->sample_rate, 0) == 0);
+        // FFmpeg needs the packet time base to advance the output timestamp when it skips samples.
+        VERIFY(functions.av_opt_set_q(codec_context, "pkt_timebase", { 1, 1'000'000 }, 0) == 0);
+    }
 
     if (options->channel_map) {
         auto channel_layout_result = FFmpegChannelLayout::from_channel_map(functions, *options->channel_map);

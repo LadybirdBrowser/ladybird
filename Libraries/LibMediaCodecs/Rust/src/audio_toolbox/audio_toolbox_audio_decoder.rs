@@ -689,7 +689,7 @@ impl AudioDecoder for AudioToolboxAudioDecoder {
         self.pending_packet.clear();
         libmedia_rust::decoder_try_alloc!(self.pending_packet.try_reserve(coded_frame.data().len()));
         self.pending_packet.extend_from_slice(coded_frame.data());
-        self.pending_packet_timestamp = coded_frame.decoded_start_timestamp();
+        self.pending_packet_timestamp = coded_frame.presentation_timestamp();
         self.has_pending_packet = true;
         self.converter_awaits_input = false;
         self.discard_intervals.add_intervals_for_frame(coded_frame);

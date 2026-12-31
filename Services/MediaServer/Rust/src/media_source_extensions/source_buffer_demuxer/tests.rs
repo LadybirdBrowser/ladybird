@@ -119,8 +119,7 @@ fn the_first_frame_after_a_seek_keeps_its_alpha_discard_and_scene_luminance() {
 
     let mut frame = coded_frame_at(0, Some(&configuration), CodecID::VP9);
     frame.set_alpha_data(Box::new([9, 9]));
-    frame.set_leading_discard(Duration::from_milliseconds(5));
-    frame.set_trailing_discard(Duration::from_milliseconds(2));
+    frame.constrain_output(Duration::from_milliseconds(5)..Duration::from_milliseconds(998));
     frame.set_maximum_scene_luminance(Some(400.0));
     demuxer.add_coded_frame(&track, frame);
 
@@ -128,8 +127,8 @@ fn the_first_frame_after_a_seek_keeps_its_alpha_discard_and_scene_luminance() {
     let after_seek = demuxer.get_next_sample_for_track(&track).unwrap();
     assert_eq!(after_seek.new_codec_configuration(), Some(&configuration[..]));
     assert_eq!(after_seek.alpha_data(), Some(&[9u8, 9][..]));
-    assert_eq!(after_seek.leading_discard(), Duration::from_milliseconds(5));
-    assert_eq!(after_seek.trailing_discard(), Duration::from_milliseconds(2));
+    assert_eq!(after_seek.presented_start_timestamp(), Duration::from_milliseconds(5));
+    assert_eq!(after_seek.presented_end_timestamp(), Duration::from_milliseconds(998));
     assert_eq!(after_seek.maximum_scene_luminance(), Some(400.0));
 }
 

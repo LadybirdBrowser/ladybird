@@ -22,17 +22,27 @@ pub struct AudioDiscardIntervals {
 
 impl AudioDiscardIntervals {
     pub fn add_intervals_for_frame(&mut self, frame: &CodedFrame) {
-        if frame.leading_discard() > Duration::zero() {
+        let start = frame.presentation_timestamp();
+        // The next packet bounds any padding whose length the container didn't specify.
+        if let Some(last) = self.intervals.last_mut()
+            && last.end == Duration::max()
+        {
+            if last.start >= start {
+                self.intervals.pop();
+            } else {
+                last.end = start;
+            }
+        }
+        if start < frame.presented_start_timestamp() {
             self.intervals.push(Interval {
-                start: frame.decoded_start_timestamp(),
-                end: frame.presentation_timestamp(),
+                start,
+                end: frame.presented_start_timestamp(),
             });
         }
-        if frame.trailing_discard() > Duration::zero() {
-            let presentation_end = frame.presentation_timestamp() + frame.duration();
+        if frame.output_window_end() < Duration::max() {
             self.intervals.push(Interval {
-                start: presentation_end,
-                end: presentation_end + frame.trailing_discard(),
+                start: frame.output_window_end().max(start),
+                end: Duration::max(),
             });
         }
     }

@@ -9,6 +9,7 @@ use crate::codec_id::CodecID;
 use crate::frame_flags::{FrameFlags, has_flag};
 use crate::video_frame_pool::VideoFrameStorage;
 use ak::time::Duration;
+use std::ops::Range;
 use std::sync::Arc;
 
 // A frame holds either its bytes or, for a picture that is in a frame's storage already, that storage.
@@ -27,8 +28,7 @@ pub struct CodedFrame {
     presentation_timestamp: Duration,
     decode_timestamp: Duration,
     duration: Duration,
-    leading_discard: Duration,
-    trailing_discard: Duration,
+    output_window: Range<Duration>,
     data: FrameData,
     new_codec_configuration: Option<Box<[u8]>>,
     alpha_data: Option<Box<[u8]>>,
@@ -51,8 +51,7 @@ impl CodedFrame {
             presentation_timestamp,
             decode_timestamp,
             duration,
-            leading_discard: Duration::zero(),
-            trailing_discard: Duration::zero(),
+            output_window: Duration::zero()..Duration::max(),
             data: FrameData::Bytes(data),
             new_codec_configuration,
             alpha_data: None,
@@ -70,8 +69,7 @@ impl CodedFrame {
             data,
             new_codec_configuration,
         );
-        frame.leading_discard = self.leading_discard;
-        frame.trailing_discard = self.trailing_discard;
+        frame.output_window = self.output_window.clone();
         frame.maximum_scene_luminance = self.maximum_scene_luminance;
         frame
     }
@@ -84,45 +82,39 @@ impl CodedFrame {
         self.presentation_timestamp
     }
 
-    pub fn set_presentation_timestamp(&mut self, timestamp: Duration) {
-        self.presentation_timestamp = timestamp;
-    }
-
     pub fn decode_timestamp(&self) -> Duration {
         self.decode_timestamp
-    }
-
-    pub fn set_decode_timestamp(&mut self, timestamp: Duration) {
-        self.decode_timestamp = timestamp;
     }
 
     pub fn duration(&self) -> Duration {
         self.duration
     }
 
-    pub fn set_duration(&mut self, duration: Duration) {
-        self.duration = duration;
+    pub fn offset_timestamps(&mut self, offset: Duration) {
+        self.presentation_timestamp += offset;
+        self.decode_timestamp += offset;
     }
 
-    // Decoded output that is not presented, before the presentation timestamp and after the end of the duration.
-    pub fn leading_discard(&self) -> Duration {
-        self.leading_discard
+    pub fn constrain_output(&mut self, window: Range<Duration>) {
+        self.output_window.start = self.output_window.start.max(window.start);
+        self.output_window.end = self.output_window.end.min(window.end).max(self.output_window.start);
     }
 
-    pub fn set_leading_discard(&mut self, discard: Duration) {
-        self.leading_discard = discard;
+    pub fn output_window_end(&self) -> Duration {
+        self.output_window.end
     }
 
-    pub fn trailing_discard(&self) -> Duration {
-        self.trailing_discard
+    pub fn presented_start_timestamp(&self) -> Duration {
+        self.presentation_timestamp
+            .clamp(self.output_window.start, self.output_window.end)
     }
 
-    pub fn set_trailing_discard(&mut self, discard: Duration) {
-        self.trailing_discard = discard;
+    pub fn presented_end_timestamp(&self) -> Duration {
+        (self.presentation_timestamp + self.duration).clamp(self.output_window.start, self.output_window.end)
     }
 
-    pub fn decoded_start_timestamp(&self) -> Duration {
-        self.presentation_timestamp - self.leading_discard
+    pub fn presented_duration(&self) -> Duration {
+        self.presented_end_timestamp() - self.presented_start_timestamp()
     }
 
     pub fn flags(&self) -> FrameFlags {
@@ -198,11 +190,21 @@ mod tests {
             Box::new([1, 2, 3]),
             Some(Box::new([4])),
         );
-        frame.set_leading_discard(Duration::from_milliseconds(5));
-        frame.set_trailing_discard(Duration::from_milliseconds(2));
+        frame.constrain_output(Duration::from_milliseconds(42)..Duration::from_milliseconds(49));
         frame.set_maximum_scene_luminance(Some(400.0));
         frame.set_alpha_data(Box::new([9, 9]));
         frame
+    }
+
+    #[test]
+    fn narrowing_the_output_window_preserves_coded_timestamps() {
+        let mut frame = frame();
+        frame.constrain_output(Duration::from_milliseconds(41)..Duration::from_milliseconds(47));
+        assert_eq!(frame.presentation_timestamp(), Duration::from_milliseconds(40));
+        assert_eq!(frame.duration(), Duration::from_milliseconds(10));
+        assert_eq!(frame.presented_start_timestamp(), Duration::from_milliseconds(42));
+        assert_eq!(frame.presented_end_timestamp(), Duration::from_milliseconds(47));
+        assert_eq!(frame.presented_duration(), Duration::from_milliseconds(5));
     }
 
     #[test]
@@ -213,8 +215,8 @@ mod tests {
         assert_eq!(copy.presentation_timestamp(), Duration::from_milliseconds(40));
         assert_eq!(copy.decode_timestamp(), Duration::from_milliseconds(20));
         assert_eq!(copy.duration(), Duration::from_milliseconds(10));
-        assert_eq!(copy.leading_discard(), Duration::from_milliseconds(5));
-        assert_eq!(copy.trailing_discard(), Duration::from_milliseconds(2));
+        assert_eq!(copy.presented_start_timestamp(), Duration::from_milliseconds(42));
+        assert_eq!(copy.presented_end_timestamp(), Duration::from_milliseconds(49));
         assert!(copy.is_keyframe());
         assert_eq!(copy.maximum_scene_luminance(), Some(400.0));
         assert_eq!(copy.data(), [1, 2, 3]);
@@ -229,7 +231,7 @@ mod tests {
         assert_eq!(copy.data(), [7]);
         assert_eq!(copy.new_codec_configuration(), None);
         assert_eq!(copy.alpha_data(), None);
-        assert_eq!(copy.leading_discard(), Duration::from_milliseconds(5));
+        assert_eq!(copy.presented_start_timestamp(), Duration::from_milliseconds(42));
         assert_eq!(copy.maximum_scene_luminance(), Some(400.0));
     }
 

@@ -435,7 +435,7 @@ impl AudioDecoder for FFmpegAudioDecoder {
         }
         let packet = FFmpegPacket {
             data: ak::Span::new(coded_data),
-            presentation_timestamp: coded_frame.decoded_start_timestamp().to_microseconds(),
+            presentation_timestamp: coded_frame.presentation_timestamp().to_microseconds(),
             has_decode_timestamp: true,
             decode_timestamp: coded_frame.decode_timestamp().to_microseconds(),
             new_extradata: ak::Span::new(new_codec_configuration),

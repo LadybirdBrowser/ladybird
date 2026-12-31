@@ -79,6 +79,7 @@ static_assert(sizeof(void*) != 8 || (sizeof(AVChannelCustom) == 32 && offsetof(A
     F(av_hwframe_get_buffer)                \
     F(av_malloc)                            \
     F(av_opt_set_int)                       \
+    F(av_opt_set_q)                         \
     F(av_opt_set_chlayout)                  \
     F(av_opt_get_int)                       \
     F(av_opt_get_chlayout)                  \
