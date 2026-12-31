@@ -84,7 +84,7 @@ A canvas, after reset():
   letterSpacing: 0px
   getLineDash(): []
   getTransform(): 1,0,0,1,0,0
-isPointInStroke: function, drawFocusIfNeeded: undefined
+isPointInStroke: function, drawFocusIfNeeded: function
 canvas: true
 An OffscreenCanvas, the initial state:
   globalAlpha: 1

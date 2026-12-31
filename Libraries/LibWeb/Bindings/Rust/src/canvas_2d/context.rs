@@ -18,7 +18,8 @@ use libcompositing_rust::display_list::commands::{Canvas2DShadow, CanvasId};
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
-    AffineTransform, Color, CompositingAndBlendingOperator, FloatRect, IntRect, IntSize, ScalingMode, WindingRule,
+    AffineTransform, CapStyle, Color, CompositingAndBlendingOperator, FloatRect, IntRect, IntSize, JoinStyle,
+    ScalingMode, WindingRule,
 };
 use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, GcRefMut, Realm, Trace, Visitor, Vm};
 
@@ -949,6 +950,34 @@ impl ContextState {
                 recorder.stroke_path(path, &paint, &stroke, compositing);
             });
         }
+        self.did_draw();
+    }
+
+    /// Strokes the path the way the focus ring of an element looks. Nothing in the drawing state other than the clipping
+    /// region and the transform applies to the ring.
+    pub(crate) fn stroke_focus_ring(&self, path: &Path) {
+        if !self.recorder_is_ready() {
+            return;
+        }
+        let Some(color) = self.parse_a_css_color_value(&Utf16String::from_ascii(b"AccentColor")) else {
+            return;
+        };
+        let stroke = Stroke {
+            thickness: 2.0,
+            cap_style: CapStyle::Round,
+            join_style: JoinStyle::Round,
+            miter_limit: 4.0,
+            dash_array: &[],
+            dash_offset: 0.0,
+        };
+        self.record(|recorder| {
+            recorder.stroke_path(
+                path,
+                &Paint::Color(color.in_color_space),
+                &stroke,
+                &Compositing::default(),
+            );
+        });
         self.did_draw();
     }
 
