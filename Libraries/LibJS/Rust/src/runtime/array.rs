@@ -29,6 +29,7 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::shape::Shape;
+use crate::runtime::value::same_value_zero;
 
 /// The Array exotic object. Its "length" is not a stored property: it is the size of the indexed storage, which the
 /// interpreter reads through the object's magical length flag.
@@ -258,6 +259,31 @@ impl Array {
         !self.is_proxy_target()
             && !self.may_interfere_with_indexed_property_access()
             && self.indexed_storage_kind() == IndexedStorageKind::Packed
+    }
+
+    /// Only holey arrays can have more indices than allocated slots.
+    pub(crate) fn has_unallocated_holes(&self) -> bool {
+        self.indexed_storage_kind() == IndexedStorageKind::Holey
+            && self.indexed_packed_element_count() < self.indexed_array_like_size()
+    }
+
+    /// Reading the storage must not skip inherited properties or invoke getters.
+    #[inline]
+    fn can_read_elements_directly(&self) -> bool {
+        !self.is_proxy_target()
+            && !self.may_interfere_with_indexed_property_access()
+            && match self.indexed_storage_kind() {
+                IndexedStorageKind::None | IndexedStorageKind::Packed => true,
+                IndexedStorageKind::Holey => self.default_prototype_chain_intact(),
+                IndexedStorageKind::Dictionary => {
+                    self.default_prototype_chain_intact() && self.indexed_dictionary().all_have_default_attributes()
+                }
+            }
+    }
+
+    #[inline]
+    pub(crate) fn is_simple_dense_array(&self) -> bool {
+        self.indexed_storage_kind() != IndexedStorageKind::Dictionary && self.can_read_elements_directly()
     }
 
     // 10.4.2.4 ArraySetLength ( A, Desc ), https://tc39.es/ecma262/#sec-arraysetlength
@@ -512,6 +538,67 @@ impl Array {
             return Ok(false);
         }
         array.ordinary_delete(vm, property_key)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ArraySearch {
+    IndexOf,
+    LastIndexOf,
+    Includes,
+}
+
+impl ArraySearch {
+    #[inline]
+    pub(crate) fn position<T>(self, values: &[T], predicate: impl FnMut(&T) -> bool) -> Option<usize> {
+        match self {
+            Self::LastIndexOf => values.iter().rposition(predicate),
+            _ => values.iter().position(predicate),
+        }
+    }
+
+    /// Search an array whose length is unchanged after converting fromIndex.
+    /// Return None if the caller needs to perform ordinary property lookups.
+    #[inline]
+    pub(crate) fn try_search(self, array: &Array, length: u64, needle: Value, from: u64) -> Option<Value> {
+        if u64::from(array.indexed_array_like_size()) != length || !array.can_read_elements_directly() {
+            return None;
+        }
+        // NB: IsStrictlyEqual differs from SameValueZero only for NaN.
+        if self != Self::Includes && needle.is_nan() {
+            return Some(Value::from_i32(-1));
+        }
+        let range = match self {
+            Self::LastIndexOf => 0..from as u32 + 1,
+            _ => from as u32..length as u32,
+        };
+        let index = if array.indexed_storage_kind() == IndexedStorageKind::Dictionary {
+            let dictionary = array.indexed_dictionary();
+            // NB: Scan the smaller set in table order if there are no getters. There must be a hole.
+            if dictionary.size() >= range.len() {
+                return None;
+            }
+            if self == Self::Includes && needle.is_undefined() {
+                return Some(Value::TRUE);
+            }
+            let choose = if self == Self::LastIndexOf { u32::max } else { u32::min };
+            let mut found = None;
+            dictionary.for_each(|index, entry| {
+                if range.contains(&index) && same_value_zero(needle, entry.value) {
+                    found = Some(choose(index, found.unwrap_or(index)));
+                }
+            });
+            found
+        } else if self == Self::Includes && needle.is_undefined() && array.has_unallocated_holes() {
+            return Some(Value::TRUE);
+        } else {
+            array.indexed_index_of(needle, range, self)
+        };
+        Some(if self == Self::Includes {
+            Value::from_bool(index.is_some())
+        } else {
+            index.map_or(Value::from_i32(-1), |index| Value::from_f64(f64::from(index)))
+        })
     }
 }
 

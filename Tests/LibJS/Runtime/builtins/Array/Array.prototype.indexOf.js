@@ -120,3 +120,73 @@ test("searches find the first match across groups, tails and holes", () => {
     expect(array.indexOf(undefined)).toBe(12);
     expect(array.includes(undefined)).toBeTrue();
 });
+
+test("indexOf and lastIndexOf visit properties in opposite order after converting fromIndex", () => {
+    const log = [];
+    const object = new Proxy(
+        { length: 3, 0: 1, 2: 1 },
+        {
+            has(target, key) {
+                log.push("has " + key);
+                return key in target;
+            },
+            get(target, key) {
+                log.push("get " + key);
+                return target[key];
+            },
+        }
+    );
+    const from = {
+        valueOf() {
+            log.push("from");
+            return -2;
+        },
+    };
+    expect(Array.prototype.indexOf.call(object, 1, from)).toBe(2);
+    expect(log).toEqual(["get length", "from", "has 1", "has 2", "get 2"]);
+    log.length = 0;
+    expect(Array.prototype.lastIndexOf.call(object, 1, from)).toBe(0);
+    expect(log).toEqual(["get length", "from", "has 1", "has 0", "get 0"]);
+});
+
+test("searches on sparse arrays respect index order and bounds", () => {
+    const array = [];
+    array[60000] = "match";
+    array[700] = "match";
+    array[10000] = NaN;
+    array[50000] = "match";
+    array[50001] = undefined;
+
+    expect(array.indexOf("match")).toBe(700);
+    expect(array.indexOf("match", 701)).toBe(50000);
+    expect(array.lastIndexOf("match")).toBe(60000);
+    expect(array.lastIndexOf("match", -2)).toBe(50000);
+    expect(array.indexOf(NaN)).toBe(-1);
+    expect(array.lastIndexOf(NaN)).toBe(-1);
+    expect(array.includes(NaN)).toBeTrue();
+    expect(array.includes(NaN, 10001)).toBeFalse();
+    expect(array.indexOf(undefined)).toBe(50001);
+    expect(array.lastIndexOf(undefined, 50000)).toBe(-1);
+    expect(array.includes(undefined, 50002)).toBeTrue();
+    expect(array.includes(undefined, 60000)).toBeFalse();
+});
+
+test("sparse searches still observe getters and inherited values", () => {
+    const array = [];
+    array[30000] = 4;
+    Object.setPrototypeOf(array, Object.create(Array.prototype, { 10: { value: 4 } }));
+    expect(array.indexOf(4)).toBe(10);
+    expect(array.lastIndexOf(4, 29999)).toBe(10);
+
+    Object.setPrototypeOf(array, Array.prototype);
+    Object.defineProperty(array, 0, {
+        get() {
+            array[1] = 4;
+            return 3;
+        },
+    });
+    expect(array.includes(undefined)).toBeTrue();
+    expect(array[1]).toBe(4);
+    delete array[1];
+    expect(array.indexOf(4)).toBe(1);
+});

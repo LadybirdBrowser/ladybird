@@ -22,7 +22,7 @@ use crate::runtime::abstract_operations::{
     call_function_object, checked_js_string_length_sum, clamp_relative_index, construct, get_function_realm,
     length_of_array_like, max_js_string_length,
 };
-use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array, Holes, sort_indexed_properties};
+use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array, ArraySearch, Holes, sort_indexed_properties};
 use crate::runtime::array_iterator::{ArrayIterator, iterated_array_like_element};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -612,7 +612,9 @@ impl ArrayPrototype {
             return Ok(Value::FALSE);
         };
         let value_to_find = vm.argument(0);
-        if let Some(result) = dense_array_includes(this_object, length, value_to_find, from_index) {
+        if let Some(array) = this_object.downcast::<Array>()
+            && let Some(result) = ArraySearch::Includes.try_search(&array, length, value_to_find, from_index)
+        {
             return Ok(result);
         }
         if let Some(index) = host_object_index_of(this_object, length, value_to_find, from_index) {
@@ -655,7 +657,9 @@ impl ArrayPrototype {
             return Ok(Value::from_i32(-1));
         };
 
-        if let Some(result) = dense_array_index_of(object, length, search_element, k) {
+        if let Some(array) = object.downcast::<Array>()
+            && let Some(result) = ArraySearch::IndexOf.try_search(&array, length, search_element, k)
+        {
             return Ok(result);
         }
         if let Some(index) = host_object_index_of(object, length, search_element, k) {
@@ -827,6 +831,13 @@ impl ArrayPrototype {
             // AD-HOC: A large negative fromIndex visits nothing. Clamp k to -1 rather than converting an
             //         out-of-range value to a signed type.
             k = if relative_k < 0.0 { -1 } else { relative_k as i64 };
+        }
+
+        if k >= 0
+            && let Some(array) = object.downcast::<Array>()
+            && let Some(result) = ArraySearch::LastIndexOf.try_search(&array, length, search_element, k as u64)
+        {
+            return Ok(result);
         }
 
         // 8. Repeat, while k ≥ 0,
@@ -1876,6 +1887,16 @@ fn array_species_create_result(vm: &Vm, original_array: &Object, length: u64) ->
     construct(vm, constructor.as_function(), &[number(length)], None).map(ArraySpeciesResult::Constructed)
 }
 
+/// Clamp the relative index supplied by the JIT to the bounds of an array.
+#[cfg(feature = "jit")]
+pub(crate) fn clamp_array_index(index: i32, length: u32) -> u32 {
+    if index < 0 {
+        length.saturating_add_signed(index)
+    } else {
+        (index as u32).min(length)
+    }
+}
+
 /// OPTIMIZATION: Array.prototype.slice(start, end) of a simple packed array of the initial array shape, whose
 ///               ArraySpeciesCreate the realm already knows is ArrayCreate, for int32 values of start and end: the new
 ///               array with the elements of the slice, which the steps of the builtin make without running code or
@@ -1985,32 +2006,9 @@ pub(crate) fn try_concat_arrays(vm: &Vm, receiver: Value, argument: Value) -> Op
 
 /// Where Array.prototype.indexOf and includes of an object of `length` elements start to search for a fromIndex
 /// whose ToIntegerOrInfinity is `n`, or `None` where they search nothing.
-fn search_start(length: u64, mut n: f64) -> Option<u64> {
-    // 6. If n is +∞, return -1𝔽.
-    if n == f64::INFINITY {
-        return None;
-    }
-
-    // 7. Else if n is -∞, set n to 0.
-    if n == f64::NEG_INFINITY {
-        n = 0.0;
-    }
-
-    // 8. If n ≥ 0, then
-    if n >= 0.0 {
-        // AD-HOC: A fromIndex at or beyond len matches nothing. Return before converting it to an unsigned type.
-        if n >= length as f64 {
-            return None;
-        }
-
-        // a. Let k be n.
-        return Some(n as u64);
-    }
-
-    // 9. Else,
-    // a. Let k be len + n.
-    // b. If k < 0, set k to 0.
-    Some(max(length as f64 + n, 0.0) as u64)
+fn search_start(length: u64, n: f64) -> Option<u64> {
+    let k = clamp_relative_index(n, length as f64) as u64;
+    (k < length).then_some(k)
 }
 
 /// The array that `object` is, if it is a simple packed array of `length` elements.
@@ -2025,44 +2023,7 @@ fn simple_packed_array(object: Gc<Object>, length: u64) -> Option<Gc<Array>> {
 /// hide inherited properties. With holes, the prototype chain must have no indexed properties.
 fn simple_dense_array(object: Gc<Object>, length: u64) -> Option<Gc<Array>> {
     let array = object.downcast::<Array>()?;
-    if u64::from(array.indexed_array_like_size()) != length
-        || array.is_proxy_target()
-        || array.may_interfere_with_indexed_property_access()
-    {
-        return None;
-    }
-    match array.indexed_storage_kind() {
-        IndexedStorageKind::Packed => Some(array),
-        IndexedStorageKind::Holey if array.default_prototype_chain_intact() => Some(array),
-        _ => None,
-    }
-}
-
-fn dense_array_index_of(object: Gc<Object>, length: u64, search_element: Value, k: u64) -> Option<Value> {
-    let array = simple_dense_array(object, length)?;
-    // NB: IsStrictlyEqual differs from SameValueZero only for NaN.
-    if search_element.is_nan() {
-        return Some(Value::from_i32(-1));
-    }
-    Some(
-        match array.indexed_index_of(search_element, k as u32, Holes::SkipHoles) {
-            Some(index) => number(u64::from(index)),
-            None => Value::from_i32(-1),
-        },
-    )
-}
-
-fn dense_array_includes(object: Gc<Object>, length: u64, search_element: Value, k: u64) -> Option<Value> {
-    let array = simple_dense_array(object, length)?;
-    // NB: Unallocated indices up to the captured length read as undefined.
-    if search_element.is_undefined() && array.indexed_packed_element_count() < length as u32 {
-        return Some(Value::TRUE);
-    }
-    Some(Value::from_bool(
-        array
-            .indexed_index_of(search_element, k as u32, Holes::ReadThroughHoles)
-            .is_some(),
-    ))
+    (u64::from(array.indexed_array_like_size()) == length && array.is_simple_dense_array()).then_some(array)
 }
 
 /// Array.prototype.indexOf of a host object of `length` elements from `k` on, if it knows where it has the object
@@ -2076,7 +2037,7 @@ fn host_object_index_of(object: Gc<Object>, length: u64, search_element: Value, 
 }
 
 /// `array.indexOf(search_element, from_index)` (with `includes` set, `array.includes(...)`) of an empty array or of a
-/// simple dense array, which runs no code, or `None` for other objects.
+/// simple array, which runs no code, or `None` for other objects.
 #[cfg(feature = "jit")]
 pub(crate) fn try_search_array(
     object: Gc<Object>,
@@ -2084,20 +2045,18 @@ pub(crate) fn try_search_array(
     from_index: i32,
     includes: bool,
 ) -> Option<Value> {
-    let length = u64::from(object.downcast::<Array>()?.indexed_array_like_size());
-    // NB: The steps get no element of an array of length 0, whatever storage it has, like an empty array that never
-    //     had elements.
-    if length == 0 {
+    let array = object.downcast::<Array>()?;
+    let length = array.indexed_array_like_size();
+    let from = clamp_array_index(from_index, length);
+    if from == length {
         return Some(if includes { Value::FALSE } else { Value::from_i32(-1) });
     }
-    let Some(k) = search_start(length, f64::from(from_index)) else {
-        return Some(if includes { Value::FALSE } else { Value::from_i32(-1) });
-    };
-    if includes {
-        dense_array_includes(object, length, search_element, k)
+    let search = if includes {
+        ArraySearch::Includes
     } else {
-        dense_array_index_of(object, length, search_element, k)
-    }
+        ArraySearch::IndexOf
+    };
+    search.try_search(&array, u64::from(length), search_element, u64::from(from))
 }
 
 /// The builder of the result of Array.prototype.join of `length` elements with `separator`.
