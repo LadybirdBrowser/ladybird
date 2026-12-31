@@ -92,11 +92,6 @@ bool StyleEngine::has_size_dependent_starting_style()
     return StyleEngineFFI::style_engine_document_has_size_dependent_starting_style(&m_style_computer->document());
 }
 
-StyleAtomID StyleEngine::intern_atom(Utf16FlyString const& name)
-{
-    return StyleAtomID { StyleEngineFFI::document_host_intern_atom(host(), name.raw_identity()) };
-}
-
 // As web_css_request_frame_for_first_recorded_input(), after the fact, for an entry that answers whether it staged the
 // host's first input since its last barrier.
 static void request_frame_for_staged_first_input(StyleEngine const& style_engine, GC::Ptr<StyleComputer> style_computer, bool staged_first_input)

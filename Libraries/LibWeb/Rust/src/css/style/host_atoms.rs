@@ -206,17 +206,6 @@ fn adopt(host: &DocumentHost, lease: AtomLease) -> StyleAtomID {
     atom
 }
 
-/// Interns the name whose raw identity is `raw` for the document.
-///
-/// # Safety
-/// `host` must be a live document host, on its document's thread, and `raw` the raw identity of a live
-/// `AK::Utf16FlyString`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn document_host_intern_atom(host: &DocumentHost, raw: usize) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { intern(host, raw) }.0
-}
-
 /// How many times the engine reclaimed atoms the host interned, which tells apart what the host keyed by the atoms
 /// before and after.
 pub(crate) fn atom_generation(host: &DocumentHost) -> u64 {

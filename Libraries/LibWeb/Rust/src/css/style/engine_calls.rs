@@ -507,13 +507,6 @@ pub extern "C" fn style_engine_style_may_follow_scrolling(host: &DocumentHost) -
     host.engine_memo().style_may_follow_scrolling.get()
 }
 
-/// Publishes what the host wrote of its elements since its last barrier, which the engine takes in order with the
-/// host's other writes.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_submit_staged_input(host: &DocumentHost) {
-    host.publish_element_writes();
-}
-
 /// The document host `host` names.
 ///
 /// # Safety

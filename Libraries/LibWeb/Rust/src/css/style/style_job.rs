@@ -297,14 +297,6 @@ fn verify_installed_styles(
     }
 }
 
-/// Runs a style job for the transaction of the style engine of `host`, which has no document, under `root`.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_run_style_update(host: &DocumentHost, read: &BegunRead, root: u32) {
-    let root = StyleNodeID::from_raw(root).expect("the host names the root");
-    // SAFETY: The inputs borrow nothing.
-    unsafe { run_style_job(host, read, root, FfiDocumentStyleComputationInputs::default()) };
-}
-
 /// Runs a style job for the transaction under `root`, and answers what the host reads of its reactions, which stays
 /// valid until the host ends the transaction.
 ///
