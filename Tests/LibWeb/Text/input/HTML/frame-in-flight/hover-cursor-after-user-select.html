@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; font: 30px/40px sans-serif; cursor: auto; }
+</style>
+<div id="container"><span id="target">selectable text</span></div>
+<script>
+    asyncTest(async done => {
+        await whileLaneHovers(async time => {
+            const step = frameStepper(time);
+            internals.mouseMove(10, 20);
+            const lines = [internals.currentCursor()];
+            for (const element of [target, container]) {
+                for (const value of ["none", "auto"]) {
+                    element.style.userSelect = value;
+                    await step();
+                    lines.push(`${element.id} ${value}: ${internals.currentCursor()}`);
+                }
+            }
+            println(lines.join("\n"));
+        });
+        done();
+    });
+</script>

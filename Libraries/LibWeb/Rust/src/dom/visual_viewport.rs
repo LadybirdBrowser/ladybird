@@ -259,6 +259,8 @@ impl DocumentVisualViewport {
     // The compositor zooms and pans the visual viewport too, and hears of every change made to it here.
     fn did_change_offset_or_scale(&mut self) {
         if let Some(host) = self.document.document_core().style_engine_host() {
+            use crate::painting::paint_changes::{self, PaintChange};
+            paint_changes::queue(host, PaintChange::VisualViewportChanged);
             let read = host.begun_read_of_script_call(forced_read());
             if self.document.cpp_flags().is_rendered() && render_state_has_visual_context_tree(host, read) {
                 let device_pixels_per_css_pixel = page_scales(self.document).device_pixels_per_css_pixel;

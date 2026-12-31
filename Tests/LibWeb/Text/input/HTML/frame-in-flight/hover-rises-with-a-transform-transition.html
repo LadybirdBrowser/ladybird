@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    .button { position: absolute; top: 50px; left: 50px; width: 100px; height: 24px; transition: transform 1000s linear; }
+    .button:hover { transform: translateY(-3px); }
+    #card { left: 200px; box-sizing: border-box; border: 1px solid transparent; transition: all 1000s linear; }
+    #card:hover { box-shadow: 0 3px 5px black; border-color: red; background-color: blue; }
+    #textButton { left: 350px; color: black; transition: all 1000s linear; }
+    #textButton:hover { color: red; }
+    #rounded { left: 500px; transition: all 1000s linear; }
+    #rounded:hover { border-radius: 10px; }
+    #fading { left: 650px; opacity: 0.8; transition: all 1000s linear; }
+    #fading:hover { opacity: 1; }
+</style>
+<div class="button" id="plain"></div>
+<div class="button" id="card"></div>
+<div class="button" id="textButton"><span>Text</span></div>
+<div class="button" id="rounded"></div>
+<div class="button" id="fading"></div>
+<script>
+    asyncTest(async done => {
+        await whileLaneHovers(async time => {
+            const lines = [];
+            const step = frameStepper(time);
+            for (const target of document.querySelectorAll(".button")) {
+                lines.push(target.id);
+                const events = [];
+                target.onmouseenter = () => events.push("enter");
+                target.onmouseleave = () => events.push("leave");
+                const log = label => lines.push(`${label}: hovered=${target.matches(":hover")} events=${events.join(" ") || "none"}`);
+                internals.mouseMove(target.offsetLeft + 50, 73);
+                await step();
+                const transitions = target.getAnimations();
+                const properties = transitions.map(transition => transition.transitionProperty);
+                if (target === card) {
+                    lines.push(`also animating paint: ${["box-shadow", "border-top-color", "background-color"].every(p => properties.includes(p))}`);
+                } else if (target === textButton) {
+                    lines.push(`animating color: ${properties.includes("color")}`);
+                } else if (target === rounded) {
+                    lines.push(`animating radius: ${properties.includes("border-top-left-radius")}`);
+                } else if (target === fading) {
+                    lines.push(`animating opacity: ${properties.includes("opacity")}`);
+                }
+                for (const transition of transitions)
+                    transition.currentTime = 750000;
+                await step();
+                lines.push(`above pointer: ${target.getBoundingClientRect().bottom < 73}`);
+                log("during");
+                for (const transition of transitions)
+                    transition.finish();
+                await step();
+                await step();
+                lines.push(`bottom: ${target.getBoundingClientRect().bottom}`);
+                log("finished");
+            }
+            println(lines.join("\n"));
+        });
+        done();
+    });
+</script>

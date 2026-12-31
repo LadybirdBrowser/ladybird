@@ -208,23 +208,15 @@ void EventHandler::update_hover_at_last_known_mouse_position()
 
 void EventHandler::update_hover_at(CSSPixelPoint visual_viewport_position, GC::Ptr<DOM::Node> hover_target)
 {
-    // A hit test of the host's own finds what the screen shows where it samples the compositor's animations at the
-    // frame time the compositor reported last. The hover the pointer rests on clears the time as it reads it.
-    auto sample_time = hover_target ? Optional<i64> {} : m_visual_animation_sample_time_nanoseconds;
     web_page_pointers_update_hover(pointers(), mouse_context(), {
                                                                     .cause = HoverUpdate::Cause::PointerMoved,
                                                                     .visual_viewport_position = visual_viewport_position,
                                                                     .hover_target = hover_target,
-                                                                    .has_visual_animation_sample_time = sample_time.has_value(),
-                                                                    .visual_animation_sample_time_nanoseconds = sample_time.value_or(0),
                                                                 });
 }
 
-// AD-HOC: The hover and the cursor follow what is under the pointer while it rests. A frame may move what is there,
-//         and a style a rendering update applies may change the `cursor` of what is there. Blink, WebKit and Gecko
-//         hover again after a layout, and Blink resolves the cursor again once a style change moved a box's cursor.
-//         The event loop follows the pointer once a frame shows the change, between two tasks or as the next rendering
-//         update begins, where it reads the frame's hit-test list.
+// AD-HOC: Recheck a still pointer after layout, scrolling or a switch in hit targets or cursors. Following a transform
+//         could reverse the very hover effect that moved the box.
 void EventHandler::update_hover_after_rendering_update()
 {
     auto document = m_navigable->active_document();
@@ -238,26 +230,12 @@ void DOM::RustFFI::web_page_update_hover_after_rendering_update(DOM::Node* node)
         navigable->event_handler().update_hover_after_rendering_update();
 }
 
-void EventHandler::note_frame_landed(FramePlacement frame_placement)
-{
-    if (frame_placement == FramePlacement::Changed)
-        note_hover_may_be_stale();
-}
-
 void EventHandler::note_hover_may_be_stale()
 {
     // The next move hovers where the pointer is, where none has said yet.
     if (!mouse_state().has_position)
         return;
     HTML::main_thread_event_loop().note_hover_may_be_stale(*m_navigable);
-}
-
-void EventHandler::note_animated_content_moved_under_pointer(i64 frame_time_nanoseconds)
-{
-    if (!mouse_state().has_position)
-        return;
-    note_hover_may_be_stale();
-    m_visual_animation_sample_time_nanoseconds = frame_time_nanoseconds;
 }
 
 bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint hover_update_point)
@@ -267,10 +245,8 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
     // mouseleave, mouseover, mouseout, drag, and drop.
     // NB: Nor does a cursor or a hovered link follow what moves under a locked pointer. The hover catches up once the
     //     lock ends, see Page::did_unlock_pointer().
-    if (PointerLock::pointer_lock_target(m_navigable->page())) {
-        m_visual_animation_sample_time_nanoseconds.clear();
+    if (PointerLock::pointer_lock_target(m_navigable->page()))
         return false;
-    }
     auto document = m_navigable->active_document();
     if (!document || !mouse_state().has_position)
         return false;
@@ -302,14 +278,11 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
     if (hover_update_point == HTML::HoverUpdatePoint::BetweenTasks && !Layout::RustFFI::rust_dom_document_hit_test_items_are_current(document.ptr(), read)) {
         return true;
     }
-    auto sample_time = exchange(m_visual_animation_sample_time_nanoseconds, {});
     if (!document->is_fully_active() || !has_committed_root_box())
         return false;
     web_page_pointers_update_hover(*m_pointers, mouse_context(), {
                                                                      .cause = HoverUpdate::Cause::PointerRests,
                                                                      .hovered_node = document->hovered_node().ptr(),
-                                                                     .has_visual_animation_sample_time = sample_time.has_value(),
-                                                                     .visual_animation_sample_time_nanoseconds = sample_time.value_or(0),
                                                                  });
     return false;
 }
@@ -885,7 +858,6 @@ void EventHandler::clear_per_test_input_state()
     stop_middle_button_scroll();
 
     m_pointers = nullptr;
-    m_visual_animation_sample_time_nanoseconds.clear();
     if (auto document = m_navigable->active_document()) {
         if (auto* host = document->render_host_if_created())
             Layout::RustFFI::document_host_forget_pointer_for_testing(host);

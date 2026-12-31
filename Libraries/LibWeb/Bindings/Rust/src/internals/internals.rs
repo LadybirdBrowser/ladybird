@@ -423,7 +423,6 @@ unsafe extern "C" {
         cadence_ms: Option<&f64>,
         display_tick: bool,
     );
-    fn web_internals_note_animated_content_moved_under_pointer(window: *mut c_void, frame_time_ms: f64);
     fn web_internals_queue_mouse_move(window: *mut c_void, x: f64, y: f64, buttons: u32) -> u64;
     fn web_internals_frame_scheduler_state() -> usize;
     fn web_internals_synchronize_compositor(window: *mut c_void);
@@ -1323,7 +1322,7 @@ impl Internals {
         if !pointer_input::update_layout(&*cx, document.cell()) {
             return Ok(None);
         }
-        let Some(hit) = pointer_input::hit_test(&*cx, document.cell(), position, None) else {
+        let Some(hit) = pointer_input::hit_test(&*cx, document.cell(), position) else {
             return Ok(None);
         };
         let vm = cx.vm();
@@ -1898,19 +1897,6 @@ impl Internals {
         frame_time_ms: f64,
     ) -> WebIdlResult<()> {
         render_state_testing::inject_pointer_left(
-            cx,
-            associated_document(cx),
-            frame_time_nanoseconds(cx, frame_time_ms),
-        );
-        Ok(())
-    }
-
-    pub(crate) fn inject_pointer_rests_on_moving_content(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        frame_time_ms: f64,
-    ) -> WebIdlResult<()> {
-        render_state_testing::inject_pointer_rest(
             cx,
             associated_document(cx),
             frame_time_nanoseconds(cx, frame_time_ms),
@@ -3655,16 +3641,6 @@ impl Internals {
             frame_time,
             input_event_id.unwrap_or(0),
         );
-        Ok(())
-    }
-
-    pub(crate) fn note_animated_content_moved_under_pointer(
-        &self,
-        _: &BrandedCallContext<'_>,
-        frame_time_ms: f64,
-    ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_note_animated_content_moved_under_pointer(self.window.as_ptr(), frame_time_ms) };
         Ok(())
     }
 

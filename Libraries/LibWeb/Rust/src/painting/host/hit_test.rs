@@ -20,9 +20,6 @@ pub const CHROME_WIDGET_VERTICAL_SCROLLBAR: u8 = 3;
 pub struct FfiHitTestQuery {
     pub device_pixels_per_css_pixel: f64,
     pub chrome_metrics: crate::painting::ffi::FfiChromeMetrics,
-    /// Where set, the query reads the compositor's animations at this time, as a frame of the compositor's shows them.
-    pub has_visual_animation_sample_time: bool,
-    pub visual_animation_sample_time_ns: i64,
     /// The StyleNodeID of the document's root element, or 0, which a hit on the viewport names instead of the document.
     pub root_element: u32,
     /// Whether every hit is one of the root element, whatever the box under the point is.
@@ -41,9 +38,6 @@ pub struct FfiHitTestQueryCallbacks {
     world_transforms: *const c_void,
     pub has_chrome_metrics: bool,
     pub chrome_metrics: crate::painting::ffi::FfiChromeMetrics,
-    /// Where set, the query reads the compositor's animations at this time, as a frame of the compositor's shows them.
-    pub has_visual_animation_sample_time: bool,
-    pub visual_animation_sample_time_ns: i64,
 }
 
 impl FfiHitTestQueryCallbacks {
@@ -61,29 +55,13 @@ impl FfiHitTestQueryCallbacks {
             world_transforms: std::ptr::null(),
             has_chrome_metrics: true,
             chrome_metrics,
-            has_visual_animation_sample_time: false,
-            visual_animation_sample_time_ns: 0,
         }
     }
 
     /// Callbacks for `query`, a query of the host's, which finds the document scrolled to `scroll_offsets`. The entry
     /// point keeps the offsets for the query.
     pub(crate) fn for_host_query(query: &FfiHitTestQuery, scroll_offsets: &[libgfx_rust::FloatPoint]) -> Self {
-        Self {
-            device_pixels_per_css_pixel: query.device_pixels_per_css_pixel,
-            scroll_offsets: scroll_offsets.as_ptr(),
-            scroll_offsets_len: scroll_offsets.len(),
-            world_transforms: std::ptr::null(),
-            has_chrome_metrics: true,
-            chrome_metrics: query.chrome_metrics,
-            has_visual_animation_sample_time: query.has_visual_animation_sample_time,
-            visual_animation_sample_time_ns: query.visual_animation_sample_time_ns,
-        }
-    }
-
-    pub(crate) fn visual_animation_sample_time_ns(&self) -> Option<i64> {
-        self.has_visual_animation_sample_time
-            .then_some(self.visual_animation_sample_time_ns)
+        Self::sealed(query.device_pixels_per_css_pixel, scroll_offsets, query.chrome_metrics)
     }
 
     /// The world transforms of `tree`, the tree the query reads, under these callbacks' offsets.

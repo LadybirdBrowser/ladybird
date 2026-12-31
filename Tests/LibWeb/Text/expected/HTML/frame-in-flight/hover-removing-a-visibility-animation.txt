@@ -1,0 +1,2 @@
+animations 1, hovered false, cursor Arrow
+animations 0, hovered true, cursor Hand

@@ -60,7 +60,9 @@ pub(crate) enum PaintChange {
         end_offset: usize,
     },
     /// Nothing is selected.
-    ClearSelection { viewport: NodeSlotId },
+    ClearSelection {
+        viewport: NodeSlotId,
+    },
     /// The find-in-page matches are `ranges`, each covering its span of `entries`, between the offsets in its start
     /// and end text.
     ApplySearchText {
@@ -131,6 +133,7 @@ pub(crate) enum PaintChange {
     },
     /// The visual context tree is built again whole before it is published next.
     RequestFullVisualContextRebuild(super::visual_context::dirty::VisualContextUpdateScope),
+    VisualViewportChanged,
     /// The SVG paint resources the rows enrolled may have changed: they are synced again before they are painted next.
     SvgPaintResourcesChanged,
     /// Whether the document's recordings are traced.
@@ -149,9 +152,9 @@ impl PaintChange {
     /// the rows answer before the tree is updated.
     pub(crate) fn row_write(&self) -> crate::render_state::RowWrite {
         match self {
-            Self::NoteVisualContextBoxDirty { .. } | Self::RequestFullVisualContextRebuild(_) => {
-                crate::render_state::RowWrite::None
-            }
+            Self::VisualViewportChanged
+            | Self::NoteVisualContextBoxDirty { .. }
+            | Self::RequestFullVisualContextRebuild(_) => crate::render_state::RowWrite::None,
             _ => crate::render_state::RowWrite::Rows,
         }
     }
@@ -159,6 +162,7 @@ impl PaintChange {
     /// Applies the change to `arena`, the arena of the document it was queued for.
     pub(crate) fn apply(self, arena: &mut LayoutNodeArena) {
         match self {
+            Self::VisualViewportChanged => arena.paint_state_mut().hover_may_be_stale = true,
             Self::SetViewportScrollOffset(offset) => arena.set_viewport_scroll_offset(offset),
             Self::ApplySelection {
                 viewport,
@@ -237,13 +241,18 @@ impl PaintChange {
                 }
                 rows.paintable_data_mut(node).set_flag(flag, hidden);
                 rows.note_paint_change(node, RowPaintChange::HIT_TESTING);
+                arena.paint_state_mut().hover_may_be_stale = true;
             }
             Self::SetLayerImagePaintFacts { node, entries } => {
                 arena.set_layer_image_paint_facts(node, entries);
             }
             Self::SetReplacedPaintFacts { target, facts } => arena.set_replaced_paint_facts(target, facts),
             Self::SupersededReplacedPaintFacts => {}
-            Self::PublishImageMapAreas { node, areas } => arena.image_map_areas_mut().publish(node, areas),
+            Self::PublishImageMapAreas { node, areas } => {
+                if arena.image_map_areas_mut().publish(node, areas) {
+                    arena.paint_state_mut().hover_may_be_stale = true;
+                }
+            }
             Self::NoteVisualContextBoxDirty { node, kind } => {
                 if arena.paintable_row_is_populated(node) {
                     arena.note_visual_context_box_dirty(node, kind);

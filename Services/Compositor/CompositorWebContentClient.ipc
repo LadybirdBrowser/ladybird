@@ -11,9 +11,6 @@ endpoint CompositorWebContentClient
     request_rendering_update() =|
     rendering_opportunity(Web::CompositorContextId context_id, i64 frame_time_nanoseconds, double frame_interval_milliseconds, double display_interval_milliseconds, Compositing::RenderingOpportunityFrameTime frame_time_kind) =|
     async_scroll_updates(Web::CompositorContextId context_id, Compositing::PendingAsyncScrollUpdates updates) =|
-    // A frame of a transform animation the compositor runs moved content under the pointer at rest, or away from it,
-    // as of the frame's time.
-    animated_content_moved_under_pointer(Web::CompositorContextId context_id, i64 frame_time_nanoseconds) =|
     overlay_scrollbar_visibilities_changed(Vector<Web::OverlayScrollbarVisibility> visibilities) =|
     // The compositor has an image to decode, and no channel to the image decoder, or one whose decoder is gone.
     request_image_decoder_channel() =|

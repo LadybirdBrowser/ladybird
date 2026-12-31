@@ -120,6 +120,14 @@ async function untilLaneSettled() {
     while (internals.frameSchedulerState() !== "idle" || internals.clockLaneIsComing(document));
 }
 
+function frameStepper(time) {
+    return async () => {
+        internals.injectRenderingOpportunity((time += 16));
+        await untilLaneSettled();
+        await nextTask();
+    };
+}
+
 // Resolves once the srcdoc document of `iframe` has loaded, which it may have before the page's DOMContentLoaded, as the
 // test begins.
 function srcdocLoaded(iframe) {

@@ -1,4 +1,6 @@
-at rest: Arrow, :hover false, events none
-as the animation started: Arrow, :hover false, events none
-at a frame 2s in: Hand, :hover true, events mouseover
-at a frame 9s in: Arrow, :hover false, events mouseover mouseout
+under pointer: true
+animation: hovered=false events=none cursor=Arrow
+layout: hovered=true events=enter cursor=Hand
+away: hovered=true events=enter cursor=Hand
+scroll: hovered=false events=enter leave cursor=Arrow
+moved: hovered=true events=enter leave enter cursor=Hand

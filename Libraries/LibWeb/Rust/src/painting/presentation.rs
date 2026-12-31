@@ -164,6 +164,7 @@ unsafe fn decode_ipc_bytes<T: Decode>(bytes: *const u8, size: usize) -> T {
 /// What presents one frame of a navigable beside the event loop: the navigable's presenter, and what the frame is built
 /// from.
 pub(crate) struct Presentation {
+    pub(crate) hover_may_be_stale: bool,
     presenter: Arc<NavigablePresenter>,
     seal: Box<Seal>,
     /// Where the document's boxes were scrolled to as the frame was sealed, which seeds the offsets of the boxes new to
@@ -441,6 +442,7 @@ impl Presentation {
                 generation: ffi.generation,
             }),
             scroll_state: scroll_state.clone(),
+            hover_may_be_stale: false,
             taken_visual_context_tree: None,
         }
     }
@@ -493,6 +495,7 @@ impl Presentation {
             presenter: self.presenter.clone(),
             seal: Box::new(seal),
             scroll_state: self.scroll_state.clone(),
+            hover_may_be_stale: false,
             taken_visual_context_tree: None,
         })
     }

@@ -270,6 +270,12 @@ pub enum FfiRecordingStart {
     Recorded,
 }
 
+#[repr(C)]
+pub struct FfiPresentationChanges {
+    pub presented_other_scroll_offsets: bool,
+    pub hover_may_be_stale: bool,
+}
+
 /// How a recording in flight landed.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

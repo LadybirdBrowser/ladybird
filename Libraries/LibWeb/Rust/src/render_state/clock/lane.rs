@@ -629,10 +629,8 @@ impl LaneSlot {
                 colors: lane.presented_colors.clone(),
                 compositor_animations: lane.presented_compositor_animations.clone(),
             };
-            // The samples the tick showed may have moved a box under the pointer at rest, or away from under it: the
-            // next tick hovers where the pointer rests again, in the frame this tick presented.
-            if ticked.sampled {
-                let _ = self.ticks.pointer_rests_on_moving_content();
+            if ticked.recheck_hover {
+                self.ticks.recheck_hover();
             }
         }
     }

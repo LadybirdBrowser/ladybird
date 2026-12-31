@@ -1,0 +1,37 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    #target {
+        width: 100px;
+        height: 100px;
+    }
+</style>
+<div id="target"></div>
+<svg width="200" height="100">
+    <text id="text" y="50">text</text>
+    <path id="path" d="M0 0H10V10H0Z" />
+</svg>
+<script>
+    asyncTest(async done => {
+        await whileLaneHovers(async time => {
+            const lines = [];
+            const step = frameStepper(time);
+            const log = label => lines.push(`${label}: ${target.matches(":hover")}`);
+            internals.mouseMove(50, 50);
+            log("initial");
+            target.style.transform = "translateX(200px)";
+            text.style.fillRule = "evenodd";
+            await step();
+            log("fill-rule of text");
+            path.style.fillRule = "evenodd";
+            await step();
+            log("fill-rule of a path");
+            println(lines.join("\n"));
+        });
+        done();
+    });
+</script>

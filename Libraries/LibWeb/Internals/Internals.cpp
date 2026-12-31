@@ -1141,14 +1141,6 @@ void web_internals_disconnect_image_decoder()
     Platform::disconnect_image_decoder();
 }
 
-void web_internals_note_animated_content_moved_under_pointer(HTML::Window& window, double frame_time_ms)
-{
-    auto& document = window.associated_document();
-    auto frame_time = document.relevant_settings_object().time_origin() + frame_time_ms;
-    if (auto navigable = document.navigable())
-        navigable->event_handler().note_animated_content_moved_under_pointer(static_cast<i64>(frame_time * 1'000'000.0));
-}
-
 u64 web_internals_queue_mouse_move(HTML::Window& window, double x, double y, u32 buttons)
 {
     // NB: Above every id a UI process hands out in a test.

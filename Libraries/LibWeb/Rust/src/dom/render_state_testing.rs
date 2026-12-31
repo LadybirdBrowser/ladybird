@@ -370,14 +370,6 @@ pub fn inject_pointer_left(cx: impl OnMainThread, document: &NodeCell, frame_tim
     });
 }
 
-/// Hands the clock lanes of `document` that the pointer rests where the compositor's animations move what is under it,
-/// and ticks them at `frame_time_nanoseconds`.
-pub fn inject_pointer_rest(cx: impl OnMainThread, document: &NodeCell, frame_time_nanoseconds: i64) {
-    with_host(cx, document, |host| {
-        render_state::inject_pointer_rest_for_testing(host, frame_time_nanoseconds);
-    });
-}
-
 /// The border box of `element` in the last frame a tick of a lane of its document presented, if any.
 pub fn presented_border_box(cx: impl OnMainThread, element: &NodeCell) -> Option<CssPixelRect> {
     with_style_node(cx, element, render_state::presented_border_box_for_testing)

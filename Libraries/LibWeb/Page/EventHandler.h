@@ -89,20 +89,10 @@ public:
     void update_hover_at(CSSPixelPoint visual_viewport_position, GC::Ptr<DOM::Node> hover_target = {});
     // Call once per rendering update, after its layout and before it paints.
     void update_hover_after_rendering_update();
-    // Whether a frame that landed may have moved what is under the pointer: it has other hit-test items than the frame
-    // before it, or it places the items it kept through other visual contexts.
-    enum class FramePlacement {
-        Unchanged,
-        Changed,
-    };
-    // Call once a frame landed, or presented nothing.
-    void note_frame_landed(FramePlacement);
+    void note_hover_may_be_stale();
     // Call where the hover may be stale (see EventLoop::note_hover_may_be_stale). Answers whether it still is: a
     // frame to come shows what it waits for.
     bool update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint);
-    // Call as the compositor reports a frame of a transform animation it runs that moved content under the pointer at
-    // rest, or away from it. The hover follows with the animations sampled at the frame's time.
-    void note_animated_content_moved_under_pointer(i64 frame_time_nanoseconds);
     UniqueNodeID element_id_at_mouse_position(CSSPixelPoint);
 
     // The compositor left a key behind that it scrolled for later input since, which scrolls nothing anymore.
@@ -150,14 +140,10 @@ private:
     EventResult finish_pointer_input(EventResult, PointerInputOutcome const&, u32 button, u32 modifiers, Optional<RemoteInputEventTarget>* remote_target);
     void show_context_menu(ContextMenu const&, unsigned modifiers, String extension_options);
 
-    void note_hover_may_be_stale();
     bool has_committed_root_box() const;
 
     GC::Ref<HTML::LocalNavigable> m_navigable;
 
-    // The time of the compositor's frame whose animations moved what is under the pointer, which the hover samples
-    // them at.
-    Optional<i64> m_visual_animation_sample_time_nanoseconds;
     bool m_handling_outdated_input { false };
     // The UI process's id of the input event being handled, or 0.
     u64 m_handling_input_event_id { 0 };

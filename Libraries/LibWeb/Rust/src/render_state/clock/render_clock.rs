@@ -218,14 +218,6 @@ impl RenderClock {
         self.arm_lane_for_pointer_answer(context_id, answer);
     }
 
-    fn pointer_rests_on_moving_content(&mut self, context_id: CompositorContextId) {
-        let Some(lane) = self.pointer_lanes.get(&context_id) else {
-            return;
-        };
-        let answer = lane.ticks.pointer_rests_on_moving_content();
-        self.arm_lane_for_pointer_answer(context_id, answer);
-    }
-
     fn arm_lane_for_pointer_answer(&mut self, context_id: CompositorContextId, answer: PointerAnswer) {
         match answer {
             PointerAnswer::Moves => return,
@@ -388,14 +380,6 @@ impl render_clock_client::Handler for MessagesFromCompositor {
             input_event_id: left.input_event_id,
         };
         CLOCK.with_borrow_mut(|clock| clock.pointer_moved(left.context_id, pointer));
-        Ok(())
-    }
-
-    fn pointer_rests_on_moving_content(
-        &mut self,
-        rests: render_clock_client::messages::PointerRestsOnMovingContent,
-    ) -> Result<(), Misbehavior> {
-        CLOCK.with_borrow_mut(|clock| clock.pointer_rests_on_moving_content(rests.context_id));
         Ok(())
     }
 

@@ -1,0 +1,5 @@
+under pointer: true
+during: hovered=false events=none
+left: 50
+finished: hovered=false events=none
+moved: hovered=true events=enter

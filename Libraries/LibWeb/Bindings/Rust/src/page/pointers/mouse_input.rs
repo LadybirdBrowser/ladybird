@@ -318,7 +318,7 @@ impl Pointers {
             return result;
         }
 
-        let Some(mut target) = HitTarget::find(vm, document, input.position.into(), None) else {
+        let Some(mut target) = HitTarget::find(vm, document, input.position.into()) else {
             // NB: Another button pressed during a press here while the pointer is outside of this document fires its events
             //     at the document element, as the release of that press does.
             if input.is_chorded()
@@ -787,12 +787,12 @@ impl Pointers {
             // SAFETY: The lane hovers a live element of the document.
             .map(|node| unsafe { dom_node(node) });
 
-        if !self.leave_content_not_under_mouse(vm, context, document, point, lane_hover_target, None) {
+        if !self.leave_content_not_under_mouse(vm, context, document, point, lane_hover_target) {
             return EventResult::Accepted;
         }
 
         let mut dispatched = None;
-        if let Some(target) = HitTarget::find_or_hovered(vm, document, point, lane_hover_target, None) {
+        if let Some(target) = HitTarget::find_or_hovered(vm, document, point, lane_hover_target) {
             if target.node.is_none() || target.slot.is_none() {
                 context.request_cursor(StandardCursor::Arrow);
                 return EventResult::Dropped;
@@ -938,7 +938,7 @@ impl Pointers {
         let document = position.document;
         let press = &self.press;
         let button = input.button;
-        let hit = HitTarget::find(vm, document, input.position.into(), None);
+        let hit = HitTarget::find(vm, document, input.position.into());
 
         // NB: A nested navigable gets the release ahead of the check for a press below, as it can know of a press that this
         //     navigable never heard of: the press of a pointer that was locked in it, whose release comes once the lock

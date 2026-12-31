@@ -1945,6 +1945,7 @@ impl LayoutNodeArena {
 
     pub(crate) fn note_layout_pass_ended(&mut self) {
         self.layout_pass_count += 1;
+        self.paint_state.hover_may_be_stale = true;
     }
 
     /// What writes did to the boxes the layout stage's run memos hold entries of since the stage last took it.
@@ -5819,6 +5820,9 @@ impl LayoutNodeArena {
             if self.replaced_paint_facts.get(&row) == Some(&facts) {
                 continue;
             }
+            if matches!(facts, ReplacedPaintFacts::NavigableContainer(_)) {
+                self.paint_state.hover_may_be_stale = true;
+            }
             Arc::make_mut(&mut self.replaced_paint_facts).insert(row, facts.clone());
             self.paint_fact_writes += 1;
             if matches!(&facts, ReplacedPaintFacts::Image(image) if matches!(image.content, crate::painting::image_content::ImageContent::Captured(_)))
@@ -5883,6 +5887,9 @@ impl LayoutNodeArena {
             let changed_facts = self.data(row).dom_paint_facts.get() ^ facts;
             if changed_facts == 0 {
                 continue;
+            }
+            if changed_facts & !(DomPaintFact::InsideBlockingWheelEventHandler as u8) != 0 {
+                self.paint_state.hover_may_be_stale = true;
             }
             self.write_shape(row).set_dom_paint_facts(facts);
             any_changed = true;

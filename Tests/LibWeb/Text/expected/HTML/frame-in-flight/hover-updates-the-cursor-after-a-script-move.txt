@@ -1,0 +1,4 @@
+at rest: Arrow
+the target moved under the pointer: Hand
+the target moved further, still under the pointer: Hand
+the target moved away: Arrow

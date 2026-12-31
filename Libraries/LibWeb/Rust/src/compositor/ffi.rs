@@ -52,7 +52,6 @@ pub struct FfiCompositorConnectionHost {
         display_interval_milliseconds: f64,
         frame_time_kind: u8,
     ),
-    pub animated_content_moved_under_pointer: extern "C" fn(context_id: u64, frame_time_nanoseconds: i64),
     pub overlay_scrollbar_visibility_changed:
         extern "C" fn(node_id: i64, node_kind: u8, pseudo_element_type: u8, vertical: bool, hidden: bool),
     /// Paints the contexts, and hands over their frames before it returns.

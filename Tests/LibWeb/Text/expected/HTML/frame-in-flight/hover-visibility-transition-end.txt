@@ -1,0 +1,5 @@
+visibility transition: true
+during: hovered=true events=enter
+Hand
+finished: hovered=false events=enter leave
+Hidden

@@ -163,16 +163,9 @@ pub(super) struct HitTarget {
 }
 
 impl HitTarget {
-    /// What a hit test finds at `position`, if it hits anything, with the animations that the compositor runs as they were at
-    /// the time, if one is given.
-    pub(super) fn find(
-        vm: &Vm,
-        document: DomNode,
-        position: CssPixelPoint,
-        visual_animation_sample_time_ns: Option<i64>,
-    ) -> Option<Self> {
+    pub(super) fn find(vm: &Vm, document: DomNode, position: CssPixelPoint) -> Option<Self> {
         let cx = on_main_thread(vm);
-        let hit = pointer_input::hit_test(cx, document.cell(), position, visual_animation_sample_time_ns)?;
+        let hit = pointer_input::hit_test(cx, document.cell(), position)?;
         Some(Self {
             // SAFETY: The hit test answers a live node.
             node: hit.node.map(|node| unsafe { dom_node(node) }),
@@ -184,7 +177,7 @@ impl HitTarget {
     }
 
     pub(super) fn at(vm: &Vm, document: DomNode, position: CssPixelPoint) -> Self {
-        Self::find(vm, document, position, None).unwrap_or_default()
+        Self::find(vm, document, position).unwrap_or_default()
     }
 
     /// The box of the element `node`, as if it was hit.

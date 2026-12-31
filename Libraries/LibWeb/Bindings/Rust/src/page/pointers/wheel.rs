@@ -403,7 +403,7 @@ impl Pointers {
         let moves_along_an_axis = input.delta_x as f32 != 0.0 || input.delta_y as f32 != 0.0;
         let position = CssPixelPoint::from(input.position);
         let hit_and_latch = || {
-            let hit = HitTarget::find(vm, document, position, None)?;
+            let hit = HitTarget::find(vm, document, position)?;
             if moves_along_an_axis && hit.node.is_some() {
                 latch.set(vm, document, gesture_id, hit);
             }

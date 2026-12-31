@@ -125,8 +125,6 @@ struct HoverUpdate {
     // The element the render clock's lane hovered at the position, if any.
     GC::Ptr<DOM::Node> hover_target {};
     GC::Ptr<DOM::Node> hovered_node {};
-    bool has_visual_animation_sample_time { false };
-    i64 visual_animation_sample_time_nanoseconds { 0 };
 };
 
 struct MouseState {

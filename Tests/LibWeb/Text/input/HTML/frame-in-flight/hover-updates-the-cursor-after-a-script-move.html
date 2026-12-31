@@ -7,8 +7,7 @@
 </style>
 <div id="target"></div>
 <script>
-    // Script transforms a box under the pointer at rest, and away again, which keeps the frame's hit-test items: the
-    // frame places them through other visual contexts. The hover follows once the frame landed, and shows the cursor
+    // Moving the box by changing "left" runs layout. The hover follows once the frame landed, and shows the cursor
     // of what is under the pointer then. The output is printed at the end, so that no text of it lies under the pointer
     // meanwhile.
     asyncTest(async done => {
@@ -24,12 +23,12 @@
                 await nextTask();
             };
             lines.push(`at rest: ${internals.currentCursor()}`);
-            await step(() => target.style.transform = "translateX(-150px)");
-            lines.push(`the target transformed under the pointer: ${internals.currentCursor()}`);
-            await step(() => target.style.transform = "translateX(-120px)");
-            lines.push(`the target transformed further, still under the pointer: ${internals.currentCursor()}`);
-            await step(() => target.style.transform = "translateX(-300px)");
-            lines.push(`the target transformed away: ${internals.currentCursor()}`);
+            await step(() => target.style.left = "0px");
+            lines.push(`the target moved under the pointer: ${internals.currentCursor()}`);
+            await step(() => target.style.left = "30px");
+            lines.push(`the target moved further, still under the pointer: ${internals.currentCursor()}`);
+            await step(() => target.style.left = "-150px");
+            lines.push(`the target moved away: ${internals.currentCursor()}`);
             println(lines.join("\n"));
         });
         done();

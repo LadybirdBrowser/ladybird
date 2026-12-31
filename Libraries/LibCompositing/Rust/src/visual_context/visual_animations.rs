@@ -6,14 +6,10 @@
 
 //! The compositor animations a visual context tree carries, and the trees derived by sampling them.
 
-use super::{
-    ClipBehavior, ClipNodeIndex, ContextRef, EffectNodeData, EffectNodeIndex, EffectsData, SpatialData,
-    SpatialNodeIndex, VisualContextTree, WorldTransforms,
-};
+use super::{EffectNodeData, EffectNodeIndex, EffectsData, SpatialData, SpatialNodeIndex, VisualContextTree};
 use crate::filter_bytes::filter_functions_graph;
 use crate::host::FfiVisualAnimationTargetKind;
 use crate::visual_animation::{VisualAnimation, VisualAnimationSample, VisualAnimationValue};
-use libgfx_rust::FloatPoint;
 use libgfx_rust::filter::Filter;
 
 /// What the animations of a tree animate, per node, worked out once as they are set, so that the copies of the tree
@@ -249,36 +245,6 @@ impl VisualContextTree {
             .any(|animation| animation.is_active_at(sample_time_ns))
     }
 
-    /// Whether `screen_point` lies in the bounds of a node that a transform animation running at `sample_time_ns`
-    /// moves, through the values the nodes hold: those of this tree sampled at that time, where a frame shows it.
-    pub fn running_transform_animation_covers_point(
-        &self,
-        sample_time_ns: i64,
-        screen_point: FloatPoint,
-        scroll_offsets: &[FloatPoint],
-    ) -> bool {
-        let world = std::cell::OnceCell::new();
-        self.visual_animations.iter().any(|animation| {
-            animation.target_kind == FfiVisualAnimationTargetKind::Transform
-                && animation.is_active_at(sample_time_ns)
-                && animation.node_indices.iter().any(|&node_index| {
-                    let Some(SpatialData::Transform(transform)) =
-                        self.spatial_nodes.get(node_index as usize).map(|node| &node.data)
-                    else {
-                        return false;
-                    };
-                    let context = ContextRef {
-                        spatial: SpatialNodeIndex(node_index),
-                        clip: ClipNodeIndex::NONE,
-                        effect: EffectNodeIndex::NONE,
-                    };
-                    let world = world.get_or_init(|| WorldTransforms::new(self, scroll_offsets, None));
-                    self.transform_point_for_hit_test(world, context, screen_point, ClipBehavior::Ignore)
-                        .is_some_and(|local_point| transform.bounds.contains_point(local_point))
-                })
-        })
-    }
-
     pub fn visual_animations_target_valid_nodes(&self) -> bool {
         self.visual_animations
             .iter()
@@ -315,8 +281,8 @@ mod tests {
     use crate::host::FfiVisualAnimationTransformOperationKind;
     use crate::visual_animation::{VisualAnimationKeyframe, VisualAnimationTransformOperation};
     use crate::visual_context::test_nodes::{effects, transform};
-    use crate::visual_context::{ClipNodeIndex, TransformData, VISUAL_VIEWPORT_NODE_INDEX};
-    use libgfx_rust::{FloatMatrix4x4, FloatPoint, translation_matrix};
+    use crate::visual_context::{ClipNodeIndex, VISUAL_VIEWPORT_NODE_INDEX};
+    use libgfx_rust::{FloatMatrix4x4, translation_matrix};
 
     fn keyframe(offset: f64, value: VisualAnimationValue) -> VisualAnimationKeyframe {
         VisualAnimationKeyframe {
@@ -418,42 +384,6 @@ mod tests {
             panic!("not a transform node");
         };
         assert_eq!(sampled_transform.matrix, translation_matrix(5.0, 0.0, 0.0));
-    }
-
-    #[test]
-    fn a_running_transform_animation_covers_a_point_in_the_bounds_it_moves() {
-        let mut tree = VisualContextTree::create_identity();
-        // A box from x 150 to 1150 slides 150 pixels a second to the left: it covers x 50 from 2/3 s to 7 1/3 s in.
-        let spatial = tree.append_spatial(
-            SpatialData::Transform(TransformData {
-                bounds: libgfx_rust::FloatRect::new(150.0, 0.0, 1000.0, 100.0),
-                ..transform(FloatMatrix4x4::identity())
-            }),
-            VISUAL_VIEWPORT_NODE_INDEX,
-        );
-        tree.set_visual_animations(vec![VisualAnimation {
-            target_kind: FfiVisualAnimationTargetKind::Transform,
-            node_indices: vec![spatial.0],
-            timing: AnimationEffectTiming {
-                iteration_duration: TimeValue::milliseconds(10000.0),
-                iteration_count: 1.0,
-                ..VisualAnimation::default().timing
-            },
-            keyframes: vec![keyframe(0.0, translate_x(0.0)), keyframe(1.0, translate_x(-1500.0))],
-            ..VisualAnimation::default()
-        }]);
-        let point = FloatPoint { x: 50.0, y: 50.0 };
-        let covers_at = |time_ns: i64| {
-            tree.with_visual_animation_samples(time_ns)
-                .running_transform_animation_covers_point(time_ns, point, &[])
-        };
-        assert!(!covers_at(milliseconds(0)));
-        assert!(covers_at(milliseconds(2000)));
-        assert!(!covers_at(milliseconds(9000)));
-        // The animation over, the node holds the value the main thread published, which has the box beside the point.
-        assert!(!covers_at(milliseconds(11000)));
-        // The tree answers for the values it holds: unsampled, the box is where the main thread published it.
-        assert!(!tree.running_transform_animation_covers_point(milliseconds(2000), point, &[]));
     }
 
     #[test]

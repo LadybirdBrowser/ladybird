@@ -1,0 +1,3 @@
+initially: A hovered=true
+on the compositor: true
+after lowering A: A hovered=false, B hovered=true

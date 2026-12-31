@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    iframe { border: 0; }
+</style>
+<iframe id="frame" srcdoc="<style>body { margin: 0; height: 100px; cursor: pointer; }</style>"></iframe>
+<script>
+    asyncTest(async done => {
+        await srcdocLoaded(frame);
+        await twoFramesLanded();
+        internals.mouseMove(50, 50);
+        const lines = [];
+        function log() {
+            lines.push(`body hovered ${frame.contentDocument.body.matches(":hover")}, cursor ${internals.currentCursor()}`);
+        }
+        log();
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.srcdoc = "<style>body { margin: 0; height: 100px; cursor: cell; }</style>";
+        await loaded;
+        const body = frame.contentDocument.body;
+        if (!body.matches(":hover"))
+            await new Promise(resolve => body.addEventListener("mouseenter", resolve, { once: true }));
+        await nextTask();
+        log();
+        println(lines.join("\n"));
+        done();
+    });
+</script>

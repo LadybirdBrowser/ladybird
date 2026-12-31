@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    div { position: absolute; width: 100px; height: 100px; }
+    #moving { transform: translateX(200px); transition: transform 1000s linear; }
+</style>
+<div id="moving"></div><div id="cover"></div>
+<script>
+    asyncTest(async done => {
+        await whileLaneHovers(async time => {
+            const lines = [];
+            const step = frameStepper(time);
+            internals.mouseMove(50, 50);
+            lines.push(`cover hovered: ${cover.matches(":hover")}`);
+            moving.style.transform = "none";
+            await step();
+            moving.getAnimations()[0].finish();
+            cover.style.visibility = "hidden";
+            await step();
+            lines.push(`moving hovered: ${moving.matches(":hover")}`);
+            cover.style.visibility = "visible";
+            await step();
+            lines.push(`cover hovered again: ${cover.matches(":hover")}`);
+            println(lines.join("\n"));
+        });
+        done();
+    });
+</script>

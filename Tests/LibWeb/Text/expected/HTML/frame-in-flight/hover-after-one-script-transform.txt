@@ -1,0 +1,6 @@
+initial: true
+idle: true
+layout: false
+moved onto target: true
+back at start: true
+moved off target: false
