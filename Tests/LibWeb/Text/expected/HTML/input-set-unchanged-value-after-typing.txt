@@ -1,0 +1,6 @@
+Value after deleting: "https://a.test"
+Selection after setting the same value: 1-2
+Value after undo: "https://a.test"
+Color of a number input with bad text: rgb(255, 0, 0)
+Color after setting the same value: rgb(0, 128, 0)
+Number after undo: ""

@@ -94,6 +94,7 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::text_control::SELECTION_DIRECTION_NONE;
 use crate::html::text_control::SelectionSource;
+use crate::html::text_control::relevant_value;
 use crate::html::text_control::relevant_value_length;
 use crate::html::text_control::relevant_value_was_changed;
 use crate::html::text_control::set_text_node;
@@ -375,19 +376,22 @@ fn set_value_text(main_thread: &mut MainThread<'_>, input: NodeRef, value: &ak::
 /// Has `input`, whose value a script just set, show it: its text node, its selection and its shadow tree.
 /// `value_changed` says whether the value changed.
 pub(crate) fn show_value_set_by_script(main_thread: &mut MainThread<'_>, input: NodeRef, value_changed: bool) {
-    if !value_changed {
+    let value = text_control_core(&input).value();
+    // NB: What the user typed can differ from the value that came of it, and does not outlive a value that a script
+    //     sets, even one that is the same as before.
+    if !value_changed && relevant_value(main_thread, input) == value {
         return;
     }
-    // AD-HOC: Changing the value may change which validity pseudo-classes match.
-    invalidate_after_validity_change(main_thread, input);
-
-    let value = text_control_core(&input).value();
     set_value_text(main_thread, input, &value);
+
+    // AD-HOC: Changing the value may change which validity pseudo-classes match.
+    // NB: What the text node holds can make the validity bad input, so this has to come after it is updated.
+    invalidate_after_validity_change(main_thread, input);
 
     // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
     relevant_value_was_changed(main_thread, input);
 
-    if facts(type_state(input)) & INPUT_FACT_HAS_SELECTABLE_TEXT != 0 {
+    if value_changed && facts(type_state(input)) & INPUT_FACT_HAS_SELECTABLE_TEXT != 0 {
         // NB: The length truncates to the width of the offsets, as it did in C++.
         #[expect(clippy::cast_possible_truncation, reason = "the offsets are 32 bits wide")]
         let length = value.length_in_code_units() as u32;
