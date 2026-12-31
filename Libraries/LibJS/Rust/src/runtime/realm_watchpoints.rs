@@ -40,6 +40,8 @@
 //!   its own `next`, the builtin of the realm, so that GetIterator of a string makes a String iterator of the realm,
 //!   whose next method is that builtin, without running any code. It depends on the sets that fire when either object
 //!   changes, and when the values of those properties change.
+//! - `string_iterator_return`: %StringIteratorPrototype% and its prototypes have no `return`. It depends on
+//!   the set that fires when its prototype chain changes.
 //! - `map_iteration`: %Map.prototype%[@@iterator] is %Map.prototype.entries% of the realm, %MapIteratorPrototype% has
 //!   its own `next`, the builtin of the realm, and no @@iterator of its own, and inherits from %IteratorPrototype%, whose
 //!   @@iterator is the builtin of the realm, so that GetIterator of a Map that inherits from %Map.prototype% without an
@@ -170,12 +172,22 @@ pub fn array_iterator_builtin_next(realm: Gc<Realm>) -> Gc<FunctionObject> {
 
 /// The set that stays valid while array iterators of the realm have no `return` method, if they have none.
 fn watch_array_iterator_return(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
-    let array_iterator_prototype = realm.array_iterator_prototype();
+    watch_iterator_return(vm, realm, realm.array_iterator_prototype())
+}
+
+/// The set that stays valid while String iterators of this realm have no `return` method.
+pub fn string_iterator_return_watchpoint_set(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
+    realm.storage.string_iterator_return.valid_set(vm, realm, |vm, realm| {
+        watch_iterator_return(vm, realm, realm.intrinsics().string_iterator_prototype())
+    })
+}
+
+fn watch_iterator_return(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> Option<Gc<WatchpointSet>> {
     let iterator_prototype = realm.intrinsics().iterator_prototype(vm);
     let object_prototype = realm.object_prototype();
     // NB: %Object.prototype% has an immutable prototype.
     let chain: [(Gc<Object>, Option<Gc<Object>>); 3] = [
-        (array_iterator_prototype, Some(iterator_prototype)),
+        (prototype, Some(iterator_prototype)),
         (iterator_prototype, Some(object_prototype)),
         (object_prototype, None),
     ];
@@ -189,7 +201,7 @@ fn watch_array_iterator_return(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<Watchpoin
     }
     // NB: The validity of the prototype chain of a prototype shape fires when the object or one of its prototypes
     //     changes its properties or its prototype.
-    let prototype_chain_validity = array_iterator_prototype.shape().prototype_chain_validity()?;
+    let prototype_chain_validity = prototype.shape().prototype_chain_validity()?;
     if !prototype_chain_validity.is_valid() {
         return None;
     }

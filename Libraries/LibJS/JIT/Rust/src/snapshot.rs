@@ -2137,6 +2137,8 @@ pub struct RuntimeInfo {
     /// Code that depends on it must list it in
     /// `CompiledCode::embedded_cells`.
     pub array_iterator_return_watchpoint_set: Option<CellId>,
+    /// Likewise for String iterators when the snapshot saw string iteration.
+    pub string_iterator_return_watchpoint_set: Option<CellId>,
     /// The watchpoint set of the realm of the compiled code that stays valid
     /// while strings are iterated with its builtin iterators, if they were
     /// (see `strings_are_iterated_with_builtin_iterators()` in the

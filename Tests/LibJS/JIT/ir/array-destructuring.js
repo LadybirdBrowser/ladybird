@@ -19,9 +19,13 @@ if (sumPair([3, 4]) !== 7) throw new Error("wrong sum");
 // CHECK-NOT: Allocate
 // CHECK: CallSlowPath IteratorNextUnpack
 // CHECK-NOT: Allocate
+// CHECK: BranchString ({{v\d+}}) -> [[STRING:b\d+]], {{b\d+}}
 // CHECK: BranchNonNegativeInt32 ([[ITERATOR:v\d+]]) -> [[FAST:b\d+]], [[OTHER:b\d+]]
+// CHECK-NEXT: [[STRING]] <- {{b\d+}} cold:
+// CHECK-NEXT: Jump [[CLOSE:b\d+]]
 // CHECK-NEXT: [[FAST]] <- {{b\d+}}:
 // CHECK-NEXT: AssumeValid
 // CHECK: [[OTHER]] <- {{b\d+}}:
 // CHECK-NEXT: ProbePropertyCache cache {{\d+}} ([[ITERATOR]])
-// CHECK: CallSlowPath IteratorClose
+// CHECK: [[CLOSE]] <- {{.*}} cold:
+// CHECK-NEXT: CallSlowPath IteratorClose

@@ -1,6 +1,5 @@
-// A for-of loop over strings, whose GetIterator got String iterators, makes them through a runtime helper and
-// steps them with the builtin next method, without calling %String.prototype%[@@iterator]. The slow path of
-// GetIterator is cold.
+// A for-of loop over strings keeps the string and index in registers.
+// The slow path of GetIterator is cold.
 
 function count(string) {
     let total = 0;
@@ -15,6 +14,23 @@ if (count("a\u{1F600}") !== 3) throw new Error("wrong iteration");
 // CHECK-FUNCTION: count
 // CHECK-PASS: frame initialization
 // CHECK: BranchString
-// CHECK: CallIntrinsic GetStringIterator
+// CHECK-COUNT-0: CallIntrinsic GetStringIterator
 // CHECK-NOT: CallSlowPath GetIterator
-// CHECK: CallIntrinsic StringIteratorStep
+// CHECK: LoadStringCodeUnit
+// CHECK: SingleCharacterString
+
+function firstCharacter(string) {
+    const [first] = string;
+    return first;
+}
+jit.prepare(firstCharacter);
+for (let i = 0; i < 10; ++i) firstCharacter("abc" + i);
+jit.compile(firstCharacter);
+if (firstCharacter("😃x") !== "😃") throw new Error("wrong first character");
+
+// CHECK-FUNCTION: firstCharacter
+// CHECK-PASS: graph building
+// CHECK: CallSlowPath IteratorNextUnpack
+// CHECK: BranchString
+// CHECK: BranchNonNegativeInt32
+// CHECK: AssumeValid

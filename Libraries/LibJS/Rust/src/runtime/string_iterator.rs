@@ -70,8 +70,14 @@ impl StringIterator {
     /// The next code point or None at the end. Since the string cannot grow, an
     /// iterator at the end stays exhausted.
     pub fn step(&self, vm: &Vm) -> Option<Value> {
-        let string = self.string.get();
-        let position = self.position.get();
+        let (value, position) = Self::step_at(vm, self.string.get(), self.position.get())?;
+        self.position.set(position);
+        Some(value)
+    }
+
+    /// The value and next code unit offset for an iterator kept in
+    /// registers or in a StringIterator object.
+    pub(crate) fn step_at(vm: &Vm, string: Gc<PrimitiveString>, position: u32) -> Option<(Value, u32)> {
         let length = string.length_in_utf16_code_units() as u32;
         if position == length {
             return None;
@@ -81,11 +87,13 @@ impl StringIterator {
         if is_utf16_high_surrogate(first) && position + 1 < length {
             let second = string.code_unit_after_lead_surrogate(position as usize + 1);
             if is_utf16_low_surrogate(second) {
-                self.position.set(position + 2);
-                return Some(Value::from_utf16_string(vm, Utf16String::from_utf16(&[first, second])));
+                let value = Value::from_utf16_string(vm, Utf16String::from_utf16(&[first, second]));
+                return Some((value, position + 2));
             }
         }
-        self.position.set(position + 1);
-        Some(Value::from_string(PrimitiveString::create_from_code_unit(vm, first)))
+        Some((
+            Value::from_string(PrimitiveString::create_from_code_unit(vm, first)),
+            position + 1,
+        ))
     }
 }

@@ -23,6 +23,7 @@ use crate::code::Dependency;
 use crate::code::Repr;
 use crate::ir::BinaryOp;
 use crate::ir::BranchCondition;
+use crate::ir::Comparison;
 use crate::ir::ElementsKind;
 use crate::ir::NodeId;
 use crate::ir::Op;
@@ -56,15 +57,10 @@ impl<'a> GraphBuilder<'a, '_> {
     /// fast array mode (see `Op::OpenArrayIteration`), where the instruction
     /// allows it.
     ///
-    /// A string gets the String iterator that the runtime makes for it
-    /// (`Intrinsic::GetStringIterator`) while the realm knows that
-    /// `%String.prototype%[@@iterator]` and the next method of String
-    /// iterators are its builtins, which it watches. Its next method is then
-    /// that builtin, the one the snapshot has. The code depends on the
-    /// watchpoint set of that knowledge, so that code compiled before the
-    /// realm stops knowing it is compiled again without the case. The
-    /// runtime checks the same, and the slow path gets the iterator where it
-    /// declines.
+    /// While the realm watches the builtin @@iterator and next methods of
+    /// strings, keep a string iterator as the string and its next code unit
+    /// index. Only sites that already allow this representation for arrays
+    /// can use it. Other sites need the actual iterator and next method.
     ///
     /// In fast array mode, the iteration starts at the index 0, of the array,
     /// and not done. Arrays of the realm are iterated in that mode while they
@@ -161,19 +157,24 @@ impl<'a> GraphBuilder<'a, '_> {
         let mut first_case = true;
         if let Some((watchpoint_set, next)) = string_iteration {
             first_case = false;
-            let next = self.builtin_next(Some(next)).expect("the snapshot has the next method");
             let string = self.branch_to_next_case(&mut slow_paths, BranchCondition::String, &[iterable], true);
             self.embed(watchpoint_set);
             self.assume(Dependency::WatchpointSetValid(watchpoint_set));
-            let iterator = self.emit(
-                Op::CallIntrinsic {
-                    intrinsic: Intrinsic::GetStringIterator,
-                },
-                &[string],
-                Some(Repr::Tagged),
-            );
-            let iterator = self.branch_if_empty(&mut slow_paths, iterator);
-            self.end_hot_path(&mut slow_paths, &[iterator, next, not_done]);
+            if mode == GetIteratorMode::SyncAllowFastArray as u8 {
+                let position = self.constant(value::int32(0));
+                self.end_hot_path(&mut slow_paths, &[position, string, not_done]);
+            } else {
+                let next = self.builtin_next(Some(next)).expect("the snapshot has the next method");
+                let iterator = self.emit(
+                    Op::CallIntrinsic {
+                        intrinsic: Intrinsic::GetStringIterator,
+                    },
+                    &[string],
+                    Some(Repr::Tagged),
+                );
+                let iterator = self.branch_if_empty(&mut slow_paths, iterator);
+                self.end_hot_path(&mut slow_paths, &[iterator, next, not_done]);
+            }
         }
         if let Some(watchpoint_set_addresses) = watchpoint_set_addresses {
             if !first_case {
@@ -246,7 +247,8 @@ impl<'a> GraphBuilder<'a, '_> {
     /// In fast array mode (see `get_iterator()` in the runtime), the iterator
     /// operand holds the index, an int32 until the slow path makes it a
     /// double, the next operand holds the array, and the done operand tells
-    /// when the iteration is done. Otherwise, array
+    /// when the iteration is done. A string in the next operand is iterated
+    /// similarly, stepping by one or two code units. Otherwise, array
     /// iterators whose next method is the builtin one hold the array and the
     /// index, if the realm's array iterators had that method when the
     /// snapshot was taken. Map, Set and String iterators whose next method is
@@ -278,6 +280,51 @@ impl<'a> GraphBuilder<'a, '_> {
             true,
         );
         self.end_hot_path(&mut slow_paths, &outputs([undefined, iterator, done]));
+
+        if self.iterator_kind_seen(instruction, STRING_ITERATOR) {
+            let started = self.start_next_case(&mut slow_paths);
+            debug_assert!(started, "iterators that are not done go on to the next case");
+            let string = self.branch_to_next_case(&mut slow_paths, BranchCondition::String, &[next], true);
+            let index = self.branch_to_slow_path(&mut slow_paths, BranchCondition::NonNegativeInt32, &[iterator], true);
+            let index = self.emit(Op::UnboxInt32, &[index], Some(Repr::Int32));
+            let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
+            let length = self.int32_string_length(&mut slow_paths, address);
+            let in_bounds = BranchCondition::IndexInBounds;
+            let (inside, outside) = self.branch_both_ways(in_bounds, &[index, length]);
+            self.block = outside;
+            self.end_hot_path(&mut slow_paths, &outputs([undefined, iterator, done]));
+
+            self.block = inside;
+            let position = self.refine(in_bounds, true, &[index, length]);
+            let unit = self.emit(Op::LoadStringCodeUnit, &[address, position], Some(Repr::Int32));
+            // A lead surrogate can consume two code units. Let the runtime
+            // handle it and deferred strings with the original position.
+            let zero = self.int32_constant(0);
+            let unit = self.branch_to_slow_path(
+                &mut slow_paths,
+                BranchCondition::Int32(Comparison::GreaterThanEquals),
+                &[unit, zero],
+                true,
+            );
+            let mask = self.int32_constant(0xfc00);
+            let kind = self.int32_binary(BinaryOp::BitwiseAnd, unit, mask);
+            let lead = self.int32_constant(0xd800);
+            self.branch_to_slow_path(
+                &mut slow_paths,
+                BranchCondition::Int32(Comparison::StrictlyEquals),
+                &[kind, lead],
+                false,
+            );
+            let character = self.character_string(&mut slow_paths, unit);
+            let one = self.int32_constant(1);
+            let position = self.emit(
+                Op::Int32WrappingBinary { op: BinaryOp::Add },
+                &[position, one],
+                Some(Repr::Int32),
+            );
+            let position = self.emit(Op::BoxInt32, &[position], Some(Repr::Tagged));
+            self.end_hot_path(&mut slow_paths, &outputs([character, position, not_done]));
+        }
 
         if self.iterator_kind_seen(instruction, FAST_ARRAY_MODE) {
             let started = self.start_next_case(&mut slow_paths);

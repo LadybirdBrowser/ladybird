@@ -78,6 +78,8 @@ pub struct RealmStorage {
     pub(crate) string_objects_convert_to_their_string_data: WatchedCondition,
     /// Whether strings are iterated with the builtin String iterators (see `runtime::realm_watchpoints`).
     pub(crate) string_iteration: WatchedCondition,
+    /// Whether String iterators have no `return` method (see `runtime::realm_watchpoints`).
+    pub(crate) string_iterator_return: WatchedCondition,
     /// Whether Maps and Map iterators are iterated with the builtin Map iterators (see `runtime::realm_watchpoints`).
     pub(crate) map_iteration: WatchedCondition,
     /// Whether Sets and Set iterators are iterated with the builtin Set iterators (see `runtime::realm_watchpoints`).
@@ -124,6 +126,7 @@ libgc_api::trace_fields!(unsafe RealmStorage {
     array_prototypes_without_is_concat_spreadable,
     string_objects_convert_to_their_string_data,
     string_iteration,
+    string_iterator_return,
     map_iteration,
     set_iteration,
     array_iterator_iteration,

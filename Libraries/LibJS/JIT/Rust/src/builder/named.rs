@@ -148,13 +148,31 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// exception, the next instruction throws it.
     pub(super) fn build_iterator_close(&mut self, instruction: &Instruction) -> Result<Flow, CompileFailure> {
         let Instruction::IteratorClose {
-            iterator_object, cache, ..
+            iterator_object,
+            iterator_next,
+            cache,
+            ..
         } = *instruction
         else {
             unreachable!("only IteratorClose is built here");
         };
         let mut slow_paths = self.start_slow_paths(None)?;
         let iterator = self.read(iterator_object)?;
+
+        // A string and a non-negative index stand in for the iterator.
+        // Check the return method at the close, since it can change during iteration.
+        let next = self.read(iterator_next)?;
+        if let Some(set) = self.runtime.string_iterator_return_watchpoint_set {
+            let (string, other) = self.branch_both_ways(BranchCondition::String, &[next]);
+            self.block = string;
+            self.branch_to_slow_path(&mut slow_paths, BranchCondition::NonNegativeInt32, &[iterator], true);
+            self.embed(set);
+            self.assume(Dependency::WatchpointSetValid(set));
+            self.end_hot_path(&mut slow_paths, &[]);
+            self.block = other;
+        } else {
+            self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[next], false);
+        }
 
         // NB: In fast array mode, the iterator operand holds the index of the
         //     next element (see `try_build_get_iterator()`), and a watchpoint

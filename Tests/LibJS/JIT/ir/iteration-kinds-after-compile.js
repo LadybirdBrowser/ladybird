@@ -37,11 +37,12 @@ if (sum([7, 8]) !== 15) throw new Error("wrong sum of an array");
 
 // CHECK-FUNCTION: sum
 // CHECK-PASS: graph building
-// CHECK: CallIntrinsic GetStringIterator
+// CHECK-COUNT-0: CallIntrinsic GetStringIterator
 // CHECK: OpenArrayIteration
 // CHECK: CallIntrinsic GetMapIterator
 // CHECK: CallIntrinsic GetSetIterator
 // CHECK: CallIntrinsic GetArrayIterator
+// CHECK: LoadStringCodeUnit
 // CHECK: CallIntrinsic MapIteratorStep
 // CHECK: CallIntrinsic SetIteratorStep
 // CHECK: CallIntrinsic StringIteratorStep

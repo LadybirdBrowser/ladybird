@@ -5911,6 +5911,10 @@ asm_handler_IteratorClose:
     ldr x0, [x27, x0, lsl #3]
     cmp x22, x0, lsr #48
     b.ne .Lasm_IteratorClose.ssa_block_3
+    ldrb w0, [x21, #2]
+    ldr x0, [x27, x0, lsl #3]
+    cmp x25, x0, lsr #48
+    b.ne .Lasm_IteratorClose.ssa_block_1
     ldr x0, [x20, #208]
     ldr x0, [x0, #72]
     cbz x0, .Lasm_IteratorClose.ssa_block_1
