@@ -226,3 +226,18 @@ jit.compile(sliceLast);
 // CHECK-COUNT-0: CallIntrinsic StringPrototypeSlice
 
 console.log(sliceLast("abc"), sliceLast(""), sliceLast("雪"));
+
+function takeCharacter(iterator) {
+    return iterator.next().value;
+}
+jit.prepare(takeCharacter);
+const letters = "abcdefghijklmnop"[Symbol.iterator]();
+for (let i = 0; i < 10; ++i) takeCharacter(letters);
+jit.compile(takeCharacter);
+
+// CHECK-FUNCTION: takeCharacter
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic StringIteratorStep
+// CHECK-COUNT-0: CallIntrinsic StringIteratorPrototypeNext
+
+console.log(takeCharacter(letters), takeCharacter(""[Symbol.iterator]()));
