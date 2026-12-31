@@ -20,7 +20,8 @@ jobs:
       - uses: fregante/setup-git-user@v2.0.2
       - run: |
           git fetch origin "refs/notes/*:refs/notes/*"
-          curl -fsSLO https://github.com/gh-tui-tools/git-gloss/raw/refs/heads/main/git-gloss
+          curl -fsSLO https://github.com/gh-tui-tools/git-gloss/raw/2df24b76a68e8da23d89ded422ede186acb532b0/git-gloss
+          echo "721cfb742b4985a4628bfb7aad02a3726517c30f52977a87934d54a9772ce89e  git-gloss" | sha256sum -c -
           bash ./git-gloss
           git push origin "refs/notes/*"
         env:
