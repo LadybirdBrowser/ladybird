@@ -1,0 +1,145 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<script>
+    // A sandboxed srcdoc or data: document holds what the initiator of its navigation gave it, which need not be the
+    // page around it. It must share the process of its supplier's sandboxed documents, not of that page's.
+    promiseTest(async () => {
+        const httpServer = httpTestServer();
+        let pages = 0;
+
+        const script = source => `<script>${source}<\/script>`;
+        const reporting = name =>
+            script(
+                `(top.opener ?? top).postMessage({ name: "${name}", processId: internals.webContentProcessId() }, "*");`
+            );
+        const dataUrl = html => `data:text/html,${encodeURIComponent(html)}`;
+        const iframeHtml = (attributes, sandbox) => {
+            const iframe = document.createElement("iframe");
+            if (sandbox !== undefined) iframe.setAttribute("sandbox", sandbox);
+            for (const [name, value] of Object.entries(attributes)) iframe.setAttribute(name, value);
+            return iframe.outerHTML;
+        };
+        const page = async (hostname, body) => {
+            const url = new URL(
+                await httpServer.createEcho("GET", `/supplier-page-${++pages}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body: `<!DOCTYPE html><body>${body}`,
+                })
+            );
+            url.hostname = hostname;
+            return url.href;
+        };
+        const reports = names =>
+            new Promise(resolve => {
+                const processIds = {};
+                addEventListener("message", function listener(event) {
+                    processIds[event.data.name] = event.data.processId;
+                    if (!names.every(name => name in processIds)) return;
+                    removeEventListener("message", listener);
+                    resolve(processIds);
+                });
+            });
+        const addIframe = url => {
+            const iframe = document.createElement("iframe");
+            iframe.src = url;
+            document.body.appendChild(iframe);
+            return iframe;
+        };
+        const victimPage = async frame => {
+            const hostname = uniqueLocalhostHostname("victim");
+            const message = await page(hostname, reporting("message"));
+            return page(hostname, iframeHtml({ src: message }, "allow-scripts") + frame);
+        };
+        const attackerPage = body => page(uniqueLocalhostHostname("attacker"), body);
+
+        // This page's own sandboxed document, whose process the ones that this page supplies below share.
+        const ownReport = reports(["own"]);
+        const ownIframe = document.createElement("iframe");
+        ownIframe.sandbox = "allow-scripts";
+        ownIframe.srcdoc = reporting("own");
+        document.body.appendChild(ownIframe);
+        const { own } = await ownReport;
+
+        {
+            const attacker = await attackerPage(
+                reporting("before") + script(`location = ${JSON.stringify(dataUrl(reporting("attacker")))};`)
+            );
+            const all = reports(["message", "before", "attacker"]);
+            const iframe = addIframe(await victimPage(iframeHtml({ src: attacker }, "allow-scripts")));
+            const { message, before, attacker: after } = await all;
+            println(`sandboxed iframe navigates itself to data:, shares the page's process: ${after === message}`);
+            println(`sandboxed iframe navigates itself to data:, stays in its process: ${after === before}`);
+            iframe.remove();
+        }
+        {
+            const nested = iframeHtml({ srcdoc: reporting("attacker") }, "allow-scripts");
+            const hostname = uniqueLocalhostHostname("attacker");
+            const attacker = await page(hostname, script(`location = ${JSON.stringify(dataUrl(nested))};`));
+            const reference = await page(hostname, iframeHtml({ srcdoc: reporting("reference") }, "allow-scripts"));
+            const all = reports(["message", "attacker", "reference"]);
+            const iframe = addIframe(await victimPage(iframeHtml({ src: attacker }) + iframeHtml({ src: reference })));
+            const { message, attacker: after, reference: attackersOwn } = await all;
+            println(`sandboxed srcdoc in a data: iframe, shares the page's process: ${after === message}`);
+            println(`sandboxed srcdoc in a data: iframe, shares its supplier's process: ${after === attackersOwn}`);
+            iframe.remove();
+        }
+        {
+            const child = await attackerPage(reporting("child"));
+            const loaded = reports(["message", "child"]);
+            const iframe = addIframe(await victimPage(iframeHtml({ src: child }, "allow-scripts")));
+            const { message } = await loaded;
+            const navigated = reports(["attacker"]);
+            iframe.contentWindow.frames[1].location = dataUrl(reporting("attacker"));
+            const { attacker: after } = await navigated;
+            println(`ancestor navigates a sandboxed iframe to data:, shares the page's process: ${after === message}`);
+            println(`ancestor navigates a sandboxed iframe to data:, shares its supplier's process: ${after === own}`);
+            iframe.remove();
+        }
+        {
+            const child = await attackerPage(reporting("child"));
+            const loaded = reports(["message", "child"]);
+            const iframe = addIframe(await victimPage(iframeHtml({ src: child })));
+            const { message } = await loaded;
+            const navigated = reports(["attacker"]);
+            const target = iframe.contentWindow.frames[1];
+            target.location = "about:blank";
+            let targetDocument = null;
+            while (!targetDocument) {
+                await timeout(10);
+                try {
+                    targetDocument = target.document;
+                } catch {}
+            }
+            targetDocument.body.innerHTML = iframeHtml({ srcdoc: reporting("attacker") }, "allow-scripts");
+            const { attacker: after } = await navigated;
+            println(`sandboxed srcdoc in an ancestor's about:blank, shares the page's process: ${after === message}`);
+            println(`sandboxed srcdoc in an ancestor's about:blank, shares its supplier's process: ${after === own}`);
+            iframe.remove();
+        }
+        {
+            const child = await attackerPage(reporting("child"));
+            const loaded = reports(["message", "child"]);
+            const popup = window.open(await victimPage(iframeHtml({ src: child }, "allow-scripts")));
+            const { message } = await loaded;
+            const navigated = reports(["attacker"]);
+            popup.frames[1].location = dataUrl(reporting("attacker"));
+            const { attacker: after } = await navigated;
+            println(`opener navigates a sandboxed iframe to data:, shares the page's process: ${after === message}`);
+            println(`opener navigates a sandboxed iframe to data:, shares its supplier's process: ${after === own}`);
+            popup.close();
+        }
+        {
+            const all = reports(["nested"]);
+            const iframe = addIframe(dataUrl(iframeHtml({ srcdoc: reporting("nested") }, "allow-scripts")));
+            const { nested } = await all;
+            println(
+                `sandboxed srcdoc in a local file's data: iframe, shares the file's process: ${nested === internals.webContentProcessId()}`
+            );
+            println(
+                `sandboxed srcdoc in a local file's data: iframe, shares its supplier's process: ${nested === own}`
+            );
+            iframe.remove();
+        }
+    });
+</script>

@@ -253,8 +253,12 @@ public:
     RefPtr<Extension> find_by_uuid(StringView uuid) const;
     // The extension whose files the URL names, if it is an extension URL of a loaded extension.
     RefPtr<Extension> extension_for_url(URL::URL const&) const;
+    // The loaded extension whose pages have the origin, if there is one.
+    RefPtr<Extension> extension_for_origin(URL::Origin const&) const;
 
 private:
+    RefPtr<Extension> find_by_scheme_and_host(StringView scheme, StringView host) const;
+
     FFI::ExtensionRegistry* m_registry { nullptr };
     Vector<NonnullRefPtr<Extension>> m_extensions;
 };

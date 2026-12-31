@@ -66,10 +66,10 @@ public:
     NonnullRefPtr<CanonicalSimilarOriginWindowAgent> obtain_similar_origin_window_agent(URL::Origin const&, bool requests_oac);
     RefPtr<CanonicalSimilarOriginWindowAgent> similar_origin_window_agent_for(URL::Origin const&) const;
 
-    // The process hosting this group's sandboxed documents of an origin, named by the serialized origin. It hosts no
-    // other documents of the origin, since a sandbox exists to keep its content away from them.
-    RefPtr<WebContentClient> process_hosting_sandboxed_documents_of_origin(String const&) const;
-    void set_process_hosting_sandboxed_documents_of_origin(String const&, WebContentClient&);
+    // The process hosting this group's sandboxed documents whose origins have the same precursor as the document's. It
+    // hosts no other documents of that origin, since a sandbox exists to keep its content away from them.
+    RefPtr<WebContentClient> process_hosting_sandboxed_documents_like(CanonicalDocument const&) const;
+    void register_process_hosting_sandboxed_document(CanonicalDocument const&, WebContentClient&);
 
 private:
     CanonicalBrowsingContextGroup() = default;
@@ -107,7 +107,7 @@ private:
     // https://html.spec.whatwg.org/multipage/document-sequences.html#historical-agent-cluster-key-map
     HashMap<URL::Origin, AgentClusterKey> m_historical_agent_cluster_key_map;
 
-    HashMap<String, WeakPtr<WebContentClient>> m_processes_hosting_sandboxed_documents;
+    HashMap<URL::Origin, WeakPtr<WebContentClient>> m_processes_hosting_sandboxed_documents;
 };
 
 }

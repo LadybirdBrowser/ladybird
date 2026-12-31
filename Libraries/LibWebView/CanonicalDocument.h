@@ -164,6 +164,12 @@ public:
     // the UI process.
     Optional<String> const& web_ui_host() const { return m_web_ui_host; }
 
+    // Whether the document has content, and an opaque origin because it is sandboxed. An about:blank document has no
+    // content, and only its initiator can script it.
+    bool is_sandboxed_with_content() const;
+    // The origin that supplied the content of such a document, if it is known.
+    Optional<URL::Origin> sandboxed_document_precursor() const;
+
     // Whether the browser made the document's content, as it does for an error page or the PDF viewer.
     bool is_the_browsers_own() const { return m_is_the_browsers_own; }
     void set_is_the_browsers_own() { m_is_the_browsers_own = true; }

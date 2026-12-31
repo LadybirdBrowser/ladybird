@@ -43,10 +43,10 @@
 namespace WebView {
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#read-ua-inline
-NavigationParams NavigationLoader::create_navigation_params_for_inline_content(URL::URL const& url, Web::HTML::SandboxingFlagSet sandboxing_flags) const
+NavigationParams NavigationLoader::create_navigation_params_for_inline_content(URL::URL const& url, Web::HTML::SandboxingFlagSet sandboxing_flags, Optional<URL::Origin> const& source_origin) const
 {
     // 1. Let origin be a new opaque origin.
-    auto origin = URL::Origin::create_opaque();
+    auto origin = URL::Origin::create_an_opaque_origin(source_origin);
 
     // 2. Let coop be a new opener policy.
     Web::HTML::OpenerPolicy coop;
@@ -106,7 +106,7 @@ NavigationLoader::DocumentToPlace NavigationLoader::choose_the_document(Web::HTM
     //        The inline content should indicate to the user the sort of error that occurred.
     if (content.has<Web::HTML::NavigationErrorPage>()) {
         m_document_content = move(content);
-        m_inline_document_params = create_navigation_params_for_inline_content(URL::about_error(), {});
+        m_inline_document_params = create_navigation_params_for_inline_content(URL::about_error(), {}, {});
         return { *m_inline_document_params, m_inline_document_params->origin, initiator_origin, true };
     }
 
@@ -119,7 +119,7 @@ NavigationLoader::DocumentToPlace NavigationLoader::choose_the_document(Web::HTM
 
     // NB: The viewer displays the PDF's final URL and keeps the target's sandboxing flags.
     m_document_content = Web::HTML::NavigationPDFViewer {};
-    m_inline_document_params = create_navigation_params_for_inline_content(fetched_navigation_params.response->url().value(), m_request.target_snapshot_params.sandboxing_flags);
+    m_inline_document_params = create_navigation_params_for_inline_content(fetched_navigation_params.response->url().value(), m_request.target_snapshot_params.sandboxing_flags, fetched_navigation_params.origin);
     // NB: The PDF viewer keeps the iframe element referrer policy and fetch timing of the navigation params.
     m_inline_document_params->iframe_element_referrer_policy = fetched_navigation_params.iframe_element_referrer_policy;
     m_inline_document_params->fetch_timing_info = fetched_navigation_params.fetch_timing_info;
