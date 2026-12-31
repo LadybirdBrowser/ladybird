@@ -12,7 +12,7 @@ while script runs, without ever reading the DOM.
 
 **The projection** (`projection.rs`) is the engine's copy of what style reads of the DOM: one row per element with its tag,
 namespace and id atoms, classes, states, the attribute values selectors read, its inline and presentational declaration
-blocks, and its links to its parent and siblings. The main thread writes it at mutation time (`CSS/StyleEngineInput.cpp`,
+blocks, and its links to its parent and siblings. The main thread writes it at mutation time (`arrivals.rs`, `dom_inputs.rs`,
 `projection_writes.rs`). Rows live in copy-on-write columns, so a generation of them is immutable plain data during a pass,
 and a fork of the engine shares every chunk it does not write.
 

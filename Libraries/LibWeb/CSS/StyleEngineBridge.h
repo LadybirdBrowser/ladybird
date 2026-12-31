@@ -37,8 +37,6 @@ using Layout::RustFFI::DocumentHost;
 // test there checks each declaration against its row.
 extern "C" {
 void style_engine_set_fold_id_and_class_name_case(DocumentHost const*, bool fold);
-void style_engine_mark_relation_only_style_node(DocumentHost const*, StyleNodeID node);
-void style_engine_set_element_unique_node_id(DocumentHost const*, StyleNodeID node, u64 unique_node_id);
 }
 
 }
@@ -67,9 +65,6 @@ public:
 
     void visit_edges(GC::Cell::Visitor&);
 
-    // The document's style node identities are minted here, without asking the engine, and the engine is told of each
-    // mint ahead of anything recorded about its node. Identity 0 is never minted; it means "no node".
-    StyleNodeID mint_style_node();
     Vector<StyleNodeID> take_elements_awaiting_preparation_for_style_computation();
 
     [[nodiscard]] bool has_starting_style_rules();

@@ -428,12 +428,6 @@ fn sampled_over(data: Option<&Arc<CustomPropertyStore>>, is_animation_overlay: b
     })
 }
 
-/// Mint the identity of the document itself.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_mint_style_node(host: &DocumentHost) -> u32 {
-    mint_style_nodes(host, 1).only().raw()
-}
-
 /// The host publishes the nodes' facts under the same identities it sends the engine.
 /// A shadow root can take its identity alone before any of its descendants arrive.
 pub(crate) fn mint_style_nodes(host: &DocumentHost, count: usize) -> MintedElements {

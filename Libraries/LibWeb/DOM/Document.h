@@ -289,12 +289,6 @@ public:
 
     void set_browsing_context(GC::Ptr<HTML::BrowsingContext>);
 
-    bool style_engine_tracks_tree() const { return m_document_core.style_engine_host; }
-    void ensure_style_engine_tracks_tree();
-
-    // The document's identity in the style mirror, which only names it as the root of the DOM child sequence.
-    void set_style_node_id(CSS::StyleNodeID);
-
     Page& page();
     Page const& page() const;
     GC::Ref<EventTarget> relevant_global_event_target() const { return m_relevant_global_event_target; }

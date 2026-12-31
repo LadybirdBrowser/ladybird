@@ -555,9 +555,9 @@ impl TimerMember {
     }
 }
 
-/// A field that holds the host of the style engine that tracks a document's tree, or null while none tracks it, laid out
-/// as the pointer C++ sees it as. C++ sets it as the engine starts tracking the tree, and the host lives as long as the
-/// document.
+/// A field that holds the host of the style engine that tracks a document's tree, or null while none tracks it, laid
+/// out as the pointer C++ sees it as. Rust sets it as the engine starts tracking the tree, and the host lives as long
+/// as the document.
 #[repr(transparent)]
 pub struct StyleEngineHostField(Cell<*const DocumentHost>);
 
@@ -2216,8 +2216,13 @@ impl DocumentCore {
         &self.style_scope_flags
     }
 
+    pub(crate) fn set_style_engine_host(&self, host: &'static DocumentHost) {
+        self.style_engine_host.0.set(host);
+    }
+
     pub fn style_engine_host(&self) -> Option<&DocumentHost> {
-        // SAFETY: C++ points the field at the host of the document's style engine, which lives as long as the document.
+        // SAFETY: set_style_engine_host() points the field at the host of the document's style engine, which lives as
+        //         long as the document.
         unsafe { self.style_engine_host.0.get().as_ref() }
     }
 

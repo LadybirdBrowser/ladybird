@@ -162,7 +162,7 @@ fn mint_elements(host: &DocumentHost, count: usize) -> MintedElements {
     // before any element or shadow root takes one of their identities.
     if !nodes.reused.is_empty() && host.host_tables().has_layout_arena() {
         for node in &nodes.reused {
-            crate::layout::tree_update_marks::render_state_clear_layout_tree_update_marks(host, node.raw());
+            crate::layout::tree_update_marks::render_state_clear_layout_tree_update_marks(host, *node);
         }
     }
     nodes

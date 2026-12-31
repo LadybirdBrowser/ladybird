@@ -46,7 +46,6 @@
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleSheetIdentifier.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
@@ -892,9 +891,6 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
         // A style or layout read between two rendering updates creates the animations that wait for the next one.
         if (!HTML::main_thread_event_loop().running_rendering_task())
             Animations::RustFFI::animations_document_note_style_read(this);
-        return false;
-    case RustFFI::DocumentLayoutStep::EnsureStyleEngineTracksTree:
-        ensure_style_engine_tracks_tree();
         return false;
     case RustFFI::DocumentLayoutStep::PrepareElementsForStyleComputation:
         style_computer().prepare_elements_for_style_computation();
@@ -1767,33 +1763,12 @@ void Document::set_browsing_context(GC::Ptr<HTML::BrowsingContext> browsing_cont
     auto had_browsing_context = this->browsing_context() != nullptr;
     m_document_core.browsing_context = browsing_context;
     if (browsing_context) {
-        ensure_style_engine_tracks_tree();
+        CSS::StyleEngineFFI::rust_css_track_document_tree(this);
         // NB: A document without a browsing context is cookie-averse, so the version index that lets document.cookie
         //     skip asking for unchanged cookies is requested once it first has one.
         if (!had_browsing_context)
             ensure_cookie_version_index(url(), url());
     }
-}
-
-void Document::set_style_node_id(CSS::StyleNodeID style_node_id)
-{
-    m_core.style_node_id = style_node_id;
-    // The identity may have named a node that has since left, and the layout arena keys layout tree update marks by
-    // identity alone, so the document starts with none.
-    if (m_layout_node_arena && style_node_id != 0)
-        Layout::RustFFI::render_state_clear_layout_tree_update_marks(m_layout_node_arena->host(), style_node_id.value());
-}
-
-void Document::ensure_style_engine_tracks_tree()
-{
-    // A document without a browsing context never updates style, so its tree is not tracked until the style of an
-    // element in it is asked for.
-    if (style_engine_tracks_tree())
-        return;
-    m_document_core.style_engine_host = style_computer().style_engine().host();
-    CSS::record_document_tree_tracked(*this);
-    for (auto* child = first_child(); child; child = child->next_sibling())
-        CSS::StyleEngineFFI::style_engine_record_subtree_connecting(child);
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-a-document
