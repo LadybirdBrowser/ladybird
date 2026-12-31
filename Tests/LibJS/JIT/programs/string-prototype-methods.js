@@ -632,3 +632,23 @@ try {
 } catch (error) {
     console.log(error.name);
 }
+
+function readAfterFlattening(string) {
+    const low = string.charCodeAt(1);
+    const unit = string.charCodeAt(2);
+    return low === 0xde03 && unit === 97 && string.codePointAt(0) === 0x1f603;
+}
+for (let i = 0; i < 256; ++i) {
+    if (!readAfterFlattening("😃a".repeat(512))) throw new Error("pair after flattening");
+}
+
+function readPossiblySplitPair(text, start, end) {
+    const part = text.slice(start, end);
+    return part.codePointAt(42);
+}
+const pairText = "ab".repeat(26) + "😃" + "z".repeat(60);
+if (pairText.indexOf("😃z") !== 52) throw new Error("flat input");
+for (let i = 0; i < 512; ++i) {
+    if (readPossiblySplitPair(pairText, 10, i & 1 ? 53 : 54) !== (i & 1 ? 0xd83d : 0x1f603))
+        throw new Error("code point crossing substring boundary");
+}

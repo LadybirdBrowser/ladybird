@@ -250,7 +250,7 @@ names every op.
 | CallArrayPush | Appends an element, growing the elements, preserving every register. Pushes of several values that do not fit call it for each, and so do stores at the length that do not fit. |
 | CallStoreHoleyElement | Stores an element below the length of the holey elements of an array that `BranchCondition::HoleFillableArray` established runs no code, growing the elements where they have no room for it (or making them a dictionary, where the store is sparse), and making them packed where it filled their last hole, preserving every register. |
 | **Strings and for-in** | |
-| StringLength, LoadStringCodeUnit | The length of a string, and a code unit of a readable string at an index in bounds, which the refinements of their branches establish. Strings never change. |
+| StringLength, LoadStringCodeUnit, LoadStringCodePoint | The length of a string, or a code unit or code point at an index in bounds. Reads return -1 if the storage requires a helper. Code points respect the logical length of a substring. Strings never change. |
 | SingleCharacterString | The VM's cached string for a Latin-1 code unit (refined below 256). |
 | StringOrder | Code unit order of two strings given their cell pointers. Returns -1, 0 or 1. |
 | StringsEqual | Equality or inequality of two strings. May compare their contents out of line through the runtime. |

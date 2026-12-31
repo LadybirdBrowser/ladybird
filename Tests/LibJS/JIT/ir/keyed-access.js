@@ -71,8 +71,8 @@ jit.compile(character);
 // CHECK: StringAddress
 // CHECK: StringLength
 // CHECK-NEXT: BranchIndexInBounds
-// CHECK: BranchResolvedString
 // CHECK: LoadStringCodeUnit
+// CHECK-NEXT: BranchInt32GreaterThanEquals
 // CHECK: SingleCharacterString
 // CHECK: CallIntrinsic StringCodeUnitAt
 // CHECK: CallIntrinsic StringFromWideCodeUnit
