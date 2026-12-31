@@ -584,7 +584,6 @@ class PerformanceNavigationTiming;
 
 namespace Web::NotificationsAPI {
 
-class Notification;
 struct NotificationData;
 
 }

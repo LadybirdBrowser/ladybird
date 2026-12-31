@@ -7,37 +7,45 @@
 
 //! Notification, https://notifications.spec.whatwg.org/#notifications
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{ConsoleLogLevel, Gc, GcRefCell, Realm, Trace, Utf16View, Value, Vm};
+use libfetch_rust::infrastructure::http::request::{CredentialsMode, Destination, Mode};
+use libgfx_rust::image_frame::ImageFrameHandle;
+use libjs_rust::api::{CellRoot, ConsoleLogLevel, Gc, GcRefCell, Realm, Trace, Utf16View, Value, Vm};
 use liburl_rust::origin::Origin;
 use liburl_rust::url::ExcludeFragment;
-use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
+use liburl_rust::{BasicParseOptions, Url, basic_parse};
 
 use crate::bindings::callback::CallbackFunction;
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::FrozenArray;
 use crate::bindings::conversions::{EnumerationValue, UsvString, WorldArrays, enumeration_value_to_js};
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, current_settings_object, relevant_settings_object,
 };
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::{CppWindow, is_service_worker_global_scope, window_from_global_object};
-use crate::bindings::interface::{
-    InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
-};
+use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::CppDocument;
 use crate::dom::event::Event;
+use crate::fetch::fetching::{
+    BodyIntent, FetchAlgorithms, ProcessResponseConsumeBody, ProcessResponseConsumeBodySteps, UseParallelQueue, fetch,
+};
+use crate::fetch::infrastructure::fetch_controller::CppFetchController;
+use crate::fetch::infrastructure::http::requests::{InfrastructureRequest, materialize};
+use crate::fetch::infrastructure::http::response_view::CppResponseView;
+use crate::fetch::infrastructure::http::responses::BodyBytes;
+use crate::html::fetch_client::FetchClient;
 use crate::html::structured_serialize::{structured_deserialize_for_storage, structured_serialize_for_storage};
 use crate::notifications_api::notification_permission::get_the_notifications_permission_state;
+use crate::page::platform_image::{decode_first_frame, scale_down_to_fit};
 use crate::page::state::{PageState, PageStateRef};
 use crate::permissions::permissions::PermissionName;
 use crate::permissions_api::permission_status::PermissionState;
@@ -45,17 +53,11 @@ use crate::permissions_api::permissions::{DeviceIsNamed, request_permission_to_u
 use crate::platform::timer::CppTimer;
 
 unsafe extern "C" {
-    fn web_notifications_api_fetch_icon(
-        notification: *mut c_void,
-        settings_object: *mut c_void,
-        url: &RustUrl,
-    ) -> *mut c_void;
-    fn web_notifications_api_stop_icon_fetch(icon: *mut c_void);
     fn web_notifications_api_show_notification(
         window: *mut c_void,
         notification_id: u64,
         data: &NotificationDataAbi,
-        icon: *mut c_void,
+        icon: *const c_void,
     );
     fn web_notifications_api_request_close_notification(window: *mut c_void, notification_id: u64);
     fn web_notifications_api_abandon_notification(window: *mut c_void, notification_id: u64);
@@ -214,7 +216,9 @@ pub(crate) struct Notification {
     pub(crate) id: Cell<u64>,
 
     // https://notifications.spec.whatwg.org/#icon-resource
-    icon: GcRefCell<Option<CppCell>>,
+    #[gc(untraced)]
+    icon: RefCell<Option<ImageFrameHandle>>,
+    icon_fetch: GcRefCell<Option<CppFetchController>>,
     // Bounds the wait for the icon: Past it, the notification shows without one.
     fetch_timeout: GcRefCell<Option<CppTimer>>,
 }
@@ -238,6 +242,9 @@ impl Wrappable for Notification {
 
 // The longest a notification waits for its icon before it shows without one.
 const ICON_FETCH_TIMEOUT_MS: u64 = 5_000;
+
+// The longest side an icon is sent to the platform at; both desktop platforms show icons smaller than this.
+const ICON_MAXIMUM_SIDE: i32 = 128;
 
 fn parse_url(url: &UsvString, base_url: &Url) -> Option<Url> {
     basic_parse(url.units(), BasicParseOptions::new().base_url(base_url))
@@ -332,7 +339,8 @@ impl Notification {
             window: window_from_global_object(relevant_global_object),
             state: Cell::new(State::Idle),
             id: Cell::new(0),
-            icon: GcRefCell::new(None),
+            icon: RefCell::default(),
+            icon_fetch: GcRefCell::new(None),
             fetch_timeout: GcRefCell::new(None),
         });
         this_notification.event_target.set_owner(this_notification);
@@ -546,10 +554,7 @@ impl Notification {
         // AD-HOC: The wait for the fetch is bounded: An icon that hasn't arrived after a few seconds isn't worth holding
         //         the notification back for, so it then shows without one.
         let fetch_timeout = CppTimer::create_single_shot(vm, ICON_FETCH_TIMEOUT_MS, this, |vm, this| {
-            if let Some(icon) = &*this.icon.borrow() {
-                // SAFETY: The icon is live.
-                unsafe { web_notifications_api_stop_icon_fetch(icon.as_ptr()) };
-            }
+            this.stop_icon_fetch(vm);
             Self::display(this, vm);
         });
         *this.fetch_timeout.borrow_mut(vm) = Some(fetch_timeout);
@@ -579,16 +584,7 @@ impl Notification {
             return;
         };
         let settings = relevant_settings_object(this.realm.global_object());
-        // SAFETY: The cell and the settings object are live, the URL is lent for the call, and LibWeb returns a live
-        //         icon.
-        let icon = unsafe {
-            CppCell::from_raw(web_notifications_api_fetch_icon(
-                cell_into_abi(this),
-                settings.as_ptr(),
-                &RustUrl::from_url(icon_url),
-            ))
-        };
-        *this.icon.borrow_mut(vm) = Some(icon);
+        Self::fetch_icon(this, vm, icon_url, &settings);
 
         // 3. If the notification platform supports badges and notification's badge URL is set, then fetch a notification
         //    resource given notification, notification's badge URL, settings, and the following step given a resource
@@ -599,6 +595,41 @@ impl Notification {
         //    actions: if entry's icon URL is non-null, then fetch a notification resource given notification, entry's
         //    icon URL, settings, and the following step given a resource resource: set entry's icon resource to resource.
         // NB: A non-persistent notification has no actions.
+    }
+
+    // https://notifications.spec.whatwg.org/#fetch-a-notification-resource
+    fn fetch_icon(this: Ref<Self>, vm: &Vm, url: &Url, settings: &CppEnvironmentSettingsObject) {
+        // 1. Let request be a new request whose URL is url, client is settings, destination is "image", mode is
+        //    "no-cors", and credentials mode is "include".
+        let mut request = InfrastructureRequest::new(url.clone());
+        request.client = Some(FetchClient::SettingsObject(settings.clone()));
+        request.destination = Some(Destination::Image);
+        request.mode = Mode::NoCors;
+        request.credentials_mode = CredentialsMode::Include;
+
+        // 2. If settings is null, then set request's origin to notification's origin, request's referrer to
+        //    "no-referrer", and request's service-workers mode to "none".
+        // NB: A page's notification always has its settings object.
+
+        // 3. Fetch request with useParallelQueue set to true and processResponseConsumeBody set to the following steps
+        //    given a response response and null, failure, or a byte sequence bytes:
+        let controller = fetch(
+            settings,
+            &materialize(&request),
+            &FetchAlgorithms {
+                process_response_consume_body: Some(ProcessResponseConsumeBodySteps::new(vm, IconFetch(this))),
+                ..FetchAlgorithms::new(BodyIntent::ConsumeForCallback)
+            },
+            UseParallelQueue::Yes,
+        );
+        *this.icon_fetch.borrow_mut(vm) = Some(controller);
+    }
+
+    fn stop_icon_fetch(&self, vm: &Vm) {
+        let controller = self.icon_fetch.borrow_mut(vm).take();
+        if let Some(controller) = controller {
+            controller.stop();
+        }
     }
 
     // Steps 3 to 8 of https://notifications.spec.whatwg.org/#notification-show-steps
@@ -645,11 +676,8 @@ impl Notification {
             require_interaction: notification.require_interaction_preference,
             renotify: notification.renotify_preference,
         };
-        let icon = this
-            .icon
-            .borrow()
-            .as_ref()
-            .map_or(core::ptr::null_mut(), CppCell::as_ptr);
+        let icon = this.icon.take();
+        let icon = icon.as_ref().map_or(core::ptr::null(), ImageFrameHandle::as_raw);
         // SAFETY: The window and the icon are live, and the strings are lent for the call.
         unsafe { web_notifications_api_show_notification(this.window().as_ptr(), this.id.get(), &data, icon) };
 
@@ -678,10 +706,7 @@ impl Notification {
             if let Some(fetch_timeout) = self.fetch_timeout.borrow_mut(vm).take() {
                 fetch_timeout.stop();
             }
-            if let Some(icon) = &*self.icon.borrow() {
-                // SAFETY: The icon is live.
-                unsafe { web_notifications_api_stop_icon_fetch(icon.as_ptr()) };
-            }
+            self.stop_icon_fetch(vm);
             self.page().unregister_notification(vm, self.id.get());
             return;
         }
@@ -1036,24 +1061,43 @@ impl Notification {
     }
 }
 
-/// Whether the notification still waits for its icon.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_notifications_api_is_pending(notification: &InterfaceCell) -> bool {
-    notification.object::<Notification>().state.get() == State::Pending
-}
+/// The steps that process the response with the icon of the notification.
+#[derive(Trace)]
+struct IconFetch(Ref<Notification>);
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_notifications_api_icon_bytes_arrived(notification: &InterfaceCell) {
-    let notification = notification.object::<Notification>();
-    if let Some(fetch_timeout) = &*notification.fetch_timeout.borrow() {
-        fetch_timeout.stop();
+impl ProcessResponseConsumeBody for IconFetch {
+    fn process_response(&self, vm: &Vm, _: &CppResponseView, body_bytes: BodyBytes<'_>) {
+        let notification = self.0;
+        *notification.icon_fetch.borrow_mut(vm) = None;
+        // The bytes are here, so the wait is no longer on the network: Decoding them finishes on its own, however long
+        // a busy machine takes over it.
+        if let Some(fetch_timeout) = &*notification.fetch_timeout.borrow() {
+            fetch_timeout.stop();
+        }
+
+        // 1. If bytes is null or failure, then return.
+        // AD-HOC: The show steps wait on this fetch, so an absent resource is reported as such, rather than left for
+        //         the timeout to notice.
+        let Some(bytes) = body_bytes.byte_sequence() else {
+            Notification::fetch_steps_done(notification, vm);
+            return;
+        };
+
+        // 2. Attempt to decode bytes as an image.
+        // 3. If the image format is supported, then run processResource given the decoded image.
+        // NB: The decoder answers from outside the heap's view, so the notification is rooted for the wait. An answer
+        //     for a notification that's gone in the meantime is dropped.
+        let notification = CellRoot::new(notification);
+        decode_first_frame(bytes, move |frame| {
+            let notification = notification.cell();
+            if notification.state.get() != State::Pending {
+                return;
+            }
+            let settings = relevant_settings_object(notification.realm.global_object());
+            // Without a compositor to scale with, the platform gets the icon as it came.
+            let icon = frame.map(|frame| scale_down_to_fit(&settings, &frame, ICON_MAXIMUM_SIDE).unwrap_or(frame));
+            notification.icon.replace(icon);
+            Notification::fetch_steps_done(notification, Vm::of_this_thread());
+        });
     }
-}
-
-/// The icon resource is set, or there is none.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_notifications_api_icon_fetched(notification: &InterfaceCell) {
-    let vm = notification.vm();
-    let notification = notification.object::<Notification>();
-    Notification::fetch_steps_done(notification, vm);
 }

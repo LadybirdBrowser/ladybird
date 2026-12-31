@@ -14,6 +14,7 @@ mod notifications;
 pub(crate) mod page;
 pub(crate) mod page_client;
 mod pickers;
+pub(crate) mod platform_image;
 pub(crate) mod pointers;
 pub(crate) mod state;
 pub(crate) mod text_services;
