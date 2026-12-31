@@ -69,6 +69,21 @@
         };
         window.take = error => lines.push(`  the page was given an error of ${realmOf(error)}`);
 
+        customElements.define(
+            "x-other",
+            class extends HTMLElement {
+                constructor() {
+                    super();
+                    return document.createElement("p");
+                }
+            }
+        );
+        addEventListener("error", event => {
+            if (!event.isTrusted) return;
+            const inExtension = event.filename.includes(location.search.slice(1));
+            lines.push(`  the event names ${inExtension ? "a" : "no"} file of the extension`);
+        });
+
         document.addEventListener("case", () => lines.push(text()));
         document.addEventListener("line", () => lines.push(`  ${text()}`));
         document.addEventListener("dispatch", () => {
