@@ -85,6 +85,45 @@ impl TreeChange<'_, '_> {
     }
 }
 
+/// Notes whether the tree is being changed, for a debug build to check that no entry point makes a [`MayRunScript`]
+/// meanwhile. One does where a call into C++ that is said not to run script can run it after all, which types can't see.
+#[cfg(debug_assertions)]
+mod running_change {
+    use std::cell::Cell;
+
+    thread_local! {
+        static TREE_IS_CHANGING: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(super) fn begin() {
+        assert!(!TREE_IS_CHANGING.replace(true), "the tree is being changed already");
+    }
+
+    pub(super) fn end() {
+        TREE_IS_CHANGING.set(false);
+    }
+
+    #[track_caller]
+    pub(super) fn assert_none() {
+        assert!(
+            !TREE_IS_CHANGING.get(),
+            "a call that may run script came while the tree is being changed"
+        );
+    }
+}
+
+#[cfg(not(debug_assertions))]
+mod running_change {
+    #[inline(always)]
+    pub(super) fn begin() {}
+
+    #[inline(always)]
+    pub(super) fn end() {}
+
+    #[inline(always)]
+    pub(super) fn assert_none() {}
+}
+
 impl<'host> MayRunScript<'host> {
     /// See [`MainThread::for_test`].
     #[cfg(test)]
@@ -106,7 +145,9 @@ impl<'host> MayRunScript<'host> {
                     owed_steps: Vec::new(),
                     nodes_of_owed_steps: nodes.reborrow(),
                 };
+                running_change::begin();
                 let result = change(&mut tree);
+                running_change::end();
                 let owed_steps = tree.owed_steps;
                 if !owed_steps.is_empty() {
                     self.run_owed_steps(owed_steps, nodes);
@@ -329,6 +370,7 @@ pub(crate) unsafe fn script_from_ffi_entry<'host>(
     entry: &impl FfiEntry,
     host: &'host DocumentHost,
 ) -> MayRunScript<'host> {
+    running_change::assert_none();
     MayRunScript {
         // SAFETY: Guaranteed by the caller.
         main_thread: unsafe { from_ffi_entry(entry, host) },
@@ -341,6 +383,7 @@ pub(crate) unsafe fn script_from_ffi_entry<'host>(
 ///
 /// As for [`script_from_ffi_entry`].
 pub(crate) unsafe fn script_from_hostless_ffi_entry(entry: &impl FfiEntry) -> MayRunScript<'static> {
+    running_change::assert_none();
     MayRunScript {
         // SAFETY: Guaranteed by the caller.
         main_thread: unsafe { from_hostless_ffi_entry(entry) },
@@ -371,6 +414,7 @@ impl MayRunScript<'static> {
     /// The token of a call that the bindings make with `on_main_thread`, which reaches no document host.
     #[inline(always)]
     pub(crate) fn of(on_main_thread: impl OnMainThread) -> Self {
+        running_change::assert_none();
         Self {
             main_thread: MainThread::of(on_main_thread),
         }
@@ -381,6 +425,7 @@ impl<'host> MayRunScript<'host> {
     /// The token of a call that the bindings make with `on_main_thread` for the document of `host`.
     #[inline(always)]
     pub(crate) fn of_host(on_main_thread: impl OnMainThread, host: &'host DocumentHost) -> Self {
+        running_change::assert_none();
         Self {
             main_thread: MainThread::of_host(on_main_thread, host),
         }
