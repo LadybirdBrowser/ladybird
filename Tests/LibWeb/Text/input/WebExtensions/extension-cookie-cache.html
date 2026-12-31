@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const extension = JSON.parse(await internals.loadTestExtension("cookies"));
+        try {
+            const reader = document.createElement("iframe");
+            reader.src = await httpTestServer().createEcho("GET", "/reader", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: "<!DOCTYPE html>",
+            });
+            const loaded = new Promise(resolve => reader.onload = resolve);
+            document.body.append(reader);
+            await loaded;
+
+            const frame = document.createElement("iframe");
+            const message = key => new Promise(resolve => {
+                addEventListener("message", function listener(event) {
+                    if (event.source !== frame.contentWindow || !(key in event.data)) return;
+                    removeEventListener("message", listener);
+                    resolve(event.data[key]);
+                });
+            });
+            const ready = message("ready");
+            frame.src = `moz-extension://${extension.uuid}/cookies-page.html`;
+            document.body.append(frame);
+            await ready;
+            const name = "extension" + uniqueID();
+            const details = { name, url: "http://api.shared.localhost/", domain: "shared.localhost", path: "/", value: "1" };
+            const visible = () => reader.contentDocument.cookie.split("; ").includes(name + "=1");
+            println("before: " + visible());
+            const result = message("id");
+            frame.contentWindow.postMessage({ id: 1, call: "set", details, extra: [] }, "*");
+            await result;
+            println("after: " + visible());
+            document.cookie = name + "=; Domain=shared.localhost; Path=/; Max-Age=0";
+        } finally {
+            await internals.unloadExtension(extension.id);
+        }
+    });
+</script>

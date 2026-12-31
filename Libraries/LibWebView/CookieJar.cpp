@@ -911,10 +911,17 @@ void CookieJar::TransientStorage::send_cookie_changed_notifications(ReadonlySpan
             return IterationDecision::Continue;
 
         auto retrieval_host_canonical = HTTP::Cookie::canonicalize_domain(view.url());
+
+        HashTable<String> changed_domains;
+        if (inform_web_view_about_changed_domains) {
+            for (auto const& cookie : cookies)
+                changed_domains.set(cookie.value.domain);
+            view.invalidate_document_cookie_versions(changed_domains);
+        }
+
         if (!retrieval_host_canonical.has_value())
             return IterationDecision::Continue;
 
-        HashTable<String> changed_domains;
         Vector<HTTP::Cookie::Cookie> page_cookies;
         Vector<HTTP::Cookie::Cookie> host_cookies;
 
@@ -925,9 +932,6 @@ void CookieJar::TransientStorage::send_cookie_changed_notifications(ReadonlySpan
         }
 
         for (auto const& cookie : cookies) {
-            if (inform_web_view_about_changed_domains)
-                changed_domains.set(cookie.value.domain);
-
             // NB: Changes go to the view's top-level document, a first-party context for its URL, which never sees the
             //     cookies set in third-party contexts. A document whose origin is opaque or not that of the URL gets
             //     none, as the URL's cookies are not its own.
@@ -942,7 +946,7 @@ void CookieJar::TransientStorage::send_cookie_changed_notifications(ReadonlySpan
             }
         }
 
-        view.notify_cookies_changed(changed_domains, page_cookies, host_cookies);
+        view.notify_cookies_changed(page_cookies, host_cookies);
         return IterationDecision::Continue;
     });
 }

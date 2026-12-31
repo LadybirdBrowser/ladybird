@@ -1,0 +1,6 @@
+before: none
+opener: local=1
+frame in about:blank: local=1
+remote: true
+before: none
+cross-site frame: remote=1

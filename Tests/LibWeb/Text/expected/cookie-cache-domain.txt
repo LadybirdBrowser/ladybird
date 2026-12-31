@@ -1,0 +1,9 @@
+set: none -> one
+change: one -> two
+delete: two -> none
+host-only parent: none -> none
+worker: none -> worker
+frame: worker -> frame
+popup: frame -> popup
+similar ending: false
+changes: one, two, deleted, worker, frame, popup, deleted

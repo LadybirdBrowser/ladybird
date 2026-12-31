@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const blank = window.open("about:blank");
+        const child = blank.document.createElement("iframe");
+        child.src = await server.createEcho("GET", "/child", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html>",
+        });
+        const loaded = new Promise(resolve => child.onload = resolve);
+        blank.document.body.append(child);
+        await loaded;
+        await child.contentWindow.cookieStore.get("local");
+        println("before: " + (child.contentDocument.cookie || "none"));
+        document.cookie = "local=1; Path=/";
+        println("opener: " + document.cookie);
+        println("frame in about:blank: " + (child.contentDocument.cookie || "none"));
+        blank.close();
+
+        const domain = uniqueLocalhostHostname("remote");
+        const url = new URL(await server.createEcho("GET", "/remote", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<script>
+                onmessage = () => parent.postMessage(document.cookie || "none", "*");
+            <\/script>`,
+        }));
+        url.hostname = "auth." + domain;
+        const frame = document.createElement("iframe");
+        const ready = new Promise(resolve => frame.onload = resolve);
+        frame.src = url;
+        document.body.append(frame);
+        await ready;
+        println("remote: " + (remoteFrameCount() > 0));
+        const read = () => new Promise(resolve => {
+            addEventListener("message", event => resolve(event.data), { once: true });
+            frame.contentWindow.postMessage("read", "*");
+        });
+        const writer = new URL(await server.createEcho("GET", "/set", {
+            status: 200,
+            headers: { "Set-Cookie": "remote=1; SameSite=None; Secure; Path=/; Domain=" + domain },
+        }));
+        writer.hostname = "api." + domain;
+        println("before: " + await read());
+        await fetch(writer, { mode: "no-cors", credentials: "include" });
+        println("cross-site frame: " + await read());
+    });
+</script>

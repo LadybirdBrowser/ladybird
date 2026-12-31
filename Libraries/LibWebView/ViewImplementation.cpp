@@ -3015,13 +3015,16 @@ void ViewImplementation::send_tab_state(WebContentPage& page)
     page.async_set_has_picture_in_picture_support(Application::the().supports_picture_in_picture());
 }
 
-void ViewImplementation::notify_cookies_changed(HashTable<String> const& changed_domains, ReadonlySpan<HTTP::Cookie::Cookie> page_cookies, ReadonlySpan<HTTP::Cookie::Cookie> host_cookies)
+void ViewImplementation::invalidate_document_cookie_versions(HashTable<String> const& changed_domains)
 {
-    for (auto const& domain : changed_domains) {
-        if (auto document_index = m_document_cookie_version_indices.get(domain); document_index.has_value())
-            Core::increment_shared_version(m_document_cookie_version_buffer, *document_index);
+    for (auto const& [host, index] : m_document_cookie_version_indices) {
+        if (any_of(changed_domains, [&](auto const& domain) { return HTTP::Cookie::domain_matches(host, domain); }))
+            Core::increment_shared_version(m_document_cookie_version_buffer, index);
     }
+}
 
+void ViewImplementation::notify_cookies_changed(ReadonlySpan<HTTP::Cookie::Cookie> page_cookies, ReadonlySpan<HTTP::Cookie::Cookie> host_cookies)
+{
     if (!page_cookies.is_empty())
         page().async_cookies_changed(traversable().active_document().id(), page_cookies);
     if (m_on_host_cookie_change)

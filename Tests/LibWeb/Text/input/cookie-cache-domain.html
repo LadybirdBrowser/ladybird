@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const name = "domain" + uniqueID();
+        const domain = location.hostname.split(".").slice(1).join(".");
+        const api = "api." + domain;
+        const reader = document.createElement("iframe");
+        reader.src = await server.createEcho("GET", "/reader-frame", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html>",
+        });
+        const loaded = new Promise(resolve => reader.onload = resolve);
+        document.body.append(reader);
+        await loaded;
+        await reader.contentWindow.cookieStore.get(name);
+        const value = () => {
+            const read = doc => doc.cookie.split("; ").find(pair => pair.startsWith(name + "="))?.split("=")[1] ?? "none";
+            const page = read(document);
+            const child = read(reader.contentDocument);
+            return page === child ? page : page + " (frame: " + child + ")";
+        };
+        const onHost = (url, host) => {
+            const result = new URL(url);
+            result.hostname = host;
+            return result.href;
+        };
+        const response = async (label, attributes, host = api) =>
+            onHost(await server.createEcho("GET", "/" + label, {
+                status: 200,
+                headers: {
+                    "Access-Control-Allow-Origin": location.origin,
+                    "Access-Control-Allow-Credentials": "true",
+                    "Cache-Control": "no-store",
+                    "Set-Cookie": name + "=" + attributes + "; Path=/",
+                },
+            }), host);
+        const changes = [];
+        cookieStore.onchange = event => {
+            for (const cookie of event.changed)
+                if (cookie.name === name) changes.push(cookie.value);
+            for (const cookie of event.deleted)
+                if (cookie.name === name) changes.push("deleted");
+        };
+
+        const scope = "; Domain=" + domain;
+        for (const [label, attributes] of [["set", "one"], ["change", "two"], ["delete", "two; Max-Age=0"]]) {
+            const url = await response(label, attributes + scope);
+            const before = value();
+            await fetch(url, { credentials: "include" });
+            println(label + ": " + before + " -> " + value());
+        }
+        const parentURL = await response("parent", "parent", domain);
+        const beforeParent = value();
+        await fetch(parentURL, { credentials: "include" });
+        println("host-only parent: " + beforeParent + " -> " + value());
+
+        const workerURL = await response("worker", "worker" + scope);
+        const worker = new Worker(URL.createObjectURL(new Blob([
+            'onmessage = async event => { await fetch(event.data, { credentials: "include" }); postMessage("done"); };',
+        ], { type: "text/javascript" })));
+        const beforeWorker = value();
+        await new Promise(resolve => {
+            worker.onmessage = resolve;
+            worker.postMessage(workerURL);
+        });
+        worker.terminate();
+        println("worker: " + beforeWorker + " -> " + value());
+
+        const writer = await server.createEcho("GET", "/writer", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<script>
+                document.cookie = "${name}=" + location.hash.slice(1) + "${scope}; Path=/";
+                (opener ?? parent).postMessage(document.cookie, "*");
+            <\/script>`,
+        });
+        const frame = document.createElement("iframe");
+        for (const label of ["frame", "popup"]) {
+            const url = onHost(writer, api) + "#" + label;
+            const written = new Promise(resolve => addEventListener("message", resolve, { once: true }));
+            const before = value();
+            let popup;
+            if (label === "frame") {
+                frame.src = url;
+                document.body.append(frame);
+            } else {
+                popup = window.open(url);
+            }
+            await written;
+            println(label + ": " + before + " -> " + value());
+            popup?.close();
+        }
+        frame.remove();
+
+        const unrelatedURL = await server.createEcho("GET", "/reader", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<script>opener.postMessage(document.cookie.includes("${name}="), "*");<\/script>`,
+        });
+        const read = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const unrelated = window.open(onHost(unrelatedURL, "not" + domain));
+        println("similar ending: " + await read);
+        unrelated.close();
+
+        document.cookie = name + "=; Path=/; Max-Age=0" + scope;
+        await waitForCondition(() => changes.at(-1) === "deleted" && changes.includes("popup"));
+        println("changes: " + changes.join(", "));
+    });
+</script>
