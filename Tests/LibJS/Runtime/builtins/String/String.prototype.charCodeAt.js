@@ -50,3 +50,15 @@ test("accessing individual code units of concatenated strings", () => {
     expect(string.charCodeAt(0)).toBe(97);
     expect(string.charCodeAt(string.length - 1)).toBe(98);
 });
+
+test("read both widths of inline JSON strings", () => {
+    for (const expected of ["Alice", "André", "Ë".repeat(12), "星é", "ää\u0000😀", "😀a\ud800b"]) {
+        const string = JSON.parse(JSON.stringify(expected));
+        for (let i = 0; i < expected.length; ++i) {
+            expect(string.charCodeAt(i)).toBe(expected.charCodeAt(i));
+            expect(string.codePointAt(i)).toBe(expected.codePointAt(i));
+            expect(string[i]).toBe(expected[i]);
+        }
+        expect(string[expected.length]).toBeUndefined();
+    }
+});

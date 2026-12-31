@@ -1164,10 +1164,10 @@ impl PrimitiveString {
             0 => DeferredKind::None,
             1 => DeferredKind::Rope,
             2 => DeferredKind::Substring,
-            3 => DeferredKind::Inline,
-            4 => DeferredKind::InlineLatin1,
-            5 => DeferredKind::InlineUtf16,
-            6 => DeferredKind::Repeated,
+            3 => DeferredKind::Repeated,
+            4 => DeferredKind::Inline,
+            5 => DeferredKind::InlineLatin1,
+            6 => DeferredKind::InlineUtf16,
             _ => unreachable!("a string has a valid deferred kind"),
         }
     }
