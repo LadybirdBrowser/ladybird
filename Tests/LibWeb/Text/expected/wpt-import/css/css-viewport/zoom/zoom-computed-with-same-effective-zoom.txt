@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Blockification doesn't affect zoom
+Pass	Inherited zoom updates when parent's computed but not effective zoom changes
