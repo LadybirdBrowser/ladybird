@@ -210,3 +210,19 @@ jit.compile(unchanged);
 // CHECK-COUNT-0: CallIntrinsic StringPrototype
 
 console.log(unchanged("abc"));
+
+function sliceLast(string) {
+    return string.slice(-1);
+}
+jit.prepare(sliceLast);
+for (let i = 0; i < 10; ++i) sliceLast("abc");
+jit.compile(sliceLast);
+
+// CHECK-FUNCTION: sliceLast
+// CHECK-PASS: graph building
+// CHECK: BranchIndexInBounds
+// CHECK: LoadStringCodeUnit
+// CHECK: SingleCharacterString
+// CHECK-COUNT-0: CallIntrinsic StringPrototypeSlice
+
+console.log(sliceLast("abc"), sliceLast(""), sliceLast("雪"));
