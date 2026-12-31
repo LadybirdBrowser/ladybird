@@ -321,6 +321,27 @@ impl Utf16View<'_> {
         result.into_utf16_string()
     }
 
+    /// Remove every occurrence of a code unit, returning None on a miss.
+    pub fn remove_code_unit(self, unit: u16) -> Option<Utf16String> {
+        let first = self.find_code_unit(unit)?;
+        let mut result = match self {
+            Self::Latin1(_) => Utf16StringBuilder::with_capacity(self.len() - 1),
+            Self::Utf16(_) => Utf16StringBuilder::wide(self.len() - 1),
+        };
+        // SAFETY: Both cases pass the input and output in the same code unit width.
+        let length = unsafe {
+            match (self, result.spare()) {
+                (Self::Latin1(input), Spare::Latin1(output)) => {
+                    copy_without::<u8, 64>(input, output, first, unit as u8)
+                }
+                (Self::Utf16(input), Spare::Utf16(output)) => copy_without::<u16, 32>(input, output, first, unit),
+                _ => unreachable!(),
+            }
+        };
+        result.length = length as u32;
+        Some(result.into_utf16_string())
+    }
+
     /// Replace all occurrences of one code unit, returning None if nothing changes.
     pub fn replace_code_unit(self, from: u16, to: u16) -> Option<Utf16String> {
         if from == to {
@@ -556,6 +577,46 @@ impl Utf16StringBuilder {
     }
 }
 
+/// # Safety
+///
+/// T must be u8 or u16.
+unsafe fn copy_without<T: Copy + Eq, const N: usize>(
+    input: &[T],
+    output: &mut [MaybeUninit<T>],
+    first: usize,
+    excluded: T,
+) -> usize {
+    output[..first].write_copy_of_slice(&input[..first]);
+    let input = &input[first + 1..];
+    let output = &mut output[first..][..input.len()];
+    #[cfg(target_arch = "x86_64")]
+    let shuffle = is_x86_feature_detected!("ssse3") && is_x86_feature_detected!("popcnt");
+    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+    let shuffle = true;
+    #[cfg(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
+    ))]
+    let (mut written, input) = if shuffle && input.len() >= N {
+        let (blocks, tail) = input.as_chunks::<N>();
+        // SAFETY: The instructions are available, T is u8 or u16 and the
+        // destination holds the entire unfiltered input.
+        (unsafe { crate::utf16_pack::compact(blocks, output, excluded) }, tail)
+    } else {
+        (0, input)
+    };
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
+    )))]
+    let mut written = 0;
+    for &unit in input {
+        output[written].write(unit);
+        written += usize::from(unit != excluded);
+    }
+    first + written
+}
+
 #[cfg(all(test, ladybird_links_ak))]
 mod tests {
     use super::*;
@@ -585,6 +646,34 @@ mod tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn remove_units_at_every_shuffle_position() {
+        for mask in 0..256 {
+            let bytes: Vec<_> = (0..259)
+                .map(|i| {
+                    if i == 0 || (mask & (1 << ((i - 1) % 8))) != 0 {
+                        0xff
+                    } else {
+                        (i % 251) as u8
+                    }
+                })
+                .collect();
+            let units: Vec<_> = bytes
+                .iter()
+                .map(|&byte| if byte == 0xff { 0xd840 } else { u16::from(byte) + 0x400 })
+                .collect();
+            for (input, excluded) in [(Utf16View::Latin1(&bytes), 0xff), (Utf16View::Utf16(&units), 0xd840)] {
+                let result = input.remove_code_unit(excluded).unwrap();
+                let expected: Vec<_> = (0..input.len())
+                    .map(|i| input.unit(i))
+                    .filter(|&unit| unit != excluded)
+                    .collect();
+                assert_eq!(result.to_utf16().as_ref(), expected);
+                assert!(input.remove_code_unit(0xdbff).is_none());
             }
         }
     }

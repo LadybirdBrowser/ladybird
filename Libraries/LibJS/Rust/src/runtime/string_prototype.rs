@@ -1642,16 +1642,19 @@ impl StringPrototype {
         // 7. Let searchLength be the length of searchString.
         let search_length = search_string.length_in_utf16_code_units();
 
-        // OPTIMIZATION: A single replacement code unit cannot contain a substitution pattern, even if it is '$'.
+        // OPTIMIZATION: An empty or single-unit replacement cannot contain a substitution pattern.
         //               Map directly into the result without collecting a list of positions.
         if search_length == 1
             && let Some(replacement) = replace_primitive_string
-            && replacement.length_in_utf16_code_units() == 1
+            && replacement.length_in_utf16_code_units() <= 1
         {
-            let result = string
-                .utf16_string_view()
-                .as_ak_view()
-                .replace_code_unit(search_string.code_unit_at(0), replacement.code_unit_at(0));
+            let input = string.utf16_string_view().as_ak_view();
+            let unit = search_string.code_unit_at(0);
+            let result = if replacement.length_in_utf16_code_units() == 0 {
+                input.remove_code_unit(unit)
+            } else {
+                input.replace_code_unit(unit, replacement.code_unit_at(0))
+            };
             return Ok(result.map_or_else(
                 || Value::from_string(string),
                 |result| Value::from_utf16_string(vm, result),
