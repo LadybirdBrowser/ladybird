@@ -5,6 +5,7 @@
  */
 
 #include "HeadlessTest.h"
+#include <LibFileSystem/FileSystem.h>
 #include <LibIPC/Transport.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
@@ -15,6 +16,7 @@
 #include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
+#include <LibWebView/Extension.h>
 #include <LibWebView/IsolationKey.h>
 #include <LibWebView/WebContentClient.h>
 
@@ -101,6 +103,18 @@ IsolationKey key_of_site(StringView url)
     return { URL::Site::obtain(parse_url(url).origin()) };
 }
 
+}
+
+TEST_CASE(an_extension_key_alone_does_not_make_a_page_host)
+{
+    Renderer renderer;
+    auto path = TRY_OR_FAIL(FileSystem::real_path("../LibWeb/Extensions/commands-popup"sv));
+    auto extension = MUST(renderer.app->load_extension(path));
+    auto document = create_tab(extension->base_url().serialize());
+    VERIFY(renderer.client->prepare_to_host(document, WebView::WebContentClient::ProcessUse::New));
+
+    EXPECT(renderer.client->hosted_extension() == extension);
+    EXPECT(!WebView::WebContentClient::process_hosting_extension({ IsolationKey::Extension { extension->uuid() } }, WebView::IsPrivate::No));
 }
 
 TEST_CASE(tab_sharing_skips_about_blank_and_counts_error_pages)

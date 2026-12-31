@@ -2,10 +2,16 @@
 // test server whose URL the fragment names, along with the ID of the test run.
 const processId = internals.webContentProcessId();
 if (parent !== self) {
-    browser.runtime.sendMessage({ kind: "ping" }).then(() => {
+    const worker = new SharedWorker("shared-worker.js", crypto.randomUUID());
+    const started = new Promise(resolve => {
+        worker.port.onmessage = event => resolve(event.data);
+        worker.onerror = () => resolve("error");
+    });
+    browser.runtime.sendMessage({ kind: "ping" }).then(async () => {
+        const workerStatus = await started;
         const background = browser.extension.getBackgroundPage();
         const seesBackground = browser.extension.getViews().includes(background);
-        parent.postMessage({ processId, seesBackground }, "*");
+        parent.postMessage({ processId, seesBackground, workerStatus }, "*");
     });
 } else {
     const { baseURL, runId } = JSON.parse(decodeURIComponent(location.hash.substring(1)));
