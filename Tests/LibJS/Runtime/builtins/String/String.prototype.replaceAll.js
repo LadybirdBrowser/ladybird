@@ -243,3 +243,14 @@ test("insert several units at every boundary with an empty search string", () =>
     }
     expect("xy".replaceAll("", "a$&b")).toBe("abxabyab");
 });
+
+test("remove individual code units without skipping adjacent matches", () => {
+    for (const n of [0, 1, 7, 8, 15, 16, 31, 32, 63, 64, 65, 257]) {
+        expect("é".repeat(n).replaceAll("é", "")).toBe("");
+        expect(("x".repeat(n) + "é").replaceAll("é", "")).toBe("x".repeat(n));
+        expect("élève".repeat(n).replaceAll("è", "")).toBe("élve".repeat(n));
+        expect("A雪雪B".repeat(n).replaceAll("雪", "")).toBe("AB".repeat(n));
+        expect("😀😀".repeat(n).replaceAll("\ud83d", "")).toBe("\ude00\ude00".repeat(n));
+        expect("\ud800\0\udc00".repeat(n).replaceAll("\0", "")).toBe("𐀀".repeat(n));
+    }
+});

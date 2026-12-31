@@ -113,30 +113,11 @@ const UNITS_AND_BMP: [u8; 16] = [
     0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0, 0, 0, 0, 0x11, 0x11, 0x11, 2,
 ];
 
-// Shuffle the selected words to the front of a 16-byte vector. Latin-1
-// uses the same table with the word indices converted to byte indices.
 #[cfg(any(
     target_arch = "x86_64",
     all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
 ))]
-static PACK: [[u8; 16]; 256] = {
-    let mut table = [[0xff; 16]; 256];
-    let mut mask = 0;
-    while mask < 256 {
-        let mut lane = 0;
-        let mut position = 0;
-        while lane < 8 {
-            if mask & (1 << lane) != 0 {
-                table[mask][position] = lane * 2;
-                table[mask][position + 1] = lane * 2 + 1;
-                position += 2;
-            }
-            lane += 1;
-        }
-        mask += 1;
-    }
-    table
-};
+use crate::utf16_pack::WORDS as PACK;
 
 impl Validated<'_> {
     #[inline]
