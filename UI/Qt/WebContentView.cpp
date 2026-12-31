@@ -142,16 +142,14 @@ static bool websites_prefer_dark()
 static Core::AnonymousBuffer make_system_theme_from_qt_palette(QWidget&, WebContentView::PaletteMode);
 static Optional<RemoteView::ScreenRects> screen_rects_from_qt();
 
-#ifdef AK_OS_MACOS
-struct AppKitScrollGestureData : Web::BrowserInputData {
-    explicit AppKitScrollGestureData(u64 gesture)
+struct ScrollGestureData : Web::BrowserInputData {
+    explicit ScrollGestureData(u64 gesture)
         : gesture(gesture)
     {
     }
 
     u64 gesture { 0 };
 };
-#endif
 
 WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebContentViewInitialState initial_state)
     : WebContentViewBase(window)
@@ -435,10 +433,8 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
 #endif
 
     on_finish_handling_mouse_event = [this](Web::MouseEvent const& event, Web::EventResult result) {
-#ifdef AK_OS_MACOS
         if (result == Web::EventResult::NothingToScroll && event.browser_data)
-            track_scroll_gesture_as_swipe(event, as<AppKitScrollGestureData>(*event.browser_data).gesture);
-#endif
+            track_scroll_gesture_as_swipe(event, as<ScrollGestureData>(*event.browser_data).gesture);
         if (event.type == Web::MouseEvent::Type::MouseUp && event.button == Web::UIEvents::MouseButton::Primary && result != Web::EventResult::Dropped)
             show_input_panel_for_click();
     };
@@ -535,6 +531,9 @@ WebContentView::~WebContentView()
     // An assistive technology can still hold elements of this view's accessibility tree, which goes away with it.
     uninstall_accessibility(this);
     release_cursor_from_pointer_lock();
+#else
+    // NB: The indicator takes itself off the page through this view.
+    m_swipe_indicator = nullptr;
 #endif
 
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
@@ -1384,6 +1383,10 @@ void WebContentView::mouseReleaseEvent(QMouseEvent* event)
 void WebContentView::wheelEvent(QWheelEvent* event)
 {
     if (is_node_picker_active()) {
+#ifndef AK_OS_MACOS
+        // The swipe would not hear of the lift of the fingers.
+        cancel_swipe();
+#endif
         event->accept();
         return;
     }
@@ -1422,10 +1425,82 @@ void WebContentView::wheelEvent(QWheelEvent* event)
         enqueue_native_event(Web::MouseEvent::Type::MouseWheel, *event, Web::ScrollGesturePhase::Momentum);
         return;
     }
+#else
+    if (take_wheel_event_for_swipe(*event)) {
+        event->accept();
+        return;
+    }
 #endif
 
     enqueue_native_event(Web::MouseEvent::Type::MouseWheel, *event);
 }
+
+// The swipe keeps the rest of the gesture's wheel events from the page, so nothing else ends the gesture for the
+// compositor.
+void WebContentView::end_scroll_gesture_for_swipe(Web::MouseEvent const& wheel_event)
+{
+    auto gesture_end = wheel_event.clone_without_browser_data();
+    gesture_end.wheel_delta_x = 0;
+    gesture_end.wheel_delta_y = 0;
+    gesture_end.wheel_tick_120ths_x = 0;
+    gesture_end.wheel_tick_120ths_y = 0;
+    gesture_end.scroll_gesture_phase = Web::ScrollGesturePhase::Ended;
+    gesture_end.ui_took_over_scroll_gesture = true;
+    enqueue_input_event(AK::move(gesture_end));
+}
+
+#ifndef AK_OS_MACOS
+void WebContentView::track_scroll_gesture_as_swipe(Web::MouseEvent const& wheel_event, u64 gesture)
+{
+    // The step the page answered for says which way the swipe goes, as the fingers may have turned around since.
+    bool goes_back = wheel_event.wheel_delta_x < 0;
+    if (goes_back ? !can_navigate_back() : !can_navigate_forward())
+        return;
+    if (!m_swipe_tracker.start_swipe(gesture, goes_back))
+        return;
+    end_scroll_gesture_for_swipe(wheel_event);
+
+    if (!m_swipe_indicator)
+        m_swipe_indicator = make<SwipeIndicator>(*this);
+    m_swipe_indicator->show(goes_back, m_swipe_tracker.progress());
+}
+
+bool WebContentView::take_wheel_event_for_swipe(QWheelEvent const& event)
+{
+    bool was_swiping = m_swipe_tracker.is_swiping();
+    switch (m_swipe_tracker.route_wheel_event(event.phase(), wheel_delta_from_qt_event(event).delta)) {
+    case SwipeTracker::Recipient::Page:
+        // The event can begin another gesture, if the end of the one that swiped never arrived.
+        if (was_swiping && !m_swipe_tracker.is_swiping())
+            m_swipe_indicator->hide_at_once();
+        return false;
+    case SwipeTracker::Recipient::Nobody:
+        return true;
+    case SwipeTracker::Recipient::Swipe:
+        break;
+    }
+
+    bool goes_back = m_swipe_tracker.goes_back();
+    auto progress = m_swipe_tracker.progress();
+    m_swipe_indicator->show(goes_back, progress);
+    if (event.phase() != Qt::ScrollEnd)
+        return true;
+    if (progress == 1) {
+        m_swipe_indicator->confirm();
+        traverse_the_history_by_delta(goes_back ? -1 : 1);
+    } else {
+        m_swipe_indicator->hide();
+    }
+    return true;
+}
+
+void WebContentView::cancel_swipe()
+{
+    m_swipe_tracker.cancel_swipe();
+    if (m_swipe_indicator)
+        m_swipe_indicator->hide_at_once();
+}
+#endif
 
 void WebContentView::mouseDoubleClickEvent(QMouseEvent* event)
 {
@@ -1509,6 +1584,10 @@ static bool wants_input_panel(WebView::ViewImplementation::InputMethodState cons
 
 void WebContentView::focusOutEvent(QFocusEvent*)
 {
+#ifndef AK_OS_MACOS
+    // The window system may not tell this window of the lift of the fingers once another one has the focus.
+    cancel_swipe();
+#endif
     if (m_data_list_popup)
         m_data_list_popup->dismiss();
     // NB: The page hears of the focus only once the events of a change of focus have all arrived, and not at all if the
@@ -1598,6 +1677,10 @@ void WebContentView::show_in_page_host_of_its_own()
 // Qt paints the view itself wherever its page host does not show its page.
 void WebContentView::did_change_whether_page_host_shows_view()
 {
+#ifndef AK_OS_MACOS
+    if (!is_shown_by_page_host())
+        cancel_swipe();
+#endif
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     update_whether_qt_paints_view();
 #else
@@ -3557,7 +3640,9 @@ void WebContentView::enqueue_native_event(Web::MouseEvent::Type type, QSinglePoi
         wheel_delta_precision = wheel_delta.precision;
         scroll_gesture_phase = scroll_gesture_phase_the_platform_reports.value_or(scroll_gesture_phase_from_qt_event(wheel_event));
 #ifdef AK_OS_MACOS
-        browser_data = make<AppKitScrollGestureData>(appkit_scroll_gesture_of(wheel_event));
+        browser_data = make<ScrollGestureData>(appkit_scroll_gesture_of(wheel_event));
+#else
+        browser_data = make<ScrollGestureData>(m_swipe_tracker.gesture());
 #endif
     }
 

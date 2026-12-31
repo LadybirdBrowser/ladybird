@@ -102,6 +102,7 @@ add_library(ladybird_impl STATIC
 if (NOT APPLE AND NOT ANDROID)
     target_sources(ladybird_impl PRIVATE
         AccessibilityInterface.cpp
+        SwipeNavigation.cpp
     )
 endif()
 
