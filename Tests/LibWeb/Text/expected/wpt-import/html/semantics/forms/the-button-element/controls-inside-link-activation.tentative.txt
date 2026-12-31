@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 49 tests
 
-32 Pass
-17 Fail
+33 Pass
+16 Fail
 Pass	<button>, no form follows the link
 Pass	<button type=button>, no form follows the link
 Pass	<button type=button>, in form follows the link
@@ -51,5 +51,5 @@ Fail	Link that gains href during click on a <span> is followed
 Fail	Inner link that gains href during click is followed instead of the outer link
 Fail	Inner link that loses href during click is not followed, and the outer link is followed
 Pass	Inner label that gains a control during click clicks the control, and the outer link is not followed
-Fail	Inner label that loses its control during click does not click it, and the outer link is followed
+Pass	Inner label that loses its control during click does not click it, and the outer link is followed
 Pass	Canceling the click prevents both the popover and the link
