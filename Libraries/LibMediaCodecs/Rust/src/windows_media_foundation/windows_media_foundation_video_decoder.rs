@@ -14,6 +14,7 @@ use crate::video_surface_cache::VideoSurfaceCache;
 use crate::windows_media_foundation::{
     OutputStreamInfo, ProcessedOutput, create_decoder_transform, create_input_sample, duration_from_sample_time,
     output_stream_info, process_output, sample_time_from_duration, set_first_acceptable_output_type,
+    start_media_foundation,
 };
 use ak::ScopeGuard;
 use ak::time::Duration;
@@ -537,6 +538,7 @@ impl WindowsMediaFoundationVideoDecoder {
             return None;
         }
 
+        start_media_foundation().ok()?;
         let mut support_by_codec = SUPPORT_BY_CODEC.lock().unwrap();
         let is_supported = *support_by_codec
             .entry(codec.codec_id())
@@ -555,6 +557,7 @@ impl WindowsMediaFoundationVideoDecoder {
         codec_initialization_data: &[u8],
         mode: Mode,
     ) -> DecoderErrorOr<WindowsMediaFoundationVideoDecoder> {
+        start_media_foundation()?;
         let coded_size = coded_size_from_configuration(codec_id, codec_initialization_data);
         let configured_codec =
             parse_configuration_record(codec_id, codec_initialization_data).unwrap_or(ParsedCodec::new(codec_id));
