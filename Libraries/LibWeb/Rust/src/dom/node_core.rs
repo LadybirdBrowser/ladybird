@@ -995,6 +995,14 @@ pub enum DocumentReadyState {
     Complete,
 }
 
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PageDarkness {
+    Unknown,
+    Light,
+    Dark,
+}
+
 /// The state of a document that the DOM algorithms in Rust read, which C++ embeds in DOM::Document as its only storage
 /// of it.
 /// https://dom.spec.whatwg.org/#interface-document
@@ -1265,6 +1273,9 @@ pub struct DocumentCore {
     style_update_flags: Cell<u8>,
     /// The viewport axes whose readers were invalidated since the last style update, as StyleEnvironmentChange.
     invalidated_viewport_axes: Cell<u8>,
+    /// Whether the page is dark as it is, as force dark last saw it.
+    #[gc(untraced = "a darkness holds no cells")]
+    pub(crate) page_darkness: Cell<PageDarkness>,
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
     #[gc(untraced = "an origin holds no cells")]
     pub(crate) internal_ancestor_origin_objects_list: OptionalOriginListField,
@@ -1428,6 +1439,7 @@ impl DocumentCore {
             had_body_element: Cell::new(false),
             style_update_flags: Cell::new(0),
             invalidated_viewport_axes: Cell::new(0),
+            page_darkness: Cell::new(PageDarkness::Unknown),
             internal_ancestor_origin_objects_list: OptionalOriginListField::default(),
             node_navigable: WeakNavigableMember::null(),
             navigable_awaiting_activation: WeakNavigableMember::null(),

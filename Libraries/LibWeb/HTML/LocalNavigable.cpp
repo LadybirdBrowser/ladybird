@@ -13,13 +13,11 @@
 #include <AK/ByteString.h>
 #include <AK/InsertionSort.h>
 #include <AK/NeverDestroyed.h>
-#include <AK/Queue.h>
 #include <AK/ScopeGuard.h>
 #include <AK/TemporaryChange.h>
 #include <AK/Utf16String.h>
 #include <AK/Utf16StringBuilder.h>
 #include <AK/Variant.h>
-#include <LibCompositing/RustFFI.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibFetch/ContentSecurityPolicy/Directives/DirectiveOperations.h>
@@ -28,7 +26,6 @@
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibGC/RootVector.h>
 #include <LibURL/RustIntegration.h>
-#include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PseudoElement.h>
@@ -96,7 +93,6 @@
 #include <LibWeb/WebDriver/BiDi/Network.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWeb/XHR/FormData.h>
-#include <LibWebCommon/CSS/SystemColor.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicyEnforcement.h>
@@ -1082,7 +1078,7 @@ void LocalNavigable::set_active_document(GC::Ptr<DOM::Document> document)
         document->set_navigable(this);
     update_force_dark_for_active_document();
     set_needs_to_record_display_list();
-    invalidate_cached_background_darkness();
+    forget_darkness_of_active_document();
 
     VERIFY(m_local_core.active_session_history_entry);
     Optional<UniqueNodeID> document_id;
@@ -2144,7 +2140,7 @@ void LocalNavigable::set_viewport_size(CSSPixelSize size, InvalidateDisplayList 
     auto previous_viewport_size = m_viewport_size;
     m_viewport_size = size;
     if (previous_viewport_size != size)
-        invalidate_cached_background_darkness();
+        forget_darkness_of_active_document();
 
     if (has_compositor_context()) {
         compositor_context().viewport_size_updated(
@@ -2748,7 +2744,7 @@ void LocalNavigable::set_force_dark_enabled(bool value)
         return;
 
     m_force_dark_enabled = value;
-    invalidate_cached_background_darkness();
+    forget_darkness_of_active_document();
     set_needs_repaint();
 
     // The page presents a dark preferred color scheme while its local root has force-dark on, so flipping
@@ -2758,6 +2754,12 @@ void LocalNavigable::set_force_dark_enabled(bool value)
 
     for (auto const& child_navigable : child_navigables())
         child_navigable->set_force_dark_enabled(value);
+}
+
+void LocalNavigable::forget_darkness_of_active_document()
+{
+    if (auto document = active_document())
+        document->forget_page_darkness();
 }
 
 void LocalNavigable::set_force_dark_thresholds(i32 foreground, i32 background)
@@ -2788,216 +2790,13 @@ void LocalNavigable::set_should_show_caret_hit_test_debug_overlay(bool value)
         child_navigable->set_should_show_caret_hit_test_debug_overlay(value);
 }
 
-// A page listing 'dark' already offers a dark theme of its own; a page saying 'only' wants its colors kept as
-// written either way — CSS Color Adjust puts UA overrides like force-dark behind exactly that keyword.
-static bool lists_a_dark_scheme(ReadonlySpan<Utf16FlyString> schemes)
-{
-    auto const dark = CSS::preferred_color_scheme_to_utf16_fly_string(CSS::PreferredColorScheme::Dark);
-    for (auto const& scheme : schemes) {
-        if (scheme == dark)
-            return true;
-    }
-    return false;
-}
-
-// Each point takes the topmost opaque background, or the canvas where no box covers it. A background image makes
-// the color underneath it unreliable, so its points don't count toward the dark majority.
-static bool visible_page_background_is_dark(DOM::Document const& document, Layout::BegunRead const& read)
-{
-    auto is_dark = [](Color color) {
-        return Compositing::RustFFI::ladybird_web_force_dark_canvas_is_already_dark(color.value());
-    };
-    auto canvas = document.canvas_background_color(read);
-    auto const* viewport = document.layout_node(read);
-    if (!viewport)
-        return is_dark(canvas);
-    auto viewport_rect = Painting::absolute_rect(*viewport);
-
-    // The root's and the body's backgrounds are already in the canvas color.
-    auto const* html_element = document.html_element();
-    auto body_background_propagates = document.body_background_propagates_to_canvas(read);
-    auto is_in_the_canvas_color = [&](Layout::Node const& node) {
-        auto const* dom_node = node.dom_node();
-        return dom_node && (dom_node == html_element || (body_background_propagates && dom_node == document.body()));
-    };
-    auto paints_an_image_over_the_canvas = [&](DOM::Element const* element) {
-        auto const* box = element ? element->layout_node(read) : nullptr;
-        return box && is_in_the_canvas_color(*box) && box->has_background_image();
-    };
-    bool canvas_is_dark = is_dark(canvas)
-        && !paints_an_image_over_the_canvas(html_element)
-        && !paints_an_image_over_the_canvas(document.body());
-    u64 dark_samples = canvas_is_dark ? ~0ULL : 0;
-
-    // Of the covering boxes, the one that paints last shows. Two boxes paint in the order of the boxes that stand for
-    // them in the closest stacking context or painting group they share: by stack level, negative z-indices first,
-    // then the boxes that aren't positioned, then the positioned ones and other stacking contexts by z-index, and in
-    // order-modified document order within a level. And a box paints after the background of any group it's in.
-    auto establishes_stacking_context = [](Layout::NodeWithStyle const& box) {
-        return Layout::RustFFI::layout_row_establishes_stacking_context(box.document_host(), Layout::Node::slot_id(&box));
-    };
-    auto order_for_painting = [](Layout::NodeWithStyle const& box) {
-        return Layout::RustFFI::layout_row_order_for_painting(box.document_host(), Layout::Node::slot_id(&box));
-    };
-    struct StackLevel {
-        int tier { 0 };
-        i32 z_index { 0 };
-    };
-    auto stack_level = [&](Layout::NodeWithStyle const& box) -> StackLevel {
-        i32 z_index_value = 0;
-        Optional<i32> z_index;
-        if (Layout::RustFFI::layout_row_effective_z_index(box.document_host(), Layout::Node::slot_id(&box), &z_index_value))
-            z_index = z_index_value;
-        if (z_index.has_value() && *z_index < 0)
-            return { 0, *z_index };
-        if (!z_index.has_value() && !box.is_positioned() && !establishes_stacking_context(box))
-            return { 1, 0 };
-        return { 2, z_index.value_or(0) };
-    };
-    // https://drafts.csswg.org/css-display-3/#order-modified-document-order
-    auto comes_later_in_order_modified_document_order = [&](Layout::NodeWithStyle const& box, Layout::NodeWithStyle const& other) {
-        Vector<Layout::NodeWithStyle const*, 16> other_and_ancestors;
-        for (auto const* node = &other; node; node = node->parent())
-            other_and_ancestors.append(node);
-        Layout::NodeWithStyle const* child = nullptr;
-        for (auto const* node = &box; node; child = node, node = node->parent()) {
-            auto index = other_and_ancestors.find_first_index(node);
-            if (!index.has_value())
-                continue;
-            if (!child)
-                return false;
-            if (*index == 0)
-                return true;
-            auto const& other_child = *other_and_ancestors[*index - 1];
-            if (auto order = order_for_painting(*child), other_order = order_for_painting(other_child); order != other_order)
-                return order > other_order;
-            auto const* dom_node = child->dom_node();
-            auto const* other_dom_node = other_child.dom_node();
-            return !dom_node || !other_dom_node || other_dom_node->is_before(*dom_node);
-        }
-        return true;
-    };
-    // A positioned box that isn't a stacking context paints the boxes in flow inside it along with itself, so it stands
-    // for them, but not for the positioned boxes inside it.
-    auto box_and_painting_groups = [&](Layout::NodeWithStyle const& box) {
-        Vector<Layout::NodeWithStyle const*, 8> chain { &box };
-        for (auto const* ancestor = box.parent(); ancestor; ancestor = ancestor->parent()) {
-            auto const* innermost = chain.last();
-            auto in_flow = !innermost->is_positioned() && !establishes_stacking_context(*innermost);
-            if (establishes_stacking_context(*ancestor) || (in_flow && ancestor->is_positioned()))
-                chain.append(ancestor);
-        }
-        return chain;
-    };
-    auto paints_after = [&](Layout::NodeWithStyle const& box, Layout::NodeWithStyle const& covering_box) {
-        auto covering_chain = box_and_painting_groups(covering_box);
-        auto chain = box_and_painting_groups(box);
-        if (chain.contains_slow(&covering_box))
-            return true;
-        if (covering_chain.contains_slow(&box))
-            return false;
-        for (size_t i = 1; i < chain.size(); ++i) {
-            auto shared = covering_chain.find_first_index(chain[i]);
-            if (!shared.has_value())
-                continue;
-            auto const& covering_stand_in = *covering_chain[*shared - 1];
-            auto const& stand_in = *chain[i - 1];
-            auto covering_level = stack_level(covering_stand_in);
-            auto level = stack_level(stand_in);
-            if (level.tier != covering_level.tier)
-                return level.tier > covering_level.tier;
-            if (level.z_index != covering_level.z_index)
-                return level.z_index > covering_level.z_index;
-            return comes_later_in_order_modified_document_order(stand_in, covering_stand_in);
-        }
-        return true;
-    };
-
-    // Keep the visible samples of each box together so overlapping boxes only need one paint-order comparison.
-    struct VisibleBackground {
-        Layout::NodeWithStyle const* box;
-        u64 samples;
-    };
-    Vector<VisibleBackground, 8> backgrounds;
-    auto cover_samples = [&](Layout::NodeWithStyle const& box, Color color) {
-        u64 image_samples = 0;
-        auto color_samples = Layout::RustFFI::layout_row_background_samples(box.document_host(), Layout::Node::slot_id(&box), &viewport_rect, &image_samples);
-        auto samples = image_samples | (color.alpha() == 255 ? color_samples : 0);
-        if (!samples)
-            return;
-        backgrounds.remove_all_matching([&](VisibleBackground& background) {
-            if (!(samples & background.samples))
-                return false;
-            if (paints_after(box, *background.box))
-                background.samples &= ~samples;
-            else
-                samples &= ~background.samples;
-            return !background.samples;
-        });
-        if (!samples)
-            return;
-        backgrounds.append({ &box, samples });
-        dark_samples &= ~samples;
-        if (is_dark(color))
-            dark_samples |= samples & ~image_samples;
-    };
-
-    Queue<Layout::Node const*, 32> queue;
-    if (auto const* first_child = viewport->first_child())
-        queue.enqueue(first_child);
-    while (!queue.is_empty()) {
-        for (auto const* child = queue.dequeue(); child; child = child->next_sibling()) {
-            if (!child->is_box() && !child->is_inline_node())
-                continue;
-            auto const& box = as<Layout::NodeWithStyle>(*child);
-            if (box.opacity() != 1 || Layout::RustFFI::layout_row_has_css_transform(box.document_host(), Layout::Node::slot_id(&box))
-                || Layout::RustFFI::layout_row_alters_what_it_paints(box.document_host(), Layout::Node::slot_id(&box)))
-                continue;
-            if (auto const* first_child = box.first_child())
-                queue.enqueue(first_child);
-            if (!box.is_box())
-                continue;
-            auto color = box.background_color();
-            if ((color.alpha() == 255 || box.has_background_image()) && box.visibility() == CSS::Visibility::Visible && !is_in_the_canvas_color(box))
-                cover_samples(box, color);
-        }
-    }
-    return popcount(dark_samples) > 32;
-}
-
-// Decided the way canvas_color_scheme() decides it: The root element's own list wins outright, and the meta tag only
-// gets to weigh in when the root says nothing.
-bool LocalNavigable::active_document_opts_out_of_force_dark() const
-{
-    auto document = active_document();
-    if (!document)
-        return false;
-    Layout::ForcedReadScope read { *document };
-
-    auto has_dark_theme = [&](bool lists_a_dark_scheme) {
-        if (!lists_a_dark_scheme && !document->has_matching_dark_color_scheme_query())
-            return false;
-        if (!m_cached_document_is_already_dark.has_value())
-            m_cached_document_is_already_dark = visible_page_background_is_dark(*document, read);
-        return *m_cached_document_is_already_dark;
-    };
-    if (auto* html_element = document->html_element(); html_element && html_element->layout_node(read)) {
-        auto const& layout_node = *html_element->layout_node(read);
-        if (layout_node.color_scheme_only())
-            return true;
-        auto schemes = layout_node.color_schemes();
-        if (!schemes.is_empty())
-            return has_dark_theme(lists_a_dark_scheme(schemes));
-    }
-
-    if (document->supported_color_schemes_are_only())
-        return true;
-    return has_dark_theme(document->supports_color_scheme(CSS::preferred_color_scheme_to_utf16_fly_string(CSS::PreferredColorScheme::Dark)));
-}
-
 bool LocalNavigable::force_dark_applies_to_active_document() const
 {
-    return m_force_dark_enabled && !active_document_opts_out_of_force_dark();
+    auto document = active_document();
+    if (!m_force_dark_enabled || !document)
+        return m_force_dark_enabled;
+    Layout::ForcedReadScope read { *document };
+    return !CSS::StyleEngineFFI::style_engine_opts_out_of_force_dark(document.ptr(), read, to_underlying(page().preferred_color_scheme()));
 }
 
 bool LocalNavigable::commit_frame(PaintConfig paint_config)

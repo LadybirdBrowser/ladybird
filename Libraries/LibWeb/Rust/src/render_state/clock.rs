@@ -524,7 +524,7 @@ impl CommittedFrame {
                     relay.land(RecordingAnswer::nothing_recorded(recorder, Some(presentation)));
                     return;
                 };
-                let inputs = inputs.for_frame(frozen.tree_inputs, frozen.root_background_source);
+                let inputs = inputs.for_frame(&frozen);
                 if !inputs.records_whole_document && !inputs.records_without_visual_contexts {
                     frozen.held = held_for_lane(state, &frozen.frame, viewport);
                 }

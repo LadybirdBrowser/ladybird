@@ -962,98 +962,14 @@ void Document::tear_down_layout_tree_for_svg_image_document()
     tear_down_layout_tree();
 }
 
-static bool has_any_containment(Layout::NodeWithStyle const& node)
+CSS::PreferredColorScheme Document::canvas_color_scheme(Layout::BegunRead const& read) const
 {
-    // https://drafts.csswg.org/css-conditional-5/#valdef-container-type-size
-    // Size and inline-size containers apply style containment and size or inline-size containment.
-    auto const& box = node.style_group<CSS::ComputedValues::BoxValues>();
-    auto has_style_containment = box.style_containment || box.is_size_container || box.is_inline_size_container;
-    // https://drafts.csswg.org/css-contain-2/#containment-types
-    // Size, layout and paint containment have no effect on a non-atomic inline-level box, but style containment does.
-    auto display = node.display();
-    if (display.is_inline_outside() && display.is_flow_inside())
-        return has_style_containment;
-    return has_style_containment || box.size_containment || box.inline_size_containment || box.layout_containment
-        || box.paint_containment;
-}
-
-Color Document::background_color(Layout::BegunRead const& read) const
-{
-    // CSS2 says we should use the HTML element's background color unless it's transparent...
-    // NB: Called during painting inside update_layout().
-    auto* html_layout_node = html_element() ? html_element()->unsafe_layout_node(read) : nullptr;
-    if (html_layout_node) {
-        auto color = html_layout_node->background_color();
-        if (color.alpha())
-            return color;
-    }
-
-    // ...in which case we use the BODY element's background color.
-    // https://drafts.csswg.org/css-contain-2/#contain-property
-    // Additionally, when any containments are active on either the HTML <html> or <body> elements, propagation of
-    // properties from the <body> element to the initial containing block, the viewport, or the canvas background, is
-    // disabled.
-    if (auto* body_element = body(); body_element && body_element->unsafe_layout_node(read)) {
-        if ((html_layout_node && has_any_containment(*html_layout_node)) || has_any_containment(*body_element->unsafe_layout_node(read)))
-            return Color::Transparent;
-        auto color = body_element->unsafe_layout_node(read)->background_color();
-        return color;
-    }
-
-    // By default, the document is transparent.
-    // The outermost canvas is colored by the PageHost.
-    return Color::Transparent;
-}
-
-bool Document::body_background_propagates_to_canvas(Layout::BegunRead const& read) const
-{
-    auto* html_layout_node = html_element() ? html_element()->unsafe_layout_node(read) : nullptr;
-    // https://drafts.csswg.org/css-backgrounds-3/#body-background
-    // [...] if the computed value of 'background-image' on the root element is none and its 'background-color' is
-    // transparent, user agents must instead propagate the computed values of the background properties from that
-    // element's first HTML BODY or XHTML body child element.
-    if (html_layout_node && (html_layout_node->background_color().alpha() || html_layout_node->has_background_image()))
-        return false;
-    auto* body_element = body();
-    auto* body_layout_node = body_element ? body_element->unsafe_layout_node(read) : nullptr;
-    if (!body_layout_node)
-        return false;
-    return !(html_layout_node && has_any_containment(*html_layout_node)) && !has_any_containment(*body_layout_node);
+    return static_cast<CSS::PreferredColorScheme>(CSS::StyleEngineFFI::style_engine_canvas_color_scheme(this, &read, to_underlying(page().preferred_color_scheme())));
 }
 
 Color Document::canvas_background_color(Layout::BegunRead const& read) const
 {
-    return CSS::SystemColor::canvas(canvas_color_scheme(read)).blend(background_color(read));
-}
-
-CSS::PreferredColorScheme Document::canvas_color_scheme(Layout::BegunRead const& read) const
-{
-    auto color_scheme = CSS::PreferredColorScheme::Light;
-    auto root_color_scheme_is_normal = true;
-    auto root_color_scheme_was_computed = false;
-    if (auto* html_element = this->html_element(); html_element && html_element->layout_node(read)) {
-        root_color_scheme_was_computed = true;
-        auto const& layout_node = *html_element->layout_node(read);
-        root_color_scheme_is_normal = layout_node.color_schemes().is_empty();
-        if (layout_node.color_scheme() == CSS::PreferredColorScheme::Dark) {
-            color_scheme = CSS::PreferredColorScheme::Dark;
-        } else if (root_color_scheme_is_normal) {
-            auto preferred_color_scheme = page().preferred_color_scheme();
-            if (supports_color_scheme(CSS::preferred_color_scheme_to_utf16_fly_string(preferred_color_scheme)))
-                color_scheme = preferred_color_scheme;
-        }
-    }
-
-    if (color_scheme == CSS::PreferredColorScheme::Light
-        && !root_color_scheme_was_computed
-        && root_color_scheme_is_normal
-        && !has_supported_color_schemes()
-        && readiness() == HTML::DocumentReadyState::Loading) {
-        if (auto navigable = this->navigable(); navigable && navigable->is_top_level_traversable())
-            color_scheme = page().preferred_color_scheme();
-    }
-
-    return color_scheme;
+    return Color::from_bgra(CSS::StyleEngineFFI::style_engine_canvas_background_color(this, &read, to_underlying(page().preferred_color_scheme())));
 }
 
 void Document::set_id(HTML::CrossProcessId id)
@@ -1323,8 +1239,7 @@ void Document::record_style_environment_change(StyleEnvironmentChange changes)
 {
     bump_style_environment_version();
     if (has_flag(changes, StyleEnvironmentChange::ColorScheme)) {
-        if (auto navigable = this->navigable())
-            navigable->invalidate_cached_background_darkness();
+        forget_page_darkness();
     }
     if (has_flag(changes, StyleEnvironmentChange::MediaFeatures))
         set_needs_media_query_evaluation();
@@ -1455,11 +1370,6 @@ bool Document::has_supported_color_schemes() const
 bool Document::supports_color_scheme(Utf16FlyString const& color_scheme) const
 {
     return CSS::StyleEngineFFI::style_engine_supports_color_scheme(this, color_scheme.raw_identity());
-}
-
-bool Document::supported_color_schemes_are_only() const
-{
-    return CSS::StyleEngineFFI::style_engine_supported_color_schemes_are_only(this);
 }
 
 Layout::NodeWithStyle const* Document::layout_node(Layout::BegunRead const& read) const
@@ -1861,7 +1771,7 @@ void Document::update_rendering_for_readiness()
 {
     if (!has_supported_color_schemes() && (!html_element() || !html_element()->has_layout_box())) {
         if (auto navigable = this->navigable(); navigable && navigable->is_top_level_traversable())
-            navigable->invalidate_cached_background_darkness();
+            forget_page_darkness();
     }
     set_rendering_pending(*this, RenderingPendingReason::DocumentLoads, readiness() != HTML::DocumentReadyState::Complete);
 
@@ -2047,11 +1957,6 @@ void Document::run_the_scroll_steps(double frame_timestamp)
 
     // NB: libweb_rust runs the steps, see Rust/src/dom/cssom_view.rs.
     RustFFI::rust_dom_run_the_scroll_steps(this);
-}
-
-bool Document::has_matching_dark_color_scheme_query() const
-{
-    return CSS::StyleEngineFFI::style_engine_has_matching_dark_color_scheme_query(this);
 }
 
 void Document::invalidate_dark_color_scheme_query_cache()

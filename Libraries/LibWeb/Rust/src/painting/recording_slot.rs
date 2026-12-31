@@ -621,6 +621,7 @@ pub(crate) struct FrozenFrame {
     pub(crate) frame: crate::painting::published_frame::PublishedFrame,
     pub(crate) tree_inputs: crate::painting::host::FfiVisualContextTreeInputs,
     pub(crate) root_background_source: crate::painting::host::RootBackgroundSource,
+    pub(crate) canvas_background_color: libgfx_rust::Color,
     pub(crate) trace_recordings: bool,
     pub(crate) rows_version: crate::layout::RowsVersion,
     /// The frame again, for the clock lane of a committed frame to keep.
@@ -657,6 +658,9 @@ pub(crate) fn freeze_recording_frame(arena: &mut LayoutNodeArena, inputs: FrameI
     let frame = arena.freeze_frame();
     let rows_version = arena.rows_version();
     let paint_state = arena.paint_state();
+    let root_background_source = paint_state
+        .root_background_source
+        .expect("a recording follows paint preparation");
     Some(FrozenFrame {
         frame,
         rows_version,
@@ -664,9 +668,11 @@ pub(crate) fn freeze_recording_frame(arena: &mut LayoutNodeArena, inputs: FrameI
             .visual_context
             .last_tree_inputs
             .expect("a recording follows a visual context update"),
-        root_background_source: paint_state
-            .root_background_source
-            .expect("a recording follows paint preparation"),
+        root_background_source,
+        canvas_background_color: crate::painting::record::paint::background_resolution::canvas_background_color(
+            &arena.paintable_rows(),
+            root_background_source,
+        ),
         trace_recordings: paint_state.trace_recordings,
         held: None,
     })

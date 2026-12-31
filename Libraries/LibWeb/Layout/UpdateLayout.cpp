@@ -81,8 +81,7 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
             return document_style_record.value(); },
         .finish_layout_tree_build = [](void* context, bool replaced_tree) {
             auto& document = *static_cast<Document*>(context);
-            if (auto navigable = document.navigable())
-                navigable->invalidate_cached_background_darkness();
+            document.forget_page_darkness();
             Animations::RustFFI::animations_document_note_layout_tree_build(&document);
             if (replaced_tree)
                 document.m_has_paint_state = true; },

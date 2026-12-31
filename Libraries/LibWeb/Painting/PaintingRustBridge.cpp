@@ -377,7 +377,6 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
         inputs.canvas_fill_rect = config.canvas_fill_rect;
         inputs.canvas_color = CSS::SystemColor::canvas(color_scheme);
         inputs.opaque_canvas = opaque_canvas;
-        inputs.background_color = document.background_color(read);
     }
     inputs.has_navigable_container_with_composited_context = reconcile_navigable_container_paint_facts(read, document);
     inputs.surface_clear_color = surface_clear_color;

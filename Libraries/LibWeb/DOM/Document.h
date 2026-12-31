@@ -311,14 +311,12 @@ public:
     Page const& page() const;
     GC::Ref<EventTarget> relevant_global_event_target() const { return m_relevant_global_event_target; }
 
-    Color background_color(Layout::BegunRead const& read) const;
-    bool body_background_propagates_to_canvas(Layout::BegunRead const& read) const;
     Color canvas_background_color(Layout::BegunRead const& read) const;
     CSS::PreferredColorScheme canvas_color_scheme(Layout::BegunRead const& read) const;
+    void forget_page_darkness() { m_document_core.page_darkness = RustFFI::PageDarkness::Unknown; }
 
     bool has_supported_color_schemes() const;
     bool supports_color_scheme(Utf16FlyString const&) const;
-    bool supported_color_schemes_are_only() const;
 
     void update_style();
     // update_style(), or a read of style or layout, joins the style update that flew beside the event loop first,
@@ -622,7 +620,6 @@ public:
     void set_needs_media_query_evaluation_for_viewport_change();
     CSS::Parser::ValueParserFFI::FfiSteadyViewport& steady_viewport_for_media_query_lists() const { return m_steady_viewport_for_media_query_lists; }
     CSS::Parser::ValueParserFFI::FfiSteadyViewport& steady_viewport_for_media_rules() const { return m_steady_viewport_for_media_rules; }
-    bool has_matching_dark_color_scheme_query() const;
     void did_match_dark_color_scheme_query();
     void invalidate_dark_color_scheme_query_cache();
 

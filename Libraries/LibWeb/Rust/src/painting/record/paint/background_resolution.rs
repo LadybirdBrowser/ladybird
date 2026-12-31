@@ -1063,6 +1063,26 @@ pub(super) fn background_color_animation_effect<O: Observer>(
         .filter(|effect| !effect.is_none())
 }
 
+/// The color of the background of the canvas, on top of the canvas's own color.
+pub(crate) fn canvas_background_color(
+    arena: &impl PaintRead,
+    root_background_source: RootBackgroundSource,
+) -> libgfx_rust::Color {
+    if !style_queries::node_is_root_element(arena, root_background_source.root_layout_node) {
+        return libgfx_rust::Color::TRANSPARENT;
+    }
+    let source = if root_background_source.use_body_background_properties {
+        root_background_source.body_layout_node
+    } else {
+        root_background_source.root_layout_node
+    };
+    arena
+        .node_style_if_live(source)
+        .map_or(libgfx_rust::Color::TRANSPARENT, |style| {
+            libgfx_rust::Color(style.background_color())
+        })
+}
+
 pub(crate) fn has_background_to_paint(
     arena: &impl PaintRead,
     paintable: NodeSlotId,
