@@ -33,6 +33,27 @@ pub(super) fn find_matching_block<T: Copy, U: Copy, const REVERSE: bool, const N
     let right = tails[start..].as_chunks::<N>().0;
     #[inline(always)]
     fn any<T: Copy, U: Copy, const N: usize>(left: &[T; N], right: &[U; N], matches: &impl Fn(T, U) -> bool) -> bool {
+        #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+        if N.is_multiple_of(16) {
+            use core::arch::aarch64::*;
+
+            // Keep the comparisons in vector registers until we know
+            // whether the block has any matches. Reducing bools directly
+            // can make LLVM extract a separate bit mask for each vector.
+            let mut lanes = [0u8; N];
+            for i in 0..N {
+                lanes[i] = 0u8.wrapping_sub(u8::from(matches(left[i], right[i])));
+            }
+            // SAFETY: NEON is enabled and each chunk contains a full vector.
+            unsafe {
+                let mut combined = vdupq_n_u8(0);
+                for chunk in lanes.as_chunks::<16>().0 {
+                    combined = vorrq_u8(combined, vld1q_u8(chunk.as_ptr()));
+                }
+                return vmaxvq_u8(combined) != 0;
+            }
+        }
+
         let mut matched = false;
         for lane in 0..N {
             matched |= matches(left[lane], right[lane]);
