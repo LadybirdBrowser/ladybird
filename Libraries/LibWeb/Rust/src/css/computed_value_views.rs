@@ -837,6 +837,11 @@ impl<'a> ComputedValuesView<'a> {
         self.0
     }
 
+    /// Whether a box with this style loads and observes images.
+    pub(crate) fn holds_image_values(self) -> bool {
+        self.0.0.holds_image_values()
+    }
+
     /// Whether both records hold the same computed groups and bits, even when the custom properties
     /// stored alongside those groups differ.
     pub(crate) fn shares_all_groups_with(self, other: Self) -> bool {

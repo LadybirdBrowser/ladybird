@@ -26,7 +26,6 @@ use crate::css::style::reaction_application::{DisplayListInvalidation, request_d
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::dom::cssom_view::{host_of, layout_node};
 use crate::dom::document::layout_is_up_to_date;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::MediaStep;
 use crate::dom::intersection_observation::intersection_observer_hooks;
 use crate::dom::node_class::NodeClassId;
@@ -384,7 +383,8 @@ pub(crate) fn push_video_paint_facts(main_thread: &mut MainThread<'_>, element: 
     request_document_repaint(main_thread, element.document(), DisplayListInvalidation::PaintCommands);
 }
 
-fn queue_video_paint_facts(main_thread: &mut MainThread<'_>, video: NodeRef) {
+/// Has the box of `video` paint what the element shows.
+pub(crate) fn queue_video_paint_facts(main_thread: &mut MainThread<'_>, video: NodeRef) {
     // NB: A node the style mirror has not named, or one of a document with no boxes, has no box.
     let Some(style_node) = video.style_node_id() else {
         return;
@@ -508,11 +508,4 @@ pub(crate) fn set_picture_in_picture_element(
     for changed_element in [old_element, element].into_iter().flatten() {
         picture_in_picture_element_changed(main_thread, changed_element);
     }
-}
-
-/// Has the new box of `video` paint what the element shows.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_queue_paint_facts(video: EntryNode<'_>) {
-    let (mut main_thread, video) = video.enter();
-    queue_video_paint_facts(&mut main_thread, video);
 }

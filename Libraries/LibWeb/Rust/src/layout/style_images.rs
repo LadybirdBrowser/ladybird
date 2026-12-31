@@ -21,7 +21,8 @@ use core::ptr::NonNull;
 
 use smallvec::{SmallVec, smallvec};
 
-use super::node_data::NodeSlotId;
+use super::node_data::{NodeKind, NodeSlotId};
+use super::update_layout::document_of;
 use crate::css::absolutize::number_from_value;
 use crate::css::computed_value_views::{ComputedValuesView, StyleRecordGroups};
 use crate::css::css_pixels::{CssPixelSize, CssPixels};
@@ -37,7 +38,7 @@ use crate::layout::tree_update_marks::{FfiBoxMarks, render_state_mark_row_box};
 use crate::painting::host::{FfiLayerImageList, FfiNaturalSize};
 use crate::painting::image_content::ImageContent;
 use crate::painting::layer_image_paint_facts::{LayerImagePaintFacts, LayerImagePaintFactsEntry};
-use crate::painting::paint_changes::set_layer_image_paint_facts;
+use crate::painting::paint_changes::{queue_paint_facts_of_node, set_layer_image_paint_facts};
 use crate::painting::style_queries::{comma_items, handle_value, is_abstract_image};
 use crate::render_state::DocumentHost;
 
@@ -323,36 +324,53 @@ impl ImageClient for StyleImages {
     }
 }
 
-/// [`attach_style_images`] for C++.
+/// [`attach_style_resources`] for C++.
 ///
 /// # Safety
 ///
 /// `style` must be null or the live style of the box.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_attach_style_images(
+pub unsafe extern "C" fn layout_attach_style_resources(
     host: EntryHost<'_>,
     slot: NodeSlotId,
+    kind: NodeKind,
     style: Option<&StyleRecordGroups>,
-    document: &LentNode,
-    background_image_element: Option<&LentNode>,
+    node: Option<&LentNode>,
+    generator: Option<&LentNode>,
 ) {
     let (mut main_thread, host) = host.enter();
     let style = style.map(ComputedValuesView::of_record_groups);
-    let document = document.hold(&main_thread);
-    let background_image_element = background_image_element.map(|element| element.hold(&main_thread));
-    attach_style_images(&mut main_thread, host, slot, style, document, background_image_element);
+    let node = node.map(|node| node.hold(&main_thread));
+    let generator = generator.map(|generator| generator.hold(&main_thread));
+    attach_style_resources(&mut main_thread, host, slot, kind, style, node, generator);
+}
+
+/// Attaches the image resources that `style`, the style of the box `slot` of `kind`, asks for, and has the box paint
+/// what `node`, the node it stands for, if any, shows. `generator` is the element that generated the box, if one did.
+pub(crate) fn attach_style_resources(
+    main_thread: &mut MainThread<'_>,
+    host: &DocumentHost,
+    slot: NodeSlotId,
+    kind: NodeKind,
+    style: Option<ComputedValuesView<'_>>,
+    node: Option<NodeRef>,
+    generator: Option<NodeRef>,
+) {
+    let style = style.filter(|style| style.holds_image_values());
+    let background_image_element = node.filter(|node| node.is_element()).or(generator);
+    attach_style_images(main_thread, host, slot, style, background_image_element);
+    queue_paint_facts_of_node(main_thread, host, slot, kind, node);
 }
 
 /// Gives the box `slot` the images its style `style` asks for, or none where there is no style, as the style holds no
-/// image: the CSS image resources of `document` that they name, of the option of an image-set() that its page shows.
+/// image: the CSS image resources that they name, of the option of an image-set() that the page of the document shows.
 /// Paint timing hears of the background images once they are available, as the associated background image requests of
 /// `background_image_element`, if any.
-pub(crate) fn attach_style_images(
+fn attach_style_images(
     main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
     slot: NodeSlotId,
     style: Option<ComputedValuesView<'_>>,
-    document: NodeRef,
     background_image_element: Option<NodeRef>,
 ) {
     let host_tables = host.host_tables();
@@ -361,6 +379,7 @@ pub(crate) fn attach_style_images(
         set_layer_image_paint_facts(host, slot, Vec::new());
         return;
     };
+    let document = document_of(host);
     let device_pixels_per_css_pixel = device_pixels_per_css_pixel_for_style(document);
 
     // Keep only actual images in the client set. An image after a 'none'

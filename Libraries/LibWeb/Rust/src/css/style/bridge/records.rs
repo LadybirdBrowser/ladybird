@@ -13,14 +13,6 @@ use crate::dom::element::inline_style_declarations;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
 
-/// Whether a box with these groups loads or observes images, when the caller has no record flags.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_groups_hold_image_values(
-    groups: Option<&crate::css::computed_value_views::StyleRecordGroups>,
-) -> bool {
-    groups.is_some_and(|groups| groups.0.holds_image_values())
-}
-
 /// The record `engine` holds for the host for `style_record`, or null.
 pub(in crate::css::style) fn host_record(engine: &StyleEngine, style_record: u64) -> *const Record {
     engine

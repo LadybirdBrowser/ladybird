@@ -1370,15 +1370,14 @@ fn publish_image_map_areas_of_map(
 
 /// Publishes the areas of the image map the img element `img` is associated with onto `node`, the row of its box,
 /// where it is associated with one. A row starts out with no areas.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_publish_associated_image_map_areas(
+pub(crate) fn publish_associated_image_map_areas(
+    main_thread: &MainThread<'_>,
     host: &DocumentHost,
     node: NodeSlotId,
-    img: EntryNode<'_>,
+    img: NodeRef,
 ) {
-    let (main_thread, img) = img.enter();
-    if let Some(map) = crate::html::image::associated_map_element(&main_thread, img) {
-        publish_image_map_areas_of_map(&main_thread, host, node, Some(map));
+    if let Some(map) = crate::html::image::associated_map_element(main_thread, img) {
+        publish_image_map_areas_of_map(main_thread, host, node, Some(map));
     }
 }
 

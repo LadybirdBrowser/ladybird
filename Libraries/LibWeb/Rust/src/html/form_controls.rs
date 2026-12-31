@@ -12,7 +12,6 @@ use crate::css::element_states::is_being_activated;
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::state_invalidation::record_disabled_state;
 use crate::css::style::scope_sheets::layout_node_arena_host;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::layout_invalidation::set_needs_repaint_and_hit_test;
 use ak::Utf16StringUnits;
 
@@ -333,7 +332,7 @@ pub(crate) fn refresh_disabled_state_of_descendant_form_controls(main_thread: &m
 
 /// Has the checkbox or radio button `input` paint as it is now: whether it is enabled, checked, indeterminate and being
 /// activated. The render state finds the box bound to it as it applies this.
-fn queue_form_control_paint_facts(main_thread: &MainThread<'_>, input: NodeRef) {
+pub(crate) fn queue_form_control_paint_facts(main_thread: &MainThread<'_>, input: NodeRef) {
     // NB: A node the style mirror has not named, or one of a document with no boxes, has no box.
     let Some(style_node) = input.style_node_id() else {
         return;
@@ -348,13 +347,6 @@ fn queue_form_control_paint_facts(main_thread: &MainThread<'_>, input: NodeRef) 
         being_activated: is_being_activated(input),
     };
     set_form_control_paint_facts(host, style_node, facts);
-}
-
-/// See [`queue_form_control_paint_facts`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_queue_form_control_paint_facts(input: EntryNode<'_>) {
-    let (main_thread, input) = input.enter();
-    queue_form_control_paint_facts(&main_thread, input);
 }
 
 /// Has the box of `element` paint as the element is now, where it is a checkbox or a radio button with a box.
