@@ -3264,7 +3264,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             }
             BranchCondition::Shape(_) => unreachable!("only refinements of shape switch cases test one shape"),
             BranchCondition::Float64(_) => unreachable!("float64 comparisons branch above"),
-            BranchCondition::ArrayIterator => self.emit_branch_on_array_iterator(input, target, invert),
+            BranchCondition::ArrayIterator(kind) => self.emit_branch_on_array_iterator(input, kind, target, invert),
             BranchCondition::Date => self.emit_branch_on_date(node, target, invert),
             BranchCondition::ProxyObject => {
                 self.emit_load_class(scratch, input);

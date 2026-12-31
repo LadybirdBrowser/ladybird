@@ -3219,8 +3219,6 @@ pub struct RuntimeLayout {
     pub array_iterator_index: u32,
     /// `ArrayIterator::iteration_kind` (u8): `[[ArrayLikeIterationKind]]`.
     pub array_iterator_kind: u32,
-    /// The `[[ArrayLikeIterationKind]]` of iterators over values.
-    pub array_iterator_kind_value: u8,
     /// The class (pointer) of `ProxyObject`s, which has no subclasses.
     pub proxy_object_class: u64,
     /// `ProxyObject::target` and `ProxyObject::handler` (compressed cell

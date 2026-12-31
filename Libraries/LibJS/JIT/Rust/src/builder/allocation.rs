@@ -23,6 +23,7 @@ use crate::CompileFailure;
 use crate::bytecode::Operand;
 use crate::code::Repr;
 use crate::ir::FrameField;
+use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::snapshot::ClosureTemplateSnapshot;
 use crate::snapshot::ShapeSnapshot;
@@ -134,6 +135,15 @@ impl GraphBuilder<'_, '_> {
             self.release_node_list(values);
             return Ok(false);
         }
+        let array = self.allocate_array(&values);
+        self.release_node_list(values);
+        self.write(dst, array)?;
+        Ok(true)
+    }
+
+    /// Build a packed array literal or the pair produced by an entries iterator.
+    pub(super) fn allocate_array(&mut self, values: &[NodeId]) -> NodeId {
+        debug_assert!(self.can_allocate_array(values.len()));
         let shape = self.runtime.array_allocation.shape;
         if !shape.is_null() {
             self.embed(shape);
@@ -143,9 +153,7 @@ impl GraphBuilder<'_, '_> {
         for (index, value) in (0u32..).zip(values.iter().copied()) {
             self.emit(Op::InitializeElement { index }, &[array, value], None);
         }
-        self.release_node_list(values);
-        self.write(dst, array)?;
-        Ok(true)
+        array
     }
 }
 

@@ -26,10 +26,13 @@ use crate::ir::BranchCondition;
 use crate::ir::ElementsKind;
 use crate::ir::NodeId;
 use crate::ir::Op;
+use crate::ir::PropertyKind;
 use crate::ir::value;
 use crate::snapshot::CellId;
 use crate::snapshot::Intrinsic;
+use crate::snapshot::keyed_feedback_bits::ARRAY_ENTRIES;
 use crate::snapshot::keyed_feedback_bits::ARRAY_ITERATOR;
+use crate::snapshot::keyed_feedback_bits::ARRAY_KEYS;
 use crate::snapshot::keyed_feedback_bits::ITERATED_ITERATOR;
 use crate::snapshot::keyed_feedback_bits::ITERATOR_KINDS_MASK;
 use crate::snapshot::keyed_feedback_bits::MAP_ITERATOR;
@@ -261,7 +264,6 @@ impl<'a> GraphBuilder<'a, '_> {
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         let undefined = self.constant(value::UNDEFINED);
         let done = self.constant(value::TRUE);
-        let kind = ElementsKind::Holey;
 
         let (exhausted, live) =
             self.branch_both_ways(BranchCondition::TaggedEquals { equal: true }, &[iterator_is_done, done]);
@@ -272,7 +274,7 @@ impl<'a> GraphBuilder<'a, '_> {
         self.block = live;
         let index = self.branch_to_next_case(&mut slow_paths, BranchCondition::NonNegativeInt32, &[iterator], true);
         let array = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[next], true);
-        let array = self.branch_unless_elements_kind(&mut slow_paths, array, kind);
+        let array = self.branch_unless_elements_kind(&mut slow_paths, array, ElementsKind::Holey);
         let array = self.cell_address(array);
         let array = self.branch_to_slow_path(&mut slow_paths, BranchCondition::MagicalLength, &[array], true);
         let index = self.emit(Op::UnboxInt32, &[index], Some(Repr::Int32));
@@ -286,6 +288,7 @@ impl<'a> GraphBuilder<'a, '_> {
 
         self.block = inside;
         let index = self.refine(BranchCondition::IndexInBounds, true, &[index, length]);
+        let kind = PropertyKind::Value;
         self.build_array_iteration_element(&mut slow_paths, kind, array, index, |builder, element, next_index| {
             let next_index = builder.emit(Op::BoxInt32, &[next_index], Some(Repr::Tagged));
             outputs([element, next_index, iterator_is_done])
@@ -299,14 +302,19 @@ impl<'a> GraphBuilder<'a, '_> {
         {
             let started = self.start_next_case(&mut slow_paths);
             debug_assert!(started, "values other than indices go on to the next case");
-            self.build_array_iterator_step(
+            self.branch_to_next_case(
                 &mut slow_paths,
-                iterator,
-                next,
-                iterator_is_done,
-                builtin_next,
-                &outputs,
+                BranchCondition::TaggedEquals { equal: true },
+                &[next, builtin_next],
+                true,
             );
+            let bits = self.keyed_feedback_bits(instruction).unwrap_or(0);
+            let kind = match bits & (ARRAY_KEYS | ARRAY_ENTRIES) {
+                ARRAY_KEYS => PropertyKind::Key,
+                ARRAY_ENTRIES if self.can_allocate_array(2) => PropertyKind::KeyAndValue,
+                _ => PropertyKind::Value,
+            };
+            self.build_array_iterator_step(&mut slow_paths, iterator, iterator_is_done, kind, &outputs);
         }
         let steps = [
             (MAP_ITERATOR, self.runtime.map_iterator_next, Intrinsic::MapIteratorStep),
@@ -342,30 +350,20 @@ impl<'a> GraphBuilder<'a, '_> {
         self.write_joined_outputs(outputs)
     }
 
-    /// Builds the step of an array iterator whose next method is the builtin
-    /// `builtin_next`, like `%ArrayIteratorPrototype%.next` takes it. Other
-    /// next methods go on to the next case.
+    /// Step an array iterator whose next method is the realm's builtin.
     fn build_array_iterator_step<const N: usize>(
         &mut self,
         slow_paths: &mut SlowPaths<'a>,
         iterator: NodeId,
-        next: NodeId,
         iterator_is_done: NodeId,
-        builtin_next: NodeId,
+        kind: PropertyKind,
         outputs: &impl Fn([NodeId; 3]) -> [NodeId; N],
     ) {
         let undefined = self.constant(value::UNDEFINED);
         let done = self.constant(value::TRUE);
-        let kind = ElementsKind::Holey;
-        self.branch_to_next_case(
-            slow_paths,
-            BranchCondition::TaggedEquals { equal: true },
-            &[next, builtin_next],
-            true,
-        );
         let object = self.branch_to_slow_path(slow_paths, BranchCondition::Object, &[iterator], true);
         let object = self.cell_address(object);
-        let object = self.branch_to_slow_path(slow_paths, BranchCondition::ArrayIterator, &[object], true);
+        let object = self.branch_to_slow_path(slow_paths, BranchCondition::ArrayIterator(kind), &[object], true);
 
         // NB: Done iterators no longer have an array.
         let array = self.emit(Op::LoadArrayIteratorArray, &[object], Some(Repr::Tagged));
@@ -375,7 +373,7 @@ impl<'a> GraphBuilder<'a, '_> {
 
         self.block = live;
         let array = self.refine(BranchCondition::Undefined, false, &[array]);
-        let array = self.branch_unless_elements_kind(slow_paths, array, kind);
+        let array = self.branch_unless_elements_kind(slow_paths, array, ElementsKind::Holey);
         let array = self.cell_address(array);
         // NB: Array iterators iterate array-likes up to their `length`,
         //     which only arrays keep as the size of their elements.
@@ -417,18 +415,34 @@ impl<'a> GraphBuilder<'a, '_> {
     fn build_array_iteration_element<const N: usize>(
         &mut self,
         slow_paths: &mut SlowPaths<'a>,
-        kind: ElementsKind,
+        iteration_kind: PropertyKind,
         array: NodeId,
         index: NodeId,
         outputs: impl Fn(&mut Self, NodeId, NodeId) -> [NodeId; N],
     ) {
+        let box_index = |builder: &mut Self, index| {
+            // Array indices are unsigned. Leave keys that cannot be boxed as an int32 to the runtime.
+            let index = builder.emit_checked(Op::CheckNonNegativeInt32, &[index], Some(Repr::Int32));
+            builder.emit(Op::BoxInt32, &[index], Some(Repr::Tagged))
+        };
         let finish_step = |builder: &mut Self, slow_paths: &mut SlowPaths<'a>, element, index| {
             let one = builder.int32_constant(1);
             let next_index =
                 builder.emit_checked(Op::Int32Binary { op: BinaryOp::Add }, &[index, one], Some(Repr::Int32));
-            let outputs = outputs(builder, element, next_index);
+            let value = if iteration_kind == PropertyKind::KeyAndValue {
+                let key = box_index(builder, index);
+                builder.allocate_array(&[key, element])
+            } else {
+                element
+            };
+            let outputs = outputs(builder, value, next_index);
             builder.end_hot_path(slow_paths, &outputs);
         };
+        if iteration_kind == PropertyKind::Key {
+            let key = box_index(self, index);
+            finish_step(self, slow_paths, key, index);
+            return;
+        }
 
         // NB: Holey elements below the length may be past the capacity.
         //     Elements are accessed through the array (see
@@ -438,7 +452,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let (room, no_room) = self.branch_with_cold_side(in_bounds, &[index, capacity], true);
         self.block = room;
         let stored_index = self.refine(in_bounds, true, &[index, capacity]);
-        let element = self.load_element(kind, array, stored_index);
+        let element = self.load_element(ElementsKind::Holey, array, stored_index);
         let empty = self.constant(value::EMPTY);
         let is_empty = BranchCondition::TaggedEquals { equal: true };
         let (found, hole) = self.branch_with_cold_side(is_empty, &[element, empty], false);

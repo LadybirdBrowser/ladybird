@@ -225,6 +225,15 @@ define_builtins! {
     AtomicsXor,
 }
 
+/// Which parts of an indexed property an iterator returns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PropertyKind {
+    Key,
+    Value,
+    KeyAndValue,
+}
+
 /// How a property is being set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]

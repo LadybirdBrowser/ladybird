@@ -257,3 +257,66 @@ test("a guarded element load still checks for holes and inherited elements after
     expect(lookup(proxy, 1)).toBe(2);
     expect(log).toEqual(["has 0", "has 1", "get 1"]);
 });
+
+test("array keys include holes, observe length changes and never read elements", () => {
+    function keys(array) {
+        const result = [];
+        for (const key of array.keys()) {
+            result.push(key);
+            if (key === 0) array.length = 5;
+        }
+        return result;
+    }
+
+    jit.prepare(keys);
+    for (let i = 0; i < 10; ++i) keys([1, , 3]);
+    expect(jit.compile(keys)).toBe(jit.enabled);
+
+    const array = [1, , 3];
+    Object.setPrototypeOf(array, {
+        __proto__: Array.prototype,
+        get 1() {
+            throw new Error("keys must not read elements");
+        },
+    });
+    expect(keys(array)).toEqual([0, 1, 2, 3, 4]);
+});
+
+test("array entry pairs are independent and holes can expose inherited values", () => {
+    function entries(iterator) {
+        const result = [];
+        for (const pair of iterator) result.push(pair);
+        return result;
+    }
+
+    jit.prepare(entries);
+    for (let i = 0; i < 10; ++i) entries([1, , 3].entries());
+    expect(jit.compile(entries)).toBe(jit.enabled);
+
+    const array = [1, , 3];
+    const iterator = array.entries();
+    const pairs = entries(iterator);
+    expect(pairs).toEqual([
+        [0, 1],
+        [1, undefined],
+        [2, 3],
+    ]);
+    pairs[0][1] = 4;
+    expect(array[0]).toBe(1);
+    expect(pairs[2][1]).toBe(3);
+    array.push(4);
+    expect(iterator.next().done).toBeTrue();
+
+    let reads = 0;
+    Object.setPrototypeOf(array, {
+        __proto__: Array.prototype,
+        get 1() {
+            ++reads;
+            return 2;
+        },
+    });
+    expect(entries(array.entries())[1]).toEqual([1, 2]);
+    expect(reads).toBe(1);
+    expect(entries(array.keys())).toEqual([0, 1, 2, 3]);
+    expect(entries(array.values())).toEqual([1, 2, 3, 4]);
+});

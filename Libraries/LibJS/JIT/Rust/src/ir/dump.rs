@@ -122,7 +122,11 @@ impl fmt::Display for ConditionText {
             BranchCondition::OrdinaryIsExtensible => "OrdinaryIsExtensible",
             BranchCondition::HtmlDdaObject => "HtmlDdaObject",
             BranchCondition::HoleFillableArray => "HoleFillableArray",
-            BranchCondition::ArrayIterator => "ArrayIterator",
+            BranchCondition::ArrayIterator(kind) => match kind {
+                libjs_abi::PropertyKind::Value => "ArrayIterator",
+                libjs_abi::PropertyKind::Key => "ArrayKeyIterator",
+                libjs_abi::PropertyKind::KeyAndValue => "ArrayEntryIterator",
+            },
             BranchCondition::ProxyObject => "ProxyObject",
             BranchCondition::Date => "Date",
             BranchCondition::DataView => "DataView",
