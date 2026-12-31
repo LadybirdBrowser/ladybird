@@ -341,3 +341,22 @@ test("many group references without an end or without named captures", () => {
     expect("abc".replace(/(?<group>b)/, references) === `a${references}c`).toBeTrue();
     expect("abc".replace(/(?<group>b)/, `$<group>$<group>${references}$&$1`) === `abb${references}bbc`).toBeTrue();
 });
+
+test("reusing string substitution templates preserves conversions and the match context", () => {
+    let calls = 0;
+    const template = {
+        toString() {
+            ++calls;
+            return "[$$-$&-$'-$`]";
+        },
+    };
+    for (const prefix of ["a".repeat(64), "雪".repeat(65)]) {
+        const input = prefix + "!abc";
+        for (let i = 0; i < 4; ++i) {
+            expect(input.replace("!", template)).toBe(prefix + "[$-!-abc-" + prefix + "]abc");
+            expect(input.replace("a", "($&)")).toBe(prefix[0] === "a" ? "(a)" + input.slice(1) : prefix + "!(a)bc");
+        }
+        gc();
+    }
+    expect(calls).toBe(8);
+});

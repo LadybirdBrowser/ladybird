@@ -1381,9 +1381,8 @@ impl StringPrototype {
         // 7. Let searchLength be the length of searchString.
         let search_length = search_string.length_in_utf16_code_units();
 
-        // A literal replacement depends only on the three immutable strings. Repeated
-        // substitutions in a template can reuse the result after all observable conversions
-        // have run, without searching and copying the template again.
+        // OPTIMIZATION: After the observable conversions, even a substitution using the match,
+        //               prefix or suffix depends only on these three immutable strings.
         let slots = if let Some(replacement) = replace_primitive_string
             && string.length_in_utf16_code_units() >= 32
         {
@@ -1466,7 +1465,7 @@ impl StringPrototype {
         let replace_view = replace_primitive_string.utf16_string_view();
 
         // OPTIMIZATION: GetSubstitution returns replaceValue unchanged whenever it contains no '$'.
-        if !replace_view.contains_code_unit(u16::from(b'$')) {
+        let result = if !replace_view.contains_code_unit(u16::from(b'$')) {
             if search_length == 0 && replace_view.is_empty() {
                 return Ok(Value::from_string(string));
             }
@@ -1476,31 +1475,32 @@ impl StringPrototype {
                 replace_view.length_in_code_units(),
                 ErrorType::StringSizeMustNotOverflow,
             )?;
-            let result = PrimitiveString::create_from_views(vm, &[preceding, replace_view, following]);
-            if let Some(slots) = slots {
-                // Keep the most recent substitutions first. Losing one result in a chain
-                // of replacements can otherwise make every later substitution miss too.
-                let mut key = StringReplacementSlot::compressed_key([string, search_string, replace_primitive_string]);
-                let mut value = result;
-                for slot in slots {
-                    key = slot.key.replace(key);
-                    let old = slot.result.get();
-                    slot.result.set(Some(value));
-                    let Some(old) = old else { break };
-                    value = old;
-                }
-            }
-            return Ok(Value::from_string(result));
-        }
-
-        // OPTIMIZATION: Steps 13.b to 14 can append the pieces of the substitution directly to the result.
-        let matched = TemplateMatch {
-            start: position,
-            end: following_start,
-            capture_slots: &[],
+            PrimitiveString::create_from_views(vm, &[preceding, replace_view, following])
+        } else {
+            // OPTIMIZATION: Steps 13.b to 14 can append the pieces of the substitution directly to the result.
+            let matched = TemplateMatch {
+                start: position,
+                end: following_start,
+                capture_slots: &[],
+            };
+            let result = replace_with_template(vm, string_view, replace_view, core::iter::once(matched))?;
+            PrimitiveString::create(vm, result)
         };
-        let result = replace_with_template(vm, string_view, replace_view, core::iter::once(matched))?;
-        Ok(Value::from_utf16_string(vm, result))
+
+        if let Some(slots) = slots {
+            // Keep the most recent substitutions first. Losing one result in a chain
+            // of replacements can otherwise make every later substitution miss too.
+            let mut key = StringReplacementSlot::compressed_key([string, search_string, replace_primitive_string]);
+            let mut value = result;
+            for slot in slots {
+                key = slot.key.replace(key);
+                let old = slot.result.get();
+                slot.result.set(Some(value));
+                let Some(old) = old else { break };
+                value = old;
+            }
+        }
+        Ok(Value::from_string(result))
     }
 
     // 22.1.3.20 String.prototype.replaceAll ( searchValue, replaceValue ), https://tc39.es/ecma262/#sec-string.prototype.replaceall
