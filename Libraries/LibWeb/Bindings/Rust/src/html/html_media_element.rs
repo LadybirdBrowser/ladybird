@@ -29,7 +29,7 @@ use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::media_element_playback_manager;
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
+use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::event_target::CppEventTarget;
@@ -40,6 +40,9 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::document_of;
 use crate::dom::event::Event;
 use crate::fetch::body::{ProcessBodyIncrementally, incrementally_read};
+use crate::fetch::fetching::{
+    BodyIntent, FetchAlgorithms, ProcessResponse, ProcessResponseSteps, UseParallelQueue, fetch,
+};
 use crate::fetch::infrastructure::http::requests::{Destination, InitiatorType, materialize};
 use crate::fetch::infrastructure::http::response_view::{CppResponseView, InfrastructureResponse};
 use crate::file_api::blob::AnyBlob;
@@ -86,14 +89,6 @@ pub(crate) enum CanPlayTypeResult {
 }
 
 unsafe extern "C" {
-    /// Returns the fetch controller. The response is given to web_rust_html_media_element_process_response().
-    fn web_html_media_element_fetch(
-        element: *mut c_void,
-        request: *mut c_void,
-        first_byte: u64,
-        fetch_generation: u32,
-    ) -> *mut c_void;
-
     fn web_html_media_element_queue_a_global_task(
         element: *mut c_void,
         global_settings_object: *mut c_void,
@@ -202,8 +197,9 @@ fn fetch_media_resource(element: &NodeCell, first_byte: u64, fetch_generation: u
     );
 
     // 4. Set request's client to the media element's node document's relevant settings object.
-    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm_of_node_document(element.cell()));
-    request.client = Some(FetchClient::SettingsObject(settings_object));
+    let vm = Vm::of_this_thread();
+    let settings_object = settings_object_of_realm(vm, realm_of_node_document(element.cell()));
+    request.client = Some(FetchClient::SettingsObject(settings_object.clone()));
 
     // 5. Set request's initiator type to destination.
     request.initiator_type = Some(if is_audio_element {
@@ -231,12 +227,46 @@ fn fetch_media_resource(element: &NodeCell, first_byte: u64, fetch_generation: u
     //    NB: We don't currently have any need to request a range with a delimited end.
 
     // 8. Fetch request, with processResponse set to the following steps given response response:
-    // NB: See web_rust_html_media_element_process_response().
-    let request = materialize(&request);
-    // SAFETY: The element and the request are live, and LibWeb returns a live fetch controller.
-    let fetch_controller =
-        unsafe { web_html_media_element_fetch(element.as_ptr(), request.as_ptr(), first_byte, fetch_generation) };
-    NonNull::new(fetch_controller).expect("LibWeb returns a fetch controller")
+    // NB: See process_media_response().
+    let process_response = ProcessMediaResponse {
+        element: WeakCppCell::new(vm, &CppCell::of_node(element.cell())),
+        first_byte,
+        fetch_generation,
+    };
+    let algorithms = FetchAlgorithms {
+        process_response: Some(ProcessResponseSteps::new(vm, process_response)),
+        ..FetchAlgorithms::new(BodyIntent::DeliverStreamToConsumerAgent)
+    };
+    let fetch_controller = fetch(
+        &settings_object,
+        &materialize(&request),
+        &algorithms,
+        UseParallelQueue::No,
+    );
+    NonNull::new(fetch_controller.as_ptr()).expect("a fetch controller is a cell")
+}
+
+/// What processes the response to a fetch of the media resource of an element, unless the element was collected.
+#[derive(Trace)]
+struct ProcessMediaResponse {
+    element: WeakCppCell,
+    #[gc(untraced)]
+    first_byte: u64,
+    #[gc(untraced)]
+    fetch_generation: u32,
+}
+
+impl ProcessResponse for ProcessMediaResponse {
+    fn process_response(&self, vm: &Vm, response: &CppResponseView) {
+        // SAFETY: The cell is that of a live media element.
+        if let Some(element) = self
+            .element
+            .get()
+            .and_then(|cell| unsafe { DomNode::from_ptr(cell.as_ptr()) })
+        {
+            process_media_response(vm, element, response, self.first_byte, self.fetch_generation);
+        }
+    }
 }
 
 /// The updateMedia, the processEndOfMedia and the error steps with which a media element reads the body of a response.
@@ -298,20 +328,18 @@ impl ProcessBodyIncrementally for ResponseBodySteps {
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_media_element_process_response(
-    element: &NodeCell,
-    response: &LentCppCell<cpp_class::ResponseView>,
+fn process_media_response(
+    vm: &Vm,
+    element: DomNode,
+    response: &CppResponseView,
     first_byte: u64,
     fetch_generation: u32,
 ) {
-    let vm = response.vm();
-    let element = DomNode::from(element);
     let Some(fetch_data) = dom_bindings::media_remote_fetch_data(element.on_main_thread(), element.cell()) else {
         return;
     };
 
-    let response = CppResponseView::from_lent(response).describe();
+    let response = response.describe();
     let response_is_cors_cross_origin = response.is_cors_cross_origin();
 
     // FIXME: If the response is CORS cross-origin, we must use its internal response to query any of its data. See:
@@ -377,10 +405,8 @@ pub extern "C" fn web_rust_html_media_element_process_response(
     //    decoding the media data, and if all of the data is available to the user agent without network access, then,
     //    the user agent must move on to the final step below. This might never happen, e.g. when streaming an infinite
     //    resource such as web radio, or if the resource is longer than the user agent's ability to cache data.
-    // SAFETY: The element is a live cell of LibWeb's C++ code.
-    let weak_element = WeakCppCell::new(vm, &unsafe { CppCell::from_raw(element.as_ptr()) });
     let steps = ResponseBodySteps {
-        element: weak_element,
+        element: WeakCppCell::new(vm, &CppCell::of_node(element.cell())),
         first_byte,
         fetch_generation,
         response_is_cors_cross_origin,
