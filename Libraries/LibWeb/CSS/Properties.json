@@ -6251,7 +6251,7 @@
   },
   "text-overflow": {
     "style-group": "BoxValues",
-    "affects-layout": false,
+    "affects-layout": true,
     "animation-type": "discrete",
     "inherited": false,
     "initial": "clip",
