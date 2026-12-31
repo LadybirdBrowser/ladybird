@@ -22,7 +22,9 @@ use libgfx_rust::{
 };
 use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, GcRefMut, Realm, Trace, Visitor, Vm};
 
-use libweb_rust::canvas_values::{CanvasFontMetrics, CanvasParsedFont, CanvasStyleValue, parse_color};
+use libweb_rust::canvas_values::{
+    CanvasFontMetrics, CanvasParsedFont, CanvasStyleValue, color_is_computationally_independent, parse_color,
+};
 
 use super::canvas::{Canvas, FontSelection, ResolvedFont, font_metrics_of};
 use super::compositor_memory::CompositorMemory;
@@ -635,7 +637,10 @@ impl ContextState {
                     }
                 });
                 let color = if resolved_color.is_none() {
+                    // INTEROP: The specification does not say what a color that needs a style resolves against without a
+                    //          context element. It is invalid in other engines.
                     parse_color(value)
+                        .filter(|color| self.canvas.is_element() || color_is_computationally_independent(color))
                 } else {
                     None
                 };
