@@ -1769,8 +1769,7 @@ fn search_array(receiver: u64, search_element: u64, from_index: i32, includes: b
     .0
 }
 
-/// `array.join(separator)` of a simple packed array of primitives that convert without running code, for an
-/// undefined or string separator, or the empty value.
+/// `array.join(separator)` with a string or undefined separator, or the empty value if it could run code or throw.
 #[jit_abi]
 extern "C" fn array_join(vm: &Vm, receiver: u64, separator: u64) -> ValueResult {
     let receiver = Value::from_bits(receiver);
