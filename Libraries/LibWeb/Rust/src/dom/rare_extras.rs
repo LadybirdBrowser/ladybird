@@ -75,6 +75,7 @@ use crate::html::html_canvas_element::CanvasContextField;
 use crate::html::html_or_svg_element::NonceField;
 use crate::html::hyperlink::HyperlinkUrlField;
 use crate::html::input_extras::InputExtrasField;
+use crate::html::marquee::PendingMarqueeFrames;
 use crate::html::navigable_container::NavigableContainerField;
 use crate::html::popover::PopoverField;
 use crate::html::popover::PopoverListsField;
@@ -216,6 +217,8 @@ pub(crate) struct RarerExtras {
     pub(crate) speculative_fetch_urls: SpeculativeFetchUrlsField,
     /// What follows a document, see html/document_followers.rs.
     pub(crate) document_followers: DocumentFollowersField,
+    /// The frames of marquees that the next rendering update of a document runs.
+    pub(crate) pending_marquee_frames: PendingMarqueeFrames,
     /// What the developer tools have a document paint over its boxes.
     pub(crate) inspector_overlays: InspectorOverlaysField,
     /// What an element has scrolled to.

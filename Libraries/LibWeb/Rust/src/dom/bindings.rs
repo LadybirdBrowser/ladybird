@@ -3305,7 +3305,7 @@ pub fn turn_marquee_on_or_off(cx: impl OnMainThread, this: &NodeCell, start: boo
     if start {
         marquee::start(&mut main_thread, marquee);
     } else {
-        marquee::stop(&mut main_thread, marquee);
+        marquee::stop(marquee);
     }
 }
 

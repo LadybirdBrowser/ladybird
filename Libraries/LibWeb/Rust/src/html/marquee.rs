@@ -7,12 +7,12 @@
 //! The marquee element, https://html.spec.whatwg.org/multipage/obsolete.html#the-marquee-element-2
 //!
 //! A marquee element keeps whether it's turned on, its loop index, and where its contents are in its payload, and takes
-//! each frame of its animation here, where it also builds its internal shadow tree and moves its contents. C++ runs the
-//! rendering updates that call the next frame, which the steps here reach through hooks.
+//! each frame of its animation here, where it also builds its internal shadow tree and moves its contents. Its document
+//! keeps the frames that its next rendering update runs.
 
 use crate::dom::entry_node::EntryNode;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 
 use libgc_api::Trace;
 
@@ -26,13 +26,14 @@ use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
-use crate::dom::hooks::MarqueeStep;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::pre_insert::append;
 use crate::dom::qualified_name::QualifiedNameImpl;
+use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::strings::BorrowedString;
+use crate::dom::weak_node::WeakNode;
 use crate::html::html_element::remove_attribute;
 use crate::html::html_element::set_attribute_value;
 use crate::html::microsyntaxes::code_units;
@@ -249,19 +250,30 @@ pub(crate) fn start(main_thread: &mut MainThread<'_>, marquee: NodeRef) {
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-marquee-stop
-pub(crate) fn stop(main_thread: &mut MainThread<'_>, marquee: NodeRef) {
+pub(crate) fn stop(marquee: NodeRef) {
     // When the stop() method is called, the marquee element must be turned off.
     let core = marquee_core(&marquee);
     core.turned_on.set(false);
     core.moved_from.set(None);
-    cancel_pending_frame(main_thread, marquee);
+    cancel_pending_frame(marquee);
 }
 
-fn cancel_pending_frame(main_thread: &mut MainThread<'_>, marquee: NodeRef) {
+/// The frames of marquees that the next rendering update of a document runs, each with its generation.
+pub(crate) type PendingMarqueeFrames = RefCell<Vec<(WeakNode, u64)>>;
+
+fn pending_frames<'a>(document: NodeRef) -> Option<&'a PendingMarqueeFrames> {
+    Some(&rare_extras(document)?.rarer()?.pending_marquee_frames)
+}
+
+fn cancel_pending_frame(marquee: NodeRef) {
     let core = marquee_core(&marquee);
     core.frame_generation.set(core.frame_generation.get().wrapping_add(1));
-    if core.frame_pending.replace(false) {
-        hooks::marquee_step(main_thread, marquee, MarqueeStep::CancelFrame, 0);
+    if core.frame_pending.replace(false)
+        && let Some(frames) = pending_frames(marquee.document())
+    {
+        frames
+            .borrow_mut()
+            .retain(|(other, _)| other.get().is_some_and(|other| other != marquee));
     }
 }
 
@@ -274,7 +286,13 @@ fn schedule_frame_if_needed(main_thread: &mut MainThread<'_>, marquee: NodeRef) 
     }
     core.frame_pending.set(true);
     let generation = core.frame_generation.get();
-    hooks::marquee_step(main_thread, marquee, MarqueeStep::ScheduleFrame, generation);
+    let document = marquee.document();
+    ensure_rare_extras(main_thread, document)
+        .ensure_rarer()
+        .pending_marquee_frames
+        .borrow_mut()
+        .push((WeakNode::new(marquee), generation));
+    hooks::request_rendering_update(main_thread, document);
 }
 
 /// The style element of the internal shadow tree of a marquee element. The container fills the content area, and a mover
@@ -338,15 +356,9 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 }
 
 /// The removing steps of marquee elements.
-pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
-    removed_node: NodeRef,
-    _: IsSubtreeRoot,
-    _: NodeRef,
-    _: NodeRef,
-) {
+pub(crate) fn removing_steps(_: &mut MainThread<'_>, removed_node: NodeRef, _: IsSubtreeRoot, _: NodeRef, _: NodeRef) {
     marquee_core(&removed_node).moved_from.set(None);
-    cancel_pending_frame(main_thread, removed_node);
+    cancel_pending_frame(removed_node);
 }
 
 /// The attribute change steps of marquee elements.
@@ -527,12 +539,17 @@ pub(crate) fn run_frame(main_thread: &mut MainThread<'_>, marquee: NodeRef, gene
     schedule_frame_if_needed(main_thread, marquee);
 }
 
-/// Takes the frame of generation `generation` of the animation of `marquee`, which the rendering update at time `now`,
-/// in milliseconds, runs.
+/// Takes the frames of the animations of the marquees in `document` that the rendering update at time `now`, in
+/// milliseconds, runs. A frame schedules the next one, for the rendering update after this one.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_marquee_run_frame(marquee: EntryNode<'_>, generation: u64, now: f64) {
-    let (mut main_thread, marquee) = marquee.enter();
-    run_frame(&mut main_thread, marquee, generation, now);
+pub extern "C" fn rust_html_run_marquee_frames(document: EntryNode<'_>, now: f64) {
+    let (mut main_thread, document) = document.enter();
+    let frames = pending_frames(document).map(RefCell::take).unwrap_or_default();
+    for (marquee, generation) in frames {
+        if let Some(marquee) = marquee.get() {
+            run_frame(&mut main_thread, marquee, generation, now);
+        }
+    }
 }
 
 /// The marquee loop count of `marquee`, but 1 for a slide without one.

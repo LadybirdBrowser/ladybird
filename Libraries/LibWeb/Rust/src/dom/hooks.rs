@@ -209,7 +209,6 @@ pub struct ElementStepHooks {
     pub focus_action: extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8),
     pub request_rendering_update: extern "C" fn(document: RawNodeRef),
     pub keyboard_scroll_editability_changed: extern "C" fn(document: RawNodeRef),
-    pub marquee_step: extern "C" fn(marquee: RawNodeRef, step: MarqueeStep, generation: u64),
     pub remove_task: extern "C" fn(task_id: u64),
     pub main_thread_task_generation: extern "C" fn() -> u64,
     pub select_step: extern "C" fn(select: RawNodeRef, step: SelectStep) -> bool,
@@ -574,26 +573,6 @@ pub(crate) fn focus_action(main_thread: &mut MainThread<'_>, node: NodeRef, acti
 /// Runs no script, and leaves the tree as it is.
 pub(crate) fn request_rendering_update(main_thread: &mut MainThread<'_>, document: NodeRef) {
     (hooks(main_thread).element_steps.request_rendering_update)(document);
-}
-
-/// A step that C++ takes for a marquee element, whose animation frames the rendering updates of its document run, see
-/// [`marquee_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MarqueeStep {
-    /// Has the next rendering update of the document of the element run the next frame of its animation, with the
-    /// generation.
-    ScheduleFrame,
-    /// Drops the frame of the animation of the element that the next rendering update of its document would run.
-    CancelFrame,
-}
-
-/// Runs `step` for `marquee`, a marquee element, with `generation`.
-///
-/// Runs no script.
-#[inline]
-pub(crate) fn marquee_step(main_thread: &mut MainThread<'_>, marquee: NodeRef, step: MarqueeStep, generation: u64) {
-    (hooks(main_thread).element_steps.marquee_step)(marquee, step, generation);
 }
 
 /// A step that C++ takes for a media element, see [`media_step`].
