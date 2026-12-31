@@ -23,7 +23,7 @@ use crate::animations::keyframes::{
 use crate::animations::snapshot::{CompactEffectTiming, EffectTimingSnapshot};
 use crate::css::animation::{CustomPropertyInterval, FfiCompositeOperation, IterationCompositeOperation};
 use crate::css::custom_properties::CustomPropertyRegistry;
-use crate::css::easing::{Easing, FfiLinearEasingPoint};
+use crate::css::easing::{Easing, LinearEasingPoint};
 use crate::css::style_value::EasingPayload;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use std::collections::HashMap;
@@ -91,7 +91,7 @@ pub(crate) fn easing_from_computed_timing_function(value: &StyleValueData) -> Op
                     .as_slice()
                     .iter()
                     .map(|stop| {
-                        Some(FfiLinearEasingPoint {
+                        Some(LinearEasingPoint {
                             input: numeric(stop.input())? / 100.0,
                             output: numeric(stop.output())?,
                         })

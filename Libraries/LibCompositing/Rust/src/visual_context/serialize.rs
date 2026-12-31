@@ -324,7 +324,7 @@ mod tests {
     use crate::animation_timing::{AnimationEffectTiming, FillMode, PlaybackDirection, TimeValue};
     use crate::css_pixels::{CssPixels, FfiCssPixelPoint, FfiCssPixelRect};
     use crate::display_list::commands::UniqueNodeId;
-    use crate::easing::{Easing, FfiLinearEasingPoint};
+    use crate::easing::{Easing, LinearEasingPoint};
     use crate::filter_bytes::{FfiFilterFunction, FfiFilterFunctionKind};
     use crate::host::FfiVisualAnimationTargetKind;
     use crate::node_slot_id::NodeSlotId;
@@ -919,7 +919,7 @@ mod tests {
             animation.keyframes.remove(0);
         });
         rejected(|animation| {
-            animation.easing = Easing::Linear(vec![FfiLinearEasingPoint {
+            animation.easing = Easing::Linear(vec![LinearEasingPoint {
                 input: 0.0,
                 output: 0.0,
             }])

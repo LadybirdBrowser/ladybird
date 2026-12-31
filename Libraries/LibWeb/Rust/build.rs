@@ -93,9 +93,6 @@ fn expose_compositing_types_as_cpp_types(config: &mut cbindgen::Config) {
         "NodeSlotId",
         "FfiVisualContextTreeInputs",
         "FfiVisualAnimationTargetKind",
-        "FfiEasingDescriptor",
-        "FfiEasingKind",
-        "FfiLinearEasingPoint",
     ] {
         config.export.exclude.push(name.to_string());
         config
@@ -1259,15 +1256,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "FfiCompositeOperation".to_string(),
         "Web::CSS::StyleValueFFI::FfiCompositeOperation".to_string(),
     );
-    // A published effect's default easing is described as the compositing header describes one.
-    style_engine_config
-        .export
-        .exclude
-        .push("FfiEasingDescriptor".to_string());
-    style_engine_config.export.rename.insert(
-        "FfiEasingDescriptor".to_string(),
-        "Compositing::RustFFI::FfiEasingDescriptor".to_string(),
-    );
     // A transition step's decision is asked of the engine in the style value header's terms.
     for name in ["FfiTransitionInput", "FfiTransitionAction", "FfiLaneTransition"] {
         style_engine_config
@@ -1640,15 +1628,9 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         Path::new("Layout/TreeBuilderRustFFI.h"),
     );
 
-    // The Web Animations timing model - namespace Web::Animations::RustFFI. An easing descriptor is the compositing
-    // header's.
+    // The Web Animations timing model - namespace Web::Animations::RustFFI.
     let mut animations_config = base_config.clone();
     animations_config.namespaces = Some(vec!["Web".to_string(), "Animations".to_string(), "RustFFI".to_string()]);
-    animations_config.export.exclude.push("FfiEasingDescriptor".to_string());
-    animations_config.export.rename.insert(
-        "FfiEasingDescriptor".to_string(),
-        "Compositing::RustFFI::FfiEasingDescriptor".to_string(),
-    );
     animations_config.includes.push("LibCompositing/RustFFI.h".to_string());
     for (rust_name, cpp_name) in [("NodeCell", "Web::DOM::Node"), ("EntryNode", "Web::DOM::Node const*")] {
         animations_config.export.exclude.push(rust_name.to_string());
