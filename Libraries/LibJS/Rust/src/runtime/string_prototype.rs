@@ -53,7 +53,7 @@ use crate::unicode::intl as unicode_intl;
 use crate::unicode::{self, NormalizationForm, normalize};
 use crate::utf16::{TrimMode, Utf16StringBuilder, Utf16View};
 use ak::character_types::is_unicode_surrogate;
-use ak::unicode_utils::{decode_utf16_surrogate_pair, is_utf16_low_surrogate};
+use ak::unicode_utils::{decode_utf16_surrogate_pair, is_utf16_high_surrogate, is_utf16_low_surrogate};
 
 /// The CodePoint record CodePointAt returns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,8 +178,11 @@ pub fn string_last_index_of(string: Utf16View<'_>, search_value: Utf16View<'_>, 
 }
 
 // 7.2.9 Static Semantics: IsStringWellFormedUnicode ( string )
-pub(crate) fn is_string_well_formed_unicode(string: Utf16View<'_>) -> bool {
-    string.validate()
+pub(crate) fn is_string_well_formed_unicode(string: &PrimitiveString) -> bool {
+    // OPTIMIZATION: A pair can form across a pattern boundary, but that still
+    //               leaves an unpaired low surrogate at the start and a high one at the end.
+    let pattern = string.repeated_pattern();
+    pattern.as_deref().unwrap_or(string).utf16_string_view().validate()
 }
 
 // 11.1.4 CodePointAt ( string, position ), https://tc39.es/ecma262/#sec-codepointat
@@ -417,6 +420,24 @@ impl StringPrototype {
     fn map_case<const UPPERCASE: bool>(vm: &Vm, string: Gc<PrimitiveString>) -> ThrowCompletionOr<Value> {
         if let Some(mapped) = string.try_map_inline_case::<UPPERCASE>(vm) {
             return Ok(Value::from_string(mapped));
+        }
+        // OPTIMIZATION: Default case mappings of Latin-1 text are independent of
+        //               adjacent characters. Check the total length after expansions like ß to SS.
+        if let Some(pattern) = string.repeated_pattern()
+            && !matches!(pattern.utf16_string_view(), Utf16View::Utf16(_))
+        {
+            let mapped = Self::map_case::<UPPERCASE>(vm, pattern)?.as_string();
+            if mapped.as_ptr() == pattern.as_ptr() {
+                return Ok(Value::from_string(string));
+            }
+            let count = string.length_in_utf16_code_units() / pattern.length_in_utf16_code_units();
+            checked_js_string_length_product(
+                vm,
+                mapped.length_in_utf16_code_units(),
+                count,
+                ErrorType::StringSizeMustNotOverflow,
+            )?;
+            return Ok(Value::from_string(PrimitiveString::create_repeated(vm, mapped, count)));
         }
         let original = string.utf16_string_in_place();
         let mapped = if UPPERCASE {
@@ -740,9 +761,7 @@ impl StringPrototype {
         let string = primitive_string_from(vm)?;
 
         // 3. Return IsStringWellFormedUnicode(S).
-        Ok(Value::from_bool(is_string_well_formed_unicode(
-            string.utf16_string_view(),
-        )))
+        Ok(Value::from_bool(is_string_well_formed_unicode(&string)))
     }
 
     // 22.1.3.11 String.prototype.lastIndexOf ( searchString [ , position ] ), https://tc39.es/ecma262/#sec-string.prototype.lastindexof
@@ -2277,10 +2296,23 @@ impl StringPrototype {
         //         i. Set result to the string-concatenation of result and UTF16EncodeCodePoint(cp.[[CodePoint]]).
         //     d. Set k to k + cp.[[CodeUnitCount]].
         // OPTIMIZATION: Keep valid strings, including deferred substrings, in place.
-        let Some(replacement) = string.utf16_string_view().as_ak_view().replace_unpaired_surrogates() else {
+        // OPTIMIZATION: Repair the pattern once unless two neighboring copies form a pair.
+        let source = string
+            .repeated_pattern()
+            .filter(|pattern| {
+                !matches!(pattern.utf16_string_view(), Utf16View::Utf16([first, .., last])
+                if is_utf16_low_surrogate(*first) && is_utf16_high_surrogate(*last))
+            })
+            .unwrap_or(string);
+        let Some(replacement) = source.utf16_string_view().as_ak_view().replace_unpaired_surrogates() else {
             return Value::from_string(string);
         };
-        Value::from_utf16_string(vm, replacement)
+        let result = PrimitiveString::create(vm, replacement);
+        if source.as_ptr() == string.as_ptr() {
+            return Value::from_string(result);
+        }
+        let count = string.length_in_utf16_code_units() / source.length_in_utf16_code_units();
+        Value::from_string(PrimitiveString::create_repeated(vm, result, count))
     }
 
     // 22.1.3.32 String.prototype.trim ( ), https://tc39.es/ecma262/#sec-string.prototype.trim

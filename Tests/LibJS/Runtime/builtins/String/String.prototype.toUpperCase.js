@@ -45,3 +45,10 @@ test("uppercase ASCII across inline storage boundaries", () => {
         expect({ [result]: length }[expected]).toBe(length);
     }
 });
+
+test("case mapping repeated strings", () => {
+    expect("ßÿe".repeat(1024).toUpperCase()).toBe("SSŸE".repeat(1024));
+    expect("ÉCOLE".repeat(1024).toLowerCase()).toBe("école".repeat(1024));
+    expect("AΣ".repeat(1024).toLowerCase()).toBe("aσ".repeat(1023) + "aς");
+    expect(() => "ß".repeat(2 ** 29).toUpperCase()).toThrow(RangeError);
+});

@@ -647,7 +647,7 @@ impl PrimitiveString {
         // NB: Keep the pattern flat so alternating concatenation and repetition cannot
         //     build a chain that would have to be resolved recursively.
         let pattern = match pattern.deferred_kind() {
-            DeferredKind::Repeated => pattern.repeated_pattern(),
+            DeferredKind::Repeated => pattern.repeated_pattern().expect("a repetition has a pattern"),
             DeferredKind::Rope | DeferredKind::Substring => {
                 pattern.resolve();
                 pattern
@@ -658,14 +658,17 @@ impl PrimitiveString {
             .allocate(|_| Self::new_deferred(Self::CLASS, DeferredString::Repeated(Member::new(pattern)), length))
     }
 
-    fn repeated_pattern(&self) -> Gc<PrimitiveString> {
-        assert!(self.has_deferred_kind(DeferredKind::Repeated));
+    #[inline]
+    pub(super) fn repeated_pattern(&self) -> Option<Gc<PrimitiveString>> {
+        if !self.has_deferred_kind(DeferredKind::Repeated) {
+            return None;
+        }
         // SAFETY: The tag selects the repeated pattern. Copy it before the storage can change.
-        unsafe { &(*self.storage.get()).repeated }.get()
+        Some(unsafe { &(*self.storage.get()).repeated }.get())
     }
 
     fn materialize_repetition(&self) -> Utf16String {
-        let pattern = self.repeated_pattern();
+        let pattern = self.repeated_pattern().expect("a repetition has a pattern");
         let count = self.length_in_utf16_code_units() / pattern.length_in_utf16_code_units();
         pattern.utf16_string_in_place().repeat(count)
     }
@@ -709,8 +712,7 @@ impl PrimitiveString {
     /// Return the part that contains this entire range, if there is one.
     #[inline(never)]
     fn containing_piece(&self, offset: usize, length: usize) -> Option<(Gc<Self>, usize)> {
-        if self.has_deferred_kind(DeferredKind::Repeated) {
-            let pattern = self.repeated_pattern();
+        if let Some(pattern) = self.repeated_pattern() {
             let period = pattern.length_in_utf16_code_units();
             let start = offset % period;
             return (length <= period - start).then_some((pattern, start));
@@ -772,8 +774,9 @@ impl PrimitiveString {
         }
         // NB: Large substrings share the source storage, including when a
         //     later operation needs a contiguous view of the repetition.
-        if code_unit_length <= INLINE_STRING_CAPACITY && string.has_deferred_kind(DeferredKind::Repeated) {
-            let pattern = string.repeated_pattern();
+        if code_unit_length <= INLINE_STRING_CAPACITY
+            && let Some(pattern) = string.repeated_pattern()
+        {
             let period = pattern.length_in_utf16_code_units();
             let start = code_unit_offset % period;
             let first_length = period - start;
@@ -941,8 +944,9 @@ impl PrimitiveString {
                 index -= left_length;
             }
         }
-        if string.has_deferred_kind(DeferredKind::Repeated) && string.note_deferred_access() {
-            let pattern = string.repeated_pattern();
+        if let Some(pattern) = string.repeated_pattern()
+            && string.note_deferred_access()
+        {
             return pattern
                 .utf16_string_view()
                 .code_unit_at(index % pattern.length_in_utf16_code_units());
@@ -1258,13 +1262,8 @@ impl PrimitiveString {
         debug_assert_eq!(needle.length_in_code_units(), 1);
         let find = |string: &Self| {
             // OPTIMIZATION: Only the first or last copy of a repeated pattern can supply the result.
-            let pattern;
-            let source = if string.has_deferred_kind(DeferredKind::Repeated) {
-                pattern = string.repeated_pattern();
-                &*pattern
-            } else {
-                string
-            };
+            let pattern = string.repeated_pattern();
+            let source = pattern.as_deref().unwrap_or(string);
             let view = source.utf16_string_view().as_ak_view();
             if REVERSE {
                 let offset = string.length_in_utf16_code_units() - view.len();
