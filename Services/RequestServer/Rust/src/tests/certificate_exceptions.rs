@@ -504,6 +504,21 @@ fn certificate_from_an_unknown_issuer_can_be_trusted() {
 }
 
 #[test]
+fn certificate_sent_along_with_its_untrusted_root_is_not_self_signed() {
+    run_test_trusting(NAME_TEST_CA_CERTIFICATE, async |mut service| {
+        let chain = format!("{DEVICE_NAME_CERTIFICATE}\n{CA_CERTIFICATE}");
+        let server = start_server(&chain, DEVICE_NAME_KEY);
+
+        let result = fetch(&mut service, &server).await;
+        assert_eq!(
+            result.network_error,
+            Some(Requests_NetworkError::SSLCertificateUnknownIssuer)
+        );
+        assert_eq!(result.rejected().errors, Requests_CertificateError::UNKNOWN_ISSUER);
+    });
+}
+
+#[test]
 fn exception_does_not_cover_errors_the_user_did_not_review() {
     run_test_trusting(CA_CERTIFICATE, async |mut service| {
         let server = start_server(SELF_SIGNED_A_CERTIFICATE, SELF_SIGNED_A_KEY);

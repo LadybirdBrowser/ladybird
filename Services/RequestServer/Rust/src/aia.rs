@@ -271,8 +271,6 @@ impl VerificationFailure {
             | X509_V_ERR_CERT_UNTRUSTED => {
                 if !OPENSSL_TRUST_STORE_IS_AUTHORITATIVE {
                     self.is_decided_by_system_verifier = true;
-                } else if verify_error == X509_V_ERR_SELF_SIGNED_CERT_IN_CHAIN {
-                    self.errors.insert(Requests_CertificateError::SELF_SIGNED);
                 } else {
                     self.errors.insert(Requests_CertificateError::UNKNOWN_ISSUER);
                 }

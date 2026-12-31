@@ -15,7 +15,6 @@ namespace Requests {
 // One certificate may fail for several reasons.
 enum class CertificateError : u8 {
     None = 0,
-    // The certificate is self-signed, or its chain ends at a self-signed root that isn't trusted.
     SelfSigned = 1 << 0,
     UnknownIssuer = 1 << 1,
     Expired = 1 << 2,

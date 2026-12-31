@@ -379,6 +379,20 @@ impl CertificateRef<'_> {
         // SAFETY: The certificate is alive, and the caller gave a live context, which takes a reference of its own.
         assert_eq!(unsafe { SSL_CTX_use_certificate(ssl_context, self.as_ptr()) }, 1);
     }
+
+    /// Has the servers of an SSL context send the certificate along with their own.
+    ///
+    /// # Safety
+    /// `ssl_context` must be a live SSL context.
+    #[cfg(test)]
+    pub unsafe fn add_to_chain_of(self, ssl_context: *mut SSL_CTX) {
+        const SSL_CTRL_CHAIN_CERT: c_int = 89;
+        // SAFETY: The certificate is alive, and the caller gave a live context. A nonzero argument has the context take
+        //         a reference of its own.
+        let result =
+            unsafe { crate::openssl_sys::SSL_CTX_ctrl(ssl_context, SSL_CTRL_CHAIN_CERT, 1, self.as_ptr().cast()) };
+        assert_eq!(result, 1);
+    }
 }
 
 /// The certificates in a PKCS#7 "certs-only" bundle, which is a signed-data structure without a signature.

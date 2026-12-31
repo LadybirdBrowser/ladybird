@@ -347,9 +347,10 @@ pub struct TlsServer {
 }
 
 impl TlsServer {
-    /// Starts a server that has `serve` speak to each client, one after another.
+    /// Starts a server that has `serve` speak to each client, one after another. Any certificates that follow the
+    /// server's own in `certificate_chain` are sent along with it.
     pub fn start(
-        certificate: &str,
+        certificate_chain: &str,
         key: &str,
         application_protocol: ApplicationProtocol,
         serve: impl Fn(&mut TlsStream) + Send + 'static,
@@ -366,7 +367,12 @@ impl TlsServer {
             let private_key = PEM_read_bio_PrivateKey(key_bio, std::ptr::null_mut(), None, std::ptr::null_mut());
             BIO_free(key_bio);
             assert!(!private_key.is_null(), "the document holds a private key");
-            read_certificate(certificate).as_ref().use_as_certificate_of(context);
+            let certificates = certificates_from_pem(certificate_chain.as_bytes());
+            let (certificate, issuers) = certificates.split_first().expect("the document holds a certificate");
+            certificate.as_ref().use_as_certificate_of(context);
+            for issuer in issuers {
+                issuer.as_ref().add_to_chain_of(context);
+            }
             assert_eq!(SSL_CTX_use_PrivateKey(context, private_key), 1);
             EVP_PKEY_free(private_key);
 

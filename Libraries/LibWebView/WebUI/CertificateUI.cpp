@@ -43,7 +43,7 @@ static JsonArray certificate_error_reasons(BrowsingSession::CertificateException
 
     JsonArray reasons;
     if (has_flag(certificate.errors, SelfSigned))
-        reasons.must_append("It is self-signed, or its chain ends at a self-signed root that Ladybird doesn't trust."sv);
+        reasons.must_append("It is self-signed, so nobody else vouches for it."sv);
     if (has_flag(certificate.errors, UnknownIssuer))
         reasons.must_append("It comes from an issuer that Ladybird doesn't know or doesn't trust."sv);
     if (has_flag(certificate.errors, Expired))
