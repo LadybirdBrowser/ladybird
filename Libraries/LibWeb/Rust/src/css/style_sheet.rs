@@ -5,6 +5,7 @@
  */
 
 use crate::css::container_conditions::ContainerConditionsData;
+use crate::css::media_features::{FfiViewportSize, MediaFeatureEnvironment};
 use crate::css::media_list::MediaList;
 use crate::css::parser::query_parser::{FfiMediaEnvironment, MediaEnvironment};
 use crate::css::rule::read::RuleRef;
@@ -921,10 +922,8 @@ pub(crate) fn user_agent_style_sheet_attach(
 }
 
 /// The thread that builds a user agent index ahead of the documents that need it.
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code, reason = "C++ constructs the variants")]
-pub enum UserAgentIndexThread {
+pub(crate) enum UserAgentIndexThread {
     /// One of its own, so that the calling thread goes on meanwhile.
     OfItsOwn,
     /// The calling one, which a process uses that must not start a thread yet.
@@ -934,11 +933,7 @@ pub enum UserAgentIndexThread {
 /// Have the process keep the rules of the default user agent sheet, where it does not yet, and build the user agent
 /// index of the documents deciding with that sheet alone, as `environment` says its conditions, ahead of the document
 /// that would otherwise build it as it first needs it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_user_agent_style_sheet_prepare(
-    environment: FfiMediaEnvironment<'_>,
-    index_on: UserAgentIndexThread,
-) {
+pub(crate) fn prepare_user_agent_style_sheet(environment: FfiMediaEnvironment<'_>, index_on: UserAgentIndexThread) {
     let sheet = &*user_agent_sheet(UserAgentStyleSheetKind::Default);
     crate::css::rule::compilation::user_agent_style_sheet_publish(sheet, environment);
     let mut failing = Vec::new();
@@ -948,6 +943,28 @@ pub extern "C" fn rust_user_agent_style_sheet_prepare(
         }
     });
     crate::render_state::process_style().index_user_agent_sheet_ahead(sheet.identity(), &failing, index_on);
+}
+
+/// The same, on this thread, for the documents of a page that runs scripts and that nothing else is known of yet: the
+/// conditions of the sheet ask no more than that.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_css_prepare_user_agent_rules_before_any_document() {
+    let features = MediaFeatureEnvironment {
+        inner_width: 800,
+        inner_height: 600,
+        viewport: FfiViewportSize {
+            width: 800.0,
+            height: 600.0,
+        },
+        screen_width: 800,
+        screen_height: 600,
+        web_exposed_screen_width: 800.0,
+        web_exposed_screen_height: 600.0,
+        device_pixel_ratio: 1.0,
+        scripting_is_enabled: true,
+        ..Default::default()
+    };
+    prepare_user_agent_style_sheet(FfiMediaEnvironment::new(Some(&features)), UserAgentIndexThread::Calling);
 }
 
 /// Lets go of the parsed sheets and sheet segments only the process keeps and nothing asked for lately.

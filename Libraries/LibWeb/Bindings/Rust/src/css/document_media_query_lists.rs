@@ -13,10 +13,15 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcWeak, Tr
 use libweb_rust::dom::bindings::OnMainThread;
 use libweb_rust::dom::cssom_view::{media_query_lists, set_media_query_lists, set_needs_media_query_list_evaluation};
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::environment_changes::{begin_evaluation_of_media_query_lists, evaluate_media_rules_if_needed};
+use libweb_rust::html::html_image_element::images_did_evaluate_media_queries;
 
 use super::media_query_list::MediaQueryList;
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::interface::{Ref, Wrapped};
 use crate::bindings::world::on_main_thread;
+use crate::dom::document::CppDocument;
+use crate::html::favicon::{FaviconChangeCause, update_favicon};
 
 /// The MediaQueryLists of a document, in the order they were created, as references that do not keep them alive. The
 /// document holds this cell.
@@ -76,12 +81,22 @@ pub(super) fn add_media_query_list(vm: &Vm, cx: impl OnMainThread, document: &No
 }
 
 // https://drafts.csswg.org/cssom-view/#evaluate-media-queries-and-report-changes
-/// # Safety
-///
-/// `document` must be a live document, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_media_query_lists_evaluate_and_report_changes(document: &NodeCell) {
-    let vm = Vm::of_this_thread();
+pub extern "C" fn web_media_query_lists_evaluate_and_report_changes(document: &LentCppCell<cpp_class::Document>) {
+    let vm = document.vm();
+    let document = CppDocument::from_lent(document);
+    let cx = on_main_thread(vm);
+    if begin_evaluation_of_media_query_lists(cx, document.cell()) {
+        update_favicon(vm, &document, FaviconChangeCause::MediaQuery);
+        evaluate_media_query_lists(vm, document.cell());
+        images_did_evaluate_media_queries(cx, document.cell());
+    }
+
+    // Also not in the spec, but this is as good a place as any to evaluate @media rules!
+    evaluate_media_rules_if_needed(cx, document.cell());
+}
+
+fn evaluate_media_query_lists(vm: &Vm, document: &NodeCell) {
     let Some(document_lists) = lists_of(on_main_thread(vm), document) else {
         return;
     };

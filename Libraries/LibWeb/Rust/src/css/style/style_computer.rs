@@ -751,10 +751,10 @@ impl AnimationSample {
             set_style_uses_attr_css_function(element);
         }
         if result.substitution_marks & SUBSTITUTION_MARK_IF != 0 {
-            set_style_uses_if_css_function(element);
+            set_style_uses_if_css_function(main_thread, element);
         }
         if result.substitution_marks & SUBSTITUTION_MARK_CUSTOM_FUNCTION != 0 {
-            set_style_uses_custom_function(element);
+            set_style_uses_custom_function(main_thread, element);
         }
         if result.outcome == HostAnimationSampleOutcome::Evaluated && result.uses_tree_counting_function {
             set_style_uses_tree_counting_function(element);
@@ -1005,7 +1005,7 @@ fn invalidate_animated_custom_property_readers(
 pub(crate) fn record_published_style_to_recompute(main_thread: &MainThread<'_>, element: NodeRef) {
     if let Some((host, node)) = host_of(main_thread, element).zip(element.style_node_id()) {
         let change = StyleChange::RecordDerivedElementStyleInput {
-            node: Some(node),
+            node,
             reaction: STYLE_REACTION_PUBLISHED_STYLE | STYLE_REACTION_RECOMPUTE_STYLE,
             inherited_style_groups: 0,
         };

@@ -97,6 +97,9 @@ void web_html_add_autoplay_policy_of_site(FlatPtr site, HTML::AutoplayPolicy);
 void web_html_load_fallback_favicon_if_needed(DOM::Document&);
 void web_html_update_favicon_for_media_queries(DOM::Document&);
 
+// Defined in Bindings/Rust/src/css/document_media_query_lists.rs.
+void web_media_query_lists_evaluate_and_report_changes(DOM::Document&);
+
 // Defined in Bindings/Rust/src/page/pickers.rs.
 void web_page_close_picker_of_destroyed_document(DOM::Node&);
 void web_page_select_dropdown_closed(GC::ForeignCell&, u64 request_id, u32 const* chosen_id);

@@ -182,11 +182,7 @@ style_boundary! {
         set_fold_id_and_class_name_case => SetFoldIdAndClassNameCase { fold: bool };
         mark_relation_only_style_node => MarkRelationOnlyStyleNode { node: StyleNodeID };
         set_element_unique_node_id => SetElementUniqueNodeId { node: StyleNodeID, unique_node_id: i64 };
-        record_environment_change => RecordEnvironmentChange { changes: u8 };
         flush => Flush => engine.flush_without_document_root();
-        record_derived_element_style_input => RecordDerivedElementStyleInput {
-            node: StyleNodeID, reaction: u8, inherited_style_groups: u8
-        };
         note_size_container_needs_evaluation_after_layout => NoteSizeContainerNeedsEvaluationAfterLayout {
             node: StyleNodeID
         };
@@ -197,6 +193,9 @@ style_boundary! {
 
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
+        RecordEnvironmentChange { changes: u8 } => engine.record_environment_change(changes);
+        RecordDerivedElementStyleInput { node: StyleNodeID, reaction: u8, inherited_style_groups: u8 } =>
+            engine.record_derived_element_style_input(node, reaction, inherited_style_groups);
         EndDeferredGeometryTransactionFlush => engine.end_deferred_geometry_transaction_flush();
         SetElementReplacedContentInput { node: StyleNodeID, input: ReplacedContentInput } =>
             engine.set_element_replaced_content_input(node, input);

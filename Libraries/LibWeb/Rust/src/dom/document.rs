@@ -1605,7 +1605,6 @@ pub enum DocumentLayoutStep {
     NoteStyleReadBetweenRenderingUpdates,
     EnsureStyleEngineTracksTree,
     PrepareElementsForStyleComputation,
-    EvaluateMediaRules,
     DidDrainStyleUpdateBesideRenderingUpdate,
     /// Answers whether a read of an element's style wanted any, which may be there by now.
     RequestFontFacesWantedByStyleRead,

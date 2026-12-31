@@ -521,7 +521,7 @@ pub(crate) fn invalidate_style_after_attribute_change(
 pub(crate) fn record_style_to_recompute(element: NodeRef) {
     if let Some((host, style_node)) = element.document_core().style_engine_host().zip(element.style_node_id()) {
         let change = StyleChange::RecordDerivedElementStyleInput {
-            node: Some(style_node),
+            node: style_node,
             reaction: STYLE_REACTION_RECOMPUTE_STYLE,
             inherited_style_groups: 0,
         };

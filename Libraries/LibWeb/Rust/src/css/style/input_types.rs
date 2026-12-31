@@ -152,6 +152,15 @@ impl StyleEnvironment {
         Self(bits & Self::ALL.0)
     }
 
+    pub(super) fn bits(self) -> u8 {
+        self.0
+    }
+
+    /// The parts of this that `other` has not.
+    pub(super) fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+
     #[must_use]
     pub fn is_empty(self) -> bool {
         self.0 == 0

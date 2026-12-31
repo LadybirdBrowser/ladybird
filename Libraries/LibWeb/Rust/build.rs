@@ -1171,9 +1171,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "NativeCompilationPurpose".to_string(),
         "FontFeatureValuesRuleKind".to_string(),
         "FfiUtf16View".to_string(),
-        "FfiMediaEnvironment".to_string(),
         "MediaFeatureEnvironment".to_string(),
-        "FfiSteadyViewport".to_string(),
     ];
     // A tree scope's counter styles are queued on the document host, which the layout header declares.
     declare_document_host_of_layout_header(&mut value_parser_config);
@@ -1314,7 +1312,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "NativeRule",
         "NativeRuleList",
         "NativeStyleSheet",
-        "FfiMediaEnvironment",
+        "MediaFeatureEnvironment",
         "FfiUtf16View",
     ] {
         style_engine_config
@@ -1326,7 +1324,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .after_includes
         .get_or_insert_with(String::new)
         .push_str(
-            "\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; struct NativeRule; struct NativeRuleList; struct NativeStyleSheet; struct FfiMediaEnvironment; struct FfiUtf16View; }",
+            "\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; struct NativeRule; struct NativeRuleList; struct NativeStyleSheet; struct MediaFeatureEnvironment; struct FfiUtf16View; }",
         );
     style_engine_config.export.exclude.push("FfiUtf16View".to_string());
 
@@ -1398,6 +1396,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/css/style/computation_inputs.rs"),
             manifest_dir.join("src/css/custom_property_registration.rs"),
             manifest_dir.join("src/css/style/document_style.rs"),
+            manifest_dir.join("src/css/style/environment_changes.rs"),
             manifest_dir.join("src/css/style/presentational_hints.rs"),
             parser_dir.join("src/css/ffi_support.rs"),
             manifest_dir.join("src/css/style/hover_lane.rs"),

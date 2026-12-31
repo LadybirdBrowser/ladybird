@@ -20,10 +20,10 @@ use crate::css::style::sheet_input::{
 };
 use crate::css::style_sheet::NativeStyleSheet;
 use crate::dom::document_shadow_roots::shadow_roots;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::fast_hash::FastSet;
+use crate::stage::MainThread;
 
 /// The style scopes whose cascade layer order changed, each once.
 struct ChangedLayerOrder<'a, 'list> {
@@ -44,12 +44,10 @@ impl ChangedLayerOrder<'_, '_> {
 /// A condition coming true or stopping being true is a program input, and StyleEngine routes it to the rules it gates
 /// and the elements those decide for. Nothing here marks style: what it does is evaluate the queries, reload fonts
 /// whose availability the new match state changes, publish the conditions, and drop the scope's cached rule set.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_evaluate_media_rules(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+pub(super) fn evaluate_media_queries_of_sheets(main_thread: &mut MainThread<'_>, document: NodeRef) {
     note_rendering_trace_event("media rules evaluated");
 
-    with_rooted_nodes(&mut main_thread, |_, scopes| {
+    with_rooted_nodes(main_thread, |_, scopes| {
         // OPTIMIZATION: A sheet that many shadow roots adopt is evaluated once, not once per root. Its evaluation is
         //               the same for every scope that owns it, and the changes it finds go to all of them below.
         let mut evaluated = FastSet::default();

@@ -25,7 +25,6 @@ use crate::css::style_sheet::visit_rules_with_layer_ranks;
 use crate::css::style_value::{RetainedString, RetainedStyleValueData, StyleValueData, retained_style_values_equal};
 use crate::css::typed_om::{RegisteredSyntax, RetainedStyleValue};
 use crate::dom::cssom_view::viewport_rect;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::FastMap;
@@ -336,9 +335,7 @@ pub(super) fn update_custom_property_registry(document: NodeRef) {
 }
 
 /// Drops the computed initial values of `document` that read the viewport, for the next style update to compute again.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_invalidate_registered_initial_values_for_viewport_change(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
+pub(crate) fn invalidate_registered_initial_values_for_viewport_change(document: NodeRef) {
     let Some(style) = document.document_core().style().get() else {
         return;
     };

@@ -1989,13 +1989,6 @@ pub extern "C" fn document_host_drop_clock_plan(host: &DocumentHost, update: u64
     host.seal_clock_plan(None, update);
 }
 
-/// Notes that script changed an animation of `host`'s document, or that its viewport changed: the animations of the
-/// plans sealed before no longer stand, and the lanes' hover goes on.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_note_animation_change(host: &DocumentHost) {
-    host.note_animation_change();
-}
-
 /// Takes in what the lanes of `host`'s document did, as a rendering update begins, and answers whether a tick of a lane
 /// presented a frame since the last rendering update, which the screen shows in place of the host's. The update keeps
 /// the hover the lanes moved, and hovers the newest pointer move the compositor told of, which owe the boundary events

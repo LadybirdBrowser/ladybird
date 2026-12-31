@@ -117,9 +117,6 @@ enum class StyleEnvironmentChange : u8 {
     DevicePixelRatio = 1 << 1,
     // The media features a value's if() or custom function may test.
     MediaFeatures = 1 << 2,
-    // The axes of the viewport, which viewport-relative lengths resolve against.
-    ViewportWidth = 1 << 3,
-    ViewportHeight = 1 << 4,
     // What every element may compute from: the quirks mode, which only the parser and document.open() move, before
     // the document holds an element.
     Everything = 1 << 7,
@@ -189,7 +186,6 @@ public:
     // a counter style arriving, or another untracked environment input changing. A record taken under one version
     // answers for nothing once it moves.
     u64 style_environment_version() const { return m_document_core.style_environment_version; }
-    void bump_style_environment_version();
 
     void populate_with_html_head_and_body();
 
@@ -395,13 +391,8 @@ public:
     void fire_compositor_animation_wakeup_for_testing(double frame_time_ms);
     bool compositor_animation_wakeup_timer_is_active() const;
     bool compositor_animation_observation_timer_is_active() const;
-    // Restyle the elements whose style read an axis of the viewport that moved from previous_viewport_size.
-    void invalidate_style_for_viewport_change(CSSPixelSize previous_viewport_size);
     // Restyle the elements whose style computed from what `changes` names of the document's environment.
     void record_style_environment_change(StyleEnvironmentChange changes);
-    // Whether an element's style or a media rule reads the size of the viewport.
-    bool style_follows_viewport(Layout::BegunRead const&);
-    void add_element_with_viewport_dependent_style(Element& element) { m_elements_with_viewport_dependent_style.set(element); }
     using StyleUpdateMode = CSS::StyleEngineFFI::FfiStyleUpdateMode;
     bool update_style_for_element(AbstractElement const&);
     bool update_style_for_element(AbstractElement const&, StyleUpdateMode);
@@ -605,19 +596,12 @@ public:
     void cancel_marquee_frame(Element const& marquee);
     void run_marquee_frames(double now);
 
-    void evaluate_media_queries_and_report_changes();
     bool needs_media_query_list_evaluation() const { return m_document_core.needs_media_query_list_evaluation; }
-    bool needs_media_rule_evaluation() const { return m_document_core.style_update_flags & RustFFI::DOCUMENT_STYLE_UPDATE_NEEDS_MEDIA_RULE_EVALUATION; }
     void set_needs_media_query_evaluation()
     {
         m_document_core.needs_media_query_list_evaluation = true;
-        set_needs_media_rule_evaluation(true);
+        m_document_core.style_update_flags |= RustFFI::DOCUMENT_STYLE_UPDATE_NEEDS_MEDIA_RULE_EVALUATION;
     }
-    void set_needs_media_query_evaluation_for_viewport_change();
-    CSS::Parser::ValueParserFFI::FfiSteadyViewport& steady_viewport_for_media_query_lists() const { return m_steady_viewport_for_media_query_lists; }
-    CSS::Parser::ValueParserFFI::FfiSteadyViewport& steady_viewport_for_media_rules() const { return m_steady_viewport_for_media_rules; }
-    void did_match_dark_color_scheme_query();
-    void invalidate_dark_color_scheme_query_cache();
 
     double visual_viewport_scale() const { return m_document_core.visual_viewport.scale; }
     CSSPixelPoint visual_viewport_offset() const { return m_document_core.visual_viewport.offset; }
@@ -1023,13 +1007,6 @@ private:
 
     void destroy_navigables_of_containers();
 
-    void evaluate_media_rules();
-    void set_needs_media_rule_evaluation(bool value)
-    {
-        auto flag = RustFFI::DOCUMENT_STYLE_UPDATE_NEEDS_MEDIA_RULE_EVALUATION;
-        m_document_core.style_update_flags = static_cast<u8>(value ? (m_document_core.style_update_flags | flag) : (m_document_core.style_update_flags & ~flag));
-    }
-
     template<typename GetNotifier, typename... Args>
     void notify_each_document_observer(GetNotifier&& get_notifier, Args&&... args)
     {
@@ -1105,13 +1082,6 @@ private:
     GC::Ptr<Document> m_associated_inert_template_document;
 
     bool m_browsing_context_group_has_remote_contexts { false };
-
-    // The viewport sizes over which what was evaluated last answers the same. Evaluating in the environments lent to
-    // libweb_rust narrows them, and nothing is evaluated yet where they hold no size.
-    mutable CSS::Parser::ValueParserFFI::FfiSteadyViewport m_steady_viewport_for_media_query_lists {};
-    mutable CSS::Parser::ValueParserFFI::FfiSteadyViewport m_steady_viewport_for_media_rules {};
-
-    GC::WeakHashSet<Element> m_elements_with_viewport_dependent_style;
 
     bool m_is_pdf_viewer { false };
 

@@ -5,10 +5,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/StyleEngineRustFFI.h>
+#include <LibWeb/ValueParserRustFFI.h>
 
 namespace Web::CSS {
 
@@ -54,34 +55,13 @@ static Parser::ValueParserFFI::MediaFeatureEnvironment media_feature_environment
     };
 }
 
-MediaEnvironmentSnapshot::MediaEnvironmentSnapshot(DOM::Document const& document)
+bool StyleEngineFFI::web_css_media_features(DOM::Node const* document, Parser::ValueParserFFI::MediaFeatureEnvironment* features)
 {
-    auto window = document.window();
+    auto window = as<DOM::Document>(*document).window();
     if (!window)
-        return;
-
-    m_features = media_feature_environment(*window);
-}
-
-MediaEnvironmentSnapshot MediaEnvironmentSnapshot::of_a_page_with_scripting()
-{
-    MediaEnvironmentSnapshot snapshot;
-    snapshot.m_features = Parser::ValueParserFFI::MediaFeatureEnvironment {
-        .inner_width = 800,
-        .inner_height = 600,
-        .viewport = { .width = 800, .height = 600 },
-        .screen_width = 800,
-        .screen_height = 600,
-        .web_exposed_screen_width = 800,
-        .web_exposed_screen_height = 600,
-        .screen_shows_high_dynamic_range = false,
-        .prefers_dark_color_scheme = false,
-        .preferred_contrast = Parser::ValueParserFFI::PREFERRED_CONTRAST_NO_PREFERENCE,
-        .prefers_reduced_motion = false,
-        .device_pixel_ratio = 1,
-        .scripting_is_enabled = true,
-    };
-    return snapshot;
+        return false;
+    *features = media_feature_environment(*window);
+    return true;
 }
 
 }

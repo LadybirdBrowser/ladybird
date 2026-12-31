@@ -71,6 +71,7 @@ pub(crate) mod element_parts;
 mod engine;
 pub mod engine_calls;
 pub(crate) mod engine_sample;
+pub mod environment_changes;
 #[cfg(test)]
 pub mod exact_matcher;
 pub(crate) mod host_atoms;

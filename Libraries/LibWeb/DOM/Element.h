@@ -129,9 +129,6 @@ public:
     bool has_class(Utf16FlyString const&, CaseSensitivity = CaseSensitivity::CaseSensitive) const;
     ReadonlySpan<Utf16FlyString> class_names() const { return m_element_core.data.classes().span(); }
 
-    // Tells the hover of the render clock what link this element is, as its href or style node changed.
-    void record_style_environment_change();
-
     [[nodiscard]] bool has_custom_highlight_styles() const;
 
     Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element() const;
@@ -229,12 +226,6 @@ public:
     // Publish the environment the element's custom-property data moved to on its record, so the
     // engine reads the environment the element holds.
 
-    // Whether this element's style resolution called a custom function. Which one is not reported by
-    // the substitution machinery, so an `@function` change reaches the elements that called any.
-    bool style_uses_custom_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_CUSTOM_FUNCTION); }
-
-    bool style_uses_if_css_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_IF_CSS_FUNCTION); }
-    bool style_depends_on_viewport_metrics() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_VIEWPORT_METRICS); }
     bool style_depends_on_size_container_query() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY); }
     bool is_size_query_container() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER); }
 

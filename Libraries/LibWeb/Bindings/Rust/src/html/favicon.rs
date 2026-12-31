@@ -235,7 +235,7 @@ fn select_favicon(vm: &Vm, document: &CppDocument) -> Option<(DomNode, FaviconRe
 }
 
 /// Shows the icon that now is the most appropriate one, if that changed.
-fn update_favicon(vm: &Vm, document: &CppDocument, cause: FaviconChangeCause) {
+pub(crate) fn update_favicon(vm: &Vm, document: &CppDocument, cause: FaviconChangeCause) {
     if !document
         .navigable()
         .is_some_and(|navigable| navigable.is_top_level_traversable())

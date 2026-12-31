@@ -32,6 +32,7 @@ use super::navigable_container::{
     set_potentially_delays_the_load_event, shared_attribute_processing_steps, url_matches_about_blank,
 };
 use super::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
+use crate::css::style::environment_changes::recompute_style_of_element;
 use crate::dom::dispatch::{LOAD, fire_an_event};
 use crate::dom::document::is_fully_active;
 use crate::dom::document_load_event_delayer::anything_is_delaying_the_load_event;
@@ -49,7 +50,6 @@ unsafe extern "C" {
     fn web_html_iframe_element_cross_origin_isolated_capability(iframe: RawNodeRef) -> bool;
     /// Marks resource timing for `iframe`, from `start_time` until now, given `url`, a URL::FFI::RustUrl.
     fn web_html_iframe_element_mark_resource_timing(iframe: RawNodeRef, start_time: f64, url: *const c_void);
-    fn web_html_iframe_element_dimensions_changed(iframe: RawNodeRef);
 }
 
 /// NB: An IFrameCore traces nothing, so these must not capture a cell. They take the iframe element instead.
@@ -181,8 +181,8 @@ pub(crate) fn attribute_change_steps(
     match local_name {
         ak::fly_string_raw!("scrolling") => scrolling_attribute_changed(main_thread, iframe),
         ak::fly_string_raw!("width") | ak::fly_string_raw!("height") => {
-            // SAFETY: The element is live.
-            unsafe { web_html_iframe_element_dimensions_changed(iframe) };
+            // FIXME: This should only invalidate the layout, not the style.
+            recompute_style_of_element(iframe);
         }
         ak::fly_string_raw!("marginwidth") | ak::fly_string_raw!("marginheight") => {
             // NB: The margins of the body are hints mapped from these.

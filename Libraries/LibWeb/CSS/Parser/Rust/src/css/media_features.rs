@@ -20,8 +20,7 @@ pub struct FfiViewportSize {
 }
 
 /// What the media features of a window read from it and from its page, which C++ gathers.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(test, feature = "test-support"), derive(Default))]
+#[derive(Clone, Copy, Default)]
 #[repr(C)]
 pub struct MediaFeatureEnvironment {
     /// The window's innerWidth and innerHeight.
