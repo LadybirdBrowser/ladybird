@@ -131,7 +131,7 @@ impl CertificateStore {
                 let parameters = X509_STORE_CTX_get0_param(raw);
                 X509_VERIFY_PARAM_set_auth_level(parameters, SECURITY_LEVEL);
                 has_chain = X509_VERIFY_PARAM_set_flags(parameters, X509_V_FLAG_PARTIAL_CHAIN) == 1
-                    && context.with_untrusted(&[], intermediates, VerificationContext::verify) == 1;
+                    && context.with_untrusted(&[], intermediates, |_| false, VerificationContext::verify) == 1;
             }
             X509_STORE_CTX_free(raw);
             has_chain
@@ -310,7 +310,6 @@ impl CertificateRef<'_> {
     }
 
     /// The certificate's DER encoding.
-    #[cfg(target_os = "macos")]
     pub fn to_der(self) -> Option<Vec<u8>> {
         let mut der = std::ptr::null_mut();
         // SAFETY: The certificate is alive, and is encoded into memory that OpenSSL allocates and that is freed here,
@@ -534,12 +533,13 @@ impl VerificationContext<'_> {
         }
     }
 
-    /// Calls `run` with other certificates added to the untrusted ones of the context, before and after them. OpenSSL
-    /// takes the first one that fits, and never goes back to try another.
+    /// Calls `run` with other certificates added to the untrusted ones of the context, before and after them, but without
+    /// those that `is_disallowed` names. OpenSSL takes the first one that fits, and never goes back to try another.
     pub fn with_untrusted<R>(
         &mut self,
         before: &[Certificate],
         after: &[Certificate],
+        is_disallowed: impl Fn(CertificateRef<'_>) -> bool,
         run: impl FnOnce(&mut Self) -> R,
     ) -> R {
         /// Gives a context its own untrusted certificates back.
@@ -570,7 +570,9 @@ impl VerificationContext<'_> {
                 after.iter().map(Certificate::as_ref),
             );
             for certificate in before.chain(CertificateStack::from_ptr(original).iter()).chain(after) {
-                OPENSSL_sk_push(extended, certificate.as_ptr().cast());
+                if !is_disallowed(certificate) {
+                    OPENSSL_sk_push(extended, certificate.as_ptr().cast());
+                }
             }
             X509_STORE_CTX_set0_untrusted(self.as_ptr(), extended);
             Restore {
@@ -580,6 +582,16 @@ impl VerificationContext<'_> {
             }
         };
         run(self)
+    }
+
+    /// As `verify()`, but rejects a chain with a certificate that `is_disallowed` names.
+    pub fn verify_unless(&mut self, is_disallowed: impl Fn(CertificateRef<'_>) -> bool) -> c_int {
+        let result = self.verify();
+        if result > 0 && self.chain().iter().any(is_disallowed) {
+            self.set_error(X509_V_ERR_CERT_REJECTED);
+            return 0;
+        }
+        result
     }
 
     /// Verifies the certificate again, with the trusted and untrusted certificates and the parameters of this

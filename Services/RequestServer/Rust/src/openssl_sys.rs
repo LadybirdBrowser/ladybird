@@ -130,6 +130,7 @@ pub const X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY: c_int = 20;
 pub const X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE: c_int = 21;
 pub const X509_V_ERR_INVALID_PURPOSE: c_int = 26;
 pub const X509_V_ERR_CERT_UNTRUSTED: c_int = 27;
+pub const X509_V_ERR_CERT_REJECTED: c_int = 28;
 pub const X509_V_ERR_HOSTNAME_MISMATCH: c_int = 62;
 pub const X509_V_ERR_EE_KEY_TOO_SMALL: c_int = 66;
 
@@ -176,6 +177,8 @@ unsafe extern "C" {
 
     pub fn EVP_sha256() -> *const EVP_MD;
 
+    pub fn i2d_X509(certificate: *const X509, output: *mut *mut c_uchar) -> c_int;
+    pub fn CRYPTO_free(memory: *mut c_void, file: *const c_char, line: c_int);
     pub fn d2i_X509(certificate: *mut *mut X509, input: *mut *const c_uchar, length: c_long) -> *mut X509;
     pub fn PEM_read_bio_X509(
         bio: *mut BIO,
@@ -249,8 +252,6 @@ unsafe extern "C" {
 // Used only by the macOS system trust support.
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
-    pub fn i2d_X509(certificate: *const X509, output: *mut *mut c_uchar) -> c_int;
-    pub fn CRYPTO_free(memory: *mut c_void, file: *const c_char, line: c_int);
     pub fn X509_cmp_current_time(time: *const ASN1_TIME) -> c_int;
     pub fn X509_get0_notBefore(certificate: *const X509) -> *const ASN1_TIME;
     pub fn X509_get0_notAfter(certificate: *const X509) -> *const ASN1_TIME;
