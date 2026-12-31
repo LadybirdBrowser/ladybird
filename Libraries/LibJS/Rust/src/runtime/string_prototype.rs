@@ -2554,43 +2554,57 @@ pub(crate) fn pad_string(
     }
 
     // 5. If fillString is undefined, let filler be the String value consisting solely of the code unit 0x0020 (SPACE).
-    let mut filler = Utf16String::from_utf8(" ");
-    if !fill_string.is_undefined() {
+    let filler = if fill_string.is_undefined() {
+        vm.single_ascii_character_string(b' ')
+    } else {
         // 6. Else, let filler be ? ToString(fillString).
-        filler = fill_string.to_utf16_string(vm)?;
+        fill_string.to_primitive_string(vm)?
+    };
 
-        // 7. If filler is the empty String, return S.
-        if filler.is_empty() {
-            return Ok(Value::from_string(string));
-        }
+    // 7. If filler is the empty String, return S.
+    if filler.is_empty() {
+        return Ok(Value::from_string(string));
     }
 
     // 8. Let fillLen be intMaxLength - stringLength.
+    if int_max_length > max_js_string_length() as u64 {
+        return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
+    }
     let fill_length = (int_max_length - string_length) as usize;
 
-    checked_js_string_length_sum(
-        vm,
-        string_length as usize,
-        fill_length,
-        ErrorType::StringSizeMustNotOverflow,
-    )?;
+    let filler = filler.utf16_string_view();
+    let string = string.utf16_string_view();
+    let filler_length = filler.length_in_code_units();
+    if fill_length <= filler_length {
+        let padding = filler.substring_view(0, fill_length);
+        let parts = match placement {
+            PadPlacement::Start => [padding, string],
+            PadPlacement::End => [string, padding],
+        };
+        return Ok(Value::from_string(PrimitiveString::create_from_views(vm, &parts)));
+    }
 
-    let filler_view = Utf16View::of_string(&filler);
-    let fill_code_units = filler_view.length_in_code_units();
-    let string = string.utf16_string();
-    let mut builder = Utf16StringBuilder::new();
+    let mut builder = if matches!(string, Utf16View::Utf16(_)) || matches!(filler, Utf16View::Utf16(_)) {
+        Utf16StringBuilder::with_utf16_capacity(int_max_length as usize)
+    } else {
+        Utf16StringBuilder::with_capacity(int_max_length as usize)
+    };
     if placement == PadPlacement::End {
-        builder.append(Utf16View::of_string(&string));
+        builder.append(string);
     }
 
     // 9. Let truncatedStringFiller be the String value consisting of repeated concatenations of filler truncated to length fillLen.
-    builder.append_repeated(filler_view, fill_length / fill_code_units);
-    builder.append(filler_view.substring_view(0, fill_length % fill_code_units));
+    if let Utf16View::Ascii([unit]) = filler {
+        builder.append_repeated_ascii(*unit, fill_length);
+    } else {
+        builder.append_repeated(filler, fill_length / filler_length);
+        builder.append(filler.substring_view(0, fill_length % filler_length));
+    }
 
     // 10. If placement is start, return the string-concatenation of truncatedStringFiller and S.
     // 11. Else, return the string-concatenation of S and truncatedStringFiller.
     if placement == PadPlacement::Start {
-        builder.append(Utf16View::of_string(&string));
+        builder.append(string);
     }
     Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)))
 }
