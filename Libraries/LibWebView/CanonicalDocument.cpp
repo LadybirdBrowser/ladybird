@@ -168,13 +168,6 @@ bool CanonicalDocument::is_sandboxed_with_content() const
         && !Web::HTML::url_matches_about_blank(m_creation_url);
 }
 
-Optional<URL::Origin> CanonicalDocument::sandboxed_document_precursor() const
-{
-    if (!is_sandboxed_with_content())
-        return {};
-    return m_origin.precursor_origin();
-}
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active
 void CanonicalDocument::did_get_content_scripts(HashTable<u64> extensions_with_content_scripts)
 {

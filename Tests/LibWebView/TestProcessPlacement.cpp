@@ -90,6 +90,25 @@ WebView::ViewImplementation& open_without_opener(Fixture& fixture, URL::URL cons
 
 }
 
+TEST_CASE(a_viewer_joins_the_process_of_its_site_in_the_group)
+{
+    Fixture fixture;
+    Test::PageServer page { respond_with_page };
+    auto site_process = load(*fixture.view, page.url("127.0.0.1"sv, "/"sv));
+    EXPECT_EQ(navigate_from_page(*fixture.view, fixture.pdf), site_process);
+}
+
+TEST_CASE(a_viewer_does_not_join_an_origin_keyed_process_of_its_site)
+{
+    Fixture fixture;
+    Test::PageServer page { [](StringView) -> Test::PageResponse {
+        return { .headers = "Origin-Agent-Cluster: ?1\r\n"sv, .body = "<!DOCTYPE html>"sv };
+    } };
+    auto origin_process = load(*fixture.view, page.url("127.0.0.1"sv, "/"sv));
+    VERIFY(fixture.view->traversable().active_document().isolation_key()->owner.has<URL::Origin>());
+    EXPECT_NE(navigate_from_page(*fixture.view, fixture.pdf), origin_process);
+}
+
 TEST_CASE(a_viewer_leaves_the_process_of_another_site_that_opens_it_without_an_opener)
 {
     Fixture fixture;
@@ -145,6 +164,18 @@ TEST_CASE(a_local_file_keeps_the_process_of_another_local_file)
     auto first_process = load(*fixture.view, create_local_file(fixture, "first.html"sv));
 
     EXPECT_EQ(load(*fixture.view, create_local_file(fixture, "second.html"sv)), first_process);
+}
+
+TEST_CASE(a_local_file_frame_joins_the_process_of_its_group)
+{
+    Fixture fixture;
+    auto parent = create_local_file(fixture, "parent.html"sv);
+    auto child = create_local_file(fixture, "child.html"sv);
+    auto file_process = load(*fixture.view, parent);
+    fixture.view->run_javascript(MUST(String::formatted("const frame = document.createElement('iframe'); frame.src = '{}'; document.body.append(frame);", child)));
+    auto& traversable = fixture.view->traversable();
+    VERIFY(Test::spin_until([&] { return !traversable.children().is_empty() && traversable.children().first()->active_document().creation_url() == child; }));
+    EXPECT_EQ(traversable.children().first()->active_document().host()->client().pid(), file_process);
 }
 
 TEST_CASE(a_local_file_needs_a_new_process_when_the_tab_has_only_hosted_about_blank)
