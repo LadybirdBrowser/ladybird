@@ -91,6 +91,8 @@ pub struct PageHooks {
     /// Queues a global task on the DOM manipulation task source, given the relevant global object of the document, that
     /// calls translation::rescan() and then sends what is waiting to be translated.
     pub schedule_translation_rescan: fn(document: &NodeCell),
+    /// The editing services of the document, as EDITING_SERVICE_* flags.
+    pub editing_services: fn(document: &NodeCell) -> u8,
 }
 
 pub(crate) fn hooks() -> &'static PageHooks {
@@ -100,6 +102,11 @@ pub(crate) fn hooks() -> &'static PageHooks {
 /// Has the search of the page of `document`, if there is one, have no active match.
 pub(crate) fn clear_active_find_in_page_match(document: NodeRef) {
     (hooks().clear_active_find_in_page_match)(document.cell());
+}
+
+/// The editing services of `document`, as the EDITING_SERVICE_* flags of editing/document_editing.rs say them.
+pub(crate) fn editing_services(document: NodeRef) -> u8 {
+    (hooks().editing_services)(document.cell())
 }
 
 /// Queues the global tasks (see EDITING_TASK_*) that the spellchecker and the writing suggestions of the document want.

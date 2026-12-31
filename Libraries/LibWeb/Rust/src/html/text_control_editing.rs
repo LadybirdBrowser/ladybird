@@ -472,7 +472,7 @@ pub(crate) fn will_fire_user_edit_input_event(main_thread: &mut MainThread<'_>, 
 /// Finishes a user edit of the text control `control` after its input event fired.
 fn did_fire_user_edit_input_event(main_thread: &mut MainThread<'_>, control: NodeRef) {
     let document = control.document();
-    let services = hooks::editing_services(main_thread, document);
+    let services = page::editing_services(document);
     // OPTIMIZATION: Neither service does anything while the page can neither check spelling nor suggest text.
     if services & (EDITING_SERVICE_SPELL_CHECKING | EDITING_SERVICE_WRITING_SUGGESTIONS) != 0 {
         let tasks = did_user_edit(main_thread, document, control, services);

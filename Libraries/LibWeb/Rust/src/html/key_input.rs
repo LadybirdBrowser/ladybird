@@ -769,7 +769,7 @@ impl InputEventsTarget {
     fn handle_insert(self, main_thread: &mut MainThread<'_>, input_type: InputType, value: &ak::Utf16String) {
         match self.kind {
             InputEventsTargetKind::EditingHost => {
-                let services = hooks::editing_services(main_thread, self.node);
+                let services = page::editing_services(self.node);
                 insert_text_for_the_user(main_thread, self.node, value, &input_type.name(), services);
             }
             InputEventsTargetKind::TextControl => {
@@ -809,7 +809,7 @@ impl InputEventsTarget {
         //          Run insertHTML as one user edit so its DOM mutations and final selection form one undo unit.
         // NB: insertHTML inserts the sanitized fragment itself. Serializing and reparsing it could produce a different
         //     tree from the one the sanitizer inspected.
-        let services = hooks::editing_services(main_thread, document);
+        let services = page::editing_services(document);
         let _ = run_user_edit(
             main_thread,
             document,
@@ -853,7 +853,7 @@ impl InputEventsTarget {
         };
         // NB: Use the internal entry point like the other user edits, so that a script that focuses a text control
         //     during the key press does not redirect this edit to that text control.
-        let services = hooks::editing_services(main_thread, self.node);
+        let services = page::editing_services(self.node);
         let empty = ak::Utf16String::from_ascii(b"");
         run_user_edit(main_thread, self.node, command, &empty, None, services, None, None) == Ok(true)
     }
@@ -897,7 +897,7 @@ impl InputEventsTarget {
         } else {
             EditingCommand::Delete
         };
-        let services = hooks::editing_services(main_thread, self.node);
+        let services = page::editing_services(self.node);
         let empty = ak::Utf16String::from_ascii(b"");
         let _ = run_user_edit(
             main_thread,

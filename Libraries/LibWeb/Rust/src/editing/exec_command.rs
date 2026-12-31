@@ -388,7 +388,7 @@ pub(crate) fn insert_text_for_the_user(
 
 /// Runs `command` with `value` as the user's edit of `user_input_type`, if any, deleting `deletion_range` or inserting
 /// `pasted_fragment`, if given, as execCommand() does from the check whether the document is an HTML document on.
-/// `services` says what C++ knows of the services that the spellchecker and the writing suggestions use, see
+/// `services` says what the page knows of the services that the spellchecker and the writing suggestions use, see
 /// EDITING_SERVICE_*.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_user_edit(

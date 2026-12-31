@@ -402,16 +402,14 @@ public:
     CSSPixelRect request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::SelectItem> items, u64 request_id);
 
     using SpellCheckRequest = GC::Ref<GC::Function<void(Vector<SpellingError>)>>;
-    bool spell_checking_available() const { return m_spell_checking_available; }
-    void set_spell_checking_available(bool available) { m_spell_checking_available = available; }
+    void set_spell_checking_available(bool available);
     // NB: The bindings translate the documents of the page, see Bindings/Rust/src/page/translation.rs.
     using TranslationCallback = GC::Ref<GC::Function<void(Optional<Vector<TranslationRun>>)>>;
     TranslationLanguageSample translation_language_sample();
     void start_translation(String const& source_language, String const& target_language);
     void stop_translation();
     using WritingSuggestionRequest = GC::Ref<GC::Function<void(Optional<WritingSuggestion>)>>;
-    bool writing_suggestions_available() const { return m_writing_suggestions_available; }
-    void set_writing_suggestions_available(bool available) { m_writing_suggestions_available = available; }
+    void set_writing_suggestions_available(bool available);
     using TextReplacementRequest = GC::Ref<GC::Function<void(Optional<TextReplacement>)>>;
     void receive_geolocation_position(u64 request_id, Geolocation::GeolocationPositionResult const&);
 
@@ -678,8 +676,6 @@ private:
     // back, so this page keeps them alive until they finish, if need be by timing out.
     HashTable<GC::Ref<HTML::CheckUnloadingCanceledState>> m_unloading_canceled_checks;
 
-    bool m_spell_checking_available { false };
-    bool m_writing_suggestions_available { false };
     Vector<UniqueNodeID> m_canvas_elements;
     Vector<GC::Ref<HTML::OffscreenCanvas>> m_offscreen_canvases_pending_placeholder_commit;
     Optional<UniqueNodeID> m_image_context_menu_element_id;

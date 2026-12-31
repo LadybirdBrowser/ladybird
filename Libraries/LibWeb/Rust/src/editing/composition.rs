@@ -217,7 +217,7 @@ fn end(main_thread: &mut MainThread<'_>, document: NodeRef, final_text: Option<&
     let Some(last_marked_text) = editing_of(&document).and_then(|editing| editing.composition.take()) else {
         return;
     };
-    did_end_composition(main_thread, document);
+    did_end_composition(document);
 
     // https://w3c.github.io/uievents/#event-type-compositionend
     // A user agent MUST dispatch this event when a text composition system completes or cancels the current composition
