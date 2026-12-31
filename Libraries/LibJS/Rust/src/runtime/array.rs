@@ -459,25 +459,26 @@ impl Array {
         cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
         phase: PropertyLookupPhase,
     ) -> ThrowCompletionOr<SetResult> {
-        let array = as_array(object);
-
-        if *property_key == NAMES.length
-            && receiver.is_object()
-            && receiver.as_object() == array.as_gc()
-            && !array.is_array_proxy_target()
-            && array.default_array_prototype_chain_intact()
-        {
-            let mut property_descriptor = array
-                .internal_get_own_property(vm, property_key)?
-                .expect("an array has a length");
-            if property_descriptor.writable == Some(false) {
+        // OPTIMIZATION: An array always has its own "length" data property. When it is also the receiver,
+        //               we can check writability directly and skip both descriptor lookups.
+        // https://tc39.es/ecma262/#sec-ordinarysetwithowndescriptor
+        if *property_key == NAMES.length && receiver.is_object() && receiver.as_object() == object.as_gc() {
+            if !object.has_writable_array_length() {
                 return Ok(SetResult::RefusedForReadOnlyProperty);
             }
-            property_descriptor.value = Some(value);
-            return array.set_length(vm, &property_descriptor).map(SetResult::from);
+
+            // g. Let valueDesc be the PropertyDescriptor { [[Value]]: value }.
+            let mut value_descriptor = PropertyDescriptor {
+                value: Some(value),
+                ..Default::default()
+            };
+            // h. Return ? receiver.[[DefineOwnProperty]](propertyKey, valueDesc).
+            return object
+                .internal_define_own_property(vm, property_key, &mut value_descriptor, None)
+                .map(SetResult::from);
         }
 
-        array.ordinary_set(vm, property_key, value, receiver, cacheable_metadata, phase)
+        object.ordinary_set(vm, property_key, value, receiver, cacheable_metadata, phase)
     }
 
     // 10.4.2.1 [[DefineOwnProperty]] ( P, Desc ), https://tc39.es/ecma262/#sec-array-exotic-objects-defineownproperty-p-desc
