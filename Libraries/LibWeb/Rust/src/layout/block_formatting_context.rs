@@ -5042,8 +5042,22 @@ impl<'pass> BlockFormattingContext<'pass> {
         // A disc, circle or square marker is its symbol followed by a space, which leaves it closer to the list item's
         // text than markers usually sit. So it ends a little further from the list item's border box.
         let end_spacing = if super::generated_content::marker_shows_predefined_symbol(*marker_style, *list_item_style) {
+            // INTEROP: The letter-spacing and word-spacing of the list item don't move its symbol away in other engines,
+            //          so what they add between the symbol and the list item is left out.
+            // NB: Negative spacing that leaves the marker no size at all doesn't show in its size.
+            let spacing_after_symbol = if marker_inline_size == CssPixels::default() {
+                CssPixels::default()
+            } else {
+                let letters_after_symbol = if list_item_style.direction() == direction::LTR {
+                    2
+                } else {
+                    1
+                };
+                marker_style.letter_spacing() * letters_after_symbol + marker_style.word_spacing()
+            };
             CssPixels::from_integer(generated_content::PREDEFINED_SYMBOL_MARKER_END_SPACING)
                 .scaled(f64::from(marker_style.effective_zoom()))
+                - spacing_after_symbol
         } else if generated_content::marker_shows_list_style_image(*marker_style) {
             CssPixels::from_integer(generated_content::IMAGE_MARKER_END_SPACING)
         } else {
