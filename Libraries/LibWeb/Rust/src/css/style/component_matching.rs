@@ -14,6 +14,7 @@
 use super::StyleAtomID;
 use super::index::{DispatchKey, dispatch_bloom_bit};
 use super::selector::attribute_value_matches;
+use super::selector_analysis::simple_names_the_host;
 use super::selector_evaluation::{ElementFeatures, SelectorEvaluator, SelectorSubject, SelectorTree, StructuralRead};
 use crate::css::selector::{
     AttributeCaseType, AttributeMatchType, AttributeSelector, Combinator, CompoundRef, NamespaceType,
@@ -1081,7 +1082,7 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
     }
 
     /// Whether the shadow host `node`, featureless in the tree whose selectors are matched, matches `compound`:
-    /// every simple selector in it is a `:host` or `:host-context()` its argument matches.
+    /// every simple selector in it is allowed to match the host, and does, and one of them names it.
     ///
     /// https://drafts.csswg.org/css-scoping/#host-selector
     fn matches_featureless_host_components(
@@ -1090,76 +1091,115 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
         node: S::Node,
         context: MatchContext<'_>,
     ) -> Answer<S> {
-        let mut names_the_host = false;
+        // NB: A `:has()` is allowed beside a selector that names the host, but doesn't name it.
+        let names_the_host = |simple: SimpleSelector<'_>| match &simple {
+            SimpleSelector::PseudoClass(pseudo_class) if pseudo_class.pseudo_class == PseudoClassType::Has => false,
+            simple => simple_names_the_host(simple),
+        };
+        Ok(
+            self.test_featureless_host_components(compound, node, context, false)? == Some(true)
+                && compound.simple_selectors.iter().any(names_the_host),
+        )
+    }
+
+    /// Whether the shadow host `node`, featureless in the tree whose selectors are matched, matches the simple
+    /// selectors of `compound`, or none if one of them is not allowed to match it, so that not even its negation does.
+    /// A failure to match can be the answer instead of that unless `negated`.
+    ///
+    /// https://drafts.csswg.org/selectors-4/#featureless
+    fn test_featureless_host_components(
+        &mut self,
+        compound: &CompoundRef<'_>,
+        node: S::Node,
+        context: MatchContext<'_>,
+        negated: bool,
+    ) -> Result<Option<bool>, S::Incomplete> {
+        // NB: A `:has()` is only allowed beside another selector that is allowed to match the host.
+        let is_has = |simple: SimpleSelector<'_>| match simple {
+            SimpleSelector::PseudoClass(pseudo_class) => pseudo_class.pseudo_class == PseudoClassType::Has,
+            _ => false,
+        };
+        if compound.simple_selectors.iter().all(is_has) {
+            return Ok(None);
+        }
+        let mut matches = true;
         for simple in compound.simple_selectors.iter() {
-            let simple = &simple;
-            // A logical pseudo-class or a `&` reaching the host matches it where an argument naming the host does.
-            let arguments = match simple {
-                SimpleSelector::PseudoClass(pseudo_class)
-                    if matches!(pseudo_class.pseudo_class, PseudoClassType::Is | PseudoClassType::Where) =>
-                {
-                    Some(pseudo_class.argument_selector_list)
-                }
-                SimpleSelector::Nesting(Nesting::Rule(parent)) => Some(*parent),
-                // The host can be the scoping root, which `:scope` and a `&` naming it name.
-                SimpleSelector::PseudoClass(pseudo_class) if pseudo_class.pseudo_class == PseudoClassType::Scope => {
-                    if !self.is_scoping_root(node) {
-                        return Ok(false);
-                    }
-                    names_the_host = true;
-                    continue;
-                }
-                SimpleSelector::Nesting(Nesting::Root | Nesting::Scope) => {
-                    if !self.is_scoping_root(node) {
-                        return Ok(false);
-                    }
-                    names_the_host = true;
-                    continue;
-                }
-                _ => None,
-            };
-            if let Some(arguments) = arguments {
-                if !self.matches_any(arguments, node, context)? {
-                    return Ok(false);
-                }
-                names_the_host = true;
-                continue;
-            }
-            let SimpleSelector::PseudoClass(pseudo_class) = simple else {
-                return Ok(false);
-            };
-            // A `:has()` beside `:host` is anchored on the host and reads the tree the host opens.
-            if pseudo_class.pseudo_class == PseudoClassType::Has {
-                let Some(shadow_root) = self.subject.tree().shadow_root_of(node) else {
-                    return Ok(false);
-                };
-                if !self.matches_relative(pseudo_class.argument_selector_list, node, shadow_root, context)? {
-                    return Ok(false);
-                }
-                continue;
-            }
-            if pseudo_class.pseudo_class == PseudoClassType::HostContext {
-                if !self.matches_host_context(pseudo_class.argument_selector_list, node, context)? {
-                    return Ok(false);
-                }
-                names_the_host = true;
-                continue;
-            }
-            if pseudo_class.pseudo_class != PseudoClassType::Host {
-                return Ok(false);
-            }
-            names_the_host = true;
-            if pseudo_class.argument_selector_list.is_empty() {
-                continue;
-            }
-            let outer = std::mem::replace(&mut self.bindings.matching_host_argument, true);
-            let matches = self.matches_any(pseudo_class.argument_selector_list, node, context);
-            self.bindings.matching_host_argument = outer;
-            if !matches? {
-                return Ok(false);
+            match self.test_featureless_host_component(&simple, node, context, negated)? {
+                Some(true) => {}
+                Some(false) if negated => matches = false,
+                answer => return Ok(answer),
             }
         }
-        Ok(names_the_host)
+        Ok(Some(matches))
+    }
+
+    /// As [`Self::test_featureless_host_components`], for one simple selector.
+    fn test_featureless_host_component(
+        &mut self,
+        simple: &SimpleSelector<'_>,
+        node: S::Node,
+        context: MatchContext<'_>,
+        negated: bool,
+    ) -> Result<Option<bool>, S::Incomplete> {
+        let pseudo_class = match simple {
+            SimpleSelector::PseudoClass(pseudo_class) => pseudo_class,
+            SimpleSelector::Nesting(Nesting::Rule(parent)) => {
+                return self.test_featureless_host_in_list(*parent, node, context, negated);
+            }
+            SimpleSelector::Nesting(Nesting::Root | Nesting::Scope) => return Ok(Some(self.is_scoping_root(node))),
+            _ => return Ok(None),
+        };
+        let arguments = pseudo_class.argument_selector_list;
+        match pseudo_class.pseudo_class {
+            PseudoClassType::Is | PseudoClassType::Where => {
+                self.test_featureless_host_in_list(arguments, node, context, negated)
+            }
+            PseudoClassType::Not => Ok(self
+                .test_featureless_host_in_list(arguments, node, context, true)?
+                .map(|matches| !matches)),
+            // The host can be the scoping root, which `:scope` and a `&` naming it name.
+            PseudoClassType::Scope => Ok(Some(self.is_scoping_root(node))),
+            // A `:has()` beside `:host` is anchored on the host and reads the tree the host opens.
+            PseudoClassType::Has => {
+                let Some(shadow_root) = self.subject.tree().shadow_root_of(node) else {
+                    return Ok(Some(false));
+                };
+                self.matches_relative(arguments, node, shadow_root, context).map(Some)
+            }
+            PseudoClassType::HostContext => self.matches_host_context(arguments, node, context).map(Some),
+            PseudoClassType::Host if arguments.is_empty() => Ok(Some(true)),
+            PseudoClassType::Host => {
+                let outer = std::mem::replace(&mut self.bindings.matching_host_argument, true);
+                let matches = self.matches_any(arguments, node, context);
+                self.bindings.matching_host_argument = outer;
+                matches.map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// As [`Self::test_featureless_host_components`], for the selectors `list` of a logical pseudo-class or a `&`.
+    fn test_featureless_host_in_list(
+        &mut self,
+        list: SelectorListView<'_>,
+        node: S::Node,
+        context: MatchContext<'_>,
+        negated: bool,
+    ) -> Result<Option<bool>, S::Incomplete> {
+        let mut answer = None;
+        for selector in list {
+            // NB: Nothing in the tree whose selectors are matched is outside of the host.
+            let compound = selector.first_compound();
+            if left_of(compound).is_some() {
+                continue;
+            }
+            match self.test_featureless_host_components(&compound, node, context, negated)? {
+                Some(true) => return Ok(Some(true)),
+                Some(false) => answer = Some(false),
+                None => {}
+            }
+        }
+        Ok(answer)
     }
 
     /// https://drafts.csswg.org/css-shadow-1/#selectordef-host-context
