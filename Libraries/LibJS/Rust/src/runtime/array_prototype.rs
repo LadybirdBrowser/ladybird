@@ -2056,26 +2056,10 @@ fn flatten_into_array(
     if let ArraySpeciesResult::Fresh(result) = new_array
         && array.is_simple_dense_array_of_length(array_length)
         && target_index + u64::from(array.indexed_packed_element_count()) <= u64::from(value_storage::MAX_CAPACITY)
+        && (depth == 0.0 || !array.dense_elements_contain_objects())
     {
-        // SAFETY: Only the fresh result is written. Storage growth cannot collect.
-        let copied = unsafe {
-            array.with_dense_elements(|values| {
-                if depth > 0.0 && values.iter().any(|value| value.is_object()) {
-                    return false;
-                }
-                if array.indexed_storage_kind() == IndexedStorageKind::Packed {
-                    result.indexed_append_dense_elements_of(array);
-                } else {
-                    for &value in values.iter().filter(|value| !value.is_empty()) {
-                        result.indexed_append(value, DEFAULT_ATTRIBUTES);
-                    }
-                }
-                true
-            })
-        };
-        if copied {
-            return Ok(u64::from(result.indexed_array_like_size()));
-        }
+        result.append_present_elements(array);
+        return Ok(u64::from(result.indexed_array_like_size()));
     }
 
     for j in 0..array_length {
