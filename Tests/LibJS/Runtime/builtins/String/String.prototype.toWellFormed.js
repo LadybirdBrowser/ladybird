@@ -45,3 +45,20 @@ describe("basic functionality", () => {
         expect(toStringCalled).toBeTrue();
     });
 });
+
+test("surrogate pairs inside and between repetitions", () => {
+    for (const [pattern, repaired] of [
+        ["hello", "hello"],
+        ["😁", "😁"],
+        ["\ud800", "�"],
+        ["a\udc00", "a�"],
+        ["雪\ud800b", "雪�b"],
+    ]) {
+        const string = pattern.repeat(2048);
+        expect(string.isWellFormed()).toBe(pattern === repaired);
+        expect(string.toWellFormed()).toBe(repaired.repeat(2048));
+    }
+    const joined = "\ude03a\ud83d".repeat(1024);
+    expect(joined.isWellFormed()).toBeFalse();
+    expect(joined.toWellFormed()).toBe("�a" + "😃a".repeat(1023) + "�");
+});

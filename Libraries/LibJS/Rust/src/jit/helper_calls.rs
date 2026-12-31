@@ -1331,7 +1331,7 @@ extern "C" fn string_substr(vm: &Vm, string_value: u64, start: i32, length: i32)
 #[jit_abi]
 extern "C" fn string_is_well_formed(_vm: &Vm, string_value: u64) -> BoolResult {
     let string = string(string_value).as_string();
-    BoolResult(u64::from(is_string_well_formed_unicode(string.utf16_string_view())))
+    BoolResult(u64::from(is_string_well_formed_unicode(&string)))
 }
 
 #[jit_abi]
