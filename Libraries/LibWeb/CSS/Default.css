@@ -1088,6 +1088,8 @@ details > summary:first-of-type {
     font-variant-numeric: tabular-nums;
     white-space: pre;
     text-transform: none;
+    /* INTEROP: The specification doesn't have this, but text-indent has no effect on markers in other engines. */
+    text-indent: 0 !important;
 }
 
 details[open] > summary:first-of-type {
