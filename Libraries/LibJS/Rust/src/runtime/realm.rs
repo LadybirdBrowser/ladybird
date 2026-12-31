@@ -93,6 +93,8 @@ pub struct RealmStorage {
     pub(crate) stack_strings_of_objects_with_shared_error_data: RecordedCell<Option<Gc<WeakMap>>>,
     /// Whether this is the VM's empty realm, which nothing may fill (see `Vm::empty_realm()`).
     empty: bool,
+    /// The embedder gives realms whose scripts share no objects different groups, see `Realm::is_isolated_from()`.
+    isolation_group: Cell<u64>,
 }
 
 define_cell!(Realm, Other);
@@ -113,7 +115,7 @@ libgc_api::trace_fields!(unsafe Realm {
     random_number_generator_state,
 });
 
-// SAFETY: Whether the realm is empty and whether it hides SharedArrayBuffer are no cells.
+// SAFETY: Whether the realm is empty, whether it hides SharedArrayBuffer, and its isolation group are no cells.
 libgc_api::trace_fields!(unsafe RealmStorage {
     embedder_data,
     regexp_primordial_properties,
@@ -130,7 +132,7 @@ libgc_api::trace_fields!(unsafe RealmStorage {
     array_iterator_builtin_next,
     default_array_prototype_chain,
     stack_strings_of_objects_with_shared_error_data;
-    untraced: empty, hides_shared_array_buffer,
+    untraced: empty, hides_shared_array_buffer, isolation_group,
 });
 
 /// Accessors for the intrinsics CreateIntrinsics creates up front, which the object model asks the realm for.
@@ -414,6 +416,16 @@ impl Realm {
         self.assert_not_empty();
         // SAFETY: The cell is a live cell of the heap that the realm is in.
         unsafe { self.storage.embedder_data.set(Some(data.as_non_null().cast())) };
+    }
+
+    /// Puts the realm in an isolation group. Every realm starts out in group 0.
+    pub fn set_isolation_group(&self, group: u64) {
+        self.storage.isolation_group.set(group);
+    }
+
+    /// Whether the scripts of the two realms share no objects, which the embedder decides.
+    pub fn is_isolated_from(&self, other: Gc<Realm>) -> bool {
+        self.storage.isolation_group.get() != other.storage.isolation_group.get()
     }
 
     pub(crate) fn assert_not_empty(&self) {
