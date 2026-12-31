@@ -11,14 +11,13 @@
 
 use crate::dom::entry_node::EntryNode;
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    fn web_html_create_unique_task_source() -> NonNull<c_void>;
-    fn web_html_destroy_unique_task_source(task_source: NonNull<c_void>);
+    fn web_html_allocate_unique_task_source() -> i32;
+    fn web_html_deallocate_unique_task_source(task_source: i32);
     /// Queues a global task on the relevant global object of `node`, and answers the id of the task.
     ///
     /// Takes ownership of `steps` and `discard_steps`, a `Box<NodeTaskSteps>` each, where the latter may be null.
@@ -68,26 +67,26 @@ pub enum TaskSource {
     Embed = 30,
 }
 
-/// A task source that is unlike all others, which C++ allocates.
+/// A task source that is unlike all others, a Task::Source that C++ allocates.
 #[repr(transparent)]
-pub struct UniqueTaskSource(NonNull<c_void>);
+pub struct UniqueTaskSource(i32);
 
 impl UniqueTaskSource {
     #[expect(clippy::new_without_default, reason = "each one is another task source")]
     pub fn new() -> Self {
         // SAFETY: The function only allocates.
-        Self(unsafe { web_html_create_unique_task_source() })
+        Self(unsafe { web_html_allocate_unique_task_source() })
     }
 
-    pub fn as_ptr(&self) -> *mut c_void {
-        self.0.as_ptr()
+    pub fn id(&self) -> i32 {
+        self.0
     }
 }
 
 impl Drop for UniqueTaskSource {
     fn drop(&mut self) {
         // SAFETY: Only this holds the task source, which nothing uses after this.
-        unsafe { web_html_destroy_unique_task_source(self.0) };
+        unsafe { web_html_deallocate_unique_task_source(self.0) };
     }
 }
 

@@ -6294,6 +6294,11 @@ fn media_core_of(cx: impl OnMainThread, this: &NodeCell) -> &crate::html::media:
     unsafe { &*core }
 }
 
+/// https://html.spec.whatwg.org/multipage/media.html#media-element-event-task-source
+pub fn media_element_event_task_source(cx: impl OnMainThread, this: &NodeCell) -> &UniqueTaskSource {
+    &media_core_of(cx, this).event_task_source
+}
+
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-currentsrc
 #[inline(always)]
 pub fn media_current_src(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {

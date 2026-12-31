@@ -24,7 +24,6 @@ use super::audio_destination_node::AudioDestinationNode;
 use super::audio_listener::AudioListener;
 use super::base_audio_context::{AnyBaseAudioContext, AudioContextState, BaseAudioContext};
 use super::offline_audio_completion_event::OfflineAudioCompletionEvent;
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
     Ref, Wrappable, Wrapped, allocate, inherits, with_temporary_execution_context_and_callbacks,
@@ -118,11 +117,10 @@ impl OfflineAudioContext {
         )?;
         let window = window_from_global_object(cx.realm().global_object())
             .expect("an OfflineAudioContext is constructed on a Window");
-        let global = unsafe { CppCell::from_raw(window.as_event_target().as_ptr()) };
 
         // Let c be a new OfflineAudioContext object. Initialize c as follows:
         let c = allocate(cx.vm(), |defer_gc| Self {
-            context: BaseAudioContext::new(defer_gc, global, context_options.sample_rate),
+            context: BaseAudioContext::new(defer_gc, window, context_options.sample_rate),
             length: context_options.length,
             number_of_channels: context_options.number_of_channels,
             rendering_started: Cell::new(false),
