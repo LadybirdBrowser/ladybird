@@ -128,7 +128,7 @@ void TabPerformanceMonitor::did_present(u64 view_id)
         s_monitor->m_tabs.ensure(view_id).did_present(MonotonicTime::now());
 }
 
-void TabPerformanceMonitor::sample()
+void TabPerformanceMonitor::sample(Optional<MonotonicTime> sample_time)
 {
     HashMap<u64, HashMap<pid_t, Core::Platform::ProcessResourceUsage>> processes;
     HashMap<u64, HashTable<u64>> tabs_sharing_processes;
@@ -154,7 +154,7 @@ void TabPerformanceMonitor::sample()
             }
         }
     });
-    auto now = MonotonicTime::now();
+    auto now = sample_time.value_or_lazy_evaluated([] { return MonotonicTime::now(); });
     ViewImplementation::for_each_view([&](ViewImplementation& view) {
         if (view.owner_view_id().has_value())
             return IterationDecision::Continue;

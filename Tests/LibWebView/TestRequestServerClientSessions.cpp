@@ -860,7 +860,7 @@ TEST_CASE(a_request_server_reports_the_network_use_of_its_own_clients_alone)
 {
     Test::HeadlessTestEnvironment environment { "TestRequestServerNetworkUse"sv };
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
-    (void)WebView::TabPerformanceMonitor::the();
+    auto& monitor = WebView::TabPerformanceMonitor::the();
     auto& manager = WebView::Application::request_server_manager();
     auto& session = WebView::Application::default_session();
     auto theme = TRY_OR_FAIL(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string()));
@@ -875,9 +875,12 @@ TEST_CASE(a_request_server_reports_the_network_use_of_its_own_clients_alone)
     view->on_performance_stats = [&](auto const& new_stats) { stats = new_stats; };
     WebView::Application::settings().set_config_variable(WebView::ConfigVariableID::ShowTabPerformanceMonitor, true);
 
+    auto now = MonotonicTime::now();
     other_instance->control_client().on_network_usage({ { .client_id = client->client_id(), .download_bytes = 1000 } }, 500'000);
     instance->control_client().on_network_usage({ { .client_id = client->client_id(), .upload_bytes = 1000 } }, 500'000);
-    VERIFY(Test::spin_until([&] { return stats.has_value() && stats->upload_bytes_per_second != 0; }));
+    monitor.sample(now);
+    VERIFY(stats.has_value());
+    EXPECT_EQ(stats->upload_bytes_per_second, 1000u);
     EXPECT_EQ(stats->download_bytes_per_second, 0u);
 }
 
