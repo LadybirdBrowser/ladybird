@@ -23,7 +23,7 @@ use crate::css::css_enums::keyword;
 use crate::css::custom_properties::CustomPropertyRegistry;
 use crate::css::custom_property_registration::CustomPropertyRegistration;
 use crate::css::inline_style_blocks::InlineStyleBlocks;
-use crate::css::parser::query_parser::FfiSteadyViewport;
+use crate::css::parser::query_parser::SteadyViewport;
 use crate::css::style::presentational_hints::publish_presentational_hints;
 use crate::css::style_sheet::style_sheet_matches_dark_color_scheme;
 use crate::dom::cssom_view::document_element;
@@ -79,9 +79,9 @@ pub(crate) struct DocumentStyle {
     style_sheets_match_dark_color_scheme: Cell<Option<bool>>,
 
     /// How far the viewport may move before a media rule of the document answers otherwise.
-    pub(super) steady_viewport_for_media_rules: Cell<FfiSteadyViewport>,
+    pub(super) steady_viewport_for_media_rules: Cell<SteadyViewport>,
     /// The same for its MediaQueryLists and the media attributes of its elements.
-    pub(super) steady_viewport_for_media_query_lists: Cell<FfiSteadyViewport>,
+    pub(super) steady_viewport_for_media_query_lists: Cell<SteadyViewport>,
     /// The elements to restyle as the viewport changes that the engine does not know to read it.
     pub(super) elements_with_viewport_dependent_style: WeakElementIds,
 
@@ -120,8 +120,8 @@ impl Default for DocumentStyle {
             script_matched_dark_color_scheme: Cell::default(),
             dark_color_scheme_query_generation: Cell::default(),
             style_sheets_match_dark_color_scheme: Cell::default(),
-            steady_viewport_for_media_rules: Cell::new(FfiSteadyViewport::NOWHERE),
-            steady_viewport_for_media_query_lists: Cell::new(FfiSteadyViewport::NOWHERE),
+            steady_viewport_for_media_rules: Cell::new(SteadyViewport::NOWHERE),
+            steady_viewport_for_media_query_lists: Cell::new(SteadyViewport::NOWHERE),
             elements_with_viewport_dependent_style: RefCell::default(),
             link_colors: Cell::default(),
             inline_style_blocks: RefCell::new(InlineStyleBlocks::new()),
@@ -381,7 +381,7 @@ fn has_matching_dark_color_scheme_query(document: NodeRef) -> bool {
     with_media_environment(document, MediaEnvironmentReaders::MediaRules, &mut |environment| {
         let mut check_sheets_of = |scope: NodeRef| {
             for_each_sheet(scope, FfiScopeSheets::Active, &mut |sheet| {
-                matched = matched || style_sheet_matches_dark_color_scheme(sheet, environment.borrow());
+                matched = matched || style_sheet_matches_dark_color_scheme(sheet, environment);
             });
         };
         check_sheets_of(document);

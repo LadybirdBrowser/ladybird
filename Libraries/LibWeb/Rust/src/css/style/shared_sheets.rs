@@ -11,7 +11,7 @@ use super::pointer_key::{PointerKey, PointerLookup};
 use super::tree::TreeScopeID;
 use crate::css::cascaded_properties::CascadeOrigin;
 use crate::css::media_list::MediaList;
-use crate::css::parser::query_parser::FfiMediaEnvironment;
+use crate::css::parser::query_parser::MediaEnvironment;
 use crate::css::parser::syntax_parser::{ParsedStyleSheet, SharedSheet};
 use crate::css::rule::NativeRuleList;
 use crate::css::rule::compilation::compile_shared_contents;
@@ -107,7 +107,7 @@ impl SharedCompiledSheets {
 }
 
 /// Lends the media environment of a document to a visit of it.
-pub(crate) type LendMediaEnvironment<'a> = dyn FnMut(&mut dyn FnMut(FfiMediaEnvironment<'_>)) + 'a;
+pub(crate) type LendMediaEnvironment<'a> = dyn FnMut(&mut dyn FnMut(MediaEnvironment<'_>)) + 'a;
 
 /// Has `sheet`, a sheet that may share its compiled program, attached to `tree_scope` take the program of the document's
 /// sheets with the same contents and base URL, compiling one if none does, and answers the sheet number of the program,
@@ -155,8 +155,8 @@ pub(crate) fn share_compiled(
             media_state: RefCell::default(),
             attachment_counts: RefCell::default(),
         });
-        let mut compile = |environment: FfiMediaEnvironment<'_>| {
-            *declares_transitions |= compile_shared_contents(&shared.contents, environment.borrow(), host, sheet_id);
+        let mut compile = |environment: MediaEnvironment<'_>| {
+            *declares_transitions |= compile_shared_contents(&shared.contents, environment, host, sheet_id);
             evaluate_media_queries(host, &shared, environment);
         };
         with_environment(&mut compile);
@@ -178,10 +178,10 @@ pub(crate) fn share_compiled(
     sheet_id
 }
 
-fn evaluate_media_queries(host: &DocumentHost, shared: &SharedCompiledSheet, environment: FfiMediaEnvironment<'_>) {
+fn evaluate_media_queries(host: &DocumentHost, shared: &SharedCompiledSheet, environment: MediaEnvironment<'_>) {
     let mut conditions = Vec::new();
     shared.contents.evaluate_media_queries(
-        environment.borrow(),
+        environment,
         &mut shared.media_state.borrow_mut(),
         &mut |identity, holds| {
             conditions.push((identity, holds));

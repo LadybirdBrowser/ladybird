@@ -384,7 +384,7 @@ impl RetainedState {
             parent_held.map(|store| &**store),
             registry,
             Some(&attributes),
-            &media_environment,
+            media_environment,
             style_query.as_ref(),
             functions.as_ref(),
         );
@@ -661,7 +661,7 @@ impl RetainedState {
             parent,
             registry,
             attributes.as_ref(),
-            &media_environment,
+            media_environment,
             style_query.as_ref(),
             functions.as_ref(),
         );

@@ -18,7 +18,7 @@ use super::tree::TreeScopeID;
 use crate::css::cascaded_properties::CascadeOrigin;
 use crate::css::media_features::MediaFeatureEnvironment;
 use crate::css::media_list::MediaQueries;
-use crate::css::parser::query_parser::FfiMediaEnvironment;
+use crate::css::parser::query_parser::MediaEnvironment;
 use crate::css::rule::compilation::{
     Compilation, CompilationHost, NativeStylePublication, style_sheet_compile, user_agent_style_sheet_publish,
 };
@@ -161,7 +161,7 @@ pub(crate) fn flush_style_engine(document: NodeRef) {
 pub(super) fn with_media_environment(
     document: NodeRef,
     readers: MediaEnvironmentReaders,
-    visit: &mut dyn FnMut(FfiMediaEnvironment<'_>),
+    visit: &mut dyn FnMut(MediaEnvironment<'_>),
 ) {
     let features = media_features(document);
     let style = style_of(&document);
@@ -169,7 +169,7 @@ pub(super) fn with_media_environment(
         MediaEnvironmentReaders::MediaRules => &style.steady_viewport_for_media_rules,
         MediaEnvironmentReaders::MediaQueryLists => &style.steady_viewport_for_media_query_lists,
     };
-    visit(FfiMediaEnvironment::new(features.as_ref()).keeping_steady(steady_viewport));
+    visit(MediaEnvironment::new(features.as_ref()).keeping_steady(steady_viewport));
 }
 
 /// The media features of the window of `document`, or none where it has no window.
@@ -184,10 +184,7 @@ pub(crate) fn media_features(document: NodeRef) -> Option<MediaFeatureEnvironmen
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_css_prepare_user_agent_rules(document: EntryNode<'_>) {
     let features = media_features(document.enter().1);
-    prepare_user_agent_style_sheet(
-        FfiMediaEnvironment::new(features.as_ref()),
-        UserAgentIndexThread::OfItsOwn,
-    );
+    prepare_user_agent_style_sheet(MediaEnvironment::new(features.as_ref()), UserAgentIndexThread::OfItsOwn);
 }
 
 /// Whether `queries` match `document`. A list of script's, which `is_of_script` says they are of, turns off the forced
@@ -221,7 +218,7 @@ pub(crate) fn media_queries_match(
     let mut matches = false;
     let mut matches_dark_color_scheme = matches_dark_color_scheme;
     with_media_environment(document, MediaEnvironmentReaders::MediaQueryLists, &mut |environment| {
-        matches = queries.evaluate(environment.borrow(), matches_dark_color_scheme.as_deref_mut());
+        matches = queries.evaluate(environment, matches_dark_color_scheme.as_deref_mut());
     });
     matches
 }
@@ -923,7 +920,7 @@ pub(crate) fn evaluate_media_queries(sheet: &NativeStyleSheet, document: NodeRef
     let mut conditions = Vec::new();
     with_media_environment(document, MediaEnvironmentReaders::MediaRules, &mut |environment| {
         result = sheet.with_document_media_state(&host.sheet_inputs().media_states_token, |state| {
-            sheet.evaluate_media_queries(environment.borrow(), state, &mut |identity, holds| {
+            sheet.evaluate_media_queries(environment, state, &mut |identity, holds| {
                 conditions.push((identity, holds));
             })
         });
@@ -1263,7 +1260,7 @@ fn evaluate_inserted_media(sheet: &NativeStyleSheet, rule: RuleRef<'_>) {
             let mut owner = Some(sheet.retained());
             while let Some(current) = owner {
                 current.with_document_media_state(&host.sheet_inputs().media_states_token, |state| {
-                    sheet.evaluate_inserted_media(environment.borrow(), state, rule);
+                    sheet.evaluate_inserted_media(environment, state, rule);
                 });
                 owner = current.parent();
             }
@@ -1307,7 +1304,7 @@ fn rule_edited(
         if !dependencies.cache && !dependencies.layers {
             for_each_document_with_engine_copy(sheet, |document| {
                 with_media_environment(document, MediaEnvironmentReaders::MediaRules, &mut |environment| {
-                    if mentions_dark_scheme(view, environment.borrow()) {
+                    if mentions_dark_scheme(view, environment) {
                         super::document_style::forget_matching_dark_color_scheme_query(document);
                     }
                 });
