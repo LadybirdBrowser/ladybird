@@ -1864,7 +1864,7 @@ void Page::invalidate_style_for_preference_change()
     auto changes = DOM::StyleEnvironmentChange::ColorScheme | DOM::StyleEnvironmentChange::MediaFeatures;
     auto invalidate_document = [changes](DOM::Document& document) {
         document.record_style_environment_change(changes);
-        document.update_favicon(HTML::FaviconChangeCause::MediaQuery);
+        web_html_update_favicon_for_media_queries(document);
     };
 
     // Each page invalidates the documents it hosts.
@@ -2136,6 +2136,9 @@ double web_page_client_device_pixels_per_css_pixel(PageClient const&);
 double web_page_client_maximum_frames_per_second(PageClient const&);
 bool web_page_client_wait_for_display_tick(PageClient&);
 void web_page_client_page_did_report_worker_exception(PageClient&, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno);
+u8 web_page_preferred_color_scheme(Page const&);
+bool web_page_client_is_headless(PageClient const&);
+void web_page_client_page_did_change_favicon(PageClient&, DOM::Document const&, URL::FFI::RustUrl const*, Gfx::DecodedImageFrame const*, HTML::FaviconChangeCause);
 void web_page_client_page_did_close_shared_worker(PageClient&);
 void web_page_client_page_did_consume_user_activation(PageClient&, HTML::UserActivationConsumption);
 void web_page_client_page_did_notify_about_user_activation(PageClient&, DOM::Document const&);
@@ -2266,6 +2269,27 @@ bool web_page_client_wait_for_display_tick(PageClient& page_client)
 void web_page_client_page_did_report_worker_exception(PageClient& page_client, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno)
 {
     page_client.page_did_report_worker_exception(Utf16String::from_raw(message), Utf16String::from_raw(filename), lineno, colno);
+}
+
+u8 web_page_preferred_color_scheme(Page const& page)
+{
+    return to_underlying(page.preferred_color_scheme());
+}
+
+bool web_page_client_is_headless(PageClient const& page_client)
+{
+    return page_client.is_headless();
+}
+
+void web_page_client_page_did_change_favicon(PageClient& page_client, DOM::Document const& document, URL::FFI::RustUrl const* rust_url, Gfx::DecodedImageFrame const* frame, HTML::FaviconChangeCause cause)
+{
+    if (!frame) {
+        page_client.page_did_change_favicon(document.id(), {}, {}, cause);
+        return;
+    }
+    URL::URL url;
+    url.set_from_rust(*rust_url);
+    page_client.page_did_change_favicon(document.id(), url, *frame->bitmap_sharing_pixels(), cause);
 }
 
 void web_page_client_page_did_close_shared_worker(PageClient& page_client)

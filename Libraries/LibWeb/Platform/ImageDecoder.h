@@ -7,9 +7,7 @@
 #pragma once
 
 #include <AK/Function.h>
-#include <AK/Span.h>
 #include <AK/kmalloc.h>
-#include <LibGfx/Forward.h>
 #include <LibIPC/ChannelEnd.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -39,8 +37,5 @@ WEB_API void shut_down_image_decoder();
 
 // Gives up the connection, as if the decoder had crashed. The next image to decode makes a new one.
 WEB_API void disconnect_image_decoder();
-
-// Calls back on a later turn with the first frame of the image at its full size, or null if it cannot be decoded.
-void decode_first_frame(ReadonlyBytes encoded_data, ESCAPING Function<void(Gfx::DecodedImageFrame const*)> on_decoded);
 
 }

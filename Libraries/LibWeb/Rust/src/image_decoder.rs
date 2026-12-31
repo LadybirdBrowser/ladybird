@@ -10,12 +10,10 @@
 
 use crate::compositor::connection::CompositorConnection;
 use ak::time::Duration;
-use core::ffi::c_void;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libcore_rust::core_event_loop::CoreEventLoop;
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak, Timer};
-use libgfx_rust::image_frame::ImageFrameHandle;
-use libimagedecoderclient_rust::client::{Client, DecodeFailure, DecodedImage, ServerEnd, share_encoded_data};
+use libimagedecoderclient_rust::client::{Client, DecodeFailure, DecodedImage, ServerEnd};
 use libimagedecoderclient_rust::frame::DecodedImageFrame;
 use libimagedecoderclient_rust::image::IntSize;
 use libimagedecoderclient_rust::ipc_types::image_decoder_client;
@@ -24,7 +22,6 @@ use libipc_rust::{Endpoint, TransportHandle};
 use std::cell::{Cell, RefCell};
 use std::io;
 use std::mem::ManuallyDrop;
-use std::ptr::NonNull;
 use std::rc::{Rc, Weak};
 
 type ClientEnd = <image_decoder_client::Endpoint as Endpoint>::End;
@@ -38,9 +35,6 @@ unsafe extern "C" {
     fn web_image_decoder_release();
     /// The connection to the compositor of this thread that a frame client was made for, or null.
     fn web_image_decoder_connection_to_frame_client() -> *const CompositorConnection;
-    /// Calls the callback with the Gfx::DecodedImageFrame, or with null for an image that could not be decoded.
-    fn web_image_decoder_call(on_decoded: *mut c_void, frame: *const c_void);
-    fn web_image_decoder_destroy_callback(on_decoded: *mut c_void);
 }
 
 /// A decoder is a process of its own, with the memory it keeps, while connecting to a new one when the next image comes along
@@ -291,48 +285,4 @@ pub(crate) fn connect_frame_client() -> io::Result<ClientEnd> {
         decoder.may_have_become_idle();
     }
     Ok(client_end.into())
-}
-
-/// The function that C++ hands over to hear of a frame.
-struct CppCallback(NonNull<c_void>);
-
-impl CppCallback {
-    // NB: A closure that calls this holds the callback, rather than only the pointer in it.
-    fn call(&self, frame: Option<&ImageFrameHandle>) {
-        let frame = frame.map_or(std::ptr::null(), ImageFrameHandle::as_raw);
-        // SAFETY: This owns the callback, and the frame is lent for the call.
-        unsafe { web_image_decoder_call(self.0.as_ptr(), frame) };
-    }
-}
-
-impl Drop for CppCallback {
-    fn drop(&mut self) {
-        // SAFETY: This owns the callback.
-        unsafe { web_image_decoder_destroy_callback(self.0.as_ptr()) };
-    }
-}
-
-/// Has an image decoded at its full size, and calls back with its first frame on a later turn.
-///
-/// # Safety
-///
-/// The caller must hand over the callback.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_image_decoder_decode_first_frame(
-    encoded_data: ak::Span<'_, u8>,
-    on_decoded: NonNull<c_void>,
-) {
-    let on_decoded = CppCallback(on_decoded);
-    decode_image(
-        share_encoded_data(encoded_data.as_slice()),
-        None,
-        None,
-        true,
-        move |image| {
-            let frame = image
-                .ok()
-                .and_then(|image| ImageFrameHandle::receive(image.first_frame?));
-            on_decoded.call(frame.as_ref());
-        },
-    );
 }

@@ -48,14 +48,6 @@ public:
         visitor.visit(m_page);
     }
 
-    virtual void page_did_change_favicon(Web::HTML::CrossProcessId, Optional<URL::URL> const& url, Optional<Gfx::Bitmap const&> favicon, Web::HTML::FaviconChangeCause) override
-    {
-        has_favicon_bitmap = favicon.has_value();
-        favicon_url = url;
-    }
-
-    bool has_favicon_bitmap { false };
-    Optional<URL::URL> favicon_url;
     Gfx::Palette m_palette;
     GC::Ptr<Web::Page> m_page;
     u64 m_next_cross_process_id { 1 };

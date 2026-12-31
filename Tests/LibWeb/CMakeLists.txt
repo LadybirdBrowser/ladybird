@@ -20,7 +20,6 @@ set(TEST_SOURCES
     TestCSSIDSpeed.cpp
     TestCSSPropertyList.cpp
     TestEventLoop.cpp
-    TestFaviconDecoding.cpp
     TestFetchAlgorithms.cpp
     TestFetchBodyStream.cpp
     TestFetchController.cpp

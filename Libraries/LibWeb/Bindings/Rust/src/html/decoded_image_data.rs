@@ -30,6 +30,7 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libimagedecoderclient_rust::client::DecodedImage;
 use libimagedecoderclient_rust::image::IntSize;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, ExternalMemorySize, Gc, Trace, Visitor, Vm};
+use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::bindings::{
     OnMainThreadByContract, svg_element_has_active_view_box, svg_element_view_box_size, svg_image_forget_renderings,
 };
@@ -54,6 +55,16 @@ unsafe extern "C" {
         document: NonNull<c_void>,
         cell: NonNull<c_void>,
     ) -> NonNull<c_void>;
+    /// Decodes the SVG image at `url` whose file has the bytes, and calls `on_decoded` with it, or with none if that
+    /// failed. Destroys the context once nothing calls it anymore.
+    fn web_svg_decode_image(
+        document: *mut c_void,
+        url: &RustUrl,
+        bytes: ak::Span<'_, u8>,
+        context: NonNull<c_void>,
+        on_decoded: unsafe extern "C" fn(NonNull<c_void>, Option<DecodedImageDataRef>),
+        destroy_context: unsafe extern "C" fn(NonNull<c_void>),
+    );
     /// Gives the compositor of the document's page, if it has one, a channel of its own to the image decoder of the agent.
     fn web_html_connect_compositor_to_image_decoder(document: *mut c_void);
     /// Whether the document of the DOM::DocumentObserver is fully active and visible.
@@ -199,7 +210,7 @@ impl EmbedderValue for DecodedImageData {
     const CLASS: &'static EmbedderClass<Self> = &DECODED_IMAGE_DATA_CLASS;
 }
 
-type DataRef = Gc<EmbedderCell<DecodedImageData>>;
+pub(crate) type DataRef = Gc<EmbedderCell<DecodedImageData>>;
 
 fn facts(kind: DecodedImageKind, natural_size: (i32, i32), content: *const c_void) -> DecodedImageDataFacts {
     DecodedImageDataFacts {
@@ -322,9 +333,9 @@ impl Vector {
         host
     }
 
-    fn current_frame(&self, size: (i32, i32), color_scheme: u8) -> *const c_void {
+    fn current_frame(&self, size: (i32, i32), color_scheme: u8) -> Option<ImageFrameHandle> {
         if size.0 <= 0 || size.1 <= 0 {
-            return core::ptr::null();
+            return None;
         }
         if let Some(rendered) = self
             .rendered_frames
@@ -332,7 +343,7 @@ impl Vector {
             .iter()
             .find(|rendered| rendered.size == size && rendered.color_scheme == color_scheme)
         {
-            return rendered.frame.as_raw();
+            return Some(rendered.frame.clone());
         }
 
         let key = FfiVectorImageKey {
@@ -343,7 +354,7 @@ impl Vector {
         };
         let host = self.render_at_scale(key);
         if host.is_null() {
-            return core::ptr::null();
+            return None;
         }
         // SAFETY: The root element and the host are live.
         let frame = unsafe {
@@ -358,11 +369,10 @@ impl Vector {
             )
         };
         if frame.is_null() {
-            return core::ptr::null();
+            return None;
         }
         // SAFETY: C++ allocated the frame with new for this to take over.
         let frame = unsafe { ImageFrameHandle::adopt(frame) };
-        let raw = frame.as_raw();
         // Prevent the cache from growing too big.
         // FIXME: Evict least used entries.
         let mut frames = self.rendered_frames.borrow_mut();
@@ -372,9 +382,9 @@ impl Vector {
         frames.push(RenderedFrame {
             size,
             color_scheme,
-            frame,
+            frame: frame.clone(),
         });
-        raw
+        Some(frame)
     }
 
     fn image_paint(
@@ -795,7 +805,51 @@ pub extern "C" fn web_rust_decoded_image_data_vector_frame(
     color_scheme: u8,
 ) -> *const c_void {
     let (_, data) = lent(cell);
-    data.vector().current_frame((width, height), color_scheme)
+    data.vector()
+        .current_frame((width, height), color_scheme)
+        .map_or(core::ptr::null(), |frame| frame.as_raw())
+}
+
+/// The SVG image rendered at the size in the color scheme.
+pub(crate) fn vector_frame(image_data: DataRef, size: (i32, i32), color_scheme: u8) -> Option<ImageFrameHandle> {
+    image_data.vector().current_frame(size, color_scheme)
+}
+
+/// Decodes the SVG image at `url` whose file has the bytes, and calls back with it once its document has loaded
+/// completely, or with none if it cannot be decoded.
+///
+/// NB: The document may never load completely, and keeps `on_decoded` until then. So that must hold cells weakly.
+pub(crate) fn decode_svg_image<OnDecoded: FnOnce(Option<DecodedImageDataRef>) + 'static>(
+    document: &CppDocument,
+    url: &Url,
+    bytes: &[u8],
+    on_decoded: OnDecoded,
+) {
+    unsafe extern "C" fn call<OnDecoded: FnOnce(Option<DecodedImageDataRef>)>(
+        context: NonNull<c_void>,
+        image_data: Option<DecodedImageDataRef>,
+    ) {
+        // SAFETY: The context is the one below, and C++ calls back on this thread, one call at a time.
+        if let Some(on_decoded) = unsafe { context.cast::<Option<OnDecoded>>().as_mut() }.take() {
+            on_decoded(image_data);
+        }
+    }
+    unsafe extern "C" fn destroy<OnDecoded>(context: NonNull<c_void>) {
+        // SAFETY: The context is the one below, which C++ destroys once.
+        drop(unsafe { Box::from_raw(context.cast::<Option<OnDecoded>>().as_ptr()) });
+    }
+    let context = NonNull::from(Box::leak(Box::new(Some(on_decoded)))).cast();
+    // SAFETY: The document is live, the URL and the bytes are lent for the call, and the functions take the context.
+    unsafe {
+        web_svg_decode_image(
+            document.as_ptr(),
+            &RustUrl::from_url(url),
+            ak::Span::new(bytes),
+            context,
+            call::<OnDecoded>,
+            destroy::<OnDecoded>,
+        );
+    }
 }
 
 /// Writes how to paint an SVG image into a destination rectangle of the size, which the visual context chain shows at the

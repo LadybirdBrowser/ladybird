@@ -15,7 +15,6 @@
 //! The requests of the fetches are made in Bindings/Rust/src/html/html_link_element.rs.
 
 use crate::bindings_hooks::bindings_hooks;
-use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -63,7 +62,6 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_OPEN_HAS_EXPECT_LINK;
 use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::node_ref::RawNodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::is_browsing_context_connected;
 use crate::dom::strings::BorrowedString;
@@ -82,7 +80,6 @@ use crate::html::source_set;
 use crate::html::style_element;
 use crate::stage::MainThread;
 use crate::thread_pool::run_on_thread_pool;
-use liburl_rust::RustUrl;
 use liburl_rust::Url;
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::url::percent_decode_bytes;
@@ -92,19 +89,7 @@ use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
 unsafe extern "C" {
     /// Stops the fetch of `controller`, a Fetch::Infrastructure::FetchController.
-    fn web_html_link_element_stop_fetch(controller: NonNull<c_void>);
-    /// Whether the event loop has updated the rendering of `document`.
-    fn web_html_link_element_document_has_been_rendered(document: RawNodeRef) -> bool;
-    /// Decodes `bytes` as an icon whose MIME type is `mime_type`, or empty where it has none. Calls
-    /// rust_html_link_element_icon_decoded() with the icon and `fetch_generation`.
-    fn web_html_link_element_decode_icon(
-        link: RawNodeRef,
-        bytes: ak::Span<'_, u8>,
-        icon_url: &RustUrl,
-        response_url: &RustUrl,
-        mime_type: ak::Span<'_, u8>,
-        fetch_generation: u64,
-    );
+    pub(super) fn web_fetch_controller_stop(controller: NonNull<c_void>);
 }
 
 // The link types that apply to a link element, as LinkCore keeps them.
@@ -140,7 +125,7 @@ pub(crate) struct LinkCore {
     document_load_event_delayer: RefCell<Option<DocumentLoadEventDelayer>>,
     /// A Fetch::Infrastructure::FetchController.
     fetch_controller: WrappableMember,
-    /// An HTML::Favicon.
+    /// The loaded icon, a cell of the bindings.
     favicon: WrappableMember,
 }
 
@@ -1101,7 +1086,7 @@ fn fetch_and_process_the_linked_resource(main_thread: &mut MainThread<'_>, link:
     cancel_pending_style_sheet_processing(main_thread, link, UnblockRendering::No);
     if let Some(fetch_controller) = core.fetch_controller.get() {
         // SAFETY: The element keeps its fetch controller alive.
-        unsafe { web_html_link_element_stop_fetch(fetch_controller) };
+        unsafe { web_fetch_controller_stop(fetch_controller) };
         core.fetch_controller.clear();
         script::script_blocking_style_sheet_set_remove(link.document(), link);
     }
@@ -1292,8 +1277,7 @@ fn contributes_a_script_blocking_style_sheet(main_thread: &mut MainThread<'_>, l
 
 /// AD-HOC: Once the document has been rendered, a style sheet that loads no longer stops it from rendering.
 fn holds_first_rendering(link: NodeRef) -> bool {
-    // SAFETY: The document is live.
-    !unsafe { web_html_link_element_document_has_been_rendered(link.document()) }
+    !link.document().document_core().has_been_rendered()
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-stylesheet:linked-resource-fetch-setup-steps
@@ -1359,34 +1343,8 @@ pub struct LinkedResource<'a> {
 pub fn process_the_linked_resource(cx: impl OnMainThread, link: &NodeCell, resource: LinkedResource<'_>) {
     let (mut main_thread, link) = bindings::main_thread_and_node(cx, link);
     let core = link_core(&link);
-    if core.has_link_type(LINK_TYPE_ICON) {
-        process_the_linked_icon_resource(link, &resource);
-    } else if core.has_link_type(LINK_TYPE_STYLESHEET) {
+    if core.has_link_type(LINK_TYPE_STYLESHEET) {
         process_the_linked_stylesheet_resource(&mut main_thread, link, resource);
-    }
-}
-
-/// AD-HOC: The spec is underspecified for fetching and processing rel="icon". See:
-///         https://github.com/whatwg/html/issues/1769
-fn process_the_linked_icon_resource(link: NodeRef, resource: &LinkedResource<'_>) {
-    let Some(body_bytes) = resource.body_bytes else {
-        return;
-    };
-    let response_url = resource.url_list.last().unwrap_or(resource.request_url);
-    let mime_type = resource
-        .mime_type
-        .as_ref()
-        .map_or_else(String::new, MimeType::serialize);
-    // SAFETY: The link is live, and the URLs and strings are lent for the call.
-    unsafe {
-        web_html_link_element_decode_icon(
-            link,
-            ak::Span::new(body_bytes),
-            &RustUrl::from_url(resource.request_url),
-            &RustUrl::from_url(response_url),
-            ak::Span::new(mime_type.as_bytes()),
-            link_core(&link).current_fetch_generation.get(),
-        );
     }
 }
 
@@ -1718,52 +1676,55 @@ pub fn did_stop_fetch(cx: impl OnMainThread, link: &NodeCell) {
     stop_blocking_on_style_sheet(&mut main_thread, link, UnblockRendering::Yes);
 }
 
-/// Sets the icon of `link` to `favicon`, the HTML::Favicon decoded for the fetch of `fetch_generation`, or to none
-/// where decoding failed. Returns false where the fetch no longer matters.
+/// Sets the icon of `link` to `icon`, which was decoded for the fetch of `fetch_generation`, or to none where decoding
+/// failed. Returns false where the fetch no longer matters.
 ///
 /// # Safety
 ///
-/// `favicon` must be a live HTML::Favicon.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_link_element_icon_decoded(
-    link: EntryNode<'_>,
-    favicon: Option<NonNull<c_void>>,
+/// `icon` must be a live cell.
+pub unsafe fn set_icon(
+    cx: impl OnMainThread,
+    link: &NodeCell,
+    icon: Option<NonNull<c_void>>,
     fetch_generation: u64,
 ) -> bool {
-    let (_, link) = link.enter();
+    let link = bindings::node(cx, link);
     let core = link_core(&link);
     if core.current_fetch_generation.get() != fetch_generation || !is_fully_active(link.document()) {
         return false;
     }
-    match favicon {
-        Some(favicon) => core.favicon.set(favicon),
+    match icon {
+        Some(icon) => core.favicon.set(icon),
         None => core.favicon.clear(),
     }
     true
 }
 
-/// The HTML::Favicon that `link`, a link element, loaded, or null where it has none or lacks the icon link type.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_link_element_favicon(link: EntryNode<'_>) -> *mut c_void {
-    let (_, link) = link.enter();
-    let core = link_core(&link);
-    core.favicon
-        .get()
-        .filter(|_| core.has_link_type(LINK_TYPE_ICON))
-        .map_or(core::ptr::null_mut(), NonNull::as_ptr)
+/// The loaded icon, whose link element has the icon keyword and a media attribute that matches the environment, with
+/// the greatest key in the head of `document`, and its element. The last one in tree order of those with equal keys.
+pub fn last_applicable_icon_by_key(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    key: impl Fn(NonNull<c_void>) -> i64,
+) -> Option<(NodeRef, NonNull<c_void>)> {
+    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    // NOTE: firefox also load favicons outside the head tag, which is against spec (see table 4.6.7)
+    crate::html::title::head_element(document)?
+        .descendants()
+        .filter(is_icon_link)
+        .filter_map(|link| Some((link, link_core(&link).favicon.get()?)))
+        .filter(|(link, _)| media_attribute_matches_environment(&mut main_thread, *link))
+        .max_by_key(|(_, icon)| key(*icon))
 }
 
-/// Whether the media attribute of `link` matches the environment.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_link_element_media_matches(link: EntryNode<'_>) -> bool {
-    let (mut main_thread, link) = link.enter();
-    media_attribute_matches_environment(&mut main_thread, link)
+fn is_icon_link(node: &NodeRef) -> bool {
+    node.class_id() == NodeClassId::HTMLLinkElement && link_core(node).has_link_type(LINK_TYPE_ICON)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_link_element_has_icon_link_type(link: EntryNode<'_>) -> bool {
-    let (_, link) = link.enter();
-    link_core(&link).has_link_type(LINK_TYPE_ICON)
+pub fn has_link_with_icon_keyword(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    bindings::node(cx, document)
+        .descendants()
+        .any(|node| is_icon_link(&node))
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#implicitly-potentially-render-blocking

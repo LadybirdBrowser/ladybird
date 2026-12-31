@@ -312,11 +312,6 @@ void web_html_media_element_adopting_steps(Node* element, Node* old_document)
     HTML::run_adopting_steps(as<HTML::HTMLMediaElement>(*element), as<Document>(*old_document));
 }
 
-void web_html_media_element_stop_fetch(void* fetch_controller)
-{
-    static_cast<Fetch::Infrastructure::FetchController*>(fetch_controller)->stop_fetch();
-}
-
 // https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
 bool web_html_media_element_obtain_media_provider_object(Node* element, void const* raw_url, void** media_source)
 {

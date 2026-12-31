@@ -27,7 +27,7 @@ extern "C" {
 // Called by Bindings/Rust/src/fetch/infrastructure/fetch_controller.rs.
 FetchController* web_fetch_controller_create();
 void web_fetch_controller_terminate(FetchController*);
-void web_fetch_controller_stop(FetchController*);
+void web_fetch_controller_stop(void* controller);
 HTML::IPCSerializationRecord const* web_fetch_controller_serialized_abort_reason(FetchController*);
 bool web_fetch_controller_set_state_to_aborted(FetchController*);
 HTML::IPCSerializationRecord* web_fetch_controller_reset_serialized_abort_reason(FetchController*);
@@ -362,9 +362,9 @@ void web_fetch_controller_terminate(FetchController* controller)
     controller->terminate();
 }
 
-void web_fetch_controller_stop(FetchController* controller)
+void web_fetch_controller_stop(void* controller)
 {
-    controller->stop_fetch();
+    static_cast<FetchController*>(controller)->stop_fetch();
 }
 
 bool web_fetch_controller_set_state_to_aborted(FetchController* controller)

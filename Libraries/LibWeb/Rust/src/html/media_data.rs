@@ -174,7 +174,7 @@ impl RemoteFetchData {
         let fetch_controller = self.fetch_controller.take();
         if let Some(fetch_controller) = fetch_controller.as_ref().and_then(WeakImpl::cell) {
             // SAFETY: The fetch controller is live.
-            unsafe { web_html_media_element_stop_fetch(fetch_controller) };
+            unsafe { super::link::web_fetch_controller_stop(fetch_controller) };
         }
     }
 }
@@ -260,8 +260,6 @@ pub(crate) fn ops() -> &'static MediaElementOps {
 }
 
 unsafe extern "C" {
-    pub(super) fn web_html_media_element_stop_fetch(fetch_controller: NonNull<c_void>);
-
     /// Obtains the object of `url`, a RustUrl that may be a blob URL, for `element`, and answers whether it is a media
     /// provider object. `media_source` is then the MediaSource, or null where another process created it.
     fn web_html_media_element_obtain_media_provider_object(
