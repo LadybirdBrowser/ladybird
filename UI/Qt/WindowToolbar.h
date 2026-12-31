@@ -82,7 +82,9 @@ public:
     QWidget& window_controls() { return *m_window_controls; }
     void set_window_controls_visible(bool);
     int lead_beside_collapsed_sidebar(QWidget const& ladybird_buttons, QSize sidebar_toggle_size, bool window_controls_visible) const;
-    void set_leading_room(int);
+    // While the sidebar opens or closes, the toolbar's contents keep clear of where the collapsed sidebar's buttons sit:
+    // this far past the leading margin, and this far from the trailing edge.
+    void set_side_room(int leading, int trailing);
     void activate_layout();
     void update_window_control_icons();
     void set_vertical_tabs_enabled(bool);
@@ -150,7 +152,8 @@ private:
     int room_for_popover_at_button(Popover const&, QWidget const& button) const;
     int toolbar_left_margin() const;
     int toolbar_right_margin() const;
-    void update_left_margin();
+    int toolbar_right_margin_without_trailing_room() const;
+    void update_side_margins();
     void size_navigation_buttons(QSize, int spacing);
     void lay_out_as_row();
     void lay_out_in_sidebar();
@@ -181,6 +184,7 @@ private:
     bool m_window_controls_on_left { false };
     int m_sidebar_inset { 0 };
     int m_leading_room { 0 };
+    int m_trailing_room { 0 };
     int m_sidebar_footer_leading_room { 0 };
     // NB: The fields of the tabs shown so far share this layout, which leaves room around them for the focus ring.
     QHBoxLayout* m_location_edit_layout { nullptr };
