@@ -945,6 +945,9 @@ impl<'memory> Serializer<'_, '_, 'memory> {
                 // 2. Set deep to true.
                 deep = true;
             }
+        } else {
+            // NB: The branches above handle every EcmaScript language value.
+            return Err(Exception::dom("DataCloneError", "Cannot serialize an internal value"));
         }
 
         // 26. If sameAgentCluster is true, then restrict serialized to the same agent cluster; otherwise, set serialized.[[AgentCluster]] to null.
@@ -1331,7 +1334,7 @@ impl Deserializer<'_, '_, '_> {
 
                 if let Some(array_buffer) =
                     self.serialized
-                        .array_buffer_sharing_side_table_entry(vm, side_table_index, bytes.len(), false)
+                        .array_buffer_sharing_side_table_entry(vm, side_table_index, bytes.len(), None)?
                 {
                     value = Value::from_object(array_buffer);
                     break 'shared_array_buffer;
@@ -1370,11 +1373,12 @@ impl Deserializer<'_, '_, '_> {
                     ));
                 }
 
-                if let Some(array_buffer) =
-                    self.serialized
-                        .array_buffer_sharing_side_table_entry(vm, side_table_index, bytes.len(), true)
-                {
-                    array_buffer.set_max_byte_length(vm, max_byte_length);
+                if let Some(array_buffer) = self.serialized.array_buffer_sharing_side_table_entry(
+                    vm,
+                    side_table_index,
+                    bytes.len(),
+                    Some(max_byte_length),
+                )? {
                     value = Value::from_object(array_buffer);
                     break 'growable_shared_array_buffer;
                 }

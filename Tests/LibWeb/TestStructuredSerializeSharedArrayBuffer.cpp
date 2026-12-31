@@ -195,3 +195,40 @@ TEST_CASE(storage_serialization_rejects_shared_array_buffers)
     auto result = structured_serialize_for_storage(source);
     EXPECT(result.is_error());
 }
+
+TEST_CASE(record_whose_lengths_are_not_those_of_its_buffer_is_rejected)
+{
+    auto record_with_buffer_of = [](TestValue const& value, TestValue const& other) {
+        auto record = serialize_same_agent(value);
+        record.same_agent_side_table = serialize_same_agent(other).same_agent_side_table;
+        return record;
+    };
+    auto short_buffer = make_shared_array_buffer(source_settings(), "short"sv);
+    auto long_buffer = make_shared_array_buffer(source_settings(), "a longer buffer"sv);
+    auto growable_buffer = make_shared_array_buffer(source_settings(), "short"sv, 64);
+    auto growable_buffer_of_other_maximum = make_shared_array_buffer(source_settings(), "short"sv, 128);
+
+    EXPECT(structured_deserialize(record_with_buffer_of(long_buffer, short_buffer), target_settings()).is_error());
+    EXPECT(structured_deserialize(record_with_buffer_of(short_buffer, long_buffer), target_settings()).is_error());
+    EXPECT(structured_deserialize(record_with_buffer_of(short_buffer, growable_buffer), target_settings()).is_error());
+    EXPECT(structured_deserialize(record_with_buffer_of(growable_buffer, short_buffer), target_settings()).is_error());
+    EXPECT(structured_deserialize(record_with_buffer_of(growable_buffer, growable_buffer_of_other_maximum), target_settings()).is_error());
+    EXPECT(!structured_deserialize(record_with_buffer_of(growable_buffer, growable_buffer), target_settings()).is_error());
+}
+
+TEST_CASE(growable_shared_array_buffer_that_grew_after_serialization_is_shared)
+{
+    auto source = make_shared_array_buffer(source_settings(), "growable"sv, 128);
+    auto record = serialize_same_agent(source);
+    (void)source.apply("v => { v.grow(64); }"sv);
+
+    auto clone = deserialize(record, target_settings());
+    EXPECT_EQ(number_property(clone, "byteLength"sv), 64);
+    write_to(source, 60, 'S');
+    EXPECT_EQ(contents_of(clone).code_unit_at(60), static_cast<u16>('S'));
+}
+
+TEST_CASE(internal_empty_value_is_not_serialized)
+{
+    EXPECT(Web::Bindings::structured_serialize_rejects_empty_value_for_testing(source_settings()));
+}

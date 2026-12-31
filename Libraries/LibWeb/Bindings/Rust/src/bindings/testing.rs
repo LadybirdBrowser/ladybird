@@ -256,6 +256,26 @@ pub unsafe extern "C" fn web_bindings_structured_serialize_for_testing(
     true
 }
 
+/// Whether StructuredSerialize, in the realm of the settings object, throws for the internal empty value, which is not an
+/// EcmaScript language value.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_bindings_structured_serialize_rejects_empty_value_for_testing(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> bool {
+    let vm = settings_object.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
+    structured_serialize_internal(
+        vm,
+        Some(realm),
+        &StructuredSerializeWriter::new(vm, SerializationType::Ipc),
+        Value::EMPTY,
+        false,
+        &SerializationMemory::new(vm),
+        AllowSharedArrayBuffers::CrossOriginIsolatedOnly,
+    )
+    .is_err()
+}
+
 /// StructuredDeserialize of the HTML::IPCSerializationRecord that C++ lends, or of the bytes of a storage record if
 /// `storage_bytes` is not null, in the realm of the settings object, run with the settings object prepared to run
 /// script. Defines a property of the name on the global object of that realm whose value is what it creates, and writes
