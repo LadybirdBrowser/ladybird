@@ -16,6 +16,7 @@ use super::extent_map::KeyHash;
 use super::projection::{ElementFacts, Projection, ProjectionEvaluator};
 use super::rules::{BucketSlot, BucketSource, Buckets, RuleIndex, ScopeGroupID, ScopeIndex};
 use crate::css::selector::Specificity;
+use ak::{SmallGeneration, SmallGenerationAdvance, SmallGenerationCounter};
 use smallvec::SmallVec;
 
 /// One rule entry matching the element.
@@ -206,11 +207,11 @@ pub(super) struct Matcher<'a> {
     state: &'a RetainedState,
     evaluator: ProjectionEvaluator<'a>,
     projection: &'a Projection,
-    /// The node stamp each entry was last offered under, so an entry in several buckets an element
+    /// The generation each entry was last offered in, one for each node, so an entry in several buckets an element
     /// reaches is evaluated once.
-    offered: Vec<u32>,
+    offered: Vec<SmallGeneration>,
     offered_offset: usize,
-    stamp: u32,
+    offered_generation: SmallGenerationCounter,
     /// The filter of the element asked for last, which its candidates ask for one after another.
     last_earlier_siblings: Option<(StyleNodeID, SiblingFilter)>,
     last_previous_sibling: Option<(StyleNodeID, u32)>,
@@ -253,9 +254,9 @@ impl<'a> Matcher<'a> {
             //     elements after: a long sibling list costs one walk, not one per element.
             evaluator: projection.evaluator().with_owned_match_workspace(),
             projection,
-            offered: vec![0; index.entries.len() - offered_offset],
+            offered: vec![SmallGeneration::NEVER; index.entries.len() - offered_offset],
             offered_offset,
-            stamp: 0,
+            offered_generation: SmallGenerationCounter::new(),
             last_earlier_siblings: None,
             last_previous_sibling: None,
 
@@ -668,10 +669,8 @@ impl<'a> Matcher<'a> {
         );
         // NB: An entry is offered once for each tree that reaches the element: the shadow trees of
         //     one group share their entries.
-        self.stamp = self.stamp.wrapping_add(1);
-        if self.stamp == 0 {
-            self.offered.fill(0);
-            self.stamp = 1;
+        if self.offered_generation.advance() == SmallGenerationAdvance::StartedOver {
+            self.offered.fill(SmallGeneration::NEVER);
         }
         // NB: Each source is asked for the same keys, which are read from the element and hashed once.
         let mut probes: SmallVec<[(DispatchKey, KeyHash, u64); 16]> = SmallVec::new();
@@ -766,10 +765,11 @@ impl<'a> Matcher<'a> {
                 .checked_sub(self.offered_offset)
                 .and_then(|index| self.offered.get_mut(index))
         {
-            if *offered == self.stamp {
+            let generation = self.offered_generation.current();
+            if *offered == generation {
                 return false;
             }
-            *offered = self.stamp;
+            *offered = generation;
         }
         true
     }
