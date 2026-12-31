@@ -86,3 +86,33 @@ if (countHoles([1, , , 4]) !== 2) {
 // CHECK-PASS: graph building
 // CHECK: LoadElementAt Holey
 // CHECK: BranchPlainArrayPrototypeChain
+
+function sumKeys(array) {
+    let sum = 0;
+    for (const key of array.keys()) sum += key;
+    return sum;
+}
+jit.prepare(sumKeys);
+for (let i = 0; i < 10; ++i) sumKeys([1, , 3]);
+jit.compile(sumKeys);
+
+// CHECK-FUNCTION: sumKeys
+// CHECK-PASS: graph building
+// CHECK: BranchArrayKeyIterator
+// CHECK: LoadArrayIteratorIndex
+// CHECK: StoreArrayIteratorIndex
+
+function lastEntry(array) {
+    let last;
+    for (const entry of array.entries()) last = entry;
+    return last;
+}
+jit.prepare(lastEntry);
+for (let i = 0; i < 10; ++i) lastEntry([1, , 3]);
+jit.compile(lastEntry);
+
+// CHECK-FUNCTION: lastEntry
+// CHECK-PASS: graph building
+// CHECK: BranchArrayEntryIterator
+// CHECK: AllocateArray with 2 elements
+// CHECK: StoreArrayIteratorIndex

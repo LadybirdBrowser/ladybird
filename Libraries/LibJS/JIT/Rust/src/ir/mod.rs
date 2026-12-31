@@ -27,6 +27,7 @@ pub use libjs_abi::locations::Locations;
 pub use dump::dump;
 pub use dump::node_text;
 pub use libjs_abi::Builtin;
+pub use libjs_abi::PropertyKind;
 pub use libjs_abi::SuspendKind;
 
 use ak::Zone;
@@ -175,8 +176,8 @@ pub enum BranchCondition {
     /// inheriting no elements from there.
     HoleFillableArray,
     /// The input is the `Repr::Pointer` of an object: is it an array
-    /// iterator over values, like `%Array.prototype.values%` makes?
-    ArrayIterator,
+    /// iterator of the given kind?
+    ArrayIterator(PropertyKind),
     /// The input is the `Repr::Pointer` of an object: is it a Proxy exotic
     /// object?
     ProxyObject,

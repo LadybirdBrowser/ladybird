@@ -130,9 +130,12 @@ pub mod keyed_feedback_bits {
     pub const FAST_ARRAY_MODE: u32 = 1 << 31;
     pub const ITERATOR_KINDS_MASK: u32 =
         ARRAY_ITERATOR | MAP_ITERATOR | SET_ITERATOR | STRING_ITERATOR | OTHER_ITERATOR | FAST_ARRAY_MODE;
+    // GetIterator records no keys, so these bits can share space with the key kinds.
     /// GetIterator got an iterator that was the iterable itself, like an array iterator that a for-of loop iterates.
-    /// GetIterator records no keys, so this shares its bit with INT32_INDEX.
     pub const ITERATED_ITERATOR: u32 = 1 << 0;
+    /// Array iterators producing keys or entries instead of values.
+    pub const ARRAY_KEYS: u32 = 1 << 1;
+    pub const ARRAY_ENTRIES: u32 = 1 << 2;
 
     pub const fn typed_array_bit(kind: u8) -> u32 {
         1 << (TYPED_ARRAY_SHIFT + kind as u32)

@@ -149,16 +149,16 @@ fn append_call_feedback(out: &mut String, feedback: CallSite<'_>) {
 
 fn append_keyed_feedback(out: &mut String, feedback: KeyedSite<'_>) {
     let bits = feedback.bits.get();
-    // NB: The slots of GetIterator record no keys, and one key bit means another thing there.
-    let iterated_iterator = if bits & keyed_feedback_bits::ITERATOR_KINDS_MASK != 0 {
-        bits & keyed_feedback_bits::ITERATED_ITERATOR
-    } else {
+    // NB: GetIterator records iterator details in place of key kinds.
+    let keys = if bits & keyed_feedback_bits::ITERATOR_KINDS_MASK != 0 {
         0
+    } else {
+        bits & keyed_feedback_bits::KEY_KINDS_MASK
     };
     out.push_str("keys=");
     append_bits(
         out,
-        bits & keyed_feedback_bits::KEY_KINDS_MASK & !iterated_iterator,
+        keys,
         &[
             (keyed_feedback_bits::INT32_INDEX, "Int32Index"),
             (keyed_feedback_bits::STRING_KEY, "String"),
@@ -193,7 +193,7 @@ fn append_keyed_feedback(out: &mut String, feedback: KeyedSite<'_>) {
         out.push_str(" iterators=");
         append_bits(
             out,
-            bits & keyed_feedback_bits::ITERATOR_KINDS_MASK,
+            bits,
             &[
                 (keyed_feedback_bits::ARRAY_ITERATOR, "Array"),
                 (keyed_feedback_bits::MAP_ITERATOR, "Map"),
@@ -201,9 +201,11 @@ fn append_keyed_feedback(out: &mut String, feedback: KeyedSite<'_>) {
                 (keyed_feedback_bits::STRING_ITERATOR, "String"),
                 (keyed_feedback_bits::OTHER_ITERATOR, "Other"),
                 (keyed_feedback_bits::FAST_ARRAY_MODE, "FastArrayMode"),
+                (keyed_feedback_bits::ARRAY_KEYS, "ArrayKeys"),
+                (keyed_feedback_bits::ARRAY_ENTRIES, "ArrayEntries"),
             ],
         );
-        if iterated_iterator != 0 {
+        if bits & keyed_feedback_bits::ITERATED_ITERATOR != 0 {
             out.push_str(" iterated-iterator");
         }
     }

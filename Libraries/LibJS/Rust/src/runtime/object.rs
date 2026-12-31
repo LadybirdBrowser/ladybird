@@ -11,6 +11,7 @@ use wide::u64x8;
 
 use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
+pub use libjs_abi::PropertyKind;
 use libjs_abi::{Builtin, PutKind};
 
 use crate::bytecode::executable::PropertyLookupCache;
@@ -175,14 +176,6 @@ impl From<bool> for SetResult {
     fn from(succeeded: bool) -> Self {
         if succeeded { Self::Succeeded } else { Self::Refused }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum PropertyKind {
-    Key,
-    Value,
-    KeyAndValue,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

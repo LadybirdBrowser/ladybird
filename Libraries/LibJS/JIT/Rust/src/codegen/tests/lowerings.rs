@@ -1371,7 +1371,6 @@ fn fake_object_layout() -> RuntimeLayout {
         array_iterator_array: 0,
         array_iterator_index: 0,
         array_iterator_kind: 0,
-        array_iterator_kind_value: 0,
         proxy_object_class: 0,
         proxy_target: 0,
         proxy_handler: 0,

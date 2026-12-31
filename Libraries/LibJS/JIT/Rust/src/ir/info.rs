@@ -899,7 +899,7 @@ impl BranchCondition {
             | BranchCondition::OrdinaryIsExtensible
             | BranchCondition::HtmlDdaObject
             | BranchCondition::HoleFillableArray
-            | BranchCondition::ArrayIterator
+            | BranchCondition::ArrayIterator(_)
             | BranchCondition::ProxyObject
             | BranchCondition::DataView
             | BranchCondition::TypedArray

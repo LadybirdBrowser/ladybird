@@ -16,6 +16,7 @@ use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::StoreAddress;
 use crate::ir::NodeId;
+use crate::ir::PropertyKind;
 use crate::ir::value;
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
@@ -32,9 +33,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// A branch on `BranchCondition::ArrayIterator`: to `target` where the
-    /// object at the input is an array iterator over values, or where it is
+    /// object at the input is an array iterator of the given kind, or where it is
     /// not, with `invert`.
-    pub(in crate::codegen) fn emit_branch_on_array_iterator(&mut self, object: Gpr, target: Label, invert: bool) {
+    pub(in crate::codegen) fn emit_branch_on_array_iterator(
+        &mut self,
+        object: Gpr,
+        kind: PropertyKind,
+        target: Label,
+        invert: bool,
+    ) {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let other = self.masm.new_label();
@@ -45,7 +52,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.branch8_memory_imm(
             Condition::NotEqual,
             &Address::new(object, layout.array_iterator_kind as i32),
-            layout.array_iterator_kind_value,
+            kind as u8,
             fail,
         );
         if !invert {

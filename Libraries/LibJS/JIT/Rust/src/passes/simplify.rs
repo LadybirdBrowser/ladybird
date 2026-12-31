@@ -305,7 +305,7 @@ fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, 
         | BranchCondition::OrdinaryIsExtensible
         | BranchCondition::HtmlDdaObject
         | BranchCondition::HoleFillableArray
-        | BranchCondition::ArrayIterator
+        | BranchCondition::ArrayIterator(_)
         | BranchCondition::ProxyObject
         | BranchCondition::Date
         | BranchCondition::DataView

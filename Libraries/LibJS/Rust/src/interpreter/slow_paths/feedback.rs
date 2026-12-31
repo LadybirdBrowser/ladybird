@@ -29,6 +29,7 @@ use crate::layout::value::Value;
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::byte_length::ByteLength;
 use crate::runtime::map_iterator::MapIterator;
+use crate::runtime::object::PropertyKind;
 use crate::runtime::set_iterator::SetIterator;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::typed_array::TypedArrayBase;
@@ -132,7 +133,14 @@ fn record_iterator_kind_of(vm: &Vm, slot: u16, iterable: Value, iterator: Option
     record_for_running_executable(vm, |feedback| {
         let kind = match iterator {
             None => keyed_feedback_bits::FAST_ARRAY_MODE,
-            Some(iterator) if iterator.downcast::<ArrayIterator>().is_some() => keyed_feedback_bits::ARRAY_ITERATOR,
+            Some(iterator) if let Some(array_iterator) = iterator.downcast::<ArrayIterator>() => {
+                keyed_feedback_bits::ARRAY_ITERATOR
+                    | match array_iterator.iteration_kind {
+                        PropertyKind::Key => keyed_feedback_bits::ARRAY_KEYS,
+                        PropertyKind::KeyAndValue => keyed_feedback_bits::ARRAY_ENTRIES,
+                        PropertyKind::Value => 0,
+                    }
+            }
             Some(iterator) if iterator.downcast::<MapIterator>().is_some() => keyed_feedback_bits::MAP_ITERATOR,
             Some(iterator) if iterator.downcast::<SetIterator>().is_some() => keyed_feedback_bits::SET_ITERATOR,
             Some(iterator) if iterator.downcast::<StringIterator>().is_some() => keyed_feedback_bits::STRING_ITERATOR,

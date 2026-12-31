@@ -66,7 +66,7 @@ use crate::runtime::date::Date;
 use crate::runtime::function_environment::{
     FUNCTION_ENVIRONMENT_FUNCTION_OBJECT_OFFSET, FUNCTION_ENVIRONMENT_THIS_VALUE_OFFSET,
 };
-use crate::runtime::object::{ObjectMethods, PropertyKind};
+use crate::runtime::object::ObjectMethods;
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::shape::{SHAPE_EXTRA_PROPERTY_ITERATOR_CACHE_OFFSET, SHAPE_EXTRA_TAG};
 use crate::runtime::value_storage;
@@ -280,7 +280,6 @@ fn runtime_layout() -> RuntimeLayout {
         array_iterator_array: offset(offset_of!(ArrayIterator, array)),
         array_iterator_index: offset(offset_of!(ArrayIterator, index)),
         array_iterator_kind: offset(offset_of!(ArrayIterator, iteration_kind)),
-        array_iterator_kind_value: PropertyKind::Value as u8,
         proxy_object_class: core::ptr::from_ref(ProxyObject::CLASS) as u64,
         proxy_target: offset(ProxyObject::TARGET_OFFSET),
         proxy_handler: offset(ProxyObject::HANDLER_OFFSET),
