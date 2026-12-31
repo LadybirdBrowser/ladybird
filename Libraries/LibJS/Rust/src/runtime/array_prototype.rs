@@ -1035,16 +1035,21 @@ impl ArrayPrototype {
         // 7. Let itemCount be the number of elements in sortedList.
         let item_count = sorted_list.len() as u64;
 
-        // A comparator can change the receiver, so check the current storage before
-        // writing back. Every target must still be a writable own data property.
-        if item_count == length
-            && let Some(array) = object.downcast::<Array>()
-            && array.is_simple_packed_array()
-            && u64::from(array.indexed_packed_elements_span_size()) == length
+        // NB: The comparator can change the receiver. Only write holes back
+        //     if the storage still permits them.
+        if let Some(array) = object.downcast::<Array>()
+            && u64::from(array.indexed_array_like_size()) == length
+            && can_write_array_elements_directly(&array)
+            && item_count <= u64::from(array.indexed_packed_element_count())
+            && (item_count == length || array.indexed_storage_kind() == IndexedStorageKind::Holey)
         {
             // SAFETY: Copying the values runs no code and collects no garbage.
             unsafe {
-                array.change_indexed_dense_elements(|elements| elements.copy_from_slice(&sorted_list.values()));
+                array.change_indexed_dense_elements(|elements| {
+                    let (prefix, rest) = elements.split_at_mut(item_count as usize);
+                    prefix.copy_from_slice(&sorted_list.values());
+                    rest.fill(Value::EMPTY);
+                });
             }
             return Ok(Value::from_object(object));
         }
@@ -1393,6 +1398,12 @@ impl ArrayPrototype {
 
         // 6. Let sortedList be ? SortIndexedProperties(obj, len, SortCompare, read-through-holes).
         let sorted_list = sort_indexed_properties(vm, &object, length, comparefn, Holes::ReadThroughHoles)?;
+
+        // OPTIMIZATION: The result is a fresh array and the list has no holes.
+        if length <= u64::from(value_storage::MAX_CAPACITY) {
+            array.set_packed_indexed_property_elements(&sorted_list.values());
+            return Ok(Value::from_object(array));
+        }
 
         // 7. Let j be 0.
         // 8. Repeat, while j < len,

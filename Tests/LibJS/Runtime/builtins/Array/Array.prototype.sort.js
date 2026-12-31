@@ -327,3 +327,47 @@ describe("Array.prototype.sort", () => {
         expect([1, 2, 3, 4, 5].sort(a => (a === 3 ? 1 : -1))).toEqual([5, 4, 2, 1, 3]);
     });
 });
+
+test("sort and toSorted distinguish holes from undefined outside the allocated elements", () => {
+    const array = [4, , undefined, 1];
+    array.length = 10000;
+    const sorted = array.toSorted((a, b) => a - b);
+    expect(sorted.length).toBe(10000);
+    expect(sorted[0]).toBe(1);
+    expect(sorted[1]).toBe(4);
+    expect(sorted[2]).toBeUndefined();
+    expect(sorted.hasOwnProperty(9999)).toBeTrue();
+    expect(sorted[9999]).toBeUndefined();
+
+    array.sort((a, b) => a - b);
+    expect(array.length).toBe(10000);
+    expect(array[0]).toBe(1);
+    expect(array[1]).toBe(4);
+    expect(array[2]).toBeUndefined();
+    expect(Object.keys(array)).toEqual(["0", "1", "2"]);
+});
+
+test("sort deletes the tail even when the comparator fills every hole", () => {
+    const array = [3, , 1];
+    array.sort((a, b) => {
+        array.fill(42);
+        return a - b;
+    });
+    expect(array.length).toBe(3);
+    expect(array[0]).toBe(1);
+    expect(array[1]).toBe(3);
+    expect(2 in array).toBeFalse();
+});
+
+test("sort respects a comparator that prevents extensions on a holey array", () => {
+    const array = [3, , 1];
+    expect(() =>
+        array.sort((a, b) => {
+            Object.preventExtensions(array);
+            return a - b;
+        })
+    ).toThrow(TypeError);
+    expect(array[0]).toBe(1);
+    expect(1 in array).toBeFalse();
+    expect(array[2]).toBe(1);
+});

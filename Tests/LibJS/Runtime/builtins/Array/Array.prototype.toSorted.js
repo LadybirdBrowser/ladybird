@@ -51,3 +51,14 @@ describe("errors", () => {
         }).toThrowWithMessage(TypeError, "foo is not a function");
     });
 });
+
+test("writes a dense copy of the values collected before sorting", () => {
+    const array = [3, , 1, undefined, 2];
+    const copy = array.toSorted((a, b) => {
+        array.length = 0;
+        return a - b;
+    });
+    expect(copy).toEqual([1, 2, 3, undefined, undefined]);
+    expect(Object.hasOwn(copy, 3)).toBeTrue();
+    expect(Object.hasOwn(copy, 4)).toBeTrue();
+});
