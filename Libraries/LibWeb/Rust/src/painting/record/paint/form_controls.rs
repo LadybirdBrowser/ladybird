@@ -63,10 +63,15 @@ fn form_control_system_colors<O: Observer>(
             (!ui.accent_color.is_auto).then_some(Color(ui.accent_color.color.resolve(style.current_color()))),
         )
     });
+    let canvas = system_color(keyword::CANVAS, dark);
     FormControlSystemColors {
-        canvas: system_color(keyword::CANVAS, dark),
+        canvas,
         canvas_text: system_color(keyword::CANVASTEXT, dark),
-        accent: accent_color.unwrap_or_else(|| system_color(keyword::ACCENTCOLOR, dark)),
+        // NB: A translucent accent color must not let what is behind the control show through.
+        accent: accent_color.map_or_else(
+            || system_color(keyword::ACCENTCOLOR, dark),
+            |accent_color| canvas.blend(accent_color),
+        ),
     }
 }
 
