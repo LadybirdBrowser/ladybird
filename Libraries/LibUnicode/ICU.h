@@ -139,8 +139,6 @@ ALWAYS_INLINE icu::UnicodeString icu_string(StringView string)
 // unowned (i.e. it is effectively a view).
 ALWAYS_INLINE icu::UnicodeString icu_string(Utf16View const& string)
 {
-    if (string.has_ascii_storage())
-        return icu::UnicodeString::fromUTF8(icu_string_piece(string.ascii_bytes()));
     if (string.has_latin1_storage()) {
         auto latin1 = string.latin1_span();
         auto length = icu_length(latin1.size());

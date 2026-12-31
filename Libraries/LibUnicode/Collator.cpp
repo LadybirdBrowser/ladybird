@@ -283,14 +283,24 @@ public:
         UErrorCode status = U_ZERO_ERROR;
         UCollationResult result;
 
-        // NB: ICU has no iterator over Latin-1, so a string with Latin-1 storage that is not ASCII is compared as UTF-16.
-        auto has_non_ascii_latin1_storage = [](Utf16View const& string) { return string.has_latin1_storage() && !string.has_ascii_storage(); };
-        if (has_non_ascii_latin1_storage(lhs) || has_non_ascii_latin1_storage(rhs)) {
-            result = m_collator->compare(icu_string(lhs), icu_string(rhs), status);
-        } else {
+        // OPTIMIZATION: Use contiguous buffers of the same encoding where possible. ICU has no
+        //               Latin-1 iterator. For mixed ASCII and UTF-16, use iterators to avoid widening
+        //               the entire ASCII string unless we already have a long common prefix.
+        auto use_iterators = [](Utf16View const& ascii, Utf16View const& wide) {
+            if (!ascii.has_ascii_storage() || wide.has_latin1_storage())
+                return false;
+            auto prefix_length = ascii.length_in_code_units() / 2;
+            return prefix_length < 32 || prefix_length > wide.length_in_code_units()
+                || ascii.substring_view(0, prefix_length) != wide.substring_view(0, prefix_length);
+        };
+        if (lhs.has_ascii_storage() && rhs.has_ascii_storage()) {
+            result = m_collator->compareUTF8(icu_string_piece(lhs.ascii_bytes()), icu_string_piece(rhs.ascii_bytes()), status);
+        } else if (use_iterators(lhs, rhs) || use_iterators(rhs, lhs)) {
             auto lhs_it = icu_string_iterator(lhs);
             auto rhs_it = icu_string_iterator(rhs);
             result = m_collator->compare(lhs_it, rhs_it, status);
+        } else {
+            result = m_collator->compare(icu_string(lhs), icu_string(rhs), status);
         }
         verify_icu_success(status);
 
