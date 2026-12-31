@@ -19,7 +19,6 @@ use crate::css::style_value_arc::StyleValueArc;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_steps::{ChildrenChangeKind, PresentationalHints};
-use crate::dom::entry_node::{EntryNode, LentNode};
 use crate::dom::event_handlers::global_event_handler_attribute_change_steps;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::language::parent_or_shadow_host_element;
@@ -598,13 +597,7 @@ pub(crate) fn is_referenceable_in_display_none_subtree(element: NodeRef) -> bool
 }
 
 /// Notes that the layout subtree of `referencing_element` holds a resource box built from `element`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_element_register_resource_box_referencing_element(
-    element: EntryNode<'_>,
-    referencing_element: &LentNode,
-) {
-    let (main_thread, element) = element.enter();
-    let referencing_element = referencing_element.hold(&main_thread);
+pub(crate) fn register_resource_box_referencing_element(element: NodeRef, referencing_element: NodeRef) {
     let mut elements = state(&element)
         .resource_box_referencing_elements
         .get_or_init(Box::default)

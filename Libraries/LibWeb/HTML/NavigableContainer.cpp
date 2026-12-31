@@ -402,6 +402,13 @@ void web_html_navigable_container_viewport_scrolling_changed(Node* node)
     container.document().page().client().page_did_change_navigable_container_state(content_navigable->id(), HTML::replicated_container_state(container));
 }
 
+void web_html_set_viewport_size_of_content_navigable(Node* container, CSSPixelSize const* size)
+{
+    auto* navigable = as_if<HTML::LocalNavigable>(HTML::content_navigable(as<HTML::NavigableContainer>(*container)).ptr());
+    if (navigable && navigable->viewport_size() != *size)
+        navigable->set_viewport_size(*size);
+}
+
 void web_html_navigable_container_report_state(Node* node)
 {
     auto& container = as<HTML::NavigableContainer>(*node);

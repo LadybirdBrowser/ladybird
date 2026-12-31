@@ -64,7 +64,7 @@ impl LayoutScratch {
 /// document element. A run hands them to its parent with its result, so a discarded result tells the host nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct HostFindings {
-    pub(crate) messages: Vec<super::commit::FfiCommitMessage>,
+    pub(crate) messages: Vec<super::commit::CommitMessage>,
     pub(crate) document_svg_root_natural_size: Option<(NodeSlotId, crate::css::style::NaturalSize)>,
     pub(crate) container_length_reads: Vec<ContainerLengthRead>,
 }
@@ -124,37 +124,37 @@ impl HostFindings {
         element: crate::css::style::tree::StyleNodeID,
         bases: &crate::css::style::ContainerUnitBases,
     ) {
-        use super::commit::{FfiCommitMessage, FfiCommitMessageKind};
+        use super::commit::{CommitMessage, CommitMessageKind};
         self.note_container_length_read(ContainerLengthRead {
             reader,
             element,
             bases: *bases,
         });
-        self.note_message(FfiCommitMessage::new(
+        self.note_message(CommitMessage::new(
             element.raw(),
-            FfiCommitMessageKind::StyleDependsOnSizeContainerQuery,
+            CommitMessageKind::StyleDependsOnSizeContainerQuery,
         ));
         for basis in bases.width_and_height() {
             if let Some(container) = basis.container() {
-                self.note_message(FfiCommitMessage::new(
+                self.note_message(CommitMessage::new(
                     container.raw(),
-                    FfiCommitMessageKind::SizeQueryContainerResolvedAgainst,
+                    CommitMessageKind::SizeQueryContainerResolvedAgainst,
                 ));
             }
             if let Some(boxless_container) = basis.boxless_container() {
-                self.note_message(FfiCommitMessage::new(
+                self.note_message(CommitMessage::new(
                     boxless_container.raw(),
-                    FfiCommitMessageKind::SizeQueryContainerResolvedAgainst,
+                    CommitMessageKind::SizeQueryContainerResolvedAgainst,
                 ));
-                self.note_message(FfiCommitMessage::new(
+                self.note_message(CommitMessage::new(
                     boxless_container.raw(),
-                    FfiCommitMessageKind::ContainerQueryEvaluationNeededAfterLayout,
+                    CommitMessageKind::ContainerQueryEvaluationNeededAfterLayout,
                 ));
             }
         }
     }
 
-    fn note_message(&mut self, message: super::commit::FfiCommitMessage) {
+    fn note_message(&mut self, message: super::commit::CommitMessage) {
         if !self.messages.contains(&message) {
             self.messages.push(message);
         }

@@ -52,7 +52,6 @@
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/AbstractElement.h>
-#include <LibWeb/DOM/CommitMessages.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/DocumentObserver.h>
@@ -417,7 +416,6 @@ Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relev
     : ParentNode(prefix)
     , m_page(page)
     , m_relevant_global_event_target(relevant_global_event_target)
-    , m_commit_messages(make<CommitMessages>(*this))
     , m_font_computer(*CSS::web_css_font_computer_create(*this, relevant_settings_object()))
     , m_temporary_document_for_fragment_parsing(temporary_document_for_fragment_parsing == TemporaryDocumentForFragmentParsing::Yes)
 {
@@ -462,7 +460,7 @@ Layout::NodeArena& Document::layout_node_arena()
     if (!m_layout_node_arena) {
         m_layout_node_arena = make_ref_counted<Layout::NodeArena>(style_computer().style_engine().render_document());
         m_layout_node_arena->set_document({}, this);
-        Layout::register_layout_host(*m_layout_node_arena, *this);
+        Layout::RustFFI::document_host_set_document(m_layout_node_arena->host(), this);
         Layout::RustFFI::document_host_set_layout_update_host_callbacks(m_layout_node_arena->host(), layout_update_host_callbacks());
         Layout::RustFFI::document_host_set_paint_preparation_host(m_layout_node_arena->host(), paint_preparation_host_callbacks());
         Layout::RustFFI::FfiStyleRecordHostCallbacks style_record_host_callbacks {
@@ -534,7 +532,6 @@ void Document::populate_with_html_head_and_body()
 void Document::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    m_commit_messages->visit_edges(visitor);
     visitor.visit(m_web_extension_contexts);
     visitor.visit(m_page);
     visitor.visit(m_relevant_global_event_target);
@@ -841,21 +838,9 @@ void Document::invalidate_layout_tree(InvalidateLayoutTreeReason reason)
     tear_down_layout_tree();
 }
 
-// The style engine keeps the containers, and records their dependents once a full layout has committed their
-// boxes.
-void Document::set_needs_container_query_evaluation_after_layout(Element const& query_container)
-{
-    CSS::StyleEngineFFI::style_engine_note_size_container_needs_evaluation_after_layout(style_computer().style_engine().host(), query_container.style_node_id());
-}
-
 bool Document::has_size_containers_needing_evaluation_after_layout(Layout::BegunRead const& read) const
 {
     return CSS::StyleEngineFFI::style_engine_has_size_containers_needing_evaluation_after_layout(style_computer().style_engine().host(), &read);
-}
-
-bool Document::note_size_container_moved_in_stabilization_epoch(CSS::StyleNodeID style_node)
-{
-    return CSS::StyleEngineFFI::style_engine_note_size_container_moved_in_stabilization_epoch(this, style_node.value());
 }
 
 // Refreshes every structure derived from committed layout results, shared by the partial and
@@ -892,7 +877,7 @@ RustFFI::DocumentPendingWork Document::pending_work()
 {
     return {
         .needs_scroll_container_resnap = m_needs_scroll_container_resnap,
-        .may_have_scroll_snap_areas = m_may_have_scroll_snap_areas,
+        .may_have_scroll_snap_areas = may_have_scroll_snap_areas(),
     };
 }
 

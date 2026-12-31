@@ -2441,7 +2441,7 @@ fn update_style_and_layout_once(
     style_engine_begin_style_record_view_epoch(host);
 
     run_layout_update(
-        &main_thread.with_host(host),
+        &mut main_thread.with_host(host),
         host,
         begin_layout_read(document).1,
         &FfiLayoutUpdateInputs {

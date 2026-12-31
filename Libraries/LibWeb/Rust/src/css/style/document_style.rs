@@ -668,11 +668,7 @@ pub(super) fn note_animated_custom_properties_moved_in_stabilization_epoch(docum
 
 /// Whether the dependents of a size container whose box moved are computed again, as they are for its first few moves in
 /// a style stabilization epoch.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_note_size_container_moved_in_stabilization_epoch(
-    document: EntryNode<'_>,
-    style_node: u32,
-) -> bool {
+pub(crate) fn note_size_container_moved_in_stabilization_epoch(document: NodeRef, style_node: StyleNodeID) -> bool {
     // Inline-size containment keeps a container's content out of its intrinsic inline size, but the content can still
     // move its inline size through its block size: a grid item with a preferred aspect ratio stretched in its row has
     // its column sized from the row again, and the row grows to fit the content. Content sized in container-relative
@@ -680,10 +676,6 @@ pub extern "C" fn style_engine_note_size_container_moved_in_stabilization_epoch(
     // dependents keep the style they computed against its box from the moves before.
     const MOVES_OF_A_SIZE_CONTAINER_IN_AN_EPOCH: u64 = 8;
 
-    let (_, document) = document.enter();
-    let Some(style_node) = StyleNodeID::from_raw(style_node) else {
-        return true;
-    };
     if !is_in_style_stabilization_epoch(document) {
         return true;
     }

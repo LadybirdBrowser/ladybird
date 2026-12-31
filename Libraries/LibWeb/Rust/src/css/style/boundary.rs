@@ -183,10 +183,6 @@ style_boundary! {
         mark_relation_only_style_node => MarkRelationOnlyStyleNode { node: StyleNodeID };
         set_element_unique_node_id => SetElementUniqueNodeId { node: StyleNodeID, unique_node_id: i64 };
         flush => Flush => engine.flush_without_document_root();
-        note_size_container_needs_evaluation_after_layout => NoteSizeContainerNeedsEvaluationAfterLayout {
-            node: StyleNodeID
-        };
-        record_size_container_query_dependents => RecordSizeContainerQueryDependents { container: StyleNodeID };
         evaluate_size_containers_needing_evaluation_after_layout => @published
             EvaluateSizeContainersNeedingEvaluationAfterLayout;
     }
@@ -203,6 +199,10 @@ style_boundary! {
         RecordCustomPropertyRegistrationChange => engine.record_custom_property_registration_change();
         BeginStyleRecordViewEpoch => engine.begin_style_record_view_epoch();
         EndStyleRecordViewEpoch => engine.end_style_record_view_epoch();
+        NoteSizeContainerNeedsEvaluationAfterLayout { node: StyleNodeID } =>
+            engine.note_size_container_needs_evaluation_after_layout(node);
+        RecordSizeContainerQueryDependents { container: StyleNodeID } =>
+            engine.record_size_container_query_dependents(container);
         RecordContainerQueryInput { node: StyleNodeID } => engine.record_container_query_input(node);
         RecordTransitionBaseline { node: StyleNodeID, pseudo_kind: u8, style_record: HeldHostRecord } =>
             engine.record_transition_baseline(node, pseudo_kind, style_record.0);

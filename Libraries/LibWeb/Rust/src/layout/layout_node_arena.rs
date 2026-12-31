@@ -8259,7 +8259,7 @@ impl LayoutNodeArena {
     /// needs the root element's box for. A row the build freed again is left out. Where no box was
     /// ever given a scroll snap type, none of them snaps, and the document has no snapped areas for
     /// them to forget, so it takes none.
-    pub(crate) fn take_built_scroll_containers(&mut self) -> Vec<super::formatting_context::FfiBuiltScrollContainer> {
+    pub(crate) fn take_built_scroll_containers(&mut self) -> Vec<super::formatting_context::BuiltScrollContainer> {
         let mut built = std::mem::take(&mut self.built_scroll_containers);
         if !self.may_have_scroll_snap_areas {
             built.clear();
@@ -8271,7 +8271,7 @@ impl LayoutNodeArena {
             .filter(|&slot| self.slot_is_live(slot))
             .map(|slot| {
                 let axes = crate::painting::scroll_snap::snap_axes_of_scroll_container(self, slot);
-                super::formatting_context::FfiBuiltScrollContainer {
+                super::formatting_context::BuiltScrollContainer {
                     slot,
                     is_scroll_snap_container: axes.x || axes.y,
                 }

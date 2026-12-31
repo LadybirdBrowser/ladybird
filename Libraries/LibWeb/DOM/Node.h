@@ -280,7 +280,6 @@ public:
     // The layout tree update marks live in the layout arena, keyed by the node's identity in the style mirror. A node
     // the style mirror has not named holds none.
     [[nodiscard]] bool needs_layout_tree_update() const;
-    void set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason);
 
     // The number of animations associated with this node's shadow-including inclusive subtree. A
     // synchronous read of layout geometry has to catch up the style of a throttled animation that

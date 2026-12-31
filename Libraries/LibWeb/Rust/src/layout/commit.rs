@@ -15,7 +15,7 @@ use crate::painting::visual_context::dirty::VisualContextBoxDirtyKind;
 /// What a commit message tells the document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
-pub enum FfiCommitMessageKind {
+pub enum CommitMessageKind {
     /// The node is a size query container whose content size changed.
     ContentSizeChangedForContainerQueries,
     /// The node is a navigable container whose viewport committed.
@@ -49,16 +49,15 @@ pub enum FfiCommitMessageKind {
 /// One thing layout has to tell the document. The node it is about is named by the style node the
 /// style tree gave it, with 0 for the document; no pointer crosses the boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub struct FfiCommitMessage {
+pub struct CommitMessage {
     pub style_node: u32,
     /// A second node the message names, for the kinds that are about a pair. Zero otherwise.
     pub other_style_node: u32,
-    pub kind: FfiCommitMessageKind,
+    pub kind: CommitMessageKind,
 }
 
-impl FfiCommitMessage {
-    pub(crate) fn new(style_node: u32, kind: FfiCommitMessageKind) -> Self {
+impl CommitMessage {
+    pub(crate) fn new(style_node: u32, kind: CommitMessageKind) -> Self {
         Self {
             style_node,
             other_style_node: 0,
@@ -71,13 +70,13 @@ impl FfiCommitMessage {
 /// mutation phase returns, since C++ can reenter Rust to read or update paint state.
 pub(crate) struct CommitNotifications {
     viewport_recommitted: bool,
-    messages: Vec<FfiCommitMessage>,
+    messages: Vec<CommitMessage>,
 }
 
 impl CommitNotifications {
     /// Adds what the committed layout found out for the document ahead of what the commit itself found, which reads
     /// it: a commit message about a resized container asks whether lengths resolved against it.
-    pub(crate) fn prepend_layout_messages(&mut self, messages: Vec<FfiCommitMessage>) {
+    pub(crate) fn prepend_layout_messages(&mut self, messages: Vec<CommitMessage>) {
         if !messages.is_empty() {
             self.messages.splice(0..0, messages);
         }
@@ -87,7 +86,7 @@ impl CommitNotifications {
     pub(crate) fn resized_size_containers(&self) -> impl Iterator<Item = StyleNodeID> + '_ {
         self.messages
             .iter()
-            .filter(|message| message.kind == FfiCommitMessageKind::ContentSizeChangedForContainerQueries)
+            .filter(|message| message.kind == CommitMessageKind::ContentSizeChangedForContainerQueries)
             .filter_map(|message| StyleNodeID::from_raw(message.style_node))
     }
 
@@ -96,24 +95,22 @@ impl CommitNotifications {
     pub(crate) fn awaits_container_query_evaluation(&self) -> bool {
         self.messages
             .iter()
-            .any(|message| message.kind == FfiCommitMessageKind::ContainerQueryEvaluationNeededAfterLayout)
+            .any(|message| message.kind == CommitMessageKind::ContainerQueryEvaluationNeededAfterLayout)
     }
 
     /// Tells the host of a viewport reset and the commit's messages, which it answers synchronously, while no mutable arena
     /// borrow is active.
     pub(crate) fn notify_host(
         self,
-        main_thread: &crate::stage::MainThread,
+        main_thread: &mut crate::stage::MainThread,
+        document: crate::dom::node_ref::NodeRef,
+        document_host: &crate::render_state::DocumentHost,
         read: &crate::render_state::BegunRead,
-        host: &FfiLayoutHostCallbacks,
     ) {
-        if self.viewport_recommitted
-            && let Some(document) = main_thread.host()
-            && document.host_tables().has_layout_arena()
-        {
-            crate::painting::ffi::viewport_row_was_reset(document);
+        if self.viewport_recommitted && document_host.host_tables().has_layout_arena() {
+            crate::painting::ffi::viewport_row_was_reset(document_host);
         }
-        host.deliver_commit_messages(main_thread, read, &self.messages);
+        super::commit_messages::apply(main_thread, document, document_host, read, &self.messages);
     }
 }
 
@@ -289,7 +286,7 @@ impl RecommittedBox {
 /// links its subtree committed, so the walk leaves that subtree as it is.
 struct Commit<'arena, 'tree> {
     arena: &'arena mut LayoutNodeArena,
-    messages: Vec<FfiCommitMessage>,
+    messages: Vec<CommitMessage>,
     viewport_recommitted: bool,
     background_geometry_changed: bool,
     committed_navigable_container_viewports: Vec<Node>,
@@ -771,9 +768,9 @@ impl<'tree> Commit<'_, 'tree> {
             })
             && let Some(style_node) = self.arena().commit_message_style_node(node)
         {
-            self.messages.push(FfiCommitMessage::new(
+            self.messages.push(CommitMessage::new(
                 style_node,
-                FfiCommitMessageKind::ContentSizeChangedForContainerQueries,
+                CommitMessageKind::ContentSizeChangedForContainerQueries,
             ));
         }
         if keeps_committed_subtree {
@@ -1567,17 +1564,15 @@ impl<'tree> Commit<'_, 'tree> {
         self.discard_absolute_rects_memoized_during_commit();
         for viewport in std::mem::take(&mut self.committed_navigable_container_viewports) {
             if let Some(style_node) = self.arena().commit_message_style_node(viewport) {
-                self.messages.push(FfiCommitMessage::new(
+                self.messages.push(CommitMessage::new(
                     style_node,
-                    FfiCommitMessageKind::NavigableContainerViewportCommitted,
+                    CommitMessageKind::NavigableContainerViewportCommitted,
                 ));
             }
         }
         if self.background_geometry_changed {
-            self.messages.push(FfiCommitMessage::new(
-                0,
-                FfiCommitMessageKind::BackgroundGeometryChanged,
-            ));
+            self.messages
+                .push(CommitMessage::new(0, CommitMessageKind::BackgroundGeometryChanged));
         }
         self.arena_mut().publish_layout_style_snapshot_commit();
         CommitNotifications {

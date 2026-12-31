@@ -28,18 +28,4 @@ bool is_scroll_snap_container(Layout::Node const& node, RegisterScrollSnapContai
     return Layout::RustFFI::render_state_is_scroll_snap_container(&node.document(), node.document_host(), Layout::Node::slot_id(&node), register_scroll_snap_container == RegisterScrollSnapContainer::Yes);
 }
 
-void take_built_scroll_container(Layout::BegunRead const& read, DOM::Document& document, Compositing::RustFFI::NodeSlotId slot, bool is_scroll_snap_container)
-{
-    auto const* scroll_container = document.layout_node_arena().node_if_live(read, slot);
-    if (!scroll_container)
-        return;
-    if (is_scroll_snap_container) {
-        document.set_may_have_scroll_snap_areas();
-        return;
-    }
-    // A box that does not snap is snapped to no snap areas, so that a scroll it is given while it does not snap is not
-    // undone by a re-snap once it snaps again.
-    DOM::RustFFI::rust_css_forget_snapped_areas(&document, scroll_container->document_host(), &scroll_container->held_read(), slot);
-}
-
 }

@@ -130,9 +130,9 @@ pub(super) fn update_child_list(
     // NB: The report goes ahead of those of the boxes the list builds, which tell the document where a counter value
     //     shows.
     if keeps_stale_list_item_counters && is_element {
-        state.reports.push(crate::layout::commit::FfiCommitMessage::new(
+        state.reports.push(crate::layout::commit::CommitMessage::new(
             element.raw(),
-            crate::layout::commit::FfiCommitMessageKind::ListItemCountersLeftStale,
+            crate::layout::commit::CommitMessageKind::ListItemCountersLeftStale,
         ));
     }
     // NB: The quotes of the new boxes read the depth before the list from the boxes the builds before made.

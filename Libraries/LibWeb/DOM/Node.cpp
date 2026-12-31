@@ -24,7 +24,6 @@
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/CharacterData.h>
 #include <LibWeb/DOM/CharacterDataInlines.h>
-#include <LibWeb/DOM/CommitMessages.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/DocumentType.h>
@@ -466,11 +465,6 @@ bool Node::needs_layout_tree_update() const
     auto identity = style_node_id();
     auto* arena = document().layout_node_arena_if_created();
     return identity != 0 && arena && Layout::RustFFI::render_state_needs_layout_tree_update(arena->host(), identity.value());
-}
-
-void Node::set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason reason)
-{
-    RustFFI::rust_dom_set_needs_layout_tree_update(this, reason);
 }
 
 void Node::set_needs_layout_update(RustFFI::LayoutUpdateReason reason)

@@ -24,7 +24,7 @@ use crate::css::style::tree::StyleNodeID;
 use crate::css::style::{LayoutPseudoElements, RetainedState};
 use crate::layout::ComputedValuesView;
 use crate::layout::FfiDisplay;
-use crate::layout::commit::{FfiCommitMessage, FfiCommitMessageKind};
+use crate::layout::commit::{CommitMessage, CommitMessageKind};
 use crate::layout::counters::CounterOwner;
 use crate::layout::layout_node_arena::LayoutNodeArena;
 use crate::layout::math_formatting_context::MathLayoutKind;
@@ -110,7 +110,7 @@ pub(crate) struct SubtreePlan {
     /// The nodes the walk reached that get no box of their own but whose layout tree update marks it answers.
     pub(crate) answered_marks: Vec<StyleNodeID>,
     /// What the build found out that the document has to be told, in the order it found it out.
-    pub(crate) reports: Vec<FfiCommitMessage>,
+    pub(crate) reports: Vec<CommitMessage>,
     pub(crate) reached_unstyled_element: bool,
     /// Whether the plan gives a box to a node that had none bound, which places a box outside every rebuild root.
     pub(crate) places_boxes_of_unbound_nodes: bool,
@@ -507,7 +507,7 @@ impl SubtreePlan {
     }
 
     /// The reports the walk and its jobs made, in the order a walk without jobs makes them.
-    pub(crate) fn reports_in_walk_order(&self) -> Vec<FfiCommitMessage> {
+    pub(crate) fn reports_in_walk_order(&self) -> Vec<CommitMessage> {
         let mut reports = Vec::new();
         self.for_each_stretch_in_walk_order(&mut |plan, stretch| {
             reports.extend_from_slice(&plan.reports[entries_in(&stretch, |lengths| lengths.reports)]);
@@ -869,7 +869,7 @@ pub(crate) struct Planner<'a> {
     events: Vec<PlanEvent>,
     stale_subtrees: Vec<(StyleNodeID, StaleSubtreeScope)>,
     answered_marks: Vec<StyleNodeID>,
-    reports: Vec<FfiCommitMessage>,
+    reports: Vec<CommitMessage>,
     reached_unstyled_element: bool,
     /// What came before, in each child list the walk is in, nested in the order the walk entered them.
     preceding_content: Vec<PrecedingContent>,
@@ -2366,9 +2366,9 @@ impl<'a> Planner<'a> {
         let Some(prepared_style) = prepared.style else {
             // Nothing published a style for the element, so it gets no box in this build: the document styles it once
             // the build is over, and builds its box in the next one.
-            self.reports.push(FfiCommitMessage::new(
+            self.reports.push(CommitMessage::new(
                 element.raw(),
-                FfiCommitMessageKind::UnstyledElementReached,
+                CommitMessageKind::UnstyledElementReached,
             ));
             self.reached_unstyled_element = true;
             self.stale_subtrees.push((element, StaleSubtreeScope::Inclusive));
@@ -3133,10 +3133,10 @@ impl<'a> Planner<'a> {
     /// Tells the document that a graphics element's box holds the content of an SVG resource, which it has to rebuild
     /// the referencing subtree for when the resource goes away or changes.
     fn report_svg_resource_reference(&mut self, resource: StyleNodeID, graphics_element: StyleNodeID) {
-        self.reports.push(FfiCommitMessage {
+        self.reports.push(CommitMessage {
             style_node: resource.raw(),
             other_style_node: graphics_element.raw(),
-            kind: FfiCommitMessageKind::SvgResourceReferenced,
+            kind: CommitMessageKind::SvgResourceReferenced,
         });
     }
 
@@ -3769,9 +3769,9 @@ impl<'a> Planner<'a> {
     /// Tells the document that the generated content of a pseudo-element of `element` shows the value of a `list-item`
     /// counter.
     fn report_list_item_counter_rendering(&mut self, element: StyleNodeID) {
-        self.reports.push(FfiCommitMessage::new(
+        self.reports.push(CommitMessage::new(
             element.raw(),
-            FfiCommitMessageKind::ListItemCounterValueRendered,
+            CommitMessageKind::ListItemCounterValueRendered,
         ));
     }
 

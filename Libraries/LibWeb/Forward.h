@@ -262,7 +262,6 @@ class Attr;
 class CDATASection;
 class CharacterData;
 class Comment;
-class CommitMessages;
 class Document;
 class DocumentFragment;
 class DocumentObserver;

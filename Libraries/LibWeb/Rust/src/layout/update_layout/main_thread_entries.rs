@@ -19,7 +19,7 @@ use crate::render_state::BegunRead;
 ///
 /// `host` must have registered layout and layout update hosts, with no layout update running.
 pub(crate) fn run_layout_update(
-    main_thread: &MainThread<'_>,
+    main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
     read: &BegunRead,
     inputs: &FfiLayoutUpdateInputs,
@@ -78,11 +78,11 @@ pub unsafe extern "C" fn render_state_let_first_layout_round_fly(
 /// `host` has registered layout and layout update hosts, and no layout update is running.
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_take_flown_layout_in(host: EntryHost<'_>, read: &BegunRead) -> bool {
-    let (main_thread, host) = host.enter();
+    let (mut main_thread, host) = host.enter();
     abort_on_panic(|| {
         let running = &host.host_tables().update_layout_running;
         assert!(!running.replace(true), "a layout update is already running");
-        let laid_out = take_flown_layout_in(&main_thread, host, read);
+        let laid_out = take_flown_layout_in(&mut main_thread, host, read);
         attach_owed_image_resources(&main_thread, host, read);
         assert!(running.replace(false), "no layout update is running");
         laid_out

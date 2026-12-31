@@ -68,7 +68,7 @@ pub(crate) struct TreeBuilderState {
     reached_unstyled_element: bool,
     /// What the build found out that the document has to be told, in the order it found it out.
     /// Delivered when the walk ends: nothing inside the build reads any of it back.
-    reports: Vec<crate::layout::commit::FfiCommitMessage>,
+    reports: Vec<crate::layout::commit::CommitMessage>,
     /// Every style record a box is built from, held until the build ends, so that a restyle later
     /// in the same build cannot take it away from a box that names it. Letting go of one the build
     /// has stopped looking at buys nothing before it ends.
@@ -451,9 +451,9 @@ pub(crate) struct TreeBuildJob {
 pub(crate) struct TreeBuildAnswer {
     pub(crate) outcome: FfiLayoutTreeBuildOutcome,
     /// What the build found out that the document has to be told, in the order it found it out.
-    pub(crate) reports: Vec<crate::layout::commit::FfiCommitMessage>,
+    pub(crate) reports: Vec<crate::layout::commit::CommitMessage>,
     /// The scroll containers the build gave a style.
-    pub(crate) built_scroll_containers: Vec<super::formatting_context::FfiBuiltScrollContainer>,
+    pub(crate) built_scroll_containers: Vec<super::formatting_context::BuiltScrollContainer>,
     /// Whether the build built the whole tree again, rather than only the subtrees it was asked to.
     pub(crate) rebuilt_whole_tree: bool,
 }
@@ -463,14 +463,14 @@ impl TreeBuildAnswer {
     pub(crate) fn shows_list_item_counter_value(&self) -> bool {
         self.reports
             .iter()
-            .any(|report| report.kind == crate::layout::commit::FfiCommitMessageKind::ListItemCounterValueRendered)
+            .any(|report| report.kind == crate::layout::commit::CommitMessageKind::ListItemCounterValueRendered)
     }
 
     /// Whether the build left the `list-item` counter values of some kept boxes as they were, which a change moved.
     pub(crate) fn leaves_list_item_counters_stale(&self) -> bool {
         self.reports
             .iter()
-            .any(|report| report.kind == crate::layout::commit::FfiCommitMessageKind::ListItemCountersLeftStale)
+            .any(|report| report.kind == crate::layout::commit::CommitMessageKind::ListItemCountersLeftStale)
     }
 }
 
