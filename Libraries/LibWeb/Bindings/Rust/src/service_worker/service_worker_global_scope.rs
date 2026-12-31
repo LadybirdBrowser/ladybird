@@ -331,8 +331,13 @@ impl ServiceWorkerGlobalScope {
         }
 
         // 9. Let response be the result of fetching request.
+        // NB: importScripts() pauses the event loop until the response comes.
+        let (body_intent, use_parallel_queue) = match kind {
+            ImportedScriptKind::Classic => (BodyIntent::SyncAccumulate, UseParallelQueue::Yes),
+            ImportedScriptKind::Module => (BodyIntent::ConsumeForCallback, UseParallelQueue::No),
+        };
         let algorithms = FetchAlgorithms {
-            body_intent: BodyIntent::ConsumeForCallback,
+            body_intent,
             process_response: None,
             process_response_consume_body: Some(ProcessResponseConsumeBodySteps::new(
                 vm,
@@ -348,7 +353,7 @@ impl ServiceWorkerGlobalScope {
             &this.worker_global_scope.relevant_settings_object(),
             request,
             &algorithms,
-            UseParallelQueue::No,
+            use_parallel_queue,
         );
     }
 }

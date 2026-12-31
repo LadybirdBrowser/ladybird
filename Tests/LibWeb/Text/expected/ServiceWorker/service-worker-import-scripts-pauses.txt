@@ -1,0 +1,3 @@
+First script ran: true
+Ran during importScripts(): (nothing)
+Script imported from a promise reaction ran: true

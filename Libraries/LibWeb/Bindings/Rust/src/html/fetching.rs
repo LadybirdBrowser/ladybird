@@ -89,9 +89,9 @@ unsafe extern "C" {
         process_response_consume_body: *mut c_void,
     );
 
-    /// Spins the event loop of the settings object, or else pauses it, until
-    /// web_html_classic_worker_imported_script_has_response() is true for the cell.
-    fn web_html_wait_for_classic_worker_imported_script(settings_object: *mut c_void, spin: bool, fetch: *mut c_void);
+    /// Pauses the event loop of the settings object until web_html_classic_worker_imported_script_has_response() is true
+    /// for the cell.
+    fn web_html_pause_for_classic_worker_imported_script(settings_object: *mut c_void, fetch: *mut c_void);
 
     /// A copy of the policy container of the settings object without the Content Security Policy and the integrity
     /// policies, which the caller gets a reference to.
@@ -1134,15 +1134,9 @@ pub(crate) fn fetch_a_classic_worker_imported_script(
     );
 
     // 5. Pause until response is not null.
-    // AD-HOC: The event loop is spun rather than paused if performFetch was given, since a perform the fetch hook may
-    //         queue tasks on it.
     // SAFETY: The settings object and the cell are live.
     unsafe {
-        web_html_wait_for_classic_worker_imported_script(
-            settings_object.as_ptr(),
-            perform_fetch.is_some(),
-            fetch.as_ptr().cast(),
-        );
+        web_html_pause_for_classic_worker_imported_script(settings_object.as_ptr(), fetch.as_ptr().cast());
     }
     let body_bytes = fetch.body_bytes.take();
 

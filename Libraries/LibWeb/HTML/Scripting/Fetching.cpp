@@ -51,7 +51,7 @@ void web_html_script_base_url(Script&, void* base_url, void (*on_url)(void*, URL
 void web_html_run_on_fetch_script_complete(GC::Function<void(GC::Ptr<Script>)>&, Script*);
 void web_html_run_perform_fetch(PerformTheFetchHookFunction&, Fetch::Infrastructure::Request&, bool is_top_level, GC::Cell& process_response_consume_body);
 bool web_html_settings_object_fails_stopped_script_fetches(EnvironmentSettingsObject&);
-void web_html_wait_for_classic_worker_imported_script(EnvironmentSettingsObject&, bool spin, GC::Cell& fetch);
+void web_html_pause_for_classic_worker_imported_script(EnvironmentSettingsObject&, GC::Cell& fetch);
 PolicyContainer* web_html_world_realm_module_script_policy_container(EnvironmentSettingsObject&);
 bool web_html_compiled_script_cache_partition(Fetch::Infrastructure::Request const&, Fetch::Infrastructure::ResponseView const&, FlatPtr* partition);
 
@@ -136,16 +136,12 @@ void web_html_run_perform_fetch(PerformTheFetchHookFunction& perform_fetch, Fetc
     perform_fetch.function()(request, is_top_level ? TopLevelModule::Yes : TopLevelModule::No, Fetch::Fetching::create_process_response_consume_body(process_response_consume_body));
 }
 
-void web_html_wait_for_classic_worker_imported_script(EnvironmentSettingsObject& settings_object, bool spin, GC::Cell& fetch)
+void web_html_pause_for_classic_worker_imported_script(EnvironmentSettingsObject& settings_object, GC::Cell& fetch)
 {
     auto& event_loop = settings_object.responsible_event_loop();
     auto response_is_not_null = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { fetch }), [](GC::Ref<GC::Cell>& fetch) -> bool {
         return web_html_classic_worker_imported_script_has_response(fetch);
     });
-    if (spin) {
-        event_loop.spin_until(response_is_not_null);
-        return;
-    }
     auto pause_handle = event_loop.pause(EventLoop::UpdateTheRendering::No);
     Platform::EventLoopPlugin::the().spin_until(response_is_not_null);
 }
