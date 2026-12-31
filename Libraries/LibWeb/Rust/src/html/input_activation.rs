@@ -21,6 +21,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
+use crate::dom::element_steps::ActivationEventTarget;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::event::EventRef;
 use crate::dom::node_ref::NodeRef;
@@ -77,13 +78,23 @@ pub(crate) fn has_activation_behavior(main_thread: &MainThread<'_>, input: NodeR
 
 /// The activation behavior of input elements, after which what the legacy-pre-activation behavior saved is forgotten,
 /// as its legacy-canceled-activation behavior does not run.
-pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRef, event: EventRef, _: bool) {
-    run_activation_behavior(main_thread, input, event);
+pub(crate) fn activation_behavior(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    event: EventRef,
+    event_target: ActivationEventTarget,
+) {
+    run_activation_behavior(main_thread, input, event, event_target);
     forget_legacy_pre_activation_state(input);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#the-input-element:activation-behaviour
-fn run_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRef, event: EventRef) {
+fn run_activation_behavior(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    event: EventRef,
+    event_target: ActivationEventTarget,
+) {
     // The activation behavior for input elements are these steps:
 
     // 1. If element is not mutable, and element's type attribute is neither in the Checkbox nor in the Radio state, then
@@ -105,7 +116,7 @@ fn run_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRef, eve
     }
 
     // 4. Run the popover target attribute activation behavior given element and event's target.
-    if let Some(target) = event.target_node() {
+    if let Some(target) = event_target.node {
         popover_target_attribute_activation_behavior(main_thread, input, target);
     }
 }

@@ -1,0 +1,2 @@
+Link and image in a shadow tree: #map?0,0
+Only the image in a shadow tree: #outer

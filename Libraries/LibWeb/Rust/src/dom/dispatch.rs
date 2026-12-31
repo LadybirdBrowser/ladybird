@@ -17,7 +17,7 @@ use std::collections::VecDeque;
 
 use super::document::{UpdateLayoutReason, update_layout};
 use super::element_steps;
-use super::element_steps::ActivationBehaviorStep;
+use super::element_steps::{ActivationBehaviorStep, ActivationEventTarget};
 use super::event::EVENT_PHASE_AT_TARGET;
 use super::event::EVENT_PHASE_BUBBLING;
 use super::event::EVENT_PHASE_CAPTURING;
@@ -1068,14 +1068,9 @@ fn run_activation_behavior(
     main_thread: &mut MainThread<'_>,
     event: EventRef,
     activation_target: ActivationTarget,
-    is_interactive_label_descendant: bool,
+    event_target: ActivationEventTarget,
 ) {
-    (activation_target.activation_behavior)(
-        main_thread,
-        activation_target.node,
-        event,
-        is_interactive_label_descendant,
-    );
+    (activation_target.activation_behavior)(main_thread, activation_target.node, event, event_target);
 }
 
 /// Step 12.2 of dispatching an event: runs `activation_target`'s legacy-canceled-activation behavior, if it has one.
@@ -1306,7 +1301,7 @@ pub(crate) fn dispatch(
 
     // 3. Let activationTarget be null.
     let mut activation_target: Option<ActivationTarget> = None;
-    // NB: Labels need the click target relative to their tree, even after dispatch retargets or clears event.target.
+    // NB: Activation behaviors need the click target relative to their tree, even after dispatch retargets or clears event.target.
     let mut activation_event_target = target;
     let mut is_interactive_label_descendant = false;
 
@@ -1667,7 +1662,11 @@ pub(crate) fn dispatch(
     if let Some(activation_target) = activation_target {
         // 1. If event's canceled flag is unset, then run activationTarget's activation behavior with event.
         if !event.core().canceled() {
-            run_activation_behavior(main_thread, event, activation_target, is_interactive_label_descendant);
+            let event_target = ActivationEventTarget {
+                node: activation_event_target.as_node(),
+                is_interactive_label_descendant,
+            };
+            run_activation_behavior(main_thread, event, activation_target, event_target);
         }
         // 2. Otherwise, if activationTarget has legacy-canceled-activation behavior, then run activationTarget's
         //    legacy-canceled-activation behavior.

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="host"></div>
+<a href="#outer"><div id="hostInLink"></div></a>
+<script>
+    function hashAfterClicking(image) {
+        return new Promise(resolve => {
+            window.onhashchange = () => resolve(location.hash);
+            image.click();
+        });
+    }
+
+    promiseTest(async () => {
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = `<a href="#map"><img ismap></a>`;
+        println(`Link and image in a shadow tree: ${await hashAfterClicking(root.querySelector("img"))}`);
+
+        const rootInLink = hostInLink.attachShadow({ mode: "open" });
+        rootInLink.innerHTML = `<button type="button"><img ismap></button>`;
+        println(`Only the image in a shadow tree: ${await hashAfterClicking(rootInLink.querySelector("img"))}`);
+    });
+</script>

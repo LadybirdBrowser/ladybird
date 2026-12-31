@@ -155,11 +155,20 @@ pub(crate) enum ChildrenChangeKind {
     Mutation,
 }
 
-/// The activation behavior of a class, with the element, the event, and whether the target of the event was an
-/// interactive content descendant of the element as a label element, before listeners ran. Every element of a class
-/// that has activation behavior has it, unless the class says which have it, see HasActivationBehaviorStep.
+/// What an activation behavior needs to know about the target of its event, as it was before listeners ran.
+#[derive(Clone, Copy)]
+pub(crate) struct ActivationEventTarget {
+    /// The target relative to the tree of the activated element. The event has another one, or none, once it was
+    /// dispatched out of a shadow tree.
+    pub(crate) node: Option<NodeRef>,
+    /// Whether the target was an interactive content descendant of the activated element, if that is a label element.
+    pub(crate) is_interactive_label_descendant: bool,
+}
+
+/// The activation behavior of a class, with the element, the event, and what is known of its target. Every element of
+/// a class that has activation behavior has it, unless the class says which have it, see HasActivationBehaviorStep.
 /// https://dom.spec.whatwg.org/#eventtarget-activation-behavior
-pub(crate) type ActivationBehaviorStep = fn(&mut MainThread<'_>, NodeRef, EventRef, bool);
+pub(crate) type ActivationBehaviorStep = fn(&mut MainThread<'_>, NodeRef, EventRef, ActivationEventTarget);
 /// Whether an element of a class with activation behavior has it.
 pub(crate) type HasActivationBehaviorStep = fn(&MainThread<'_>, NodeRef) -> bool;
 /// The legacy-pre-activation behavior or the legacy-canceled-activation behavior of a class with activation behavior,

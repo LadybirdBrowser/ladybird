@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	clicking a popover nested inside a button should not re-invoke the popover
+Pass	corner case: invoker that is also a popover
+Pass	invoker inside popover still works, even with weird nesting
+Pass	invoker inside popover still works, even inside of a shadowroot

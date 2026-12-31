@@ -16,6 +16,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
 use crate::dom::element_kind_facts::HTML_ELEMENT_CATEGORIES;
 use crate::dom::element_kind_facts::HTML_ELEMENT_CATEGORIES_DEPEND_ON_INPUT_TYPE;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_LABELABLE;
+use crate::dom::element_steps::ActivationEventTarget;
 use crate::dom::event::EventRef;
 use crate::dom::hooks::event_handler_of_document;
 use crate::dom::id_map::get_an_element_by_id;
@@ -151,20 +152,19 @@ pub(crate) fn is_interactive_descendant_event_target(
     false
 }
 
-/// The activation behavior of label elements, with whether the target of the click was an interactive content
-/// descendant of the label, as it was before listeners ran.
+/// The activation behavior of label elements.
 /// https://html.spec.whatwg.org/multipage/forms.html#the-label-element:activation-behaviour
 pub(crate) fn activation_behavior(
     main_thread: &mut MainThread<'_>,
     label: NodeRef,
     event: EventRef,
-    is_interactive_descendant: bool,
+    event_target: ActivationEventTarget,
 ) {
     // The label element's exact default presentation and behavior, in particular what its activation behavior might
     // be, if anything, should match the platform's label behavior. The activation behavior of a label element for
     // events targeted at interactive content descendants of a label element, and any descendants of those interactive
     // content descendants, must be to do nothing.
-    if is_interactive_descendant {
+    if event_target.is_interactive_label_descendant {
         return;
     }
 

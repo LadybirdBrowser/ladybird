@@ -31,6 +31,7 @@ use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
+use crate::dom::element_steps::ActivationEventTarget;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::element_visibility::is_being_rendered;
 use crate::dom::event::EventRef;
@@ -855,7 +856,12 @@ pub(crate) fn handle_dropdown_mousedown(main_thread: &mut MainThread<'_>, select
 }
 
 /// The activation behavior of select elements.
-pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, select: NodeRef, event: EventRef, _: bool) {
+pub(crate) fn activation_behavior(
+    main_thread: &mut MainThread<'_>,
+    select: NodeRef,
+    event: EventRef,
+    _: ActivationEventTarget,
+) {
     // NB: A list box shows its options in place, and is interacted with there.
     if select::renders_as_list_box(main_thread, select) {
         return;

@@ -38,12 +38,14 @@ use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::dispatch::mouse_event_facts;
+use crate::dom::dispatch::retarget_node;
 use crate::dom::document::is_fully_active;
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::element::Element;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
+use crate::dom::element_steps::ActivationEventTarget;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
@@ -1192,7 +1194,12 @@ pub(crate) fn has_activation_behavior(main_thread: &MainThread<'_>, element: Nod
 }
 
 /// The activation behavior of an a, area, SVG a or MathML a element.
-pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: NodeRef, event: EventRef, _: bool) {
+pub(crate) fn activation_behavior(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    event: EventRef,
+    event_target: ActivationEventTarget,
+) {
     // INTEROP: Browsers do not follow a hyperlink that the user activates while it is being edited.
     if matches!(
         element.class_id(),
@@ -1203,11 +1210,16 @@ pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: Nod
         return;
     }
 
-    activate_the_hyperlink(main_thread, element, event);
+    activate_the_hyperlink(main_thread, element, event, event_target.node);
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#links-created-by-a-and-area-elements
-fn activate_the_hyperlink(main_thread: &mut MainThread<'_>, element: NodeRef, event: EventRef) {
+fn activate_the_hyperlink(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    event: EventRef,
+    event_target: Option<NodeRef>,
+) {
     // The activation behavior of an a or area element element given an event event is:
 
     // 1. If element has no href attribute, then return.
@@ -1246,8 +1258,8 @@ fn activate_the_hyperlink(main_thread: &mut MainThread<'_>, element: NodeRef, ev
 
     // 3. If element is an a element, and event's target is an img with an ismap attribute specified:
     if element.class_id() == NodeClassId::HTMLAnchorElement
-        && event
-            .target_node()
+        && event_target
+            .map(|target| retarget_node(target, element))
             .filter(|target| target.class_id() == NodeClassId::HTMLImageElement)
             .is_some_and(|target| attribute(as_element(main_thread, target), ak::fly_string_raw!("ismap")).is_some())
     {
