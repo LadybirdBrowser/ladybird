@@ -122,8 +122,6 @@ This process runs the WebRTC connections of a **WebContent** process, outside of
 
 A renderer may be taken over by a page it hosts, so documents of different sites, cross-site frames included, are kept in different processes. The Memory section of `about:settings` chooses whether tabs of one origin or one site share a process.
 
-With `--debug-process ladybird-render`, each new renderer waits for a debugger. A cross-site navigation or frame can start another renderer, so you may need to attach again.
-
 Documents that can script each other synchronously belong to one agent, and an agent runs in one process. When sandboxing gives a document an opaque origin, its content runs in a separate process from the site's unsandboxed content. Within a browsing context group, sandboxed documents with the same precursor origin can share a process.
 
 Local file content, WebUI documents and extension pages have separate processes because those processes hold privileges that a website must not get. A renderer can read local files if its key is for local files or for a sandboxed document with a file origin as its precursor.
