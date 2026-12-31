@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Closing in an opening popover toggle listener starts a new transition
+Pass	Opening in a closing popover toggle listener starts a new transition
+Pass	A popover toggle listener's pending transition remains tracked after dispatch
