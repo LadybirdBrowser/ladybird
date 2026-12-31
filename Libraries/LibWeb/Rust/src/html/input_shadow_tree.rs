@@ -27,6 +27,7 @@ use libgc_api::Trace;
 
 use crate::css::property_metadata::property_id;
 use crate::css::style::element_facts::{ELEMENT_FACTS_BOX_KIND, record_element_facts};
+use crate::dom::cssom_view::element_scroll_offset;
 use crate::dom::dispatch::{ListenerSteps, listen_for_events};
 use crate::dom::element::{Element, as_element, set_inline_style_property};
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
@@ -52,6 +53,7 @@ use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::pre_insert::PreInsertValidity;
 use crate::dom::pre_insert::pre_insert;
+use crate::dom::queries::containing_shadow_root;
 use crate::dom::remove::remove;
 use crate::dom::replace::replace_all_collecting;
 use crate::dom::rooted_nodes::with_rooted_node_list;
@@ -276,9 +278,34 @@ const STEPPER_BUTTON_STYLE_WHEN_VISIBLE: &str = "display: flex; flex: 1; align-i
                                                  line-height: 0; cursor: default;";
 const STEPPER_BUTTON_STYLE_WHEN_HIDDEN: &str = "display: none;";
 const PLACEHOLDER_STYLE_WHEN_VISIBLE: &str = "display: block; width: 100%; min-height: 1lh; overflow: hidden; \
-                                              text-overflow: clip; white-space: nowrap; margin-inline-start: -100%; \
+                                              text-overflow: inherit; white-space: nowrap; margin-inline-start: -100%; \
                                               pointer-events: none; user-select: none;";
 const HIDDEN_TEXT_INPUT_DECORATION_STYLE: &str = "display: none;";
+
+/// Has the text of `input` follow the text-overflow of the input or not, after its focus changed or it scrolled.
+pub(crate) fn update_text_overflow(main_thread: &mut MainThread<'_>, input: NodeRef, is_focused: bool) {
+    let Some(inner_text) = part(&text_input_parts(&input).inner_text_element) else {
+        return;
+    };
+    // INTEROP: The text of an input that has the focus or is scrolled has no ellipsis in other engines.
+    let shows_ellipsis = !is_focused && element_scroll_offset(inner_text).is_zero();
+    let value = ak::Utf16String::from_utf8(if shows_ellipsis { "inherit" } else { "clip" });
+    set_inline_style_property(main_thread, inner_text, property_id::TEXT_OVERFLOW, Some(&value));
+}
+
+/// Notes that `element` scrolled away from where it starts, or back there.
+pub(crate) fn element_started_or_stopped_being_scrolled(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let Some(input) = containing_shadow_root(element)
+        .and_then(NodeRef::host)
+        .filter(|host| host.class_id() == NodeClassId::HTMLInputElement)
+    else {
+        return;
+    };
+    if part(&text_input_parts(&input).inner_text_element) == Some(element) {
+        let is_focused = focused_area(input.document()) == Some(input);
+        update_text_overflow(main_thread, input, is_focused);
+    }
+}
 
 /// Makes the shadow tree of `input` where it has none.
 pub(crate) fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, input: NodeRef) {
@@ -646,7 +673,7 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
         main_thread,
         input,
         "display: flex; height: 100%; align-items: center; white-space: pre; border: none; flex: 1; \
-         min-inline-size: 0;",
+         min-inline-size: 0; text-overflow: inherit;",
     );
     append(main_thread, shadow_root, element);
 
@@ -655,7 +682,7 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
         text_container = styled_div(
             main_thread,
             input,
-            "display: flex; align-items: center; flex: 1; min-inline-size: 0;",
+            "display: flex; align-items: center; flex: 1; min-inline-size: 0; text-overflow: inherit;",
         );
         append(main_thread, element, text_container);
     }
@@ -682,20 +709,24 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
 
     // https://drafts.csswg.org/css-ui-4/#input-rules
     if !has_date_picker {
+        let is_focused = focused_area(input.document()) == Some(input);
         let inner_text = styled_div(
             main_thread,
             input,
-            "inline-size: 100%; min-height: 1lh; overflow: auto; scrollbar-width: none; text-overflow: clip; \
+            "inline-size: 100%; min-height: 1lh; overflow: auto; scrollbar-width: none; text-overflow: inherit; \
                  white-space: pre;",
         );
         set_part(&parts.inner_text_element, Some(inner_text));
         append(main_thread, text_container, inner_text);
+        if is_focused {
+            update_text_overflow(main_thread, input, true);
+        }
 
         // OPTIMIZATION: An input with no value shows no text, so it makes the text node only once it has a value to
         //               show or is focused, where the caret is painted in the node. Until then the box of the element
         //               above has the baselines of the empty line the node would make.
         set_text_node(input, None);
-        if !text_control_core(&input).value.units().is_empty() || focused_area(input.document()) == Some(input) {
+        if !text_control_core(&input).value.units().is_empty() || is_focused {
             ensure_text_node(main_thread, input);
         }
     }

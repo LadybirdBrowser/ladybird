@@ -1988,7 +1988,8 @@ fn stays_at_scroll_origin(main_thread: &mut MainThread<'_>, element: NodeRef) ->
 
 /// Stores what `element` has scrolled to and publishes it to its document's layout, unless it is there already.
 fn store_element_scroll_offset(main_thread: &mut MainThread<'_>, element: NodeRef, offset: CssPixelPoint) -> bool {
-    if element_scroll_offset(element) == offset {
+    let old_offset = element_scroll_offset(element);
+    if old_offset == offset {
         return false;
     }
     if !offset.is_zero() {
@@ -1998,6 +1999,9 @@ fn store_element_scroll_offset(main_thread: &mut MainThread<'_>, element: NodeRe
         state.offset.set(CssPixelPoint::default());
     }
     publish_element_scroll_offset(main_thread, element);
+    if old_offset.is_zero() != offset.is_zero() {
+        input_shadow_tree::element_started_or_stopped_being_scrolled(main_thread, element);
+    }
     true
 }
 

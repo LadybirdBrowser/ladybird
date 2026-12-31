@@ -34,6 +34,7 @@ use crate::html::date_time_fields;
 use crate::html::focus::{FocusTrigger, last_focus_trigger};
 use crate::html::input_interaction::commit_changes_that_lost_focus;
 use crate::html::input_shadow_tree::ensure_text_node;
+use crate::html::input_shadow_tree::update_text_overflow;
 use crate::html::input_state;
 use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
 use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
@@ -170,6 +171,8 @@ fn did_receive_focus(main_thread: &mut MainThread<'_>, input: NodeRef) {
         date_time_fields::focus_changed(main_thread, input, true, given_by_pointer);
     }
 
+    update_text_overflow(main_thread, input, true);
+
     // NB: The caret of a focused input is painted in its text node, which an input with no value has not made yet.
     if ensure_text_node(main_thread, input).is_none() {
         return;
@@ -198,6 +201,7 @@ fn did_lose_focus(main_thread: &mut MainThread<'_>, input: NodeRef) {
     if facts(type_state(input)) & INPUT_FACT_HAS_DATE_PICKER != 0 {
         date_time_fields::focus_changed(main_thread, input, false, false);
     }
+    update_text_overflow(main_thread, input, false);
     repaint_text(main_thread, input);
     commit_changes_that_lost_focus(main_thread, input);
 }
