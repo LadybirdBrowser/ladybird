@@ -140,6 +140,23 @@ pub(super) fn valid_prefix(units: &[u16]) -> usize {
         return unsafe { avx512::valid_prefix(units) };
     }
     let suffix = skip_surrogate_free_prefix(units);
+    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+    let suffix = if suffix.len() >= 64 {
+        // If the first two units already identify an unpaired surrogate,
+        // there is no need to test a whole block.
+        let offset = units.len() - suffix.len();
+        if crate::unicode_utils::is_utf16_low_surrogate(suffix[0]) {
+            return offset;
+        }
+        let second_is_low = crate::unicode_utils::is_utf16_low_surrogate(suffix[1]);
+        if crate::unicode_utils::is_utf16_high_surrogate(suffix[0]) != second_is_low {
+            return offset + usize::from(second_is_low);
+        }
+        // SAFETY: NEON is enabled for this build.
+        unsafe { super::neon::skip_valid_blocks(suffix) }
+    } else {
+        suffix
+    };
     if suffix.len() < 4 {
         let mut pending = false;
         for (i, &unit) in suffix.iter().enumerate() {
@@ -250,40 +267,30 @@ pub(super) fn repair(units: &[u16], dest: &mut [MaybeUninit<u16>]) {
 
 #[inline]
 pub(super) fn portable_repair(units: &[u16], dest: &mut [MaybeUninit<u16>]) {
+    #[inline]
+    fn repaired(previous: u16, unit: u16, next: u16) -> u16 {
+        let lone_high = (unit >> 10 == 0x36) & (next >> 10 != 0x37);
+        let lone_low = (unit >> 10 == 0x37) & (previous >> 10 != 0x36);
+        if lone_high | lone_low { 0xfffd } else { unit }
+    }
+
     let dest = &mut dest[..units.len()];
-    if units.len() < 8 {
-        for (index, (&unit, slot)) in units.iter().zip(dest).enumerate() {
-            let pair = match unit >> 10 {
-                0x36 => index + 1 < units.len() && units[index + 1] >> 10 == 0x37,
-                0x37 => index > 0 && units[index - 1] >> 10 == 0x36,
-                _ => true,
-            };
-            slot.write(if pair { unit } else { 0xfffd });
+    let length = units.len();
+    match *units {
+        [] => {}
+        [unit] => {
+            dest[0].write(repaired(0, unit, 0));
         }
-        return;
-    }
-    if units.len() < 16 {
-        let start = units.len() - 8;
-        dest[..8].write_copy_of_slice(&units[..8]);
-        dest[start..].write_copy_of_slice(&units[start..]);
-    } else {
-        dest.write_copy_of_slice(units);
-    }
-    let mut pending = 0u32;
-    visit_surrogates(units, |base, highs, lows| {
-        let expected = (highs << 1) | pending;
-        let mut diff = expected ^ lows;
-        while diff != 0 {
-            let at = diff.trailing_zeros();
-            let index = base + at as usize - ((expected >> at) & 1) as usize;
-            dest[index].write(0xfffd);
-            diff &= diff - 1;
+        _ => {
+            dest[0].write(repaired(0, units[0], units[1]));
+            // Each lane depends only on its two neighbors. This lets LLVM
+            // vectorize both the checks and the selection of U+FFFD.
+            for (window, slot) in units.array_windows::<3>().zip(&mut dest[1..length - 1]) {
+                let &[previous, unit, next] = window;
+                slot.write(repaired(previous, unit, next));
+            }
+            dest[length - 1].write(repaired(units[length - 2], units[length - 1], 0));
         }
-        pending = highs >> 31;
-        true
-    });
-    if pending != 0 {
-        dest[units.len() - 1].write(0xfffd);
     }
 }
 
@@ -343,31 +350,29 @@ fn count_pairs_in_slice(units: &[u16]) -> usize {
     pairs
 }
 
-impl crate::Utf16String {
-    /// Copy the units, replacing unpaired surrogates with U+FFFD.
-    pub fn well_formed_from_utf16(units: &[u16]) -> Self {
-        if units.len() <= crate::MAX_SHORT_UTF16_LENGTH {
-            let mut output = [std::mem::MaybeUninit::new(0); crate::MAX_SHORT_UTF16_LENGTH];
-            repair(units, &mut output[..units.len()]);
-            // SAFETY: Each unit was initialized to zero or overwritten by repair().
-            let repaired = output.map(|unit| unsafe { unit.assume_init() });
-            return Self::from_utf16(&repaired[..units.len()]);
-        }
-        let result = Self::create_uninitialized(units.len(), crate::StorageKind::Utf16);
-        // SAFETY: This fresh allocation has room for exactly units.len()
-        // wide code units. repair initializes all of them before publication.
-        let dest = unsafe { crate::slice_from_raw_parts_mut(result.long_storage().cast(), units.len()) };
-        repair(units, dest);
-        result
-    }
-}
-
 impl Utf16View<'_> {
     /// Return a replacement only if the caller needs to change the string.
     pub fn replace_unpaired_surrogates(self) -> Option<crate::Utf16String> {
-        match self {
-            Self::Utf16(units) if !validate_utf16(units) => Some(crate::Utf16String::well_formed_from_utf16(units)),
-            _ => None,
+        let Self::Utf16(units) = self else { return None };
+        let valid = valid_prefix(units);
+        if valid == units.len() {
+            return None;
         }
+        if units.len() <= crate::MAX_SHORT_UTF16_LENGTH {
+            let mut output = [MaybeUninit::new(0); crate::MAX_SHORT_UTF16_LENGTH];
+            repair(units, &mut output[..units.len()]);
+            // SAFETY: Each unit was initialized to zero or overwritten by repair().
+            let repaired = output.map(|unit| unsafe { unit.assume_init() });
+            return Some(crate::Utf16String::from_utf16(&repaired[..units.len()]));
+        }
+        let result = crate::Utf16String::create_uninitialized(units.len(), crate::StorageKind::Utf16);
+        // SAFETY: This fresh allocation has room for exactly units.len()
+        // wide code units. The copy and repair initialize every unit.
+        let dest = unsafe { crate::slice_from_raw_parts_mut(result.long_storage().cast(), units.len()) };
+        // The valid prefix ends on a code point boundary. Only inspect the
+        // suffix for further unpaired surrogates.
+        dest[..valid].write_copy_of_slice(&units[..valid]);
+        repair(&units[valid..], &mut dest[valid..]);
+        Some(result)
     }
 }
