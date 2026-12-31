@@ -48,6 +48,8 @@ pub(crate) struct HostTables {
     /// The images each row's style asks for, for a style that holds an image, dropped when the row
     /// is freed if the row did not drop them before.
     pub(crate) style_images: RefCell<HashMap<NodeSlotId, Box<StyleImages>>>,
+    /// The cursor images that were painted last, which outlive the styles that name them.
+    pub(crate) painted_cursors: RefCell<Vec<crate::html::cursor::PaintedCursor>>,
     /// The layout node C++ made for each row something asked for one, which rows themselves do
     /// not name. A row is keyed with its generation, so a slot restamped before the layout node of
     /// the row it replaced is destroyed holds both apart.

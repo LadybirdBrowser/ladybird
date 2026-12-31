@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibGfx/Bitmap.h>
 #include <LibGfx/Cursor.h>
 #include <LibGfx/ShareableBitmap.h>
 #include <LibIPC/Decoder.h>
@@ -13,8 +14,9 @@ namespace Gfx {
 
 bool ImageCursor::operator==(ImageCursor const& other) const
 {
-    return hotspot == other.hotspot
-        && bitmap.bitmap() == other.bitmap.bitmap();
+    // NB: Bitmaps can share their pixels, as each view of the frame of an image does.
+    auto pixels = [](ImageCursor const& cursor) { return cursor.bitmap.is_valid() ? cursor.bitmap.bitmap()->scanline_u8(0) : nullptr; };
+    return hotspot == other.hotspot && pixels(*this) == pixels(other);
 }
 
 }

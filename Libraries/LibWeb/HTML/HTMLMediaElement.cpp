@@ -157,12 +157,12 @@ void web_html_media_element_queue_task(HTMLMediaElement& element, Task::Retentio
 
 namespace Web::DOM::RustFFI {
 
-Compositor::CompositorConnection const* web_html_media_element_compositor_connection(Node* element)
+Compositor::CompositorConnection const* web_dom_node_compositor_connection(Node* node)
 {
-    auto navigable = element->document().navigable();
+    auto navigable = node->document().navigable();
     if (!navigable || !navigable->has_compositor_context())
         return nullptr;
-    return element->document().page().compositor_host().compositor_connection();
+    return node->document().page().compositor_host().compositor_connection();
 }
 
 void web_html_media_element_adopting_steps(Node* element, Node* old_document)

@@ -15,7 +15,6 @@ set(SOURCES
     ContentSecurityPolicy/BlockingAlgorithms.cpp
     CookieStore/CookieStore.cpp
     Crypto/CryptoKey.cpp
-    CSS/ColorResolutionStyle.cpp
     CSS/ProcessStyleData.cpp
     CSS/MediaList.cpp
     CSS/Screen.cpp
@@ -23,7 +22,6 @@ set(SOURCES
     CSS/StyleEngineBridge.cpp
     CSS/StyleEngineInput.cpp
     CSS/StyleSheetIdentifier.cpp
-    CSS/StyleValues/CursorStyleValue.cpp
     CSS/StyleValues/RustStyleValueHandle.cpp
     DOM/AbortController.cpp
     DOM/AbstractRange.cpp

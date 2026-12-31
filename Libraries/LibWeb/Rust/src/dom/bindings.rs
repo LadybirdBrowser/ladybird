@@ -18,6 +18,7 @@ use ak::Utf16FlyString;
 use ak::time::Duration;
 use libgc_api::ForeignCellRoot;
 use libgfx_rust::IntSize;
+use libgfx_rust::image_frame::ImageFrameHandle;
 use liburl_rust::Url;
 use liburl_rust::origin::Origin;
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
@@ -359,6 +360,7 @@ use crate::html::the_end;
 use crate::html::title;
 use crate::html::web_view_hints::WebViewHints;
 use crate::html::xml_parser;
+use crate::painting::rasterize::{RasterImage, rasterize_image};
 use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImageKey};
 use crate::stage::MainThread;
 pub use crate::stage::OnMainThread;
@@ -3547,18 +3549,27 @@ pub fn svg_image_kept_rendering(
         .map(|host| NonNull::from(host).cast())
 }
 
+/// Rasterizes the rendering of the SVG image with the root element `root` that its document keeps for `key` into a frame
+/// of the size.
+pub fn rasterize_svg_image(
+    cx: impl OnMainThread,
+    connection: &CompositorConnection,
+    root: &NodeCell,
+    key: &FfiVectorImageKey,
+    size: IntSize,
+) -> Option<ImageFrameHandle> {
+    let records = node(cx, root)
+        .document_core()
+        .style_engine_host()?
+        .vector_image(&VectorImageKey::of(key))?;
+    rasterize_image(connection, RasterImage::Vector { records, size }, size)
+}
+
 /// Has the document of `root`, the root element of an SVG image, forget its renderings: what it shows changed.
 pub fn svg_image_forget_renderings(cx: impl OnMainThread, root: &NodeCell) {
     if let Some(host) = node(cx, root).document_core().style_engine_host() {
         host.forget_shown_vector_image();
     }
-}
-
-/// Whether the svg element `svg` has a view box that its active SVG view, or else its ‘viewBox’, gives.
-#[inline(always)]
-pub fn svg_element_has_active_view_box(cx: impl OnMainThread, svg: &NodeCell) -> bool {
-    let (main_thread, svg) = main_thread_and_node(cx, svg);
-    crate::svg::svg_svg_element::active_view_box(&main_thread, svg).is_some()
 }
 
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text

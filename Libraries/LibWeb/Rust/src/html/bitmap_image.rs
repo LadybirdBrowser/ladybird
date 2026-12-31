@@ -24,6 +24,7 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libimagedecoderclient_rust::client::DecodeFailure;
 
 use super::decoded_image::{DecodedImageDataRef, DecodedImageKind, ImageClients};
+use crate::html::animated_image::AnimatedImage;
 use crate::image_decoder;
 use crate::painting::drawn_image::EncodedImageHandle;
 
@@ -667,6 +668,20 @@ impl DecodedImageDataRef {
         let facts = self.facts();
         // SAFETY: The content of a raster image is its BitmapImage, which the image data keeps alive.
         (facts.kind == DecodedImageKind::Bitmap).then(|| unsafe { &*facts.content.cast::<BitmapImage>() })
+    }
+
+    /// The frame of a raster image at its full size, the first one of an animated image, or none if the image cannot be
+    /// had at that size.
+    pub(crate) fn full_size_frame(&self) -> Option<ImageFrameHandle> {
+        if let Some(image) = self.bitmap_image() {
+            let frame = image.default_frame();
+            // SAFETY: The image keeps the frame alive until it is next asked for one.
+            return (!frame.is_null()).then(|| unsafe { ImageFrameHandle::retain(frame) });
+        }
+        let facts = self.facts();
+        // SAFETY: The content of an animated image is its AnimatedImage, which the image data keeps alive.
+        (facts.kind == DecodedImageKind::AnimatedBitmap)
+            .then(|| unsafe { &*facts.content.cast::<AnimatedImage>() }.first_frame().clone())
     }
 }
 

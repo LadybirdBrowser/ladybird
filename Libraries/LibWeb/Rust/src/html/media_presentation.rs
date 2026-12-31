@@ -46,10 +46,10 @@ use crate::painting::replaced_paint_facts::{VideoFrameFacts, VideoPaintFacts};
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// The connection of the page of the element to the compositor, or null where there is none or the navigable of the
-    /// element's document is not composited.
+    /// The connection of the page of the node to the compositor, or null where there is none or the navigable of the
+    /// node's document is not composited.
     #[expect(improper_ctypes, reason = "C++ holds the connection opaque, by pointer")]
-    fn web_html_media_element_compositor_connection(element: RawNodeRef) -> *const CompositorConnection;
+    pub(super) fn web_dom_node_compositor_connection(node: RawNodeRef) -> *const CompositorConnection;
     fn web_html_window_in_test_mode() -> bool;
     /// Counts one more or one fewer screen wake lock that the page of the document holds.
     fn web_dom_document_hold_screen_wake_lock(document: RawNodeRef, holds: bool);
@@ -130,7 +130,7 @@ pub(crate) fn register_video_sink(_: &mut MainThread<'_>, element: NodeRef) {
     };
     // NB: Without a compositor to hear of it, the sink is registered when one connects.
     // SAFETY: The element is live, and its page keeps the connection while this runs on the main thread.
-    if let Some(connection) = unsafe { web_html_media_element_compositor_connection(element).as_ref() } {
+    if let Some(connection) = unsafe { web_dom_node_compositor_connection(element).as_ref() } {
         sink.register_with(connection.shared());
     }
 }

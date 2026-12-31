@@ -7,7 +7,6 @@
  */
 
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Text.h>
@@ -48,17 +47,6 @@ Compositing::RustFFI::NodeSlotId Node::slot_id(Node const* node)
 RustFFI::DocumentHost* Node::document_host() const
 {
     return m_arena->host();
-}
-
-NonnullRefPtr<CSS::CursorStyleValue const> NodeWithStyle::cursor_style_value(size_t index, CSS::ComputedValuesFFI::ComputedCursor const& cursor) const
-{
-    if (index >= m_cursor_style_values.size())
-        m_cursor_style_values.resize(index + 1);
-    auto& style_value = m_cursor_style_values[index];
-    // NB: The style value keeps the value it was made for alive, so another value can't have the same address.
-    if (!style_value || style_value->value().data() != cursor.cursor.pointer)
-        style_value = CSS::ComputedValues::InheritedUIValues::cursor_style_value(cursor);
-    return *style_value;
 }
 
 DOM::Node const* Node::dom_node() const

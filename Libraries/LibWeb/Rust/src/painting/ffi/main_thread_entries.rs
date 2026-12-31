@@ -1141,6 +1141,7 @@ pub unsafe extern "C" fn render_state_capture_view_transition_image(
             recording.root_group_color,
             &output.resources,
             size,
+            crate::painting::rasterize::RasterTarget::BitmapForCompositor,
         )?;
         Some(ViewTransitionImage {
             frame,

@@ -16,7 +16,6 @@
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Painting/DisplayListDumpOptions.h>
 #include <LibWeb/Painting/DisplayListRecording.h>
-#include <LibWeb/Painting/ImagePaint.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 
 namespace Web::Compositor {
@@ -27,9 +26,6 @@ struct FlightPresentation;
 }
 
 namespace Web::Painting {
-
-struct ImagePaint;
-struct ImagePaintRequest;
 
 WEB_API void set_paint_viewport_scrollbars(bool enabled);
 
@@ -74,10 +70,6 @@ struct OwnersOfVisualContextNodes {
 // Describes the boxes that own the nodes of the document's visual context tree, as the boxes describe themselves.
 WEB_API OwnersOfVisualContextNodes describe_owners_of_visual_context_nodes(DOM::Document const&, ReadonlySpan<u32> spatial_node_indices, ReadonlySpan<u32> effect_node_indices);
 
-WEB_API Layout::RustFFI::FfiVectorImageKey vector_image_key_to_ffi(VectorImageKey const&);
-// Has the compositor rasterize `paint` into `target` as `request` asks, which must be a shareable BGRA8888 bitmap with
-// premultiplied alpha. Returns false if nothing was drawn.
-WEB_API bool rasterize_image_paint(Compositor::CompositorHost const&, ImagePaint const&, ImagePaintRequest const&, double device_pixels_per_css_pixel, NonnullRefPtr<Gfx::Bitmap> target);
 // Has the compositor rasterize one image frame drawn into the destination rectangle, in device pixels, into `target`.
 WEB_API bool rasterize_image_frame(Compositor::CompositorHost const&, Gfx::DecodedImageFrame const&, Gfx::FloatRect const& dest_rect, Gfx::ScalingMode, NonnullRefPtr<Gfx::Bitmap> target);
 // Has the compositor keep a snapshot of the size, at most 8192 pixels on a side, that an image frame or what a canvas

@@ -18,18 +18,14 @@
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Painting/ImagePaint.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 
 namespace Web::HTML {
 
 extern "C" {
-void const* web_rust_decoded_image_data_render_at_scale(DecodedImageData const*, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme);
 Gfx::DecodedImageFrame const* web_rust_decoded_image_data_animated_first_frame(DecodedImageData const*, bool premultiply_alpha);
 Gfx::DecodedImageFrame const* web_rust_decoded_image_data_vector_frame(DecodedImageData const*, i32 width, i32 height, u8 color_scheme);
-bool web_rust_decoded_image_data_vector_image_paint(DecodedImageData const*, float dest_width, float dest_height, float accumulated_scale_x, float accumulated_scale_y, u8 color_scheme, DOM::RustFFI::VectorImagePaint*);
 void web_rust_decoded_image_data_did_request_frame(DecodedImageData*);
-Gfx::DecodedImageFrame* web_svg_image_rasterize(SVG::SVGSVGElement& root, Layout::RustFFI::DocumentHost const* host, i32 css_width, i32 css_height, u8 color_scheme, i32 width, i32 height);
 
 void web_html_connect_compositor_to_image_decoder(DOM::Document&);
 void web_rust_css_image_resources_image_data_did_update(void* client);
@@ -141,50 +137,11 @@ Optional<Gfx::DecodedImageFrame> DecodedImageData::default_frame(Gfx::IntSize si
     VERIFY_NOT_REACHED();
 }
 
-// A frame of an SVG image, rendered in the given color scheme instead of the painting color scheme.
-Optional<Gfx::DecodedImageFrame> DecodedImageData::vector_frame(Gfx::IntSize size, CSS::PreferredColorScheme color_scheme) const
-{
-    VERIFY(is_vector());
-    auto css_size = size.to_type<CSSPixels>();
-    auto css_width = css_size.width().raw_value();
-    auto css_height = css_size.height().raw_value();
-    auto const* host = static_cast<Layout::RustFFI::DocumentHost const*>(web_rust_decoded_image_data_render_at_scale(this, css_width, css_height, 1, to_underlying(color_scheme)));
-    if (!host)
-        return {};
-    auto frame = adopt_own_if_nonnull(web_svg_image_rasterize(svg_root_element(), host, css_width, css_height, to_underlying(color_scheme), size.width(), size.height()));
-    if (!frame)
-        return {};
-    return *frame;
-}
-
 CSS::SizeWithAspectRatio DecodedImageData::natural_size() const
 {
     Layout::RustFFI::FfiNaturalSize natural_size {};
     Layout::RustFFI::rust_image_data_natural_size(const_cast<DecodedImageData*>(this), 0, &natural_size);
     return natural_size_from(natural_size);
-}
-
-Optional<Painting::ImagePaint> DecodedImageData::image_paint(Painting::ImagePaintRequest const& request) const
-{
-    switch (kind()) {
-    case Kind::Bitmap:
-    case Kind::AnimatedBitmap: {
-        // NB: What asks for the image here, e.g. a cursor, rasterizes it into a bitmap of its own right away, which no
-        //     recording reports the draw of, so it gets the image at its full size.
-        auto frame = default_frame({}, CSS::PreferredColorScheme::Auto);
-        if (!frame.has_value())
-            return {};
-        return Painting::ImagePaint { Painting::ImagePaint::DecodedFrame { .frame = frame.release_value(), .natural_size = { facts().natural_width, facts().natural_height } } };
-    }
-    case Kind::Vector: {
-        DOM::RustFFI::VectorImagePaint paint {};
-        if (!web_rust_decoded_image_data_vector_image_paint(this, request.dest_rect.width(), request.dest_rect.height(), request.accumulated_scale.width(), request.accumulated_scale.height(), to_underlying(request.color_scheme), &paint))
-            return {};
-        Painting::VectorImageKey key { { CSSPixels::from_raw(paint.css_width), CSSPixels::from_raw(paint.css_height) }, paint.raster_scale, static_cast<CSS::PreferredColorScheme>(paint.color_scheme) };
-        return Painting::ImagePaint { Painting::ImagePaint::VectorImage { .host = static_cast<Layout::RustFFI::DocumentHost const*>(paint.host), .key = key, .list_size = { paint.list_width, paint.list_height } } };
-    }
-    }
-    VERIFY_NOT_REACHED();
 }
 
 SVG::SVGSVGElement& DecodedImageData::svg_root_element() const

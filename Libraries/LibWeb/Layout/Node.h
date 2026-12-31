@@ -179,18 +179,11 @@ public:
     CSS::Overflow overflow_x() const { return CSS::overflow_x_from_reset_bits(reset_bits()); }
     CSS::Visibility visibility() const { return CSS::visibility_from_inherited_bits(inherited_set_values().bits); }
     CSS::PreferredColorScheme color_scheme() const { return style_group<CSS::ComputedValues::InheritedUIValues>().color_scheme_value(); }
-    // The style value of `cursor`, an image cursor that is the one at `index` of this style, kept with the bitmap its
-    // image was painted into.
-    NonnullRefPtr<CSS::CursorStyleValue const> cursor_style_value(size_t index, CSS::ComputedValuesFFI::ComputedCursor const& cursor) const;
-    float opacity() const { return style_group<CSS::ComputedValues::EffectsValues>().opacity; }
-    Color color() const { return style_group<CSS::ComputedValues::InheritedTextValues>().color_value(); }
 
 private:
     virtual bool is_node_with_style() const final { return true; }
 
     CSS::ComputedValuesFFI::StyleRecordGroups const* style_record() const { return RustFFI::layout_box_style(document_host(), slot_id(this)); }
-
-    mutable Vector<RefPtr<CSS::CursorStyleValue const>> m_cursor_style_values;
 };
 
 template<>

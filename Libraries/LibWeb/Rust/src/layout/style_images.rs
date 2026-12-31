@@ -15,9 +15,9 @@ use crate::dom::document::device_pixels_per_css_pixel_for_style;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
 use core::cell::{OnceCell, RefCell};
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use libgfx_rust::{IntPoint, IntSize};
 use smallvec::{SmallVec, smallvec};
 
 use super::node_data::{NodeKind, NodeSlotId};
@@ -457,36 +457,29 @@ fn attach_style_images(
 }
 
 /// What a cursor image of a box's style paints.
-#[repr(C)]
-pub struct FfiStyleCursorImage {
-    /// The C++ HTML::DecodedImageData of the image, or null.
-    pub image_data: *mut c_void,
-    pub is_paintable: bool,
+pub(crate) struct StyleCursorImage<'a> {
+    pub(crate) content: StyleCursorImageContent<'a>,
     /// The size of the cursor in device pixels.
-    pub width: i32,
-    pub height: i32,
-    /// The gradient the image paints, a StyleValueData that the cursor value holds, or null.
-    pub gradient: *const c_void,
+    pub(crate) size: IntSize,
     /// The hotspot in pixels of the image.
-    pub hotspot_x: i32,
-    pub hotspot_y: i32,
+    pub(crate) hotspot: IntPoint,
 }
 
-/// What the image of the cursor value `cursor`, a StyleValueData, paints, the item `index` of the cursor list of the
-/// style of the box `slot`, or of no box where it is the invalid slot.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `cursor` a live cursor value.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_style_cursor_image(
+#[derive(Clone, Copy)]
+pub(crate) enum StyleCursorImageContent<'a> {
+    ImageData(DecodedImageDataRef),
+    Gradient(&'a StyleValueData),
+}
+
+/// What the image of the cursor value `cursor` paints, the item `index` of the cursor list of the style of the box
+/// `slot`, or of no box where it is the invalid slot. None where it paints nothing.
+pub(crate) fn style_cursor_image<'a>(
     host: &DocumentHost,
     slot: NodeSlotId,
     index: u32,
-    cursor: *const c_void,
-) -> FfiStyleCursorImage {
-    // SAFETY: Guaranteed by the caller.
-    let StyleValueData::Cursor(payload) = (unsafe { &*cursor.cast::<StyleValueData>() }) else {
+    cursor: &'a StyleValueData,
+) -> Option<StyleCursorImage<'a>> {
+    let StyleValueData::Cursor(payload) = cursor else {
         unreachable!("the value is a cursor value");
     };
     let image = payload.image.data();
@@ -508,14 +501,13 @@ pub unsafe extern "C" fn layout_style_cursor_image(
             _ => false,
         });
     let image_data = entry.and_then(StyleImage::image_data);
-    let (is_paintable, gradient) = match (entry.map(|entry| entry.kind), image) {
-        (None, _) => (is_gradient, is_gradient.then_some(image)),
-        (Some(StyleImageKind::Gradient), _) => (true, Some(image)),
-        (Some(StyleImageKind::ImageSet(Some((option, _, true)))), StyleValueData::ImageSet(payload)) => (
-            true,
-            Some(payload.options.as_slice()[option as usize].values()[0].data()),
-        ),
-        _ => (entry.is_some_and(|image| image.is_paintable(image_data)), None),
+    let content = match (entry.map(|entry| entry.kind), image) {
+        (None, _) if is_gradient => StyleCursorImageContent::Gradient(image),
+        (Some(StyleImageKind::Gradient), _) => StyleCursorImageContent::Gradient(image),
+        (Some(StyleImageKind::ImageSet(Some((option, _, true)))), StyleValueData::ImageSet(payload)) => {
+            StyleCursorImageContent::Gradient(payload.options.as_slice()[option as usize].values()[0].data())
+        }
+        _ => StyleCursorImageContent::ImageData(image_data?),
     };
     // https://drafts.csswg.org/css-ui-3/#cursor
     // The default object size for cursor images is a UA-defined size that should be based on the size of a typical
@@ -541,13 +533,15 @@ pub unsafe extern "C" fn layout_style_cursor_image(
             number_from_value(value, 0.0).expect("a hotspot coordinate is a number") as i32
         })
     });
-    FfiStyleCursorImage {
-        image_data: image_data.map_or(core::ptr::null_mut(), |image_data| image_data.cell().as_ptr()),
-        is_paintable,
-        width: size.width.to_double().round() as i32,
-        height: size.height.to_double().round() as i32,
-        gradient: gradient.map_or(core::ptr::null(), |gradient| core::ptr::from_ref(gradient).cast()),
-        hotspot_x,
-        hotspot_y,
-    }
+    Some(StyleCursorImage {
+        content,
+        size: IntSize {
+            width: size.width.to_double().round() as i32,
+            height: size.height.to_double().round() as i32,
+        },
+        hotspot: IntPoint {
+            x: hotspot_x,
+            y: hotspot_y,
+        },
+    })
 }
