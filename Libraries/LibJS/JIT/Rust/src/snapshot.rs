@@ -1346,6 +1346,8 @@ intrinsics! {
     StringCodeUnitAt: helper(String; [Int32 { absent: None }] => Int32);
     /// One code point starting at a checked index when JIT code cannot read the string directly.
     StringCodePointAt: like(StringCodeUnitAt);
+    /// The first code point of a nonempty string, as a string.
+    StringIteratorFirst: helper(String; [] => String);
     /// The one-character string of a code unit outside Latin-1.
     StringFromWideCodeUnit: helper(Int32 { absent: None }; [] => String);
     /// `String.prototype.indexOf`.

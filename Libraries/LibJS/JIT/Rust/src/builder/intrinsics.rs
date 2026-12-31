@@ -2413,6 +2413,12 @@ impl<'a> GraphBuilder<'a, '_> {
         if native_call.map(|native| native.realm) != Some(realm) {
             return Ok(None);
         }
+        if intrinsic == Intrinsic::GetStringIterator
+            && matches!(callee_check, HelperCallee::Feedback)
+            && let Some(flow) = self.try_build_first_string_step(instruction)?
+        {
+            return Ok(Some(flow));
+        }
         if intrinsic == Intrinsic::StringIteratorPrototypeNext
             && matches!(callee_check, HelperCallee::Feedback)
             && let Some(flow) = self.try_build_string_iterator_value(instruction)?
@@ -2723,6 +2729,125 @@ impl<'a> GraphBuilder<'a, '_> {
         let escapes = live.contains(result.raw() as usize);
         self.release_slot_set(live);
         !escapes
+    }
+
+    /// A fresh string iterator immediately stepped once, with only the
+    /// value or done property used. The watchpoint protects the lookup
+    /// of next. Neither object nor the method may survive the sequence.
+    fn try_build_first_string_step(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
+        let Some(watchpoint) = self.runtime.string_iteration_watchpoint_set else {
+            return Ok(None);
+        };
+        let Instruction::Call {
+            call_feedback,
+            dst: iterator,
+            callee,
+            this_value,
+            arguments: [],
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        let index = self.function.instruction_index;
+        let Some(block) = self.function.cfg.block_for_pc(self.function.pc) else {
+            return Ok(None);
+        };
+        let end = self.function.cfg.blocks[block].instructions.end;
+        let [lookup, step, read, ..] = &self.function.instructions[index + 1..end] else {
+            return Ok(None);
+        };
+        let Instruction::GetById {
+            base,
+            dst: next,
+            property: next_name,
+            ..
+        } = lookup.instruction
+        else {
+            return Ok(None);
+        };
+        let Instruction::Call {
+            dst: result,
+            callee: method,
+            this_value: receiver,
+            arguments: [],
+            ..
+        } = step.instruction
+        else {
+            return Ok(None);
+        };
+        let Instruction::GetById {
+            base: object,
+            dst,
+            property,
+            ..
+        } = read.instruction
+        else {
+            return Ok(None);
+        };
+        let keys = &self.snapshot[self.function.executable.property_key_names];
+        let key = keys.get(property.0 as usize).copied();
+        let done = key == Some(ak::utf16_short_string_raw("done").unwrap() as u64);
+        if base != iterator
+            || receiver != iterator
+            || next == iterator
+            || method != next
+            || object != result
+            || keys.get(next_name.0 as usize) != Some(&(ak::utf16_short_string_raw("next").unwrap() as u64))
+            || (!done && key != Some(ak::utf16_short_string_raw("value").unwrap() as u64))
+            || self.calling_realm() != self.runtime.realm
+            || self.runtime.layout.single_latin1_character_strings == 0
+            || (self.runtime.helper_calls.0)(Intrinsic::StringIteratorFirst) == 0
+            || !self.instruction_has_run(lookup)
+            || !self.instruction_has_run(step)
+            || !self.instruction_has_run(read)
+            || self.holds_virtual_arguments(this_value)
+            || !self.may_speculate(ExitKind::BadType)
+            || !self.may_speculate(ExitKind::SlowPath)
+            || !self.consumed_by_read(iterator, index + 2, result)
+            || !self.consumed_by_read(next, index + 2, result)
+            || !self.consumed_by_read(result, index + 3, dst)
+            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
+        {
+            return Ok(None);
+        }
+        let string = self.read(this_value)?;
+        let string = self.emit_checked(Op::CheckString, &[string], None);
+        self.embed(watchpoint);
+        self.assume(Dependency::WatchpointSetValid(watchpoint));
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        self.exit_instead_of_slow_path(&mut slow_paths);
+        let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
+        let length = self.int32_string_length(&mut slow_paths, address);
+        let zero = self.int32_constant(0);
+        let value = if done {
+            let comparison = Comparison::StrictlyEquals;
+            let empty = self.emit(Op::Int32Compare { comparison }, &[length, zero], Some(Repr::Bool));
+            self.emit(Op::BoxBool, &[empty], Some(Repr::Tagged))
+        } else {
+            // NB: Like at(0), an empty input produces undefined. A pair
+            //     or deferred string needs the full code point step.
+            let position = self.string_index(&mut slow_paths, zero, length, Some(StringCharacter::At));
+            let point = self.emit(Op::LoadStringCodePoint, &[address, position, length], Some(Repr::Int32));
+            let limit = self.int32_constant(0x10000);
+            let condition = BranchCondition::IndexInBounds;
+            let (single, other) = self.branch_with_cold_side(condition, &[point, limit], true);
+            self.block = other;
+            let value = self.emit(
+                Op::CallIntrinsic {
+                    intrinsic: Intrinsic::StringIteratorFirst,
+                },
+                &[string],
+                Some(Repr::Tagged),
+            );
+            self.end_hot_path(&mut slow_paths, &[value]);
+            self.block = single;
+            let unit = self.refine(condition, true, &[point, limit]);
+            self.character_string(&mut slow_paths, unit)
+        };
+        let flow = self.finish(slow_paths, value, dst)?;
+        self.function.skipped_instructions = 3;
+        Ok(Some(flow))
     }
 
     /// The value of a string iterator step without the intermediate

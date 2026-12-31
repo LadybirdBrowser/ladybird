@@ -504,6 +504,7 @@ jit_intrinsics! {
         MapIteratorStep: helper(map_iterator_step);
         SetIteratorStep: helper(set_iterator_step);
         StringIteratorStep: helper(string_iterator_step);
+        StringIteratorFirst: helper(string_iterator_first);
         GetStringIterator: native(string_prototype::SYMBOL_ITERATOR_FUNCTION) helper(get_string_iterator);
         GetMapIterator: helper(get_map_iterator);
         GetSetIterator: helper(get_set_iterator);
@@ -993,6 +994,12 @@ fn string(value: u64) -> Value {
 fn int32(value: Value) -> u64 {
     // NB: Strings are shorter than 2^31 code units, so their indices are int32 values.
     u64::from(value.as_i32() as u32)
+}
+
+#[jit_abi]
+extern "C" fn string_iterator_first(vm: &Vm, string_value: u64) -> StringResult {
+    let (value, _) = StringIterator::step_at(vm, string(string_value).as_string(), 0).expect("a nonempty string");
+    StringResult(value.0)
 }
 
 #[jit_abi]

@@ -52,3 +52,35 @@ jit.compile(bySymbol);
 // CHECK-COUNT-0: CallSlowPath GetByValue
 
 console.log(bySymbol("ab", Symbol.iterator).next().value);
+
+function firstValue(text) {
+    return text[Symbol.iterator]().next().value;
+}
+function firstDone(text) {
+    return text[Symbol.iterator]().next().done;
+}
+for (const read of [firstValue, firstDone]) {
+    jit.prepare(read);
+    for (let i = 0; i < 10; ++i) read("abc");
+    jit.compile(read);
+}
+
+// CHECK-FUNCTION: firstValue
+// CHECK-PASS: graph building
+// CHECK: AssumeValid
+// CHECK: LoadStringCodePoint
+// CHECK: CallIntrinsic StringIteratorFirst
+// CHECK: SingleCharacterString
+// CHECK-COUNT-0: CallIntrinsic GetStringIterator
+// CHECK-COUNT-0: CallIntrinsic StringIteratorStep
+
+// CHECK-FUNCTION: firstDone
+// CHECK-PASS: graph building
+// CHECK: AssumeValid
+// CHECK: StringLength
+// CHECK: Int32StrictlyEquals
+// CHECK-COUNT-0: LoadStringCodePoint
+// CHECK-COUNT-0: CallIntrinsic GetStringIterator
+// CHECK-COUNT-0: CallIntrinsic StringIteratorStep
+
+console.log(firstValue("😃!"), firstValue(""), firstDone(""), firstDone("a"));
