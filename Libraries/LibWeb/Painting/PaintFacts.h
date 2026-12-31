@@ -11,15 +11,6 @@
 
 namespace Web::Painting {
 
-enum class StyleHoldsImageValues : u8 {
-    No,
-    Yes,
-};
-
-// These queue the facts a box paints from for the render state. Facts read off an element are queued for the box bound
-// to it, which the render state finds as it applies them: the element may change beside a frame in flight, which holds
-// the boxes. Facts read off a box are queued for its row.
-WEB_API void push_paint_facts_after_style_attach(Layout::NodeWithStyle&, DOM::Node* dom_node);
 // Returns whether the content of a navigable container of the document has a context the compositor draws.
 WEB_API bool reconcile_navigable_container_paint_facts(Layout::BegunRead const&, DOM::Document const&);
 

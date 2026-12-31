@@ -32,15 +32,6 @@ pub(crate) fn run_layout_update(
     assert!(running.replace(false), "no layout update is running");
 }
 
-/// Attaches the image resources the tree builds of a layout update owe, once its layout is done.
-fn attach_owed_image_resources(main_thread: &mut MainThread, host: &DocumentHost, read: &BegunRead) {
-    host.host_tables()
-        .layout_update_host
-        .get()
-        .expect("the document has no layout update host")
-        .attach_owed_image_resources(main_thread, host, read);
-}
-
 /// Lets the first round of the layout of a rendering update whose style is up to date fly beside the host, in `read`,
 /// where the document's layout is not up to date and `blocker` is none: the host's next layout update pays it first.
 ///

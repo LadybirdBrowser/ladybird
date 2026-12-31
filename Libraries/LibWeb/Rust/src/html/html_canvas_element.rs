@@ -232,13 +232,6 @@ pub(crate) fn queue_paint_facts(main_thread: &MainThread<'_>, canvas: NodeRef) {
     }
 }
 
-/// See [`queue_paint_facts`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_canvas_queue_paint_facts(canvas: EntryNode<'_>) {
-    let (main_thread, canvas) = canvas.enter();
-    queue_paint_facts(&main_thread, canvas);
-}
-
 /// Has the box of `canvas`, if it has one, paint what the element shows now.
 pub(crate) fn push_paint_facts(main_thread: &MainThread<'_>, canvas: NodeRef) {
     if canvas.cpp_flags().has_layout_box() {

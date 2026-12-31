@@ -22,7 +22,6 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
-#include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/TreeTraversal.h>
 
 namespace Web::CSS {
@@ -257,9 +256,6 @@ public:
     void apply_style(CSS::InstalledStyle const&);
     void apply_animated_style(CSS::InstalledStyle const&, CSS::StyleEngineFFI::FfiAnimationInvalidation const&);
     void attach_style_resources();
-    // Like attach_style_resources(), where the style engine answered whether `style_record` holds image values, and the
-    // caller knows the dom_node().
-    void attach_style_resources(CSS::StyleRecordID style_record, Painting::StyleHoldsImageValues, DOM::Node* dom_node);
 
     bool is_scroll_container() const;
 
