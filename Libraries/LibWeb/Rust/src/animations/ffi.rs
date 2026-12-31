@@ -13,6 +13,7 @@ use super::animation::{
     CSS_ANIMATION_PLAY_STATE_PAUSED, CSS_ANIMATION_PLAY_STATE_RUNNING, CssAnimationFlag, CssAnimationState,
     CssTransitionState, OwningElement, TransitionPhase,
 };
+use super::bindings_api::ParsedEasing;
 use super::composite_order::composite_order;
 use super::document_animations::{DocumentAnimationSetKind, DocumentAnimations};
 use super::easing::CompactEasing;
@@ -771,8 +772,8 @@ pub(crate) fn prepare_to_observe_css_animation_events(document: NodeRef) {
 }
 
 /// Looks the named timeline each CSS animation of `document` follows up again from its owning element, where the
-/// timelines its elements declare, whose declarations are at `declarations_generation`, changed since they last did, and
-/// sets it as the animation's timeline where it changed, answering whether that changed the timeline of any.
+/// timelines its elements declare, whose declarations are at `declarations_generation`, changed since they last did,
+/// and sets it as the animation's timeline where it changed, answering whether that changed the timeline of any.
 pub(super) fn update_named_timelines(
     document: NodeRef,
     declarations_generation: u64,
@@ -885,25 +886,6 @@ pub(crate) struct TransitionStart {
     pub computed_value_zoom: f32,
 }
 
-/// The easing of the computed timing function `value`, with its serialization, as `EffectTiming.easing` reads it.
-fn timing_function_and_serialization(value: &StyleValueData) -> (CompactEasing, RetainedUtf16FlyString) {
-    use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
-    use libcompositing_rust::easing::FfiEasingKind;
-    let easing = crate::css::style::effect_descriptions::easing_from_computed_timing_function(value)
-        .expect("a computed transition-timing-function describes an easing");
-    let mode = if matches!(value, StyleValueData::Easing(_)) && easing.kind() == FfiEasingKind::CubicBezier {
-        SerializationMode::Normal
-    } else {
-        SerializationMode::ResolvedValue
-    };
-    let mut sink = TextSink::new();
-    serialize_style_value(&mut sink, value, mode);
-    (
-        CompactEasing::of(easing),
-        RetainedUtf16FlyString::from_fly_string(ak::Utf16FlyString::from_utf8(&sink.into_string())),
-    )
-}
-
 /// https://drafts.csswg.org/css-transitions/#starting
 /// Starts the CSS transition `start` describes on `timeline` provisionally. It is associated with its target only once
 /// committed.
@@ -965,15 +947,17 @@ unsafe fn start_a_provisional_transition(start: TransitionStart, timeline: Optio
 
     // NB: The record sets the timing of the effect, sets it as the transition's associated effect and plays the
     //     transition, which creates its ready promise.
+    assert!(!start.timing_function.is_null(), "a transition has a timing function");
     // SAFETY: Guaranteed by the caller.
-    let timing_function =
-        unsafe { start.timing_function.cast::<StyleValueData>().as_ref() }.expect("a transition has a timing function");
-    let (timing_function, timing_function_serialization) = timing_function_and_serialization(timing_function);
+    let timing_function = unsafe { retained_value(start.timing_function) };
+    let (easing, serialization) = ParsedEasing::of_timing_function(&timing_function)
+        .expect("a computed transition-timing-function describes an easing")
+        .into_parts();
     let timing = ProvisionalTransitionTiming {
         delay: start.delay,
         duration: start.duration,
-        timing_function,
-        timing_function_serialization,
+        timing_function: CompactEasing::of(easing),
+        timing_function_serialization: RetainedUtf16FlyString::from_utf16(&serialization.to_utf16()),
     };
     run_procedure(&transition, |procedures| {
         procedures.set_timeline(timeline);

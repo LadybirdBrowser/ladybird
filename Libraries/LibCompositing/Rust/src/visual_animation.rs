@@ -574,7 +574,7 @@ impl VisualAnimation {
 mod tests {
     use super::*;
     use crate::animation_timing::PlaybackDirection;
-    use crate::easing::FfiLinearEasingPoint;
+    use crate::easing::LinearEasingPoint;
     use FfiVisualAnimationTargetKind as TargetKind;
     use FfiVisualAnimationTransformOperationKind as TransformKind;
 
@@ -632,11 +632,11 @@ mod tests {
 
     fn linear_easing_to_twice_the_progress() -> Easing {
         Easing::Linear(vec![
-            FfiLinearEasingPoint {
+            LinearEasingPoint {
                 input: 0.0,
                 output: 0.0,
             },
-            FfiLinearEasingPoint {
+            LinearEasingPoint {
                 input: 1.0,
                 output: 2.0,
             },

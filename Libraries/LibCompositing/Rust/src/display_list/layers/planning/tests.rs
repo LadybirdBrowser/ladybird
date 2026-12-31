@@ -2432,14 +2432,14 @@ fn a_slide_farther_than_extents_reach_reaches_the_whole_viewport() {
 
 #[test]
 fn a_slide_from_very_far_away_reaches_where_it_ends() {
-    use crate::easing::FfiLinearEasingPoint;
+    use crate::easing::LinearEasingPoint;
     use crate::host::FfiVisualAnimationTransformOperationKind as Kind;
     let slide_whose_keyframes_start_very_far_away = |node| transform_animation_of(node, Kind::TranslateX, -1.0e10, 0.0);
     let slide_whose_easing_starts_very_far_away = |node| {
         let mut animation = transform_animation_of(node, Kind::TranslateX, -20.0, 0.0);
         animation.keyframes[0].easing = crate::easing::Easing::Linear(
             [(0.0, -500_000_000.0), (0.5, 1.0), (1.0, 1.0)]
-                .map(|(input, output)| FfiLinearEasingPoint { input, output })
+                .map(|(input, output)| LinearEasingPoint { input, output })
                 .to_vec(),
         );
         animation

@@ -216,9 +216,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         "FfiVisualContextTreeInputs",
         "FfiVisualAnimationTargetKind",
         "FfiRasterPainter",
-        "FfiEasingDescriptor",
-        "FfiEasingKind",
-        "FfiLinearEasingPoint",
     ]
     .map(String::from)
     .to_vec();
