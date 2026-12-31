@@ -13,7 +13,7 @@ use super::scope_sheets::{
     STYLE_SCOPE_USER_STYLE_SHEET_NEEDS_UPDATE, ScopeSheet, field_of, flags_of, for_each_sheet, has_flag,
     invalidate_counter_style_cache, invalidate_style_cache, invalidate_style_caches, set_flag,
 };
-use super::sheet_input::{self, flush_deferred_style_change_event, host_of, node};
+use super::sheet_input::{self, flush_deferred_style_change_event, host_of};
 use super::sheet_parsing::parse_the_rules_of_a_style_sheet;
 use super::tree::TreeScopeID;
 use crate::css::cascaded_properties::CascadeOrigin;
@@ -23,9 +23,11 @@ use crate::css::selector_parser::{SelectorParsingMode, SelectorType, StyleNestin
 use crate::css::selector_serialization::serialize_a_group_of_selectors;
 use crate::css::static_data::UserAgentStyleSheetKind;
 use crate::css::style_sheet::{NativeStyleSheet, StyleSheetSource};
+use crate::dom::content_blocker;
 use crate::dom::element::as_element;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::html::window::WindowCore;
 use crate::namespace;
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
@@ -42,8 +44,6 @@ use std::mem::ManuallyDrop;
 pub enum FfiUserStyleSource {
     /// The style sheet of the user.
     UserStyleSheet,
-    /// The style sheet of the content blocker for the document.
-    ContentBlockerStyleSheet,
     /// A selector of elements to hide for the sake of site compatibility.
     SelectorToHide,
 }
@@ -94,7 +94,6 @@ pub(super) fn build_user_sheets_if_needed(document: NodeRef) {
     #[derive(Default)]
     struct Sources {
         user_style: Utf16String,
-        content_blocker: Utf16String,
         site_compatibility: Utf16StringBuilder,
     }
     unsafe extern "C" fn take(sources: *mut c_void, source: FfiUserStyleSource, text: usize) {
@@ -102,7 +101,6 @@ pub(super) fn build_user_sheets_if_needed(document: NodeRef) {
         let (sources, text) = unsafe { (&mut *sources.cast::<Sources>(), Utf16String::from_raw_owned(text)) };
         match source {
             FfiUserStyleSource::UserStyleSheet => sources.user_style = text,
-            FfiUserStyleSource::ContentBlockerStyleSheet => sources.content_blocker = text,
             FfiUserStyleSource::SelectorToHide => {
                 // NB: A text that is no selector list must not change what the rules after it mean.
                 if let Ok(selectors) = parse_selector_list(
@@ -131,7 +129,7 @@ pub(super) fn build_user_sheets_if_needed(document: NodeRef) {
     };
     let sheets = UserSheets {
         user_style: sheet_of(&sources.user_style, false),
-        content_blocker: sheet_of(&sources.content_blocker, true),
+        content_blocker: sheet_of(&content_blocker::style_sheet(document), true),
         site_compatibility: sheet_of(&sources.site_compatibility.into_utf16_string(), false),
     };
     *field_of(document).ensure().user_sheets.borrow_mut() = sheets;
@@ -147,20 +145,27 @@ fn invalidate_user_sheets(document: NodeRef) {
     invalidate_counter_style_cache(document);
 }
 
-/// # Safety
-///
-/// The document must be live, and the call made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_css_invalidate_user_style_sheets(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    invalidate_user_sheets(unsafe { node(document) });
+/// Takes in that the sources of the user sheets of `document` changed.
+pub(crate) fn user_style_changed(document: NodeRef) {
+    invalidate_user_sheets(document);
+    // NB: The new user sheet is attached in place of the old one, which restyles the elements the rules of either
+    //     match. It is attached now, so a style read before the next style update sees it pending. Its rules
+    //     match in shadow trees as in the document, and the animations naming its @keyframes, which the document's
+    //     scope publishes, are planned again, so no element of a shadow tree restyles for it otherwise.
+    // NB: A document gets its URL before its window is associated with it. The media queries of the sheets can't be
+    //     evaluated until then, so the first style update records the sheets of such a document.
+    let window = document.window();
+    if document.document_core().style_engine_host().is_some()
+        && window.is_none_or(|window| WindowCore::of_event_target(&window).associated_document() == Some(document))
+    {
+        record_non_author_sheets(document);
+    }
 }
 
-/// Takes in that the origin of `document` changed, which the user sheets depend on.
+/// Takes in that the origin of `document`, or the host of its URL, changed, which the user sheets depend on.
 pub(crate) fn document_origin_changed(document: NodeRef) {
     if document.document_core().style_engine_host().is_some() {
-        invalidate_user_sheets(document);
-        record_non_author_sheets(document);
+        user_style_changed(document);
     }
 }
 
@@ -377,15 +382,6 @@ fn publish_text_selectors(host: &DocumentHost, content_blocker: Option<&NativeSt
     if has_text_selectors.replace(!lists.is_empty()) || !lists.is_empty() {
         host.write_rules(super::rule_writes::RuleWrite::TextSelectors(lists));
     }
-}
-
-/// # Safety
-///
-/// As for [`rust_css_invalidate_user_style_sheets`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_css_record_non_author_style_sheets(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    record_non_author_sheets(unsafe { node(document) });
 }
 
 /// Records the sheets with the native identities `identities`, in cascade order, in place of the sheets recorded

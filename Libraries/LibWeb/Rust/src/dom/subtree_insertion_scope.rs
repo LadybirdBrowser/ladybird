@@ -6,14 +6,11 @@
 
 //! What the insertion steps of the subtrees that join one connected parent in one insertion share.
 
+use super::content_blocker;
 use super::node_class::NodeClassId;
 use super::node_ref::NodeRef;
 use super::tree_version::dom_tree_version;
 use std::cell::Cell;
-
-unsafe extern "C" {
-    fn web_dom_content_blocker_has_cosmetic_rules() -> bool;
-}
 
 /// A scope for the subtrees that join the children of a connected parent in one insertion, which serves the insertion
 /// steps of each of them in turn, see serve(). It lives on the stack, as what it finds of the parent's ancestors does.
@@ -37,8 +34,7 @@ impl SubtreeInsertionScope {
             parent,
             document: parent.document(),
             enclosing_scope: Cell::new(core::ptr::null()),
-            // SAFETY: The function takes nothing, and only reads the content blocker.
-            content_blocker_has_cosmetic_rules: unsafe { web_dom_content_blocker_has_cosmetic_rules() },
+            content_blocker_has_cosmetic_rules: content_blocker::has_cosmetic_rules(),
             dom_tree_version_of_ancestors_of_parent: Cell::new(dom_tree_version(parent)),
             nearest_inclusive_form_ancestor_of_parent: Cell::new(None),
             nearest_inclusive_fieldset_ancestor_of_parent: Cell::new(None),

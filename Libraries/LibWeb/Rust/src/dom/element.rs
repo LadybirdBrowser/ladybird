@@ -19,7 +19,6 @@ use std::sync::Arc;
 
 use hashbrown::HashMap;
 
-use super::anchor_name_map;
 use super::attributes::fly_string_of;
 use super::attributes::set_an_attribute_value;
 use super::bindings::main_thread_and_node;
@@ -77,6 +76,7 @@ use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::StringField;
 use super::trace::InterfaceObjectRef;
+use super::{anchor_name_map, content_blocker};
 use crate::bindings_hooks::bindings_hooks;
 use crate::bindings_hooks::security_hooks;
 use crate::css::declaration_block::DeclarationBlock;
@@ -128,9 +128,6 @@ use crate::stage::OnMainThread;
 unsafe extern "C" {
     /// Whether the CSP list of the relevant settings object of the document of `element` has a policy.
     fn web_dom_element_is_subject_to_content_security_policies(element: RawNodeRef) -> bool;
-
-    fn web_dom_element_invalidate_content_blocker_style_if_needed(element: RawNodeRef);
-    fn web_dom_document_queue_content_blocker_removals(document: RawNodeRef);
 }
 
 /// An element of the DOM, borrowed on the main thread for `'a`, during which the DOM does not change. Made from a node
@@ -505,16 +502,7 @@ pub(super) fn run_attribute_change_steps(
     }
 
     if local_name == ak::fly_string_raw!("id") || local_name == ak::fly_string_raw!("class") {
-        // SAFETY: The element is live.
-        unsafe { web_dom_element_invalidate_content_blocker_style_if_needed(element) };
-    }
-}
-
-pub(super) fn queue_content_blocker_removals_if_observed(changed_node: NodeRef) {
-    let document = changed_node.document();
-    if document.document_core().observes_removals.get() && changed_node.is_connected() {
-        // SAFETY: The document is live.
-        unsafe { web_dom_document_queue_content_blocker_removals(document) };
+        content_blocker::element_was_named(element);
     }
 }
 
@@ -536,8 +524,7 @@ pub(super) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
             document::element_with_id_was_added_or_removed(main_thread, inserted_node.document(), inserted_node);
         }
         if core.id().is_some() || !core.classes().is_empty() {
-            // SAFETY: The element is live.
-            unsafe { web_dom_element_invalidate_content_blocker_style_if_needed(inserted_node) };
+            content_blocker::element_was_named(inserted_node);
         }
 
         if inserted_node.element_animations().is_some() {
@@ -1121,14 +1108,6 @@ pub(super) fn sync_custom_highlight_styles(element: NodeRef) {
     );
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_matches_removal_selector(element: EntryNode<'_>, selector: usize) -> bool {
-    let (mut main_thread, element) = element.enter();
-    // SAFETY: The caller holds a reference to the selector.
-    let selector = unsafe { ak::Utf16String::from_raw_borrowed(selector) };
-    super::selector_query::matches(&mut main_thread, element, &selector).unwrap_or(false)
-}
-
 /// Has `element` have the class `class`, or not, as DOMTokenList's toggle(token, force) does.
 /// https://dom.spec.whatwg.org/#dom-domtokenlist-toggle
 pub(crate) fn set_class(main_thread: &mut MainThread<'_>, element: NodeRef, class: &ak::Utf16FlyString, present: bool) {
@@ -1162,15 +1141,6 @@ pub(crate) fn set_class(main_thread: &mut MainThread<'_>, element: NodeRef, clas
         None,
         None,
     );
-}
-
-/// Removes the class `class`, the raw word of an interned string, from `element`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_remove_class(element: EntryNode<'_>, class: usize) {
-    let (mut main_thread, element) = element.enter();
-    // SAFETY: The caller holds a reference to the string.
-    let class = unsafe { ak::Utf16FlyString::from_raw_borrowed(class) };
-    set_class(&mut main_thread, element, &class, false);
 }
 
 #[unsafe(no_mangle)]

@@ -957,6 +957,23 @@ pub extern "C" fn rust_content_blocker_cosmetic_css(
     })
 }
 
+// Without these attributes, a frame or a script can do more than the page allowed it to do.
+fn is_security_attribute(name: &str) -> bool {
+    name.eq_ignore_ascii_case("integrity") || name.eq_ignore_ascii_case("sandbox")
+}
+
+/// Those of `names`, which are separated by "|", that a rule may remove from elements, in the same form.
+fn removable_names(names: &str, are_attributes: bool) -> String {
+    let names: Vec<_> = (names.split('|'))
+        .filter(|name| !name.is_empty() && !name.contains([' ', '\t', '\n', '\x0c', '\r']))
+        .filter(|name| !(are_attributes && is_security_attribute(name)))
+        .collect();
+    names.join("|")
+}
+
+/// Calls `append` with `context` and each rule that removes classes or attributes at `url`: their names, separated by
+/// "|", a selector, whether the names are of attributes, and whether the rule applies only once the document has loaded
+/// completely, and to later changes of the document too.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_content_blocker_removal_rules(
     engine: Option<&ContentBlockerEngine>,
@@ -967,6 +984,20 @@ pub extern "C" fn rust_content_blocker_removal_rules(
     abort_on_panic(|| {
         let (Some(engine), Some(url)) = (engine, as_str(url)) else {
             return;
+        };
+        let append = |names: &str, selector: &str, attribute, complete, stay| {
+            let names = removable_names(names, attribute);
+            if !names.is_empty() {
+                let (names, selector) = (names.as_bytes(), selector.as_bytes());
+                append(
+                    context,
+                    ak::Span::new(names),
+                    ak::Span::new(selector),
+                    attribute,
+                    complete,
+                    stay,
+                );
+            }
         };
         let mut resources = engine.engine.url_cosmetic_resources(url);
         let mut lines = resources.injected_script.lines().collect::<Vec<_>>();
@@ -983,15 +1014,14 @@ pub extern "C" fn rust_content_blocker_removal_rules(
             let Ok(args) = serde_json::from_str::<Vec<String>>(&format!("[{arguments}]")) else {
                 continue;
             };
-            let Some(names) = args.first().filter(|names| !names.is_empty()) else {
+            let Some(names) = args.first() else {
                 continue;
             };
             let selector = args.get(1).map_or("", String::as_str);
             let when = args.get(2).map_or("", String::as_str);
             append(
-                context,
-                ak::Span::new(names.as_bytes()),
-                ak::Span::new(selector.as_bytes()),
+                names,
+                selector,
                 attribute,
                 when.split_ascii_whitespace().any(|word| word == "complete"),
                 when.split_ascii_whitespace().any(|word| word == "stay"),
@@ -1012,14 +1042,7 @@ pub extern "C" fn rust_content_blocker_removal_rules(
                 Some(CosmeticFilterAction::RemoveAttr(name)) => (name, true),
                 _ => continue,
             };
-            append(
-                context,
-                ak::Span::new(name.as_bytes()),
-                ak::Span::new(selector.as_bytes()),
-                attribute,
-                false,
-                true,
-            );
+            append(name, selector, attribute, false, true);
         }
     });
 }

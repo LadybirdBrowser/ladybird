@@ -30,17 +30,18 @@ use crate::bindings_hooks::{bindings_hooks, microtask_hooks};
 use crate::css::style::reaction_application::FfiStyleUpdateMode;
 use crate::css::style::style_update::update_style_for_element;
 use crate::dom::abstract_element::AbstractElement;
-use crate::dom::dispatch;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
 use crate::dom::document::{
     UpdateLayoutReason, current_high_resolution_time, is_fully_active, set_ready_for_post_load_tasks, update_layout,
 };
 use crate::dom::document_load_event_delayer::{DocumentLoadEventDelayer, anything_is_delaying_the_load_event};
+use crate::dom::insert::run_content_scripts_whose_time_came;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DocumentLoadTimingInfo, DocumentLoadingFlag, DocumentReadyState};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
+use crate::dom::{content_blocker, dispatch};
 use crate::html::document_activation::completely_finish_loading;
 use crate::html::document_lifecycle::run_the_printing_steps;
 use crate::html::event_loop::task::{TaskSource, defer_steps_of_document, queue_a_global_task};
@@ -265,7 +266,13 @@ pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readine
     if node_of(document).document_core().readiness() == DocumentReadyState::Interactive {
         crate::svg::use_element::document_became_interactive(&mut main_thread, node_of(document));
     }
+    if node_of(document).document_core().readiness() != DocumentReadyState::Complete {
+        content_blocker::refresh_removals(node_of(document));
+    }
     run(document, Operation::NotifyOfReadiness);
+    content_blocker::apply_removals(&mut main_thread, node_of(document));
+    // AD-HOC: The content scripts of extensions that run once the document is interactive, or complete, run now.
+    run_content_scripts_whose_time_came(node_of(document));
 }
 
 /// Discards the fetches the speculative HTML parser of the Document's parser started.

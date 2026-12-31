@@ -18,7 +18,6 @@
 #include <AK/SaturatingMath.h>
 #include <AK/Utf16StringBuilder.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
-#include <LibFetch/Loader/ContentBlocker.h>
 #include <LibGC/Heap.h>
 #include <LibGC/WeakHashMap.h>
 #include <LibGfx/Bitmap.h>
@@ -141,20 +140,6 @@ Element::RareData* Element::element_rare_data()
 Element::RareData const* Element::element_rare_data() const
 {
     return static_cast<RareData const*>(rare_data());
-}
-
-static void invalidate_content_blocker_style_if_needed(Element& element)
-{
-    if (!element.is_connected())
-        return;
-    if (!ContentBlocker::the().has_cosmetic_rules())
-        return;
-
-    auto const& id = element.id();
-    if (!element.document().content_blocker_style_sheet_may_need_refresh_for_class_or_id(id.has_value() ? &id.value() : nullptr, element.class_names()))
-        return;
-
-    element.document().page().invalidate_user_style(Page::RefreshRemovalRules::No);
 }
 
 Element::Element(VtableProbe probe)
@@ -338,21 +323,6 @@ void Element::remove_attribute(Utf16FlyString const& name)
 bool Element::has_attribute(Utf16FlyString const& name) const
 {
     return find_attribute_index(name).has_value();
-}
-
-bool RustFFI::web_dom_content_blocker_has_cosmetic_rules()
-{
-    return ContentBlocker::the().has_cosmetic_rules();
-}
-
-void RustFFI::web_dom_document_queue_content_blocker_removals(Node* document)
-{
-    as<Document>(*document).queue_content_blocker_removals();
-}
-
-void RustFFI::web_dom_element_invalidate_content_blocker_style_if_needed(Node* element)
-{
-    invalidate_content_blocker_style_if_needed(as<Element>(*element));
 }
 
 // https://drafts.csswg.org/css-overflow-3/#overflow-propagation
