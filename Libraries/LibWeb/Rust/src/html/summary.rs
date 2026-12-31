@@ -8,6 +8,7 @@
 
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::element_steps::ActivationEventTarget;
 use crate::dom::event::EventRef;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -61,7 +62,12 @@ pub(crate) fn is_summary_for_its_parent_details(summary: NodeRef) -> bool {
 
 /// The activation behavior of a summary element.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#the-summary-element:activation-behaviour
-pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, summary: NodeRef, _event: EventRef, _: bool) {
+pub(crate) fn activation_behavior(
+    main_thread: &mut MainThread<'_>,
+    summary: NodeRef,
+    _event: EventRef,
+    _: ActivationEventTarget,
+) {
     // The activation behavior of summary elements is to run the following steps:
 
     // 1. If this summary element is not the summary for its parent details, then return.

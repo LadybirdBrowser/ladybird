@@ -25,6 +25,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
+use crate::dom::element_steps::ActivationEventTarget;
 use crate::dom::event::EventRef;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -293,7 +294,12 @@ fn determine_if_a_command_is_valid_for_a_target(command: &ak::Utf16String, targe
 
 /// The activation behavior of button elements.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element:activation-behaviour
-pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: NodeRef, event: EventRef, _: bool) {
+pub(crate) fn activation_behavior(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    event: EventRef,
+    event_target: ActivationEventTarget,
+) {
     // A button element element's activation behavior given event is:
 
     // 1. If element is disabled, then return.
@@ -434,7 +440,7 @@ pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: Nod
         }
     }
     // 6. Otherwise, run the popover target attribute activation behavior given element and event's target.
-    else if let Some(event_target) = event.target_node() {
+    else if let Some(event_target) = event_target.node {
         popover_target_attribute_activation_behavior(main_thread, element, event_target);
     }
 }
