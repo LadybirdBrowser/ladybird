@@ -31,7 +31,6 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
-#include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/Element.h>
@@ -773,24 +772,6 @@ Utf16FlyString const& Element::html_uppercased_qualified_name() const
     if (namespace_uri() != Namespace::HTML || document().document_type() != Document::Type::HTML)
         return qualified_name();
     return m_element_core.qualified_name.ascii_uppercased_as_string();
-}
-
-// The element to inherit style from.
-// If a pseudo-element is specified, this will return the element itself.
-// Otherwise, if this element is slotted somewhere, it will return the slot.
-// Otherwise, it will return the parent or shadow host element of this element.
-//
-// The slot case is specified in https://drafts.csswg.org/css-shadow-1/#slots-in-shadow-tree:
-// NOTE: A non-obvious result of assigning elements to slots is that they inherit from the slot they're assigned to.
-//       Their original light tree parent, and any deeper slots that their slot gets assigned to, don't affect
-//       inheritance.
-GC::Ptr<Element const> Element::element_to_inherit_style_from(Optional<CSS::PseudoElement> pseudo_element) const
-{
-    if (pseudo_element.has_value())
-        return this;
-    if (auto const slot = assigned_slot_internal())
-        return slot;
-    return parent_or_shadow_host_element();
 }
 
 // NB: A plain HTML element can run the rest of its removing steps in Rust, see Rust/src/dom/steps.rs.

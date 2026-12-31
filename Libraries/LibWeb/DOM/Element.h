@@ -177,8 +177,6 @@ public:
             callback(static_cast<CSS::PseudoElement>(count_trailing_zeroes(pseudo_elements)));
     }
 
-    [[nodiscard]] GC::Ptr<Element const> element_to_inherit_style_from(Optional<CSS::PseudoElement>) const;
-
     // NB: Empty if the steps threw.
     Optional<Utf16String> inner_html() const;
     // NB: False if the steps threw.
@@ -200,10 +198,7 @@ public:
     GC::Ptr<ShadowRoot const> shadow_root() const { return m_element_core.shadow_root; }
 
     // https://dom.spec.whatwg.org/#slotable-assigned-slot, which the element keeps in its core.
-    // NB: It is defined in HTML/HTMLSlotElementInlines.h.
-    inline GC::Ptr<HTML::HTMLSlotElement> assigned_slot_internal() const;
     Element* assigned_slot_in_core() const { return m_element_core.assigned_slot.ptr(); }
-
 
     // Publish the environment the element's custom-property data moved to on its record, so the
     // engine reads the environment the element holds.

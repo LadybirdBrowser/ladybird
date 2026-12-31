@@ -11,7 +11,6 @@
 #include <LibGfx/Bitmap.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/CompositorRustFFI.h>
-#include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLEmbedElement.h>
@@ -80,15 +79,8 @@ CSS::PreferredColorScheme up_to_date_vector_image_color_scheme_of(DOM::Element c
     // OPTIMIZATION: No other image reads the color scheme it is drawn in.
     if (auto image_data = shown_image_data_of(element); !image_data || !image_data->is_vector())
         return CSS::PreferredColorScheme::Auto;
-    if (element.is_connected()) {
-        auto& document = const_cast<DOM::Document&>(element.document());
-        Layout::ForcedReadScope read { document };
-        document.update_style_for_element(DOM::AbstractElement { element }, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
-        // NB: Style updates leave the style of an element below display:none stale.
-        auto const& style = element.installed_style();
-        if (!style || has_flag(style.dependency_flags(), CSS::StyleRecordDependencyFlag::InDisplayNoneSubtree))
-            document.update_style_for_element(DOM::AbstractElement { element });
-    }
+    if (element.is_connected())
+        CSS::StyleEngineFFI::rust_css_update_style_even_if_hidden(&element);
     return vector_image_color_scheme_of(element);
 }
 

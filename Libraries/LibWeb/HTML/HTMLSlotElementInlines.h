@@ -13,20 +13,14 @@
 
 namespace Web::DOM {
 
-// NB: Only a slot is ever assigned to a slottable.
-inline GC::Ptr<HTML::HTMLSlotElement> Element::assigned_slot_internal() const
-{
-    return static_cast<HTML::HTMLSlotElement*>(assigned_slot_in_core());
-}
-
 // NB: Elements keep their assigned slot in their cores, and Text nodes in their extras. Ancestor walks ask this of every
-//     node they pass, so it is inline and checks the node's flag first.
+//     node they pass, so it is inline and checks the node's flag first. Only a slot is ever assigned to a slottable.
 inline GC::Ptr<HTML::HTMLSlotElement> assigned_slot_for_node(GC::Ref<Node> node)
 {
     if (!node->has_assigned_slot())
         return nullptr;
     if (auto const* element = as_if<Element>(*node))
-        return element->assigned_slot_internal();
+        return static_cast<HTML::HTMLSlotElement*>(element->assigned_slot_in_core());
     return static_cast<HTML::HTMLSlotElement*>(const_cast<Node*>(RustFFI::rust_dom_text_assigned_slot(node.ptr())));
 }
 

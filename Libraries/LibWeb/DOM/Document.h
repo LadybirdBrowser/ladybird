@@ -366,9 +366,6 @@ public:
     };
     // Restyle the elements whose style computed from what `changes` names of the document's environment.
     void record_style_environment_change(StyleEnvironmentChange changes);
-    using StyleUpdateMode = CSS::StyleEngineFFI::FfiStyleUpdateMode;
-    bool update_style_for_element(AbstractElement const&);
-    bool update_style_for_element(AbstractElement const&, StyleUpdateMode);
     void update_layout(UpdateLayoutReason);
     void update_layout_if_needed_for_node(Node const&, UpdateLayoutReason);
     [[nodiscard]] bool layout_is_up_to_date() const;
