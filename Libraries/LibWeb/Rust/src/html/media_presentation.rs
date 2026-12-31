@@ -56,6 +56,12 @@ unsafe extern "C" {
     fn web_dom_document_hold_screen_wake_lock(document: RawNodeRef, holds: bool);
 }
 
+/// Whether the windows of this process are those of tests.
+pub(crate) fn window_is_in_test_mode() -> bool {
+    // SAFETY: The function reads a flag of the process.
+    unsafe { web_html_window_in_test_mode() }
+}
+
 /// What a media element keeps of the video sink that it shows, and of those it showed before.
 #[derive(Default)]
 pub(super) struct VideoSinkState {
@@ -261,9 +267,7 @@ fn sink_to_capture(main_thread: &mut MainThread<'_>, video: NodeRef) -> Option<R
     //     bound, so that a sink that never catches up times the test out rather than depending on load.
     if media_core(&video).ready_state.get() >= HAVE_CURRENT_DATA && !sink.frame_is_up_to_date() {
         sync_video_sink_ticking(main_thread, video, true);
-        // SAFETY: The function reads a flag of the process.
-        let in_test_mode = unsafe { web_html_window_in_test_mode() };
-        sink.bring_frame_up_to_date((!in_test_mode).then(|| MonotonicTime::now() + CAPTURE_CATCH_UP_LIMIT));
+        sink.bring_frame_up_to_date((!window_is_in_test_mode()).then(|| MonotonicTime::now() + CAPTURE_CATCH_UP_LIMIT));
     }
     Some(sink)
 }

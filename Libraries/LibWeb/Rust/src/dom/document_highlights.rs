@@ -220,6 +220,11 @@ fn invalidate(main_thread: &mut MainThread<'_>, document: NodeRef, stale_flags: 
     hooks::request_frame_for_pending_repaint(main_thread, document);
 }
 
+/// Notes that the selection of `document` changed.
+pub(crate) fn selection_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    invalidate(main_thread, document, DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE);
+}
+
 /// Notes that nodes of `document` became inert or stopped being so, which the selection excludes.
 pub(crate) fn inertness_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
     if selection_range_of(document).is_some() {

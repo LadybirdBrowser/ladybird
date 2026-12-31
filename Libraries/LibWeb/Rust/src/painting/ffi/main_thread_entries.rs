@@ -9,6 +9,7 @@
 //! a token nor call an entry that does.
 
 use super::*;
+use crate::css::css_pixels::CssPixelPoint;
 use crate::dom::entry_node::EntryHost;
 use crate::painting::host::FfiCaretAt;
 use crate::painting::host::FfiVisualContextTreeInputs;
@@ -353,48 +354,32 @@ pub unsafe extern "C" fn render_state_collect_scroll_snap_containers(
     }
 }
 
-/// The box a scroll brings the caret at `offset` in the text of `text` into view in, which it scrolls to `*offset_out`, or
-/// an invalid slot for none.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_scroll_target_for_text_position(
+/// The box a scroll brings the caret at `offset` in the text of `text` into view in, if any, and the offset to scroll it
+/// to.
+pub(crate) fn scroll_target_for_text_position(
     host: &crate::render_state::DocumentHost,
     text: NodeSlotId,
     offset: usize,
-    affinity_is_downstream: bool,
+    downstream: bool,
     scroll_block_axis: bool,
-    viewport_mapping: crate::painting::viewport_mapping::FfiViewportMapping<'_>,
-    offset_out: &mut FfiCssPixelPoint,
-) -> NodeSlotId {
-    let viewport_mapping = viewport_mapping.resolve();
-    let target = {
-        read_arena(
-            host,
-            super::node_read(),
-            (
+    viewport_mapping: &crate::painting::viewport_mapping::ResolvedViewportMapping,
+) -> Option<(NodeSlotId, CssPixelPoint)> {
+    read_arena(
+        host,
+        super::node_read(),
+        (text, offset, downstream, scroll_block_axis, viewport_mapping),
+        |arena, (text, offset, downstream, scroll_block_axis, viewport_mapping)| {
+            arena.settle_scrollable_overflow();
+            crate::painting::scroll_chain::scroll_target_for_text_position(
+                &arena.paintable_rows(),
+                &viewport_mapping.mapping(),
                 text,
                 offset,
-                affinity_is_downstream,
+                downstream,
                 scroll_block_axis,
-                &viewport_mapping,
-            ),
-            |arena, (text, offset, affinity_is_downstream, scroll_block_axis, viewport_mapping)| {
-                arena.settle_scrollable_overflow();
-                crate::painting::scroll_chain::scroll_target_for_text_position(
-                    &arena.paintable_rows(),
-                    &viewport_mapping.mapping(),
-                    text,
-                    offset,
-                    affinity_is_downstream,
-                    scroll_block_axis,
-                )
-            },
-        )
-    };
-    let Some((container, scroll_offset)) = target else {
-        return NodeSlotId::INVALID;
-    };
-    *offset_out = scroll_offset.into();
-    container
+            )
+        },
+    )
 }
 
 #[unsafe(no_mangle)]

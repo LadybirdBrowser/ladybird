@@ -1918,6 +1918,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/render_state/clock/hover.rs"),
             manifest_dir.join("src/html/event_loop/clock_plan.rs"),
             manifest_dir.join("src/layout/script_entries.rs"),
+            manifest_dir.join("src/dom/text_cursor.rs"),
             manifest_dir.join("src/layout/query/inline_cursor.rs"),
             manifest_dir.join("src/painting/paint_changes.rs"),
             manifest_dir.join("src/painting/ffi/main_thread_entries.rs"),

@@ -253,12 +253,6 @@ pub(crate) fn did_change_selection(document: NodeRef) -> u8 {
     spelling::did_change_selection(document) | writing_suggestions::did_change_selection(document)
 }
 
-/// See [`did_change_selection`], for a change of the selection of the document rather than of a text control in it.
-pub fn did_change_document_selection(cx: impl OnMainThread, document: &NodeCell) -> u8 {
-    let (_, document) = main_thread_and_node(cx, document);
-    did_change_selection(document)
-}
-
 /// Tells the editing state of `document` that an input method composition ended.
 pub(crate) fn did_end_composition(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let services = hooks::editing_services(main_thread, document);

@@ -39,12 +39,6 @@ void RustEditingHooks::did_make_user_edit(DOM::Node* document)
     as<DOM::Document>(*document).did_make_user_edit();
 }
 
-void RustEditingHooks::scroll_selection_focus_into_view(DOM::Node* document)
-{
-    if (auto selection = as<DOM::Document>(*document).get_selection())
-        selection->scroll_focus_into_view();
-}
-
 void RustEditingHooks::writing_suggestion_changed(DOM::Node* text)
 {
     if (text->parent())

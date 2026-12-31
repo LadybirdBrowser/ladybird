@@ -110,17 +110,4 @@ Layout::Node* box_ending_scroll_chain(Layout::Node const& node, double delta_x, 
     return node.node_arena().node_if_live(read, Layout::RustFFI::render_state_box_ending_scroll_chain(node.document_host(), committed_row_slot(node), delta_x, delta_y));
 }
 
-void scroll_text_offset_into_view(Layout::BegunRead const& read, DOM::Text const& text, size_t offset, TextAffinity affinity, ScrollBlockDirection scroll_block_direction)
-{
-    auto const* layout_node = text.unsafe_layout_node(read);
-    if (!layout_node)
-        return;
-    CSSPixelPoint scroll_offset;
-    auto container = Layout::RustFFI::render_state_scroll_target_for_text_position(
-        layout_node->document_host(), Layout::Node::slot_id(layout_node), offset,
-        affinity == TextAffinity::Downstream, scroll_block_direction == ScrollBlockDirection::Yes, viewport_mapping(text.document()), &scroll_offset);
-    if (auto* scroll_container = layout_node_for_committed_slot(read, layout_node->node_arena(), container))
-        set_scroll_offset(*scroll_container, scroll_offset, CompositorScrollRequest::ProgrammaticJump);
-}
-
 }

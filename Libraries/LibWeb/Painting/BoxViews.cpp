@@ -7,7 +7,6 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/FormAssociatedTextControlElement.h>
@@ -131,73 +130,6 @@ bool has_stacking_context(Layout::Node const& node)
 bool is_navigable_container_viewport_paintable(Layout::Node const& node)
 {
     return has_committed_box(node) && node.kind() == Layout::RustFFI::NodeKind::NavigableContainerViewport;
-}
-
-static Optional<Layout::RustFFI::FfiCaretPosition> layout_caret_position(Layout::BegunRead const& read, DOM::Node const& node, size_t offset, TextAffinity affinity)
-{
-    auto const* layout_node = node.unsafe_layout_node(read);
-    if (!layout_node)
-        return {};
-    auto slot_of = [&](DOM::Node const* child) {
-        auto const* child_layout_node = child ? child->unsafe_layout_node(read) : nullptr;
-        return child_layout_node ? Layout::Node::slot_id(child_layout_node) : Compositing::RustFFI::NodeSlotId { Compositing::RustFFI::INVALID_NODE_SLOT_INDEX };
-    };
-    auto const* child_before = offset > 0 ? node.child_at_index(offset - 1) : nullptr;
-    return Layout::RustFFI::FfiCaretPosition {
-        .node = Layout::Node::slot_id(layout_node),
-        .offset = offset,
-        .downstream = affinity == TextAffinity::Downstream,
-        .child_before = slot_of(child_before),
-        .child_before_length = child_before ? child_before->length() : 0,
-        .child_after = slot_of(node.child_at_index(offset)),
-    };
-}
-
-Layout::RustFFI::FfiCaret caret_at_position(Layout::BegunRead const& read, DOM::Position const& position, Layout::RustFFI::FfiViewportMapping viewport_mapping)
-{
-    Layout::RustFFI::FfiCaret caret {};
-    auto ffi_position = layout_caret_position(read, *position.node(), position.offset(), position.affinity());
-    if (!ffi_position.has_value())
-        return caret;
-    Layout::RustFFI::layout_script_caret(position.node()->unsafe_layout_node(read)->document_host(), *ffi_position, viewport_mapping, &caret);
-    return caret;
-}
-
-Layout::RustFFI::FfiCaretPaint resolve_document_caret_paint(Layout::BegunRead const& read, DOM::Document& document)
-{
-    Layout::RustFFI::FfiCaretPaint caret_paint {};
-    Compositing::RustFFI::NodeSlotId const no_slot { Compositing::RustFFI::INVALID_NODE_SLOT_INDEX };
-    caret_paint.kind = Layout::RustFFI::FfiCaretPaintKind::None;
-    caret_paint.block = no_slot;
-    caret_paint.owner = no_slot;
-
-    auto cursor_position = document.cursor_position();
-    if (!cursor_position)
-        return caret_paint;
-    // The caret paints only while the cursor node is editable (or a mutable text control has focus), and the recorder
-    // paints it only while the window has focus.
-    bool cursor_is_editable = false;
-    if (auto const* text_control = as_if<HTML::FormAssociatedTextControlElement>(document.focused_area().ptr()); text_control && HTML::is_mutable(*text_control))
-        cursor_is_editable = true;
-    else
-        cursor_is_editable = cursor_position->node()->is_editable_or_editing_host();
-    if (!cursor_is_editable)
-        return caret_paint;
-
-    auto caret = caret_at_position(read, *cursor_position, {});
-    if (!caret.found)
-        return caret_paint;
-    auto const* style_source = static_cast<Layout::NodeWithStyle const*>(document.layout_node_arena().node_if_live(read, caret.style_source));
-    if (!style_source || !layout_node_is_visible(*style_source))
-        return caret_paint;
-    caret_paint.kind = caret.paint;
-    caret_paint.block = caret.block;
-    caret_paint.owner = caret.owner;
-    caret_paint.rect = caret.rect;
-    caret_paint.color = style_source->caret_color();
-    caret_paint.blink_cycle_start_time_ns = document.cursor_blink_cycle_start_time_ns();
-    caret_paint.should_blink = !HTML::Window::in_test_mode();
-    return caret_paint;
 }
 
 Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const& document)

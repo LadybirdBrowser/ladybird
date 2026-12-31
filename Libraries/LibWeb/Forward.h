@@ -276,7 +276,6 @@ class NamedNodeMap;
 class Node;
 class NodeIdentity;
 class ParentNode;
-class Position;
 class ProcessingInstruction;
 class Range;
 class ShadowRoot;

@@ -534,8 +534,7 @@ pub(crate) fn edit_text_control(
     text_control_core(&control).set(TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE, false);
 }
 
-/// The affinity of a selection end that renders on the edge of the text that comes before it, as C++'s TextAffinity
-/// has it.
+/// The affinity of a selection end that renders on the edge of the text that comes before it.
 const TEXT_AFFINITY_UPSTREAM: u8 = 1;
 
 /// Moves the selection end of `control` to `offset`, with the affinity `affinity`, a TEXT_AFFINITY_*, and its start

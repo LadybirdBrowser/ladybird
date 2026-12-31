@@ -407,10 +407,6 @@ public:
     [[nodiscard]] bool take_cursor_may_be_stale() { return exchange(m_cursor_may_be_stale, false); }
     [[nodiscard]] bool is_running_update_layout() const;
 
-    // The selection changed, or lost its range, so the selection states of the boxes it paints through are stale. They
-    // are found again before the next recording: the selection may change beside a frame in flight, which holds the
-    // boxes.
-    void note_selection_changed();
     // Writes the selection and find-in-page match states left stale to the paint state.
     void update_highlight_states_if_needed(Layout::BegunRead const&);
     // What layout has told this document and the document has not acted on yet.
@@ -817,11 +813,7 @@ public:
     GC::Ptr<GC::ForeignCell> devtools_console() const { return m_devtools_console; }
     void set_devtools_console(GC::Ref<GC::ForeignCell> devtools_console) { m_devtools_console = devtools_console; }
 
-    GC::Ptr<DOM::Position> cursor_position() const;
-    void set_cursor_position_needs_repaint();
     Optional<CSSPixelRect> current_caret_rect();
-
-    i64 cursor_blink_cycle_start_time_ns() const { return m_document_core.cursor_blink_cycle_start_time_ns; }
 
     URL::Origin site_for_cookies() const;
 
@@ -1106,10 +1098,6 @@ private:
     Optional<CSSPixelRect> m_caret_hit_test_debug_rect;
 
     GC::Ptr<GC::ForeignCell> m_devtools_console;
-
-    // The cursor position most recently invalidated for caret painting, so that moving the caret to another node
-    // also repaints the node it moved away from.
-    GC::Ptr<DOM::Position> m_previously_repainted_cursor_position;
 
     Core::SharedVersion m_cookie_version { Core::INVALID_SHARED_VERSION };
     Optional<Core::SharedVersionIndex> m_cookie_version_index;

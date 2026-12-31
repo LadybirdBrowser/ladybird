@@ -8,12 +8,12 @@
 
 use core::cmp::Ordering;
 
+use super::changes;
 use crate::css::css_enums::keyword;
 use crate::css::css_pixels::CssPixels;
 use crate::css::property_metadata::property_id;
 use crate::dom::editability::{editing_host, is_editable_or_editing_host};
 use crate::dom::flat_tree::Document;
-use crate::dom::hooks;
 use crate::dom::hooks::{DIRECTIONALITY_LTR, DIRECTIONALITY_RTL};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -78,7 +78,7 @@ pub fn modify_character_visually(
         Some(CharacterArrowStep::Position { node, offset, upstream }) => {
             if selection.collapse(&mut main_thread, Some(node), offset).is_ok() {
                 selection.set_focus_affinity(if upstream { UPSTREAM } else { DOWNSTREAM });
-                hooks::selection_moved_by_user(&mut main_thread, selection.document(), true);
+                changes::selection_moved_by_user(&mut main_thread, selection.document(), true);
             }
             return;
         }
@@ -203,7 +203,7 @@ pub(crate) fn modify(
     if is_vertical_movement {
         selection.set_preferred_inline_coordinate(preferred_inline_coordinate.map(CssPixels::raw_value));
     }
-    hooks::selection_moved_by_user(main_thread, document, alteration == SelectionAlteration::Move);
+    changes::selection_moved_by_user(main_thread, document, alteration == SelectionAlteration::Move);
 }
 
 /// Whether the selection of `document` lets the user move its cursor in an editing host, collapsing it where `collapse`
@@ -328,7 +328,7 @@ fn select_all_around(main_thread: &mut MainThread<'_>, document: NodeRef, positi
         return;
     };
     selection.set_preferred_inline_coordinate(None);
-    hooks::selection_moved_by_user(main_thread, document, true);
+    changes::selection_moved_by_user(main_thread, document, true);
 }
 
 /// The range that deleting from the collapsed selection at `start` in `document`, in `direction` by `granularity`,

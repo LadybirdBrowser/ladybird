@@ -39,6 +39,9 @@ pub(crate) const HOOKS: PageHooks = PageHooks {
     run_remaining_exit_fullscreen_steps: fullscreen::run_remaining_exit_fullscreen_steps,
     exit_picture_in_picture: picture_in_picture_controller::exit_picture_in_picture_without_promise,
     video_size_did_change: picture_in_picture_controller::video_size_did_change,
+    clear_active_find_in_page_match: |document| {
+        find_in_page::clear_active_match(&document_of(Vm::of_this_thread(), document));
+    },
     queue_editing_tasks: |document, tasks| {
         let vm = Vm::of_this_thread();
         text_services::queue_editing_tasks(vm, &document_of(vm, document), tasks);

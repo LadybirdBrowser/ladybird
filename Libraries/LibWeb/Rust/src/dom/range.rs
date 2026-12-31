@@ -24,7 +24,6 @@ use smallvec::SmallVec;
 use super::character_data::substring_of_data;
 use super::direct_getters::{Field, FieldKind, member};
 use super::document_highlights::highlighted_range_changed;
-use super::hooks;
 use super::node::Node;
 use super::node::NodeCell;
 use super::node_core::NodeMember;
@@ -35,6 +34,7 @@ use super::pre_insert::{is_character_data, is_text};
 use super::queries::ConcatenatedUnits;
 use super::strings::units_slice;
 use super::weak_cells::WeakCoreListField;
+use crate::selection::changes;
 use crate::selection::core::selection_object_of;
 use crate::stage::MainThread;
 
@@ -385,7 +385,7 @@ fn update_owner_document(_main_thread: &MainThread<'_>, range: &LiveRangeCore) {
 
 fn update_associated_selection(main_thread: &mut MainThread<'_>, range: &LiveRangeCore) {
     if range.range.has_flag(RANGE_IS_ASSOCIATED_WITH_SELECTION) {
-        hooks::selected_range_changed(main_thread, range.start_node_document());
+        changes::selected_range_changed(main_thread, range.start_node_document());
     }
 }
 
@@ -1322,12 +1322,7 @@ fn static_range_is_valid(main_thread: &MainThread<'_>, range: &RangeCore) -> boo
 }
 
 /// Returns whether the range was associated with a selection before.
-///
-/// # Safety
-///
-/// The range must be a live one, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_set_associated_with_selection(range: &RangeCell, is_associated: bool) -> bool {
+pub(crate) fn set_is_associated_with_selection(range: &RangeCell, is_associated: bool) -> bool {
     let core = range.live_core().range();
     let was_associated = core.has_flag(RANGE_IS_ASSOCIATED_WITH_SELECTION);
     core.set_flag(RANGE_IS_ASSOCIATED_WITH_SELECTION, is_associated);

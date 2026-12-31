@@ -8,7 +8,7 @@ use crate::css::css_pixels::{CssPixelRect, CssPixelSize, CssPixels};
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::{DomPaintFact, NodeSlotId};
 use crate::layout::query::inline_cursor::{CaretPosition, InlineCursor, InlineLine, LineEdge, OppositeRun};
-use crate::layout::script_entries::FfiCaretPosition;
+use crate::layout::script_entries::CaretPositionInLayout;
 use crate::layout::used_values::FfiCssPixelPoint;
 use crate::layout::used_values::FfiCssPixelRect;
 use crate::painting::hit_test::to_css_point;
@@ -24,6 +24,7 @@ use std::ffi::c_void;
 mod main_thread_entries;
 
 pub(crate) use main_thread_entries::publish_compositor_animations;
+pub(crate) use main_thread_entries::scroll_target_for_text_position;
 pub(crate) use main_thread_entries::{
     MainThreadFfiEntry, all_point_hits, caret_at_point, event_dispatch_target_of_paintable,
     first_wheel_scrollable_box_along_axis_in_containing_block_chain, hit_caret_position, is_scroll_snap_container,
@@ -724,7 +725,7 @@ fn produces_caret(arena: &impl PaintRead, fragment: &FragmentRecord) -> bool {
 fn navigation_candidates<'a, A: PaintRead>(
     cursor: &'a InlineCursor<'a, A>,
     rows: &'a A,
-    position: &'a FfiCaretPosition,
+    position: &'a CaretPositionInLayout,
 ) -> impl Iterator<Item = CaretPosition> + 'a {
     position.candidates(rows).chain(
         std::iter::once_with(move || {
@@ -738,7 +739,7 @@ fn navigation_candidates<'a, A: PaintRead>(
 }
 
 /// The line the caret at `position` is on, if any.
-pub(crate) fn render_state_caret_line(host: &DocumentHost, position: FfiCaretPosition) -> FfiInlineLine {
+pub(crate) fn render_state_caret_line(host: &DocumentHost, position: CaretPositionInLayout) -> FfiInlineLine {
     read_arena(host, node_read(), position, |arena, position| {
         let rows = arena.paintable_rows();
         let cursor = InlineCursor::new(&rows);
@@ -832,7 +833,7 @@ pub(crate) fn render_state_caret_line_block_coordinate(host: &DocumentHost, line
 /// The inline coordinate of the caret at `position`, which a move to another line keeps.
 pub(crate) fn render_state_caret_inline_coordinate(
     host: &DocumentHost,
-    position: FfiCaretPosition,
+    position: CaretPositionInLayout,
     out: &mut FfiOptionalCssPixels,
 ) {
     *out = read_arena(host, node_read(), position, |arena, position| {

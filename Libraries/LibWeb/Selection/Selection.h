@@ -13,18 +13,9 @@
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/TextAffinity.h>
 #include <LibWebCommon/PixelUnits.h>
 
 namespace Web::Selection {
-
-// The callbacks through which the selection algorithms in Rust, see Rust/src/selection/core.rs and
-// Rust/src/selection/modifier.rs, tell the rest of the engine that the range of a selection changed or that the user
-// moved it, which DOM::Node registers with the other DOM hooks.
-struct RustSelectionHooks {
-    static void selection_range_changed(DOM::Node* document, DOM::AbstractRange* old_range, DOM::AbstractRange* new_range);
-    static void selection_moved_by_user(DOM::Node* document, bool reset_cursor_blink_cycle);
-};
 
 // https://w3c.github.io/selection-api/#selection-interface
 // The state and the algorithms of a selection are in Rust, in Bindings/Rust/src/selection/selection.rs. The C++ code
@@ -48,16 +39,6 @@ public:
 
     // Non-standard accessor for the selection's document.
     GC::Ref<DOM::Document> document() const;
-
-    // Non-standard
-    GC::Ptr<DOM::Position> cursor_position() const;
-
-    // Non-standard: which visual line the focus renders on when it sits at a soft wrap boundary. Reset to
-    // Downstream by every selection mutation; internal caret navigation assigns it after moving.
-    TextAffinity focus_affinity() const;
-
-    // Non-standard
-    void scroll_focus_into_view();
 };
 
 }

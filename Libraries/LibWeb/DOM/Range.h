@@ -17,11 +17,6 @@
 
 namespace Web::DOM {
 
-// The callbacks of the range algorithms in libweb_rust, which DOM::Node registers with the other DOM hooks.
-struct RustRangeHooks {
-    static void selected_range_changed(Node* document);
-};
-
 // https://dom.spec.whatwg.org/#concept-live-range
 class WEB_API Range final : public AbstractRange {
     WEB_RUST_INTERFACE(Range, range)
@@ -31,9 +26,6 @@ public:
     [[nodiscard]] static GC::Ref<Range> create(GC::Ref<Node> start_container, WebIDL::UnsignedLong start_offset, GC::Ref<Node> end_container, WebIDL::UnsignedLong end_offset);
 
     GC::Ref<Range> clone_range() const;
-
-    // NB: Only the hooks of Selection/Selection.cpp call this.
-    void set_associated_with_selection(bool);
 
     // NB: For WebContent, which cannot call into Rust directly.
     Gfx::DoubleRect bounding_client_rect();

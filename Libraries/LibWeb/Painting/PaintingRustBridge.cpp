@@ -309,7 +309,7 @@ static Layout::RustFFI::FfiRecordingInputs recording_inputs(Layout::BegunRead co
         auto const* accessibility_focus_target = document.accessibility_focus_target();
         inputs.accessibility_focus_target = Layout::Node::slot_id(accessibility_focus_target ? accessibility_focus_target->layout_node(read) : nullptr);
     }
-    inputs.caret = resolve_document_caret_paint(read, document);
+    Layout::RustFFI::rust_dom_document_caret_paint(&document, &read, &inputs.caret);
     {
         auto color_scheme = document.canvas_color_scheme(read);
         bool opaque_canvas = false;

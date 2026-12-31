@@ -39,44 +39,6 @@ GC::Ref<Range> Range::create(GC::Ref<Node> start_container, WebIDL::UnsignedLong
     return GC::Ref { *static_cast<Range*>(range) };
 }
 
-void Range::set_associated_with_selection(bool is_associated)
-{
-    auto had_selection = RustFFI::rust_dom_range_set_associated_with_selection(this, is_associated);
-    auto& document = start_container()->document();
-    if (is_associated) {
-        RustRangeHooks::selected_range_changed(&document);
-    } else if (had_selection) {
-        // The range this selection painted through is no longer its range; take the highlight back.
-        document.note_selection_changed();
-
-        // https://w3c.github.io/selection-api/#selectionchange-event
-        // When the selection is dissociated with its range, the user agent must schedule a selectionchange event on
-        // document. Association with a new range schedules it through that range's update.
-        RustFFI::rust_dom_schedule_a_selectionchange_event(&document);
-    }
-}
-
-void RustRangeHooks::selected_range_changed(Node* document_node)
-{
-    auto& document = as<Document>(*document_node);
-
-    document.note_selection_changed();
-
-    document.reset_cursor_blink_cycle();
-    document.set_cursor_position_needs_repaint();
-
-    // https://w3c.github.io/selection-api/#selectionchange-event
-    // When the selection is dissociated with its range, associated with a new range, or the associated range's boundary
-    // point is mutated either by the user or the content script, the user agent must schedule a selectionchange event
-    // on document.
-    RustFFI::rust_dom_schedule_a_selectionchange_event(&document);
-
-    // NB: A selection change ends typing coalescence in the editing history, like Blink closing its open typing
-    //     command whenever the frame selection is set.
-    if (document.has_editing_history())
-        RustFFI::rust_editing_history_selection_changed(&document);
-}
-
 GC::Ref<Range> Range::clone_range() const
 {
     return Range::create(start_container(), start_offset(), end_container(), end_offset());

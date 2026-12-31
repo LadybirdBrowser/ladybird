@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    input {
+        width: 100px;
+    }
+</style>
+<input id="input">
+<script>
+    test(() => {
+        const input = document.getElementById("input");
+        input.value = "The quick brown fox jumps over the lazy dog, and then does it again";
+        input.focus();
+        internals.sendKey(input, "End");
+        println(`End scrolls the text: ${input.scrollLeft > 0}`);
+        internals.sendKey(input, "Home", internals.MOD_SHIFT);
+        println(`Selection: ${input.selectionStart} to ${input.selectionEnd}, ${input.selectionDirection}`);
+        println(`Shift+Home scrolls back to the start: ${input.scrollLeft === 0}`);
+    });
+</script>

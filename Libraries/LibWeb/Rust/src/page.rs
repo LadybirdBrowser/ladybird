@@ -73,6 +73,8 @@ pub struct PageHooks {
     pub exit_picture_in_picture: fn(document: &NodeCell),
     /// Tells the Picture-in-Picture window that shows the video element, if any, that the size of the video changed.
     pub video_size_did_change: fn(video: &NodeCell, width: u32, height: u32),
+    /// See [`clear_active_find_in_page_match`].
+    pub clear_active_find_in_page_match: fn(document: &NodeCell),
     /// See [`queue_editing_tasks`].
     pub queue_editing_tasks: fn(document: &NodeCell, tasks: u8),
     /// Asks the user interface to check the spelling of the text, and to hand the misspellings it finds to
@@ -93,6 +95,11 @@ pub struct PageHooks {
 
 pub(crate) fn hooks() -> &'static PageHooks {
     &bindings_hooks().page
+}
+
+/// Has the search of the page of `document`, if there is one, have no active match.
+pub(crate) fn clear_active_find_in_page_match(document: NodeRef) {
+    (hooks().clear_active_find_in_page_match)(document.cell());
 }
 
 /// Queues the global tasks (see EDITING_TASK_*) that the spellchecker and the writing suggestions of the document want.

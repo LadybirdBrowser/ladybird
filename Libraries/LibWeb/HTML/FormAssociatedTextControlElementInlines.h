@@ -25,9 +25,6 @@ WEB_API DOM::RustFFI::TextControlCore& text_control_core(FormAssociatedTextContr
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
 WEB_API Utf16String text_control_relevant_value(FormAssociatedTextControlElement const&);
 
-// The text node in the shadow tree of the element that shows its value.
-GC::Ptr<DOM::Text> text_control_text_node(FormAssociatedTextControlElement const&);
-
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#selection-direction
 enum class SelectionDirection : u8 {
     Forward = DOM::RustFFI::SELECTION_DIRECTION_FORWARD,
@@ -49,8 +46,6 @@ WEB_API bool text_control_selection_applies(FormAssociatedTextControlElement con
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#set-the-selection-range
 WEB_API void text_control_set_the_selection_range(FormAssociatedTextControlElement&, Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, SelectionDirection = SelectionDirection::None, DOM::RustFFI::SelectionSource = DOM::RustFFI::SelectionSource::Dom);
-
-GC::Ptr<DOM::Position> text_control_cursor_position(FormAssociatedTextControlElement const&);
 
 WEB_API bool can_select_accessible_text(FormAssociatedTextControlElement const&, Page const&);
 WEB_API bool can_edit_accessible_text(FormAssociatedTextControlElement const&, Page const&);

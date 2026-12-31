@@ -22,13 +22,13 @@ use crate::dom::dispatch::{
     PlatformInputEvent, UserInputEventType, create_beforeinput_event, create_composition_event, fire_user_input_event,
 };
 use crate::dom::document::is_fully_active;
-use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_before;
 use crate::dom::range::{RelativeBoundaryPointPosition, position_of_boundary_point, text_between};
 use crate::dom::strings::{equals_ignoring_ascii_case, units_equal, units_slice};
+use crate::dom::text_cursor;
 use crate::editing::algorithms::is_text;
 use crate::editing::document_editing::{did_end_composition, editing_of, ensure_editing};
 use crate::editing::history::HeldNode;
@@ -36,7 +36,7 @@ use crate::editing::writing_suggestions::dismiss_suggestion;
 use crate::html::focus::focused_area;
 use crate::html::key_input::{
     InputEventsTarget, InputEventsTargetKind, TargetRange, active_input_events_target, body_or_root,
-    editing_follows_caret, is_text_entry_control,
+    editing_follows_caret,
 };
 use crate::html::text_control;
 use crate::selection::core::{BoundaryPoint, get_selection, selected_string};
@@ -156,21 +156,7 @@ fn is_within(main_thread: &MainThread<'_>, point: BoundaryPoint, start: Boundary
 
 /// The position of the user's cursor in the focused area of `document`, which only a collapsed selection has.
 fn cursor_position(main_thread: &MainThread<'_>, document: NodeRef) -> Option<BoundaryPoint> {
-    let focused_area = focused_area(document)?;
-    if text_control::is_text_control(&focused_area) {
-        // Some types of <input> tags shouldn't have a cursor, like buttons
-        if !is_text_entry_control(focused_area) {
-            return None;
-        }
-        let core = text_control::text_control_core(&focused_area);
-        let text = text_control::text_node(&focused_area)?;
-        return (core.selection_start() == core.selection_end()).then(|| (text, core.selection_end()));
-    }
-    if !is_editable_or_editing_host(main_thread, focused_area) {
-        return None;
-    }
-    let selection = get_selection(document).filter(|selection| selection.is_collapsed_steps(main_thread))?;
-    selection.points(main_thread).map(|(start, _)| start)
+    text_cursor::cursor_position(main_thread, document).map(|position| (position.node, position.offset))
 }
 
 /// Whether `target` is what the user edits in `document`. Dispatching an event runs author script, which may move
