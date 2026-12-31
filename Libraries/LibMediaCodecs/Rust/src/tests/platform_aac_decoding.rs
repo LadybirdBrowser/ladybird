@@ -169,6 +169,11 @@ pub fn decodes_aac_lc(platform: PlatformAACDecoder) {
     );
 }
 
+pub fn aac_output_stops_at_the_mp4_edit_end(platform: PlatformAACDecoder) {
+    let stream = read_coded_stream("./aac-priming.m4a");
+    let mut decoder = platform.create_decoder(&stream.track);
+    let blocks = decode_entire_stream(&mut *decoder, &stream, None);
+
     expect_contiguous_output(&blocks, Duration::zero());
     assert_eq!(total_frame_count(&blocks), 2205);
 }

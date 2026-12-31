@@ -109,11 +109,13 @@ impl ISOBMFFDemuxer {
             ..Durations::default()
         };
         for (id, track) in movie.tracks.iter() {
-            let duration = Duration::from_time_units(
-                ak::math::clamp_to::<i64, _>(track.duration.unwrap_or(0)),
-                1,
-                track.timescale,
-            );
+            let duration = track.edit_duration_as_time(movie.timescale).unwrap_or_else(|| {
+                Duration::from_time_units(
+                    ak::math::clamp_to::<i64, _>(track.duration.unwrap_or(0)),
+                    1,
+                    track.timescale,
+                )
+            });
             durations.tracks.insert(id, duration);
             durations.total = max(durations.total, duration);
         }
@@ -178,6 +180,7 @@ impl ISOBMFFDemuxer {
                     }
                     let mut buffered = TimeRanges::default();
                     let mut duration = Duration::zero();
+                    let edit_end = track.edit_duration_as_time(movie.timescale).unwrap_or(Duration::max());
                     let iterator = SampleIterator::create(&movie, id, movie_end);
                     // Available samples from a sync sample onward in decode order are playable through their latest
                     // end.
@@ -204,7 +207,7 @@ impl ISOBMFFDemuxer {
                                 break;
                             };
                             let sample_is_first = std::mem::replace(&mut sample_is_first_of_track, false);
-                            let end = sample.presentation_timestamp + sample.duration;
+                            let end = (sample.presentation_timestamp + sample.duration).min(edit_end);
                             duration = max(duration, end);
                             state.duration = max(state.duration, end);
                             let available = ranges.iter().any(|range| {
@@ -335,6 +338,7 @@ struct ISOBMFFTrackReader {
     cursor: Box<dyn MediaStreamCursor>,
     iterator: SampleIterator,
     pending_sample: Option<Sample>,
+    audio_edit_end: Option<Duration>,
     last_keyframe_decode_timestamp: Option<Duration>,
     description_index: Option<u32>,
     control: Arc<CursorTrackControl>,
@@ -345,7 +349,10 @@ impl DemuxerTrackReader for ISOBMFFTrackReader {
         if self.pending_sample.is_none() {
             self.pending_sample = self.iterator.next(&mut *self.cursor)?;
         }
-        let Some(sample) = self.pending_sample else {
+        let Some(sample) = self.pending_sample.filter(|sample| {
+            self.audio_edit_end
+                .is_none_or(|end| sample.presentation_timestamp < end)
+        }) else {
             return Err(DecoderError::with_description(
                 DecoderErrorCategory::EndOfStream,
                 "No more ISO BMFF samples",
@@ -354,13 +361,8 @@ impl DemuxerTrackReader for ISOBMFFTrackReader {
         let mut stream = Streamer::new(&mut *self.cursor);
         stream.seek_to_position(sample.data_position)?;
         let data = stream.read_bytes(sample.data_size)?;
-        let Some(entry) = self
-            .movie
-            .tracks
-            .get(self.track.identifier() as u32)
-            .unwrap()
-            .sample_entry_for_description_index(sample.sample_description_index)
-        else {
+        let track = self.movie.tracks.get(self.track.identifier() as u32).unwrap();
+        let Some(entry) = track.sample_entry_for_description_index(sample.sample_description_index) else {
             return Err(DecoderError::corrupted("Invalid sample description index"));
         };
         let mut configuration: Option<Box<[u8]>> = None;
@@ -372,19 +374,23 @@ impl DemuxerTrackReader for ISOBMFFTrackReader {
         if sample.is_sync_sample || self.last_keyframe_decode_timestamp.is_none() {
             self.last_keyframe_decode_timestamp = Some(sample.decode_timestamp);
         }
-        let frame = CodedFrame::new(
+        let flags = if sample.is_sync_sample {
+            FrameFlags::Keyframe
+        } else {
+            FrameFlags::None
+        };
+        let mut frame = CodedFrame::new(
             entry.codec_id,
             sample.presentation_timestamp,
             sample.decode_timestamp,
             sample.duration,
-            if sample.is_sync_sample {
-                FrameFlags::Keyframe
-            } else {
-                FrameFlags::None
-            },
+            flags,
             data,
             configuration,
         );
+        if let Some(end) = self.audio_edit_end {
+            frame.constrain_output(Duration::zero()..end);
+        }
         self.pending_sample = None;
         Ok(frame)
     }
@@ -445,6 +451,15 @@ impl Demuxer for ISOBMFFDemuxer {
             cursor,
             iterator,
             pending_sample: None,
+            audio_edit_end: if track.r#type() == TrackType::Audio {
+                self.movie
+                    .tracks
+                    .get(track.identifier() as u32)
+                    .unwrap()
+                    .edit_duration_as_time(self.movie.timescale)
+            } else {
+                None
+            },
             last_keyframe_decode_timestamp: None,
             description_index: None,
             control,

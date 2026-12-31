@@ -172,6 +172,7 @@ pub struct TrackEntry {
     pub language: String,
     pub timescale: u32,
     pub duration: Option<u64>,
+    pub edit_duration_in_movie_units: Option<u64>,
     pub composition_to_presentation_offset: i64,
     pub sample_entries: Vec<SampleEntry>,
     pub fragment_defaults: TrackFragmentSampleDefaults,
@@ -189,6 +190,7 @@ impl Default for TrackEntry {
             language: String::from("und"),
             timescale: 1,
             duration: None,
+            edit_duration_in_movie_units: None,
             composition_to_presentation_offset: 0,
             sample_entries: Vec::new(),
             fragment_defaults: TrackFragmentSampleDefaults::default(),
@@ -199,6 +201,14 @@ impl Default for TrackEntry {
 }
 
 impl TrackEntry {
+    pub fn edit_duration_as_time(&self, movie_timescale: u32) -> Option<Duration> {
+        Some(Duration::from_time_units(
+            ak::math::clamp_to::<i64, _>(self.edit_duration_in_movie_units?),
+            1,
+            movie_timescale,
+        ))
+    }
+
     pub fn sample_entry_for_description_index(&self, sample_description_index: u32) -> Option<&SampleEntry> {
         if sample_description_index == 0 {
             return None;

@@ -526,7 +526,7 @@ impl Reader {
             } else if child.r#type == EDIT_BOX {
                 Self::parse_child_boxes(streamer, child, IsTopLevel::No, |streamer, edit_child| {
                     if edit_child.r#type == EDIT_LIST_BOX {
-                        track.composition_to_presentation_offset = Self::parse_edit_list_box(streamer, edit_child)?;
+                        Self::parse_edit_list_box(streamer, edit_child, &mut track)?;
                     }
                     Ok(ControlFlow::Continue(()))
                 })?;
@@ -555,7 +555,11 @@ impl Reader {
         Ok(Arc::new(track))
     }
 
-    fn parse_edit_list_box(streamer: &mut Streamer<'_>, header: &BoxHeader) -> DecoderErrorOr<i64> {
+    fn parse_edit_list_box(
+        streamer: &mut Streamer<'_>,
+        header: &BoxHeader,
+        track: &mut TrackEntry,
+    ) -> DecoderErrorOr<()> {
         let full_box = Self::read_full_box_header(streamer)?;
         if full_box.version > 1 {
             return Err(DecoderError::corrupted("Edit List box has an unsupported version"));
@@ -572,10 +576,12 @@ impl Reader {
             ));
         }
 
-        let mut offset: i64 = 0;
         for index in 0..entry_count {
-            // segment_duration
-            streamer.skip(if full_box.version == 0 { 4 } else { 8 })?;
+            let segment_duration = if full_box.version == 0 {
+                u64::from(streamer.read_u32()?)
+            } else {
+                streamer.read_u64()?
+            };
             let media_time: i64 = if full_box.version == 0 {
                 i64::from(streamer.read_i32()?)
             } else {
@@ -593,10 +599,14 @@ impl Reader {
             // INTEROP: Chromium uses only the first edit to remove the composition time offset, ignoring
             //          subsequent edits and treating an initial empty edit as a zero offset.
             if index == 0 && media_time >= 0 {
-                offset = media_time.wrapping_neg();
+                track.composition_to_presentation_offset = media_time.wrapping_neg();
+                // An edit of duration zero can extend through all following fragments.
+                if entry_count == 1 && segment_duration != 0 {
+                    track.edit_duration_in_movie_units = Some(segment_duration);
+                }
             }
         }
-        Ok(offset)
+        Ok(())
     }
 
     fn parse_media_box(streamer: &mut Streamer<'_>, header: &BoxHeader, track: &mut TrackEntry) -> DecoderErrorOr<()> {
