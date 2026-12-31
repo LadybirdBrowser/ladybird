@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	r="-10" should be an invalid attribute value (ignored)
+Pass	r="-10px" should be an invalid attribute value (ignored)
+Pass	r="-10%" should be an invalid attribute value (ignored)
+Pass	r="auto" should be an invalid attribute value (ignored)
+Pass	r="10px 20px" should be an invalid attribute value (ignored)
+Pass	r="garbage" should be an invalid attribute value (ignored)
