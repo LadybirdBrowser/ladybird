@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<select id="select" size="4"><div id="group"><option>A</option><option>B</option><option>C</option></div></select>
+<script>
+    test(() => {
+        group.moveBefore(group.firstElementChild, null);
+        select.focus();
+        internals.sendKey(select, "Home");
+        println(`Home selects ${select.value}`);
+        internals.sendKey(select, "End");
+        println(`End selects ${select.value}`);
+    });
+</script>
