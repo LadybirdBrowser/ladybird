@@ -90,3 +90,63 @@ test("is unscopable", () => {
         }).toThrowWithMessage(ReferenceError, "'flatMap' is not defined");
     }
 });
+
+test("skips holes at both levels and flattens only one level", () => {
+    const source = [1, , 3];
+    const visits = [];
+    const nested = [42];
+    const result = source.flatMap((value, index) => {
+        visits.push(index);
+        return [, undefined, value, , nested];
+    });
+    expect(visits).toEqual([0, 2]);
+    expect(result).toEqual([undefined, 1, [42], undefined, 3, [42]]);
+    expect(result[2]).toBe(nested);
+    expect(Object.hasOwn(result, 0)).toBeTrue();
+});
+
+test("uses IsArray even if Array.isArray is replaced", () => {
+    const original = Array.isArray;
+    const array = new Proxy([1, 2], {});
+    const arrayLike = { 0: 3, length: 1, [Symbol.isConcatSpreadable]: true };
+    let result;
+    try {
+        Array.isArray = () => {
+            throw new Error("unexpected call");
+        };
+        result = [array, arrayLike].flatMap(value => value);
+    } finally {
+        Array.isArray = original;
+    }
+    expect(result).toEqual([1, 2, arrayLike]);
+
+    const { proxy, revoke } = Proxy.revocable([], {});
+    revoke();
+    expect(() => [1].flatMap(() => proxy)).toThrow(TypeError);
+});
+
+test("reads and defines each mapped element before calling the mapper again", () => {
+    const source = [0, 1, 2];
+    const result = [];
+    source.constructor = {
+        [Symbol.species]: function () {
+            return result;
+        },
+    };
+    const seen = [];
+    const copy = source.flatMap(value => {
+        seen.push(result.length);
+        const mapped = [value, 42];
+        Object.defineProperty(mapped, 0, {
+            get() {
+                delete mapped[1];
+                delete source[1];
+                return value;
+            },
+        });
+        return mapped;
+    });
+    expect(copy).toBe(result);
+    expect(copy).toEqual([0, 2]);
+    expect(seen).toEqual([0, 1]);
+});
