@@ -4077,6 +4077,11 @@ void TabWidget::set_vertical_tabs_expanded(bool expanded)
 void TabWidget::set_sidebar_narrowed(bool narrowed, SidebarReveal::Animate animate)
 {
     auto expanded = !narrowed;
+    // The sidebar can still be on its way, over the page or beside it, and goes on from there.
+    auto was_toggling = m_vertical_tabs_toggling;
+    auto from_width = current_vertical_tabs_width();
+    auto from_layout_width = vertical_tabs_layout_width();
+    auto from_collapsedness = was_toggling ? vertical_tabs_toggle_collapsedness() : (m_vertical_tabs_expanded ? 0.0 : 1.0);
     if (m_vertical_tabs_toggle_animation)
         m_vertical_tabs_toggle_animation->stop();
     m_vertical_tabs_toggling = false;
@@ -4094,8 +4099,9 @@ void TabWidget::set_sidebar_narrowed(bool narrowed, SidebarReveal::Animate anima
 
     // The sidebar keeps its open layout while it narrows, and switches to the collapsed one at the end. Opening, it
     // switches at once.
-    m_vertical_tabs_toggle_from_width = current_vertical_tabs_width();
-    m_vertical_tabs_toggle_from_layout_width = vertical_tabs_layout_width();
+    m_vertical_tabs_toggle_from_width = from_width;
+    m_vertical_tabs_toggle_from_layout_width = from_layout_width;
+    m_vertical_tabs_toggle_from_collapsedness = from_collapsedness;
     m_vertical_tabs_toggle_to_width = expanded ? vertical_tabs_expanded_width() : VERTICAL_TABS_COLLAPSED_WIDTH;
     set_vertical_tabs_hover_expanded(false, SidebarReveal::Animate::No);
     if (expanded)
@@ -4865,7 +4871,8 @@ int TabWidget::minimum_vertical_tabs_expanded_width() const
 // How far the opening or closing sidebar is from open, from 0 when open to 1 when collapsed.
 qreal TabWidget::vertical_tabs_toggle_collapsedness() const
 {
-    return m_vertical_tabs_collapse_pending ? m_vertical_tabs_toggle_progress : 1 - m_vertical_tabs_toggle_progress;
+    auto to_collapsedness = m_vertical_tabs_collapse_pending ? 1.0 : 0.0;
+    return m_vertical_tabs_toggle_from_collapsedness + ((to_collapsedness - m_vertical_tabs_toggle_from_collapsedness) * m_vertical_tabs_toggle_progress);
 }
 
 void TabWidget::update_toolbar_window_controls_visibility()
@@ -5591,13 +5598,20 @@ void TabWidget::place_toolbar_over_page_column()
 // The width of the vertical tabs where the opening or closing sidebar is open, and where it is collapsed.
 int TabWidget::vertical_tabs_toggle_open_tab_width() const
 {
-    auto sidebar_width = m_vertical_tabs_collapse_pending ? m_vertical_tabs_toggle_from_width : m_vertical_tabs_toggle_to_width;
-    return max(0, sidebar_width - vertical_tabs_horizontal_margin_width(m_tab_bar->tab_layout()));
+    return max(0, vertical_tabs_expanded_width() - vertical_tabs_horizontal_margin_width(m_tab_bar->tab_layout()));
 }
 
 int TabWidget::vertical_tabs_toggle_collapsed_tab_width() const
 {
-    auto sidebar_width = m_vertical_tabs_collapse_pending ? m_vertical_tabs_toggle_to_width : m_vertical_tabs_toggle_from_width;
+    // The sidebar does not always count as collapsed at the width of the rail, as it can start to open from the width it
+    // has on hover, and turn around on the way. This is the width that, mixed with that of the open sidebar, makes up the
+    // current one, so that the tabs always fit.
+    auto collapsedness = vertical_tabs_toggle_collapsedness();
+    auto sidebar_width = VERTICAL_TABS_COLLAPSED_WIDTH;
+    if (collapsedness > 0) {
+        auto open_width = vertical_tabs_expanded_width();
+        sidebar_width = open_width - qRound((open_width - current_vertical_tabs_width()) / collapsedness);
+    }
     return max(0, sidebar_width - vertical_tabs_horizontal_margin_width(m_tab_bar->tab_layout()));
 }
 

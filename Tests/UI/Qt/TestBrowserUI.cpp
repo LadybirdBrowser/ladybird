@@ -794,6 +794,25 @@ TEST_CASE(page_resizes_along_with_the_toggling_sidebar)
         check_steps();
         wait_until_settled();
         EXPECT_EQ(sidebar.column.width(), sidebar.rail_width);
+
+        // A toggle that is reversed midway goes back from where the sidebar is.
+        for (int i = 0; i < 2; ++i) {
+            window.toggle_sidebar();
+            auto& animation = sidebar.running_animation("LadybirdSidebarToggleAnimation");
+            animation.setCurrentTime(animation.duration() / 3);
+            auto width = sidebar.column.width();
+            EXPECT(width > sidebar.rail_width && width < open_width);
+            window.toggle_sidebar();
+            animation.setCurrentTime(0);
+            EXPECT_EQ(sidebar.column.width(), width);
+            EXPECT_EQ(sidebar.room_beside_page(), width);
+            wait_until_settled();
+            EXPECT_EQ(sidebar.column.width(), i == 0 ? sidebar.rail_width : open_width);
+            if (i == 0) {
+                window.toggle_sidebar();
+                wait_until_settled();
+            }
+        }
     }
 }
 
@@ -881,6 +900,68 @@ TEST_CASE(sidebar_expanded_on_hover_animates_both_ways)
         EXPECT(sidebar.room_beside_page() > sidebar.rail_width && sidebar.room_beside_page() < open_width);
         VERIFY(QTest::qWaitFor([&] { return !sidebar.tabs.vertical_tabs_are_toggling(); }));
         EXPECT_EQ(sidebar.room_beside_page(), open_width);
+    }
+}
+
+TEST_CASE(reversed_toggle_of_hovered_sidebar_keeps_pinned_tabs_in_place)
+{
+    if (SystemAppearance::prefers_reduced_motion())
+        return;
+
+    static constexpr int PINNED_TABS = 4;
+    auto restore_settings = put_tabs_on_the_side(WebView::VerticalTabsPosition::Left);
+    auto& window = new_window_with_blank_tabs(PINNED_TABS + 1);
+    auto cleanup = delete_after_test(window);
+    for (int i = 0; i < PINNED_TABS; ++i)
+        window.pin_tab(*window.tab_at(i));
+    NarrowingSidebar sidebar(window, WebView::VerticalTabsPosition::Left);
+    auto& bar = *sidebar.tabs.findChild<TabBar*>();
+    // The tooltip of a tab only tells where the tab is while its title is cut off.
+    for (int i = 0; i < bar.count(); ++i)
+        bar.setTabText(i, QString(200, 'W'));
+
+    // Where the tabs are shown, with the unpinned one last.
+    auto tab_rects = [&] {
+        QList<QRect> rects;
+        for (int y = 0; y < bar.height(); y += 2) {
+            for (int x = 0; x < bar.width(); x += 2) {
+                if (auto tooltip = bar.tooltip_at({ x, y }); tooltip.has_value() && !rects.contains(tooltip->rect))
+                    rects.append(tooltip->rect);
+            }
+        }
+        std::ranges::sort(rects, {}, [](auto const& rect) { return std::pair { rect.y(), rect.x() }; });
+        VERIFY(rects.size() == PINNED_TABS + 1);
+        return rects;
+    };
+    // The unpinned tab is as wide as the sidebar allows. The edges of the others are rounded on their own.
+    auto expect_tabs_fit = [&] {
+        auto rects = tab_rects();
+        for (auto const& rect : rects)
+            EXPECT(rect.right() <= rects.last().right() + 1);
+    };
+
+    sidebar.move_pointer_to_sidebar(true);
+    VERIFY(QTest::qWaitFor([&] { return sidebar.column.width() > sidebar.rail_width; }));
+    auto& hover = sidebar.running_animation("LadybirdSidebarHoverAnimation");
+    hover.setCurrentTime(hover.duration());
+
+    // The pinned tabs move from the rows they have in the hovered sidebar toward their grid. Each reversal has them turn
+    // around where they are.
+    window.toggle_sidebar();
+    auto& animation = sidebar.running_animation("LadybirdSidebarToggleAnimation");
+    for (int i = 0; i < 3; ++i) {
+        for (int step : { 1, 2, 3 }) {
+            animation.setCurrentTime(animation.duration() * step / 8);
+            expect_tabs_fit();
+        }
+        auto rects = tab_rects();
+        window.toggle_sidebar();
+        animation.setCurrentTime(0);
+        EXPECT(tab_rects() == rects);
+    }
+    for (int step : { 2, 4, 6 }) {
+        animation.setCurrentTime(animation.duration() * step / 8);
+        expect_tabs_fit();
     }
 }
 
