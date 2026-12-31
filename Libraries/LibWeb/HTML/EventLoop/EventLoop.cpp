@@ -62,6 +62,8 @@ void web_html_event_loop_destroy_once_script_has_finished(EventLoop&);
 void web_html_set_aside_the_javascript_execution_context_stack();
 void web_html_restore_the_javascript_execution_context_stack();
 bool web_html_javascript_execution_context_stack_is_empty();
+// Defined in Bindings/Rust/src/html/environments.rs.
+bool web_html_backup_incumbent_settings_object_stack_is_empty();
 // Defined in Bindings/Rust/src/paint_timing/paint_timing.rs.
 void web_rust_paint_timing_mark_paint_timing(DOM::Document&);
 // Defined in Bindings/Rust/src/css/image_resources.rs.
@@ -211,6 +213,9 @@ void EventLoop::spin_until(GC::Ref<GC::Function<bool()>> goal_condition)
     //    in the context of the currently running task on entry. That's not possible with this implementation.
     // 1. Let task be the event loop's currently running task.
     // 2. Let task source be task's source.
+
+    // NB: Tasks that run meanwhile would take the settings object of a callback that waits here as their incumbent.
+    VERIFY(web_html_backup_incumbent_settings_object_stack_is_empty());
 
     // 3. Let old stack be a copy of the JavaScript execution context stack.
     // 4. Empty the JavaScript execution context stack.
