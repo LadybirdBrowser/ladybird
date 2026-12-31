@@ -118,7 +118,9 @@ This process runs the WebRTC connections of a **WebContent** process, outside of
 
 ## Site isolation
 
-A renderer may be taken over by a page it hosts, so documents of different sites, cross-site frames included, are kept in different processes. The Memory section of `about:settings` chooses whether tabs of one origin or one site share a process. `--debug-process ladybird-render` turns isolation off, so that every document of a tab stays in the process a debugger is attached to.
+A renderer may be taken over by a page it hosts, so documents of different sites, cross-site frames included, are kept in different processes. The Memory section of `about:settings` chooses whether tabs of one origin or one site share a process.
+
+With `--debug-process ladybird-render`, each new renderer waits for a debugger. A cross-site navigation or frame can start another renderer, so you may need to attach again.
 
 Documents that can script each other synchronously belong to one agent, and an agent runs in one process. A document with an opaque origin goes with the document that created it, unless it is sandboxed or displays a response from another site, as the PDF viewer does. Local file content and WebUI documents are kept in processes of their own, because those processes hold privileges that a website must not get.
 

@@ -1207,10 +1207,6 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host_for_site_isolation(
     if (auto process = document.relevant_global_object().agent().hosting_process())
         return process;
 
-    // Documents that are not isolated go with the page holding the navigable.
-    if (Application::the().tab_processes() == TabProcesses::PerTabWithoutSiteIsolation)
-        return process_holding_navigable;
-
     // A sandboxed document stays out of its initiator's process, and the sandboxed documents of an origin share one
     // process rather than having a process per agent cluster. A traversable's first document can still take the process
     // its initial about:blank came with, below.
@@ -1269,10 +1265,6 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host_regardless_of_its_i
 {
     auto process = process_to_host_for_site_isolation(document, initiator_origin);
 
-    // NB: Without site isolation, every document stays with the process holding its navigable, local file content and
-    //     WebUI documents too, and that process may then read local files or speak for the WebUI for as long as it lives.
-    if (Application::the().tab_processes() == TabProcesses::PerTabWithoutSiteIsolation)
-        return process;
     auto process_has_hosted_local_file_content = process && process->has_hosted_local_file_content();
     auto process_has_hosted_web_ui = process && process->hosted_web_ui().has_value();
     auto process_has_hosted_extension = process && process->hosted_extension_uuid().has_value();
@@ -1334,9 +1326,6 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host_regardless_of_its_i
 
 static Optional<IsolationKey> isolation_key_for(CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin)
 {
-    if (Application::the().tab_processes() == TabProcesses::PerTabWithoutSiteIsolation)
-        return {};
-
     // NB: An about:blank document can inherit a site's or a file's origin.
     auto const& url = document.creation_url();
     auto const& origin = document.origin();
@@ -1386,20 +1375,17 @@ ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host(C
         top_level_traversable().release_page_if_unused(page);
         return Error::from_string_literal("The process to host the document holds content of another origin");
     }
-    if (Application::the().tab_processes() != TabProcesses::PerTabWithoutSiteIsolation) {
-        if (auto precursor = document.sandboxed_document_precursor(); precursor.has_value()) {
-            document.browsing_context().top_level_browsing_context().group()->register_process_hosting_sandboxed_document(document, page->client());
-            // NB: A sandboxed srcdoc or data: URL iframe of local file content loads files as that content can.
-            if (precursor->is_file_origin())
-                page->client().set_has_hosted_local_file_content();
-            if (auto extension = Application::extension_registry().extension_for_origin(*precursor))
-                page->client().set_extension_of_hosted_sandboxed_documents(*extension);
-        }
+    if (auto precursor = document.sandboxed_document_precursor(); precursor.has_value()) {
+        document.browsing_context().top_level_browsing_context().group()->register_process_hosting_sandboxed_document(document, page->client());
+        // NB: A sandboxed srcdoc or data: URL iframe of local file content loads files as that content can.
+        if (precursor->is_file_origin())
+            page->client().set_has_hosted_local_file_content();
+        if (auto extension = Application::extension_registry().extension_for_origin(*precursor))
+            page->client().set_extension_of_hosted_sandboxed_documents(*extension);
     }
     if (document.is_local_file_content())
         page->client().set_has_hosted_local_file_content();
-    // NB: Without site isolation, no process hosts an extension's pages alone, so none may act for the extension.
-    if (auto const& extension_uuid = document.extension_uuid(); extension_uuid.has_value() && Application::the().tab_processes() != TabProcesses::PerTabWithoutSiteIsolation)
+    if (auto const& extension_uuid = document.extension_uuid(); extension_uuid.has_value())
         page->client().set_hosted_extension_uuid(*extension_uuid);
     if (auto const& web_ui_host = document.web_ui_host(); web_ui_host.has_value()) {
         page->client().set_hosted_web_ui(*web_ui_host);

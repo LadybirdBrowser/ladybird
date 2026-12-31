@@ -114,7 +114,7 @@ impl Default for WindowSettings {
     }
 }
 
-/// Which tabs may share a WebContent process. The command line can also turn site isolation off, which no setting does.
+/// Which tabs may share a WebContent process.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TabProcesses {

@@ -562,7 +562,7 @@ void BrowserArguments::add_options(Core::ArgsParser& args_parser)
     args_parser.add_option(file_scheme_urls_have_tuple_origins, "Treat file:// URLs as having tuple origins", "tuple-file-origins");
     args_parser.add_option(Core::ArgsParser::Option {
         .argument_mode = Core::ArgsParser::OptionArgumentMode::Required,
-        .help_string = "Wait for a debugger to attach to the given process name (ladybird-render, ladybird-net, etc.)",
+        .help_string = "Wait for a debugger to attach to each process of the given name (ladybird-render, ladybird-net, etc.)",
         .long_name = "debug-process",
         .value_name = "process-name",
         .accept_value = [&](StringView value) {
@@ -2918,19 +2918,11 @@ void Application::crash_compositor_process()
     m_compositor_client->async_crash();
 }
 
-TabProcesses Application::tab_processes() const
-{
-    // Disable site isolation when debugging WebContent. Otherwise, the process swap may interfere with the gdb session.
-    if (browser_options().debug_helper_processes.contains_slow(ProcessType::WebContent))
-        return TabProcesses::PerTabWithoutSiteIsolation;
-    return m_settings->tab_settings().tab_processes;
-}
-
 bool Application::tabs_may_share_processes() const
 {
     // NB: Tests run side by side, and must not take each other's state with them.
     return m_web_content_options.is_test_mode == IsTestMode::No
-        && tab_processes() != TabProcesses::PerTab;
+        && m_settings->tab_settings().tab_processes != TabProcesses::PerTab;
 }
 
 ErrorOr<NonnullRefPtr<WebContentPage>> Application::open_page_for_new_tab(IsPrivate is_private)

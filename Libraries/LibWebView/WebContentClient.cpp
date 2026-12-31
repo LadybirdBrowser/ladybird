@@ -150,7 +150,7 @@ void WebContentClient::note_hosted_document(CanonicalDocument const& document)
 
 static bool tabs_of_a_site_share_processes()
 {
-    return Application::the().tab_processes() == TabProcesses::PerSite;
+    return Application::settings().tab_settings().tab_processes == TabProcesses::PerSite;
 }
 
 bool WebContentClient::has_hosted_only_tabs_like(CanonicalDocument const& document) const
@@ -166,7 +166,7 @@ bool WebContentClient::has_hosted_documents_unlike(CanonicalDocument const& docu
     if (m_has_hosted_more_than_tabs_of_one_origin)
         return true;
     // NB: The user may want no tabs to share a process, which makes every other tab unlike the tabs of a process.
-    if (Application::the().tab_processes() == TabProcesses::PerTab)
+    if (Application::settings().tab_settings().tab_processes == TabProcesses::PerTab)
         return m_origin_of_hosted_tabs.has_value();
     if (tabs_of_a_site_share_processes())
         return m_origin_of_hosted_tabs.has_value() && !has_hosted_only_tabs_of_the_site_of(document);
