@@ -69,6 +69,7 @@ use crate::runtime::function_environment::{
 use crate::runtime::object::ObjectMethods;
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::shape::{SHAPE_EXTRA_PROPERTY_ITERATOR_CACHE_OFFSET, SHAPE_EXTRA_TAG};
+use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::value_storage;
 
 // JIT code compresses and decodes the compressed cell pointers of cells like the runtime does.
@@ -277,6 +278,9 @@ fn runtime_layout() -> RuntimeLayout {
         environment_outer: offset(offset_of!(Environment, outer)),
         native_function_realm: offset(offset_of!(NativeFunction, realm)),
         realm_random_number_generator_state: offset(offset_of!(Realm, random_number_generator_state)),
+        string_iterator_class: core::ptr::from_ref(StringIterator::CLASS) as u64,
+        string_iterator_string: offset(offset_of!(StringIterator, string)),
+        string_iterator_position: offset(offset_of!(StringIterator, position)),
         array_iterator_class: core::ptr::from_ref(ArrayIterator::CLASS) as u64,
         array_iterator_array: offset(offset_of!(ArrayIterator, array)),
         array_iterator_index: offset(offset_of!(ArrayIterator, index)),

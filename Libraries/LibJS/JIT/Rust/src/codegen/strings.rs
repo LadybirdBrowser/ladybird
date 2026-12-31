@@ -16,6 +16,7 @@ use crate::asm::Gpr;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
+use crate::asm::StoreAddress;
 use crate::ir::Builtin;
 use crate::ir::NodeId;
 use crate::ir::Op;
@@ -520,6 +521,62 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(super) fn emit_load_string_code_unit_node(&mut self, node: NodeId) {
         let (string, index, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
         self.emit_string_code_unit(string, index, output);
+    }
+
+    /// Advance a String iterator over a Latin-1 character without calling
+    /// out of the loop. Leave the receiver and its position intact until
+    /// we know we can return the character from the VM table.
+    pub(super) fn emit_string_iterator_step(&mut self, node: NodeId, helper: u64) {
+        let layout = self.runtime.layout;
+        let fallback = self.masm.new_label();
+        let readable = self.masm.new_label();
+        let done = self.masm.new_label();
+        let receiver = M::ARGUMENT_GPRS[1];
+        let iterator = M::ARGUMENT_GPRS[0];
+        let string = M::ARGUMENT_GPRS[2];
+        let position = M::ARGUMENT_GPRS[3];
+        let scratch = self.pinned.scratch;
+        self.extract_and_branch_on_tag(Condition::NotEqual, receiver, value::OBJECT_TAG, scratch, fallback);
+        self.emit_unbox_cell(iterator, receiver);
+        self.emit_load_class(scratch, iterator);
+        self.masm.branch64_imm(
+            Condition::NotEqual,
+            scratch,
+            layout.string_iterator_class as i64,
+            fallback,
+        );
+        self.emit_load_compressed_cell(string, &Address::new(iterator, layout.string_iterator_string as i32));
+        self.masm.load32(
+            position,
+            &Address::new(iterator, layout.string_iterator_position as i32),
+        );
+        self.masm.branch32_memory(
+            Condition::BelowOrEqual,
+            &Address::new(string, layout.primitive_string_length as i32),
+            position,
+            fallback,
+        );
+
+        self.emit_resolved_string_test(string, readable, fallback);
+        self.masm.bind(readable);
+        let unit = iterator;
+        self.emit_string_code_unit(string, position, unit);
+        self.masm.branch32_imm(Condition::AboveOrEqual, unit, 256, fallback);
+
+        let iterator = string;
+        self.emit_unbox_cell(iterator, receiver);
+        self.masm.add32_imm(position, position, 1);
+        self.masm.store32(
+            &StoreAddress::without_cells(Address::new(iterator, layout.string_iterator_position as i32)),
+            position,
+        );
+        self.load_single_character_string(unit, self.output(node));
+        self.masm.jump(done);
+
+        self.masm.bind(fallback);
+        self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
+        self.masm.call_absolute(helper);
+        self.masm.bind(done);
     }
 
     /// `SingleCharacterString`: the VM's string of a Latin-1 code unit.

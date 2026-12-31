@@ -1201,7 +1201,7 @@ extern "C" fn get_string_iterator(vm: &Vm, string_value: u64) -> ValueResult {
     if !realm_watchpoints::strings_are_iterated_with_builtin_iterators(vm, realm) {
         return ValueResult::DECLINED;
     }
-    let string = string(string_value).as_string().utf16_string();
+    let string = string(string_value).as_string();
     ValueResult(Value::from_object(StringIterator::create(vm, realm, string).upcast::<Object>()).0)
 }
 

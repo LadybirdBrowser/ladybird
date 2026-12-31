@@ -3217,6 +3217,12 @@ pub struct RuntimeLayout {
     pub native_function_realm: u32,
     /// `Realm::random_number_generator_state`: the two words of the state of the generator of `Math.random`.
     pub realm_random_number_generator_state: u32,
+    /// The class (pointer) of `StringIterator`s.
+    pub string_iterator_class: u64,
+    /// `StringIterator::string`, a compressed cell pointer.
+    pub string_iterator_string: u32,
+    /// `StringIterator::position`, the code unit offset (u32).
+    pub string_iterator_position: u32,
     /// The class (pointer) of `ArrayIterator`s, which starts their cells.
     pub array_iterator_class: u64,
     /// `ArrayIterator::array` (value): `[[IteratedArrayLike]]`.
