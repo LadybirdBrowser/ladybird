@@ -104,7 +104,7 @@ pub struct Options {
     pub certificate_path: Option<CString>,
     /// Whether names under the "test" top-level domain are this machine.
     pub is_test_mode: bool,
-    /// Whether the UI process sends the certificates of the system, which connections then wait for.
+    /// Whether the UI process sends the certificates of the system, which connections over TLS then wait for.
     pub waits_for_system_certificates: bool,
     /// The local files that stand in for the responses of some URLs.
     pub resource_substitutions: Option<ResourceSubstitutionMap>,
@@ -222,6 +222,11 @@ fn proxy_is_given_by_name(proxy: &Proxy) -> bool {
             .ok()
             .and_then(|host| host.parse::<std::net::Ipv4Addr>().ok())
             .is_none()
+}
+
+/// Whether a request of a URL with this scheme makes a TLS connection, to the host of the URL or to the proxy.
+pub fn connects_over_tls(scheme: &str, proxy: Option<&Proxy>) -> bool {
+    matches!(scheme, "https" | "wss") || proxy.is_some_and(|proxy| proxy.kind == ProxyType::Https)
 }
 
 fn proxy_key(proxy: &Proxy) -> String {
@@ -1324,7 +1329,7 @@ impl request_server::Handler for ClientHandler {
         let server = server.clone();
         tokio::task::spawn_local(async move {
             if !request.cache_only {
-                server.wait_for_newest_system_certificates().await;
+                server.wait_until_dns_server_can_be_verified().await;
             }
             let options = LookupOptions {
                 cache_only: request.cache_only,
@@ -1760,7 +1765,7 @@ impl Server {
         let client = Rc::downgrade(client);
         let server = self.clone();
         tokio::task::spawn_local(async move {
-            server.wait_for_newest_system_certificates().await;
+            server.wait_until_dns_server_can_be_verified().await;
             let can_probe =
                 || server.proxy_configuration.borrow().is_empty() && settings == *server.dns_settings.borrow();
             let answer = if can_probe() {
@@ -1989,16 +1994,20 @@ impl Server {
             self.system_certificates.send_replace(SystemCertificates::Awaited);
             self.post_to_control(request_server_control_client::messages::NeedsSystemCertificates {});
         }
-        self.wait_for_system_certificates().await;
-    }
-
-    pub async fn wait_for_system_certificates(&self) {
         // NB: This fails only once the sender is gone, which this borrows.
         let _ = self
             .system_certificates
             .subscribe()
             .wait_for(|state| *state != SystemCertificates::Awaited)
             .await;
+    }
+
+    /// Whatever looks up a name waits for this first. Only a DNS server that is asked over TLS is verified.
+    async fn wait_until_dns_server_can_be_verified(&self) {
+        let uses_tls = self.dns_settings.borrow().uses_tls();
+        if uses_tls {
+            self.wait_for_newest_system_certificates().await;
+        }
     }
 
     /// Resolves the host of a proxy that is given by name, so that curl does not have to.

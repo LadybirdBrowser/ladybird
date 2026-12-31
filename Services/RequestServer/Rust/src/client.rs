@@ -30,7 +30,7 @@ use crate::request::{
     FetchParameters, Request, RequestRef, RequestType, WebRequestDecision, addresses_to_connect_to,
     build_curl_resolve_list, can_pin_host_in_curl_resolve_list, port_or_default,
 };
-use crate::server::{HttpConnections, Server, Transfer, WebSocketSite};
+use crate::server::{HttpConnections, Server, Transfer, WebSocketSite, connects_over_tls};
 use crate::tls;
 use crate::websocket::{CookieContext, OpenParameters, WebSocket};
 use crate::websocket_web_request::{WebSocketWebRequest, WebSocketWebRequestStep};
@@ -570,8 +570,11 @@ impl Client {
 
         self.keep_lookup_web_request(websocket_id, pending.web_request.take());
         let (this, server) = (self.this.clone(), server.clone());
+        let waits_for_certificates = connects_over_tls(pending.url.scheme(), proxy.as_ref());
         tokio::task::spawn_local(async move {
-            server.wait_for_newest_system_certificates().await;
+            if waits_for_certificates {
+                server.wait_for_newest_system_certificates().await;
+            }
             let proxy_result = server.resolve_proxy_host(proxy.as_ref()).await;
             // NB: A client that went away told the UI process that the WebSocket stopped.
             let Some(client) = this.upgrade() else {
