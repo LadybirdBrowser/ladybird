@@ -258,7 +258,7 @@ pub struct CodeScope {
     next_block: BlockId,
     current_block: BlockId,
     locals: Vec<LocalSlot>,
-    parameters: Vec<(Name, bool)>,
+    pub(super) parameters: Vec<(Name, bool)>,
     /// What is left of the bitmap of the summary, as a range of its bytes in the index, and the next bit.
     bitmap_start: usize,
     bitmap_end: usize,
