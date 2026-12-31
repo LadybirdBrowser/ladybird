@@ -82,6 +82,10 @@ jobs:
           build_preset: ${{ inputs.build_preset }}
           clang_plugins: ${{ inputs.clang_plugins }}
 
+      - name: Check Windows media dependencies
+        if: ${{ inputs.os_name == 'Windows' }}
+        run: python Meta/check-windows-imports.py Install/bin
+
       - name: Prepare to publish staged vcpkg source assets
         id: vcpkg-publish
         if: ${{ !cancelled() && steps.vcpkg-assets.outputs.path != '' }}
