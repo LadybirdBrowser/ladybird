@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Select button should not be the default form submit button.
+Pass	Select button should not inherit :disabled from select.
