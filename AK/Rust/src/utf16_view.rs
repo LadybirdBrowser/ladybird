@@ -397,6 +397,16 @@ pub(super) fn any_unit<T: Copy>(units: &[T], predicate: impl Fn(T) -> bool) -> b
 }
 
 impl<'a> Utf16View<'a> {
+    /// Test a predicate over the code units in blocks, allowing the compiler to
+    /// vectorize independent tests. The predicate can run after a matching unit.
+    #[inline]
+    pub fn contains_matching_code_unit(self, predicate: impl Fn(u16) -> bool) -> bool {
+        match self {
+            Self::Latin1(units) => any_unit(units, |unit| predicate(u16::from(unit))),
+            Self::Utf16(units) => any_unit(units, predicate),
+        }
+    }
+
     /// Whether a one-byte representation can hold all the code units in the view.
     #[inline]
     pub fn fits_in_latin1(self) -> bool {
@@ -885,6 +895,33 @@ mod tests {
         }
         assert!(Utf16View::Latin1(b"ab") < Utf16View::Utf16(&[97, 98, 0]));
         assert!(Utf16View::Utf16(&[0xff]) < Utf16View::Utf16(&[0x100]));
+    }
+
+    #[test]
+    fn code_unit_predicates_on_both_widths() {
+        for length in [0, 1, 7, 8, 15, 16, 31, 32, 127, 128, 129, 256, 511] {
+            let mut narrow = vec![b'a'; length];
+            let mut wide = vec![0x4e2d; length];
+            for index in 0..=length {
+                let found = index != length;
+                if found {
+                    narrow[index] = 0xff;
+                    wide[index] = 0x0388;
+                }
+                assert_eq!(
+                    Utf16View::Latin1(&narrow).contains_matching_code_unit(|unit| unit == 0xff),
+                    found
+                );
+                assert_eq!(
+                    Utf16View::Utf16(&wide).contains_matching_code_unit(|unit| (0x370..=0x3ff).contains(&unit)),
+                    found
+                );
+                if found {
+                    narrow[index] = b'a';
+                    wide[index] = 0x4e2d;
+                }
+            }
+        }
     }
 
     #[test]
