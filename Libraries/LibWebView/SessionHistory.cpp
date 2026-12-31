@@ -693,7 +693,7 @@ Web::HTML::HistoryObjectLengthAndIndex TraversableSessionHistory::get_the_histor
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#getting-session-history-entries-for-the-navigation-api
-Optional<Vector<Web::HTML::SessionHistoryEntryDescriptor>> TraversableSessionHistory::get_session_history_entries_for_the_navigation_api(CanonicalNavigable const& navigable, i32 target_step) const
+Optional<Vector<Web::HTML::SessionHistoryEntryDescriptor>> TraversableSessionHistory::get_session_history_entries_for_the_navigation_api(CanonicalNavigable const& navigable, i32 target_step, Web::HTML::HistoryEntryUpdates const& target_entry_updates) const
 {
     // 1. Let rawEntries be the result of getting session history entries for navigable.
     auto raw_entries = get_session_history_entries(navigable);
@@ -722,7 +722,15 @@ Optional<Vector<Web::HTML::SessionHistoryEntryDescriptor>> TraversableSessionHis
 
     // 5. Let startingOrigin be rawEntries[startingIndex]'s document state's origin.
     auto const& starting_entry = *raw_entries->at(*starting_index);
-    auto const& starting_origin = starting_entry.document_state->origin;
+    // NB: The spec sets this origin when it populates the entry's document. We only apply it on activation, see
+    //     CanonicalNavigable::activate_history_entry().
+    auto const& starting_origin = target_entry_updates.origin.has_value() ? target_entry_updates.origin : starting_entry.document_state->origin;
+    auto is_same_origin_with_starting_entry = [&](CanonicalSessionHistoryEntry const& entry) {
+        if (entry.document_state == starting_entry.document_state && !target_entry_updates.replacement_document_state.has_value())
+            return true;
+        auto const& entry_origin = entry.document_state->origin;
+        return starting_origin.has_value() && entry_origin.has_value() && entry_origin->is_same_origin(*starting_origin);
+    };
 
     // 6. Let i be startingIndex − 1.
     auto i = static_cast<i64>(*starting_index) - 1;
@@ -734,12 +742,8 @@ Optional<Vector<Web::HTML::SessionHistoryEntryDescriptor>> TraversableSessionHis
         auto const& entry = *raw_entries->at(static_cast<size_t>(i));
 
         // 1. If rawEntries[i]'s document state's origin is not same origin with startingOrigin, then break.
-        auto const& entry_origin = entry.document_state->origin;
-        if (entry.document_state != starting_entry.document_state
-            && (!starting_origin.has_value() || !entry_origin.has_value()
-                || !entry_origin->is_same_origin(*starting_origin))) {
+        if (!is_same_origin_with_starting_entry(entry))
             break;
-        }
 
         // 2. Prepend rawEntries[i] to entriesForNavigationAPI.
         entries_for_navigation_api.prepend(entry.descriptor());
@@ -756,12 +760,8 @@ Optional<Vector<Web::HTML::SessionHistoryEntryDescriptor>> TraversableSessionHis
         auto const& entry = *raw_entries->at(static_cast<size_t>(i));
 
         // 1. If rawEntries[i]'s document state's origin is not same origin with startingOrigin, then break.
-        auto const& entry_origin = entry.document_state->origin;
-        if (entry.document_state != starting_entry.document_state
-            && (!starting_origin.has_value() || !entry_origin.has_value()
-                || !entry_origin->is_same_origin(*starting_origin))) {
+        if (!is_same_origin_with_starting_entry(entry))
             break;
-        }
 
         // 2. Append rawEntries[i] to entriesForNavigationAPI.
         entries_for_navigation_api.append(entry.descriptor());
