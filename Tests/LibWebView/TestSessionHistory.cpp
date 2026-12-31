@@ -1294,3 +1294,29 @@ TEST_CASE(restore_from_ui_snapshot_leaves_history_untouched_on_failure)
     EXPECT_EQ(history.size(), 1uz);
     expect_current_entry(history, 0, "https://a.example/"sv);
 }
+
+TEST_CASE(navigation_api_entries_of_a_document_with_another_origin)
+{
+    WebView::CanonicalTraversable traversable { {}, initial_history_entry() };
+    traversable.set_id({ 9, 1 });
+    give_active_document(traversable);
+
+    WebView::TraversableSessionHistory history { initial_history_entry() };
+    EXPECT(history.initialize_for_testing({ entry(0, "https://a.test/1"sv, 10, "main"sv), entry(1, "https://a.test/2"sv, 10, "main"sv) }, { 0, 1 }, 1));
+    auto entry_count = [&](Web::HTML::HistoryEntryUpdates const& updates) {
+        return history.get_session_history_entries_for_the_navigation_api(traversable, 1, updates)->size();
+    };
+    auto& document_state = *history.entry_at(1)->document_state;
+    EXPECT_EQ(&document_state, history.entry_at(0)->document_state.ptr());
+    document_state.origin = parse_url("https://a.test/"sv).origin();
+    EXPECT_EQ(entry_count({}), 2uz);
+
+    Web::HTML::HistoryEntryUpdates updates;
+    updates.replacement_document_state = document_state.descriptor();
+    updates.replacement_document_state->id = allocate_test_ui_process_document_state_id();
+    updates.origin = document_state.origin;
+    EXPECT_EQ(entry_count(updates), 2uz);
+
+    updates.origin = parse_url("https://b.test/"sv).origin();
+    EXPECT_EQ(entry_count(updates), 1uz);
+}
