@@ -37,9 +37,10 @@ use crate::painting::display_list::device_pixels::DevicePixelConverter;
 use crate::painting::display_list::recorder::DisplayListRecorder;
 use crate::painting::paintable_data::{InlineBoxPieceRecord, PaintableData};
 use crate::painting::record::frame_inputs::FrameInputs;
-use crate::painting::record::svg_resources::SvgResourceWalk;
+use crate::painting::record::svg_resources::{HostOfSvgResource, SvgResourceWalk};
 use crate::painting::selection::HighlightPseudoElement;
 use crate::painting::space::{PageRect, Space};
+use crate::svg::stroke_style::StrokeSpace;
 use std::sync::Arc;
 
 pub(crate) use inputs::RecordingInputs;
@@ -811,6 +812,32 @@ impl<O: Observer> PaintRecorder<'_, O> {
         self.accumulated_2d_scale_at(self.own_context(paintable).spatial)
     }
 
+    /// The space that a stroke of `paintable` with the non-scaling-stroke vector effect is outlined in. The producer that
+    /// asks records again when a transform changes it.
+    pub(crate) fn non_scaling_stroke_space(&self, paintable: NodeSlotId) -> StrokeSpace {
+        use crate::painting::paintable_geometry::{outermost_svg_zoom, svg_user_space_to_outermost_svg};
+        let user_to_outermost_svg = |slot| {
+            self.producer_reads_accumulated_scale.set(true);
+            svg_user_space_to_outermost_svg(self.source, self.paint_state.unscrolled_world_transforms(), slot)
+        };
+        let Some(walk) = self.svg_resource_walk else {
+            let zoom = outermost_svg_zoom(self.source, paintable);
+            return StrokeSpace::of_non_scaling_stroke(user_to_outermost_svg(paintable), zoom);
+        };
+        let user_to_recorded_space = self.recorder.accumulated_inline_transform().unwrap_or_default();
+        match walk.host {
+            HostOfSvgResource::RecordedSpace => {
+                let zoom = outermost_svg_zoom(self.source, paintable);
+                StrokeSpace::of_non_scaling_stroke(user_to_recorded_space, zoom)
+            }
+            HostOfSvgResource::MarkedShape(shape) => StrokeSpace::of_non_scaling_stroke(
+                libgfx_rust::multiply_affine(user_to_outermost_svg(shape), user_to_recorded_space),
+                outermost_svg_zoom(self.source, shape),
+            ),
+            HostOfSvgResource::Unzoomed => StrokeSpace::of_non_scaling_stroke(user_to_recorded_space, 1.0),
+        }
+    }
+
     pub(crate) fn pattern_tile_records(
         &mut self,
         pattern: NodeSlotId,
@@ -834,7 +861,14 @@ impl<O: Observer> PaintRecorder<'_, O> {
         // tile shader instead, so the tiling grid repeats under it rather than the content scaling
         // twice.
         self.trace_paint(Operation::Named(Some(pattern), "svg-pattern"), |this| {
-            this.walk_svg_resource(pattern, root_transform, false, false, tile_surface_rect);
+            this.walk_svg_resource(
+                pattern,
+                root_transform,
+                false,
+                false,
+                tile_surface_rect,
+                HostOfSvgResource::Unzoomed,
+            );
         });
         let records = Arc::new(self.recorder.finish_detached_records(detached));
         let tile = scratch::PatternTileRecords {

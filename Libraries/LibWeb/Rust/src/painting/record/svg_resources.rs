@@ -28,8 +28,22 @@ pub enum MaskLayerSet {
     SvgOnly,
 }
 
+/// Where the content of an SVG resource lies in the space that strokes with the non-scaling-stroke vector effect are
+/// outlined in, which is that of the outermost svg element.
+#[derive(Clone, Copy)]
+pub(crate) enum HostOfSvgResource {
+    /// The space the resource is recorded in is that space.
+    RecordedSpace,
+    /// The resource is recorded in the user space of the shape in this slot, whose markers it draws.
+    MarkedShape(NodeSlotId),
+    /// The space the resource is recorded in stands in for that space, but without the zoom of the svg element.
+    // FIXME: Patterns, masks and clip paths should outline the strokes in the space of the svg element too.
+    Unzoomed,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct SvgResourceWalk {
+    pub host: HostOfSvgResource,
     pub enclosing_context: ContextRef,
     pub draws_clip_path_geometry: bool,
     // The rect of the recording's space, outside any group recorded under a transform, that whatever consumes the
@@ -280,6 +294,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
                 true,
                 draws_clip_path_geometry,
                 consumer_clip_rect,
+                HostOfSvgResource::Unzoomed,
             );
         });
         self.recorder.restore_force_dark(suspended_force_dark);
@@ -381,7 +396,11 @@ impl<O: Observer> PaintRecorder<'_, O> {
     }
 
     // https://svgwg.org/svg2-draft/painting.html#RenderingMarkers
-    pub(crate) fn paint_svg_markers(&mut self, placements: &[SvgMarkerPlacement]) {
+    pub(crate) fn paint_svg_markers(&mut self, shape: NodeSlotId, placements: &[SvgMarkerPlacement]) {
+        // NB: The markers of a shape inside a resource are recorded in the space of that resource.
+        let host = self
+            .svg_resource_walk
+            .map_or(HostOfSvgResource::MarkedShape(shape), |walk| walk.host);
         let device_scale = self.inputs.device_pixels_per_css_pixel as f32;
         for placement in placements {
             let marker = placement.marker;
@@ -407,7 +426,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
                 });
 
             // The placement supplies the root transform. Paint the marker as ordinary SVG content.
-            self.walk_svg_resource(marker, viewport_to_recorded_space, false, false, consumer_clip);
+            self.walk_svg_resource(marker, viewport_to_recorded_space, false, false, consumer_clip, host);
         }
     }
 
@@ -418,8 +437,10 @@ impl<O: Observer> PaintRecorder<'_, O> {
         include_root_element_transform: bool,
         draws_clip_path_geometry: bool,
         consumer_clip_rect: FloatRect,
+        host: HostOfSvgResource,
     ) {
         let walk = SvgResourceWalk {
+            host,
             enclosing_context: self.recorder.accumulated_visual_context(),
             draws_clip_path_geometry,
             consumer_clip_rect,
@@ -439,6 +460,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
     pub(crate) fn record_svg_image_document(&mut self, viewport: NodeSlotId) {
         let consumer_clip_rect = self.inputs.bitmap_rect().to_float();
         let walk = SvgResourceWalk {
+            host: HostOfSvgResource::RecordedSpace,
             enclosing_context: self.recorder.accumulated_visual_context(),
             draws_clip_path_geometry: false,
             consumer_clip_rect,
@@ -459,7 +481,14 @@ impl<O: Observer> PaintRecorder<'_, O> {
         let mut child = crate::painting::paint_order::first_paint_child(self.source, viewport);
         while let Some(current) = child {
             child = crate::painting::paint_order::next_paint_sibling(self.source, current);
-            self.walk_svg_resource(current, transform, true, false, consumer_clip_rect);
+            self.walk_svg_resource(
+                current,
+                transform,
+                true,
+                false,
+                consumer_clip_rect,
+                HostOfSvgResource::RecordedSpace,
+            );
         }
     }
 

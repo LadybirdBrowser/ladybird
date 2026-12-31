@@ -26,8 +26,9 @@ use crate::painting::space::Space;
 use crate::painting::svg_paint_resources::{
     PublishedSvgGradient, PublishedSvgPaintServer, PublishedSvgPattern, SvgPaintResourceKind,
 };
-use crate::svg::stroke_style::{SvgStrokeStyle, svg_stroke_style_for_percentage_basis};
+use crate::svg::stroke_style::{StrokeSpace, SvgStrokeStyle, svg_stroke_style_for_percentage_basis};
 use libgfx_rust::filter::Filter;
+use libgfx_rust::path::StrokeStyle;
 use libgfx_rust::{AffineTransform, CapStyle, Color, FloatRect, JoinStyle, ShouldAntiAlias, WindingRule};
 
 #[derive(Clone, Copy, Default)]
@@ -654,14 +655,15 @@ fn paint_path_parts<O: Observer>(
     // https://svgwg.org/svg2-draft/painting.html#PaintingVectorEffects
     // With the non-scaling-stroke vector effect, stroke outline shall be calculated in
     // the "host" coordinate space instead of user coordinate system.
-    let mut stroke_scale = device_scale;
-    if facts.non_scaling_stroke {
-        let accumulated_scale = recorder.own_accumulated_2d_scale(paintable);
-        let accumulated_scale_area = accumulated_scale.width * accumulated_scale.height;
-        if accumulated_scale_area > 0.0 {
-            stroke_scale = device_scale / accumulated_scale_area.sqrt();
-        }
-    }
+    let stroke_space = if facts.non_scaling_stroke {
+        recorder.non_scaling_stroke_space(paintable)
+    } else {
+        StrokeSpace::USER
+    };
+    let stroke_scale = match stroke_space {
+        StrokeSpace::User { length_scale } => device_scale * length_scale,
+        StrokeSpace::Host(_) => device_scale,
+    };
     let stroke_thickness = facts.stroke_width * stroke_scale;
     let shadow_group = if matches!(
         recorder.source.node_kind_if_live(paintable),
@@ -679,7 +681,8 @@ fn paint_path_parts<O: Observer>(
             }
         }
         if facts.stroke_color.is_some() || facts.references_paint_server {
-            let extent = stroke_thickness * facts.miter_limit.max(1.0);
+            let extent =
+                facts.stroke_width * device_scale * stroke_space.greatest_length_scale() * facts.miter_limit.max(1.0);
             ink = ink.inflated(extent, extent);
         }
         let ink = libgfx_rust::enclosing_int_rect(ink);
@@ -750,7 +753,36 @@ fn paint_path_parts<O: Observer>(
                         }
                     }
 
-                    if let Some(paint_style) = paint_server_style(recorder, paintable, true, &paint_context) {
+                    if matches!(stroke_space, StrokeSpace::Host(_)) {
+                        let (paint, opacity) =
+                            if let Some(paint_style) = paint_server_style(recorder, paintable, true, &paint_context) {
+                                (PaintStyleOrColor::PaintStyle(paint_style), stroke_opacity)
+                            } else if let Some(stroke_color) = facts.stroke_color {
+                                let color = Color(stroke_color).with_opacity(stroke_opacity);
+                                (PaintStyleOrColor::Color(color), 1.0)
+                            } else {
+                                continue;
+                            };
+                        if stroke_thickness <= 0.0 {
+                            continue;
+                        }
+                        let style = StrokeStyle {
+                            thickness: stroke_thickness,
+                            cap_style: facts.cap_style,
+                            join_style: facts.join_style,
+                            miter_limit: facts.miter_limit,
+                            dash_array: stroke_dasharray,
+                            dash_offset: stroke_dashoffset,
+                        };
+                        recorder.recorder.fill_path(FillPathParams {
+                            force_dark_role: svg_role,
+                            path: &stroke_space.outline(path, &style),
+                            opacity,
+                            paint_style_or_color: paint,
+                            winding_rule: WindingRule::Nonzero,
+                            should_anti_alias: anti_alias,
+                        });
+                    } else if let Some(paint_style) = paint_server_style(recorder, paintable, true, &paint_context) {
                         recorder.recorder.stroke_path(StrokePathParams {
                             force_dark_role: svg_role,
                             cap_style: facts.cap_style,
@@ -782,7 +814,7 @@ fn paint_path_parts<O: Observer>(
                         });
                     }
                 }
-                paint_order::MARKERS => recorder.paint_svg_markers(&computed_path.marker_placements),
+                paint_order::MARKERS => recorder.paint_svg_markers(paintable, &computed_path.marker_placements),
                 _ => unreachable!("the three paint-order operations are fill, stroke and markers"),
             }
         }

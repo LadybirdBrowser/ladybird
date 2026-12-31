@@ -28,12 +28,12 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
-use crate::dom::svg_graphics_element::ctm;
+use crate::dom::svg_graphics_element::{outermost_svg_element, transform_to_outermost_svg};
 use crate::layout::StyleValues;
 use crate::layout::svg_formatting_context::{SvgAttributeFacts, measure_shape};
 use crate::stage::{MainThread, OnMainThread};
 use crate::svg::referrers::followed_shape_changed;
-use crate::svg::stroke_style::{percentage_basis, svg_stroke_style_for_percentage_basis};
+use crate::svg::stroke_style::{StrokeSpace, percentage_basis, svg_stroke_style_for_percentage_basis};
 use crate::svg::svg_length_value::{update_layout_for_viewport_size, viewport_size};
 
 /// The style of `element` to measure its geometry with.
@@ -111,13 +111,10 @@ pub fn svg_geometry_element_fill_contains(cx: impl OnMainThread, element: &NodeC
 pub fn svg_geometry_element_stroke_contains(cx: impl OnMainThread, element: &NodeCell, x: f32, y: f32) -> Option<bool> {
     let (mut main_thread, element) = main_thread_and_node(cx, element);
 
-    // NB: The host coordinate space of a non-scaling stroke is the coordinate space of the element's viewport.
-    // FIXME: A single scale factor is only right for a uniform scale. Stroke a non-scaling stroke in the host
-    //        coordinate space instead, so that a non-uniform scale or a skew is accounted for.
-    let host_scale = ctm(&mut main_thread, element).map_or(1.0, |ctm| {
-        let [a, b, c, d, _, _] = ctm.values.map(f64::from);
-        ((a * d - b * c) as f32).abs().sqrt()
-    });
+    let user_to_host = transform_to_outermost_svg(&mut main_thread, element);
+    let zoom = outermost_svg_element(element)
+        .and_then(|outermost| outermost.read(&main_thread).as_element()?.installed_style())
+        .map_or(1.0, |style| style.computed_values().effective_zoom());
 
     measure_geometry(&mut main_thread, element, |viewport_size, path, style, geometry| {
         // https://svgwg.org/svg2-draft/paths.html#PathLengthAttribute
@@ -138,27 +135,22 @@ pub fn svg_geometry_element_stroke_contains(cx: impl OnMainThread, element: &Nod
         // https://svgwg.org/svg2-draft/painting.html#PaintingVectorEffects
         // With the non-scaling-stroke vector effect, stroke outline shall be calculated in the "host" coordinate
         // space instead of user coordinate system.
-        let stroke_scale = if stroke.non_scaling_stroke && host_scale > 0.0 {
-            1.0 / host_scale
-        } else {
-            1.0
+        let space = match user_to_host {
+            Some(user_to_host) if stroke.non_scaling_stroke => StrokeSpace::of_non_scaling_stroke(user_to_host, zoom),
+            _ => StrokeSpace::USER,
         };
         let stroke_style = StrokeStyle {
-            thickness: stroke.width * stroke_scale,
+            thickness: stroke.width,
             cap_style: stroke.cap_style,
             join_style: stroke.join_style,
             miter_limit: stroke.miter_limit,
             dash_array: if dash_scale.is_finite() {
-                stroke
-                    .dash_array
-                    .iter()
-                    .map(|dash| dash * dash_scale * stroke_scale)
-                    .collect()
+                stroke.dash_array.iter().map(|dash| dash * dash_scale).collect()
             } else {
                 Vec::new()
             },
             dash_offset: if dash_scale.is_finite() {
-                stroke.dash_offset * dash_scale * stroke_scale
+                stroke.dash_offset * dash_scale
             } else {
                 0.0
             },
@@ -166,7 +158,7 @@ pub fn svg_geometry_element_stroke_contains(cx: impl OnMainThread, element: &Nod
         if stroke_style.thickness <= 0.0 {
             return false;
         }
-        path.stroke_contains(&stroke_style, x, y)
+        space.stroke_contains(path, &stroke_style, x, y)
     })
 }
 

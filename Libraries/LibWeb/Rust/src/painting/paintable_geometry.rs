@@ -353,6 +353,47 @@ pub(crate) fn committed_svg_geometry(
     arena.with_committed_fragment_link(slot, |link| link.and_then(|link| Some(link.fragment.svg()?.geometry)))
 }
 
+/// The box of the outermost svg element around the content in `slot`, if it is SVG content.
+fn outermost_svg_box(arena: &impl GeometryRead, slot: NodeSlotId) -> Option<NodeSlotId> {
+    use crate::layout::node_data::NodeKind;
+    std::iter::successors(Some(slot), |&node| arena.node_parent_if_live(node))
+        .take_while(|&node| {
+            arena
+                .node_kind_if_live(node)
+                .is_some_and(|kind| kind == NodeKind::SVGSVGBox || crate::painting::node_painting::is_svg(kind))
+        })
+        .filter(|&node| arena.node_kind_if_live(node) == Some(NodeKind::SVGSVGBox))
+        .last()
+}
+
+/// The zoom of the outermost svg element around the content in `slot`, which zooms the content as a whole.
+/// https://drafts.csswg.org/css-viewport/#zoom-property
+pub(crate) fn outermost_svg_zoom(arena: &impl crate::painting::paint_read::PaintRead, slot: NodeSlotId) -> f32 {
+    outermost_svg_box(arena, slot)
+        .and_then(|outermost| arena.node_style_if_live(outermost))
+        .map_or(1.0, |style| style.effective_zoom())
+}
+
+/// The transform from the user space of the SVG box in `slot` to the space of the box of its outermost svg element,
+/// without what it translates by. The boxes lie where `spaces` puts their visual contexts.
+pub(crate) fn svg_user_space_to_outermost_svg(
+    arena: &impl crate::painting::paint_read::PaintRead,
+    spaces: &crate::painting::visual_context::WorldTransforms,
+    slot: NodeSlotId,
+) -> libgfx_rust::AffineTransform {
+    let to_viewport = |slot: NodeSlotId| {
+        spaces.to_viewport_matrix(
+            arena.paintable_data(slot).accumulated_visual_context.spatial,
+            crate::painting::visual_context::IncludeVisualViewportTransform::No,
+        )
+    };
+    outermost_svg_box(arena, slot)
+        .and_then(|outermost| to_viewport(outermost).inverse())
+        .map_or_else(libgfx_rust::AffineTransform::identity, |viewport_to_outermost| {
+            viewport_to_outermost.multiplied(to_viewport(slot)).extract_2d_affine()
+        })
+}
+
 /// A marker's viewport in user units, before its size is rounded for layout.
 pub(crate) fn svg_marker_viewport(arena: &impl GeometryRead, marker: NodeSlotId) -> libgfx_rust::FloatRect {
     committed_svg_geometry(arena, marker)

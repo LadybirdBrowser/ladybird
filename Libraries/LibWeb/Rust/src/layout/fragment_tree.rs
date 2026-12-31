@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::layout::used_values::CommittedSvgFacts;
+use crate::painting::hit_test::SvgStrokeHitRegion;
 use smallvec::SmallVec;
 
 /// Which border model a box follows, and in the collapsing borders model, whether the box is the table box or a cell:
@@ -204,7 +205,7 @@ pub(crate) struct CommittedSvgPath {
 }
 
 struct StrokeOutline {
-    style_it_was_built_for: libgfx_rust::path::StrokeStyle,
+    region_it_was_built_for: SvgStrokeHitRegion,
     outline: libgfx_rust::path::Path,
 }
 
@@ -217,16 +218,16 @@ impl CommittedSvgPath {
         }
     }
 
-    pub(crate) fn stroke_with_style_contains(&self, style: &libgfx_rust::path::StrokeStyle, x: f32, y: f32) -> bool {
+    pub(crate) fn stroke_contains_point(&self, region: &SvgStrokeHitRegion, x: f32, y: f32) -> bool {
         let mut latest_stroke_outline = self
             .latest_stroke_outline
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let stroke_outline = match latest_stroke_outline.take() {
-            Some(stroke_outline) if stroke_outline.style_it_was_built_for == *style => stroke_outline,
+            Some(stroke_outline) if stroke_outline.region_it_was_built_for == *region => stroke_outline,
             _ => StrokeOutline {
-                style_it_was_built_for: style.clone(),
-                outline: self.path.stroke_to_fill(style),
+                region_it_was_built_for: region.clone(),
+                outline: region.space.outline(&self.path, &region.style),
             },
         };
         latest_stroke_outline

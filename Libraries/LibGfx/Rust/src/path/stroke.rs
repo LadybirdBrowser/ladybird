@@ -329,7 +329,13 @@ fn for_each_dash(subpath: &Polyline, pattern: &DashPattern<'_>, mut visit: impl 
         while length - travelled > remaining {
             travelled += remaining;
             let fraction = travelled / length;
-            let direction = unit(from.outgoing.lerp(to.incoming, fraction));
+            // Halfway through a turn back, the directions of the points cancel each other out.
+            let direction = from.outgoing.lerp(to.incoming, fraction);
+            let direction = if direction.length() == 0.0 {
+                from.outgoing
+            } else {
+                unit(direction)
+            };
             let point = PolylinePoint::new(from.point.lerp(to.point, fraction), direction);
             // The pattern alternates between dashes and gaps, so a dash ends here or one starts.
             dash.push(point);
@@ -350,6 +356,8 @@ fn for_each_dash(subpath: &Polyline, pattern: &DashPattern<'_>, mut visit: impl 
         }
     }
 
+    // Without a dash that ended, the one that starts the closed subpath covers all of it, so it closes as well.
+    dash.closed = subpath.closed && starts_in_dash && pending.is_empty();
     if !dash.points.is_empty() && !pending.is_empty() {
         let first = pending.remove(0);
         dash.points.last_mut().expect("a dash has points").outgoing = first.points[0].outgoing;
@@ -781,5 +789,44 @@ mod tests {
         assert_eq!(points[2].point, Point::default());
         assert_eq!(points[2].incoming, Point::new(0.0, -1.0));
         assert_eq!(points[2].outgoing, Point::new(1.0, 0.0));
+    }
+
+    #[test]
+    fn a_dash_that_starts_where_a_curve_turns_back_has_a_direction() {
+        let start = PolylinePoint::new(Point::default(), Point::new(1.0, 0.0));
+        let end = PolylinePoint::new(Point::new(10.0, 0.0), Point::new(-1.0, 0.0));
+        let subpath = Polyline {
+            points: vec![start, end],
+            closed: false,
+        };
+        let pattern = DashPattern::new(&[5.0, 100.0], 0.0).unwrap();
+        let mut directions = Vec::new();
+        for_each_dash(&subpath, &pattern, |dash| {
+            directions.extend(dash.points.iter().map(|point| point.incoming));
+        });
+        assert_eq!(directions, [Point::new(1.0, 0.0); 2]);
+    }
+
+    #[test]
+    fn a_dash_over_a_whole_closed_path_is_closed() {
+        let mut path = PathGeometry::new();
+        path.move_to(FloatPoint::default());
+        path.line_to(FloatPoint { x: 10.0, y: 0.0 });
+        path.line_to(FloatPoint { x: 10.0, y: 10.0 });
+        path.close();
+
+        let mut style = StrokeStyle {
+            thickness: 2.0,
+            cap_style: CapStyle::Butt,
+            join_style: JoinStyle::Miter,
+            miter_limit: 10.0,
+            dash_array: Vec::new(),
+            dash_offset: 0.0,
+        };
+        let solid = stroke_to_fill(&path, &style);
+        style.dash_array = vec![100.0, 100.0];
+        let dashed = stroke_to_fill(&path, &style);
+        assert_eq!(dashed.verbs(), solid.verbs());
+        assert_eq!(dashed.points(), solid.points());
     }
 }

@@ -25,9 +25,7 @@ use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_data::PaintableFlag;
 use crate::painting::record::PaintPhase;
 use crate::painting::viewport_mapping::{ViewportMapping, ViewportSpace};
-use crate::painting::visual_context::{
-    ClipBehavior, IncludeVisualViewportTransform, SpatialNodeIndex, VisualContextTree, WorldTransforms,
-};
+use crate::painting::visual_context::{ClipBehavior, SpatialNodeIndex, VisualContextTree};
 use crate::painting::{node_painting, paintable_geometry};
 use libgfx_rust::FloatPoint;
 use smallvec::SmallVec;
@@ -102,18 +100,6 @@ fn hit_tested_parts(producer: PaintProducer) -> SmallVec<[HitTestedPart; 2]> {
         | PaintProducer::TextFragment(_)
         | PaintProducer::ScopePreamble => SmallVec::new(),
     }
-}
-
-// The scale of a space does not depend on where anything is scrolled to, so any table of the tree's spaces gives it.
-fn own_accumulated_2d_scale(
-    rows: &impl PaintRead,
-    spaces: &WorldTransforms,
-    paintable: NodeSlotId,
-) -> libgfx_rust::FloatSize {
-    spaces.accumulated_2d_scale(
-        rows.paintable_data(paintable).accumulated_visual_context.spatial,
-        IncludeVisualViewportTransform::No,
-    )
 }
 
 struct WhatThePointMisses<'walk, 'a, R: PaintRead> {
@@ -213,8 +199,10 @@ impl<R: PaintRead> HitTestItemSink for PointWalk<'_, R> {
         hit_test_facts(self.rows, paintable)
     }
 
-    fn own_accumulated_2d_scale(&self, paintable: NodeSlotId) -> libgfx_rust::FloatSize {
-        own_accumulated_2d_scale(self.rows, self.callbacks.world_transforms(), paintable)
+    fn svg_user_space_to_host(&self, paintable: NodeSlotId) -> libgfx_rust::AffineTransform {
+        // NB: What the transform scales by does not depend on where anything is scrolled to, so any table of the
+        //     tree's spaces gives it.
+        paintable_geometry::svg_user_space_to_outermost_svg(self.rows, self.callbacks.world_transforms(), paintable)
     }
 
     fn wants(&mut self, kind: HitTestItemKind, rect: PageRect, context: PlacedContext) -> bool {

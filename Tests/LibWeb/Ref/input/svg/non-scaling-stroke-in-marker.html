@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/non-scaling-stroke-in-marker-ref.html">
+<style>
+    svg { display: block; overflow: visible; }
+</style>
+<!-- The strokes in the marker are 10px wide, as only the zoom of the svg scales them. -->
+<svg width="200" height="50">
+    <marker id="marker" markerUnits="userSpaceOnUse" overflow="visible">
+        <path d="M0 0H20" stroke="green" stroke-width="10" vector-effect="non-scaling-stroke"/>
+    </marker>
+    <path d="M20 25V26" marker-start="url(#marker)"/>
+    <path d="M10 5V6" marker-start="url(#marker)" transform="scale(5)"/>
+</svg>
+<svg style="zoom: 2" width="100" height="50">
+    <path d="M10 25V26" marker-start="url(#marker)"/>
+    <path d="M10 5V6" marker-start="url(#marker)" transform="scale(4)"/>
+</svg>
