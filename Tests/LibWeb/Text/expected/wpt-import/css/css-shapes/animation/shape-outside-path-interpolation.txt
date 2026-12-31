@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 478 tests
 
-468 Pass
-10 Fail
+478 Pass
 Pass	CSS Transitions: property <shape-outside> from neutral to [path("M 50 50 L 60 60 Z")] at (-0.3) should be [path("M -2 -2 L 8 8 Z")]
 Pass	CSS Transitions: property <shape-outside> from neutral to [path("M 50 50 L 60 60 Z")] at (0) should be [path("M 10 10 L 20 20 Z")]
 Pass	CSS Transitions: property <shape-outside> from neutral to [path("M 50 50 L 60 60 Z")] at (0.5) should be [path("M 30 30 L 40 40 Z")]
@@ -374,18 +373,18 @@ Pass	CSS Animations: property <shape-outside> from [path("M 50 60 H 70") padding
 Pass	Web Animations: property <shape-outside> from [path("M 50 60 H 70") padding-box] to [path("M 10 140 H 270") padding-box] at (0) should be [path("M 50 60 H 70") padding-box]
 Pass	Web Animations: property <shape-outside> from [path("M 50 60 H 70") padding-box] to [path("M 10 140 H 270") padding-box] at (0.5) should be [path("M 30 100 H 170") padding-box]
 Pass	Web Animations: property <shape-outside> from [path("M 50 60 H 70") padding-box] to [path("M 10 140 H 270") padding-box] at (1) should be [path("M 10 140 H 270") padding-box]
-Fail	CSS Transitions: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (0) should be [path("M 50 60 H 70")]
-Fail	CSS Transitions: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (0.5) should be [path("M 30 100 H 170")]
-Fail	CSS Transitions: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (1) should be [path("M 10 140 H 270")]
-Fail	CSS Transitions with transition: all: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (0) should be [path("M 50 60 H 70")]
-Fail	CSS Transitions with transition: all: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (0.5) should be [path("M 30 100 H 170")]
-Fail	CSS Transitions with transition: all: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (1) should be [path("M 10 140 H 270")]
+Pass	CSS Transitions: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (0) should be [path("M 50 60 H 70")]
+Pass	CSS Transitions: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (0.5) should be [path("M 30 100 H 170")]
+Pass	CSS Transitions: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (1) should be [path("M 10 140 H 270")]
+Pass	CSS Transitions with transition: all: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (0) should be [path("M 50 60 H 70")]
+Pass	CSS Transitions with transition: all: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (0.5) should be [path("M 30 100 H 170")]
+Pass	CSS Transitions with transition: all: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (1) should be [path("M 10 140 H 270")]
 Pass	CSS Animations: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (0) should be [path("M 50 60 H 70")]
-Fail	CSS Animations: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (0.5) should be [path("M 30 100 H 170")]
-Fail	CSS Animations: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (1) should be [path("M 10 140 H 270")]
+Pass	CSS Animations: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (0.5) should be [path("M 30 100 H 170")]
+Pass	CSS Animations: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (1) should be [path("M 10 140 H 270")]
 Pass	Web Animations: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (0) should be [path("M 50 60 H 70")]
-Fail	Web Animations: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (0.5) should be [path("M 30 100 H 170")]
-Fail	Web Animations: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (1) should be [path("M 10 140 H 270")]
+Pass	Web Animations: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (0.5) should be [path("M 30 100 H 170")]
+Pass	Web Animations: property <shape-outside> from [path("M 50 60 H 70")] to [path("M 10 140 H 270") margin-box] at (1) should be [path("M 10 140 H 270")]
 Pass	CSS Transitions: property <shape-outside> from [path("M 50 60 H 70") border-box] to [path("M 10 140 H 270") border-box] at (0) should be [path("M 50 60 H 70") border-box]
 Pass	CSS Transitions: property <shape-outside> from [path("M 50 60 H 70") border-box] to [path("M 10 140 H 270") border-box] at (0.5) should be [path("M 30 100 H 170") border-box]
 Pass	CSS Transitions: property <shape-outside> from [path("M 50 60 H 70") border-box] to [path("M 10 140 H 270") border-box] at (1) should be [path("M 10 140 H 270") border-box]
