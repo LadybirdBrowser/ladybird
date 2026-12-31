@@ -29,3 +29,23 @@ test("UTF-16", () => {
     expect(s.indexOf("\ude00")).toBe(1);
     expect(s.indexOf("a")).toBe(-1);
 });
+
+test("one-unit searches in repeated and concatenated strings", () => {
+    const pattern = "ab雪\ud800é\udc00";
+    const left = pattern.repeat(512);
+    const right = ("a".repeat(1024) + "b").repeat(2);
+    const string = left.concat(right);
+    expect(string.indexOf("雪")).toBe(2);
+    expect(string.lastIndexOf("雪")).toBe(left.length - 4);
+    expect(string.lastIndexOf("b")).toBe(string.length - 1);
+    expect(string.indexOf("\udc00")).toBe(5);
+    expect(string.lastIndexOf("\ud800")).toBe(left.length - 3);
+    expect(string.includes("é")).toBeTrue();
+    expect(string.includes("x")).toBeFalse();
+    expect(right.concat(left).indexOf("雪")).toBe(right.length + 2);
+    expect(left.lastIndexOf("é")).toBe(left.length - 2);
+    expect(right.indexOf("b")).toBe(1024);
+    expect(string.indexOf("雪", 3)).toBe(8);
+    expect(string.lastIndexOf("雪", 1)).toBe(-1);
+    expect(left.concat(right).lastIndexOf("\udc00a")).toBe(left.length - 1);
+});
