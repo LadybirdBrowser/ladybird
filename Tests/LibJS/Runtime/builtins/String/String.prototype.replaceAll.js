@@ -35,6 +35,17 @@ test("convertible string replacement", () => {
     expect("1223".replaceAll(2, 4)).toBe("1443");
 });
 
+test("single code unit replacements across storage widths", () => {
+    const input = "a,b,".repeat(65);
+    expect(input.replaceAll(",", "$")).toBe("a$b$".repeat(65));
+    expect(input.replaceAll(",", "\u0100")).toBe("a\u0100b\u0100".repeat(65));
+    expect(input.replaceAll("\u012c", "x")).toBe(input);
+    const wide = ("雪" + input + "雪").slice(1, -1);
+    expect(wide.replaceAll(",", "\xff")).toBe("a\xffb\xff".repeat(65));
+    expect("😀😀".replaceAll("\ude00", "x")).toBe("\ud83dx\ud83dx");
+    expect("a\0b\0".replaceAll("\0", "\ud800")).toBe("a\ud800b\ud800");
+});
+
 test("functional string replacement", () => {
     expect(
         "aba".replaceAll("a", function () {
