@@ -240,7 +240,8 @@ pub fn evaluate_cubic_bezier_easing(x1: f64, y1: f64, x2: f64, y2: f64, input_pr
 
         // 2. Otherwise, if the x value of P2 is greater than zero, use a straight line that passes through P2 and P0 as
         //    the tangent.
-        if x2 > 0.0 {
+        // INTEROP: The tangent is vertical if P1 is above or below P0. Other engines then go on at zero.
+        if y1 == 0.0 && x2 > 0.0 {
             return y2 / x2 * input_progress;
         }
 
@@ -257,7 +258,8 @@ pub fn evaluate_cubic_bezier_easing(x1: f64, y1: f64, x2: f64, y2: f64, input_pr
 
         // 2. Otherwise, if the x value of P1 is less than one, use a straight line that passes through P1 and P3 as the
         //    tangent.
-        if x1 < 1.0 {
+        // INTEROP: The tangent is vertical if P2 is above or below P3. Other engines then go on at one.
+        if y2 == 1.0 && x1 < 1.0 {
             return (1.0 - y1) / (1.0 - x1) * (input_progress - 1.0) + 1.0;
         }
 
@@ -271,7 +273,8 @@ pub fn evaluate_cubic_bezier_easing(x1: f64, y1: f64, x2: f64, y2: f64, input_pr
         let (a, b, c) = cubic_bezier_coefficients(x1, x2);
         3.0 * a * parameter * parameter + 2.0 * b * parameter + c
     };
-    let epsilon = 1e-7;
+    // NB: Where the curve is vertical, a small error in the input is a large one in the output.
+    let epsilon = 1e-12;
     let mut parameter = input_progress;
     for _ in 0..8 {
         let difference = cubic_bezier_at(x1, x2, parameter) - input_progress;

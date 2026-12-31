@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	cubic-bezier easing with input progress greater than 1
+Pass	cubic-bezier easing with input progress greater than 1 and where the tangent on the upper boundary is infinity
+Pass	cubic-bezier easing with input progress less than 0
+Pass	cubic-bezier easing with input progress less than 0 and where the tangent on the lower boundary is infinity
