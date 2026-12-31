@@ -613,10 +613,12 @@ pub(crate) fn shape_to_path(
     path
 }
 
-/// The device-space path of a computed basic shape whose reference box is `reference_box`, and its fill rule.
+/// The device-space path of a computed basic shape whose reference box is `reference_box`, and its fill rule. The
+/// coordinates of a path() are not lengths that style has zoomed already, so they are scaled by `zoom`.
 pub(crate) fn basic_shape_device_path(
     shape: &BasicShapeData,
     reference_box: CssPixelRect,
+    zoom: f32,
     pixel_ratio: f64,
 ) -> (Path, WindingRule) {
     let BasicShapeData {
@@ -642,7 +644,7 @@ pub(crate) fn basic_shape_device_path(
         basic_shape_kind::CIRCLE => circle_to_path(v0, v1, local_reference_box),
         basic_shape_kind::ELLIPSE => ellipse_to_path(v0, v1, local_reference_box),
         basic_shape_kind::POLYGON => polygon_to_path(v0, points, local_reference_box),
-        basic_shape_kind::PATH => path.to_gfx_path(),
+        basic_shape_kind::PATH => zoomed_path(path.to_gfx_path(), zoom),
         basic_shape_kind::SHAPE => shape_to_path(points.as_slice(), commands.as_slice(), local_reference_box),
         _ => unreachable!("a computed basic shape holds a lowered kind"),
     };
@@ -656,6 +658,13 @@ pub(crate) fn basic_shape_device_path(
         device_path_from_local_path(shape_path, reference_box, pixel_ratio),
         resolved_fill_rule,
     )
+}
+
+pub(crate) fn zoomed_path(mut path: Path, zoom: f32) -> Path {
+    if zoom != 1.0 {
+        path.transform(AffineTransform::new(zoom, 0.0, 0.0, zoom, 0.0, 0.0));
+    }
+    path
 }
 
 /// The device-space path of a path whose coordinates are relative to the origin of `reference_box`.
@@ -883,13 +892,20 @@ pub(crate) fn compute_basic_shape_clip_path_data(
     let specified_geometry_box = geometry_box.unwrap_or(keyword::BORDER_BOX);
     let geometry_box = used_geometry_box(specified_geometry_box);
     let inline_border_box = first_inline_border_box(layout_arena, slot);
-    let masking_area = svg_element_reference_box(layout_arena, slot, specified_geometry_box)
+    let svg_reference_box = svg_element_reference_box(layout_arena, slot, specified_geometry_box);
+    // NB: Zoom applies to an SVG element through the transform of the outermost svg element.
+    let zoom = if crate::painting::style_queries::closest_css_box(layout_arena, slot) != slot {
+        1.0
+    } else {
+        style.effective_zoom()
+    };
+    let masking_area = svg_reference_box
         .unwrap_or_else(|| {
             crate::painting::border_shape::reference_box(layout_arena, slot, style, geometry_box, inline_border_box)
         })
         .in_space(space);
     let (device_path, resolved_fill_rule) = match shape {
-        Some(shape) => basic_shape_device_path(shape, masking_area, pixel_ratio),
+        Some(shape) => basic_shape_device_path(shape, masking_area, zoom, pixel_ratio),
         None => (
             device_path_from_local_path(
                 geometry_box_path(layout_arena, slot, style, geometry_box, masking_area, inline_border_box),
