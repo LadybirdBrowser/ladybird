@@ -185,7 +185,6 @@ void Page::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_history_executor);
     visitor.visit(m_client);
     visitor.visit(m_state);
-    visitor.visit(m_find_in_page_session);
     visitor.visit(m_on_pending_dialog_closed);
     visitor.visit(m_offscreen_canvases_pending_placeholder_commit);
 
@@ -1980,11 +1979,10 @@ static_assert(sizeof(SearchedDocuments) == 2 * sizeof(void*));
 
 extern "C" {
 // Defined in Bindings/Rust/src/page/find_in_page.rs.
-GC::ForeignCell* web_page_find_in_page_create(Page*);
-FindInPageResultABI web_page_find_in_page_find(GC::ForeignCell const*, FindInPageQueryABI const*);
-FindInPageResultABI web_page_find_in_page_continue(GC::ForeignCell const*, Page::FindInPageStep);
-void web_page_find_in_page_dim(GC::ForeignCell const*, DOM::Document const*, Page::FindInPageDim*);
-void web_page_find_in_page_stop_dimming(GC::ForeignCell const*);
+FindInPageResultABI web_page_find_in_page_find(GC::ForeignCell&, FindInPageQueryABI const*);
+FindInPageResultABI web_page_find_in_page_continue(GC::ForeignCell&, Page::FindInPageStep);
+void web_page_find_in_page_dim(GC::ForeignCell&, DOM::Document const*, Page::FindInPageDim*);
+void web_page_find_in_page_stop_dimming(GC::ForeignCell&);
 
 // Called by Bindings/Rust/src/page/find_in_page.rs.
 void web_page_documents_to_search(Page&, SearchedDocuments*, void* context, void (*append)(void*, DOM::Document*));
@@ -2020,36 +2018,32 @@ Page::FindInPageResult Page::find_in_page(FindInPageQuery const& query)
 {
     if (!has_local_traversable())
         return {};
-    if (!m_find_in_page_session)
-        m_find_in_page_session = web_page_find_in_page_create(this);
     FindInPageQueryABI query_abi {
         .string = query.string.raw_identity(),
         .is_case_sensitive = query.case_sensitivity == CaseSensitivity::CaseSensitive,
         .highlights_all_matches = query.highlight_all_matches,
         .dims_page = query.dim_page,
     };
-    return from_abi(web_page_find_in_page_find(m_find_in_page_session.ptr(), &query_abi));
+    return from_abi(web_page_find_in_page_find(m_state, &query_abi));
 }
 
 Page::FindInPageResult Page::continue_find_in_page(FindInPageStep step)
 {
-    if (!m_find_in_page_session || (step != FindInPageStep::End && !has_local_traversable()))
+    if (step != FindInPageStep::End && !has_local_traversable())
         return {};
-    return from_abi(web_page_find_in_page_continue(m_find_in_page_session.ptr(), step));
+    return from_abi(web_page_find_in_page_continue(m_state, step));
 }
 
 Page::FindInPageDim Page::find_in_page_dim(DOM::Document const& document) const
 {
     FindInPageDim dim;
-    if (m_find_in_page_session)
-        web_page_find_in_page_dim(m_find_in_page_session.ptr(), &document, &dim);
+    web_page_find_in_page_dim(m_state, &document, &dim);
     return dim;
 }
 
 void Page::stop_dimming_for_find_in_page()
 {
-    if (m_find_in_page_session)
-        web_page_find_in_page_stop_dimming(m_find_in_page_session.ptr());
+    web_page_find_in_page_stop_dimming(m_state);
 }
 
 Optional<HTML::CrossProcessId> Page::fullscreen_container(HTML::NavigableContainer& container, Fullscreen::RequestType request_type)
