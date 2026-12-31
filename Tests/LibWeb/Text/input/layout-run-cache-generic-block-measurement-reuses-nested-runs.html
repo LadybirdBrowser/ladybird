@@ -4,7 +4,7 @@
 <style>
     body { margin: 0; font: 20px/20px SerenitySans; }
     #parent { height: 300px; width: 200px; }
-    #measured { height: fit-content; }
+    #measured { display: flow-root; height: fit-content; }
     #flowRoot { display: flow-root; }
 </style>
 <div id="parent"><div id="measured"><div id="flowRoot">some words that wrap inside the flow root</div><span id="editable">text</span></div></div>
@@ -20,10 +20,11 @@
                     layout FULL
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
-                          BlockContainer<DIV>#measured MEASURE max-content block (cache=miss)
-                            BlockContainer<DIV>#measured/block RUN (cache=miss)
-                              BlockContainer<DIV>#flowRoot/block REUSE SUBTREE
-                          BlockContainer<DIV>#flowRoot REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#measured/block RUN (cache=miss)
+                            BlockContainer<DIV>#measured MEASURE max-content block (cache=miss)
+                              BlockContainer<DIV>#measured/block RUN (cache=miss)
+                                BlockContainer<DIV>#flowRoot/block REUSE SUBTREE
+                            BlockContainer<DIV>#flowRoot REUSE IN-FLOW SUBTREE
                 `,
                 check: equal => {
                     equal(measured.getBoundingClientRect().height, flowRoot.getBoundingClientRect().height + 20, "measured height");
