@@ -496,15 +496,20 @@ void Omnibox::received_suggestions(AutocompleteQueryID query_id, Vector<Autocomp
         show_typed_text_in_popup();
 }
 
-// When Return goes to the text as typed, because the user rejected a completion or because the top row may not be
-// selected automatically, the row for that text comes first. The highlighted row is then always the top row.
+// When Return goes to the text as typed, the row for that text comes first: the user rejected a completion, the top row
+// may not be selected automatically, or the text is an address that is not completed to the top row. The highlighted
+// row is then always the top row.
 void Omnibox::move_typed_text_row_to_front(Vector<AutocompleteSuggestion>& suggestions) const
 {
-    auto top_row_is_not_automatic = !suggestions.is_empty() && !suggestions.first().can_be_automatically_selected;
-    if (!return_goes_to_typed_text_regardless_of_suggestions() && !top_row_is_not_automatic)
+    auto index = index_of_typed_text_suggestion(m_query, suggestions);
+    if (!index.has_value() || *index == 0)
         return;
-    if (auto index = index_of_typed_text_suggestion(m_query, suggestions); index.has_value())
+
+    if (return_goes_to_typed_text_regardless_of_suggestions()
+        || !suggestions.first().can_be_automatically_selected
+        || (is_navigation(suggestions[*index]) && completion_to_top_row(suggestions).is_empty())) {
         move_suggestion_to_front(suggestions, *index);
+    }
 }
 
 bool Omnibox::return_goes_to_typed_text_regardless_of_suggestions() const

@@ -578,9 +578,12 @@ Vector<AutocompleteSuggestion> mux_autocomplete_suggestions(
 
     quick_sort(candidates, suggestion_is_better);
 
+    // Text that is an address goes to that address, or to a stronger row that the text can be completed to.
     auto default_index = candidates.find_first_index_if([verbatim_is_literal_url](auto const& suggestion) {
-        if (verbatim_is_literal_url)
-            return suggestion.is_verbatim;
+        if (verbatim_is_literal_url) {
+            return suggestion.is_verbatim
+                || (suggestion.can_be_automatically_selected && suggestion.can_be_inline_completed);
+        }
         return suggestion.can_be_automatically_selected;
     });
     if (default_index.has_value() && *default_index != 0) {

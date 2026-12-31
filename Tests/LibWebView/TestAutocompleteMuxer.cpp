@@ -93,6 +93,28 @@ TEST_CASE(literal_url_remains_the_default_over_adaptive_results)
     EXPECT(results[0].is_verbatim);
 }
 
+TEST_CASE(literal_url_yields_the_default_to_a_stronger_row_that_completes_it)
+{
+    auto results_with_completing_row = [](i32 relevance) {
+        auto completing_row = history("http://localhost:8792/"sv, relevance);
+        completing_row.can_be_inline_completed = true;
+        return WebView::mux_autocomplete_suggestions(
+            "localhost"sv,
+            suggestion(WebView::AutocompleteSuggestionSource::LiteralURL, "localhost"sv, 900, true, true),
+            { move(completing_row), history("http://localhost:3000/"sv, 1000) },
+            {},
+            8);
+    };
+
+    auto results = results_with_completing_row(950);
+    EXPECT_EQ(results.size(), 3u);
+    EXPECT_EQ(results[0].text, "http://localhost:8792/"sv);
+
+    results = results_with_completing_row(850);
+    EXPECT_EQ(results.size(), 3u);
+    EXPECT_EQ(results[0].text, "localhost"sv);
+}
+
 TEST_CASE(literal_url_and_search_remain_distinct_actions)
 {
     auto results = WebView::mux_autocomplete_suggestions(
