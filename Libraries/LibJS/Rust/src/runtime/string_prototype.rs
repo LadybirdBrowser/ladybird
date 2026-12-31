@@ -2820,6 +2820,7 @@ pub fn trim_string(vm: &Vm, input_value: Value, where_: TrimMode) -> ThrowComple
 }
 
 /// TrimString of the string `S`, which runs no code.
+#[inline]
 pub fn trim_primitive_string(vm: &Vm, string: Gc<PrimitiveString>, where_: TrimMode) -> Value {
     // 3. If where is start, let T be the String value that is a copy of S with leading white space removed.
     // 4. Else if where is end, let T be the String value that is a copy of S with trailing white space removed.
