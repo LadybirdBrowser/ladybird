@@ -332,6 +332,15 @@ impl Path {
         measure::vertices(&self.geometry)
     }
 
+    /// Where each element of the path ends, which for a close is the start of its subpath.
+    pub fn end_points_of_elements(&self) -> impl Iterator<Item = FloatPoint> {
+        self.geometry.elements().map(|element| match element {
+            PathElement::MoveTo(point) => point,
+            PathElement::Segment(segment) => segment.end(),
+            PathElement::Close([_, start]) => start,
+        })
+    }
+
     pub fn contains(&self, x: f32, y: f32, winding_rule: WindingRule) -> bool {
         hit_test::contains(&self.geometry, x, y, winding_rule)
     }

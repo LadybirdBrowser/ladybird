@@ -9,7 +9,7 @@ use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_updat
 use std::sync::Arc;
 
 use libgfx_rust::WindingRule;
-use libgfx_rust::path::{Path, PathVertex, StrokeStyle};
+use libgfx_rust::path::{Path, StrokeStyle};
 
 use crate::css::css_enums::fill_rule;
 use crate::css::css_pixels::{CssPixels, FfiCssPixelSize};
@@ -25,13 +25,15 @@ use crate::dom::cssom_view::forced_read;
 use crate::dom::dispatch::document_with_api_base_url;
 use crate::dom::document::UpdateLayoutReason;
 use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::svg_graphics_element::{outermost_svg_element, transform_to_outermost_svg};
 use crate::layout::StyleValues;
-use crate::layout::svg_formatting_context::{SvgAttributeFacts, measure_shape};
+use crate::layout::svg_formatting_context::{SvgAttributeFacts, measure_shape, path_commands};
 use crate::stage::{MainThread, OnMainThread};
+use crate::svg::ParsedPath;
 use crate::svg::referrers::followed_shape_changed;
 use crate::svg::stroke_style::{StrokeSpace, percentage_basis, svg_stroke_style_for_percentage_basis};
 use crate::svg::svg_length_value::{update_layout_for_viewport_size, viewport_size};
@@ -91,9 +93,19 @@ fn measure_geometry<R>(
     ))
 }
 
+/// Reads the equivalent path of the shape `element`, and the commands that give it if it is a path element.
 /// https://svgwg.org/svg2-draft/paths.html#TermEquivalentPath
-pub(crate) fn equivalent_path_vertices(main_thread: &mut MainThread<'_>, element: NodeRef) -> Vec<PathVertex> {
-    measure_geometry(main_thread, element, |_, path, _, _| path.vertices()).unwrap_or_default()
+pub(crate) fn equivalent_path<R>(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    read: impl FnOnce(&Path, Option<&ParsedPath>) -> R,
+) -> Option<R> {
+    measure_geometry(main_thread, element, |_, path, style, _| {
+        let commands = (element.class_id() == NodeClassId::SVGPathElement)
+            .then(|| path_commands(style))
+            .flatten();
+        read(path, commands)
+    })
 }
 
 pub fn svg_geometry_element_fill_contains(cx: impl OnMainThread, element: &NodeCell, x: f32, y: f32) -> Option<bool> {
