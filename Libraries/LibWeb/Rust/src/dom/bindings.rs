@@ -3492,6 +3492,11 @@ pub fn svg_element_view_box_size(cx: impl OnMainThread, svg: &NodeCell) -> Optio
         .map(|view_box| (view_box.width, view_box.height))
 }
 
+/// Whether the state of the image request of `image`, an SVG image element, is broken.
+pub fn svg_image_is_broken(cx: impl OnMainThread, image: &NodeCell) -> bool {
+    crate::svg::svg_image_element::is_broken(node(cx, image))
+}
+
 /// Has the document of `root`, the root element of an SVG image, forget its renderings: what it shows changed.
 pub fn svg_image_forget_renderings(cx: impl OnMainThread, root: &NodeCell) {
     if let Some(host) = node(cx, root).document_core().style_engine_host() {

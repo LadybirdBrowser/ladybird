@@ -53,6 +53,8 @@ pub(crate) struct ImageElementState {
     current_fetch_id: Cell<u64>,
     pending_event: Cell<Option<PendingEvent>>,
     current_event_task_id: Cell<u64>,
+    /// Whether the current fetch ended without an image.
+    is_broken: Cell<bool>,
 }
 
 // SAFETY: Visits the image in place. The other fields hold no cells, as the delayer holds its document weakly.
@@ -66,6 +68,11 @@ unsafe impl Trace for ImageElementState {
 /// The shared resource request of the image that `image` shows, if it has one.
 pub(crate) fn resource_request(image: NodeRef) -> Option<SharedResourceRequestRef> {
     svg_image_state(image)?.image.resource_request()
+}
+
+/// Whether the state of the image request of `image`, an SVG image element, is broken.
+pub(crate) fn is_broken(image: NodeRef) -> bool {
+    svg_image_state(image).is_some_and(|state| state.is_broken.get())
 }
 
 pub(crate) fn finalize(image: NodeRef) {
@@ -138,6 +145,7 @@ fn abandon_the_current_fetch(main_thread: &mut MainThread<'_>, image: NodeRef, s
     //         element's image.
     state.current_fetch_id.set(state.current_fetch_id.get() + 1);
     state.load_event_delayer.replace(None);
+    state.is_broken.set(false);
     if state.image.resource_request().is_none() {
         return;
     }
@@ -163,6 +171,7 @@ fn fetch_the_document(main_thread: &mut MainThread<'_>, image: NodeRef, state: &
     state.image.set_resource_request(image, Some(resource_request));
     let fetch_id = state.current_fetch_id.get() + 1;
     state.current_fetch_id.set(fetch_id);
+    state.is_broken.set(false);
     record_replaced_content_input(main_thread, image);
     fetch_image(main_thread, image, resource_request, fetch_id);
 }
@@ -196,7 +205,10 @@ pub(crate) fn fetch_ended(
 
             fire_event_for_fetch(main_thread, image, state, fetch_id, FetchEvent::Load);
         }
-        ImageElementFetchEnd::Failed => fire_event_for_fetch(main_thread, image, state, fetch_id, FetchEvent::Error),
+        ImageElementFetchEnd::Failed => {
+            state.is_broken.set(true);
+            fire_event_for_fetch(main_thread, image, state, fetch_id, FetchEvent::Error);
+        }
         ImageElementFetchEnd::Stopped => drop(state.load_event_delayer.take()),
     }
 }
