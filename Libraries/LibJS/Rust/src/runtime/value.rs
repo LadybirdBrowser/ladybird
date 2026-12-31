@@ -24,7 +24,6 @@ use crate::layout::value::Value;
 use crate::layout_forward::heap_region_base;
 use crate::runtime::abstract_operations::{call, call_function_object};
 use crate::runtime::accessor::Accessor;
-use crate::runtime::array::Array;
 use crate::runtime::array_prototype;
 use crate::runtime::big_int::{BigInt, SignedBigInteger};
 use crate::runtime::big_int_algorithms::{self, CompareResult};
@@ -325,7 +324,7 @@ impl Value {
         let object = self.as_object();
 
         // 2. If argument is an Array exotic object, return true.
-        if object.is::<Array>() {
+        if object.is_array_exotic_object() {
             return Ok(true);
         }
 

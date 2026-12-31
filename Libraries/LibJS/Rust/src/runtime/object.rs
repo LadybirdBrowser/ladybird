@@ -5573,29 +5573,64 @@ impl Object {
                 .checked_add(values_size)
                 .is_some_and(|end| end <= source.indexed_packed_element_count())
         );
-        assert_ne!(self.indexed_storage_kind(), IndexedStorageKind::Dictionary);
-        assert!(values_size <= u32::MAX - self.indexed_array_like_size());
+        self.append_dense_elements(values_size, source.indexed_storage_kind(), |destination| {
+            // SAFETY: The range is allocated, and even in a self-append the destination starts past it.
+            unsafe {
+                core::ptr::copy_nonoverlapping(
+                    source.indexed_elements.get().add(start as usize),
+                    destination.as_mut_ptr(),
+                    destination.len(),
+                );
+            }
+        });
+    }
 
-        if values_size == 0 {
+    pub(crate) fn dense_elements_contain_objects(&self) -> bool {
+        // OPTIMIZATION: Without an early exit the compiler can check several tags at once.
+        // SAFETY: Reading the value tags cannot mutate the storage.
+        unsafe {
+            self.with_dense_elements(|values| values.iter().fold(false, |found, value| found | value.is_object()))
+        }
+    }
+
+    /// Append the present elements of dense storage, skipping holes.
+    pub(crate) fn append_present_elements(&self, source: &Object) {
+        let count = source.indexed_real_size() as u32;
+        self.append_dense_elements(count, IndexedStorageKind::Packed, |destination| {
+            // SAFETY: Even in a self-append, the destination starts past the old elements.
+            unsafe {
+                source.with_dense_elements(|values| {
+                    if values.len() == destination.len() {
+                        destination.copy_from_slice(values);
+                    } else {
+                        let present = values.iter().filter(|value| !value.is_empty());
+                        for (slot, &value) in destination.iter_mut().zip(present) {
+                            *slot = value;
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    fn append_dense_elements(&self, count: u32, kind: IndexedStorageKind, copy: impl FnOnce(&mut [Value])) {
+        if count == 0 {
             return;
         }
-
+        assert_ne!(self.indexed_storage_kind(), IndexedStorageKind::Dictionary);
         let old_size = self.indexed_array_like_size();
-        let new_size = old_size + values_size;
+        let new_size = old_size.checked_add(count).expect("the new length fits in u32");
         self.ensure_indexed_elements(new_size);
 
-        // SAFETY: The source range is within its allocated elements and the destination has room
-        // for the whole range. Even for a self-append the destination starts past the source.
+        // SAFETY: The new slots are allocated and initialized. The copies above
+        // run no user code, cannot collect and do not resize the array.
         unsafe {
-            core::ptr::copy_nonoverlapping(
-                source.indexed_elements.get().add(start as usize),
-                self.indexed_elements.get().add(old_size as usize),
-                values_size as usize,
-            );
-            value_storage::remember_range(self.indexed_elements.get().add(old_size as usize), values_size as usize);
+            let start = self.indexed_elements.get().add(old_size as usize);
+            copy(ak::slice_from_raw_parts_mut(start, count as usize));
+            value_storage::remember_range(start, count as usize);
         }
         if self.indexed_storage_kind() != IndexedStorageKind::Holey {
-            self.indexed_storage_kind.set(source.indexed_storage_kind());
+            self.indexed_storage_kind.set(kind);
         }
         self.set_indexed_array_like_size_field(new_size);
     }
