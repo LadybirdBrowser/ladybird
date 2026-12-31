@@ -8486,6 +8486,7 @@ fn snap_animated_border_width(
             | prop::BORDER_RIGHT_WIDTH
             | prop::BORDER_TOP_WIDTH
             | prop::COLUMN_RULE_WIDTH
+            | prop::OUTLINE_OFFSET
             | prop::OUTLINE_WIDTH
             | prop::ROW_RULE_WIDTH
     ) || device_pixels_per_css_pixel <= 0.0
@@ -8522,7 +8523,7 @@ fn snap_animated_line_width(value: RetainedStyleValueData, device_pixels_per_css
             )))
         }
         Some(StyleValueData::Length { value: length, unit })
-            if *unit == crate::css::style_compute::px_length_unit() && *length >= 0.0 =>
+            if *unit == crate::css::style_compute::px_length_unit() =>
         {
             let snapped = crate::css::style_compute::snap_a_length_as_a_border_width(
                 device_pixels_per_css_pixel,

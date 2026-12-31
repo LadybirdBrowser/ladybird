@@ -841,11 +841,18 @@ fn compute_line_width_list(
 // https://drafts.csswg.org/css-backgrounds/#compute-a-border-width
 pub(crate) fn snap_a_length_as_a_border_width(device_pixels_per_css_pixel: f64, length: CssPixels) -> CssPixels {
     // 1. Assert: len is non-negative.
-    // NB: The caller guarantees this; negative widths are invalid at parse time.
+    // NB: Only outline-offset can be negative, whose magnitude snaps.
+    if length < CssPixels::default() {
+        return -snap_a_length_as_a_border_width(device_pixels_per_css_pixel, -length);
+    }
 
     // 2. If len is an integer number of device pixels, do nothing.
     let device_pixels = length.to_double() * device_pixels_per_css_pixel;
-    if device_pixels == device_pixels.trunc() {
+    // NB: A length that is already snapped can be a little off that integer, as layout units can't represent it exactly.
+    let nearest_integer = device_pixels.round();
+    if device_pixels == nearest_integer
+        || length == CssPixels::nearest_value_for(nearest_integer / device_pixels_per_css_pixel)
+    {
         return length;
     }
 
@@ -2705,6 +2712,7 @@ pub(crate) unsafe fn drive_property_computation(
                     | prop::BORDER_LEFT_WIDTH
                     | prop::BORDER_RIGHT_WIDTH
                     | prop::BORDER_TOP_WIDTH
+                    | prop::OUTLINE_OFFSET
                     | prop::OUTLINE_WIDTH
                     | prop::COLUMN_RULE_WIDTH
                     | prop::ROW_RULE_WIDTH,
@@ -2723,6 +2731,7 @@ pub(crate) unsafe fn drive_property_computation(
                     | prop::BORDER_LEFT_WIDTH
                     | prop::BORDER_RIGHT_WIDTH
                     | prop::BORDER_TOP_WIDTH
+                    | prop::OUTLINE_OFFSET
                     | prop::OUTLINE_WIDTH
                     | prop::COLUMN_RULE_WIDTH
                     | prop::ROW_RULE_WIDTH,
