@@ -26,6 +26,7 @@ use super::range::{RangeCell, range_boundary_points};
 use super::slots::assign_slottables_of_document_if_needed;
 use crate::html::text_control::{self, SelectionSource};
 use crate::layout::script_entries;
+use crate::selection::changes;
 use crate::selection::core::{get_selection, remove_all_ranges_of, selection_range_of};
 use crate::stage::{MainThread, OnMainThread};
 
@@ -241,6 +242,6 @@ pub fn window_find(cx: impl OnMainThread, document: &NodeCell, query: &[u16]) ->
 
     let result = selection.set_base_and_extent(&mut main_thread, found.start, found.end);
     assert!(result.is_ok(), "a match is in its nodes");
-    hooks::selection_moved_by_user(&mut main_thread, document, false);
+    changes::selection_moved_by_user(&mut main_thread, document, false);
     true
 }

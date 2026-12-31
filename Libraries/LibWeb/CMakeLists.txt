@@ -50,7 +50,6 @@ set(SOURCES
     DOM/Node.cpp
     DOM/NodeIdentity.cpp
     DOM/NodeObjects.cpp
-    DOM/Position.cpp
     DOM/QualifiedName.cpp
     DOM/Range.cpp
     DOM/RootedNodeList.cpp

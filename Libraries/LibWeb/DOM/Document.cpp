@@ -59,7 +59,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/XMLDocument.h>
@@ -549,7 +548,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
         m_layout_node_arena->visit_edges(visitor);
 
     visitor.visit(m_devtools_console);
-    visitor.visit(m_previously_repainted_cursor_position);
 }
 
 bool Document::content_blocking_enabled() const
@@ -595,14 +593,6 @@ GC::Ptr<Selection::Selection> Document::get_selection() const
     if (!browsing_context())
         return {};
     return m_document_core.selection;
-}
-
-void Document::note_selection_changed()
-{
-    m_document_core.highlight_flags |= RustFFI::DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE;
-    request_frame_for_pending_repaint();
-    if (editing_follows_caret())
-        web_page_did_change_selection(*this);
 }
 
 void Document::update_highlight_states_if_needed(Layout::BegunRead const& read)
@@ -2336,72 +2326,21 @@ void Document::set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclara
     set_loading_flag(RustFFI::DocumentLoadingFlag::AllowDeclarativeShadowRoots, allow == HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
 }
 
-GC::Ptr<DOM::Position> Document::cursor_position() const
-{
-    auto const focused_area = this->focused_area();
-    if (!focused_area)
-        return nullptr;
-
-    Optional<HTML::FormAssociatedTextControlElement const&> target {};
-    if (auto const* input_element = as_if<HTML::HTMLInputElement>(*focused_area)) {
-        // Some types of <input> tags shouldn't have a cursor, like buttons
-        if (!HTML::input_has_type_fact(*input_element, RustFFI::INPUT_FACT_HAS_SELECTABLE_TEXT))
-            return nullptr;
-        target = *input_element;
-    } else if (auto const* text_area_element = as_if<HTML::HTMLTextAreaElement>(*focused_area)) {
-        target = *text_area_element;
-    }
-
-    if (target.has_value())
-        return HTML::text_control_cursor_position(*target);
-
-    if (focused_area->is_editable_or_editing_host())
-        return selection_object()->cursor_position();
-
-    return nullptr;
-}
-
+// Returns the bounds of the current text caret in CSS pixels, relative to the viewport of the page.
 Optional<CSSPixelRect> Document::current_caret_rect()
 {
-    Layout::ForcedReadScope read { *this };
-    // Returns the bounds of the current text caret in viewport-relative CSS pixels. Used to position platform overlays
-    // such as the IME candidate window. Returns nothing when no editable element is focused or when layout isn't ready.
-    auto position = cursor_position();
-    if (!position)
-        return {};
-
-    update_layout(UpdateLayoutReason::InputCaretRect);
-
-    auto caret = Painting::caret_at_position(read, *position, Painting::viewport_mapping(*this));
-    if (!caret.found)
+    CSSPixelRect rect;
+    if (!RustFFI::rust_dom_document_caret_rect(this, &rect))
         return {};
     // Map through any containing navigables to the local page viewport.
     if (auto navigable = this->navigable())
-        return navigable->to_page_rect(caret.viewport_rect);
-    return caret.viewport_rect;
+        return navigable->to_page_rect(rect);
+    return rect;
 }
 
 void Document::reset_cursor_blink_cycle()
 {
     m_document_core.cursor_blink_cycle_start_time_ns = MonotonicTime::now().nanoseconds();
-}
-
-void Document::set_cursor_position_needs_repaint()
-{
-    // The render state finds the node's box as it applies the repaint.
-    auto repaint_position = [](DOM::Position& position) {
-        position.node()->set_needs_repaint(InvalidateDisplayList::PaintCommands);
-    };
-
-    auto position = cursor_position();
-
-    // NB: Also repaint the node the cursor moved away from, so the old caret disappears.
-    if (m_previously_repainted_cursor_position && (!position || m_previously_repainted_cursor_position->node() != position->node()))
-        repaint_position(*m_previously_repainted_cursor_position);
-    m_previously_repainted_cursor_position = position;
-
-    if (position)
-        repaint_position(*position);
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#doc-container-document

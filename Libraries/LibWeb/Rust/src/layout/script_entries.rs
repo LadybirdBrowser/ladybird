@@ -262,21 +262,20 @@ pub(crate) fn text_visual_lines(arena: &PaintSource<'_>, primary: NodeSlotId) ->
         .collect()
 }
 
-/// A caret position as the host names it: `offset` in the DOM text whose layout node is `node`, or, where `node` is the
+/// A caret position as the DOM names it: `offset` in the DOM text whose layout node is `node`, or, where `node` is the
 /// box of an element, the position between the children of the element whose boxes are `child_before` and
 /// `child_after` (`NodeSlotId::INVALID` for none), where the DOM text of `child_before` is `child_before_length` long.
-#[repr(C)]
 #[derive(Clone, Copy)]
-pub struct FfiCaretPosition {
-    pub node: NodeSlotId,
-    pub offset: usize,
-    pub downstream: bool,
-    pub child_before: NodeSlotId,
-    pub child_before_length: usize,
-    pub child_after: NodeSlotId,
+pub(crate) struct CaretPositionInLayout {
+    pub(crate) node: NodeSlotId,
+    pub(crate) offset: usize,
+    pub(crate) downstream: bool,
+    pub(crate) child_before: NodeSlotId,
+    pub(crate) child_before_length: usize,
+    pub(crate) child_after: NodeSlotId,
 }
 
-impl FfiCaretPosition {
+impl CaretPositionInLayout {
     /// The caret positions the position can take, in the order to try them.
     pub(crate) fn candidates(&self, arena: &impl PaintRead) -> impl Iterator<Item = CaretPosition> {
         let is_text = arena
@@ -304,45 +303,28 @@ impl FfiCaretPosition {
 }
 
 /// The caret layout gives a position, on the page and in the layout viewport.
-#[repr(C)]
-pub struct FfiCaret {
-    pub found: bool,
-    pub paint: FfiCaretPaintKind,
-    pub block: NodeSlotId,
-    pub owner: NodeSlotId,
-    pub rect: FfiCssPixelRect,
-    pub viewport_rect: FfiCssPixelRect,
-    pub style_source: NodeSlotId,
+pub(crate) struct Caret {
+    pub(crate) paint: FfiCaretPaintKind,
+    pub(crate) block: NodeSlotId,
+    pub(crate) owner: NodeSlotId,
+    pub(crate) rect: CssPixelRect,
+    pub(crate) viewport_rect: CssPixelRect,
+    pub(crate) style_source: NodeSlotId,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_caret(
+pub(crate) fn caret_in_layout(
     host: &DocumentHost,
-    position: FfiCaretPosition,
-    viewport_mapping: FfiViewportMapping<'_>,
-    out: &mut FfiCaret,
-) {
-    let viewport_mapping = viewport_mapping.resolve();
-    *out = read_rows(host, |arena| {
+    position: CaretPositionInLayout,
+    viewport_mapping: &ResolvedViewportMapping,
+) -> Option<Caret> {
+    read_rows(host, |arena| {
         let cursor = InlineCursor::new(arena);
-        let Some(caret) = position
+        let caret = position
             .candidates(arena)
-            .find_map(|candidate| cursor.caret_rect(candidate))
-        else {
-            return FfiCaret {
-                found: false,
-                paint: FfiCaretPaintKind::None,
-                block: NodeSlotId::INVALID,
-                owner: NodeSlotId::INVALID,
-                rect: FfiCssPixelRect::default(),
-                viewport_rect: FfiCssPixelRect::default(),
-                style_source: NodeSlotId::INVALID,
-            };
-        };
+            .find_map(|candidate| cursor.caret_rect(candidate))?;
         // A box with no line content around the caret paints the caret itself.
         let at_start_of_box = caret.owner == caret.node;
-        FfiCaret {
-            found: true,
+        Some(Caret {
             paint: if at_start_of_box && crate::painting::node_painting::is_fragmented_inline(arena, caret.owner) {
                 FfiCaretPaintKind::EmptyInline
             } else {
@@ -352,20 +334,17 @@ pub extern "C" fn layout_script_caret(
             owner: crate::painting::fragment_ownership::nearest_self_painting_inline_box(arena, caret.node)
                 .filter(|_| !at_start_of_box)
                 .unwrap_or(NodeSlotId::INVALID),
-            rect: caret.rect.on_page().into(),
-            viewport_rect: viewport_mapping
-                .mapping()
-                .line_content_rect_to_viewport(
-                    arena,
-                    caret.owner,
-                    caret.node,
-                    caret.rect,
-                    ViewportSpace::LayoutViewport,
-                )
-                .into(),
+            rect: caret.rect.on_page(),
+            viewport_rect: viewport_mapping.mapping().line_content_rect_to_viewport(
+                arena,
+                caret.owner,
+                caret.node,
+                caret.rect,
+                ViewportSpace::LayoutViewport,
+            ),
             style_source: caret.style_source,
-        }
-    });
+        })
+    })
 }
 
 /// Where the viewport of the document that the navigable container in `slot` shows lies, which has `natural_size`.

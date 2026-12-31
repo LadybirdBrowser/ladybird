@@ -331,14 +331,6 @@ impl PageState {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_did_change_selection(document: &LentCppCell<cpp_class::Document>) {
-    let document = CppDocument::from_lent(document);
-    let vm = Vm::of_this_thread();
-    let tasks = document_editing::did_change_document_selection(on_main_thread(vm), document.cell());
-    queue_editing_tasks(vm, &document, tasks);
-}
-
 /// Tells the spellchecker and the writing suggestions that focus moved to the node, or away. The services are
 /// EDITING_SERVICE_* flags.
 #[unsafe(no_mangle)]

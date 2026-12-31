@@ -54,6 +54,7 @@ use super::pseudo_element::PseudoElementsField;
 use super::top_layer::TopLayerField;
 use super::trace::WrappableMember;
 use super::view_transition_tree::ViewTransitionField;
+use super::weak_node::WeakNode;
 use crate::css::scroll_state::DocumentScrollStateField;
 use crate::css::style::element_parts::PartNamesField;
 use crate::dom::inspector_overlays::InspectorOverlaysField;
@@ -217,6 +218,8 @@ pub(crate) struct RarerExtras {
     pub(crate) speculative_fetch_urls: SpeculativeFetchUrlsField,
     /// What follows a document, see html/document_followers.rs.
     pub(crate) document_followers: DocumentFollowersField,
+    /// The node that a document last repainted its cursor in.
+    pub(super) last_repainted_cursor_node: Cell<Option<WeakNode>>,
     /// The frames of marquees that the next rendering update of a document runs.
     pub(crate) pending_marquee_frames: PendingMarqueeFrames,
     /// What the developer tools have a document paint over its boxes.

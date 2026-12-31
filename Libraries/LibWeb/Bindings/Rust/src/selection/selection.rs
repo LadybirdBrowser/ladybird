@@ -538,9 +538,3 @@ pub extern "C" fn web_selection_collapse(selection: &InterfaceCell, node: &NodeC
         unreachable!("the offset is in the node");
     }
 }
-
-/// The TextAffinity of the focus of the selection.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_selection_focus_affinity(selection: &InterfaceCell) -> u8 {
-    selection.implementation::<Selection>().core.focus_affinity()
-}

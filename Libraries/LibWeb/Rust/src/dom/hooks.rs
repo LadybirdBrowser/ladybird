@@ -113,7 +113,6 @@ pub struct DomHooks {
     pub tell_pointers_of_removal: extern "C" fn(old_parent: RawNodeRef),
     pub document_element_leaves: extern "C" fn(document: RawNodeRef),
     pub throw_not_supported_error: extern "C" fn(exception: &mut HookException, message: ak::Span<'_, u8>),
-    pub selected_range_changed: extern "C" fn(document: RawNodeRef),
     pub update_primary_selection: extern "C" fn(document: RawNodeRef),
     pub request_frame_for_pending_repaint: extern "C" fn(document: RawNodeRef),
     pub create_range: extern "C" fn(
@@ -141,12 +140,6 @@ pub struct DomHooks {
         value: usize,
         verified_value: &mut usize,
     ) -> bool,
-    pub selection_range_changed: unsafe extern "C" fn(
-        document: RawNodeRef,
-        old_range: Option<NonNull<RangeCell>>,
-        new_range: Option<NonNull<RangeCell>>,
-    ),
-    pub selection_moved_by_user: extern "C" fn(document: RawNodeRef, reset_cursor_blink_cycle: bool),
     pub style_engine_staged_first_input: extern "C" fn(document: RawNodeRef),
     /// Destroys the exception that the slot holds, which nothing rethrew. Runs no script.
     pub drop_hook_exception: extern "C" fn(exception: &mut HookException),
@@ -176,8 +169,6 @@ pub struct EditingHooks {
     pub editing_history_state_changed: extern "C" fn(document: RawNodeRef, can_undo: bool, can_redo: bool),
     pub set_inline_style_property: unsafe extern "C" fn(element: RawNodeRef, property: u16, value: usize),
     pub did_make_user_edit: extern "C" fn(document: RawNodeRef),
-    /// See [`finish_editing_command`].
-    pub scroll_selection_focus_into_view: extern "C" fn(document: RawNodeRef),
     pub writing_suggestion_changed: extern "C" fn(text: RawNodeRef),
     pub can_draw_writing_suggestion_at: extern "C" fn(text: RawNodeRef) -> bool,
 }
@@ -373,8 +364,6 @@ pub(crate) fn format_date_time_parts(
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextControlStep {
-    /// Lays out the document of the target, and scrolls the cursor of the target into view in the target only.
-    ScrollCursorIntoView,
     /// Answers whether the cursor of the target scrolls into view as the user changes its selection, which it doesn't
     /// while the user selects with the mouse.
     UserSelectionScrollsCursorIntoView,
@@ -798,15 +787,6 @@ pub(crate) fn tell_pointers_of_removal(main_thread: &mut MainThread<'_>, old_par
     }
 }
 
-/// Tells `document` that the boundary points of the range of its selection changed.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn selected_range_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    (hooks(main_thread).selected_range_changed)(document);
-    crate::dom::element_visibility::update_relevance_to_the_user_of_selection(main_thread, document, None);
-}
-
 /// Has the page of `document` update the primary selection to the text selected in its focused navigable.
 ///
 /// Can run layout. Runs no script, and leaves the tree as it is.
@@ -836,38 +816,6 @@ pub(crate) fn create_range(
     end_offset: u32,
 ) -> NonNull<RangeCell> {
     (hooks(main_thread).create_range)(start_node, start_offset, end_node, end_offset)
-}
-
-/// Tells the rest of the engine that the range of the selection of `document` changed from `old_range` to `new_range`,
-/// either of which may be none: the old range is no longer the selection's, and the new one is. This invalidates the
-/// painted selection, schedules a selectionchange event, unsets the state and value overrides where a boundary point
-/// changed, ends typing coalescence in the editing history, and focuses an editing host that the new range starts in.
-///
-/// Allocates, and can run script, as focusing an editing host fires events.
-#[inline]
-pub(crate) fn selection_range_changed(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    old_range: Option<NonNull<RangeCell>>,
-    new_range: Option<NonNull<RangeCell>>,
-) {
-    // SAFETY: The callback is called on the main thread with a live document and live ranges, which the caller keeps
-    //         alive.
-    unsafe { (hooks(main_thread).selection_range_changed)(document, old_range, new_range) }
-}
-
-/// Tells the rest of the engine that the user moved or extended the selection of `document`: it restarts the blinking
-/// of the cursor where `reset_cursor_blink_cycle` holds, repaints the cursor, and scrolls the focus of the selection
-/// into view.
-///
-/// Brings layout up to date. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn selection_moved_by_user(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    reset_cursor_blink_cycle: bool,
-) {
-    (hooks(main_thread).selection_moved_by_user)(document, reset_cursor_blink_cycle);
 }
 
 /// Has C++ allocate the rare data of `node`, which holds its registered observer list.
@@ -1127,7 +1075,7 @@ pub(crate) fn did_make_user_edit(main_thread: &mut MainThread<'_>, document: Nod
 #[inline]
 pub(crate) fn finish_editing_command(main_thread: &mut MainThread<'_>, document: NodeRef, tasks: u8) {
     queue_editing_tasks(document, tasks);
-    (hooks(main_thread).editing.scroll_selection_focus_into_view)(document);
+    crate::dom::text_cursor::scroll_selection_focus_into_view(main_thread, document);
 }
 
 /// Tells the document of `text` that the writing suggestion that shows left or entered `text`: Layout of the node's

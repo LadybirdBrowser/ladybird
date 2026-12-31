@@ -1076,7 +1076,7 @@ pub struct DocumentCore {
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#unload-counter
     unload_counter: Cell<u32>,
     /// When the cursor last restarted its blink cycle, in nanoseconds of the monotonic clock.
-    cursor_blink_cycle_start_time_ns: Cell<i64>,
+    pub(super) cursor_blink_cycle_start_time_ns: Cell<i64>,
     /// The tree positions of the document's elements, see element_tree_positions.rs.
     #[gc(untraced = "the positions hold no cells")]
     element_tree_positions: ElementTreePositionsField,

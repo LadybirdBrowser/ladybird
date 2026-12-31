@@ -77,6 +77,7 @@ use crate::selection::caret_navigation::{
     CharacterArrowStep, SelectionAlteration, SelectionDirection, SelectionGranularity, character_arrow_origin,
     character_arrow_step, grapheme_boundary, selection_runs_opposite,
 };
+use crate::selection::changes;
 use crate::selection::core::{BoundaryPoint, get_selection};
 use crate::selection::modifier::{
     collapsed_deletion_target, modify, move_editing_host_cursor, select_all_in_editing_host,
@@ -2897,7 +2898,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
                     CharacterArrowStep::Position { node, offset, upstream } => {
                         target.set_selection_anchor(self.main_thread, node, offset, upstream);
                         if !target.is_text_control() {
-                            hooks::selection_moved_by_user(self.main_thread, document, false);
+                            changes::selection_moved_by_user(self.main_thread, document, false);
                         }
                         return EventResult::Handled;
                     }

@@ -1,0 +1,3 @@
+End scrolls the text: true
+Selection: 0 to 67, backward
+Shift+Home scrolls back to the start: true

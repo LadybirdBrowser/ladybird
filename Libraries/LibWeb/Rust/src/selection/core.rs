@@ -104,7 +104,7 @@ pub struct SelectionCore {
     #[gc(untraced)]
     direction: Cell<SelectionDirection>,
 
-    // NB: Which visual line the focus renders on when it sits at a soft wrap boundary, a TextAffinity. Every change of
+    // NB: Which visual line the focus renders on when it sits at a soft wrap boundary, a TEXT_AFFINITY_*. Every change of
     //     the range resets it to Downstream, and caret navigation sets it after moving.
     #[gc(untraced)]
     focus_affinity: Cell<u8>,
@@ -236,7 +236,7 @@ impl SelectionCore {
         self.direction.get()
     }
 
-    /// The TextAffinity of the focus.
+    /// The TEXT_AFFINITY_* of the focus.
     pub fn focus_affinity(&self) -> u8 {
         self.focus_affinity.get()
     }
@@ -397,7 +397,8 @@ impl SelectionCore {
         self.preferred_inline_coordinate.set(None);
 
         // NB: The old range stays alive on the stack, where the conservative scan finds it.
-        hooks::selection_range_changed(main_thread, self.document(), old_range, range);
+        // SAFETY: See above.
+        unsafe { super::changes::selection_range_changed(main_thread, self.document(), old_range, range) };
 
         crate::dom::element_visibility::update_relevance_to_the_user_of_selection(
             main_thread,

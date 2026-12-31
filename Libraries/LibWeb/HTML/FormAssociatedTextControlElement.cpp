@@ -8,7 +8,6 @@
  */
 
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Position.h>
 #include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -16,12 +15,9 @@
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/Scrolling.h>
-#include <LibWeb/TextAffinity.h>
 #include <LibWebCommon/Bindings/CSS.h>
 
 namespace Web::HTML {
-
-static_assert(to_underlying(TextAffinity::Downstream) == DOM::RustFFI::TEXT_AFFINITY_DOWNSTREAM);
 
 DOM::RustFFI::TextControlCore& text_control_core(FormAssociatedTextControlElement const& text_control)
 {
@@ -31,11 +27,6 @@ DOM::RustFFI::TextControlCore& text_control_core(FormAssociatedTextControlElemen
 Utf16String text_control_relevant_value(FormAssociatedTextControlElement const& text_control)
 {
     return Utf16String::adopt_raw(DOM::RustFFI::rust_html_text_control_relevant_value(&text_control));
-}
-
-GC::Ptr<DOM::Text> text_control_text_node(FormAssociatedTextControlElement const& text_control)
-{
-    return static_cast<DOM::Text*>(text_control_core(text_control).text_node.ptr());
 }
 
 TextControlSelection text_control_selection(FormAssociatedTextControlElement const& text_control)
@@ -57,17 +48,6 @@ bool text_control_selection_applies(FormAssociatedTextControlElement const& text
 void text_control_set_the_selection_range(FormAssociatedTextControlElement& text_control, Optional<WebIDL::UnsignedLong> start, Optional<WebIDL::UnsignedLong> end, SelectionDirection direction, DOM::RustFFI::SelectionSource source)
 {
     DOM::RustFFI::rust_html_text_control_set_the_selection_range(&text_control, start.has_value(), start.value_or(0), end.has_value(), end.value_or(0), to_underlying(direction), source);
-}
-
-GC::Ptr<DOM::Position> text_control_cursor_position(FormAssociatedTextControlElement const& text_control)
-{
-    auto text_node = text_control_text_node(text_control);
-    if (!text_node)
-        return nullptr;
-    auto const& core = text_control_core(text_control);
-    if (core.selection_start != core.selection_end)
-        return nullptr;
-    return DOM::Position::create(*text_node, core.selection_start, static_cast<TextAffinity>(core.selection_end_affinity));
 }
 
 static bool supports_accessible_text_ranges(FormAssociatedTextControlElement const& text_control)
@@ -92,31 +72,10 @@ bool can_edit_accessible_text(FormAssociatedTextControlElement const& text_contr
         && text_control.get_attribute("aria-readonly"_utf16_fly_string).value_or({}) != "true"sv;
 }
 
-static void scroll_cursor_into_view(FormAssociatedTextControlElement& text_control)
-{
-    Layout::ForcedReadScope read { text_control.document() };
-    text_control.document().update_layout(DOM::UpdateLayoutReason::ScrollCursorIntoView);
-
-    auto text_node = text_control_text_node(text_control);
-    if (!text_node)
-        return;
-
-    // https://drafts.csswg.org/css-ui-4/#input-rules
-    // * The content is clipped in the block direction to the padding edge
-    auto scroll_block_direction = text_control.is_html_input_element()
-        ? Painting::ScrollBlockDirection::No
-        : Painting::ScrollBlockDirection::Yes;
-    auto const& core = text_control_core(text_control);
-    Painting::scroll_text_offset_into_view(read, *text_node, core.selection_end, static_cast<TextAffinity>(core.selection_end_affinity), scroll_block_direction);
-}
-
 bool run_text_control_step(FormAssociatedTextControlElement& text_control, DOM::RustFFI::TextControlStep step)
 {
     auto& document = text_control.document();
     switch (step) {
-    case DOM::RustFFI::TextControlStep::ScrollCursorIntoView:
-        scroll_cursor_into_view(text_control);
-        return false;
     case DOM::RustFFI::TextControlStep::UserSelectionScrollsCursorIntoView: {
         auto navigable = text_control.navigable();
         return navigable && !navigable->event_handler().is_handling_mouse_selection();

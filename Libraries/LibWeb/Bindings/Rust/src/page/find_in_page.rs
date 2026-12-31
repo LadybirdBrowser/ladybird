@@ -708,9 +708,9 @@ pub extern "C" fn web_page_find_in_page_continue(page: PageStateRef, step: FindI
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_find_in_page_clear_active_match(page: PageStateRef) {
-    if let Some(session) = session_if_any(page) {
+/// Has the search of the page of `document`, if there is one, have no active match.
+pub(super) fn clear_active_match(document: &CppDocument) {
+    if let Some(session) = session_if_any(PageState::of_document(document)) {
         session.set_active_match(None);
     }
 }

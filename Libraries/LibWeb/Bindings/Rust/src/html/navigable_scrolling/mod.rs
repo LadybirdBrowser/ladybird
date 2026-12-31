@@ -101,6 +101,14 @@ pub(crate) const HOOKS: ScrollHooks = ScrollHooks {
         scroll_into_view::scroll_into_view(target, ScrollBehavior::Auto, block, inline, scroll_mode);
     },
     scroll_caret_into_view: scroll_into_view::scroll_caret_into_view,
+    jump_to_scroll_offset: |document, id, offset| {
+        if let Some(scrolling) = scrolling_of_document(document)
+            && let Some(scrolling_box) = ScrollBox::of(on_main_thread(), document, id, ScrollBoxLookup::Layout)
+        {
+            let _call_in = scrolling.call_in();
+            scrolling.set_scroll_offset(scrolling_box, offset, CompositorScrollRequest::ProgrammaticJump);
+        }
+    },
     perform_a_scroll: perform_a_scroll_of_element,
     scroll_window: |window, x, y, behavior, relative_displacement, promise| {
         window_scroll::scroll(

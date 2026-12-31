@@ -36,6 +36,7 @@ use crate::dom::selectionchange_event_dispatching::schedule_a_selectionchange_ev
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
+use crate::dom::text_cursor::scroll_text_offset_into_view;
 use crate::editing::document_editing;
 use crate::editing::history;
 use crate::html::data_list_suggestions::{accepts_multiple_email_addresses, show_data_list_suggestions};
@@ -137,7 +138,7 @@ pub const SELECTION_DIRECTION_FORWARD: u8 = 0;
 pub const SELECTION_DIRECTION_BACKWARD: u8 = 1;
 pub const SELECTION_DIRECTION_NONE: u8 = 2;
 
-/// The affinity of a selection end that renders on the edge of the text that follows it, as C++'s TextAffinity has it.
+/// The affinity of a selection end that renders on the edge of the text that follows it.
 pub const TEXT_AFFINITY_DOWNSTREAM: u8 = 0;
 
 pub(crate) const TEXT_CONTROL_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET;
@@ -396,7 +397,20 @@ fn is_focused(text_control: NodeRef) -> bool {
 /// Scrolls the cursor of `text_control` into view in the text control only.
 fn scroll_cursor_into_view(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
     text_control_core(&text_control).set(TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL, false);
-    hooks::text_control_step(main_thread, text_control, TextControlStep::ScrollCursorIntoView);
+    let Some(text_node) = text_node(&text_control) else {
+        return;
+    };
+    let core = text_control_core(&text_control);
+    // https://drafts.csswg.org/css-ui-4/#input-rules
+    // * The content is clipped in the block direction to the padding edge
+    let scroll_block_axis = !text_control.class_id().is_a(NodeClassId::HTMLInputElement);
+    scroll_text_offset_into_view(
+        main_thread,
+        text_node,
+        core.selection_end.get(),
+        core.selection_end_affinity.get() == TEXT_AFFINITY_DOWNSTREAM,
+        scroll_block_axis,
+    );
 }
 
 // INTEROP: Other engines also bring the cursor into view in the scrolling boxes around the text control when the user
