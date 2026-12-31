@@ -636,7 +636,7 @@ impl<'a> GraphBuilder<'a, '_> {
             self.write(dst, result)?;
             return Ok(Flow::Continue);
         }
-        let code_unit = self.string_code_unit(&mut slow_paths, string, index, character == StringCharacter::At);
+        let code_unit = self.string_code_unit(&mut slow_paths, string, index, Some(character));
         let result = match character {
             StringCharacter::CodeUnit => self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged)),
             StringCharacter::String | StringCharacter::At => self.character_string(&mut slow_paths, code_unit),
@@ -718,6 +718,35 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Flow::Continue)
     }
 
+    /// Return the known result of an out-of-range call without repeating
+    /// the builtin and receiver checks in the runtime. Keyed loads can
+    /// find inherited properties, so they still need the slow path.
+    fn string_index(
+        &mut self,
+        slow_paths: &mut SlowPaths<'a>,
+        index: NodeId,
+        length: NodeId,
+        method: Option<StringCharacter>,
+    ) -> NodeId {
+        use crate::ir::value;
+        let condition = BranchCondition::IndexInBounds;
+        let inputs = &[index, length];
+        let outside = match method {
+            Some(StringCharacter::At | StringCharacter::CodePoint) => value::UNDEFINED,
+            Some(StringCharacter::String) if self.runtime.layout.empty_string != 0 => self.runtime.layout.empty_string,
+            // NB: Preserve the integer result of an in-bounds character scan
+            //     until this site has taken a slow path.
+            Some(StringCharacter::CodeUnit) if !self.may_speculate(ExitKind::SlowPath) => value::CANONICAL_NAN,
+            _ => return self.branch_to_slow_path(slow_paths, condition, inputs, true),
+        };
+        let (inside, out_of_bounds) = self.branch_with_cold_side(condition, inputs, true);
+        self.block = out_of_bounds;
+        let result = self.constant(outside);
+        self.end_hot_path(slow_paths, &[result]);
+        self.block = inside;
+        self.refine(condition, true, inputs)
+    }
+
     /// Branch to a helper for deferred strings after checking the index. Both paths
     /// return an int32 and neither runs user code, so that a scan can stay in JIT
     /// code even when its first read has to follow a rope or a repeated pattern.
@@ -725,7 +754,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[string], true);
         let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
         let length = self.int32_string_length(&mut slow_paths, address);
-        let index = self.branch_to_slow_path(&mut slow_paths, BranchCondition::IndexInBounds, &[index, length], true);
+        let index = self.string_index(&mut slow_paths, index, length, Some(StringCharacter::CodeUnit));
         let (hot, cold) = self.branch_with_cold_side(BranchCondition::ResolvedString, &[address], true);
 
         self.block = hot;
@@ -749,7 +778,7 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// The code point that starts at `index` of the tagged `string`, boxed, joined with the slow paths of `slow_paths`:
     /// the code unit there, or the code point of the surrogate pair that starts there. A lead surrogate that no trail
-    /// surrogate follows takes a slow path, like strings whose characters cannot be read and indices out of bounds.
+    /// surrogate follows takes a slow path, like strings whose characters cannot be read directly.
     fn string_code_point(&mut self, mut slow_paths: SlowPaths<'a>, string: NodeId, index: NodeId) -> NodeId {
         const SURROGATE_MASK: i32 = 0xFC00;
         const LEAD_SURROGATE: i32 = 0xD800;
@@ -761,7 +790,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
         let readable = self.branch_to_slow_path(&mut slow_paths, BranchCondition::ResolvedString, &[address], true);
         let length = self.int32_string_length(&mut slow_paths, address);
-        let index = self.branch_to_slow_path(&mut slow_paths, BranchCondition::IndexInBounds, &[index, length], true);
+        let index = self.string_index(&mut slow_paths, index, length, Some(StringCharacter::CodePoint));
         let code_unit = self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32));
         let mask = self.int32_constant(SURROGATE_MASK);
         let lead_surrogate = self.int32_constant(LEAD_SURROGATE);
@@ -805,22 +834,20 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     /// The code unit at `index`, a `Repr::Int32`, of the tagged `string`,
-    /// taking a slow path of `slow_paths` unless it is a string whose
-    /// characters can be read and the index is in its bounds. Where
-    /// `relative`, a negative index counts from the end of the string, like
-    /// `String.prototype.at` takes it.
+    /// for a String method or a keyed read. A negative index counts from
+    /// the end only for String.prototype.at.
     pub(super) fn string_code_unit(
         &mut self,
         slow_paths: &mut SlowPaths<'a>,
         string: NodeId,
         index: NodeId,
-        relative: bool,
+        method: Option<StringCharacter>,
     ) -> NodeId {
         let string = self.branch_to_slow_path(slow_paths, BranchCondition::String, &[string], true);
         let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
         let readable = self.branch_to_slow_path(slow_paths, BranchCondition::ResolvedString, &[address], true);
         let length = self.int32_string_length(slow_paths, address);
-        let index = if relative {
+        let index = if method == Some(StringCharacter::At) {
             // NB: The length where the index is negative (all of whose bits its sign makes), and 0 otherwise. The sum
             //     of a negative int32 and a length below 2^31 is an int32.
             let thirty_one = self.int32_constant(31);
@@ -834,7 +861,7 @@ impl<'a> GraphBuilder<'a, '_> {
         } else {
             index
         };
-        let index = self.branch_to_slow_path(slow_paths, BranchCondition::IndexInBounds, &[index, length], true);
+        let index = self.string_index(slow_paths, index, length, method);
         self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32))
     }
 

@@ -431,3 +431,35 @@ function readCharacter(string, index) {
 for (const string of ["\u0100\ud800\uffff\udfff😃éx", "Tokyo雪".repeat(256)]) {
     for (let i = 0; i < 2048; ++i) readCharacter(string, i % string.length);
 }
+
+// Character methods have fixed results out of bounds. A keyed load can
+// instead see an inherited property, even after warming up on characters.
+function outOfBounds(string, index) {
+    return [string.charAt(index), string.charCodeAt(index), string.codePointAt(index), string.at(index), string[index]];
+}
+for (let i = 0; i < 5000; ++i) {
+    const s = i & 1 ? "ab" : "😀";
+    const index = [0, 1, -1, 2, -3, 0x7fffffff, -0x80000000][i % 7];
+    const [character, unit, point, relative, property] = outOfBounds(s, index);
+    if (index >= 0 && index < 2) {
+        if (
+            character !== s[index] ||
+            relative !== character ||
+            unit !== s.charCodeAt(index) ||
+            point !== s.codePointAt(index) ||
+            property !== character
+        )
+            throw new Error("in range");
+    } else if (
+        character !== "" ||
+        !Number.isNaN(unit) ||
+        point !== undefined ||
+        relative !== (index === -1 ? s[1] : undefined) ||
+        property !== undefined
+    ) {
+        throw new Error("out of range");
+    }
+}
+String.prototype[2] = "inherited";
+console.log(outOfBounds("ab", 2).join(":"));
+delete String.prototype[2];
