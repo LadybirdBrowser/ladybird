@@ -466,37 +466,6 @@ impl ContextState {
     /// Samples the visual animations at `now`, for a frame that shows them as of then, and answers whether any of them
     /// took another value than at the sample before.
     pub fn advance_visual_animations(&mut self, now: MonotonicTime) -> bool {
-        let advance = self.scene.advance_visual_animations(now);
-        let animations_are_active = advance.some_animation_is_active;
-        // The main thread hovers what is under the pointer at rest again as a transform animation moves content under it,
-        // with the animation sampled at the frame's time, and once more as the content moves away. So does the clock lane
-        // of the frame, at its next tick, while the main thread runs a task.
-        let animated_content_is_under_pointer = animations_are_active
-            && self.pointer_position.is_some_and(|position| {
-                self.scene
-                    .visual_context_tree_for_compositing()
-                    .running_transform_animation_covers_point(
-                        now.nanoseconds(),
-                        position,
-                        self.scroll_state_snapshot.device_offsets(),
-                    )
-            });
-        if animated_content_is_under_pointer || self.animated_content_was_under_pointer {
-            self.host.post_to_web_content(
-                self.web_content_client_id,
-                compositor_web_content_client::messages::AnimatedContentMovedUnderPointer {
-                    context_id: self.context_id,
-                    frame_time_nanoseconds: now.nanoseconds(),
-                },
-            );
-            self.host.post_to_render_clock_of_web_content(
-                self.web_content_client_id,
-                render_clock_client::messages::PointerRestsOnMovingContent {
-                    context_id: self.context_id,
-                },
-            );
-        }
-        self.animated_content_was_under_pointer = animated_content_is_under_pointer;
-        advance.some_animation_took_another_value
+        self.scene.advance_visual_animations(now)
     }
 }

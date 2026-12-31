@@ -79,8 +79,7 @@ pub fn is_element_pointer_interactable(
 ) -> bool {
     // A pointer-interactable element is defined to be the first element, defined by the paint order found at the center
     // point of its rectangle that is inside the viewport, excluding the size of any rendered scrollbars.
-    pointer_input::hit_test(cx, document, center_point, None)
-        .is_some_and(|hit| hit.node == Some(NonNull::from(element)))
+    pointer_input::hit_test(cx, document, center_point).is_some_and(|hit| hit.node == Some(NonNull::from(element)))
 }
 
 /// https://w3c.github.io/webdriver/#dfn-keyboard-interactable

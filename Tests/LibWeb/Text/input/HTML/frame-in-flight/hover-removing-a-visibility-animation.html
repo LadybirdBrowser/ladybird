@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    #box { width: 100px; height: 100px; cursor: pointer; animation: hide 1000s infinite; }
+    @keyframes hide { from, to { visibility: hidden; } }
+</style>
+<div id="box"></div>
+<script>
+    asyncTest(async done => {
+        await whileLaneHovers(async time => {
+            const step = frameStepper(time);
+            const lines = [];
+            function log() {
+                lines.push(`animations ${box.getAnimations().length}, hovered ${box.matches(":hover")}, cursor ${internals.currentCursor()}`);
+            }
+            internals.mouseMove(50, 50);
+            await step();
+            log();
+            box.style.animation = "none";
+            await step();
+            log();
+            println(lines.join("\n"));
+        });
+        done();
+    });
+</script>

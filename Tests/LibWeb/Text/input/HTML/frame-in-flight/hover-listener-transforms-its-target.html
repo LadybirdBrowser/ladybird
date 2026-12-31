@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    div { position: absolute; top: 50px; width: 100px; height: 24px; }
+    #gradual { left: 200px; }
+</style>
+<div id="instant"></div><div id="gradual"></div>
+<script>
+    asyncTest(async done => {
+        await whileLaneHovers(async time => {
+            const lines = [];
+            const step = frameStepper(time);
+            for (const target of [instant, gradual]) {
+                const events = [];
+                let offset = 0;
+                let goal = 0;
+                let pending = false;
+                function move() {
+                    offset += Math.sign(goal - offset) * 0.5;
+                    target.style.transform = `translateY(-${offset}px)`;
+                    pending = offset !== goal;
+                    if (pending)
+                        requestAnimationFrame(move);
+                }
+                function moveTo(y) {
+                    goal = y;
+                    if (!pending && offset !== goal) {
+                        pending = true;
+                        requestAnimationFrame(move);
+                    }
+                }
+                target.onmouseenter = () => {
+                    events.push("enter");
+                    if (target === instant)
+                        target.style.transform = "translateY(-3px)";
+                    else
+                        moveTo(3);
+                };
+                target.onmouseleave = () => {
+                    events.push("leave");
+                    if (target === gradual)
+                        moveTo(0);
+                };
+                internals.mouseMove(target.offsetLeft + 50, 73);
+                for (let i = 0; i < 8; ++i)
+                    await step();
+                lines.push(`${target.id}: bottom ${target.getBoundingClientRect().bottom}, hovered ${target.matches(":hover")}, events ${events.join(" ")}`);
+            }
+            println(lines.join("\n"));
+        });
+        done();
+    });
+</script>

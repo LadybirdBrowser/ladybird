@@ -2441,11 +2441,11 @@ bool LocalNavigable::take_recording_in_flight_in(TakeIn take_in)
         return true;
     GC::Ref<DOM::Document> document = m_recording_in_flight->document;
     auto* host = document->render_host();
-    bool presented_other_scroll_offsets = false;
+    Layout::RustFFI::FfiPresentationChanges changes {};
     auto take_landing = [&] {
         return take_in == TakeIn::Wait
-            ? Layout::RustFFI::render_state_join_recording_in_flight(host, &presented_other_scroll_offsets)
-            : Layout::RustFFI::render_state_take_finished_recording_in(host, &presented_other_scroll_offsets);
+            ? Layout::RustFFI::render_state_join_recording_in_flight(host, &changes)
+            : Layout::RustFFI::render_state_take_finished_recording_in(host, &changes);
     };
     auto landing = take_landing();
     // A frame whose recording renders SVG images waits for the main thread to render them, and flies again with them.
@@ -2463,13 +2463,13 @@ bool LocalNavigable::take_recording_in_flight_in(TakeIn take_in)
         return false;
     auto in_flight = m_recording_in_flight.release_nonnull();
     main_thread_event_loop().did_take_frame_in(*this);
-    finish_recording_in_flight(*in_flight, landing, presented_other_scroll_offsets);
+    finish_recording_in_flight(*in_flight, landing, changes);
     return true;
 }
 
 // Takes in a frame in flight that has landed, with the presenter it gives back, and what its recording published, where
 // it still goes to this navigable's active document.
-void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, Layout::RustFFI::FfiRecordingLanding landing, bool presented_other_scroll_offsets)
+void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, Layout::RustFFI::FfiRecordingLanding landing, Layout::RustFFI::FfiPresentationChanges changes)
 {
     GC::Ref<DOM::Document> document = in_flight.document;
     // A frame the render owner found no box to record of presents nothing: the document takes back what the frame took
@@ -2479,8 +2479,6 @@ void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, La
         if (in_flight.sends_visual_context_tree && document->has_paint_state())
             Layout::RustFFI::document_host_note_visual_context_tree_needs_compositor_update(document->render_host());
         web_navigable_scrolling_give_back_unsent_scroll_requests(scrolling(), in_flight.encoded_scroll_requests.data(), in_flight.encoded_scroll_requests.size());
-        if (!has_been_destroyed() && active_document().ptr() == document.ptr())
-            event_handler().note_frame_landed(Web::EventHandler::FramePlacement::Unchanged);
         return;
     }
     Layout::ForcedReadScope read { *document };
@@ -2488,27 +2486,15 @@ void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, La
     if (has_been_destroyed() || !has_compositor_context() || active_document().ptr() != document.ptr() || !document->has_committed_viewport_box())
         return;
     // A frame presented without a recording keeps the hit-test items on screen.
-    bool keeps_hit_test_items = true;
     if (landing != Layout::RustFFI::FfiRecordingLanding::PresentedUnrecorded) {
         // What the recording made stands as the compositor's frame. One that landed after the host wrote the document's
         // rows leaves no hit-test items standing, as the boxes it shows may be gone.
         auto const hit_test_items_stand = landing != Layout::RustFFI::FfiRecordingLanding::LandedBehindRows;
         Layout::RustFFI::render_state_take_recording_trace(document.ptr(), document->render_host(), read);
-        keeps_hit_test_items = Layout::RustFFI::document_host_adopt_hit_test_items(document->render_host(), hit_test_items_stand, in_flight.recording->visual_context_tree_structural_epoch);
+        Layout::RustFFI::document_host_adopt_hit_test_items(document->render_host(), hit_test_items_stand, in_flight.recording->visual_context_tree_structural_epoch);
     }
-    // A frame that kept its hit-test items, and sent no visual context tree, placed them as the frame before it did,
-    // unless it sent other scroll offsets. The hover waits for a scroll of the user's to stop instead (see
-    // schedule_hover_update_after_async_scroll).
-    auto const frame_placement = [&] {
-        if (!keeps_hit_test_items)
-            return Web::EventHandler::FramePlacement::Changed;
-        if (in_flight.sends_visual_context_tree)
-            return Web::EventHandler::FramePlacement::Changed;
-        if (presented_other_scroll_offsets && !has_scrolling_work(ScrollingWork::HasUserScrollGesture))
-            return Web::EventHandler::FramePlacement::Changed;
-        return Web::EventHandler::FramePlacement::Unchanged;
-    }();
-    event_handler().note_frame_landed(frame_placement);
+    if (changes.hover_may_be_stale || (changes.presented_other_scroll_offsets && !has_scrolling_work(ScrollingWork::HasUserScrollGesture)))
+        event_handler().note_hover_may_be_stale();
 }
 
 void LocalNavigable::set_needs_repaint()

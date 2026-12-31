@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    #player { width: 200px; height: 100px; cursor: none; }
+    #controls { width: 100px; height: 100px; cursor: pointer; }
+    #controls.active { animation: disable 10s linear infinite, change-cursor 10s linear infinite; }
+    @keyframes disable { 0%, 40% { pointer-events: auto; } 60%, 100% { pointer-events: none; } }
+    @keyframes change-cursor { 0%, 10% { cursor: pointer; } 30%, 100% { cursor: cell; } }
+</style>
+<div id="player"><div id="controls"></div></div>
+<script>
+    asyncTest(async done => {
+        internals.mouseMove(50, 50);
+        await twoFrames();
+        const lines = await whileLaneAnimates(() => {
+            controls.classList.add("active");
+            return controls.getAnimations()[0];
+        }, (frameTime, animation, startTime) => {
+            internals.injectHoverPointer(50, 50, startTime + 1000);
+            const visible = internals.currentCursor();
+            internals.injectClockTick(startTime + 3500);
+            internals.injectClockTick(startTime + 3516);
+            const changedCursor = internals.currentCursor();
+            internals.injectClockTick(startTime + 7000);
+            internals.injectClockTick(startTime + 7016);
+            return [visible, changedCursor, internals.currentCursor(), internals.lastFramePresentedBy(document)];
+        });
+        println(lines.join("\n"));
+        done();
+    });
+</script>

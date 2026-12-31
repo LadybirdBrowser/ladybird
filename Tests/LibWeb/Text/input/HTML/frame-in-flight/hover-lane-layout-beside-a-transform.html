@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    #stage { width: 400px; height: 150px; }
+    #box { position: absolute; left: -200px; top: 20px; width: 100px; height: 60px; cursor: cell; }
+    #stage.active { animation: slide 10s linear infinite; }
+    #stage.active #box { animation: walk 10s linear infinite; }
+    @keyframes slide { from { transform: translateX(0); } to { transform: translateX(100px); } }
+    @keyframes walk { from { left: -200px; } to { left: 800px; } }
+</style>
+<div id="stage"><div id="box"></div></div>
+<script>
+    asyncTest(async done => {
+        internals.mouseMove(215, 50);
+        await twoFrames();
+        const lines = await whileLaneAnimates(() => {
+            stage.classList.add("active");
+            return box.getAnimations()[0];
+        }, (frameTime, animation, startTime) => {
+            internals.injectHoverPointer(215, 50, startTime + 1000);
+            const cursors = [internals.currentCursor()];
+            for (const time of [3000, 6000]) {
+                internals.injectClockTick(startTime + time);
+                internals.injectClockTick(startTime + time + 16);
+                cursors.push(internals.currentCursor());
+            }
+            return [...cursors, internals.lastFramePresentedBy(document)];
+        });
+        println(lines.join("\n"));
+        done();
+    });
+</script>

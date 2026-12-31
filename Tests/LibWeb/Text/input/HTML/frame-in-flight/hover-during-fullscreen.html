@@ -34,9 +34,8 @@
                 controls.remove();
             }, { once: true });
             await enterFullscreen(player);
-            // Both the pending move and the animation tick leave the pointer where it was.
+            // The host takes the pending move at the same position before the fullscreen steps and queues a hover check.
             internals.moveHoverPointer(50, 50);
-            internals.noteAnimatedContentMovedUnderPointer(frameTime + 16);
             internals.injectRenderingOpportunity(frameTime + 16);
             await untilLaneSettled();
             await nextTask();

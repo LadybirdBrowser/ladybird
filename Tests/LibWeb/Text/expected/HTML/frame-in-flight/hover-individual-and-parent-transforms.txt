@@ -1,0 +1,3 @@
+translated: left 150, hovered true
+parent moved: left 300, hovered true
+pointer moved: hovered false

@@ -385,16 +385,6 @@ impl compositor_web_content_client::Handler for MessagesFromCompositor {
         Ok(())
     }
 
-    fn animated_content_moved_under_pointer(
-        &mut self,
-        message: AnimatedContentMovedUnderPointer,
-    ) -> Result<(), Misbehavior> {
-        self.tell(|host| {
-            (host.animated_content_moved_under_pointer)(message.context_id.0, message.frame_time_nanoseconds);
-        });
-        Ok(())
-    }
-
     fn overlay_scrollbar_visibilities_changed(
         &mut self,
         message: OverlayScrollbarVisibilitiesChanged,

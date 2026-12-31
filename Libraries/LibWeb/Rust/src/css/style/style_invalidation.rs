@@ -17,6 +17,9 @@ use crate::css::property_metadata::{
 };
 use crate::css::style_value::TransformationPayload;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
+use crate::layout::node_data::NodeKind;
+use crate::layout::node_facts::kind_is_svg_box;
+use crate::painting::node_painting::svg_winding_rule;
 
 const INVALIDATION_REPAINT: u8 = 1;
 const INVALIDATION_RELAYOUT: u8 = 2;
@@ -615,6 +618,43 @@ fn viewport_propagated_overflow_invalidation() -> StyleInvalidation {
     result
 }
 
+pub(crate) fn hit_target_switched(old: ComputedValuesView<'_>, new: ComputedValuesView<'_>, kind: NodeKind) -> bool {
+    fn changed<T>(a: &T, b: &T, differs: impl FnOnce(&T, &T) -> bool) -> bool {
+        !std::ptr::eq(a, b) && differs(a, b)
+    }
+
+    old.visibility() != new.visibility()
+        || old.pointer_events() != new.pointer_events()
+        || old.position() != new.position()
+        || old.overflow_x() != new.overflow_x()
+        || old.overflow_y() != new.overflow_y()
+        || old.empty_cells() != new.empty_cells()
+        || changed(old.box_values(), new.box_values(), |a, b| {
+            a.display != b.display
+                || a.resize != b.resize
+                || a.paint_containment != b.paint_containment
+                || a.has_z_index.then_some(a.z_index) != b.has_z_index.then_some(b.z_index)
+        })
+        || changed(old.misc_layout(), new.misc_layout(), |a, b| {
+            a.content_visibility != b.content_visibility
+        })
+        || changed(old.misc_interaction(), new.misc_interaction(), |a, b| {
+            a.scrollbar_width != b.scrollbar_width || a.user_select != b.user_select
+        })
+        || changed(old.transform(), new.transform(), |a, b| {
+            a.backface_visibility != b.backface_visibility || a.transform_style != b.transform_style
+        })
+        || changed(old.inherited_ui(), new.inherited_ui(), |a, b| {
+            a.cursor.as_slice() != b.cursor.as_slice()
+        })
+        || (kind_is_svg_box(kind)
+            && changed(old.inherited_svg(), new.inherited_svg(), |a, b| {
+                (a.fill.kind == SVG_PAINT_NONE) != (b.fill.kind == SVG_PAINT_NONE)
+                    || (a.stroke.kind == SVG_PAINT_NONE) != (b.stroke.kind == SVG_PAINT_NONE)
+                    || svg_winding_rule(kind, a.fill_rule) != svg_winding_rule(kind, b.fill_rule)
+            }))
+}
+
 fn property_invalidation(property: u16, old: ComputedValuesView<'_>, new: ComputedValuesView<'_>) -> StyleInvalidation {
     let old_display = old.display();
     let new_display = new.display();
@@ -711,7 +751,7 @@ fn property_invalidation(property: u16, old: ComputedValuesView<'_>, new: Comput
 
     let mut result = StyleInvalidation {
         affects_hit_testing: property_metadata::property_affects_hit_testing(property),
-        cursor_changed: property == property_id::CURSOR,
+        cursor_changed: matches!(property, property_id::CURSOR | property_id::USER_SELECT),
         ..StyleInvalidation::default()
     };
     if matches!(property, property_id::CONTAINER_NAME | property_id::CONTAINER_TYPE) {

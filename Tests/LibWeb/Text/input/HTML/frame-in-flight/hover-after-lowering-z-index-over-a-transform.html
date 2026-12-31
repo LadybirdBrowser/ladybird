@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    div { position: absolute; top: 20px; left: 20px; width: 100px; height: 100px; }
+    #a { z-index: 2; background: blue; }
+    #b { z-index: 1; background: green; transform: translateX(200px); }
+</style>
+<div id="a"></div>
+<div id="b"></div>
+<script>
+    asyncTest(async done => {
+        internals.mouseMove(70, 70);
+        await twoFramesLanded();
+        const lines = [`initially: A hovered=${a.matches(":hover")}`];
+        await whileLaneHovers(async time => {
+            const step = frameStepper(time);
+            const timeline = internals.createInternalAnimationTimeline();
+            const effect = new KeyframeEffect(b, { transform: ["translateX(200px)", "translateX(-200px)"] }, 1000000);
+            const animation = new Animation(effect, timeline);
+            animation.play();
+            timeline.setTime(0);
+            do await step();
+            while (animation.pending);
+            await step();
+            lines.push(`on the compositor: ${internals.dumpCompositorAnimations().includes("transform div#b")}`);
+            timeline.setTimeForObservation(500000);
+            a.style.zIndex = "0";
+            await step();
+            lines.push(`after lowering A: A hovered=${a.matches(":hover")}, B hovered=${b.matches(":hover")}`);
+        });
+        println(lines.join("\n"));
+        done();
+    });
+</script>

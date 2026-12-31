@@ -1,0 +1,8 @@
+opacity before: controls true, player true, cursor Crosshair
+opacity finished: controls true, player true, cursor Crosshair
+opacity hidden: controls false, player true, cursor Hidden
+opacity restored: controls true, player true, cursor Crosshair
+transform before: controls true, player true, cursor Crosshair
+transform finished: controls true, player true, cursor Crosshair
+transform hidden: controls false, player true, cursor Hidden
+transform restored: controls true, player true, cursor Crosshair

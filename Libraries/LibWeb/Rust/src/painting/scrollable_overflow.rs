@@ -6,6 +6,7 @@
 
 use crate::css::css_enums::{flex_direction, flex_wrap, writing_mode};
 use crate::css::css_pixels::CssPixelPoint;
+use crate::css::style::style_invalidation::hit_target_switched;
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts;
@@ -260,6 +261,8 @@ impl LayoutNodeArena {
         };
         // SAFETY: The caller keeps the previous style pinned through this comparison.
         let previous = unsafe { previous.view() };
+        let kind = self.node_kind_if_live(slot).unwrap_or(NodeKind::Unset);
+        let switched = hit_target_switched(previous, style, kind);
         let transform_changed = !same_transforms(previous.transform(), style.transform());
         let overflow_changed = previous.overflow_x() != style.overflow_x()
             || previous.overflow_y() != style.overflow_y()
@@ -267,13 +270,16 @@ impl LayoutNodeArena {
         if previous.visibility() != style.visibility() || previous.empty_cells() != style.empty_cells() {
             self.note_backgrounds_behind_cell_changed(slot);
         }
+        if switched {
+            self.paint_state_mut().hover_may_be_stale = true;
+        }
         if transform_changed {
             self.request_containing_block_ink_overflow_recalculation(slot);
         }
         if !transform_changed && !overflow_changed {
             return;
         }
-        if self.node_kind_if_live(slot).is_some_and(node_facts::kind_is_svg_box) {
+        if node_facts::kind_is_svg_box(kind) {
             // SVG consumes transforms during layout, unlike CSS box overflow measurement.
             if transform_changed {
                 self.set_needs_layout_update(slot, true);

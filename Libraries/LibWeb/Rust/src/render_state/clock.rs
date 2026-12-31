@@ -311,11 +311,11 @@ impl LaneState {
 }
 
 /// What a tick of a lane did: the pointer move its hover took, if it took one, whether it presented a frame, and
-/// whether the samples of animations or transitions it showed in that frame moved boxes.
+/// whether the next tick should hit test again where the pointer rests.
 struct Ticked {
     hover_move: Option<LaneMove>,
     presented: bool,
-    sampled: bool,
+    recheck_hover: bool,
 }
 
 /// A pointer move a tick of a lane took, which the host takes in.
@@ -514,7 +514,7 @@ impl CommittedFrame {
         let Self {
             content,
             recorder,
-            presentation,
+            mut presentation,
             timestamp,
             held_for_testing,
         } = self;
@@ -550,6 +550,7 @@ impl CommittedFrame {
                 },
             ),
         };
+        presentation.hover_may_be_stale = std::mem::take(&mut state.arena_mut().paint_state_mut().hover_may_be_stale);
         state.sample_clock.next(timestamp);
         let lane = lane::note_sampled(ticks);
         crate::paint_stage::relay_presenting(relay, frame, move |frame, presenting| {
@@ -766,11 +767,10 @@ impl ClockTicks {
         self.pointer_state().moved(pointer, follows)
     }
 
-    /// Hands the lane that the pointer rests where an animation moves what is under it, which the next tick hovers
-    /// again, and answers what the lane wants next.
-    pub(super) fn pointer_rests_on_moving_content(&self) -> hover::PointerAnswer {
-        let follows = self.published().follows_pointer;
-        self.pointer_state().rests_on_moving_content(follows)
+    fn recheck_hover(&self) {
+        if self.published().follows_pointer {
+            self.pointer_state().recheck_hover();
+        }
     }
 
     /// Where the compositor said the pointer went last, beside the mouse event the host takes, if it said so.
@@ -810,11 +810,6 @@ impl ClockTicks {
     /// Hands the lane a pointer move, and ticks it at `frame_time_nanoseconds`. For a test.
     pub(super) fn inject_pointer(self: &Arc<Self>, pointer: PendingPointer, frame_time_nanoseconds: i64) {
         let _ = self.pointer_moved(pointer);
-        self.tick(frame_time_nanoseconds, &[]);
-    }
-
-    pub(super) fn inject_pointer_rest(self: &Arc<Self>, frame_time_nanoseconds: i64) {
-        let _ = self.pointer_rests_on_moving_content();
         self.tick(frame_time_nanoseconds, &[]);
     }
 
@@ -1417,6 +1412,7 @@ impl Lane {
                 return None;
             }
         };
+        fork.arena_mut().paint_state_mut().hover_may_be_stale = false;
         let ticked = self.tick(&mut fork, frame_time_nanoseconds, pointer, samples_animations);
         fork.engine_mut().free_style_records_after_tick();
         self.state = LaneState::Forked { fork, state_moved_on };
@@ -1453,7 +1449,7 @@ impl Lane {
         let mut ticked = Ticked {
             hover_move: None,
             presented: false,
-            sampled: false,
+            recheck_hover: false,
         };
         // A parked hover, or a frame left to the host, hovers nothing: the cursor follows the pointer all the same.
         if let Some(pointer) = pointer
@@ -1477,11 +1473,9 @@ impl Lane {
         state.engine_mut().lend_tick_shown(std::mem::take(&mut self.shown));
         self.refresh_host_effect_timings(state);
         let mut moved = false;
-        let mut sampled = false;
         if transitions {
             // NB: Transitions a tick left to the host keep what their boxes showed, beside what the others moved.
-            sampled |= self.sample_started_transitions(state, sampled_at.0).unwrap_or(true);
-            moved |= sampled;
+            moved |= self.sample_started_transitions(state, sampled_at.0).unwrap_or(true);
         }
         let drags = hovers.filter(|pointer| pointer.holds_the_primary_button() && self.selection_drag().is_some());
         if let Some(pointer) = drags {
@@ -1521,7 +1515,6 @@ impl Lane {
                 match shown {
                     Ok(transitions_moved) => {
                         moved |= transitions_moved;
-                        sampled |= transitions_moved;
                     }
                     Err(Park(reason)) => {
                         if hover::logs_hover() {
@@ -1543,7 +1536,6 @@ impl Lane {
             match self.sample_host_animations(state, samples) {
                 Ok(()) => {
                     moved = true;
-                    sampled = true;
                     self.shown_at = sampled_at.0;
                     self.shown_scroll_progress = progress;
                 }
@@ -1566,7 +1558,7 @@ impl Lane {
                         );
                     }
                     ticked.presented = true;
-                    ticked.sampled = sampled;
+                    ticked.recheck_hover = state.arena.arena().paint_state().hover_may_be_stale;
                 }
                 Err(Park(reason)) => {
                     if hover::logs_hover() {

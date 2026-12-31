@@ -1,0 +1,2 @@
+body hovered true, cursor Hand
+body hovered true, cursor Crosshair

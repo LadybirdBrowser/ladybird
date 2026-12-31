@@ -1353,8 +1353,7 @@ pub extern "C" fn render_state_render_vector_images(
 }
 
 /// Takes the recording in flight of `host`'s document in where it has finished, and answers how it landed. The event
-/// loop calls it between two tasks, so it never waits. A recording that landed writes whether presenting its frame sent
-/// the compositor other scroll offsets than the frame before to `presented_other_scroll_offsets`.
+/// loop calls it between two tasks, so it never waits. A recording that landed writes what changed to `changes`.
 ///
 /// # Safety
 ///
@@ -1362,7 +1361,7 @@ pub extern "C" fn render_state_render_vector_images(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_take_finished_recording_in(
     host: &crate::render_state::DocumentHost,
-    presented_other_scroll_offsets: &mut bool,
+    changes: &mut FfiPresentationChanges,
 ) -> FfiRecordingLanding {
     let boundary = crate::render_state::TaskBoundary::at_event_loop_entry(&TAKES_FINISHED_RECORDING_IN);
     let landing = host.recording().take_finished_recording_in(
@@ -1372,7 +1371,7 @@ pub unsafe extern "C" fn render_state_take_finished_recording_in(
             take_in_presented_recording(host, output, publishes_recording);
         },
     );
-    recording_landing(landing, presented_other_scroll_offsets)
+    recording_landing(landing, changes)
 }
 
 /// Waits for the recording in flight of `host`'s document and takes it in, and answers how it landed (see
@@ -1380,7 +1379,7 @@ pub unsafe extern "C" fn render_state_take_finished_recording_in(
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_join_recording_in_flight(
     host: &crate::render_state::DocumentHost,
-    presented_other_scroll_offsets: &mut bool,
+    changes: &mut FfiPresentationChanges,
 ) -> FfiRecordingLanding {
     let landing = host.recording().join_recording_in_flight(
         |rows_version| landed_recording_stands(host, rows_version),
@@ -1388,7 +1387,7 @@ pub extern "C" fn render_state_join_recording_in_flight(
             take_in_presented_recording(host, output, publishes_recording);
         },
     );
-    recording_landing(landing, presented_other_scroll_offsets)
+    recording_landing(landing, changes)
 }
 
 /// Takes the output of a recording that presented itself in as the document's last.
@@ -1400,44 +1399,40 @@ fn take_in_presented_recording(
     host.take_in_recording(output, publishes_recording);
 }
 
-/// Answers how a recording landed, and writes what the presentation it gave back presented to
-/// `presented_other_scroll_offsets`.
+/// Answers how a recording landed, and writes what the frame changed to `changes`.
 fn recording_landing(
     landing: crate::painting::recording_slot::RecordingLanding,
-    presentation: &mut bool,
+    changes: &mut FfiPresentationChanges,
 ) -> FfiRecordingLanding {
     use crate::painting::recording_slot::RecordingLanding;
     match landing {
         RecordingLanding::NoneInFlight => FfiRecordingLanding::NoneInFlight,
         RecordingLanding::StillInFlight => FfiRecordingLanding::StillInFlight,
         RecordingLanding::Landed(given_back) => {
-            give_back(given_back, presentation);
+            give_back(given_back, changes);
             FfiRecordingLanding::Landed
         }
         RecordingLanding::LandedBehindRows(given_back) => {
-            give_back(given_back, presentation);
+            give_back(given_back, changes);
             FfiRecordingLanding::LandedBehindRows
         }
         RecordingLanding::NothingRecorded(given_back) => {
-            give_back(given_back, presentation);
+            give_back(given_back, changes);
             FfiRecordingLanding::NothingRecorded
         }
         RecordingLanding::PresentedUnrecorded(given_back) => {
-            give_back(given_back, presentation);
+            give_back(given_back, changes);
             FfiRecordingLanding::PresentedUnrecorded
         }
         RecordingLanding::NeedsVectorImages => FfiRecordingLanding::NeedsVectorImages,
     }
 }
 
-/// Writes whether the presentation a recording gave back, if any, sent the compositor other scroll offsets than the
-/// frame before to `presented_other_scroll_offsets`.
-fn give_back(
-    given_back: Option<crate::painting::presentation::Presentation>,
-    presented_other_scroll_offsets: &mut bool,
-) {
-    *presented_other_scroll_offsets =
-        given_back.is_some_and(|presentation| presentation.presented_other_scroll_offsets());
+fn give_back(given_back: Option<crate::painting::presentation::Presentation>, changes: &mut FfiPresentationChanges) {
+    if let Some(presentation) = given_back {
+        changes.presented_other_scroll_offsets = presentation.presented_other_scroll_offsets();
+        changes.hover_may_be_stale = presentation.hover_may_be_stale;
+    }
 }
 
 /// Whether the rows of `host`'s document are still at `version`, so that a recording that landed with a frame frozen
@@ -1462,28 +1457,26 @@ fn are_on_screen(host: &crate::render_state::DocumentHost, adopted: AdoptedHitTe
 }
 
 /// Has the document of `host` take note of the hit-test items of the frame on screen, which a recording made against
-/// the visual context tree of the structural epoch, and answers whether they are the ones it had. `items_stand` tells
-/// whether they still stand for the document's boxes: not where the recording landed after the host wrote the
-/// document's rows.
+/// the visual context tree of the structural epoch. `items_stand` tells whether they still stand for the document's
+/// boxes: not where the recording landed after the host wrote the document's rows.
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_adopt_hit_test_items(
     host: &crate::render_state::DocumentHost,
     items_stand: bool,
     visual_context_tree_structural_epoch: u64,
-) -> bool {
+) {
     let adopted = &host.host_tables().adopted_hit_test_items;
     if !items_stand {
         adopted.set(None);
-        return false;
+        return;
     }
     if adopted.get().is_some_and(|adopted| are_on_screen(host, adopted)) {
-        return true;
+        return;
     }
     adopted.set(Some(AdoptedHitTestItems {
         generation: host.recording().hit_test_items_generation(),
         visual_context_tree_structural_epoch,
     }));
-    false
 }
 
 /// Whether the frame `document` adopted last still places what can be hit as the document's rows do.
@@ -1542,20 +1535,8 @@ fn with_point_query<R>(
         let Some(tree) = rows.visual_context_tree.as_ref() else {
             return default;
         };
-        // A sample belongs to this query alone. Otherwise share the snapshot's transforms with viewport mappings
-        // and subsequent hit tests, regardless of the point being tested.
-        let (sampled_tree, sampled_world, cached_world);
-        let (tree, world) = if let Some(time) = callbacks.visual_animation_sample_time_ns()
-            && tree.has_visual_animations()
-        {
-            sampled_tree = tree.with_visual_animation_samples(time);
-            sampled_world = callbacks.build_world_transforms(&sampled_tree);
-            (&sampled_tree, &sampled_world)
-        } else {
-            cached_world = scroll_state.world_transforms(tree);
-            (tree.as_ref(), cached_world.as_ref())
-        };
-        let callbacks = &callbacks.with_world_transforms(world);
+        let world = scroll_state.world_transforms(tree);
+        let callbacks = &callbacks.with_world_transforms(&world);
         answer(
             rows,
             source,

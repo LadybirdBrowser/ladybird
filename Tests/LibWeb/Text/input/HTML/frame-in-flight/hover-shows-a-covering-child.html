@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    #parentBox, #child { width: 100px; height: 100px; }
+    #child { visibility: hidden; cursor: pointer; }
+    #parentBox:hover #child { visibility: visible; }
+</style>
+<div id="parentBox"><div id="child"></div></div>
+<script>
+    asyncTest(async done => {
+        await whileLaneHovers(async time => {
+            const lines = [];
+            const step = frameStepper(time);
+            internals.mouseMove(50, 50);
+            await step();
+            lines.push(`child hovered: ${child.matches(":hover")}, cursor: ${internals.currentCursor()}`);
+            child.style.pointerEvents = "none";
+            await step();
+            lines.push(`child hovered: ${child.matches(":hover")}, cursor: ${internals.currentCursor()}`);
+            println(lines.join("\n"));
+        });
+        done();
+    });
+</script>

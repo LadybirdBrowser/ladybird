@@ -1,0 +1,3 @@
+initial: true
+fill-rule of text: true
+fill-rule of a path: false

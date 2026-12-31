@@ -434,7 +434,6 @@ pub(crate) enum PointerAnswer {
 #[derive(Default)]
 pub(crate) struct PointerState {
     pending: Option<PendingPointer>,
-    /// Where the pointer went last, which the next lane hovers as it comes together.
     last: Option<PendingPointer>,
     /// The input event id of the newest mouse event the host handled.
     handled: u64,
@@ -463,18 +462,13 @@ impl PointerState {
         self.last
     }
 
-    /// Has the next tick hover where the pointer rests, as an animation moves what is under it, where a lane `follows`
-    /// the pointer, and answers what the lanes want next. A rest the host handled a newer move than is nobody's to
-    /// hover, as such a move is.
-    pub(super) fn rests_on_moving_content(&mut self, follows: bool) -> PointerAnswer {
-        let Some(last) = self.last.filter(|last| last.position.is_some()) else {
-            return PointerAnswer::Moves;
-        };
-        if !follows || self.is_older_than_handled(last) {
-            return PointerAnswer::Moves;
+    pub(super) fn recheck_hover(&mut self) {
+        if let Some(last) = self.last
+            && last.position.is_some()
+            && !self.is_older_than_handled(last)
+        {
+            self.pending = Some(last);
         }
-        self.pending = Some(last);
-        PointerAnswer::Ticks
     }
 
     /// Takes the move that waits for a tick to hover it.
@@ -1723,14 +1717,6 @@ fn cursor_for_hit(state: &mut RenderState, hit: CursorHit) -> Option<u8> {
         shows_text,
         style.writing_mode(),
     ))
-}
-
-/// Hands the clock lanes of `host`'s document that the pointer rests where the compositor's animations move what is
-/// under it, ticks them at `frame_time_nanoseconds`, and waits as [`inject_pointer_for_testing`] does. For a test.
-pub(crate) fn inject_pointer_rest_for_testing(host: &crate::render_state::DocumentHost, frame_time_nanoseconds: i64) {
-    super::settle_lanes_for_testing();
-    host.clock_ticks().inject_pointer_rest(frame_time_nanoseconds);
-    super::settle_lanes_for_testing();
 }
 
 /// Hands the clock lanes of `host`'s document a pointer move to `x`, `y` in device pixels, as the compositor would,

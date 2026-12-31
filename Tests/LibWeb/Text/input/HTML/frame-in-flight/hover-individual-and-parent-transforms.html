@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    div { width: 100px; height: 100px; }
+</style>
+<div id="outer"><div id="inner"></div></div>
+<script>
+    asyncTest(async done => {
+        await whileLaneHovers(async time => {
+            const lines = [];
+            const step = frameStepper(time);
+            internals.mouseMove(50, 50);
+            inner.style.translate = "150px";
+            await step();
+            lines.push(`translated: left ${inner.getBoundingClientRect().left}, hovered ${inner.matches(":hover")}`);
+            internals.mouseMove(200, 50);
+            outer.style.transform = "translateX(150px)";
+            await step();
+            lines.push(`parent moved: left ${inner.getBoundingClientRect().left}, hovered ${inner.matches(":hover")}`);
+            internals.mouseMove(201, 50);
+            lines.push(`pointer moved: hovered ${inner.matches(":hover")}`);
+            println(lines.join("\n"));
+        });
+        done();
+    });
+</script>

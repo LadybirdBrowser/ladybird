@@ -480,6 +480,9 @@ pub(crate) fn apply_animated_style_to_box(
     invalidation: &FfiAnimationInvalidation,
 ) {
     let document = target.element.document();
+    if StyleInvalidation::unpack(invalidation.invalidation).cursor_changed {
+        document.document_core().cursor_may_be_stale.set(true);
+    }
     let Some(styled_box) = StyledBox::of(&document, read, target) else {
         return;
     };

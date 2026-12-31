@@ -3,49 +3,42 @@
 <script src="frame-in-flight.js"></script>
 <style>
     body { margin: 0; }
-    #target { cursor: pointer; position: absolute; left: 150px; top: 0; width: 1000px; height: 100px; }
+    #target { cursor: pointer; position: absolute; top: 50px; left: 50px; width: 100px; height: 24px; }
+    #target { transform: translateX(200px); }
 </style>
+<div id="other"></div>
+<div style="height: 2000px"></div>
 <div id="target"></div>
 <script>
-    // The compositor runs a transform animation itself, which moves a box across the pointer at rest between the
-    // frames the main thread presents, and reports each frame of it that moves content under the pointer. The hover
-    // follows with the animation sampled at the frame's time, and shows the cursor of what is under the pointer then.
-    // The output is printed at the end, so that no text of it lies under the pointer meanwhile.
     asyncTest(async done => {
-        await whileLaneHovers(async frameTime => {
-            internals.mouseMove(50, 50);
-            let time = frameTime;
+        await whileLaneHovers(async time => {
             const lines = [];
+            const step = frameStepper(time);
             const events = [];
-            target.addEventListener("mouseover", () => events.push("mouseover"));
-            target.addEventListener("mouseout", () => events.push("mouseout"));
-            const state = what => `${what}: ${internals.currentCursor()}, :hover ${target.matches(":hover")}, events ${events.join(" ") || "none"}`;
-            const step = async change => {
-                change();
-                time += 16;
-                internals.injectRenderingOpportunity(time);
-                await untilLaneSettled();
-                await nextTask();
-            };
-            lines.push(state("at rest"));
-            // Moves 150px a second: under the pointer from 1s to 7s in.
-            let animation;
-            await step(() => animation = target.animate([{ transform: "translateX(0)" }, { transform: "translateX(-1500px)" }], { duration: 10000 }));
-            while (animation.pending)
-                await step(() => {});
-            lines.push(state("as the animation started"));
-            const frame = async (at, what) => {
-                internals.noteAnimatedContentMovedUnderPointer(at);
-                await nextTask();
-                lines.push(state(what));
-                // The restyle of a hover asks for a rendering update, which comes at the frame's time.
-                time = at;
-                internals.injectRenderingOpportunity(time);
-                await untilLaneSettled();
-                await nextTask();
-            };
-            await frame(time + 2000, "at a frame 2s in");
-            await frame(time + 9000, "at a frame 9s in");
+            target.onmouseenter = () => events.push("enter");
+            target.onmouseleave = () => events.push("leave");
+            const log = label => lines.push(`${label}: hovered=${target.matches(":hover")} events=${events.join(" ") || "none"} cursor=${internals.currentCursor()}`);
+            internals.mouseMove(100, 73);
+            await step();
+            const animation = target.animate({ transform: ["translateX(200px)", "translateX(-200px)"] }, 1000000);
+            await step();
+            animation.currentTime = 500000;
+            await step();
+            lines.push(`under pointer: ${Math.abs(target.getBoundingClientRect().left - 50) < 10}`);
+            log("animation");
+            other.style.height = "10px";
+            await step();
+            log("layout");
+            animation.currentTime = 900000;
+            await step();
+            log("away");
+            window.scrollTo(0, 1);
+            await step();
+            log("scroll");
+            animation.currentTime = 500000;
+            await step();
+            internals.mouseMove(101, 70);
+            log("moved");
             println(lines.join("\n"));
         });
         done();

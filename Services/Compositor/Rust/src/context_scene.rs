@@ -88,14 +88,6 @@ struct SampledRasterTree {
     tree: Arc<VisualContextTree>,
 }
 
-/// What sampling the visual animations for a frame found.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct AdvanceOfVisualAnimations {
-    pub some_animation_is_active: bool,
-    /// Whether an animation took another value than at the sample before, which a frame is to show.
-    pub some_animation_took_another_value: bool,
-}
-
 /// What a frame rasters the page with and how it shows that raster.
 pub struct RasterOfFrame {
     pub visual_context_tree: Arc<VisualContextTree>,
@@ -700,16 +692,13 @@ impl ContextScene {
     }
 
     /// Samples the visual animations at `now`, for a frame that shows them as of then.
-    pub fn advance_visual_animations(&mut self, now: MonotonicTime) -> AdvanceOfVisualAnimations {
+    pub fn advance_visual_animations(&mut self, now: MonotonicTime) -> bool {
         let visual_context_tree = self.visual_context_tree.as_ref().unwrap();
         if !visual_context_tree.has_visual_animations() {
-            return AdvanceOfVisualAnimations::default();
+            return false;
         }
         self.has_active_visual_animations = visual_context_tree.has_active_visual_animation_at(now.nanoseconds());
-        AdvanceOfVisualAnimations {
-            some_animation_is_active: self.has_active_visual_animations,
-            some_animation_took_another_value: self.sample_visual_animations_at(now.nanoseconds()),
-        }
+        self.sample_visual_animations_at(now.nanoseconds())
     }
 
     /// Whether the visual animations need a frame in a viewport of `viewport_size` scrolled as `scroll_state_snapshot`
@@ -1082,12 +1071,13 @@ pub(crate) mod tests {
         );
         let (before_end_ns, past_end_ns) = (900_000_000, 1_100_000_000);
         let advance_to = |scene: &mut ContextScene, time_ns: i64| {
-            scene.advance_visual_animations(MonotonicTime::from_nanoseconds(time_ns))
+            scene.advance_visual_animations(MonotonicTime::from_nanoseconds(time_ns));
+            scene.has_active_visual_animations
         };
-        assert!(advance_to(&mut scene, before_end_ns).some_animation_is_active);
+        assert!(advance_to(&mut scene, before_end_ns));
         // Sampled before it ended, the animation of the box on screen needs the frame that shows its end.
         assert!(needs_frame(&scene, 0.0, VIEWPORT_SIZE, past_end_ns));
-        assert!(advance_to(&mut scene, past_end_ns).some_animation_is_active);
+        assert!(advance_to(&mut scene, past_end_ns));
         // The animation below the viewport runs on, and needs no frame.
         assert!(!needs_frame(&scene, 0.0, VIEWPORT_SIZE, past_end_ns));
     }
@@ -1271,7 +1261,7 @@ pub(crate) mod tests {
         let mut value_changed_and_tree_of_frame_at = |time_ms: i64| {
             let advance = scene.advance_visual_animations(MonotonicTime::from_nanoseconds(time_ms * 1_000_000));
             (
-                advance.some_animation_took_another_value,
+                advance,
                 scene.raster_of_frame(AffineTransform::identity()).visual_context_tree,
             )
         };

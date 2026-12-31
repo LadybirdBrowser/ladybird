@@ -1,0 +1,3 @@
+cover hovered: true
+moving hovered: true
+cover hovered again: true

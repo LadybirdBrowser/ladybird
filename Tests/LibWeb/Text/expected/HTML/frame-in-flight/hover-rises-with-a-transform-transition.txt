@@ -1,0 +1,29 @@
+plain
+above pointer: true
+during: hovered=true events=enter
+bottom: 71
+finished: hovered=true events=enter
+card
+also animating paint: true
+above pointer: true
+during: hovered=true events=enter
+bottom: 71
+finished: hovered=true events=enter
+textButton
+animating color: true
+above pointer: true
+during: hovered=true events=enter
+bottom: 71
+finished: hovered=true events=enter
+rounded
+animating radius: true
+above pointer: true
+during: hovered=true events=enter
+bottom: 71
+finished: hovered=true events=enter
+fading
+animating opacity: true
+above pointer: true
+during: hovered=true events=enter
+bottom: 71
+finished: hovered=true events=enter

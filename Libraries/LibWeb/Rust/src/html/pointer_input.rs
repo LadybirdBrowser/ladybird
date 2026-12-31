@@ -183,16 +183,10 @@ pub struct Hit {
     pub index_in_node: usize,
 }
 
-/// Hit tests `document` at `position` in its visual viewport, with the animations that the compositor runs as they were at
-/// the time, if one is given.
-pub fn hit_test(
-    cx: impl OnMainThread,
-    document: &NodeCell,
-    position: CssPixelPoint,
-    visual_animation_sample_time_ns: Option<i64>,
-) -> Option<Hit> {
+/// Hit tests `document` at `position` in its visual viewport.
+pub fn hit_test(cx: impl OnMainThread, document: &NodeCell, position: CssPixelPoint) -> Option<Hit> {
     let (mut main_thread, document) = may_run_script_and_node(cx, document);
-    let hit = mouse_selection::hit_test(&mut main_thread, document, position, visual_animation_sample_time_ns)?;
+    let hit = mouse_selection::hit_test(&mut main_thread, document, position)?;
     Some(Hit {
         node: hit.node.map(|node| NonNull::from(node.cell())),
         slot: hit.row,

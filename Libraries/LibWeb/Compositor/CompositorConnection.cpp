@@ -57,12 +57,6 @@ static void rendering_opportunity(u64 context_id, i64 frame_time_nanoseconds, do
         navigable->page().client().rendering_opportunity(frame_time_nanoseconds, frame_interval_milliseconds, display_interval_milliseconds, static_cast<Compositing::RenderingOpportunityFrameTime>(frame_time_kind));
 }
 
-static void animated_content_moved_under_pointer(u64 context_id, i64 frame_time_nanoseconds)
-{
-    if (auto* navigable = navigable_of_context(context_id))
-        navigable->event_handler().note_animated_content_moved_under_pointer(frame_time_nanoseconds);
-}
-
 // The scroller belongs to the active document of one of our navigables, which takes the visibility of its scrollbar.
 static void overlay_scrollbar_visibility_changed(i64 node_id, u8 kind, u8 pseudo_element_type, bool vertical, bool hidden)
 {
@@ -109,7 +103,6 @@ ErrorOr<NonnullRefPtr<CompositorConnection>> CompositorConnection::create(IPC::C
         .request_video_presentation_channel = [](void* client) { client_of(client).request_video_presentation_channel(); },
         .request_rendering_update = request_rendering_update,
         .rendering_opportunity = rendering_opportunity,
-        .animated_content_moved_under_pointer = animated_content_moved_under_pointer,
         .overlay_scrollbar_visibility_changed = overlay_scrollbar_visibility_changed,
         .paint_contexts_for_screenshot = paint_contexts_for_screenshot,
         .did_lose_webgl_context = web_webgl_lose_context_of_canvas,

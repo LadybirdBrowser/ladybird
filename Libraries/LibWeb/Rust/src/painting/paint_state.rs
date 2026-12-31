@@ -29,6 +29,7 @@ pub(crate) struct PendingRecordingTrace {
 
 #[derive(Clone, Default)]
 pub struct PaintState {
+    pub(crate) hover_may_be_stale: bool,
     pub(crate) trace_recordings: bool,
     pub(crate) visual_context: crate::painting::visual_context::VisualContextState,
     pub(crate) root_background_source: Option<crate::painting::host::RootBackgroundSource>,

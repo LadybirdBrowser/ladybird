@@ -21,6 +21,7 @@ pub enum AreaShape {
 
 /// What an `<area>`'s shape covers of the image it is layered onto, built once as it is published
 /// rather than at every hit.
+#[derive(PartialEq)]
 pub enum AreaCoverage {
     /// The default state, which covers the whole image.
     WholeImage,
@@ -51,6 +52,7 @@ impl AreaCoverage {
 
 /// One `<area>` of an image map, as the image's row holds it: the style-tree identity to name as
 /// the hit target, and what its shape covers.
+#[derive(PartialEq)]
 pub struct PublishedImageMapArea {
     pub style_node: u32,
     pub coverage: AreaCoverage,
@@ -179,9 +181,9 @@ pub type ImageMaps = crate::cow_map::CowMap<NodeSlotId, Arc<[PublishedImageMapAr
 
 impl ImageMapAreaColumn {
     /// Publishes the `<area>` elements of the image map an image is associated with, in tree order.
-    pub fn publish(&mut self, slot: NodeSlotId, areas: Box<[PublishedImageMapArea]>) {
-        if slot.is_invalid() {
-            return;
+    pub fn publish(&mut self, slot: NodeSlotId, areas: Box<[PublishedImageMapArea]>) -> bool {
+        if slot.is_invalid() || self.maps.get(&slot).map_or(&[][..], |old| old.as_ref()) == areas.as_ref() {
+            return false;
         }
         if areas.is_empty() {
             self.forget(slot);
@@ -189,6 +191,7 @@ impl ImageMapAreaColumn {
             self.writes += 1;
             Arc::make_mut(&mut self.maps).insert(slot, areas.into());
         }
+        true
     }
 
     pub fn forget(&mut self, slot: NodeSlotId) {

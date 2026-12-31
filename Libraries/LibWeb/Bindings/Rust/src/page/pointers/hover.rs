@@ -46,9 +46,6 @@ pub(crate) struct HoverUpdate {
     hover_target: *mut c_void,
     /// The hovered node of the document, or null.
     hovered_node: *mut c_void,
-    has_visual_animation_sample_time: bool,
-    /// The time of the frame whose animations moved what is under the mouse, which the hover samples them at.
-    visual_animation_sample_time_ns: i64,
 }
 
 unsafe extern "C" {
@@ -76,9 +73,8 @@ impl HitTarget {
         document: DomNode,
         position: CssPixelPoint,
         hover_target: Option<DomNode>,
-        visual_animation_sample_time_ns: Option<i64>,
     ) -> Option<Self> {
-        let hit = Self::find(vm, document, position, visual_animation_sample_time_ns)?;
+        let hit = Self::find(vm, document, position)?;
         Some(match hover_target {
             Some(target) if hit.node.is_some_and(|node| node != target) => {
                 let target = Self::of_node(vm, target);
@@ -118,7 +114,6 @@ impl Pointers {
         document: DomNode,
         position: CssPixelPoint,
         hover_target: Option<DomNode>,
-        visual_animation_sample_time_ns: Option<i64>,
     ) -> bool {
         let Some(container) = self.container_under_mouse.get() else {
             return true;
@@ -126,7 +121,7 @@ impl Pointers {
         let target = hover_target
             .map(|target| HitTarget::of_node(vm, target))
             .filter(|target| target.slot.is_some())
-            .or_else(|| HitTarget::find(vm, document, position, visual_animation_sample_time_ns));
+            .or_else(|| HitTarget::find(vm, document, position));
         let container_under_mouse = target.and_then(|target| target.content(vm, document, position));
         if container_under_mouse.is_some_and(|(under_mouse, _)| under_mouse == container) {
             return true;
@@ -170,15 +165,12 @@ impl Pointers {
                 DomNode::from_ptr(update.hovered_node),
             )
         };
-        let sample_time = update
-            .has_visual_animation_sample_time
-            .then_some(update.visual_animation_sample_time_ns);
         match update.cause {
             HoverUpdateCause::PointerMoved => {
-                self.move_hover_to(vm, context, update.position, hover_target, sample_time);
+                self.move_hover_to(vm, context, update.position, hover_target);
             }
-            HoverUpdateCause::PointerRests => self.hover_where_mouse_rests(vm, context, hovered_node, sample_time),
-            HoverUpdateCause::ContentMoved => self.hover_at_last_position(vm, context, sample_time),
+            HoverUpdateCause::PointerRests => self.hover_where_mouse_rests(vm, context, hovered_node),
+            HoverUpdateCause::ContentMoved => self.hover_at_last_position(vm, context),
         }
     }
 
@@ -188,7 +180,6 @@ impl Pointers {
         context: &MouseContext<'_>,
         position: FfiCssPixelPoint,
         hover_target: Option<DomNode>,
-        visual_animation_sample_time_ns: Option<i64>,
     ) {
         // https://w3c.github.io/pointerevents/#pointer-capture
         // NB: While the mouse pointer is captured, its boundary events and hover follow the capture target rather than
@@ -216,26 +207,14 @@ impl Pointers {
             None => position,
         };
         self.record_mouse_position(context.handles_outdated_input, &input);
-        self.hover(
-            vm,
-            context,
-            MouseIs::Moving,
-            &input,
-            hover_target,
-            visual_animation_sample_time_ns,
-        );
+        self.hover(vm, context, MouseIs::Moving, &input, hover_target);
     }
 
     fn hover_follows_mouse(&self) -> bool {
         self.legacy_mouse.pointer_type.get() == PointerType::Mouse
     }
 
-    fn hover_at_last_position(
-        &self,
-        vm: &Vm,
-        context: &MouseContext<'_>,
-        visual_animation_sample_time_ns: Option<i64>,
-    ) {
+    fn hover_at_last_position(&self, vm: &Vm, context: &MouseContext<'_>) {
         let Some(position) = self.mouse_position.last.get() else {
             return;
         };
@@ -245,25 +224,12 @@ impl Pointers {
             return;
         }
         let input = MouseInput::hover(position, &self.mouse_position);
-        self.hover(
-            vm,
-            context,
-            MouseIs::Resting,
-            &input,
-            None,
-            visual_animation_sample_time_ns,
-        );
+        self.hover(vm, context, MouseIs::Resting, &input, None);
     }
 
     /// The hover moves where another node is under the mouse. Where the same node is, only its cursor may have changed, which
     /// is shown without the boundary events and the style work of a hover.
-    fn hover_where_mouse_rests(
-        &self,
-        vm: &Vm,
-        context: &MouseContext<'_>,
-        hovered_node: Option<DomNode>,
-        visual_animation_sample_time_ns: Option<i64>,
-    ) {
+    fn hover_where_mouse_rests(&self, vm: &Vm, context: &MouseContext<'_>, hovered_node: Option<DomNode>) {
         let (Some(document), Some(position)) = (self.active_document.get(), self.mouse_position.last.get()) else {
             return;
         };
@@ -271,8 +237,11 @@ impl Pointers {
             return;
         }
         if self.container_under_mouse.get().is_none() {
+            if !pointer_input::update_layout(on_main_thread(vm), document.cell()) {
+                return;
+            }
             let position = CssPixelPoint::from(position);
-            let hit = HitTarget::find(vm, document, position, visual_animation_sample_time_ns).unwrap_or_default();
+            let hit = HitTarget::find(vm, document, position).unwrap_or_default();
             let is_in_document =
                 hit.node.is_some() && hit.slot.is_some() && hit.content(vm, document, position).is_none();
             // NB: Removing and reinserting a hovered node clears the pointer's boundary targets. The pointer
@@ -301,7 +270,7 @@ impl Pointers {
                 }
             }
         }
-        self.hover_at_last_position(vm, context, visual_animation_sample_time_ns);
+        self.hover_at_last_position(vm, context);
     }
 
     fn hover(
@@ -311,7 +280,6 @@ impl Pointers {
         mouse_is: MouseIs,
         input: &MouseInput,
         hover_target: Option<DomNode>,
-        visual_animation_sample_time_ns: Option<i64>,
     ) {
         if !self.hover_follows_mouse() || self.is_dragging_and_dropping() {
             return;
@@ -339,19 +307,12 @@ impl Pointers {
         let position = CssPixelPoint::from(input.position);
         let viewport_position = pointer_input::map_to_layout_viewport(cx, document.cell(), position);
         if !pointer_input::update_layout(cx, document.cell())
-            || !self.leave_content_not_under_mouse(
-                vm,
-                context,
-                document,
-                position,
-                hover_target,
-                visual_animation_sample_time_ns,
-            )
+            || !self.leave_content_not_under_mouse(vm, context, document, position, hover_target)
         {
             return;
         }
 
-        let target = HitTarget::find_or_hovered(vm, document, position, hover_target, visual_animation_sample_time_ns)
+        let target = HitTarget::find_or_hovered(vm, document, position, hover_target)
             .filter(|target| target.node.is_some() && target.slot.is_some());
         let content = target.and_then(|target| target.content(vm, document, position));
         if hover_target.is_none()
@@ -362,7 +323,7 @@ impl Pointers {
             if let Some(child) = content.local() {
                 let context = context.for_content(vm, container, &content);
                 child.record_mouse_position(context.handles_outdated_input, &input);
-                child.hover(vm, &context, mouse_is, &input, None, None);
+                child.hover(vm, &context, mouse_is, &input, None);
             } else if content.is_in_another_process() && mouse_is == MouseIs::Resting {
                 // SAFETY: The container is live.
                 unsafe {

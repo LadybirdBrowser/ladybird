@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    body { margin: 0; }
+    #target { cursor: cell; position: absolute; top: 50px; left: 50px; width: 100px; height: 24px; }
+    #player { width: 200px; height: 100px; cursor: pointer; }
+</style>
+<div id="player"><div id="target"></div></div>
+<script>
+    asyncTest(async done => {
+        await whileLaneHovers(async time => {
+            const lines = [];
+            const step = frameStepper(time);
+            internals.mouseMove(100, 60);
+            for (const property of ["opacity", "transform"]) {
+                const log = label => lines.push(`${property} ${label}: controls ${target.matches(":hover")}, player ${player.matches(":hover")}, cursor ${internals.currentCursor()}`);
+                log("before");
+                const values = property === "opacity" ? [1, 0] : ["none", "translateY(-40px)"];
+                const animation = target.animate({ [property]: values }, { duration: 1000000, fill: "forwards" });
+                await step();
+                animation.finish();
+                await step();
+                log("finished");
+                if (property === "opacity")
+                    target.style.pointerEvents = "none";
+                player.style.cursor = "none";
+                await step();
+                log("hidden");
+                target.style.pointerEvents = "";
+                animation.cancel();
+                player.style.cursor = "pointer";
+                await step();
+                log("restored");
+            }
+            println(lines.join("\n"));
+        });
+        done();
+    });
+</script>

@@ -38,8 +38,8 @@
                 await nextTask();
             };
             lines.push(`at rest: ${internals.currentCursor()}`);
-            await step(() => target.style.transform = "translateX(-150px)");
-            lines.push(`the target transformed under the pointer: ${internals.currentCursor()}`);
+            await step(() => target.style.left = "0px");
+            lines.push(`the target moved under the pointer: ${internals.currentCursor()}`);
             println(lines.join("\n"));
         }, [document, frame.contentDocument]);
         done();

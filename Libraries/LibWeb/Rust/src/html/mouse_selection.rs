@@ -344,7 +344,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
     }
 
     /// The hit test query of the document, after it published its image map areas and prepared its paint properties.
-    fn hit_test_query(&mut self, visual_animation_sample_time_ns: Option<i64>) -> Option<FfiHitTestQuery> {
+    fn hit_test_query(&mut self) -> Option<FfiHitTestQuery> {
         if !self.document.cpp_flags().is_rendered() {
             return None;
         }
@@ -361,8 +361,6 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         Some(FfiHitTestQuery {
             device_pixels_per_css_pixel: scales.device_pixels_per_css_pixel,
             chrome_metrics: chrome_metrics(scales.zoom_level),
-            has_visual_animation_sample_time: visual_animation_sample_time_ns.is_some(),
-            visual_animation_sample_time_ns: visual_animation_sample_time_ns.unwrap_or(0),
             root_element,
             targets_only_root_element: rendering_is_suppressed_for_view_transitions(document),
         })
@@ -382,15 +380,9 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         Some((self.resolve(boundary.node)?, boundary.offset))
     }
 
-    /// See [`Self::hit_test_at_time`].
-    pub(super) fn hit_test(&mut self, point: CssPixelPoint) -> Option<Hit> {
-        self.hit_test_at_time(point, None)
-    }
-
-    /// The topmost hit at `point`, with the animations that the compositor runs as they were at the time, if one is given.
     /// https://w3c.github.io/pointerevents/#hit-test
-    fn hit_test_at_time(&mut self, point: CssPixelPoint, visual_animation_sample_time_ns: Option<i64>) -> Option<Hit> {
-        let query = self.hit_test_query(visual_animation_sample_time_ns)?;
+    pub(super) fn hit_test(&mut self, point: CssPixelPoint) -> Option<Hit> {
+        let query = self.hit_test_query()?;
         let host = self.host()?;
         let read = host.begun_read_of_script_call(forced_read());
         let hit = topmost_point_hit(host, read, &query, point.into())?;
@@ -430,7 +422,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         if rendering_is_suppressed_for_view_transitions(self.document) {
             return None;
         }
-        let query = self.hit_test_query(None)?;
+        let query = self.hit_test_query()?;
         let scope = match scope {
             Some(scope) => self.bound_row(scope).unwrap_or(NodeSlotId::INVALID),
             None => NodeSlotId::INVALID,
@@ -1852,7 +1844,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         walk: HitWalk,
         mut visit: impl FnMut(&mut Self, &DocumentHost, &FfiPointHit) -> ControlFlow<()>,
     ) {
-        let Some(query) = self.hit_test_query(None) else {
+        let Some(query) = self.hit_test_query() else {
             return;
         };
         let document = self.document;
@@ -2044,15 +2036,9 @@ fn chrome_metrics(zoom_level: f64) -> FfiChromeMetrics {
     }
 }
 
-/// See [`MouseSelector::hit_test_at_time`].
-pub(super) fn hit_test(
-    main_thread: &mut MayRunScript<'_>,
-    document: NodeRef,
-    point: CssPixelPoint,
-    visual_animation_sample_time_ns: Option<i64>,
-) -> Option<Hit> {
-    MouseSelector::new(main_thread, &MouseSelection::idle(), document)
-        .hit_test_at_time(point, visual_animation_sample_time_ns)
+/// See [`MouseSelector::hit_test`].
+pub(super) fn hit_test(main_thread: &mut MayRunScript<'_>, document: NodeRef, point: CssPixelPoint) -> Option<Hit> {
+    MouseSelector::new(main_thread, &MouseSelection::idle(), document).hit_test(point)
 }
 
 /// Focuses what a press at `point` in the visual viewport of `document` lands on, as a press of the mouse does.
