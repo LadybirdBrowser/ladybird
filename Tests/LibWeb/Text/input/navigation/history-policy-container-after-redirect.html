@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const headers = { "Content-Type": "text/html" };
+        const away = await server.createEcho("GET", "/policy-after-redirect/away", { status: 200, headers, body: "<!DOCTYPE html>" });
+
+        const loadedFrames = new Set();
+        addEventListener("message", event => loadedFrames.add(event.data));
+
+        // The frame-ancestors directive that this page is served with makes a document that inherits it ignore X-Frame-Options.
+        for (const [name, policy] of [
+            ["No policy", {}],
+            ["script-src 'none'", { "Content-Security-Policy": "script-src 'none'" }],
+            ["frame-ancestors 'none'", { "Content-Security-Policy": "frame-ancestors 'none'" }],
+            ["X-Frame-Options: DENY", { "X-Frame-Options": "DENY" }],
+        ]) {
+            const path = `/policy-after-redirect/${name.replace(/[^a-z]/gi, "")}`;
+            const otherOrigin = new URL(await server.createEcho("GET", path, {
+                status: 200,
+                headers: { ...headers, ...policy },
+                body: `<!DOCTYPE html><script>parent.postMessage(${JSON.stringify(name)}, "*");<\/script>`,
+            }));
+            otherOrigin.hostname = "127.0.0.1";
+            const redirect = await server.createEcho("GET", `${path}-redirect`, {
+                status: 302,
+                headers: { Location: otherOrigin.href },
+            });
+
+            const frame = document.createElement("iframe");
+            async function frameLoad(action) {
+                const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+                action();
+                await loaded;
+                // Let loading finish so the next navigation creates a history entry.
+                await timeout(0);
+            }
+
+            await frameLoad(() => {
+                frame.src = away;
+                document.body.append(frame);
+            });
+            await frameLoad(() => {
+                frame.src = "about:blank";
+            });
+
+            // document.open() gives the about:blank document this page's URL, which it can then rewrite to the redirect.
+            await frameLoad(() => {
+                frame.contentDocument.open();
+                frame.contentDocument.close();
+            });
+            frame.contentWindow.history.replaceState(null, "", redirect);
+
+            await frameLoad(() => {
+                frame.src = `${away}?second`;
+            });
+            await frameLoad(() => history.back());
+            const ran = await waitForCondition(() => loadedFrames.has(name), 10);
+            println(`${name}: ${ran ? "Script ran" : "Blocked"}`);
+            frame.remove();
+        }
+    });
+</script>
