@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<body>
+<script src="../include.js"></script>
+<script>
+    const batches = [];
+    const observer = new MutationObserver(records => {
+        const names = records.flatMap(record => [...record.addedNodes]).map(node => node.id).filter(id => id);
+        if (names.length)
+            batches.push(names.join(", "));
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+</script>
+<p id="before"></p>
+<template id="template"></template>
+<p id="after"></p>
+<script>
+    observer.disconnect();
+    test(() => {
+        for (const batch of batches)
+            println(`observer: ${batch}`);
+    });
+</script>
