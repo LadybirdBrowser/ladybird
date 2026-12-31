@@ -89,6 +89,7 @@ pub mod scroll_hooks;
 pub mod selectionchange_event_dispatching;
 pub(crate) mod selector_query;
 pub mod shadow_root;
+pub(crate) mod shadow_tree;
 pub mod slots;
 mod steps;
 pub mod strings;

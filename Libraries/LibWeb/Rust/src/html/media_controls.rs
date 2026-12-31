@@ -32,14 +32,12 @@ use crate::dom::fullscreen::{fullscreen_flag, toggle_fullscreen};
 use crate::dom::hooks::{self, MediaStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::pre_insert::append;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::remove::{remove, remove_all_children};
 use crate::dom::shadow_root::{create_user_agent_shadow_root, remove_shadow_root};
 use crate::dom::trace::fields_without_cells;
-use crate::editing::algorithms::has_class;
 use crate::editing::document_editing::WeakNode;
 use crate::html::focus::focused_area;
 use crate::html::html_video_element::{self, VideoRepresentation, visual_clones, visual_source};
@@ -52,7 +50,6 @@ use crate::html::media::{
 use crate::html::media_data::ops;
 use crate::html::media_presentation::{ElementTimer, Repeats};
 use crate::html::media_statistics;
-use crate::html::parser::{ParserScriptingMode, parse_html_fragment};
 use crate::html::window_hooks::request_animation_frame;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
@@ -63,63 +60,13 @@ unsafe extern "C" {
     fn web_html_media_element_copy_statistics(element: RawNodeRef, text: ak::Span<'_, u8>);
 }
 
-const MARKUP: &str = include_str!("media_controls.html");
-const STYLE_SHEET: &str = include_str!("media_controls.css");
+mod tree;
 
-/// The elements of the controls that they keep track of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Part {
-    Container,
-    PictureInPicturePlaceholder,
-    ExitPictureInPictureButton,
-    VideoOverlay,
-    PlaceholderCircle,
-    StatisticsPanel,
-    StatisticsCopyButton,
-    StatisticsCloseButton,
-    StatisticsContent,
-    ControlBar,
+enum Slider {
     Timeline,
-    TimelineTrack,
-    TimelineFill,
-    PlayButton,
-    PlayPauseIcon,
-    Timestamp,
-    Duration,
-    MuteButton,
-    VolumeArea,
     Volume,
-    VolumeFill,
-    FullscreenButton,
-    FullscreenIcon,
 }
-
-/// The class of each [`Part`] in the markup.
-const PART_CLASSES: [&str; Part::FullscreenIcon as usize + 1] = [
-    "container",
-    "picture-in-picture-placeholder",
-    "exit-picture-in-picture-button",
-    "video-overlay",
-    "placeholder-circle",
-    "statistics",
-    "statistics-copy-button",
-    "statistics-close-button",
-    "statistics-content",
-    "controls",
-    "timeline",
-    "timeline-track",
-    "timeline-fill",
-    "play-pause-button",
-    "play-pause-icon",
-    "timestamp",
-    "duration",
-    "mute-button",
-    "volume-area",
-    "volume",
-    "volume-fill",
-    "fullscreen-button",
-    "fullscreen-icon",
-];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Scrubbing {
@@ -128,7 +75,7 @@ enum Scrubbing {
     WhilePlaying,
 }
 
-fields_without_cells!(Part, Scrubbing);
+fields_without_cells!(Slider, Scrubbing);
 
 /// The part of the media timeline that the timeline shows, in seconds.
 #[derive(Clone, Copy)]
@@ -154,9 +101,7 @@ impl TimelineRange {
 /// What the controls of a media element keep while they are there.
 #[derive(Trace)]
 pub(super) struct MediaControls {
-    /// The element of each [`Part`], or null for one that these controls do not have. All are null once the controls
-    /// are gone.
-    parts: [NodeMember; PART_CLASSES.len()],
+    parts: tree::Parts,
     scrubbing_timeline: Cell<Scrubbing>,
     pending_scrub_seek_time: Cell<Option<f64>>,
     #[gc(untraced)]
@@ -164,7 +109,7 @@ pub(super) struct MediaControls {
     #[gc(untraced)]
     hover_timer: OnceCell<ElementTimer>,
     /// The slider that a pointer drags, wherever it moves, until it is released.
-    dragged_slider: Cell<Option<Part>>,
+    dragged_slider: Cell<Option<Slider>>,
     hovering_controls: Cell<bool>,
     picture_in_picture_window_controls_in_use: Cell<bool>,
     control_bar_is_shown: Cell<bool>,
@@ -182,7 +127,7 @@ pub(super) struct MediaControls {
 impl MediaControls {
     fn new() -> Self {
         Self {
-            parts: [const { NodeMember::null() }; _],
+            parts: tree::Parts::default(),
             scrubbing_timeline: Cell::new(Scrubbing::No),
             pending_scrub_seek_time: Cell::new(None),
             scrub_seek_preemption_timer: OnceCell::new(),
@@ -284,10 +229,7 @@ fn remove_controls(main_thread: &mut MainThread<'_>, host: NodeRef) -> bool {
     if let Some(state) = media_core(&host).state.get() {
         state.controls.take();
     }
-    // NB: The host no longer keeps the elements alive.
-    for part in &controls.state.parts {
-        part.set(None);
-    }
+    controls.state.parts.clear();
     remove_shadow_root(main_thread, host);
     update_debug_info_reports(main_thread, controls.media_element);
     true
@@ -296,19 +238,6 @@ fn remove_controls(main_thread: &mut MainThread<'_>, host: NodeRef) -> bool {
 fn create_controls(main_thread: &mut MainThread<'_>, host: NodeRef) {
     let is_video = host.class_id() == NodeClassId::HTMLVideoElement;
     let shadow_root = create_user_agent_shadow_root(main_thread, host, false);
-
-    // NB: The markup has a line for each tag, so nothing but indentation is between two lines.
-    let markup: String = MARKUP.lines().map(str::trim_start).collect();
-    let markup = Utf16String::from_utf8(&format!("<style>{STYLE_SHEET}</style>{markup}"));
-    let fragment = parse_html_fragment(
-        main_thread,
-        shadow_root,
-        markup.as_units().into(),
-        false,
-        ParserScriptingMode::Inert,
-        false,
-        None,
-    );
 
     let state = Rc::new(MediaControls::new());
     media_core(&host).state.ensure().controls.replace(Some(state.clone()));
@@ -319,39 +248,24 @@ fn create_controls(main_thread: &mut MainThread<'_>, host: NodeRef) {
     };
 
     let is_player = controls.is_picture_in_picture_player();
-    let unused_parts: &[Part] = match (is_video, is_player) {
-        (false, _) => &[
-            Part::PictureInPicturePlaceholder,
-            Part::VideoOverlay,
-            Part::StatisticsPanel,
-            Part::FullscreenButton,
-        ],
-        // Only an element that shows its own media can show it fullscreen.
-        (true, true) => &[Part::FullscreenButton],
-        (true, false) => &[],
+    let parts = &controls.state.parts;
+    // SAFETY: The host traces the controls, and remove_controls clears the parts before removing the shadow root.
+    unsafe { parts.build(main_thread, shadow_root, is_video, is_player) };
+    let container = parts.container();
+    let class = if is_video {
+        ak::fly_string!("video")
+    } else {
+        ak::fly_string!("audio")
     };
-    let element_of = |part: Part| {
-        fragment
-            .descendants()
-            .find(|&node| has_class(node, PART_CLASSES[part as usize]))
-    };
-    for &part in unused_parts {
-        remove(main_thread, element_of(part).expect("the markup has the part"), false);
+    set_class(main_thread, container, &class, true);
+    if is_player {
+        set_class(
+            main_thread,
+            container,
+            &Utf16FlyString::from_utf8("picture-in-picture-player"),
+            true,
+        );
     }
-    for node in fragment.descendants() {
-        if let Some(part) = PART_CLASSES.iter().position(|class| has_class(node, class)) {
-            controls.state.parts[part].set(Some(node.pointer()));
-        }
-    }
-    append(main_thread, shadow_root, fragment);
-
-    controls.set_part_class(
-        main_thread,
-        Part::Container,
-        if is_video { "video" } else { "audio" },
-        true,
-    );
-    controls.set_part_class(main_thread, Part::Container, "picture-in-picture-player", is_player);
 
     controls.update_play_pause_icon(main_thread);
     controls.update_volume_and_mute_indicator(main_thread);
@@ -476,19 +390,10 @@ fn append_div(main_thread: &mut MainThread<'_>, parent: NodeRef, class: &str) ->
 }
 
 impl Controls {
-    fn part(&self, part: Part) -> Option<NodeRef> {
-        // SAFETY: The host keeps the parts alive, until it lets go of the controls, which sets them to null.
-        unsafe { NodeRef::from_member(&self.state.parts[part as usize]) }
-    }
-
-    fn is_in(&self, node: NodeRef, part: Part) -> bool {
-        self.part(part)
-            .is_some_and(|part| is_shadow_including_inclusive_descendant_of(node, part))
-    }
-
-    fn set_part_class(&self, main_thread: &mut MainThread<'_>, part: Part, class: &str, present: bool) {
-        if let Some(element) = self.part(part) {
-            set_class(main_thread, element, &Utf16FlyString::from_utf8(class), present);
+    fn slider_element(&self, slider: Slider) -> NodeRef {
+        match slider {
+            Slider::Timeline => self.state.parts.timeline(),
+            Slider::Volume => self.state.parts.volume_area(),
         }
     }
 
@@ -498,13 +403,18 @@ impl Controls {
 
     fn update_visibility(&self, main_thread: &mut MainThread<'_>) {
         let hidden = !should_expose_user_interface(main_thread, self.host);
-        self.set_part_class(main_thread, Part::Container, "controls-hidden", hidden);
-        let is_in_picture_in_picture = is_picture_in_picture_element(self.host);
-        self.set_part_class(
+        let container = self.state.parts.container();
+        set_class(
             main_thread,
-            Part::Container,
-            "picture-in-picture",
-            is_in_picture_in_picture,
+            container,
+            &Utf16FlyString::from_utf8("controls-hidden"),
+            hidden,
+        );
+        set_class(
+            main_thread,
+            container,
+            &Utf16FlyString::from_utf8("picture-in-picture"),
+            is_picture_in_picture_element(self.host),
         );
         self.update_placeholder_visibility(main_thread);
         self.update_statistics_visibility(main_thread);
@@ -515,47 +425,51 @@ impl Controls {
     }
 
     fn listen_for_input(&self, main_thread: &mut MainThread<'_>) {
-        let mut listen = |target: Option<NodeRef>, event_types: &[Utf16FlyString]| {
+        let parts = &self.state.parts;
+        let mut listen = |target: NodeRef, event_types: &[Utf16FlyString]| {
             for event_type in event_types {
-                if let Some(target) = target {
-                    let steps = ListenerSteps(handle_event);
-                    listen_for_events(main_thread, target, event_type.clone(), self.host, steps);
-                }
+                listen_for_events(
+                    main_thread,
+                    target,
+                    event_type.clone(),
+                    self.host,
+                    ListenerSteps(handle_event),
+                );
             }
         };
 
-        // NB: The controls keep the keys that are pressed on them from reaching the host, see keep_event().
-        listen(self.part(Part::Container), &[ak::fly_string!("keydown")]);
+        // Keys pressed on the controls stay inside the shadow tree. See keep_events().
+        listen(parts.container(), &[ak::fly_string!("keydown")]);
+        listen(parts.play_button(), &[ak::fly_string!("click")]);
+        listen(parts.mute_button(), &[ak::fly_string!("click")]);
         for button in [
-            Part::PlayButton,
-            Part::MuteButton,
-            Part::ExitPictureInPictureButton,
-            Part::FullscreenButton,
-            Part::StatisticsCopyButton,
-            Part::StatisticsCloseButton,
-        ] {
-            listen(self.part(button), &[ak::fly_string!("click")]);
+            parts.exit_picture_in_picture_button(),
+            parts.fullscreen_button(),
+            parts.statistics_copy_button(),
+            parts.statistics_close_button(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            listen(button, &[ak::fly_string!("click")]);
         }
-        listen(
-            self.part(Part::VideoOverlay),
-            &[ak::fly_string!("click"), ak::fly_string!("dblclick")],
-        );
-        let is_video = self.part(Part::VideoOverlay).is_some();
-        if is_video {
+        let overlay = parts.video_overlay();
+        if let Some(overlay) = overlay {
+            listen(overlay, &[ak::fly_string!("click"), ak::fly_string!("dblclick")]);
             listen(
-                self.part(Part::ControlBar),
+                parts.control_bar(),
                 &[ak::fly_string!("mouseenter"), ak::fly_string!("mouseleave")],
             );
         }
 
-        // NB: The host outlives its controls, so the listeners on it are there from its first controls on.
+        // Host listeners survive removal and recreation of the controls.
         if let Some(state) = media_core(&self.host).state.get()
             && !state.controls_listen_to_host.replace(true)
         {
-            listen(Some(self.host), &[ak::fly_string!("keydown")]);
-            if is_video {
+            listen(self.host, &[ak::fly_string!("keydown")]);
+            if overlay.is_some() {
                 listen(
-                    Some(self.host),
+                    self.host,
                     &[
                         ak::fly_string!("mouseenter"),
                         ak::fly_string!("mousemove"),
@@ -574,7 +488,7 @@ impl Controls {
         if !should_expose_user_interface(main_thread, self.host) {
             return false;
         }
-        if focused_area(self.host.document()).is_some_and(|focused| self.is_in(focused, Part::StatisticsPanel)) {
+        if focused_area(self.host.document()).is_some_and(|focused| self.is_in_statistics(focused)) {
             return false;
         }
 
@@ -613,21 +527,21 @@ impl Controls {
     }
 
     fn keep_events(&self, target: NodeRef, events: KeptEvents) -> bool {
+        let parts = &self.state.parts;
         match events {
-            // NB: A click on the picture of a video is not kept, although it toggles the playback, as in other
-            //     browsers.
-            KeptEvents::UserInteraction => [
-                Part::ControlBar,
-                Part::StatisticsPanel,
-                Part::ExitPictureInPictureButton,
-            ]
-            .into_iter()
-            .any(|part| self.is_in(target, part)),
-            KeptEvents::PointerMove => self
-                .state
-                .dragged_slider
-                .get()
-                .is_some_and(|slider| self.is_in(target, slider)),
+            // A click on the video itself toggles playback and still reaches the page.
+            KeptEvents::UserInteraction => {
+                is_shadow_including_inclusive_descendant_of(target, parts.control_bar())
+                    || self.is_in_statistics(target)
+                    || parts
+                        .exit_picture_in_picture_button()
+                        .is_some_and(|button| is_shadow_including_inclusive_descendant_of(target, button))
+            }
+            KeptEvents::PointerMove => {
+                self.state.dragged_slider.get().is_some_and(|slider| {
+                    is_shadow_including_inclusive_descendant_of(target, self.slider_element(slider))
+                })
+            }
         }
     }
 
@@ -639,14 +553,13 @@ impl Controls {
     ) -> Option<NodeRef> {
         self.end_slider_drag(main_thread);
 
-        let slider = [Part::Timeline, Part::VolumeArea]
+        let slider = [Slider::Timeline, Slider::Volume]
             .into_iter()
-            .find(|&slider| self.is_in(pressed_node, slider))?;
+            .find(|&slider| is_shadow_including_inclusive_descendant_of(pressed_node, self.slider_element(slider)))?;
 
-        // NB: A slider that has nothing to set, such as the timeline of media that is not seekable, is dragged as well,
-        //     so that it keeps the events of the pointer until the release.
+        // Even an inactive slider, such as an unseekable timeline, keeps pointer events until release.
         self.state.dragged_slider.set(Some(slider));
-        if slider == Part::Timeline && self.timeline_range(main_thread).is_some() {
+        if slider == Slider::Timeline && self.timeline_range(main_thread).is_some() {
             let mut scrubbing = Scrubbing::WhilePaused;
             if !media_core(&self.media_element).paused() {
                 media::pause(main_thread, self.media_element);
@@ -656,18 +569,16 @@ impl Controls {
         }
         self.continue_slider_drag(main_thread, viewport_x);
         self.submit_pending_scrub_seek(main_thread);
-        self.part(slider)
+        Some(self.slider_element(slider))
     }
 
     fn continue_slider_drag(&self, main_thread: &mut MainThread<'_>, viewport_x: f64) {
         match self.state.dragged_slider.get() {
-            Some(Part::Timeline) if self.state.scrubbing_timeline.get() != Scrubbing::No => {
+            Some(Slider::Timeline) if self.state.scrubbing_timeline.get() != Scrubbing::No => {
                 self.scrub_timeline_to(main_thread, viewport_x);
             }
-            Some(Part::VolumeArea) => {
-                if let Some(slider) = self.part(Part::Volume)
-                    && let Some(volume) = progress_along_element(main_thread, slider, viewport_x)
-                {
+            Some(Slider::Volume) => {
+                if let Some(volume) = progress_along_element(main_thread, self.state.parts.volume(), viewport_x) {
                     self.set_volume(main_thread, volume);
                 }
             }
@@ -720,10 +631,7 @@ impl Controls {
         let Some(range) = self.timeline_range(main_thread) else {
             return;
         };
-        let Some(timeline) = self.part(Part::Timeline) else {
-            return;
-        };
-        let Some(progress) = progress_along_element(main_thread, timeline, viewport_x) else {
+        let Some(progress) = progress_along_element(main_thread, self.state.parts.timeline(), viewport_x) else {
             return;
         };
 
@@ -772,7 +680,12 @@ impl Controls {
             Scrubbing::No => !media_core(&self.media_element).paused(),
             scrubbing => scrubbing == Scrubbing::WhilePlaying,
         };
-        self.set_part_class(main_thread, Part::PlayPauseIcon, "playing", playing);
+        set_class(
+            main_thread,
+            self.state.parts.play_pause_icon(),
+            &ak::fly_string!("playing"),
+            playing,
+        );
     }
 
     fn timeline_range(&self, main_thread: &mut MainThread<'_>) -> Option<TimelineRange> {
@@ -796,9 +709,7 @@ impl Controls {
             self.set_timeline_progress(main_thread, progress);
         }
 
-        let Some(track) = self.part(Part::TimelineTrack) else {
-            return;
-        };
+        let track = self.state.parts.timeline_track();
         let buffered_ranges: Vec<_> = range.map_or_else(Vec::new, |range| {
             buffered_ranges(main_thread, self.media_element)
                 .into_iter()
@@ -811,10 +722,10 @@ impl Controls {
             let last = track.last_child().expect("the track has an element for each range");
             remove(main_thread, last, false);
         }
-        // NB: The elements of the ranges follow the fill of the timeline, which is the first child of the track.
-        let mut previous = track.first_child();
+        // Buffered ranges follow the timeline fill.
+        let mut previous = self.state.parts.timeline_fill();
         for (index, &(left, width)) in buffered_ranges.iter().enumerate() {
-            let element = previous.and_then(NodeRef::next_sibling).unwrap_or_else(|| {
+            let element = previous.next_sibling().unwrap_or_else(|| {
                 let element = append_div(main_thread, track, "timeline-buffered");
                 let block = Utf16String::from_ascii(b"block");
                 hooks::set_inline_style_property(main_thread, element, property_id::DISPLAY, Some(&block));
@@ -824,16 +735,19 @@ impl Controls {
                 set_length_percentage(main_thread, element, property_id::LEFT, left);
                 set_length_percentage(main_thread, element, property_id::WIDTH, width);
             }
-            previous = Some(element);
+            previous = element;
         }
         self.state.buffered_ranges.replace(buffered_ranges);
     }
 
     fn set_timeline_progress(&self, main_thread: &mut MainThread<'_>, progress: f64) {
-        if self.state.last_timeline_progress.replace(progress) != progress
-            && let Some(fill) = self.part(Part::TimelineFill)
-        {
-            set_length_percentage(main_thread, fill, property_id::WIDTH, progress);
+        if self.state.last_timeline_progress.replace(progress) != progress {
+            set_length_percentage(
+                main_thread,
+                self.state.parts.timeline_fill(),
+                property_id::WIDTH,
+                progress,
+            );
         }
     }
 
@@ -886,16 +800,13 @@ impl Controls {
     }
 
     fn set_timestamp(&self, main_thread: &mut MainThread<'_>, time: i64) {
-        // NB: A duration that is not a number shows as zero.
+        // A NaN duration displays as zero.
         let duration = media_core(&self.media_element).duration.get();
         let duration = (!duration.is_infinite()).then(|| duration.round_ties_even() as i64);
         if self.state.last_timestamp.replace(Some((time, duration))) == Some((time, duration)) {
             return;
         }
-        let (Some(timestamp_element), Some(duration_element)) = (self.part(Part::Timestamp), self.part(Part::Duration))
-        else {
-            return;
-        };
+        let timestamp_element = self.state.parts.timestamp();
 
         // A Picture-in-Picture window's player shows the time and the duration on either side of its timeline.
         if self.is_picture_in_picture_player() {
@@ -905,7 +816,11 @@ impl Controls {
                 timestamp_element,
                 &Utf16String::from_utf8(&digital_time(time, 1)),
             );
-            replace_all_text(main_thread, duration_element, &Utf16String::from_utf8(&duration));
+            replace_all_text(
+                main_thread,
+                self.state.parts.duration(),
+                &Utf16String::from_utf8(&duration),
+            );
             return;
         }
 
@@ -917,31 +832,43 @@ impl Controls {
     }
 
     fn update_volume_and_mute_indicator(&self, main_thread: &mut MainThread<'_>) {
+        let parts = &self.state.parts;
         let core = media_core(&self.media_element);
         let volume = core.volume.get();
         let has_audio = (ops().has_audio_track)(self.media_element.cell());
         let muted = !has_audio || core.has(MEDIA_MUTED);
 
-        if let Some(fill) = self.part(Part::VolumeFill) {
-            set_length_percentage(main_thread, fill, property_id::WIDTH, if muted { 0.0 } else { volume });
-        }
-        self.set_part_class(main_thread, Part::MuteButton, "high", volume > 0.5);
-        self.set_part_class(main_thread, Part::MuteButton, "low", volume > 0.0 && volume <= 0.5);
-        self.set_part_class(main_thread, Part::MuteButton, "muted", muted);
-        self.set_part_class(main_thread, Part::VolumeArea, "hidden", !has_audio);
+        set_length_percentage(
+            main_thread,
+            parts.volume_fill(),
+            property_id::WIDTH,
+            if muted { 0.0 } else { volume },
+        );
+        let button = parts.mute_button();
+        set_class(main_thread, button, &ak::fly_string!("high"), volume > 0.5);
+        set_class(
+            main_thread,
+            button,
+            &ak::fly_string!("low"),
+            volume > 0.0 && volume <= 0.5,
+        );
+        set_class(main_thread, button, &ak::fly_string!("muted"), muted);
+        set_class(main_thread, parts.volume_area(), &ak::fly_string!("hidden"), !has_audio);
     }
 
     fn update_fullscreen_icon(&self, main_thread: &mut MainThread<'_>) {
-        self.set_part_class(
-            main_thread,
-            Part::FullscreenIcon,
-            "fullscreen",
-            fullscreen_flag(self.host),
-        );
+        if let Some(icon) = self.state.parts.fullscreen_icon() {
+            set_class(
+                main_thread,
+                icon,
+                &Utf16FlyString::from_utf8("fullscreen"),
+                fullscreen_flag(self.host),
+            );
+        }
     }
 
     fn update_placeholder_visibility(&self, main_thread: &mut MainThread<'_>) {
-        if let Some(placeholder) = self.part(Part::PlaceholderCircle) {
+        if let Some(placeholder) = self.state.parts.placeholder_circle() {
             let display: &[u8] = if self.should_show_placeholder(main_thread) {
                 b"flex"
             } else {
@@ -953,7 +880,7 @@ impl Controls {
     }
 
     fn should_show_placeholder(&self, main_thread: &mut MainThread<'_>) -> bool {
-        self.part(Part::PlaceholderCircle).is_some()
+        self.state.parts.placeholder_circle().is_some()
             && !is_picture_in_picture_element(self.host)
             && html_video_element::current_representation(main_thread, self.media_element)
                 != VideoRepresentation::VideoFrame
@@ -962,15 +889,7 @@ impl Controls {
     fn show(&self, main_thread: &mut MainThread<'_>) {
         const HOVER_TIMEOUT_MS: i64 = 1000;
 
-        self.set_part_class(main_thread, Part::ControlBar, "visible", true);
-
-        if !self.state.control_bar_is_shown.replace(true) {
-            self.update_timeline(main_thread);
-            self.update_timestamp(main_thread);
-            self.request_timeline_update(main_thread);
-            self.control_bar_visibility_changed(main_thread);
-        }
-
+        self.set_control_bar_visibility(main_thread, true);
         self.state
             .hover_timer
             .get_or_init(|| {
@@ -993,19 +912,31 @@ impl Controls {
             return;
         }
 
-        self.set_part_class(main_thread, Part::ControlBar, "visible", false);
         if let Some(hover) = self.state.hover_timer.get() {
             hover.timer.stop();
         }
-        self.state.control_bar_is_shown.set(false);
-        self.control_bar_visibility_changed(main_thread);
+        self.set_control_bar_visibility(main_thread, false);
     }
 
-    // The browser's controls over a Picture-in-Picture window show while its player's do, and the player's stay shown
-    // while the browser's are hovered, so that the two fade together.
-    fn control_bar_visibility_changed(&self, main_thread: &mut MainThread<'_>) {
+    fn set_control_bar_visibility(&self, main_thread: &mut MainThread<'_>, shown: bool) {
+        if self.state.control_bar_is_shown.replace(shown) == shown {
+            return;
+        }
+        set_class(
+            main_thread,
+            self.state.parts.control_bar(),
+            &ak::fly_string!("visible"),
+            shown,
+        );
+        if shown {
+            self.update_timeline(main_thread);
+            self.update_timestamp(main_thread);
+            self.request_timeline_update(main_thread);
+        }
+
+        // The browser and player controls in a Picture-in-Picture window fade together.
         if self.is_picture_in_picture_player() {
-            let is_shown = f64::from(u8::from(self.state.control_bar_is_shown.get()));
+            let is_shown = f64::from(u8::from(shown));
             hooks::media_step(
                 main_thread,
                 self.host,
@@ -1017,16 +948,28 @@ impl Controls {
 
     fn update_statistics_visibility(&self, main_thread: &mut MainThread<'_>) {
         let shown = shows_statistics(self.host);
-        self.set_part_class(main_thread, Part::Container, "statistics-shown", shown);
+        set_class(
+            main_thread,
+            self.state.parts.container(),
+            &Utf16FlyString::from_utf8("statistics-shown"),
+            shown,
+        );
         if !shown {
             self.state.statistics.take();
-            if let Some(content) = self.part(Part::StatisticsContent) {
+            if let Some(content) = self.state.parts.statistics_content() {
                 remove_all_children(main_thread, content, false);
             }
         } else if self.state.statistics.borrow().is_empty() {
             self.refresh_statistics(main_thread);
         }
         update_debug_info_reports(main_thread, self.media_element);
+    }
+
+    fn is_in_statistics(&self, node: NodeRef) -> bool {
+        self.state
+            .parts
+            .statistics_panel()
+            .is_some_and(|panel| is_shadow_including_inclusive_descendant_of(node, panel))
     }
 
     fn statistics_text_is_selected(&self, main_thread: &MainThread<'_>) -> bool {
@@ -1037,11 +980,11 @@ impl Controls {
             && [selection.anchor_point(main_thread), selection.focus_point(main_thread)]
                 .into_iter()
                 .flatten()
-                .any(|(node, _)| self.is_in(node, Part::StatisticsPanel))
+                .any(|(node, _)| self.is_in_statistics(node))
     }
 
     fn refresh_statistics(&self, main_thread: &mut MainThread<'_>) {
-        let Some(content) = self.part(Part::StatisticsContent) else {
+        let Some(content) = self.state.parts.statistics_content() else {
             return;
         };
         if !shows_statistics(self.host) {
@@ -1106,8 +1049,10 @@ fn handle_event(main_thread: &mut MainThread<'_>, host: NodeRef, event: EventRef
     let Some(controls) = controls_of(host) else {
         return;
     };
-    let target = event.current_target_node();
-    let is_at = |part| target.is_some() && target == controls.part(part);
+    let parts = &controls.state.parts;
+    let Some(target) = event.current_target_node() else {
+        return;
+    };
 
     match event.type_raw() {
         ak::fly_string_raw!("keydown") => {
@@ -1117,34 +1062,34 @@ fn handle_event(main_thread: &mut MainThread<'_>, host: NodeRef, event: EventRef
             }
         }
         ak::fly_string_raw!("click") => {
-            if is_at(Part::PlayButton) || is_at(Part::VideoOverlay) {
+            if target == parts.play_button() || Some(target) == parts.video_overlay() {
                 controls.toggle_playback(main_thread);
-            } else if is_at(Part::MuteButton) {
+            } else if target == parts.mute_button() {
                 controls.toggle_mute(main_thread);
-            } else if is_at(Part::FullscreenButton) {
+            } else if Some(target) == parts.fullscreen_button() {
                 toggle_fullscreen(main_thread, host);
-            } else if is_at(Part::ExitPictureInPictureButton) {
+            } else if Some(target) == parts.exit_picture_in_picture_button() {
                 // The placeholder of a video playing in Picture-in-Picture brings it back to the page.
                 if is_picture_in_picture_element(host) {
                     step(main_thread, host, MediaStep::ExitPictureInPicture);
                 }
-            } else if is_at(Part::StatisticsCopyButton) {
+            } else if Some(target) == parts.statistics_copy_button() {
                 let text = media_statistics::as_text(&controls.state.statistics.borrow());
                 // SAFETY: The host is live, and the text is lent for the call.
                 unsafe { web_html_media_element_copy_statistics(host, ak::Span::new(text.as_bytes())) };
-            } else if is_at(Part::StatisticsCloseButton) {
+            } else if Some(target) == parts.statistics_close_button() {
                 set_showing_statistics(main_thread, host, false);
             }
         }
         ak::fly_string_raw!("dblclick") => {
-            if controls.part(Part::FullscreenButton).is_some() {
+            if parts.fullscreen_button().is_some() {
                 toggle_fullscreen(main_thread, host);
             }
         }
         // The controls of a video show while a pointer moves over it, and stay while it is over them.
-        ak::fly_string_raw!("mouseleave") if target == Some(host) => controls.hide(main_thread),
+        ak::fly_string_raw!("mouseleave") if target == host => controls.hide(main_thread),
         event_type => {
-            if target != Some(host) {
+            if target != host {
                 let is_entered = event_type == ak::fly_string_raw!("mouseenter");
                 controls.state.hovering_controls.set(is_entered);
             }
