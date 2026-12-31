@@ -259,6 +259,11 @@ pub(crate) fn run_in_realm_of_world<R>(
     if settings.realm() == realm {
         return steps();
     }
+    run_in_realm(vm, realm, steps)
+}
+
+/// Runs the steps with the realm as the current realm, without preparing to run script.
+pub(crate) fn run_in_realm<R>(vm: &Vm, realm: Gc<Realm>, steps: impl FnOnce() -> R) -> R {
     let context = OwnedExecutionContext::create(0, 0, 0);
     context.set_realm(Some(realm));
     vm.push_execution_context(context.as_non_null());
