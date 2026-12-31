@@ -408,6 +408,24 @@ HTML::TaskID Element::queue_an_element_task(HTML::Task::Source source, GC::Ref<G
     return HTML::queue_global_task(source, global_settings_object, steps, HTML::Task::Priority::Normal, discard_steps);
 }
 
+// Whether the CSS layout box of an element that has one is inline, or is the wrapper box of a table, which has the
+// borders of the table inside it. A replaced element has neither, whatever its display is.
+static bool has_inline_or_table_wrapper_box(Element const& element, CSS::Display const& display, UpdateLayoutReason reason)
+{
+    auto is_inline = display.is_inline_outside() && display.is_flow_inside();
+    if (!is_inline && !display.is_table_inside())
+        return false;
+    Layout::ForcedReadScope read { element.document() };
+    const_cast<Document&>(element.document()).update_layout_if_needed_for_node(element, reason);
+    auto const* layout_node = element.layout_node(read);
+    if (!layout_node || !layout_node->is_box())
+        return true;
+    // NB: An inline list item has a box of its own kind, but is laid out as an inline box.
+    if (is_inline)
+        return display.is_list_item() && !layout_node->is_replaced_element();
+    return !layout_node->is_replaced_element();
+}
+
 int Element::client_top() const
 {
     // NOTE: We only need style information here, not layout metrics.
@@ -420,10 +438,7 @@ int Element::client_top() const
     auto display = CSS::Display { box_values->display };
     if (display.is_none() || display.is_contents())
         return 0;
-    // NB: The CSS layout box of a table is its wrapper box, which has the borders of the table inside it.
-    if (display.is_table_inside())
-        return 0;
-    if (display.is_inline_outside() && display.is_flow_inside())
+    if (has_inline_or_table_wrapper_box(*this, display, UpdateLayoutReason::ElementClientHeight))
         return 0;
 
     // 2. Return the computed value of the border-top-width property
@@ -452,10 +467,7 @@ int Element::client_left() const
     auto display = CSS::Display { box_values->display };
     if (display.is_none() || display.is_contents())
         return 0;
-    // NB: The CSS layout box of a table is its wrapper box, which has the borders of the table inside it.
-    if (display.is_table_inside())
-        return 0;
-    if (display.is_inline_outside() && display.is_flow_inside())
+    if (has_inline_or_table_wrapper_box(*this, display, UpdateLayoutReason::ElementClientWidth))
         return 0;
 
     // 2. Return the computed value of the border-left-width property
