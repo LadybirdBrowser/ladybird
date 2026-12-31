@@ -117,7 +117,7 @@ can resume inside the callee. Speculation gates identify the executable as well 
 ### 3.2 Refinements
 
 A node that relies on a check takes the check's value as its input, never the checked value
-itself. Checks that exit (`CheckObject`, `CheckObjectOrNull`, `CheckShape`, `CheckValue`, `CheckClosure`,
+itself. Checks that exit (`CheckString`, `CheckObject`, `CheckObjectOrNull`, `CheckShape`, `CheckValue`, `CheckClosure`,
 `CheckAccessorFunction`, `CheckElements`, `CheckTypedArray`, `CheckArray`, `CheckDate`,
 `CheckNonNegativeInt32`, `CheckIdentityComparable`, `CheckAppendableArray`, `CheckBounds`,
 `CheckTypedArrayStorage`, `CheckNotHole`, `CheckInitialized`) have their input 0 as their value,
@@ -194,6 +194,7 @@ names every op.
 | CallArraySplice | `Array.prototype.splice` of a plain packed array with int32 start and delete count and up to three inserted values, through the runtime without a native frame. The inserted values are passed on the native stack, where GC can see them. The helper checks the receiver, prototype chain and default species before allocating the removed-elements array and moving the suffix in bulk; it returns the empty value without observable effects for other cases, which take the call's slow path. |
 | ArrayCreate | `new Array(length)` as the running realm's `Array` constructor makes it, through the runtime. |
 | **Checks** | |
+| CheckString | Exit unless input 0 is a primitive string. The value is input 0, refined (section 3.2). |
 | CheckObject, CheckObjectOrNull, CheckValue, CheckClosure, CheckIdentityComparable | Exit unless input 0 is an object, an object or null, a given value, a closure of a given function, or identity comparable. The value is input 0, refined (section 3.2). |
 | CheckShape | Exits unless the object has one of the shapes. The value is the object, refined. |
 | CheckPrototypeChainValid | Exits unless a prototype chain validity cell is still valid. |

@@ -2387,14 +2387,18 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.masm.move_imm64(output, value::UNDEFINED);
                 self.masm.bind(done);
             }
-            Op::CheckObject => {
+            Op::CheckString | Op::CheckObject => {
                 let exit = self.exit_site(node_id);
-                let scratch = self.pinned.scratch;
+                let tag = if matches!(self.graph.node(node_id).op, Op::CheckString) {
+                    value::STRING_TAG
+                } else {
+                    value::OBJECT_TAG
+                };
                 self.branch_on_tag(
                     Condition::NotEqual,
                     self.input(node_id, 0),
-                    value::OBJECT_TAG,
-                    scratch,
+                    tag,
+                    self.pinned.scratch,
                     exit,
                 );
             }

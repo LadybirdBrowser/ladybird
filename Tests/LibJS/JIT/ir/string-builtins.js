@@ -150,7 +150,7 @@ if (stringLength("a😃") !== 3) throw new Error("wrong string length");
 
 // CHECK-FUNCTION: stringLength
 // CHECK-PASS: graph building
-// CHECK: BranchString
+// CHECK: CheckString
 // CHECK: StringLength
 // CHECK-COUNT-0: BranchMagicalLength
 // CHECK-COUNT-0: ProbePropertyCache

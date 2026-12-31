@@ -26,8 +26,7 @@ jit.compile(sumOfX);
 // CHECK-NOT: = CheckShape
 // CHECK-NOT: Refine
 
-// A branch to a cold block refines its input on the edge where the code
-// continues, at the head of that block.
+// A speculative check supplies a refined value in the same block.
 
 function code(s, i) {
     return s.charCodeAt(i);
@@ -38,18 +37,16 @@ jit.compile(code);
 
 // CHECK-FUNCTION: code
 // CHECK-PASS: graph building
-// CHECK: BranchString ([[S:v[0-9]+]]) -> [[STRING:b[0-9]+]], {{b[0-9]+}}
-// CHECK: [[STRING]] <- {{b[0-9]+}}:
-// CHECK-NEXT: RefineString ([[S]])
+// CHECK: AssumeValid
+// CHECK: [[STRING:v[0-9]+]] = CheckString
+// CHECK-NEXT: {{v[0-9]+}}:pointer = StringAddress ([[STRING]])
 // CHECK-PASS: refinement removal
 // CHECK-NOT: Refine
 
 console.log(sumOfX({ x: 3 }), code("abc", 1));
 
-// Loads that a branch guards stay after it: in a loop over a string that
-// does not change, the code unit load takes the refinements of the branches
-// on the string and the index, which stay in the loop, so loop invariant
-// code motion cannot move the load out of it.
+// A string check can leave the loop with its address and length. The
+// code unit depends on the refinement of the bounds branch in the loop.
 
 function firstCodes(s, n) {
     let sum = 0;
@@ -62,7 +59,12 @@ jit.compile(firstCodes);
 
 // CHECK-FUNCTION: firstCodes
 // CHECK-PASS: loop invariant code motion
+// CHECK: CheckString
+// CHECK: StringAddress
+// CHECK: StringLength
 // CHECK: {{b[0-9]+}} {{.*}}loop:
+// CHECK-NOT: CheckString
+// CHECK-NOT: StringLength
 // CHECK: [[INDEX:v[0-9]+]]:int32 = RefineIndexInBounds
 // CHECK-NEXT: LoadStringCodeUnit ({{v[0-9]+}}, [[INDEX]])
 

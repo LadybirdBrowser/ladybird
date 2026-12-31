@@ -4178,13 +4178,16 @@ fn string_character_builtin_calls() {
     let characters: &'static [u64; 256] = Box::leak(Box::new(core::array::from_fn(|character| {
         0x10_0000 + 64 * character as u64
     })));
-    let call = |code_unit: bool, callee: u64, this_value: u64, index: u64| {
+    let run = |code_unit: bool, callee: u64, this_value: u64, index: u64, exited: bool| {
         let instruction = builtin_call(argument(1), vec![argument(2)]);
         let program = assemble_returning_r5(instruction.clone());
         let (result, _) = run_program_with_snapshot(
             &program,
             &[callee, this_value, index],
             |snapshot| {
+                if exited {
+                    snapshot.executables[0].exit_sites = snapshot.add(&[(program.offsets[1], ExitKind::BadType)]);
+                }
                 snapshot.runtime.layout.single_latin1_character_strings = characters.as_ptr() as u64;
                 saw_builtin(
                     snapshot,
@@ -4197,9 +4200,13 @@ fn string_character_builtin_calls() {
             },
             |_| {},
         );
+        if result.status == crate::code::JitStatus::Resume as u64 {
+            return EXITED;
+        }
         assert_eq!(result.status, RETURNED);
         result.value
     };
+    let call = |code_unit, callee, this_value, index| run(code_unit, callee, this_value, index, false);
     let character = |character: u8| u64::from(STRING_TAG) << 48 | (0x10_0000 + 64 * u64::from(character));
     let (char_code_at, char_at) = (
         fake_function(Some(Builtin::StringPrototypeCharCodeAt)),
@@ -4224,12 +4231,13 @@ fn string_character_builtin_calls() {
     assert_eq!(call(false, char_at, latin1, value::int32(1)), character(0xe9));
     // The surrogate still needs the slow path.
     assert_eq!(call(false, char_at, wide, value::int32(0)), MARKER);
-    // Indices out of bounds and of other types, other this values and
-    // callees take the slow path.
+    // A non-string receiver exits once, then takes the slow path on recompilation.
+    assert_eq!(call(true, char_code_at, value::int32(5), value::int32(0)), EXITED);
+    assert_eq!(run(true, char_code_at, value::int32(5), value::int32(0), true), MARKER);
+    // Indices out of bounds and of other types, and other callees take the slow path.
     assert_eq!(call(true, char_code_at, string, value::int32(2)), MARKER);
     assert_eq!(call(true, char_code_at, string, value::int32(-1)), MARKER);
     assert_eq!(call(true, char_code_at, string, 0.0f64.to_bits()), MARKER);
-    assert_eq!(call(true, char_code_at, value::int32(5), value::int32(0)), MARKER);
     assert_eq!(call(true, char_at, string, value::int32(0)), MARKER);
     assert_eq!(call(false, char_code_at, string, value::int32(0)), MARKER);
     assert_eq!(call(true, fake_function(None), string, value::int32(0)), MARKER);
