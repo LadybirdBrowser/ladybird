@@ -44,6 +44,7 @@ use crate::slice_block::SliceBlock;
 use crate::slice_block::SliceBlockBuilder;
 use crate::u32_from_usize;
 use crate::utf16::Utf16View;
+use crate::utf16::utf16_formatted;
 
 use libjs_abi::ArgumentsKind;
 use libjs_parser::columns::result_use;
@@ -1769,6 +1770,22 @@ impl Generator<'_> {
         self.value_of_constant(Operand::register(Register::THIS_VALUE));
     }
 
+    /// Leaves the slot of the parameter alone, since the function's legacy `arguments` property reads the passed argument
+    /// from there.
+    fn throw_parameter_is_not_initialized(&mut self, argument: Operand) {
+        let (name, _) = self.context.scope.parameters[argument.index() as usize];
+        let message = utf16_formatted("Binding {} is not initialized", &[&self.tree.name_text(name)]);
+        let error_string = self.intern_string_text(Utf16View::of_string(&message));
+        let first_temporary = self.next_temporary();
+        let error = self.temporary();
+        self.put(op::NewReferenceError {
+            dst: error,
+            error_string,
+        });
+        self.put(op::Throw { src: error });
+        self.release_temporaries_from(first_temporary);
+    }
+
     #[inline(always)]
     fn check_local_is_initialized(&mut self, local: Operand, initialized: bool) {
         if local.is_argument() {
@@ -1778,9 +1795,7 @@ impl Generator<'_> {
                 .current_parameter
                 .is_some_and(|index| local.index() >= index)
             {
-                let empty = self.context.constants.add_empty();
-                self.emit_mov(local, empty);
-                self.put(op::ThrowIfTDZ { src: local });
+                self.throw_parameter_is_not_initialized(local);
             }
         } else if !initialized && self.context.scope.is_local_lexical(local.index()) {
             // NB: The initializer of a local sees it in its dead zone, whatever the iteration before left in there.
