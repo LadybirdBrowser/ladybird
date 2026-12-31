@@ -38,6 +38,9 @@ use crate::utf16::{Utf16View, concatenate};
 /// %Object.prototype.toString%, which is_to_string_function() looks for.
 pub(crate) static TO_STRING_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::to_string);
 
+/// %Object.prototype.toLocaleString%, which Array.prototype.toLocaleString looks for.
+pub(crate) static TO_LOCALE_STRING_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::to_locale_string);
+
 /// %Object.prototype.valueOf%, which is_value_of_function() looks for.
 pub(crate) static VALUE_OF_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectPrototype::value_of);
 
@@ -169,7 +172,7 @@ impl ObjectPrototype {
         };
         define_native_function(&names.hasOwnProperty, HAS_OWN_PROPERTY_FUNCTION, 1);
         define_native_function(&names.toString, TO_STRING_FUNCTION, 0);
-        define_native_function(&names.toLocaleString, raw_native!(ObjectPrototype::to_locale_string), 0);
+        define_native_function(&names.toLocaleString, TO_LOCALE_STRING_FUNCTION, 0);
         define_native_function(&names.valueOf, VALUE_OF_FUNCTION, 0);
         define_native_function(
             &names.propertyIsEnumerable,
