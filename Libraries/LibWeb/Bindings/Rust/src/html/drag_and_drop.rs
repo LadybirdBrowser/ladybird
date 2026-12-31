@@ -268,8 +268,29 @@ impl DragAndDropOperation {
         self.current_target_element.set(None);
     }
 
+    /// Forgets the nodes of the document under the pointer, which is being replaced, and answers whether the operation
+    /// goes on. Only one that began outside the page does, and only while no iteration is running with those nodes.
+    pub(crate) fn leave_document(&self) -> bool {
+        if self.source_node.is_some() || self.iteration_running.get() {
+            return false;
+        }
+        self.immediate_user_selection.set(None);
+        self.current_target_element.set(None);
+        *self.current_drag_operation.borrow_mut() = none();
+        true
+    }
+
+    /// Ends the operation without firing any events. An iteration that is running finishes with the drag data store.
+    pub(crate) fn abandon(&self) {
+        if self.iteration_running.get() {
+            self.drop_feedback();
+        } else {
+            self.reset();
+        }
+    }
+
     /// Hides the drag image, and has the compositor forget it without waiting for the operation to be collected.
-    pub(crate) fn drop_feedback(&self) {
+    fn drop_feedback(&self) {
         if let Some(drag_data_store) = self.drag_data_store.borrow().as_ref() {
             drag_data_store.drop_feedback();
         }

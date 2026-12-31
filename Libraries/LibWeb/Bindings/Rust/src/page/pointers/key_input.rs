@@ -83,7 +83,7 @@ impl Pointers {
             .then_some(last_press_target)
     }
 
-    fn set_keyboard_activation_target(&self, vm: &Vm, target: Option<DomNode>) {
+    pub(super) fn set_keyboard_activation_target(&self, vm: &Vm, target: Option<DomNode>) {
         let set_being_activated = |element: Option<DomNode>, activated| {
             if let Some(element) = element {
                 pointer_input::set_being_activated(on_main_thread(vm), element.cell(), activated);

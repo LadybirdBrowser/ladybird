@@ -17,7 +17,9 @@ use super::legacy_mouse::MouseContext;
 use super::mouse_input::MouseInput;
 use super::press::{PressEvent, notify};
 use crate::bindings::world::on_main_thread;
-use crate::html::drag_and_drop::{Cancelled, DragAndDropInput, DragAndDropResult, DraggedFile, start_drag_and_drop};
+use crate::html::drag_and_drop::{
+    Cancelled, DragAndDropInput, DragAndDropOperationRef, DragAndDropResult, DraggedFile, start_drag_and_drop,
+};
 
 /// Laid out as DragEvent::Type.
 #[repr(u8)]
@@ -95,11 +97,11 @@ impl Pointers {
                 // NB: The operation is that of the pointers while the dragstart event is dispatched, so that the input that
                 //     arrives meanwhile goes to it.
                 self.drag_and_drop.replace(Some(operation));
-                self.finish_iteration(context, operation.fire_drag_start(vm, &input))
+                self.finish_iteration(context, operation, operation.fire_drag_start(vm, &input))
             }
             (_, None) => return EventResult::Cancelled,
             (DragInputType::Move, Some(operation)) => {
-                self.finish_iteration(context, operation.handle_drag_move(vm, node, &input))
+                self.finish_iteration(context, operation, operation.handle_drag_move(vm, node, &input))
             }
             (DragInputType::End | DragInputType::Drop, Some(operation)) => {
                 let cancelled = if input_type == DragInputType::Drop {
@@ -109,7 +111,7 @@ impl Pointers {
                 };
                 let result = operation.handle_drag_end(vm, cancelled, &input);
                 if result != DragAndDropResult::Skipped {
-                    self.drag_and_drop.replace(None);
+                    self.forget_operation(operation);
                 }
                 match result {
                     DragAndDropResult::Skipped | DragAndDropResult::Handled => EventResult::Handled,
@@ -125,18 +127,24 @@ impl Pointers {
 
     // NB: Input that arrives while an iteration of the operation is running is skipped, or deferred until after it, and
     //     changes nothing here.
-    fn finish_iteration(&self, context: &MouseContext<'_>, result: DragAndDropResult) -> EventResult {
+    fn finish_iteration(
+        &self,
+        context: &MouseContext<'_>,
+        operation: DragAndDropOperationRef,
+        result: DragAndDropResult,
+    ) -> EventResult {
         match result {
             DragAndDropResult::Handled | DragAndDropResult::Skipped => EventResult::Handled,
             DragAndDropResult::Cancelled => {
-                self.drag_and_drop.replace(None);
+                self.forget_operation(operation);
                 EventResult::Cancelled
             }
             DragAndDropResult::Ended => {
                 // NB: An end that arrived while the iteration was running ended the operation after it, which finishes here
                 //     as that end would have finished.
-                self.drag_and_drop.replace(None);
-                self.finish_drag(context);
+                if self.forget_operation(operation) {
+                    self.finish_drag(context);
+                }
                 EventResult::Cancelled
             }
         }
@@ -171,24 +179,37 @@ impl Pointers {
                 DragAndDropResult::Handled => result = EventResult::Handled,
                 DragAndDropResult::Cancelled | DragAndDropResult::Ended => {}
             }
-            self.drag_and_drop.replace(None);
+            if !self.forget_operation(operation) {
+                return result;
+            }
             notify(document, PressEvent::ChangesKeyboardScrollTarget);
         }
         self.finish_drag(context);
         result
     }
 
-    /// The document that the drag and drop started in is gone from its navigable, and with it the drag image.
-    pub(super) fn drop_drag_feedback(&self) {
-        if let Some(operation) = *self.drag_and_drop.borrow() {
-            operation.drop_feedback();
+    /// Forgets `operation`, which ended, and answers whether it was still that of the pointers. The document it started
+    /// in can be replaced while its events are dispatched, which abandons it.
+    fn forget_operation(&self, operation: DragAndDropOperationRef) -> bool {
+        let is_current = *self.drag_and_drop.borrow() == Some(operation);
+        if is_current {
+            self.drag_and_drop.replace(None);
+        }
+        is_current
+    }
+
+    /// Has the drag and drop go on without the active document, which is being replaced, or ends it.
+    pub(super) fn leave_document_of_drag_and_drop(&self) {
+        let operation = *self.drag_and_drop.borrow();
+        if operation.is_some_and(|operation| !operation.leave_document()) {
+            self.abandon_drag_and_drop();
         }
     }
 
-    /// Ends the drag and drop without firing any events, as a test starts afresh.
+    /// Ends the drag and drop without starting to fire any more events.
     pub(super) fn abandon_drag_and_drop(&self) {
         if let Some(operation) = self.drag_and_drop.replace(None) {
-            operation.reset();
+            operation.abandon();
         }
     }
 }

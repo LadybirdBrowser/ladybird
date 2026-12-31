@@ -315,7 +315,7 @@ pub(crate) enum MouseRelease {
     PrimaryButtonReleasedElsewhere,
     /// A press anywhere ends a middle button scroll, which keeps the count of the clicks.
     MiddleButtonScrollEnds,
-    /// The navigable is gone, and with it the image of what is dragged.
+    /// The navigable is gone, and with it the drag and drop in it.
     NavigableDestroyed,
     /// A test starts afresh.
     TestEnded,
@@ -351,7 +351,7 @@ pub(crate) unsafe extern "C" fn web_page_pointers_release_mouse(pointers: &LentP
             mouse.end_list_box_press(Vm::of_this_thread(), false);
         }
         MouseRelease::MiddleButtonScrollEnds => pointers.clear_press(pointers.press.click_count.get()),
-        MouseRelease::NavigableDestroyed => pointers.drop_drag_feedback(),
+        MouseRelease::NavigableDestroyed => pointers.abandon_drag_and_drop(),
         MouseRelease::TestEnded => {
             pointers.clear_press(0);
             pointers.stop_selection();

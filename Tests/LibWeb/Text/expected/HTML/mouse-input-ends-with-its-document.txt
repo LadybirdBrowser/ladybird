@@ -1,0 +1,25 @@
+Drag and drop:
+    Moves in the next document: 2
+    Selected in the next document: ""
+Drag and drop whose source moved to this document:
+    Moves in the next document: 2
+    Selected in the next document: ""
+    Events at the source: none
+Press whose pointerdown is canceled:
+    Moves in the next document: 2
+    Selected in the next document: ""
+Press that may start a drag and drop:
+    Moves in the next document: 2
+    Selected in the next document: ""
+Selection:
+    Moves in the next document: 2
+    Selected in the next document: ""
+Resize:
+    Moves in the next document: 2
+    Selected in the next document: ""
+    Width of the resized element: 110px
+File dragged from outside the page:
+    dragenter, related target: null, files: none
+    dragover, related target: null, files: none
+    drop, related target: null, files: file.txt
+    Events at the old target: none
