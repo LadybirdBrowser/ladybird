@@ -421,8 +421,16 @@ impl MatchPattern {
     /// Whether the pattern, as a host permission, grants the cookies of the domain, as other browsers grant them: those
     /// that the hosts it matches get, whatever their port, over https, or also over http for a cookie that is not
     /// Secure, or for any cookie where `http_is_secure` says that the cookie jar counts http to the domain as secure. A
-    /// domain cookie goes to every subdomain of its domain, so a pattern of any of them grants it too.
-    pub fn grants_cookie_of(&self, domain: &str, host_only: bool, secure: bool, http_is_secure: bool) -> bool {
+    /// domain cookie goes to each host that `domain_matches`, given the host and the domain, so a pattern of any of them
+    /// grants it too.
+    pub fn grants_cookie_of(
+        &self,
+        domain: &str,
+        host_only: bool,
+        secure: bool,
+        http_is_secure: bool,
+        domain_matches: &dyn Fn(&str, &str) -> bool,
+    ) -> bool {
         if !self.schemes.contains("https") && ((secure && !http_is_secure) || !self.schemes.contains("http")) {
             return false;
         }
@@ -436,9 +444,9 @@ impl MatchPattern {
             && match &self.host {
                 HostPattern::Any => true,
                 // NB: The pattern keeps its host without trailing dots, so the cookie domain is compared without them.
-                HostPattern::Exact(host) | HostPattern::DomainAndSubdomains { domain: host, .. } => host
-                    .strip_suffix(domain_name(domain))
-                    .is_some_and(|subdomains| subdomains.ends_with('.')),
+                HostPattern::Exact(host) | HostPattern::DomainAndSubdomains { domain: host, .. } => {
+                    domain_matches(host, domain_name(domain))
+                }
             }
     }
 
@@ -792,10 +800,17 @@ impl MatchPatternSet {
 
     /// Whether any of the patterns, as a host permission, grants the cookies of the domain, see
     /// `MatchPattern::grants_cookie_of()`.
-    pub fn grants_cookie_of(&self, domain: &str, host_only: bool, secure: bool, http_is_secure: bool) -> bool {
+    pub fn grants_cookie_of(
+        &self,
+        domain: &str,
+        host_only: bool,
+        secure: bool,
+        http_is_secure: bool,
+        domain_matches: &dyn Fn(&str, &str) -> bool,
+    ) -> bool {
         self.patterns
             .iter()
-            .any(|pattern| pattern.grants_cookie_of(domain, host_only, secure, http_is_secure))
+            .any(|pattern| pattern.grants_cookie_of(domain, host_only, secure, http_is_secure, domain_matches))
     }
 
     /// Whether the patterns together match every http and https URL.
@@ -813,27 +828,36 @@ impl MatchPatternSet {
 mod tests {
     #[test]
     fn a_host_permission_grants_the_cookies_that_its_hosts_get() {
+        // NB: apps.example.net stands for a public suffix here.
+        let domain_matches = |host: &str, domain: &str| {
+            host == domain
+                || (host.ends_with(&format!(".{domain}"))
+                    && !(domain == "example.net" && host.ends_with("apps.example.net")))
+        };
+        let grants = |set: &MatchPatternSet, domain, host_only, secure, http_is_secure| {
+            set.grants_cookie_of(domain, host_only, secure, http_is_secure, &domain_matches)
+        };
         let set = MatchPatternSet::parse(["http://a.example.com:8080/*", "https://*.b.example.org/*"]).unwrap();
-        assert!(set.grants_cookie_of("a.example.com", true, false, false));
-        assert!(!set.grants_cookie_of("a.example.com", true, true, false));
-        assert!(set.grants_cookie_of("a.example.com", true, true, true));
-        assert!(set.grants_cookie_of("example.com", false, false, false));
-        assert!(!set.grants_cookie_of("example.com", true, false, false));
-        assert!(!set.grants_cookie_of("c.example.com", false, false, false));
-        assert!(set.grants_cookie_of("c.b.example.org", true, true, false));
-        assert!(set.grants_cookie_of("example.org", false, true, false));
-        assert!(!set.grants_cookie_of("xb.example.org", false, true, false));
-        assert!(set.grants_cookie_of("example.com.", false, false, false));
+        assert!(grants(&set, "a.example.com", true, false, false));
+        assert!(!grants(&set, "a.example.com", true, true, false));
+        assert!(grants(&set, "a.example.com", true, true, true));
+        assert!(grants(&set, "example.com", false, false, false));
+        assert!(!grants(&set, "example.com", true, false, false));
+        assert!(!grants(&set, "c.example.com", false, false, false));
+        assert!(grants(&set, "c.b.example.org", true, true, false));
+        assert!(grants(&set, "example.org", false, true, false));
+        assert!(!grants(&set, "xb.example.org", false, true, false));
+        assert!(grants(&set, "example.com.", false, false, false));
         let dotted = MatchPatternSet::parse(["https://a.example.com./*"]).unwrap();
-        assert!(dotted.grants_cookie_of("example.com.", false, false, false));
-        assert!(!dotted.grants_cookie_of("xample.com.", false, false, false));
+        assert!(grants(&dotted, "example.com.", false, false, false));
+        assert!(!grants(&dotted, "xample.com.", false, false, false));
         let file = MatchPatternSet::parse(["file:///*"]).unwrap();
-        assert!(!file.grants_cookie_of("example.com", false, false, false));
-        assert!(
-            MatchPatternSet::parse(["<all_urls>"])
-                .unwrap()
-                .grants_cookie_of("example.com", true, true, false)
-        );
+        assert!(!grants(&file, "example.com", false, false, false));
+        let everything = MatchPatternSet::parse(["<all_urls>"]).unwrap();
+        assert!(grants(&everything, "example.com", true, true, false));
+        let suffix = MatchPatternSet::parse(["https://*.apps.example.net/*", "https://a.apps.example.net/*"]).unwrap();
+        assert!(!grants(&suffix, "example.net", false, false, false));
+        assert!(grants(&suffix, "a.apps.example.net", false, false, false));
     }
 
     #[test]

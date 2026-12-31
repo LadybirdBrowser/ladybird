@@ -79,14 +79,13 @@ static void append_candidate_cookies(JsonArray& cookies, CookieJar& jar, IsPriva
         domain = lowercase.starts_with('.') ? lowercase.substring(1) : lowercase;
     }
     auto name = details.get_string("name"sv);
-    // NB: A domain and its subdomains, in either direction.
     auto is_same_or_subdomain = [](StringView subdomain, StringView domain) {
         return subdomain == domain || (subdomain.ends_with(domain) && subdomain.length() > domain.length() && subdomain[subdomain.length() - domain.length() - 1] == '.');
     };
     for (auto const& cookie : jar.get_all_cookies()) {
         if (name.has_value() && cookie.name != *name)
             continue;
-        if (host.has_value() && !is_same_or_subdomain(*host, cookie.domain))
+        if (host.has_value() && !HTTP::Cookie::domain_matches(*host, cookie.domain))
             continue;
         if (domain.has_value() && !is_same_or_subdomain(cookie.domain, *domain))
             continue;

@@ -1878,6 +1878,20 @@ fn site_by(site_of: SiteOf, url: &str) -> Option<String> {
 /// Whether a request to the URL goes over a connection that the cookie jar counts as secure.
 pub type IsSecureUrl = unsafe extern "C" fn(url: FfiBytes) -> bool;
 
+/// Whether the host gets the cookies of the domain that are not host-only.
+pub type CookieDomainMatches = unsafe extern "C" fn(host: FfiBytes, domain: FfiBytes) -> bool;
+
+/// Whether the host gets the cookies of the domain, as `domain_matches` tells.
+fn domain_matches_by(domain_matches: CookieDomainMatches, host: &str, domain: &str) -> bool {
+    // SAFETY: The callback is safe to call, and the strings outlive the call.
+    unsafe {
+        domain_matches(
+            FfiBytes::from_slice(host.as_bytes()),
+            FfiBytes::from_slice(domain.as_bytes()),
+        )
+    }
+}
+
 /// What the Hub does for a call of the cookies API, see cookies::Outcome.
 #[repr(u8)]
 pub enum FfiCookiesAnswerKind {
@@ -1898,8 +1912,8 @@ pub enum FfiCookiesAnswerKind {
 /// or an error, and for a cookie to set or remove, its JSON.
 ///
 /// # Safety
-/// `extension` must be live, the bytes and the IDs must be lent for the call, and `site_of`, `is_secure` and `on_answer`
-/// must be safe to call, `on_answer` with `ctx`.
+/// `extension` must be live, the bytes and the IDs must be lent for the call, and `site_of`, `is_secure`, `domain_matches`
+/// and `on_answer` must be safe to call, `on_answer` with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_cookies_request(
     extension: &FfiExtension,
@@ -1914,6 +1928,7 @@ pub unsafe extern "C" fn web_extensions_extension_cookies_request(
     caller_is_private: bool,
     site_of: SiteOf,
     is_secure: IsSecureUrl,
+    domain_matches: CookieDomainMatches,
     ctx: *mut c_void,
     on_answer: unsafe extern "C" fn(ctx: *mut c_void, kind: FfiCookiesAnswerKind, value: FfiBytes, cookie: FfiBytes),
 ) {
@@ -1950,6 +1965,7 @@ pub unsafe extern "C" fn web_extensions_extension_cookies_request(
                     site_of: &|url| site_by(site_of, url),
                     // SAFETY: The caller passes a callback that is safe to call, and the URL outlives the call.
                     is_secure: &|url| unsafe { is_secure(FfiBytes::from_slice(url.as_bytes())) },
+                    domain_matches: &|host, domain| domain_matches_by(domain_matches, host, domain),
                 },
             ),
         };
@@ -1980,14 +1996,15 @@ pub unsafe extern "C" fn web_extensions_extension_cookies_request(
 /// refused it: calls `on_answer` with the JSON of the result, or an error.
 ///
 /// # Safety
-/// `extension` must be live, the bytes must be lent for the call, and `is_secure` and `on_answer` must be safe to call,
-/// `on_answer` with `ctx`.
+/// `extension` must be live, the bytes must be lent for the call, and `is_secure`, `domain_matches` and `on_answer` must
+/// be safe to call, `on_answer` with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_cookies_set_result(
     extension: &FfiExtension,
     cookie_json: FfiBytes,
     stored_json: FfiBytes,
     is_secure: IsSecureUrl,
+    domain_matches: CookieDomainMatches,
     ctx: *mut c_void,
     on_answer: unsafe extern "C" fn(ctx: *mut c_void, is_error: bool, string: FfiBytes),
 ) {
@@ -2002,6 +2019,7 @@ pub unsafe extern "C" fn web_extensions_extension_cookies_set_result(
             site_of: &|_| None,
             // SAFETY: The caller passes a callback that is safe to call, and the URL outlives the call.
             is_secure: &|url| unsafe { is_secure(FfiBytes::from_slice(url.as_bytes())) },
+            domain_matches: &|host, domain| domain_matches_by(domain_matches, host, domain),
         };
         let answer = match (&extension.cookies, CookieToSet::from_json(&cookie_json)) {
             (Some(access), Some(cookie)) => {
@@ -2262,8 +2280,8 @@ pub unsafe extern "C" fn web_extensions_extension_has_cookie_access(extension: &
 /// extension sees the cookie.
 ///
 /// # Safety
-/// `extension` must be live, the bytes must be lent for the call, and `is_secure` and `on_event` must be safe to call,
-/// `on_event` with `ctx`.
+/// `extension` must be live, the bytes must be lent for the call, and `is_secure`, `domain_matches` and `on_event` must be
+/// safe to call, `on_event` with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_cookie_changed(
     extension: &FfiExtension,
@@ -2271,6 +2289,7 @@ pub unsafe extern "C" fn web_extensions_extension_cookie_changed(
     removed: bool,
     cause: FfiBytes,
     is_secure: IsSecureUrl,
+    domain_matches: CookieDomainMatches,
     ctx: *mut c_void,
     on_event: OnString,
 ) {
@@ -2291,6 +2310,7 @@ pub unsafe extern "C" fn web_extensions_extension_cookie_changed(
             site_of: &|_| None,
             // SAFETY: The caller passes a callback that is safe to call, and the URL outlives the call.
             is_secure: &|url| unsafe { is_secure(FfiBytes::from_slice(url.as_bytes())) },
+            domain_matches: &|host, domain| domain_matches_by(domain_matches, host, domain),
         };
         if let Some(arguments) = access.changed_event(&cookie, removed, &cause, &rules) {
             report(ctx, on_event, &arguments);

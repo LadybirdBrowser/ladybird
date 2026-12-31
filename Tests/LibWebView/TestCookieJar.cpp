@@ -242,6 +242,57 @@ TEST_CASE(same_site_cookie_storage_and_retrieval)
     EXPECT(jar->get_cookie(url, Source::Http, {}, cross_site_post).contains("old-default=2"sv));
 }
 
+TEST_CASE(hosts_share_the_cookies_of_a_domain_only_within_a_site)
+{
+    using namespace HTTP::Cookie;
+
+    // members.linode.com and s3.amazonaws.com are public suffixes, and linode.com and amazonaws.com aren't.
+    EXPECT(domain_matches("example.com"sv, "example.com"sv));
+    EXPECT(domain_matches("a.b.example.com"sv, "example.com"sv));
+    EXPECT(domain_matches("a.b.example.com."sv, "example.com."sv));
+    EXPECT(domain_matches("a.b.example.co.uk"sv, "example.co.uk"sv));
+    EXPECT(domain_matches("login.linode.com"sv, "linode.com"sv));
+    EXPECT(domain_matches("members.linode.com"sv, "members.linode.com"sv));
+    EXPECT(domain_matches("a.b.members.linode.com"sv, "b.members.linode.com"sv));
+    EXPECT(domain_matches("a.b.localhost"sv, "b.localhost"sv));
+    EXPECT(domain_matches("127.0.0.1"sv, "127.0.0.1"sv));
+    EXPECT(!domain_matches("members.linode.com"sv, "linode.com"sv));
+    EXPECT(!domain_matches("a.members.linode.com"sv, "linode.com"sv));
+    EXPECT(!domain_matches("a.b.members.linode.com."sv, "linode.com."sv));
+    EXPECT(!domain_matches("a.s3.amazonaws.com"sv, "amazonaws.com"sv));
+
+    auto jar = WebView::CookieJar::create();
+    auto set = [&](StringView url_string, StringView cookie, Source source = Source::Http) {
+        auto url = parse_url(url_string);
+        jar->set_cookie(url, parse_cookie(url, cookie).release_value(), source, {}, SameSiteContext::same_site());
+    };
+    auto get = [&](StringView url_string, Source source = Source::Http) {
+        return jar->get_cookie(parse_url(url_string), source, {}, SameSiteContext::same_site());
+    };
+
+    set("https://login.linode.com/"sv, "a=1; Domain=linode.com; Path=/"sv);
+    EXPECT_EQ(get("https://www.linode.com/"sv), "a=1"_string);
+    for (auto url : { "https://x.members.linode.com/"sv, "https://members.linode.com/"sv }) {
+        EXPECT_EQ(get(url), String {});
+        EXPECT_EQ(get(url, Source::NonHttp), String {});
+        set(url, "a=2; Domain=linode.com; Path=/"sv);
+        set(url, "b=2; Domain=linode.com; Path=/"sv, Source::NonHttp);
+        set(url, "a=; Domain=linode.com; Path=/; Max-Age=0"sv);
+        EXPECT_EQ(get("https://www.linode.com/"sv), "a=1"_string);
+    }
+
+    set("https://a.x.members.linode.com/"sv, "c=1; Domain=x.members.linode.com; Path=/"sv);
+    EXPECT_EQ(get("https://b.x.members.linode.com/"sv), "c=1"_string);
+    EXPECT_EQ(get("https://y.members.linode.com/"sv), String {});
+
+    // A Secure cookie keeps out only those cookies over http that some host would get along with it.
+    set("https://login.linode.com/"sv, "d=1; Domain=linode.com; Path=/; Secure"sv);
+    set("http://x.members.linode.com/"sv, "d=2; Path=/"sv);
+    set("http://www.linode.com/"sv, "d=3; Path=/"sv);
+    EXPECT(get("http://x.members.linode.com/"sv).contains("d=2"sv));
+    EXPECT(!get("http://www.linode.com/"sv).contains("d=3"sv));
+}
+
 TEST_CASE(http_cookie_prefixes_require_secure_http_provenance)
 {
     auto http_url = parse_url("http://attacker.example.com/"sv);
