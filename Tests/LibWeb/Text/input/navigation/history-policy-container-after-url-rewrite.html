@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const headers = { "Content-Type": "text/html" };
+        const away = await server.createEcho("GET", "/away", { status: 200, headers, body: "<!DOCTYPE html>" });
+
+        for (const policy of ["", "script-src 'none'", "frame-ancestors 'none'"]) {
+            const target = await server.createEcho("GET", `/target-${policy.split(" ")[0]}`, {
+                status: 200,
+                headers: { ...headers, "Content-Security-Policy": policy },
+                body: "<!DOCTYPE html><title>Script blocked</title><script>document.title = 'Script ran'<\/script>",
+            });
+
+            const frame = document.createElement("iframe");
+            async function frameLoad(action) {
+                const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+                action();
+                await loaded;
+                // Let loading finish so the next navigation creates a history entry.
+                await timeout(0);
+            }
+
+            await frameLoad(() => {
+                frame.src = away;
+                document.body.append(frame);
+            });
+            await frameLoad(() => {
+                frame.src = "about:blank";
+            });
+
+            // document.open() gives the about:blank document this page's URL, which it can then rewrite to the target.
+            await frameLoad(() => {
+                frame.contentDocument.open();
+                frame.contentDocument.close();
+            });
+            frame.contentWindow.history.replaceState(null, "", target);
+
+            await frameLoad(() => {
+                frame.src = `${away}?second`;
+            });
+            await frameLoad(() => history.back());
+            println(`${policy || "No policy"}: ${frame.contentDocument?.title ?? "Frame blocked"}`);
+            frame.remove();
+        }
+    });
+</script>
