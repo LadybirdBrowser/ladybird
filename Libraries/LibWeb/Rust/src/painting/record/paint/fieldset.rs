@@ -7,13 +7,14 @@
 use crate::painting::record::trace::Observer;
 
 use crate::css::computed_value_views::ComputedValuesView;
-use crate::css::css_pixels::CssPixels;
+use crate::css::css_enums::positioning;
+use crate::css::css_pixels::{CssPixelPoint, CssPixels};
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::device_pixels::DevicePixelConverter;
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::paint_read::{PaintRead, PaintRow};
-use crate::painting::paintable_geometry::page_border_box_rect;
+use crate::painting::paintable_geometry::{committed_inset, committed_margin, page_border_box_rect};
 use crate::painting::record::PaintRecorder;
 use crate::painting::record::paint::background;
 use crate::painting::record::paint::border::{BorderDataDevicePixels, BordersDataDevicePixels, paint_all_borders};
@@ -23,6 +24,19 @@ use libgfx_rust::{Color, IntRect};
 pub(crate) fn legend_paintable(arena: &impl PaintRead, fieldset: NodeSlotId) -> Option<NodeSlotId> {
     let legend = arena.node_first_child_if_live(fieldset)?;
     (arena.node(legend)?.is_rendered_legend() && arena.paintable_row_is_populated(legend)).then_some(legend)
+}
+
+/// The border box of the legend at its static position.
+fn static_border_box_rect(arena: &impl PaintRead, legend: NodeSlotId) -> PageRect {
+    let rect = page_border_box_rect(arena, legend);
+    let is_relatively_positioned = arena
+        .node_style_if_live(legend)
+        .is_some_and(|style| style.position() == positioning::RELATIVE);
+    if !is_relatively_positioned {
+        return rect;
+    }
+    let inset = committed_inset(arena, legend);
+    rect.translated_by(CssPixelPoint::new(-inset.left, -inset.top))
 }
 
 fn css_border_top_width(arena: &impl PaintRead, fieldset: NodeSlotId) -> CssPixels {
@@ -35,7 +49,7 @@ fn css_border_top_width(arena: &impl PaintRead, fieldset: NodeSlotId) -> CssPixe
 fn effective_border_top(arena: &impl PaintRead, fieldset: NodeSlotId) -> CssPixels {
     let css_border_top = css_border_top_width(arena, fieldset);
     if let Some(legend) = legend_paintable(arena, fieldset) {
-        let legend_margin = crate::painting::paintable_geometry::committed_margin(arena, legend);
+        let legend_margin = committed_margin(arena, legend);
         let legend_margin_box_height =
             legend_margin.top + page_border_box_rect(arena, legend).height() + legend_margin.bottom;
         return css_border_top.max(legend_margin_box_height);
@@ -114,18 +128,20 @@ pub(crate) fn paint_border<O: Observer>(recorder: &mut PaintRecorder<'_, O>, fie
     let corners = recorder.border_radii(fieldset).as_corners(&converter);
     let borders = fieldset_borders_data(style, &converter);
 
-    // The top border is not expected to be painted behind the border box of the legend.
-    // NB: The cutout only covers the top border band, so all the borders are painted together and their corners join
-    //     as they would without a legend.
+    // https://html.spec.whatwg.org/multipage/rendering.html#the-fieldset-and-legend-elements
+    // If the element has a rendered legend, then the border is expected to not be painted behind the rectangle defined as
+    // follows, using the writing mode of the fieldset:
+    // NB: It is as wide as the legend's border rectangle, and covers its margin rectangle and the top border.
+    // FIXME: Support vertical writing modes.
     let top_border = converter.border_width_device_pixels(css_border_top_width(recorder.source, fieldset));
-    let legend_border_rect =
-        converter.rounded_device_rect(page_border_box_rect(recorder.source, legend).in_space(space));
-    let legend_cutout = IntRect::new(
-        legend_border_rect.x,
-        device_border_rect.y,
-        legend_border_rect.width,
-        top_border,
-    );
+    let legend_rect = static_border_box_rect(recorder.source, legend).in_space(space);
+    let legend_border_rect = converter.rounded_device_rect(legend_rect);
+    let margin = committed_margin(recorder.source, legend);
+    let zero = CssPixels::default();
+    let legend_margin_rect = converter.rounded_device_rect(legend_rect.inflated(margin.top, zero, margin.bottom, zero));
+    let top = legend_margin_rect.y.min(device_border_rect.y);
+    let bottom = (legend_margin_rect.y + legend_margin_rect.height).max(device_border_rect.y + top_border);
+    let legend_cutout = IntRect::new(legend_border_rect.x, top, legend_border_rect.width, bottom - top);
     let legend_cutout_clip = [PendingInlineClip::subtracting_rect(legend_cutout.to_float())];
     recorder.record_with_inline_clips(&legend_cutout_clip, |recorder| {
         paint_all_borders(&mut recorder.recorder, device_border_rect, corners, &borders);
