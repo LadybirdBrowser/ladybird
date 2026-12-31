@@ -22,12 +22,12 @@
 
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::num::NonZeroU32;
 use core::ptr::NonNull;
 use smallvec::SmallVec;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use ak::{SmallGeneration, SmallGenerationAdvance, SmallGenerationCounter};
 use libfetch_rust::infrastructure::http::request::{Destination, Mode};
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, Trace, Visitor, Vm};
 use libweb_rust::dom::node::NodeCell;
@@ -54,16 +54,7 @@ const UNUSED_RESOURCE_LIMIT: usize = 32;
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct ResourceId {
     index: u32,
-    generation: NonZeroU32,
-}
-
-impl ResourceId {
-    fn new(index: u32, generation: u32) -> Self {
-        Self {
-            index,
-            generation: NonZeroU32::new(generation).expect("a live slot has a generation"),
-        }
-    }
+    generation: SmallGeneration,
 }
 
 /// What the decoded image data of a resource names the resource by, see the module documentation.
@@ -120,7 +111,8 @@ struct ClientSet {
 }
 
 struct ClientSetSlot {
-    generation: u32,
+    /// Moves on as a set leaves the slot.
+    generation: SmallGenerationCounter,
     set: Option<ClientSet>,
 }
 
@@ -136,7 +128,8 @@ struct Resource {
 }
 
 struct Slot {
-    generation: u32,
+    /// Moves on as a resource leaves the slot.
+    generation: SmallGenerationCounter,
     resource: Option<Resource>,
 }
 
@@ -216,7 +209,7 @@ impl CssImageResources {
     fn live_index(&self, id: ResourceId) -> Option<usize> {
         let slots = self.slots.borrow();
         let slot = slots.get(id.index as usize)?;
-        (slot.generation == id.generation.get() && slot.resource.is_some()).then_some(id.index as usize)
+        (slot.generation.current() == id.generation && slot.resource.is_some()).then_some(id.index as usize)
     }
 
     fn find(&self, key: &ImageResourceKey) -> Option<ResourceId> {
@@ -243,14 +236,16 @@ impl CssImageResources {
         let mut slots = self.slots.borrow_mut(vm);
         let index = self.free_slots.borrow_mut().pop().unwrap_or_else(|| {
             slots.push(Slot {
-                generation: 0,
+                generation: SmallGenerationCounter::new(),
                 resource: None,
             });
             u32::try_from(slots.len() - 1).expect("a document has fewer than 2^32 CSS image resources")
         });
         let slot = &mut slots[index as usize];
-        slot.generation = slot.generation.wrapping_add(1).max(1);
-        let id = ResourceId::new(index, slot.generation);
+        let id = ResourceId {
+            index,
+            generation: slot.generation.current(),
+        };
         let previous = self.by_key.borrow_mut().insert(key.clone(), id);
         debug_assert!(previous.is_none(), "the caller adds only a new resource");
         slot.resource = Some(Resource {
@@ -275,10 +270,14 @@ impl CssImageResources {
         }
         let mut slots = self.slots.borrow_mut(vm);
         let index = id.index;
-        let resource = slots[index as usize].resource.take().expect("the resource is live");
+        let slot = &mut slots[index as usize];
+        let resource = slot.resource.take().expect("the resource is live");
         let removed = self.by_key.borrow_mut().remove(&resource.key);
         debug_assert!(removed == Some(id));
-        self.free_slots.borrow_mut().push(index);
+        // NB: A slot whose generations start over is not used again, as a stale ID could name what it holds next.
+        if slot.generation.advance() == SmallGenerationAdvance::New {
+            self.free_slots.borrow_mut().push(index);
+        }
     }
 
     /// Notes that the last client of the resource left.
@@ -343,7 +342,7 @@ impl CssImageResources {
                 let Some(resource) = slot
                     .resource
                     .as_ref()
-                    .filter(|_| slot.generation == id.generation.get())
+                    .filter(|_| slot.generation.current() == id.generation)
                 else {
                     return;
                 };
@@ -454,7 +453,7 @@ impl CssImageResources {
         let (index, generation) = (id as u32, (id >> 32) as u32);
         let sets = self.client_sets.borrow();
         let slot = sets.get(index as usize)?;
-        (slot.generation == generation && slot.set.is_some()).then_some(index as usize)
+        (slot.generation.current().to_bits() == generation && slot.set.is_some()).then_some(index as usize)
     }
 
     /// Registers the resource with the decoded image data of its image, if it has clients and its image loaded, so
@@ -581,7 +580,7 @@ pub(crate) unsafe fn create_client_set(
     let set_index = resources.free_client_sets.borrow_mut().pop().unwrap_or_else(|| {
         let mut sets = resources.client_sets.borrow_mut();
         sets.push(ClientSetSlot {
-            generation: 0,
+            generation: SmallGenerationCounter::new(),
             set: None,
         });
         u32::try_from(sets.len() - 1).expect("a document has fewer than 2^32 client sets")
@@ -625,9 +624,8 @@ pub(crate) unsafe fn create_client_set(
     let generation = {
         let mut sets = resources.client_sets.borrow_mut();
         let slot = &mut sets[set_index as usize];
-        slot.generation = slot.generation.wrapping_add(1);
         slot.set = Some(ClientSet { client, entries });
-        slot.generation
+        slot.generation.current()
     };
     // Paint timing is told of the images that are available already.
     for (entry_index, &image_data) in image_data.iter().enumerate().take(paint_timing_count) {
@@ -643,7 +641,7 @@ pub(crate) unsafe fn create_client_set(
             resources.tell_client(id, client, image_data, false);
         }
     }
-    (u64::from(generation) << 32) | u64::from(set_index)
+    (u64::from(generation.to_bits()) << 32) | u64::from(set_index)
 }
 
 /// Drops the client set of the document that `id` names, which unregisters its entries from their resources.
@@ -655,11 +653,14 @@ pub(crate) fn drop_client_set(document: &NodeCell, id: u64) {
     let Some(index) = resources.live_client_set(id) else {
         return;
     };
-    let set = resources.client_sets.borrow_mut()[index]
-        .set
-        .take()
-        .expect("the set is live");
-    resources.free_client_sets.borrow_mut().push(index as u32);
+    let set = {
+        let slot = &mut resources.client_sets.borrow_mut()[index];
+        // NB: As for the slot of a resource, see CssImageResources::remove().
+        if slot.generation.advance() == SmallGenerationAdvance::New {
+            resources.free_client_sets.borrow_mut().push(index as u32);
+        }
+        slot.set.take().expect("the set is live")
+    };
     for (id, client_index) in set.entries.iter().filter_map(|entry| entry.registration) {
         resources.unregister_client(vm, id, client_index);
     }
