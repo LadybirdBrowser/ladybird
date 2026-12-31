@@ -420,6 +420,9 @@ int Element::client_top() const
     auto display = CSS::Display { box_values->display };
     if (display.is_none() || display.is_contents())
         return 0;
+    // NB: The CSS layout box of a table is its wrapper box, which has the borders of the table inside it.
+    if (display.is_table_inside())
+        return 0;
     if (display.is_inline_outside() && display.is_flow_inside())
         return 0;
 
@@ -448,6 +451,9 @@ int Element::client_left() const
         return 0;
     auto display = CSS::Display { box_values->display };
     if (display.is_none() || display.is_contents())
+        return 0;
+    // NB: The CSS layout box of a table is its wrapper box, which has the borders of the table inside it.
+    if (display.is_table_inside())
         return 0;
     if (display.is_inline_outside() && display.is_flow_inside())
         return 0;

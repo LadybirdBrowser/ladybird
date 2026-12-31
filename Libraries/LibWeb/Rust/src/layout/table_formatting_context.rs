@@ -3825,7 +3825,12 @@ impl<'pass> TableFormattingContext<'pass> {
     }
 
     fn position_row_boxes(&mut self) {
-        let block_spacing = self.border_spacing_block();
+        // NB: Only a table with visible rows has border spacing in the block axis, see compute_table_block_size().
+        let block_spacing = if self.rows.iter().all(|row| row.is_collapsed) {
+            CssPixels::default()
+        } else {
+            self.border_spacing_block()
+        };
         let inline_spacing = self.border_spacing_inline();
         let table_used = &self.table_box_cells;
         let inline_offset = table_used.border_box_left(table_used.uses_collapsing_borders_model()) + inline_spacing;
