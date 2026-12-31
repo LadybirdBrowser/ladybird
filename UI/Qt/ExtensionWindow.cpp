@@ -14,6 +14,7 @@
 #include <UI/Qt/PagePrompts.h>
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/StringUtils.h>
+#include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
 #include <UI/Qt/WindowScreenObserver.h>
 
@@ -93,6 +94,7 @@ ExtensionWindow::ExtensionWindow(QString extension_name, URL::URL const& url)
     m_toast->setAttribute(Qt::WA_TransparentForMouseEvents);
     m_view->add_floating_surface(*m_toast);
 
+    update_bar_palettes();
     connect_view();
     update_title();
     Application::the().add_extension_window_actions(*this);
@@ -329,9 +331,20 @@ bool ExtensionWindow::event(QEvent* event)
         m_page_prompts->host_visibility_changed();
         report_to_hub();
     }
-    if (event->type() == QEvent::PaletteChange)
+    if (event->type() == QEvent::PaletteChange) {
+        update_bar_palettes();
         m_page_prompts->update_chrome_style();
+    }
     return QWidget::event(event);
+}
+
+// NB: Only the bars take the interface palette, as the view would pass colors of it on to the page.
+void ExtensionWindow::update_bar_palettes()
+{
+    for (auto* label : { m_site_label, m_in_use_label }) {
+        label->setAutoFillBackground(true);
+        label->setPalette(Theme::interface_palette(palette()));
+    }
 }
 
 void ExtensionWindow::changeEvent(QEvent* event)

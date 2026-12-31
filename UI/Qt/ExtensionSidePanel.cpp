@@ -172,8 +172,16 @@ void ExtensionSidePanel::update_chrome_style()
     auto palette = Theme::chrome_palette(m_window);
     setPalette(palette);
     m_page_prompts->update_chrome_style();
-    m_header->setAutoFillBackground(true);
-    m_header->setPalette(palette);
+
+    // The header continues the toolbar, whose colors Qt's palette may not have.
+    auto const& colors = Theme::chrome(palette);
+    auto header_palette = palette;
+    header_palette.setColor(QPalette::Window, colors.toolbar);
+    header_palette.setColor(QPalette::WindowText, colors.toolbar_text.isValid() ? colors.toolbar_text : colors.text);
+    for (auto* widget : { m_header, m_resize_handle }) {
+        widget->setAutoFillBackground(true);
+        widget->setPalette(header_palette);
+    }
     m_close_button->setIcon(create_chrome_icon(ChromeIcon::Close, palette, ChromeStyle::window_activity(*this), HEADER_ICON_SIZE));
 }
 
