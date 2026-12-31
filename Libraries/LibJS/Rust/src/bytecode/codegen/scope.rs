@@ -13,6 +13,7 @@
 
 use std::sync::Arc;
 
+use ak::{SmallGeneration, SmallGenerationAdvance, SmallGenerationCounter};
 use libjs_abi::ArgumentsKind;
 
 use crate::ast::DeclarationKind;
@@ -128,7 +129,7 @@ impl Binding {
 /// What is known of a name in the function being generated.
 #[derive(Clone, Copy, Default)]
 struct NameEntry {
-    generation: u32,
+    generation: SmallGeneration,
     binding: Option<BindingId>,
 }
 
@@ -246,7 +247,7 @@ pub struct CodeScope {
     program: Option<ProgramKind>,
     /// Whether the next nested function is one to compile right away.
     next_function_is_eager: bool,
-    generation: u32,
+    generation: SmallGenerationCounter,
     entries: Vec<NameEntry>,
     bindings: Vec<Binding>,
     /// For each BindingId, the first nested function registered after initialization, or u32::MAX
@@ -318,10 +319,8 @@ impl CodeScope {
         self.scope_environment_depth = 0;
         self.with_depth = 0;
         self.unbound = None;
-        self.generation = self.generation.wrapping_add(1);
-        if self.generation == 0 {
+        if self.generation.advance() == SmallGenerationAdvance::StartedOver {
             self.entries.fill(NameEntry::default());
-            self.generation = 1;
         }
     }
 
@@ -337,7 +336,7 @@ impl CodeScope {
 
     #[inline(always)]
     fn binding_of(&mut self, name: Name) -> Option<BindingId> {
-        let generation = self.generation;
+        let generation = self.generation.current();
         let entry = self.entry(name);
         if entry.generation == generation {
             entry.binding
@@ -355,7 +354,7 @@ impl CodeScope {
     fn add_binding(&mut self, binding: Binding) -> BindingId {
         let id = BindingId(u32_from_usize(self.bindings.len()));
         self.bindings.push(binding);
-        let generation = self.generation;
+        let generation = self.generation.current();
         *self.entry(binding.name) = NameEntry {
             generation,
             binding: Some(id),
@@ -505,7 +504,7 @@ impl CodeScope {
         for index in (start as usize..self.bindings.len()).rev() {
             let binding = self.bindings[index];
             if binding.block == self.current_block {
-                let generation = self.generation;
+                let generation = self.generation.current();
                 *self.entry(binding.name) = NameEntry {
                     generation,
                     binding: binding.shadowed,
@@ -674,9 +673,6 @@ impl Generator<'_> {
         scope.deferred_early_bindings = None;
         scope.has_parameter_expressions_with_eval = false;
         scope.next_bit = 0;
-        if scope.generation == 0 {
-            scope.generation = 1;
-        }
     }
 
     /// Gets ready for the top level of a program, whose own declarations are up to declaration instantiation.
@@ -1376,7 +1372,7 @@ impl Generator<'_> {
                         let scope = &mut self.context.scope;
                         let inner: BindingId = inner;
                         scope.bindings[inner.0 as usize].shadowed = Some(var);
-                        let generation = scope.generation;
+                        let generation = scope.generation.current();
                         *scope.entry(name) = NameEntry {
                             generation,
                             binding: existing,
@@ -1396,7 +1392,7 @@ impl Generator<'_> {
         };
         let scope = &mut self.context.scope;
         scope.bindings[last_inner_binding.0 as usize].shadowed = Some(index);
-        let generation = scope.generation;
+        let generation = scope.generation.current();
         let innermost = existing.expect("something was found");
         *scope.entry(name) = NameEntry {
             generation,

@@ -16,6 +16,7 @@
 
 use core::cell::Cell;
 
+use ak::{SmallGeneration, SmallGenerationAdvance, SmallGenerationCounter};
 use libgc_api::Trace;
 
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
@@ -101,8 +102,9 @@ pub struct SpecialPropertyCache {
     class: Cell<Option<&'static Class>>,
     /// Whether objects of more than one class had the shape, which the cache gives up on.
     gave_up: Cell<bool>,
-    /// How many times the cache forgot what it knew.
-    generation: Cell<u32>,
+    /// Moves on whenever the cache forgets what it knew.
+    #[gc(untraced)]
+    generation: SmallGenerationCounter,
     /// The validity of the shape of the prototype of the objects that the cache watches in this generation, which it
     /// only watches once.
     watched_prototype_chain_validity: RecordedCell<Option<Gc<WatchpointSet>>>,
@@ -123,7 +125,7 @@ impl SpecialPropertyCache {
             header: CellHeader::for_class(Self::CLASS),
             class: Cell::new(None),
             gave_up: Cell::new(false),
-            generation: Cell::new(0),
+            generation: SmallGenerationCounter::new(),
             watched_prototype_chain_validity: RecordedCell::new(None),
             values: core::array::from_fn(|_| RecordedCell::new(Value::EMPTY)),
             object_to_string: RecordedCell::new(None),
@@ -131,16 +133,19 @@ impl SpecialPropertyCache {
         })
     }
 
-    pub(crate) fn generation(&self) -> u32 {
-        self.generation.get()
+    pub(crate) fn generation(&self) -> SmallGeneration {
+        self.generation.current()
     }
 
     /// Forgets what the cache knows, if it still knows what it knew in its generation `generation`.
-    pub(crate) fn forget(&self, generation: u32) {
-        if generation != self.generation.get() {
+    pub(crate) fn forget(&self, generation: SmallGeneration) {
+        if generation != self.generation.current() {
             return;
         }
-        self.generation.set(generation.wrapping_add(1));
+        if self.generation.advance() == SmallGenerationAdvance::StartedOver {
+            // NB: The sets that the cache watched in its earlier generations can still name those.
+            self.gave_up.set(true);
+        }
         self.class.set(None);
         self.watched_prototype_chain_validity.set(None);
         for value in &self.values {

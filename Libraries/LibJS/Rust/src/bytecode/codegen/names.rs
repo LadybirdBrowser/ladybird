@@ -16,7 +16,7 @@
 use std::sync::Arc;
 use std::sync::Weak;
 
-use ak::Utf16FlyString;
+use ak::{SmallGeneration, SmallGenerationAdvance, SmallGenerationCounter, Utf16FlyString};
 
 use crate::ast::Name;
 use crate::ast::SyntaxTree;
@@ -161,7 +161,7 @@ impl ScriptNames {
 #[derive(Clone, Copy, Default)]
 struct NameSlot {
     name: u32,
-    generation: u32,
+    generation: SmallGeneration,
     identifier: u32,
     property_key: u32,
 }
@@ -172,7 +172,7 @@ struct NameSlot {
 struct NameIndices {
     slots: Vec<NameSlot>,
     used_slots: usize,
-    generation: u32,
+    generation: SmallGenerationCounter,
 }
 
 impl NameIndices {
@@ -181,13 +181,10 @@ impl NameIndices {
     fn clear(&mut self) {
         if self.slots.len() > MAXIMUM_SPARE_CAPACITY {
             self.slots = Vec::new();
-            self.generation = 0;
         }
         self.used_slots = 0;
-        self.generation = self.generation.wrapping_add(1);
-        if self.generation == 0 {
+        if self.generation.advance() == SmallGenerationAdvance::StartedOver {
             self.slots.fill(NameSlot::default());
-            self.generation = 1;
         }
     }
 
@@ -202,15 +199,16 @@ impl NameIndices {
         if (self.used_slots + 1) * 4 > self.slots.len() * 3 {
             self.grow();
         }
+        let generation = self.generation.current();
         let mask = self.slots.len() - 1;
         let mut slot = Self::first_slot_of(name.0, self.slots.len());
         loop {
             let entry = self.slots[slot];
-            if entry.generation != self.generation {
+            if entry.generation != generation {
                 self.used_slots += 1;
                 self.slots[slot] = NameSlot {
                     name: name.0,
-                    generation: self.generation,
+                    generation,
                     identifier: NO_INDEX,
                     property_key: NO_INDEX,
                 };
@@ -225,14 +223,13 @@ impl NameIndices {
 
     #[cold]
     fn grow(&mut self) {
-        // NB: Slots that were never used are of generation zero, which no table is.
-        self.generation = self.generation.max(1);
+        let generation = self.generation.current();
         let slot_count = (self.slots.len() * 2).max(Self::INITIAL_SLOT_COUNT);
         let old_slots = std::mem::replace(&mut self.slots, vec![NameSlot::default(); slot_count]);
         for old_slot in old_slots {
-            if old_slot.generation == self.generation {
+            if old_slot.generation == generation {
                 let mut slot = Self::first_slot_of(old_slot.name, slot_count);
-                while self.slots[slot].generation == self.generation {
+                while self.slots[slot].generation == generation {
                     slot = (slot + 1) & (slot_count - 1);
                 }
                 self.slots[slot] = old_slot;
