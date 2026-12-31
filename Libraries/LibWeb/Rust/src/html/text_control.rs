@@ -639,7 +639,7 @@ pub(crate) fn selection_direction_from_string(value: Option<&ak::Utf16String>) -
 
 /// Whether `text_control` is an input element that the facts in `fact` do not apply to.
 #[inline(always)]
-fn is_input_without(text_control: NodeRef, fact: u32) -> bool {
+pub(crate) fn is_input_without(text_control: NodeRef, fact: u32) -> bool {
     text_control.class_id() == NodeClassId::HTMLInputElement
         && input_state::facts(input_state::type_state(text_control)) & fact == 0
 }

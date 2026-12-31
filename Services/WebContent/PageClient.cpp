@@ -33,7 +33,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Geolocation/GeolocationPositionResult.h>
@@ -272,22 +271,6 @@ void PageClient::set_has_focus(bool has_focus)
 
     page().invalidate_compositor_keyboard_scroll_state();
     m_has_focus = has_focus;
-
-    // The focus ring, the text caret, and selection highlight colors all depend on the window focus state, so every
-    // document the page hosts records again, which records the output that read the focus state again.
-    for (auto const& navigable : page().hosted_navigables()) {
-        if (!has_focus)
-            navigable->release_held_scroll_key();
-        auto document = navigable->active_document();
-        if (!document)
-            continue;
-        if (has_focus && navigable->is_local_root())
-            document->reset_cursor_blink_cycle();
-        // A writing suggestion is for the user typing in the window, so leaving the window drops it.
-        if (!has_focus)
-            Web::Editing::dismiss_writing_suggestion(*document);
-        Web::Painting::request_document_repaint(*document, Web::InvalidateDisplayList::PaintCommands);
-    }
 
     page().system_focus_changed();
 }

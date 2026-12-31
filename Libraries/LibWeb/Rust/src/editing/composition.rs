@@ -22,8 +22,15 @@ use crate::dom::dispatch::{
     PlatformInputEvent, UserInputEventType, create_beforeinput_event, create_composition_event, fire_user_input_event,
 };
 use crate::dom::document::is_fully_active;
+use crate::dom::editability::is_editable_or_editing_host;
+use crate::dom::element::as_element;
+use crate::dom::element_core::{
+    INPUT_TYPE_STATE_EMAIL, INPUT_TYPE_STATE_NUMBER, INPUT_TYPE_STATE_PASSWORD, INPUT_TYPE_STATE_SEARCH,
+    INPUT_TYPE_STATE_TELEPHONE, INPUT_TYPE_STATE_URL,
+};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_before;
 use crate::dom::range::{RelativeBoundaryPointPosition, position_of_boundary_point, text_between};
@@ -31,14 +38,17 @@ use crate::dom::strings::{equals_ignoring_ascii_case, units_equal, units_slice};
 use crate::dom::text_cursor;
 use crate::editing::algorithms::is_text;
 use crate::editing::document_editing::{did_end_composition, editing_of, ensure_editing};
+use crate::editing::exec_command::is_mutable;
 use crate::editing::history::HeldNode;
 use crate::editing::writing_suggestions::dismiss_suggestion;
 use crate::html::focus::focused_area;
+use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
 use crate::html::key_input::{
     InputEventsTarget, InputEventsTargetKind, TargetRange, active_input_events_target, body_or_root,
     editing_follows_caret,
 };
-use crate::html::text_control;
+use crate::html::presentational_hints::attribute;
+use crate::html::{input_state, text_control};
 use crate::selection::core::{BoundaryPoint, get_selection, selected_string};
 use crate::stage::MainThread;
 
@@ -443,25 +453,122 @@ impl InputMethodSelection {
     }
 }
 
-/// The offsets in the committed value and the surrounding text. The caller adopts both strings.
-#[repr(C)]
-pub struct InputMethodSurroundingText {
-    /// The cursor in UTF-16 code units.
-    pub cursor: i32,
-    /// The selection anchor in UTF-16 code units.
-    pub anchor: i32,
-    /// The raw word of the text before the cursor.
-    pub before: usize,
-    /// The raw word of the text after the cursor.
-    pub after: usize,
+/// The kind of virtual keyboard an editable element asks for, as HTML::InputMode numbers them.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+enum InputMode {
+    None,
+    Text,
+    Telephone,
+    Url,
+    Email,
+    Numeric,
+    Decimal,
+    Search,
 }
 
-/// The surrounding text of a non-sensitive text control or editing host, without the preedit.
+/// https://html.spec.whatwg.org/multipage/interaction.html#input-modalities:-the-inputmode-attribute
+fn input_mode_of(main_thread: &MainThread<'_>, focused_area: NodeRef) -> InputMode {
+    if !focused_area.class_id().is_a(NodeClassId::HTMLElement) {
+        return InputMode::Text;
+    }
+    if let Some(input_mode) = attribute(as_element(main_thread, focused_area), ak::fly_string_raw!("inputmode")) {
+        let keywords = [
+            ("none", InputMode::None),
+            ("text", InputMode::Text),
+            ("tel", InputMode::Telephone),
+            ("url", InputMode::Url),
+            ("email", InputMode::Email),
+            ("numeric", InputMode::Numeric),
+            ("decimal", InputMode::Decimal),
+            ("search", InputMode::Search),
+        ];
+        let input_mode = input_mode.units();
+        if let Some((_, input_mode)) = keywords
+            .into_iter()
+            .find(|(keyword, _)| input_mode.eq_ignore_ascii_case(keyword))
+        {
+            return input_mode;
+        }
+    }
+
+    // NB: An element without a valid inputmode gets the virtual keyboard its type suggests.
+    if focused_area.class_id() != NodeClassId::HTMLInputElement {
+        return InputMode::Text;
+    }
+    match input_state::type_state(focused_area) {
+        INPUT_TYPE_STATE_TELEPHONE => InputMode::Telephone,
+        INPUT_TYPE_STATE_URL => InputMode::Url,
+        INPUT_TYPE_STATE_EMAIL => InputMode::Email,
+        INPUT_TYPE_STATE_NUMBER => InputMode::Decimal,
+        INPUT_TYPE_STATE_SEARCH => InputMode::Search,
+        _ => InputMode::Text,
+    }
+}
+
+/// What the input method of the platform needs to know of the focused area of a document. The caller adopts both
+/// strings.
+#[repr(C)]
+pub struct InputMethodState {
+    /// Whether the focused area takes text.
+    is_enabled: bool,
+    is_sensitive: bool,
+    /// The HTML::InputMode of the focused area.
+    input_mode: u8,
+    /// The offset of the cursor in the committed text around it, in UTF-16 code units.
+    cursor: i32,
+    /// The offset of the other end of the selection.
+    anchor: i32,
+    /// The raw word of the text before the cursor.
+    text_before_cursor: usize,
+    /// The raw word of the text after the cursor.
+    text_after_cursor: usize,
+}
+
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_input_method_surrounding_text(document: EntryNode<'_>) -> InputMethodSurroundingText {
-    const LIMIT: usize = 1024;
+pub extern "C" fn rust_editing_input_method_state(document: EntryNode<'_>) -> InputMethodState {
     let (mut main_thread, document) = document.enter();
-    let selection = InputMethodSelection::read(&mut main_thread, document);
+    let main_thread = &mut main_thread;
+    let mut state = InputMethodState {
+        is_enabled: false,
+        is_sensitive: false,
+        input_mode: InputMode::Text as u8,
+        cursor: 0,
+        anchor: 0,
+        text_before_cursor: Utf16String::default().into_raw(),
+        text_after_cursor: Utf16String::default().into_raw(),
+    };
+    let Some(focused_area) = focused_area(document) else {
+        return state;
+    };
+    if text_control::is_text_control(&focused_area) {
+        // NB: Of the input elements, only those that hold text to edit take text input. That includes the email and
+        //     number fields, which have no selection API: They take text input with no surrounding text.
+        state.is_enabled = !text_control::is_input_without(focused_area, INPUT_FACT_HAS_SELECTABLE_TEXT)
+            && is_mutable(main_thread, focused_area);
+        // NB: Password fields report no surrounding text and are marked as sensitive. Composition still works without
+        //     surrounding text.
+        state.is_sensitive = focused_area.class_id() == NodeClassId::HTMLInputElement
+            && input_state::type_state(focused_area) == INPUT_TYPE_STATE_PASSWORD;
+        if !state.is_sensitive && text_control::has_selection(focused_area) {
+            read_surrounding_text(main_thread, document, &mut state);
+        }
+    } else if is_editable_or_editing_host(main_thread, focused_area) {
+        // The focused area is contenteditable, or a document with designMode enabled. Qt answers Qt::ImEnabled from
+        // this. While it's false, no composition begins: A dead key would be dropped before the engine ever saw it.
+        state.is_enabled = true;
+        read_surrounding_text(main_thread, document, &mut state);
+    } else {
+        return state;
+    }
+    state.input_mode = input_mode_of(main_thread, focused_area) as u8;
+    state
+}
+
+/// Leaves the text around the cursor, without the preedit, in `state`.
+fn read_surrounding_text(main_thread: &mut MainThread<'_>, document: NodeRef, state: &mut InputMethodState) {
+    const LIMIT: usize = 1024;
+    let selection = InputMethodSelection::read(main_thread, document);
     let length = selection.value.as_units().len() - selection.omitted;
     let cursor = selection.surrounding_offset(selection.cursor);
     let mut start = cursor.saturating_sub(LIMIT);
@@ -472,12 +579,10 @@ pub extern "C" fn rust_editing_input_method_surrounding_text(document: EntryNode
     if selection.splits_pair(end) {
         end -= 1;
     }
-    InputMethodSurroundingText {
-        cursor: i32::try_from(cursor).unwrap_or(i32::MAX),
-        anchor: i32::try_from(selection.surrounding_offset(selection.anchor)).unwrap_or(i32::MAX),
-        before: selection.window(start, cursor).into_raw(),
-        after: selection.window(cursor, end).into_raw(),
-    }
+    state.cursor = i32::try_from(cursor).unwrap_or(i32::MAX);
+    state.anchor = i32::try_from(selection.surrounding_offset(selection.anchor)).unwrap_or(i32::MAX);
+    state.text_before_cursor = selection.window(start, cursor).into_raw();
+    state.text_after_cursor = selection.window(cursor, end).into_raw();
 }
 
 /// Replaces the marked text of `document`, which begins a composition where none goes on, with `text`.

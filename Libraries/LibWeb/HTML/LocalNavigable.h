@@ -439,7 +439,6 @@ private:
     Optional<CSSPixelRect> to_local_root_viewport_rect(CSSPixelRect);
 
     virtual void continue_navigation_in_active_document_agent(PreparedNavigation) override;
-    void reset_cursor_blink_cycle();
 
     void destroy_compositor_context();
 

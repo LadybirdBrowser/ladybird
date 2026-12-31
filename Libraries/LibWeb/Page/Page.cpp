@@ -49,6 +49,7 @@
 #include <LibWeb/HTML/TagNames.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
+#include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
@@ -232,6 +233,26 @@ GC::Ptr<HTML::LocalNavigable> Page::hosted_focused_navigable() const
     return as_if<HTML::LocalNavigable>(focused_navigable().ptr());
 }
 
+InputMethodState Page::input_method_state()
+{
+    auto navigable = hosted_focused_navigable();
+    auto document = navigable ? navigable->active_document() : nullptr;
+    if (!document)
+        return {};
+    auto caret_rect = document->current_caret_rect();
+    auto state = DOM::RustFFI::rust_editing_input_method_state(document.ptr());
+    return {
+        .caret_rect = caret_rect.map([&](auto const& rect) { return enclosing_device_rect(rect); }),
+        .is_enabled = state.is_enabled,
+        .is_sensitive = state.is_sensitive,
+        .input_mode = static_cast<HTML::InputMode>(state.input_mode),
+        .cursor = state.cursor,
+        .anchor = state.anchor,
+        .text_before_cursor = Utf16String::adopt_raw(state.text_before_cursor),
+        .text_after_cursor = Utf16String::adopt_raw(state.text_after_cursor),
+    };
+}
+
 void Page::update_primary_selection()
 {
     if (!enable_primary_paste())
@@ -245,10 +266,15 @@ void Page::update_primary_selection()
 
 void Page::system_focus_changed()
 {
+    // The focus ring, the text caret, and selection highlight colors all depend on the window focus state, so every
+    // document the page hosts records again, which records the output that read the focus state again.
     for (auto const& navigable : hosted_navigables()) {
+        if (!client().has_focus())
+            navigable->release_held_scroll_key();
         auto document = navigable->active_document();
         if (!document)
             continue;
+        Layout::RustFFI::rust_dom_document_window_focus_changed(document.ptr(), client().has_focus(), navigable->is_local_root());
         auto window = document->window();
         if (!window)
             continue;
