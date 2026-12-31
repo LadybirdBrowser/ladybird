@@ -40,7 +40,9 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
-use crate::runtime::value::{PreferredType, append_number_to_string, is_strictly_equal, same_value_zero};
+use crate::runtime::value::{
+    DecimalDigits, PreferredType, append_number_to_string, is_strictly_equal, same_value_zero,
+};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::runtime::value_storage;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
@@ -1873,7 +1875,7 @@ fn join_builder(length: u64, separator: Utf16View) -> Utf16StringBuilder {
 }
 
 /// Array.prototype.join of `length` elements of an object with `separator`: the empty string if there are none, and
-/// for a simple packed array whose elements are all strings, numbers, booleans, undefined, null or objects that are
+/// for a simple dense array whose elements are all strings, numbers, booleans, undefined, null or objects that are
 /// known to convert to a string without running code, the string of its elements, or `None` for other objects and
 /// elements, and for results longer than a string can be, for which the builtin throws.
 // OPTIMIZATION: The result is the same string the steps of the builtin make, without a Get of each element.
@@ -1888,7 +1890,7 @@ fn join_elements_without_running_code(
     if length == 0 {
         return Some(Utf16String::default());
     }
-    let array = simple_packed_array(object, length)?;
+    let array = simple_dense_array(object, length)?;
     // SAFETY: Nothing below runs code or collects garbage (resolving a rope does not), so nothing writes the elements.
     unsafe {
         array.with_dense_elements(|elements| {
@@ -1905,6 +1907,7 @@ fn join_elements_without_running_code(
             if (length - 1).saturating_mul(separator.length_in_code_units() as u64) > max_length {
                 return None;
             }
+            let single_unit = (separator.length_in_code_units() == 1).then(|| separator.code_unit_at(0));
             let mut builder = join_builder(length, separator);
             let mut rest = elements;
             while let [element, following @ ..] = rest {
@@ -1915,6 +1918,8 @@ fn join_elements_without_running_code(
                         return None;
                     }
                     builder.append(string.utf16_string_view());
+                } else if element.is_int32() {
+                    builder.append_ascii_bytes(DecimalDigits::new_signed(i64::from(element.as_i32())).as_bytes());
                 } else if element.is_number() {
                     append_number_to_string(&mut builder, element.as_f64());
                 } else if element.is_boolean() {
@@ -1941,11 +1946,15 @@ fn join_elements_without_running_code(
                         let length = separator.length_in_code_units() + string.length_in_code_units();
                         builder.append_copies_of_end(length, alike - 1);
                     }
-                } else if !element.is_nullish() {
+                } else if !element.is_nullish() && !element.is_empty() {
                     return None;
                 }
                 if !rest.is_empty() {
-                    builder.append(separator);
+                    if let Some(unit) = single_unit {
+                        builder.append_code_unit(unit);
+                    } else {
+                        builder.append(separator);
+                    }
                 }
             }
             (builder.len() as u64 <= max_length).then(|| builder.into_utf16_string())
@@ -1953,7 +1962,7 @@ fn join_elements_without_running_code(
     }
 }
 
-/// `array.join(separator)` of an empty array, or of a simple packed array whose elements are strings, numbers,
+/// `array.join(separator)` of an empty array, or of a simple dense array whose elements are strings, numbers,
 /// booleans, undefined, null or objects known to convert without running code, for an undefined or string separator,
 /// which runs no code, or `None` for other calls.
 pub(crate) fn try_join_array(vm: &Vm, object: Gc<Object>, separator: Value) -> Option<Value> {

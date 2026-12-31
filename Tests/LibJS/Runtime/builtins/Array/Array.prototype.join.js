@@ -205,3 +205,30 @@ describe("objects with the default conversion", () => {
         }
     });
 });
+
+test("join emits separators for unallocated slots and empty arrays with a length", () => {
+    const array = [1, , "a"];
+    array.length = 100;
+    expect(array.join("")).toBe("1a");
+    expect(array.join("💚")).toBe("1💚💚a" + "💚".repeat(97));
+    expect(new Array(100).join("ø")).toBe("ø".repeat(99));
+    expect(new Array(100).toString()).toBe(",".repeat(99));
+});
+
+test("join observes holes exposed by converting the separator", () => {
+    const array = [1, 2, 3];
+    const separator = {
+        toString() {
+            delete array[1];
+            Object.setPrototypeOf(array, { __proto__: Array.prototype, 1: "inherited" });
+            return "😊";
+        },
+    };
+    expect(array.join(separator)).toBe("1😊inherited😊3");
+});
+
+test("join handles signed integers, non-integers and one-unit separators", () => {
+    const array = [-2147483648, -0, 0, 2147483647, 0.125, Infinity, NaN];
+    expect(array.join("雪")).toBe("-2147483648雪0雪0雪2147483647雪0.125雪Infinity雪NaN");
+    expect(array.join("\ud800")).toBe("-2147483648\ud8000\ud8000\ud8002147483647\ud8000.125\ud800Infinity\ud800NaN");
+});
