@@ -54,8 +54,6 @@ public:
     // Whether these are all the certificates that the system distrusts, or limits the use of.
     bool know_all_restrictions() const { return m_stores.root.was_read_to_the_end && m_stores.disallowed.was_read_to_the_end; }
 
-    bool lack_roots() const { return roots().is_empty() && !know_all_restrictions(); }
-
 private:
     struct Reader;
 

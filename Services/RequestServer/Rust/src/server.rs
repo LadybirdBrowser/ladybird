@@ -581,11 +581,7 @@ impl request_server_control::Handler for Rc<Server> {
     fn set_system_certificates(&mut self, message: control::SetSystemCertificates) -> Result<(), Misbehavior> {
         let message_count = self.system_certificates_message_count.get() + 1;
         self.system_certificates_message_count.set(message_count);
-        let state = if message.roots.is_empty() && !message.knows_all_restrictions {
-            SystemCertificates::Unavailable
-        } else {
-            SystemCertificates::Arrived
-        };
+        let knows_all_restrictions = message.knows_all_restrictions;
         let this = self.this.clone();
         #[cfg(windows)]
         let ders_and_uses = |certificates: Vec<crate::ipc_types::RequestServer_SystemCertificate>| {
@@ -600,11 +596,11 @@ impl request_server_control::Handler for Rc<Server> {
                 roots: ders_and_uses(message.roots),
                 intermediates: ders_and_uses(message.intermediates),
                 disallowed: message.disallowed.into_iter().collect(),
-                knows_all_restrictions: message.knows_all_restrictions,
+                knows_all_restrictions,
             })
             .await;
             #[cfg(not(windows))]
-            drop(message);
+            let has_no_roots = message.roots.is_empty();
 
             // Newer certificates may have arrived, and been parsed first.
             if let Some(server) = this.upgrade()
@@ -614,7 +610,15 @@ impl request_server_control::Handler for Rc<Server> {
                 if let Some(certificates) = certificates {
                     crate::tls::set_certificates_of_system(certificates);
                 }
-                server.system_certificates.send_replace(state);
+                #[cfg(windows)]
+                let has_no_roots = crate::tls::has_no_roots();
+                server
+                    .system_certificates
+                    .send_replace(if has_no_roots && !knows_all_restrictions {
+                        SystemCertificates::Unavailable
+                    } else {
+                        SystemCertificates::Arrived
+                    });
             }
         });
         Ok(())
@@ -1312,17 +1316,21 @@ impl request_server::Handler for ClientHandler {
         reply: Reply<messages::ResolveHostResponse>,
     ) -> Result<(), Misbehavior> {
         let Self { server, client } = self;
-        let options = LookupOptions {
-            cache_only: request.cache_only,
-            bypass_cache: request.bypass_cache,
-            ..server.lookup_options()
-        };
-        // Whatever connects to the host would bypass a proxy, and a proxy that resolves names would never see
-        // this lookup, so nothing is looked up while one is configured. A lookup in the cache only sends
-        // nothing, so it is answered then too.
-        let is_proxied = !server.proxy_configuration.borrow().is_empty() && !options.cache_only;
         let resolver = client.resolver.clone();
+        let server = server.clone();
         tokio::task::spawn_local(async move {
+            if !request.cache_only {
+                server.wait_for_newest_system_certificates().await;
+            }
+            let options = LookupOptions {
+                cache_only: request.cache_only,
+                bypass_cache: request.bypass_cache,
+                ..server.lookup_options()
+            };
+            // Whatever connects to the host would bypass a proxy, and a proxy that resolves names would never see
+            // this lookup, so nothing is looked up while one is configured. A lookup in the cache only sends
+            // nothing, so it is answered then too.
+            let is_proxied = !server.proxy_configuration.borrow().is_empty() && !options.cache_only;
             let host = String::from_utf8(request.host.0)
                 .ok()
                 .filter(|host| !is_proxied && !host.is_empty() && host.len() <= 253);
@@ -1748,6 +1756,7 @@ impl Server {
         let client = Rc::downgrade(client);
         let server = self.clone();
         tokio::task::spawn_local(async move {
+            server.wait_for_newest_system_certificates().await;
             let can_probe =
                 || server.proxy_configuration.borrow().is_empty() && settings == *server.dns_settings.borrow();
             let answer = if can_probe() {
