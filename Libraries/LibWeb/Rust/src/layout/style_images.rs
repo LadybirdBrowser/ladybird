@@ -11,7 +11,10 @@
 //! css::image_resources, list by list in the order of [`StyleImageList`], with an entry for each item of a list whether
 //! or not it names an image resource.
 
-use crate::dom::entry_node::EntryHost;
+use crate::dom::document::device_pixels_per_css_pixel_for_style;
+use crate::dom::entry_node::{EntryHost, LentNode};
+use crate::dom::node_ref::NodeRef;
+use crate::stage::MainThread;
 use core::cell::{OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -37,7 +40,6 @@ use crate::painting::layer_image_paint_facts::{LayerImagePaintFacts, LayerImageP
 use crate::painting::paint_changes::set_layer_image_paint_facts;
 use crate::painting::style_queries::{comma_items, handle_value, is_abstract_image};
 use crate::render_state::DocumentHost;
-use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!();
 
@@ -321,31 +323,45 @@ impl ImageClient for StyleImages {
     }
 }
 
-/// Gives the box `slot` the images its style `style` asks for, or none where it is null, as the style holds no image:
-/// the CSS image resources of the document `document` that they name, of the option of an image-set() that a device
-/// with `device_pixels_per_css_pixel` device pixels per CSS pixel shows. Paint timing hears of the background images
-/// once they are available, as the associated background image requests of `background_image_element`, if any.
+/// [`attach_style_images`] for C++.
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread, `document` its live document, and `style` null
-/// or the live style of the box.
+/// `style` must be null or the live style of the box.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn layout_attach_style_images(
     host: EntryHost<'_>,
     slot: NodeSlotId,
     style: Option<&StyleRecordGroups>,
-    document: &NodeCell,
-    device_pixels_per_css_pixel: f64,
-    background_image_element: Option<&NodeCell>,
+    document: &LentNode,
+    background_image_element: Option<&LentNode>,
 ) {
     let (mut main_thread, host) = host.enter();
+    let style = style.map(ComputedValuesView::of_record_groups);
+    let document = document.hold(&main_thread);
+    let background_image_element = background_image_element.map(|element| element.hold(&main_thread));
+    attach_style_images(&mut main_thread, host, slot, style, document, background_image_element);
+}
+
+/// Gives the box `slot` the images its style `style` asks for, or none where there is no style, as the style holds no
+/// image: the CSS image resources of `document` that they name, of the option of an image-set() that its page shows.
+/// Paint timing hears of the background images once they are available, as the associated background image requests of
+/// `background_image_element`, if any.
+pub(crate) fn attach_style_images(
+    main_thread: &mut MainThread<'_>,
+    host: &DocumentHost,
+    slot: NodeSlotId,
+    style: Option<ComputedValuesView<'_>>,
+    document: NodeRef,
+    background_image_element: Option<NodeRef>,
+) {
     let host_tables = host.host_tables();
-    let Some(style) = style.map(ComputedValuesView::of_record_groups) else {
+    let Some(style) = style else {
         host_tables.drop_style_images(slot);
         set_layer_image_paint_facts(host, slot, Vec::new());
         return;
     };
+    let device_pixels_per_css_pixel = device_pixels_per_css_pixel_for_style(document);
 
     // Keep only actual images in the client set. An image after a 'none'
     // layer still has its original index in the computed list.
@@ -394,13 +410,13 @@ pub unsafe extern "C" fn layout_attach_style_images(
     }
     // TODO: Observe other <image> accepting properties once we support them.
 
-    let background_image_element = background_image_element.map(WeakNode::of_cell);
+    let background_image_element = background_image_element.map(WeakNode::new);
     // OPTIMIZATION: A style whose images name no image resources, as gradients do not, needs no client set.
     let names_resources = urls.iter().any(Option::is_some);
     let style_images = Box::new(StyleImages {
         host: NonNull::from(host),
         slot,
-        document: WeakNode::of_cell(document),
+        document: WeakNode::new(document),
         images,
         background_image_element,
         client_set: OnceCell::new(),
@@ -419,12 +435,11 @@ pub unsafe extern "C" fn layout_attach_style_images(
         let previous = host_tables.style_images.borrow();
         // NB: A background image the old images told paint timing of is not told of again.
         let previous = previous.get(&slot).and_then(|previous| previous.client_set.get());
-        // SAFETY: Guaranteed by the caller. The images drop the client set as they go, and the host tables keep them
-        //         where they are.
+        // SAFETY: The images drop the client set as they go, and the host tables keep them where they are.
         let client_set = unsafe {
             ImageClientSet::new(
-                &mut main_thread,
-                document,
+                main_thread,
+                document.cell(),
                 &*style_images,
                 previous,
                 &urls,

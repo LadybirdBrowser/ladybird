@@ -33,7 +33,7 @@ pub(crate) fn run_layout_update(
 }
 
 /// Attaches the image resources the tree builds of a layout update owe, once its layout is done.
-fn attach_owed_image_resources(main_thread: &MainThread, host: &DocumentHost, read: &BegunRead) {
+fn attach_owed_image_resources(main_thread: &mut MainThread, host: &DocumentHost, read: &BegunRead) {
     host.host_tables()
         .layout_update_host
         .get()
@@ -83,7 +83,7 @@ pub extern "C" fn render_state_take_flown_layout_in(host: EntryHost<'_>, read: &
         let running = &host.host_tables().update_layout_running;
         assert!(!running.replace(true), "a layout update is already running");
         let laid_out = take_flown_layout_in(&mut main_thread, host, read);
-        attach_owed_image_resources(&main_thread, host, read);
+        attach_owed_image_resources(&mut main_thread, host, read);
         assert!(running.replace(false), "no layout update is running");
         laid_out
     })
