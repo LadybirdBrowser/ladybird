@@ -2002,6 +2002,11 @@ int WindowToolbar::toolbar_left_margin() const
 
 int WindowToolbar::toolbar_right_margin() const
 {
+    return max(toolbar_right_margin_without_trailing_room(), m_trailing_room);
+}
+
+int WindowToolbar::toolbar_right_margin_without_trailing_room() const
+{
     if (!use_native_macos_window_controls() && m_window_controls_visible && !m_window_controls_on_left)
         return 0;
 
@@ -2062,21 +2067,24 @@ int WindowToolbar::lead_beside_collapsed_sidebar(QWidget const& ladybird_buttons
     return lead + slot_width + toolbar_spacing;
 }
 
-// While the sidebar opens or closes, the toolbar's contents keep clear of where the collapsed sidebar's buttons sit.
-void WindowToolbar::set_leading_room(int room)
+void WindowToolbar::set_side_room(int leading, int trailing)
 {
-    m_leading_room = room;
-    update_left_margin();
+    m_leading_room = leading;
+    m_trailing_room = trailing;
+    update_side_margins();
 }
 
-void WindowToolbar::update_left_margin()
+void WindowToolbar::update_side_margins()
 {
     if (m_arrangement == ToolbarArrangement::Sidebar)
         return;
     auto margins = m_toolbar->layout()->contentsMargins();
-    if (margins.left() == toolbar_left_margin())
+    auto left = toolbar_left_margin();
+    auto right = toolbar_right_margin();
+    if (margins.left() == left && margins.right() == right)
         return;
-    margins.setLeft(toolbar_left_margin());
+    margins.setLeft(left);
+    margins.setRight(right);
     m_toolbar->layout()->setContentsMargins(margins);
     // NB: The toolbar moves along with the sidebar's edge at once, so its contents must too, or they lag a frame behind.
     m_toolbar->layout()->activate();
@@ -2084,8 +2092,8 @@ void WindowToolbar::update_left_margin()
 
 void WindowToolbar::activate_layout()
 {
-    // The margin depends on whether the sidebar slot is shown.
-    update_left_margin();
+    // The margins depend on whether the sidebar slot is shown.
+    update_side_margins();
     m_toolbar->layout()->activate();
 }
 

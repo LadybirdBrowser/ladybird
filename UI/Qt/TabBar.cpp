@@ -4087,14 +4087,15 @@ void TabWidget::set_sidebar_narrowed(bool narrowed, SidebarReveal::Animate anima
         set_vertical_tabs_hover_expanded(false, SidebarReveal::Animate::No);
         rebuild_layout();
         float_sidebar_buttons_while_toggling();
-        slide_page_with_toggling_sidebar();
+        keep_toolbar_clear_of_floating_buttons();
+        update_vertical_tabs_content_overlay();
         return;
     }
 
     // The sidebar keeps its open layout while it narrows, and switches to the collapsed one at the end. Opening, it
-    // switches at once and widens over the page.
+    // switches at once.
     m_vertical_tabs_toggle_from_width = current_vertical_tabs_width();
-    m_vertical_tabs_toggle_layout_width = vertical_tabs_layout_width();
+    m_vertical_tabs_toggle_from_layout_width = vertical_tabs_layout_width();
     m_vertical_tabs_toggle_to_width = expanded ? vertical_tabs_expanded_width() : VERTICAL_TABS_COLLAPSED_WIDTH;
     set_vertical_tabs_hover_expanded(false, SidebarReveal::Animate::No);
     if (expanded)
@@ -4107,6 +4108,8 @@ void TabWidget::set_sidebar_narrowed(bool narrowed, SidebarReveal::Animate anima
     float_sidebar_buttons_while_toggling();
     rebuild_layout();
     float_sidebar_buttons_while_toggling();
+    keep_toolbar_clear_of_floating_buttons();
+    update_vertical_tabs_content_overlay();
 
     if (!m_vertical_tabs_toggle_animation) {
         m_vertical_tabs_toggle_animation = new QVariantAnimation(this);
@@ -4122,7 +4125,7 @@ void TabWidget::set_sidebar_narrowed(bool narrowed, SidebarReveal::Animate anima
             // NB: The pinned tiles move with the toggle, even on a step that leaves the tabs' width as it was.
             m_tab_bar->refresh_tab_layout();
             float_sidebar_buttons_while_toggling();
-            slide_page_with_toggling_sidebar();
+            keep_toolbar_clear_of_floating_buttons();
             place_sidebar_toggle_in_corner();
             update_vertical_tabs_content_overlay();
         });
@@ -4134,7 +4137,8 @@ void TabWidget::set_sidebar_narrowed(bool narrowed, SidebarReveal::Animate anima
             }
             rebuild_layout();
             float_sidebar_buttons_while_toggling();
-            slide_page_with_toggling_sidebar();
+            keep_toolbar_clear_of_floating_buttons();
+            update_vertical_tabs_content_overlay();
         });
     }
     m_vertical_tabs_toggle_animation->start();
@@ -4400,28 +4404,22 @@ void TabWidget::float_sidebar_buttons_while_toggling()
     m_floating_buttons_strip->raise();
 }
 
-// While the sidebar on the left opens or closes, the page and its toolbar slide along with the sidebar's edge, so neither
-// is covered by the sidebar nor left apart from it. The page keeps the width it has beside the collapsed sidebar,
-// reaching past the window's edge where the sidebar is wider, so it resizes only once: as the sidebar starts to close, or
-// once it is open.
-// NB: The sidebar on the right widens over the page instead, as sliding the toolbar to the left would take the window
-//     controls and the navigation buttons under the window's edge.
-bool TabWidget::slides_page_with_toggling_sidebar() const
+// While the sidebar opens or closes, the page and its toolbar stay beside it, and the toolbar's contents clear of the
+// floating buttons. They start or end where they sit beside the collapsed sidebar, until the sidebar's edge reaches them.
+void TabWidget::keep_toolbar_clear_of_floating_buttons()
 {
-    return m_vertical_tabs_toggling && !vertical_tabs_are_on_right();
-}
-
-void TabWidget::slide_page_with_toggling_sidebar()
-{
-    if (!slides_page_with_toggling_sidebar()) {
-        m_toolbar->set_leading_room(0);
-        return;
+    auto leading_room = 0;
+    auto trailing_room = 0;
+    if (m_vertical_tabs_toggling && vertical_tabs_are_on_right()) {
+        if (!m_floating_buttons_strip->isHidden()) {
+            auto gap = m_show_all_tabs_button || m_show_sidebar_button ? m_toolbar->trailing_sidebar_slot().layout()->spacing() : 0;
+            trailing_room = max(0, m_floating_buttons_strip->width() + gap - vertical_tabs_layout_width());
+        }
+    } else if (m_vertical_tabs_toggling) {
+        auto toggle_size = m_show_sidebar_button ? COLLAPSED_VERTICAL_TABS_TOGGLE_BUTTON_SIZE : QSize {};
+        leading_room = max(0, m_toolbar->lead_beside_collapsed_sidebar(*m_ladybird_buttons, toggle_size, m_window_controls_visible) - vertical_tabs_layout_width());
     }
-    // NB: The toolbar's contents start where they sit beside the collapsed sidebar, until the sidebar's edge reaches them.
-    auto toggle_size = m_show_sidebar_button ? COLLAPSED_VERTICAL_TABS_TOGGLE_BUTTON_SIZE : QSize {};
-    m_toolbar->set_leading_room(max(0, m_toolbar->lead_beside_collapsed_sidebar(*m_ladybird_buttons, toggle_size, m_window_controls_visible) - current_vertical_tabs_width()));
-    auto page_width = m_vertical_tabs_content->width() - min(m_vertical_tabs_toggle_from_width, m_vertical_tabs_toggle_to_width);
-    m_page_column->setGeometry(current_vertical_tabs_width(), 0, page_width, m_vertical_tabs_content->height());
+    m_toolbar->set_side_room(leading_room, trailing_room);
 }
 
 // While the sidebar collapses, its tab titles fade out at the start of its narrowing.
@@ -4632,7 +4630,7 @@ bool TabWidget::eventFilter(QObject* watched, QEvent* event)
         place_toolbar_over_page_column();
 
     // NB: Each step of a sidebar toggle lays out the sidebar itself, with the pictures of its buttons on top.
-    if (watched == m_toolbar && event->type() == QEvent::Resize && !slides_page_with_toggling_sidebar()) {
+    if (watched == m_toolbar && event->type() == QEvent::Resize && !m_vertical_tabs_toggling) {
         update_vertical_tabs_column_margins();
         update_tab_layout();
     }
@@ -4695,7 +4693,7 @@ void TabWidget::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
     update_tab_layout();
-    slide_page_with_toggling_sidebar();
+    keep_toolbar_clear_of_floating_buttons();
 }
 
 void TabWidget::accept_tab_drag(QDragMoveEvent* event, QWidget* target)
@@ -4794,9 +4792,8 @@ int TabWidget::vertical_tabs_layout_width() const
 {
     if (!m_tab_bar_visible)
         return 0;
-    // NB: While the sidebar opens or closes, the page keeps its room, and resizes once at the end.
     if (m_vertical_tabs_toggling)
-        return m_vertical_tabs_toggle_layout_width;
+        return m_vertical_tabs_toggle_from_layout_width + qRound((m_vertical_tabs_toggle_to_width - m_vertical_tabs_toggle_from_layout_width) * m_vertical_tabs_toggle_progress);
     if (!m_vertical_tabs_expanded)
         return VERTICAL_TABS_COLLAPSED_WIDTH;
     // This is rounded like sidebar_x(), so that the page and the sidebar stay side by side as they slide.
@@ -4950,14 +4947,7 @@ void TabWidget::rebuild_layout()
         }
         m_page_column->show();
 
-        if (slides_page_with_toggling_sidebar()) {
-            // NB: While the sidebar opens or closes, the page is placed by slide_page_with_toggling_sidebar() rather
-            //     than laid out.
-            if (page->parentWidget() != m_vertical_tabs_content)
-                page->setParent(m_vertical_tabs_content);
-            m_vertical_tabs_reserved_space->hide();
-            page->show();
-        } else if (vertical_tabs_are_on_right()) {
+        if (vertical_tabs_are_on_right()) {
             m_vertical_tabs_content_layout->addWidget(page, 1);
             m_vertical_tabs_content_layout->addWidget(m_vertical_tabs_reserved_space);
             m_vertical_tabs_reserved_space->show();
@@ -4968,10 +4958,6 @@ void TabWidget::rebuild_layout()
         }
         m_main_layout->addWidget(m_vertical_tabs_content, 1);
         m_vertical_tabs_content->show();
-        if (slides_page_with_toggling_sidebar()) {
-            m_main_layout->activate();
-            slide_page_with_toggling_sidebar();
-        }
     } else {
         rebuild_layout_for_horizontal_tabs();
         rebuild_page_column();
@@ -5589,9 +5575,7 @@ void TabWidget::place_toolbar_over_page_column()
     m_toolbar_placeholder->setMinimumWidth(m_toolbar->minimumSizeHint().width());
 
     auto position = m_page_column->mapTo(this, QPoint());
-    // NB: While the sidebar toggles, the page reaches past the window's edge, but the toolbar stays within the window.
-    auto toolbar_width = min(m_page_column->width(), width() - position.x());
-    m_toolbar->setGeometry(position.x(), position.y(), toolbar_width, m_toolbar_placeholder->height());
+    m_toolbar->setGeometry(position.x(), position.y(), m_page_column->width(), m_toolbar_placeholder->height());
     m_toolbar->stackUnder(m_vertical_tab_bar_column);
 
     // Reparenting the page column when switching tab layouts can put its placeholder above the toolbar.
@@ -5988,9 +5972,7 @@ void TabWidget::update_vertical_tabs_content_overlay()
         return;
 
     int overlap = 0;
-    if (m_tab_bar_visible && m_vertical_tabs_hover_expanded && m_tab_bar->tab_layout() != TabLayout::Horizontal)
-        overlap = max(0, current_vertical_tabs_width() - vertical_tabs_layout_width());
-    else if (m_tab_bar_visible && toolbar_is_in_sidebar())
+    if (m_tab_bar_visible && m_tab_bar->tab_layout() != TabLayout::Horizontal)
         overlap = max(0, sidebar_x() + current_vertical_tabs_width() - vertical_tabs_layout_width());
 
     auto left = vertical_tabs_are_on_right() ? 0 : overlap;

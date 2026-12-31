@@ -750,6 +750,53 @@ struct NarrowingSidebar {
     bool const on_right;
 };
 
+TEST_CASE(page_resizes_along_with_the_toggling_sidebar)
+{
+    if (SystemAppearance::prefers_reduced_motion())
+        return;
+
+    for (auto position : { WebView::VerticalTabsPosition::Left, WebView::VerticalTabsPosition::Right }) {
+        auto restore_settings = put_tabs_on_the_side(position);
+        auto& window = new_window_with_blank_tabs(1);
+        auto cleanup = delete_after_test(window);
+        NarrowingSidebar sidebar(window, position);
+        auto& tabs = sidebar.tabs;
+        auto& location_edit = window.current_tab()->location_edit();
+        window.toggle_sidebar();
+        auto* sidebar_buttons = tabs.findChild<QWidget*>("LadybirdFloatingSidebarButtons");
+        VERIFY(sidebar_buttons);
+
+        // The page fills the rest of the window at every step, so what it centers never overshoots.
+        auto check_steps = [&] {
+            auto& animation = sidebar.running_animation("LadybirdSidebarToggleAnimation");
+            for (int step : { 0, 1, 2, 3 }) {
+                animation.setCurrentTime(animation.duration() * step / 4);
+                EXPECT_EQ(sidebar.room_beside_page(), sidebar.column.width());
+                // The toolbar's contents stay clear of the pictures of the sidebar's buttons.
+                auto field_left = location_edit.mapTo(&window, QPoint()).x() - tabs.mapTo(&window, QPoint()).x();
+                if (sidebar.on_right)
+                    EXPECT(field_left + location_edit.width() <= sidebar_buttons->x());
+                else
+                    EXPECT(field_left >= sidebar_buttons->geometry().right());
+            }
+            EXPECT(sidebar.column.width() > sidebar.rail_width);
+        };
+        auto wait_until_settled = [&] {
+            VERIFY(QTest::qWaitFor([&] { return !tabs.vertical_tabs_are_toggling(); }));
+            EXPECT_EQ(sidebar.room_beside_page(), sidebar.column.width());
+        };
+
+        check_steps();
+        wait_until_settled();
+        auto open_width = sidebar.column.width();
+        EXPECT(open_width > sidebar.rail_width);
+        window.toggle_sidebar();
+        check_steps();
+        wait_until_settled();
+        EXPECT_EQ(sidebar.column.width(), sidebar.rail_width);
+    }
+}
+
 TEST_CASE(sidebar_expanded_on_hover_animates_both_ways)
 {
     if (SystemAppearance::prefers_reduced_motion())
@@ -825,6 +872,15 @@ TEST_CASE(sidebar_expanded_on_hover_animates_both_ways)
         EXPECT_EQ(finish(), sidebar.rail_width);
         wait_for_motion();
         EXPECT_EQ(finish(), open_width);
+
+        // Opening the sidebar for good while it is over the page moves only the page.
+        window.toggle_sidebar();
+        auto& toggle = sidebar.running_animation("LadybirdSidebarToggleAnimation");
+        toggle.setCurrentTime(toggle.duration() / 2);
+        EXPECT_EQ(sidebar.column.width(), open_width);
+        EXPECT(sidebar.room_beside_page() > sidebar.rail_width && sidebar.room_beside_page() < open_width);
+        VERIFY(QTest::qWaitFor([&] { return !sidebar.tabs.vertical_tabs_are_toggling(); }));
+        EXPECT_EQ(sidebar.room_beside_page(), open_width);
     }
 }
 
