@@ -790,6 +790,18 @@ TEST_CASE(resource_url_origin)
     EXPECT(!url_a.origin().is_same_origin(URL::Origin::create_opaque()));
 }
 
+TEST_CASE(file_url_origin_has_a_file_precursor)
+{
+    auto file_origin = URL::Parser::basic_parse("file:///home/user/page.html"sv).value().origin();
+    EXPECT(file_origin.is_opaque_file_origin());
+    EXPECT_EQ(file_origin.precursor_origin()->scheme(), "file"sv);
+    EXPECT(!file_origin.precursor_origin()->precursor_origin().has_value());
+
+    auto derived_origin = URL::Origin::create_an_opaque_origin(file_origin);
+    EXPECT(!derived_origin.is_file_origin());
+    EXPECT(derived_origin.precursor_origin()->is_same_origin(*file_origin.precursor_origin()));
+}
+
 TEST_CASE(authority_state_lots_of_at_symbols)
 {
     auto many_at_symbols = MUST(String::repeated('@', 500'000));
