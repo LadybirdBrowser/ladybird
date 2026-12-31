@@ -3062,6 +3062,15 @@ pub(crate) fn serialize_shorthand(
                 return;
             }
         }
+        // NB: Like other engines, this gives the initial value as its shortest form.
+        if shorthand_property == property_id::BORDER_IMAGE
+            && components
+                .iter()
+                .all(|&(id, _)| longhand(id) == Some(&*shorthand::initial(id)))
+        {
+            sink.push_ascii("none");
+            return;
+        }
         for (index, &(id, separator)) in components.iter().enumerate() {
             if index > 0 {
                 sink.push_ascii(separator);
