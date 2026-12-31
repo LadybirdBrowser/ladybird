@@ -12,6 +12,8 @@
 //! emptying the table is one increment. Keys are never removed; callers that need removal store a value that means
 //! none. Open addressing with linear probing, at most half full.
 
+use ak::{SmallGeneration, SmallGenerationAdvance, SmallGenerationCounter};
+
 /// A key: hashes to 64 bits without a hasher object.
 pub trait TableKey: Copy + Eq + Default {
     fn hash(&self) -> u64;
@@ -53,12 +55,12 @@ impl TableKey for [u32; 6] {
 struct Slot<K: TableKey> {
     key: K,
     value: u32,
-    stamp: u32,
+    generation: SmallGeneration,
 }
 
 pub struct Table<K: TableKey> {
     slots: Vec<Slot<K>>,
-    stamp: u32,
+    generation: SmallGenerationCounter,
     len: usize,
     shift: u32,
 }
@@ -67,7 +69,7 @@ impl<K: TableKey> Default for Table<K> {
     fn default() -> Self {
         Self {
             slots: Vec::new(),
-            stamp: 1,
+            generation: SmallGenerationCounter::new(),
             len: 0,
             shift: 64,
         }
@@ -80,13 +82,10 @@ impl<K: TableKey> Table<K> {
     /// Empties the table.
     pub fn clear(&mut self) {
         self.len = 0;
-        self.stamp = self.stamp.wrapping_add(1);
-        if self.stamp == 0 {
-            // NB: Once in 2^32 compiles, the stamps start over, and the old ones must not look current.
+        if self.generation.advance() == SmallGenerationAdvance::StartedOver {
             for slot in &mut self.slots {
-                slot.stamp = 0;
+                slot.generation = SmallGeneration::NEVER;
             }
-            self.stamp = 1;
         }
     }
 
@@ -100,11 +99,12 @@ impl<K: TableKey> Table<K> {
         if self.slots.is_empty() {
             return None;
         }
+        let generation = self.generation.current();
         let mask = self.slots.len() - 1;
         let mut index = self.index(&key);
         loop {
             let slot = &self.slots[index];
-            if slot.stamp != self.stamp {
+            if slot.generation != generation {
                 return None;
             }
             if slot.key == key {
@@ -120,13 +120,13 @@ impl<K: TableKey> Table<K> {
         if (self.len + 1) * 2 > self.slots.len() {
             self.grow();
         }
+        let generation = self.generation.current();
         let mask = self.slots.len() - 1;
         let mut index = self.index(&key);
         loop {
-            let stamp = self.stamp;
             let slot = &mut self.slots[index];
-            if slot.stamp != stamp {
-                *slot = Slot { key, value, stamp };
+            if slot.generation != generation {
+                *slot = Slot { key, value, generation };
                 self.len += 1;
                 return None;
             }
@@ -142,12 +142,11 @@ impl<K: TableKey> Table<K> {
     fn grow(&mut self) {
         let capacity = (self.slots.len() * 2).max(MINIMUM_CAPACITY);
         let old = std::mem::replace(&mut self.slots, vec![Slot::default(); capacity]);
-        let old_stamp = self.stamp;
+        let generation = self.generation.current();
         self.shift = 64 - capacity.trailing_zeros();
-        self.stamp = 1;
         self.len = 0;
         for slot in old {
-            if slot.stamp == old_stamp {
+            if slot.generation == generation {
                 self.insert(slot.key, slot.value);
             }
         }
@@ -173,5 +172,14 @@ mod tests {
         assert_eq!(table.get(14), None);
         assert_eq!(table.insert(14, 5), None);
         assert_eq!(table.get(14), Some(5));
+    }
+
+    #[test]
+    fn stays_empty_after_the_generations_start_over() {
+        let mut table = Table::<u64>::default();
+        table.insert(14, 5);
+        table.generation.skip_to_last_for_test();
+        table.clear();
+        assert_eq!(table.get(14), None);
     }
 }
