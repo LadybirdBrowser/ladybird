@@ -45,7 +45,6 @@ use crate::dom::cssom_view::{forced_read, host_of};
 use crate::dom::document::{UpdateLayoutReason, layout_is_up_to_date, update_layout_if_needed_for_node};
 use crate::dom::element::as_element;
 use crate::dom::element_style::set_synthetic_pseudo_element_style;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -260,13 +259,6 @@ fn install_engine_pseudo_element_style(
     if record.is_some() {
         compose_installed_engine_record(main_thread, read, target, None);
     }
-}
-
-/// See [`has_inclusive_ancestor_hidden_by_display_none`].
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_has_inclusive_ancestor_hidden_by_display_none(node: EntryNode<'_>) -> bool {
-    let (main_thread, node) = node.enter();
-    has_inclusive_ancestor_hidden_by_display_none(&main_thread, node)
 }
 
 /// What a read knows of the box of the element it brings the style up to date of.

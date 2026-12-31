@@ -24,7 +24,6 @@ set(SOURCES
     CSS/StyleComputer.cpp
     CSS/StyleEngineBridge.cpp
     CSS/StyleEngineInput.cpp
-    CSS/Zoom.cpp
     CSS/StyleSheetIdentifier.cpp
     CSS/StyleValues/CursorStyleValue.cpp
     CSS/StyleValues/RustStyleValueHandle.cpp
@@ -39,7 +38,6 @@ set(SOURCES
     DOM/DocumentLoading.cpp
     DOM/DocumentObserver.cpp
     DOM/Element.cpp
-    DOM/ElementBindingsExports.cpp
     DOM/ElementFactory.cpp
     DOM/ElementObjects.cpp
     DOM/Event.cpp

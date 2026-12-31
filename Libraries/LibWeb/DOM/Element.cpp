@@ -31,7 +31,6 @@
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
-#include <LibWeb/CSS/Zoom.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
@@ -399,96 +398,6 @@ HTML::TaskID Element::queue_an_element_task(HTML::Task::Source source, GC::Ref<G
 
     // 2. Queue a global task given source, global, and steps.
     return HTML::queue_global_task(source, global_settings_object, steps, HTML::Task::Priority::Normal, discard_steps);
-}
-
-// Whether the CSS layout box of an element that has one is inline, or is the wrapper box of a table, which has the
-// borders of the table inside it. A replaced element has neither, whatever its display is.
-static bool has_inline_or_table_wrapper_box(Element const& element, CSS::Display const& display, UpdateLayoutReason reason)
-{
-    auto is_inline = display.is_inline_outside() && display.is_flow_inside();
-    if (!is_inline && !display.is_table_inside())
-        return false;
-    Layout::ForcedReadScope read { element.document() };
-    const_cast<Document&>(element.document()).update_layout_if_needed_for_node(element, reason);
-    auto const* layout_node = element.layout_node(read);
-    if (!layout_node || !layout_node->is_box())
-        return true;
-    // NB: An inline list item has a box of its own kind, but is laid out as an inline box.
-    if (is_inline)
-        return display.is_list_item() && !layout_node->is_replaced_element();
-    return !layout_node->is_replaced_element();
-}
-
-int Element::client_top() const
-{
-    // NOTE: We only need style information here, not layout metrics.
-    const_cast<Document&>(document()).update_style_for_element(AbstractElement { const_cast<Element&>(*this) }, Document::StyleUpdateMode::OnlyIfNeeded);
-
-    // 1. If the element has no associated CSS layout box or if the CSS layout box is inline, return zero.
-    auto const* box_values = style_group<CSS::ComputedValues::BoxValues>();
-    if (!box_values)
-        return 0;
-    auto display = CSS::Display { box_values->display };
-    if (display.is_none() || display.is_contents())
-        return 0;
-    if (has_inline_or_table_wrapper_box(*this, display, UpdateLayoutReason::ElementClientHeight))
-        return 0;
-
-    // 2. Return the computed value of the border-top-width property
-    //    plus the height of any scrollbar rendered between the top padding edge and the top border edge,
-    //    ignoring any transforms that apply to the element and its ancestors.
-    // NB: Only the side's style and width are read, so its color resolves against nothing.
-    auto const border_top = style_group<CSS::ComputedValues::BorderValues>()->border_top_value(Color::Transparent);
-    if (border_top.width == 0 || border_top.line_style == CSS::LineStyle::None || border_top.line_style == CSS::LineStyle::Hidden)
-        return 0;
-    // NB: The element has no box either where a display: none ancestor hides it, which its own style does not tell.
-    if (CSS::StyleEngineFFI::rust_css_has_inclusive_ancestor_hidden_by_display_none(this))
-        return 0;
-    return CSS::unscaled(border_top.width, CSS::effective_zoom(*this)).to_int();
-}
-
-// https://drafts.csswg.org/cssom-view/#dom-element-clientleft
-int Element::client_left() const
-{
-    // NOTE: We only need style information here, not layout metrics.
-    const_cast<Document&>(document()).update_style_for_element(AbstractElement { const_cast<Element&>(*this) }, Document::StyleUpdateMode::OnlyIfNeeded);
-
-    // 1. If the element has no associated CSS layout box or if the CSS layout box is inline, return zero.
-    auto const* box_values = style_group<CSS::ComputedValues::BoxValues>();
-    if (!box_values)
-        return 0;
-    auto display = CSS::Display { box_values->display };
-    if (display.is_none() || display.is_contents())
-        return 0;
-    if (has_inline_or_table_wrapper_box(*this, display, UpdateLayoutReason::ElementClientWidth))
-        return 0;
-
-    // 2. Return the computed value of the border-left-width property
-    //    plus the width of any scrollbar rendered between the left padding edge and the left border edge,
-    //    ignoring any transforms that apply to the element and its ancestors.
-    // NB: Only the side's style and width are read, so its color resolves against nothing.
-    auto const border_left = style_group<CSS::ComputedValues::BorderValues>()->border_left_value(Color::Transparent);
-    if (border_left.width == 0 || border_left.line_style == CSS::LineStyle::None || border_left.line_style == CSS::LineStyle::Hidden)
-        return 0;
-    // NB: The element has no box either where a display: none ancestor hides it, which its own style does not tell.
-    if (CSS::StyleEngineFFI::rust_css_has_inclusive_ancestor_hidden_by_display_none(this))
-        return 0;
-    return CSS::unscaled(border_left.width, CSS::effective_zoom(*this)).to_int();
-}
-
-// https://drafts.csswg.org/cssom-view/#dom-element-currentcsszoom
-double Element::current_css_zoom() const
-{
-    // The currentCSSZoom attribute must return the effective zoom of the element, or 1.0 if the element isn't being
-    // rendered.
-    const_cast<Document&>(document()).update_style_for_element(AbstractElement { const_cast<Element&>(*this) }, Document::StyleUpdateMode::OnlyIfNeeded);
-    auto const* box_values = style_group<CSS::ComputedValues::BoxValues>();
-    if (!box_values || CSS::Display { box_values->display }.is_none())
-        return 1.0;
-    // NB: Nor is it rendered where a display: none ancestor hides it, which its own style does not tell.
-    if (CSS::StyleEngineFFI::rust_css_has_inclusive_ancestor_hidden_by_display_none(this))
-        return 1.0;
-    return CSS::effective_zoom(*this);
 }
 
 bool RustFFI::web_dom_element_is_subject_to_content_security_policies(Node* element)
