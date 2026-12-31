@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const headers = { "Content-Type": "text/html" };
+        const createInnerPage = name => server.createEcho("GET", `/${name}`, {
+            status: 200,
+            headers,
+            body: `<!DOCTYPE html><script>top.postMessage("${name}", "*");<\/script>`,
+        });
+        const first = await createInnerPage("first");
+        const second = await createInnerPage("second");
+        const away = await server.createEcho("GET", "/away", { status: 200, headers, body: "<!DOCTYPE html>" });
+        const sandboxed = await server.createEcho("GET", "/sandboxed", {
+            status: 200,
+            headers: { ...headers, "Content-Security-Policy": "sandbox allow-scripts" },
+            body: `<!DOCTYPE html><iframe src="${first}"></iframe><script>
+                addEventListener("message", () => {
+                    document.querySelector("iframe").src = "${second}";
+                });
+            <\/script>`,
+        });
+
+        function nextMessage() {
+            return new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        }
+
+        const frame = document.createElement("iframe");
+        async function frameLoad(action) {
+            const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+            action();
+            await loaded;
+            // Let loading finish so the next navigation creates a history entry.
+            await timeout(0);
+            await internals.flushSessionHistoryTraversalQueue();
+        }
+
+        const firstLoaded = nextMessage();
+        await frameLoad(() => {
+            frame.src = sandboxed;
+            document.body.append(frame);
+        });
+        println(`Inner frame at first: ${await firstLoaded}`);
+
+        const secondLoaded = nextMessage();
+        frame.contentWindow.postMessage(null, "*");
+        println(`Inner frame after navigating: ${await secondLoaded}`);
+        await frameLoad(() => {
+            frame.src = away;
+        });
+        const lengthBefore = history.length;
+
+        const restored = nextMessage();
+        await frameLoad(() => history.back());
+        println(`Inner frame after going back: ${await restored}`);
+        println(`Steps removed: ${lengthBefore - history.length}`);
+        frame.remove();
+    });
+</script>

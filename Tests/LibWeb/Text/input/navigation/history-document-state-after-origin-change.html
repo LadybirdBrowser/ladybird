@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const headers = { "Content-Type": "text/html" };
+        const account = await server.createEcho("GET", "/account", { status: 200, headers, body: "<!DOCTYPE html>" });
+        const away = await server.createEcho("GET", "/away", { status: 200, headers, body: "<!DOCTYPE html>" });
+        const upload = await server.createEcho("GET", "/upload", {
+            status: 200,
+            headers: { ...headers, "Content-Security-Policy": "sandbox allow-scripts" },
+            body: `<!DOCTYPE html><script>
+                addEventListener("load", () => {
+                    history.pushState(null, "", ${JSON.stringify(account)});
+                    parent.postMessage(origin, "*");
+                });
+            <\/script>`,
+        });
+
+        const uploadOrigins = [];
+        addEventListener("message", event => uploadOrigins.push(event.data));
+        async function waitForUpload(count) {
+            if (!await waitForCondition(() => uploadOrigins.length === count, 200)) {
+                throw new Error(`The upload did not load ${count} time(s)`);
+            }
+            println(`Upload origin: ${uploadOrigins.at(-1)}`);
+        }
+
+        const frame = document.createElement("iframe");
+        async function frameLoad(action) {
+            const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+            action();
+            await loaded;
+            // Let loading finish so the next navigation creates a history entry.
+            await timeout(0);
+        }
+
+        await frameLoad(() => {
+            frame.src = upload;
+            document.body.append(frame);
+        });
+        await waitForUpload(1);
+        await frameLoad(() => {
+            frame.src = away;
+        });
+
+        await frameLoad(() => history.back());
+        const entries = frame.contentWindow.navigation.entries().map(entry => entry.url.split("/").pop());
+        println(`Navigation API entries: ${entries.join(", ")}`);
+
+        history.back();
+        await waitForUpload(2);
+        frame.remove();
+    });
+</script>

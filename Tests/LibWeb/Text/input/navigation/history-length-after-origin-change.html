@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const headers = { "Content-Type": "text/html" };
+        const account = await server.createEcho("GET", "/history-length/account", {
+            status: 200,
+            headers,
+            body: `<!DOCTYPE html><script>parent.postMessage({ origin, length: history.length }, "*");<\/script>`,
+        });
+        const away = await server.createEcho("GET", "/history-length/away", { status: 200, headers, body: "<!DOCTYPE html>" });
+        const upload = await server.createEcho("GET", "/history-length/upload", {
+            status: 200,
+            headers: { ...headers, "Content-Security-Policy": "sandbox allow-scripts" },
+            body: `<!DOCTYPE html><script>
+                history.replaceState(null, "", ${JSON.stringify(account)});
+                addEventListener("message", () => parent.postMessage({ origin }, "*"), { once: true });
+            <\/script>
+            <iframe srcdoc="<script>
+                addEventListener('load', () => {
+                    history.pushState(null, '');
+                    parent.postMessage(null, '*');
+                });
+            <\/script>"></iframe>`,
+        });
+
+        function nextMessage() {
+            return new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        }
+
+        const frame = document.createElement("iframe");
+        async function frameLoad(action) {
+            const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+            action();
+            await loaded;
+            // Let loading finish so the next navigation creates a history entry.
+            await timeout(0);
+            await internals.flushSessionHistoryTraversalQueue();
+        }
+
+        const uploaded = nextMessage();
+        await frameLoad(() => {
+            frame.src = upload;
+            document.body.append(frame);
+        });
+        println(`Upload origin: ${(await uploaded).origin}`);
+        await frameLoad(() => {
+            frame.src = away;
+        });
+        const lengthBefore = history.length;
+
+        const returned = nextMessage();
+        await frameLoad(() => history.back());
+        const { origin: newOrigin, length: lengthWhileLoading } = await returned;
+        println(`Has another origin: ${newOrigin !== "null"}`);
+        println(`Steps removed, as the document sees it while it loads: ${lengthBefore - lengthWhileLoading}`);
+        println(`Steps removed, as its parent sees it afterwards: ${lengthBefore - history.length}`);
+        frame.remove();
+    });
+</script>

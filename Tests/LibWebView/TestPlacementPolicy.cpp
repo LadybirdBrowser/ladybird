@@ -249,6 +249,8 @@ TEST_CASE(a_replacement_state_records_only_the_document_it_takes)
     Web::HTML::HistoryEntryUpdates updates {};
     updates.replacement_document_state = original->descriptor();
     updates.replacement_document_state->id = { 1, 4 };
+    entry->url = extension->creation_url();
+    updates.url = file->creation_url();
     navigable.apply_history_entry_updates(*entry, updates);
     EXPECT(entry->document_state->populated_document == file);
     EXPECT(entry->document_state->held_local_file_content);

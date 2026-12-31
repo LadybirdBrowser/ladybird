@@ -1764,6 +1764,7 @@ bool CanonicalNavigable::active_document_is(CanonicalSessionHistoryEntry const& 
 //     replaced state keep its document until entry is activated.
 void CanonicalNavigable::apply_history_entry_updates(CanonicalSessionHistoryEntry& entry, Web::HTML::HistoryEntryUpdates const& updates)
 {
+    auto loaded_another_url = updates.url.has_value() && !updates.url->equals(entry.url, URL::ExcludeFragment::Yes);
     if (updates.url.has_value())
         entry.url = *updates.url;
     if (updates.replace_fragment_directive)
@@ -1773,8 +1774,13 @@ void CanonicalNavigable::apply_history_entry_updates(CanonicalSessionHistoryEntr
     if (updates.replacement_document_state.has_value() && entry.document_state->id != updates.replacement_document_state->id) {
         auto document_state = CanonicalDocumentState::create_from_descriptor(*updates.replacement_document_state, entry.document_state->initiator);
         document_state->populated_document = exchange(entry.document_state->populated_document, {});
-        if (document_state->populated_document)
+        // NB: An error page has another origin too, and the entry can still load its URL again after one.
+        if (!loaded_another_url) {
+            document_state->held_local_file_content = entry.document_state->held_local_file_content;
+            document_state->held_extension_uuid = entry.document_state->held_extension_uuid;
+        } else if (document_state->populated_document) {
             document_state->record_populated_document(*document_state->populated_document);
+        }
         if (m_document_state_populated_by_history_job == entry.document_state)
             m_document_state_populated_by_history_job = document_state;
         entry.document_state = move(document_state);
