@@ -187,7 +187,7 @@ impl ArrayPrototype {
             intrinsics.find_last_index_array_prototype_function(vm),
         );
         define_native_function(&names.flat, raw_native!(ArrayPrototype::flat), 0);
-        define_native_function(&names.flatMap, raw_native!(ArrayPrototype::flat_map), 1);
+        define_native_javascript_backed_function(&names.flatMap, intrinsics.flat_map_array_prototype_function(vm));
         define_native_javascript_backed_function(&names.forEach, intrinsics.for_each_array_prototype_function(vm));
         define_native_function(&names.includes, INCLUDES_FUNCTION, 1);
         define_native_function(&names.indexOf, INDEX_OF_FUNCTION, 1);
@@ -516,43 +516,8 @@ impl ArrayPrototype {
 
         let new_array = array_species_create_result(vm, &this_object, 0)?;
 
-        flatten_into_array(vm, new_array, &this_object, length, 0, depth, None, Value::UNDEFINED)?;
+        flatten_into_array(vm, new_array, &this_object, length, 0, depth)?;
         Ok(Value::from_object(new_array.object()))
-    }
-
-    // 23.1.3.14 Array.prototype.flatMap ( mapperFunction [ , thisArg ] ), https://tc39.es/ecma262/#sec-array.prototype.flatmap
-    fn flat_map(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let mapper_function = vm.argument(0);
-        let this_arg = vm.argument(1);
-
-        // 1. Let O be ? ToObject(this value).
-        let object = vm.this_value().to_object(vm)?;
-
-        // 2. Let sourceLen be ? LengthOfArrayLike(O).
-        let source_length = length_of_array_like(vm, &object)?;
-
-        // 3. If IsCallable(mapperFunction) is false, throw a TypeError exception.
-        if !mapper_function.is_function() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAFunction, &[&mapper_function]);
-        }
-
-        // 4. Let A be ? ArraySpeciesCreate(O, 0).
-        let array = array_species_create_result(vm, &object, 0)?;
-
-        // 5. Perform ? FlattenIntoArray(A, O, sourceLen, 0, 1, mapperFunction, thisArg).
-        flatten_into_array(
-            vm,
-            array,
-            &object,
-            source_length,
-            0,
-            1.0,
-            Some(mapper_function.as_function()),
-            this_arg,
-        )?;
-
-        // 6. Return A.
-        Ok(Value::from_object(array.object()))
     }
 
     // 23.1.3.16 Array.prototype.includes ( searchElement [ , fromIndex ] ), https://tc39.es/ecma262/#sec-array.prototype.includes
@@ -2088,8 +2053,7 @@ fn can_write_array_elements_directly(array: &Array) -> bool {
     array.is_simple_dense_array() && (array.indexed_storage_kind() != IndexedStorageKind::Holey || array.extensible())
 }
 
-// 23.1.3.13.1 FlattenIntoArray ( target, source, sourceLen, start, depth [ , mapperFunction [ , thisArg ] ] ), https://tc39.es/ecma262/#sec-flattenintoarray
-#[allow(clippy::too_many_arguments)]
+// 23.1.3.13.1 FlattenIntoArray ( target, source, sourceLength, start, depth [ , mapperFunc [ , thisArg ] ] ), https://tc39.es/ecma262/#sec-flattenintoarray
 fn flatten_into_array(
     vm: &Vm,
     new_array: ArraySpeciesResult,
@@ -2097,15 +2061,10 @@ fn flatten_into_array(
     array_length: u64,
     mut target_index: u64,
     depth: f64,
-    mapper_func: Option<Gc<FunctionObject>>,
-    this_arg: Value,
 ) -> ThrowCompletionOr<u64> {
-    assert!(mapper_func.is_none() || (!this_arg.is_empty() && depth == 1.0));
-
-    // OPTIMIZATION: With no mapper or nested arrays to visit, just append
-    //               the present elements. A species result could alias a source.
-    if mapper_func.is_none()
-        && let ArraySpeciesResult::Fresh(result) = new_array
+    // OPTIMIZATION: With no nested arrays to visit, just append the
+    //               present elements. A species result could alias a source.
+    if let ArraySpeciesResult::Fresh(result) = new_array
         && let Some(source) = simple_dense_array(array.as_gc(), array_length)
         && target_index + u64::from(source.indexed_packed_element_count()) <= u64::from(value_storage::MAX_CAPACITY)
     {
@@ -2131,18 +2090,9 @@ fn flatten_into_array(
     }
 
     for j in 0..array_length {
-        let Some(mut value) = array.get_if_present(vm, &property_key(j))? else {
+        let Some(value) = array.get_if_present(vm, &property_key(j))? else {
             continue;
         };
-
-        if let Some(mapper_func) = mapper_func {
-            value = call_function_object(
-                vm,
-                mapper_func,
-                this_arg,
-                &[value, number(j), Value::from_object(array.as_gc())],
-            )?;
-        }
 
         if depth > 0.0 && value.is_array(vm)? {
             if vm.did_reach_stack_space_limit() {
@@ -2150,16 +2100,7 @@ fn flatten_into_array(
             }
 
             let length = length_of_array_like(vm, &value.as_object())?;
-            target_index = flatten_into_array(
-                vm,
-                new_array,
-                &value.as_object(),
-                length,
-                target_index,
-                depth - 1.0,
-                None,
-                Value::UNDEFINED,
-            )?;
+            target_index = flatten_into_array(vm, new_array, &value.as_object(), length, target_index, depth - 1.0)?;
             continue;
         }
 

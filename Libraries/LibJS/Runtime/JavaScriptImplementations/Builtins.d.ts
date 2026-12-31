@@ -5,6 +5,9 @@
  */
 declare function IsCallable(value: any): boolean;
 
+/** Whether the value is an Array, including through a proxy. */
+declare function IsArray(value: any): boolean;
+
 /**
  * Returns if the given value is a constructor
  * @param value {any} Value to check is a constructor

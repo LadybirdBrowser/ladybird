@@ -489,6 +489,7 @@ define_intrinsics! {
     find_index_array_prototype_function: NullableMember<NativeJavaScriptBackedFunction>,
     find_last_array_prototype_function: NullableMember<NativeJavaScriptBackedFunction>,
     find_last_index_array_prototype_function: NullableMember<NativeJavaScriptBackedFunction>,
+    flat_map_array_prototype_function: NullableMember<NativeJavaScriptBackedFunction>,
     for_each_array_prototype_function: NullableMember<NativeJavaScriptBackedFunction>,
     map_array_prototype_function: NullableMember<NativeJavaScriptBackedFunction>,
     reduce_array_prototype_function: NullableMember<NativeJavaScriptBackedFunction>,
@@ -496,6 +497,7 @@ define_intrinsics! {
     some_array_prototype_function: NullableMember<NativeJavaScriptBackedFunction>,
 
     array_species_create_abstract_operation_function: NullableMember<FunctionObject>,
+    is_array_abstract_operation_function: NullableMember<FunctionObject>,
     close_array_iterator_and_throw_abstract_operation_function: NullableMember<FunctionObject>,
     copy_packed_array_abstract_operation_function: NullableMember<FunctionObject>,
     typed_array_species_create_abstract_operation_function: NullableMember<FunctionObject>,
@@ -978,6 +980,7 @@ native_javascript_backed_function_accessors!(array_prototype_source, create_arra
     find_index_array_prototype_function: "findIndex", 1;
     find_last_array_prototype_function: "findLast", 1;
     find_last_index_array_prototype_function: "findLastIndex", 1;
+    flat_map_array_prototype_function: "flatMap", 1;
     for_each_array_prototype_function: "forEach", 1;
     map_array_prototype_function: "map", 1;
     reduce_array_prototype_function: "reduce", 1;
@@ -1007,6 +1010,7 @@ macro_rules! native_abstract_operation_accessors {
 
 native_abstract_operation_accessors! {
     array_species_create_abstract_operation_function: "ArraySpeciesCreate", ARRAY_SPECIES_CREATE_FUNCTION, 2;
+    is_array_abstract_operation_function: "IsArray", crate::runtime::array_constructor::IS_ARRAY_FUNCTION, 1;
     close_array_iterator_and_throw_abstract_operation_function:
         "CloseArrayIteratorAndThrow", raw_native!(close_array_iterator_and_throw_abstract_operation), 3;
     copy_packed_array_abstract_operation_function:

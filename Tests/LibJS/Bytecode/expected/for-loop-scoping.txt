@@ -55,7 +55,7 @@ block3:
   [  7b] Return value:reg5
 
 
-map$21f2fe02 BuiltinFile:275:11
+map$0e974ad7 BuiltinFile:322:11
   Registers: 6
   Blocks:    8
   Locals:    object~0, length~1, array~2, k~3, kValue~4, mappedValue~5

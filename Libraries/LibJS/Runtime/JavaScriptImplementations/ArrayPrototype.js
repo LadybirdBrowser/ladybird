@@ -234,6 +234,53 @@ function findLastIndex(predicate, thisArg) {
 }
 
 /**
+ * 23.1.3.14 Array.prototype.flatMap ( mapperFunc [ , thisArg ] ), https://tc39.es/ecma262/#sec-array.prototype.flatmap
+ */
+function flatMap(mapperFunc, thisArg) {
+    // 1. Let obj be ? ToObject(this value).
+    const object = ToObject(this);
+
+    // 2. Let sourceLength be ? LengthOfArrayLike(obj).
+    const sourceLength = ToLength(object.length);
+
+    // 3. If IsCallable(mapperFunc) is false, throw a TypeError exception.
+    if (!IsCallable(mapperFunc)) ThrowNotAFunction(mapperFunc);
+
+    // 4. Let array be ? ArraySpeciesCreate(obj, 0).
+    const array = ArraySpeciesCreate(object, 0);
+
+    // 5. Perform ? FlattenIntoArray(array, obj, sourceLength, 0, 1, mapperFunc, thisArg).
+    // OPTIMIZATION: The depth is always one, so the recursive call just copies
+    //               the present elements of the mapped array, skipping holes.
+    let targetIndex = 0;
+    for (let sourceIndex = 0; sourceIndex < sourceLength; ++sourceIndex) {
+        if (sourceIndex in object) {
+            const element = Call(mapperFunc, thisArg, object[sourceIndex], sourceIndex, object);
+            if (IsArray(element)) {
+                const elementLength = ToLength(element.length);
+                for (let index = 0; index < elementLength; ++index) {
+                    if (index in element) {
+                        const value = element[index];
+                        if (targetIndex >= MAX_ARRAY_LIKE_INDEX)
+                            ThrowTypeError("Index must be a positive integer no greater than 2^53-1");
+                        CreateDataPropertyOrThrow(array, targetIndex, value);
+                        ++targetIndex;
+                    }
+                }
+            } else {
+                if (targetIndex >= MAX_ARRAY_LIKE_INDEX)
+                    ThrowTypeError("Index must be a positive integer no greater than 2^53-1");
+                CreateDataPropertyOrThrow(array, targetIndex, element);
+                ++targetIndex;
+            }
+        }
+    }
+
+    // 6. Return array.
+    return array;
+}
+
+/**
  * 23.1.3.15 Array.prototype.forEach ( callback [ , thisArg ] ), https://tc39.es/ecma262/#sec-array.prototype.foreach
  */
 function forEach(callback, thisArg) {
