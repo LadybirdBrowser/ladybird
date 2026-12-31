@@ -2615,6 +2615,7 @@ impl DecimalDigits {
         self.digits[self.start] = byte;
     }
 
+    #[inline]
     pub(crate) fn as_bytes(&self) -> &[u8] {
         &self.digits[self.start..]
     }
