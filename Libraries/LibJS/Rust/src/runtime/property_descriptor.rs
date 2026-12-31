@@ -19,6 +19,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::object::Object;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
+use crate::runtime::realm::Realm;
 use crate::runtime::shape::Shape;
 use crate::utf16::Utf16Display;
 
@@ -30,6 +31,15 @@ pub fn from_property_descriptor(vm: &Vm, property_descriptor: &Option<PropertyDe
     let realm = vm
         .current_realm()
         .expect("there is a current realm to create the descriptor object in");
+    from_property_descriptor_in_realm(vm, realm, property_descriptor)
+}
+
+/// FromPropertyDescriptor(Desc) where Desc isn't undefined, with the descriptor object created in the realm.
+pub(crate) fn from_property_descriptor_in_realm(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    property_descriptor: &PropertyDescriptor,
+) -> Value {
     let function_or_undefined =
         |function: Option<Gc<FunctionObject>>| function.map_or(Value::UNDEFINED, Value::from_object);
     if let Some(object) = complete_descriptor_object(vm, property_descriptor, |is_accessor| {

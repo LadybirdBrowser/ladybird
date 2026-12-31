@@ -9,6 +9,7 @@
 use core::cell::{Cell, OnceCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcWeak, Trace, Vm};
@@ -29,6 +30,10 @@ enum WrapperWorldType {
 pub(crate) struct WrapperWorldData {
     #[gc(untraced)]
     r#type: WrapperWorldType,
+
+    /// The isolation group of the realms of the world in LibJS, which is 0 for a main world.
+    #[gc(untraced)]
+    isolation_group: u64,
 
     /// The wrappers that a world other than the main one remembers and preserves, whichever realm of the world they are
     /// in. Those of the main world are in a slot of each wrappable.
@@ -61,8 +66,14 @@ pub(crate) struct WrapperWorld(Gc<EmbedderCell<WrapperWorldData>>);
 
 impl WrapperWorld {
     fn create(vm: &Vm, r#type: WrapperWorldType) -> Self {
+        static NEXT_ISOLATION_GROUP: AtomicU64 = AtomicU64::new(1);
+        let isolation_group = match r#type {
+            WrapperWorldType::Main => 0,
+            WrapperWorldType::Extension => NEXT_ISOLATION_GROUP.fetch_add(1, Ordering::Relaxed),
+        };
         Self(WRAPPER_WORLD_CLASS.allocate(vm, |_| WrapperWorldData {
             r#type,
+            isolation_group,
             wrappers: WorldWrappers::default(),
             origin: OnceCell::new(),
             allows_eval: Cell::new(true),
@@ -85,6 +96,10 @@ impl WrapperWorld {
 
     pub(crate) fn is_main_world(self) -> bool {
         self.0.r#type == WrapperWorldType::Main
+    }
+
+    pub(crate) fn isolation_group(self) -> u64 {
+        self.0.isolation_group
     }
 
     pub(crate) fn wrappers(&self) -> &WorldWrappers {
