@@ -127,7 +127,7 @@ TEST_CASE(link_hover_status)
 
     // Replacing the document reports the unhover before the load finishes, with the pointer resting. WebContent sends
     // both reports over the one connection, in order, so the unhover is in by the time the load is.
-    view->load_html("<!DOCTYPE html><a href=\"https://example.org/\" style=\"position:fixed;left:0;top:0;width:400px;height:300px\">Link</a>"sv);
+    Test::replace_page_from_itself(*view, "<!DOCTYPE html><a href=\"https://example.org/\" style=\"position:fixed;left:0;top:0;width:400px;height:300px\">Link</a>"sv);
     Core::EventLoop::current().spin_until([&]() { return loads_finished >= 3; });
     VERIFY(unhovers_reported == 4);
 
@@ -142,7 +142,7 @@ TEST_CASE(link_hover_status)
     // the top-right quarter. The page retitles itself on each load of the iframe, so the test can wait one out.
     Utf16String last_title;
     view->on_title_change = [&](auto const& title) { last_title = title; };
-    view->load_html(R"~~~(<!DOCTYPE html>
+    Test::replace_page_from_itself(*view, R"~~~(<!DOCTYPE html>
 <iframe id="frame" style="position:fixed;left:0;top:0;width:400px;height:300px;border:0" srcdoc="<a href='https://example.com/in-iframe' style='position:fixed;left:0;top:0;width:400px;height:300px'>Link</a>"></iframe>
 <a id="page_link" href="https://example.com/parent" style="position:fixed;left:400px;top:0;width:400px;height:300px">Link</a>
 <script>
@@ -191,11 +191,11 @@ function navigate_frame() { frame.srcdoc = frame.getAttribute("srcdoc") + "<!-- 
     // the page may hover from the pointer's last position for a moment. What counts is that no link is left.
     move_mouse_to(*view, { 20, 20 });
     Core::EventLoop::current().spin_until([&]() { return hovered_url.has_value() && hovered_url->serialize() == "https://example.com/in-iframe"sv; });
-    view->load_html("<!DOCTYPE html><p>Plain</p>"sv);
+    Test::replace_page_from_itself(*view, "<!DOCTYPE html><p>Plain</p>"sv);
     Core::EventLoop::current().spin_until([&]() { return loads_finished >= 5; });
     VERIFY(!hovered_url.has_value());
 
-    view->load_html(R"~~~(<!DOCTYPE html>
+    Test::replace_page_from_itself(*view, R"~~~(<!DOCTYPE html>
 <style>iframe:hover { background: red; }</style>
 <a href="https://example.org/parent" onmousemove="document.title = 'over parent link'" style="position:fixed;left:500px;top:0;width:300px;height:150px">Parent</a>
 <iframe id="frame" style="position:fixed;inset:0;border:0" srcdoc="
