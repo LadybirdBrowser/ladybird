@@ -206,6 +206,9 @@ struct WEBCOMMON_API MouseEvent {
     // release of a button, which the page still hears of.
     Optional<Gfx::FloatPoint> locked_pointer_movement {};
     bool ends_middle_button_scroll { false };
+    // This end of a scroll gesture is not a lift of the fingers: The UI took the gesture over for something else, so its
+    // speed so far starts no momentum.
+    bool ui_took_over_scroll_gesture { false };
 };
 
 struct WEBCOMMON_API PinchEvent {

@@ -163,6 +163,7 @@ impl CompositorCore {
             let synthesizes_scroll_momentum = context.borrow().presentation_synthesizes_scroll_momentum();
             let starts_fling = synthesizes_scroll_momentum
                 && event.scroll_gesture_phase == ScrollGesturePhase::Ended
+                && !event.ui_took_over_scroll_gesture
                 && context.borrow_mut().start_scroll_fling_if_flicked(&event, now);
             if starts_fling {
                 consume(InputRoutingDecision::FlingStarted);

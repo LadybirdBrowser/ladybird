@@ -150,6 +150,7 @@ impl ScrollFlingController {
             wheel_gesture_mark: active.wheel_gesture_mark.clone(),
             locked_pointer_movement: None,
             ends_middle_button_scroll: false,
+            ui_took_over_scroll_gesture: false,
         }
     }
 }
