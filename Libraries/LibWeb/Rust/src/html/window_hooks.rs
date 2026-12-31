@@ -18,9 +18,8 @@ use crate::dom::event_target::{EventTargetCell, EventTargetRef};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::trace::fields_without_cells;
-use crate::html::media::weak_element;
+use crate::dom::weak_node::WeakNode;
 use crate::stage::MainThread;
-use libgc_api::WeakImpl;
 
 /// The event targets are Windows. None of these runs script.
 pub struct WindowHooks {
@@ -60,7 +59,7 @@ type StepsForElement = Box<dyn FnOnce(&mut MainThread<'_>, NodeRef)>;
 
 /// What the browser does for an element in an animation frame, unless the element is gone by then.
 pub struct AnimationFrameSteps {
-    element: WeakImpl,
+    element: WeakNode,
     steps: StepsForElement,
 }
 
@@ -69,9 +68,7 @@ fields_without_cells!(AnimationFrameSteps);
 impl AnimationFrameSteps {
     pub fn run(self, cx: impl OnMainThread) {
         let mut main_thread = MainThread::of(cx);
-        if let Some(element) = self.element.cell() {
-            // SAFETY: The weak reference is to the cell of a node, which is live.
-            let element = NodeRef::from_cell(unsafe { element.cast::<NodeCell>().as_ref() }, &main_thread);
+        if let Some(element) = self.element.get() {
             (self.steps)(&mut main_thread, element);
         }
     }
@@ -87,7 +84,7 @@ pub(crate) fn request_animation_frame(
         return false;
     };
     let steps = AnimationFrameSteps {
-        element: weak_element(element),
+        element: WeakNode::new(element),
         steps: Box::new(steps),
     };
     (hooks(main_thread).request_animation_frame)(window.cell(), steps);

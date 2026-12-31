@@ -38,13 +38,14 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::{units_equal, units_slice};
+use crate::dom::weak_node::WeakNode;
 use crate::editing::algorithms::{
     child_at_index, is_character_data, is_html_element, is_text, paragraph_bounds_containing,
 };
 use crate::editing::composition::is_composing;
 use crate::editing::document_editing::{
     CaretTextPosition, EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_TRANSIENT_ACTIVATION,
-    EDITING_TASK_SPELL_EXEMPT_WORD_CHECK, EDITING_TASK_SPELL_TYPING_CHECK, WeakNode, caret_text_position, editing_of,
+    EDITING_TASK_SPELL_EXEMPT_WORD_CHECK, EDITING_TASK_SPELL_TYPING_CHECK, caret_text_position, editing_of,
     ensure_editing, host_outside_user_agent_shadow_trees, schedule_task,
 };
 use crate::editing::exec_command::is_mutable;

@@ -109,5 +109,6 @@ pub mod view_transition;
 pub mod view_transition_tree;
 pub mod visual_viewport;
 pub mod weak_cells;
+pub(crate) mod weak_node;
 pub mod xml_serialization;
 pub mod xpath;

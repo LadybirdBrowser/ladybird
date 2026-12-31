@@ -41,7 +41,7 @@ use crate::dom::node_core::{
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_before;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
-use crate::editing::document_editing::WeakNode;
+use crate::dom::weak_node::WeakNode;
 use crate::html::directionality::has_auto_directionality;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;

@@ -49,6 +49,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::dom::trace::InterfaceObjectRef;
+use crate::dom::weak_node::WeakNode;
 use crate::html::event_loop::task::TaskRetention;
 use crate::html::event_loop::task::queue_a_media_element_task;
 use crate::html::html_video_element::VideoFrameCallbackMetadata;
@@ -104,8 +105,6 @@ use crate::html::media::set_ready_state;
 use crate::html::media::set_show_poster;
 use crate::html::media::step;
 use crate::html::media::take_pending_play_promises;
-use crate::html::media::weak_element;
-use crate::html::media::with_live_element;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
 
@@ -606,9 +605,9 @@ pub(crate) fn load_url_resource(
     assert!(is_fully_active(element.document()));
 
     let stream = RemoteMediaStream::create();
-    let weak = weak_element(element);
+    let weak = WeakNode::new(element);
     stream.set_data_request_callback(Some(Rc::new(move |offset| {
-        with_live_element(&weak, |main_thread, element| {
+        weak.with_live(|main_thread, element| {
             handle_data_request(main_thread, element, offset);
         });
     })));
@@ -1077,12 +1076,12 @@ fn set_up_playback_manager_for_remote(main_thread: &mut MainThread<'_>, element:
             .stream,
     );
     let playback_manager_generation = media_core(&element).playback_manager.generation_of_current();
-    let weak = weak_element(element);
-    let weak_for_rejection = weak_element(element);
+    let weak = WeakNode::new(element);
+    let weak_for_rejection = WeakNode::new(element);
     playback_manager
         .add_media_source(&stream)
         .when_resolved(move |added_tracks| {
-            with_live_element(&weak, |main_thread, element| {
+            weak.with_live(|main_thread, element| {
                 let playback_manager_is_gone =
                     || media_core(&element).playback_manager.generation_of_current() != playback_manager_generation;
                 listen_for_playback_manager_errors(main_thread, element);
@@ -1117,7 +1116,7 @@ fn set_up_playback_manager_for_remote(main_thread: &mut MainThread<'_>, element:
             });
         })
         .when_rejected(move |error| {
-            with_live_element(&weak_for_rejection, |main_thread, element| {
+            weak_for_rejection.with_live(|main_thread, element| {
                 handle_playback_manager_error(main_thread, element, Utf16String::from_utf8(error.description()));
             });
         });
@@ -1586,9 +1585,9 @@ pub(crate) fn metadata_parsed(main_thread: &mut MainThread<'_>, element: NodeRef
 
 fn follow_duration_changes_of_playback_manager(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let playback_manager = playback_manager(main_thread, element).expect("the element has a playback manager");
-    let weak = weak_element(element);
+    let weak = WeakNode::new(element);
     playback_manager.set_on_duration_change(Some(Rc::new(move |duration| {
-        with_live_element(&weak, |main_thread, element| {
+        weak.with_live(|main_thread, element| {
             set_duration(main_thread, element, media_duration_in_seconds(duration), None);
         });
     })));

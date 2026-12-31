@@ -14,7 +14,7 @@ use super::bindings::{OnMainThread, node};
 use super::node::NodeCell;
 use super::node_core::DocumentLifecycleFlag;
 use super::node_ref::{NodeRef, RawNodeRef};
-use crate::editing::document_editing::WeakNode;
+use crate::dom::weak_node::WeakNode;
 use crate::html::navigable_container;
 use crate::html::script::web_dom_document_schedule_html_parser_end_check;
 

@@ -1647,7 +1647,7 @@ pub enum ResizerPointerEvent {
 /// A resize of an element by the resizer of its box, which follows the pointer from where it was pressed.
 /// https://drafts.csswg.org/css-ui#resize
 pub(crate) struct ResizeAction {
-    element: crate::editing::document_editing::WeakNode,
+    element: crate::dom::weak_node::WeakNode,
     pointer_down_origin: CssPixelPoint,
     last_delta: CssPixelPoint,
     initial_border_box_size: crate::layout::used_values::FfiCssPixelSize,
@@ -1709,7 +1709,7 @@ pub fn resizer_pointer_event(
                 })
                 .map_or_else(Default::default, Into::into);
             ResizeAction {
-                element: crate::editing::document_editing::WeakNode::new(element),
+                element: crate::dom::weak_node::WeakNode::new(element),
                 pointer_down_origin: position,
                 last_delta: CssPixelPoint::default(),
                 initial_border_box_size,

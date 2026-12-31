@@ -24,7 +24,6 @@ use ak::Utf16StringUnits;
 use ak::time::{Duration, MonotonicTime};
 use libgc_api::Trace;
 use libgc_api::Visitor;
-use libgc_api::WeakImpl;
 use libmedia_rust::media_support::MediaSupport;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
 use libmedia_rust::seek_mode::SeekDecision;
@@ -64,7 +63,7 @@ use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal_ascii;
 use crate::dom::trace::fields_without_cells;
 use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef};
-use crate::editing::document_editing::WeakNode;
+use crate::dom::weak_node::{NodeTimer, Repeats, WeakNode};
 use crate::html::document_followers;
 use crate::html::event_loop::task::TaskRetention;
 use crate::html::event_loop::task::TaskSource;
@@ -90,8 +89,8 @@ use crate::html::media_data::update_ready_state;
 use crate::html::media_data::{FailureSteps, update_pending_activity};
 use crate::html::media_presentation;
 use crate::html::media_presentation::{
-    ElementTimer, Repeats, VideoSinkState, release_active_video_sink, release_screen_wake_lock,
-    reset_video_frame_counts, update_audio_play_state, update_screen_wake_lock,
+    VideoSinkState, release_active_video_sink, release_screen_wake_lock, reset_video_frame_counts,
+    update_audio_play_state, update_screen_wake_lock,
 };
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
@@ -260,7 +259,7 @@ pub(crate) struct MediaElementState {
     /// The serial number of the latest request for that. The earlier ones do nothing.
     pub(super) timeline_update_serial: Cell<u64>,
     pub(super) video_sink: VideoSinkState,
-    playback_position_update_timer: OnceCell<ElementTimer>,
+    playback_position_update_timer: OnceCell<NodeTimer>,
 }
 
 /// The playback of the MediaStream that a media element plays, which the Rust bindings implement.
@@ -965,7 +964,7 @@ fn start_or_stop_playback_position_update_timer(main_thread: &mut MainThread<'_>
         return;
     }
     let timer = core.state.ensure().playback_position_update_timer.get_or_init(|| {
-        ElementTimer::new(
+        NodeTimer::new(
             element,
             PLAYBACK_POSITION_UPDATE_INTERVAL_MS,
             Repeats::Yes,
@@ -2839,17 +2838,6 @@ pub(crate) fn child_moved_out(
     process_next_candidate(main_thread, element);
 }
 
-/// # Safety
-///
-/// The node must be a live media element, and the call must be made on the main thread.
-#[inline(always)]
-pub(crate) unsafe fn media_element(element: &NodeCell) -> (MainThread<'static>, NodeRef) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    let element = NodeRef::from_cell(element, &main_thread);
-    (main_thread, element)
-}
-
 // Where the media data that a playback manager plays comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PlaybackManagerSource {
@@ -2861,21 +2849,6 @@ pub(super) enum PlaybackManagerSource {
     MediaStream,
 }
 
-pub(super) fn weak_element(element: NodeRef) -> WeakImpl {
-    // SAFETY: The element is a live cell, and this runs on the main thread, which owns its heap.
-    unsafe { WeakImpl::for_cell(NonNull::from(element.cell()).cast()) }
-}
-
-// Runs `steps` for the element that `weak_element` refers to, unless it was collected.
-pub(crate) fn with_live_element(weak_element: &WeakImpl, steps: impl FnOnce(&mut MainThread<'_>, NodeRef)) {
-    let Some(cell) = weak_element.cell() else {
-        return;
-    };
-    // SAFETY: A live weak reference's cell is a live media element, and the manager calls back on the main thread.
-    let (mut main_thread, element) = unsafe { media_element(cell.cast::<NodeCell>().as_ref()) };
-    steps(&mut main_thread, element);
-}
-
 pub(super) fn listen_to_playback_manager(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
@@ -2883,19 +2856,19 @@ pub(super) fn listen_to_playback_manager(
 ) {
     let playback_manager = playback_manager(main_thread, element).expect("the element has a playback manager");
 
-    let weak = weak_element(element);
+    let weak = WeakNode::new(element);
     playback_manager.set_on_playback_state_change(Some(Rc::new(move || {
-        with_live_element(&weak, playback_manager_state_changed);
+        weak.with_live(playback_manager_state_changed);
     })));
-    let weak = weak_element(element);
+    let weak = WeakNode::new(element);
     playback_manager.set_on_seek_decided(Some(Rc::new(move |decision| {
-        with_live_element(&weak, |main_thread, element| {
+        weak.with_live(|main_thread, element| {
             seek_decided(main_thread, element, decision == SeekDecision::Seek);
         });
     })));
-    let weak = weak_element(element);
+    let weak = WeakNode::new(element);
     playback_manager.set_on_playback_state_settled_change(Some(Rc::new(move || {
-        with_live_element(&weak, |main_thread, element| {
+        weak.with_live(|main_thread, element| {
             update_pending_activity(main_thread, element);
         });
     })));
@@ -2905,9 +2878,9 @@ pub(super) fn listen_to_playback_manager(
         PlaybackManagerSource::MediaSource => media_source_buffered_ranges_changed,
         PlaybackManagerSource::MediaStream => return,
     };
-    let weak = weak_element(element);
+    let weak = WeakNode::new(element);
     playback_manager.set_on_buffered_ranges_change(Some(Rc::new(move || {
-        with_live_element(&weak, |main_thread, element| {
+        weak.with_live(|main_thread, element| {
             queue_a_media_element_task(
                 main_thread,
                 element,
@@ -2916,9 +2889,9 @@ pub(super) fn listen_to_playback_manager(
             );
         });
     })));
-    let weak = weak_element(element);
+    let weak = WeakNode::new(element);
     playback_manager.set_on_seekable_ranges_change(Some(Rc::new(move || {
-        with_live_element(&weak, |main_thread, element| {
+        weak.with_live(|main_thread, element| {
             media_controls::seekable_ranges_changed(main_thread, element);
         });
     })));
@@ -2926,9 +2899,9 @@ pub(super) fn listen_to_playback_manager(
 
 pub(super) fn listen_for_playback_manager_errors(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let playback_manager = playback_manager(main_thread, element).expect("the element has a playback manager");
-    let weak = weak_element(element);
+    let weak = WeakNode::new(element);
     playback_manager.set_on_error(Some(Rc::new(move |error| {
-        with_live_element(&weak, |main_thread, element| {
+        weak.with_live(|main_thread, element| {
             handle_playback_manager_error(main_thread, element, ak::Utf16String::from_utf8(error.description()));
         });
     })));
@@ -2975,9 +2948,9 @@ pub(super) fn report_playback_debug_info(main_thread: &mut MainThread<'_>, eleme
         playback_manager.set_debug_info_reporter(None);
         return;
     }
-    let weak = weak_element(element);
+    let weak = WeakNode::new(element);
     playback_manager.set_debug_info_reporter(Some(Rc::new(move || {
-        with_live_element(&weak, media_controls::debug_info_reported);
+        weak.with_live(media_controls::debug_info_reported);
     })));
 }
 

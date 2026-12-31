@@ -25,7 +25,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::{NodeRef, RawNullableNodeRef};
-use crate::editing::document_editing::WeakNode;
+use crate::dom::weak_node::WeakNode;
 use crate::render_state::DocumentHost;
 
 unsafe extern "C" {

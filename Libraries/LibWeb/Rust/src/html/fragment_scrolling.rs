@@ -45,7 +45,7 @@ use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::scroll_hooks;
 use crate::dom::strings::{BorrowedString, units_equal};
-use crate::editing::document_editing::WeakNode;
+use crate::dom::weak_node::WeakNode;
 use crate::html::details::is_slotted_into_second_slot;
 use crate::html::event_loop::task::{TaskSource, queue_a_global_task};
 use crate::html::focus::{FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, run_focusing_steps};

@@ -19,7 +19,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{BorrowedString, units_equal};
-use crate::editing::document_editing::WeakNode;
+use crate::dom::weak_node::WeakNode;
 use crate::stage::MainThread;
 use crate::svg::geometry::republish_attribute_facts;
 use crate::svg::paint_servers::referenced_id;

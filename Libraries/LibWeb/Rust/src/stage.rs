@@ -210,6 +210,7 @@ ffi_entry!(crate::animations::style_observation::MainThreadFfiEntry);
 ffi_entry!(crate::svg::view_box::MainThreadFfiEntry);
 ffi_entry!(crate::layout::generated_image::MainThreadFfiEntry);
 ffi_entry!(crate::layout::style_images::MainThreadFfiEntry);
+ffi_entry!(crate::dom::weak_node::MainThreadFfiEntry);
 ffi_entry!(crate::painting::ffi::MainThreadFfiEntry);
 ffi_entry!(crate::render_state::OwedWorkPayment);
 ffi_entry!(crate::css::element_states::MainThreadFfiEntry);

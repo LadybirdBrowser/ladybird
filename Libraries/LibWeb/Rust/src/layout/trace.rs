@@ -10,6 +10,7 @@ use super::layout_node_arena::IntrinsicSizeCacheKind;
 use super::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::dom::box_description::describe_box;
 use crate::dom::node::NodeCell;
+use crate::dom::weak_node::WeakNode;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 use std::fmt::Write;
@@ -360,10 +361,7 @@ pub(crate) fn name_layout_trace_owners(main_thread: &MainThread, read: &crate::r
     };
     // Only a trace that began names the document, so the host knows a document never traced has nothing to name.
     let traced_document = host.host_tables().layout_traced_document.borrow();
-    let Some(document) = traced_document
-        .as_ref()
-        .and_then(|document| super::style_images::node_of(document, main_thread))
-    else {
+    let Some(document) = traced_document.as_ref().and_then(WeakNode::get) else {
         return;
     };
     let owners = super::shell_reads::read_arena(host, read, (), |arena, ()| arena.layout_trace.unnamed_owners(arena));
@@ -395,7 +393,7 @@ impl LayoutNodeArena {
 pub(crate) fn begin_layout_trace(host: &DocumentHost, document: &NodeCell, tree_builds: bool) {
     host.host_tables()
         .layout_traced_document
-        .replace(Some(super::style_images::weak_node(document)));
+        .replace(Some(WeakNode::of_cell(document)));
     super::layout_changes::queue(
         host,
         super::layout_changes::LayoutChange::BeginLayoutTrace { tree_builds },

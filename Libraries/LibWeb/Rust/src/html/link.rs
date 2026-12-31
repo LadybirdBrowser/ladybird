@@ -68,7 +68,7 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_slice;
 use crate::dom::trace::WrappableMember;
-use crate::editing::document_editing::WeakNode;
+use crate::dom::weak_node::WeakNode;
 use crate::encoding_detection::get_an_encoding;
 use crate::html::document_lifecycle::{root_node, rooted_node};
 use crate::html::event_loop::task::TaskSource;

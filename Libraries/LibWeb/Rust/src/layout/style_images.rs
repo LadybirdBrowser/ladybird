@@ -16,7 +16,6 @@ use core::cell::{OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libgc_api::WeakImpl;
 use smallvec::{SmallVec, smallvec};
 
 use super::node_data::NodeSlotId;
@@ -27,7 +26,7 @@ use crate::css::style::reaction_application::{self, DisplayListInvalidation};
 use crate::css::style_value::{StyleValueData, image_set_select_option};
 use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::node::NodeCell;
-use crate::dom::node_ref::NodeRef;
+use crate::dom::weak_node::WeakNode;
 use crate::html::decoded_image::{DecodedImageDataRef, WeakDecodedImageData};
 use crate::html::image_hooks::{self, ImageClient, ImageUpdate};
 use crate::layout::replaced_sizing::{SizeWithAspectRatio, run_default_sizing_algorithm};
@@ -127,11 +126,11 @@ pub(crate) struct StyleImages {
     host: NonNull<DocumentHost>,
     slot: NodeSlotId,
     /// The document of the box, which repaints as the images change.
-    document: WeakImpl,
+    document: WeakNode,
     images: SmallVec<[StyleImage; 1]>,
     /// https://w3c.github.io/paint-timing/#associated-background-image-requests
     /// NB: The element whose associated background image requests have the background images.
-    background_image_element: Option<WeakImpl>,
+    background_image_element: Option<WeakNode>,
     /// The client set of the images, or none for images that name no resource.
     client_set: OnceCell<ImageClientSet>,
 }
@@ -193,7 +192,7 @@ impl StyleImages {
 pub(super) struct ImageClientSet {
     /// The document whose resources hold the set. They only go when the document is collected, which collects the
     /// client sets that are left along with them.
-    document: WeakImpl,
+    document: WeakNode,
     id: u64,
 }
 
@@ -215,7 +214,7 @@ impl ImageClientSet {
         let create = image_hooks::hooks(main_thread).create_image_client_set;
         let previous = previous.map(|previous| previous.id);
         Self {
-            document: weak_node(document),
+            document: WeakNode::of_cell(document),
             // SAFETY: Guaranteed by the caller.
             id: unsafe {
                 create(
@@ -235,28 +234,15 @@ impl Drop for ImageClientSet {
     fn drop(&mut self) {
         // SAFETY: Client sets are only used on the main thread.
         let mut main_thread = MainThread::of(unsafe { OnMainThreadByContract::new() });
-        if let Some(document) = node_of(&self.document, &main_thread) {
+        if let Some(document) = self.document.get() {
             (image_hooks::hooks(&mut main_thread).drop_image_client_set)(document.cell(), self.id);
         }
     }
 }
 
-/// A weak reference to the live node `node`.
-pub(super) fn weak_node(node: &NodeCell) -> WeakImpl {
-    // SAFETY: A node is a live GC cell for as long as it is borrowed.
-    unsafe { WeakImpl::for_cell(NonNull::from(node).cast()) }
-}
-
-/// The node that `node`, a weak reference to a node, refers to, unless it is gone.
-pub(super) fn node_of(node: &WeakImpl, main_thread: &MainThread<'_>) -> Option<NodeRef> {
-    // SAFETY: A weak reference to a node that is not gone names a live node, which is read on the main thread.
-    node.cell()
-        .map(|cell| unsafe { NodeRef::from_cell(cell.cast::<NodeCell>().as_ref(), main_thread) })
-}
-
 /// Records the display list of the document `document`, a weak reference to it, again, unless it is gone.
-pub(super) fn request_document_repaint(main_thread: &mut MainThread<'_>, document: &WeakImpl) {
-    if let Some(document) = node_of(document, main_thread) {
+pub(super) fn request_document_repaint(main_thread: &mut MainThread<'_>, document: &WeakNode) {
+    if let Some(document) = document.get() {
         reaction_application::request_document_repaint(main_thread, document, DisplayListInvalidation::PaintCommands);
     }
 }
@@ -324,10 +310,7 @@ impl ImageClient for StyleImages {
         // available, run the algorithm to process an image that finished loading with element and image request as
         // inputs.
         if let Some(url) = update.url_for_paint_timing
-            && let Some(element) = self
-                .background_image_element
-                .as_ref()
-                .and_then(|element| node_of(element, &main_thread))
+            && let Some(element) = self.background_image_element.as_ref().and_then(WeakNode::get)
         {
             (image_hooks::hooks(&mut main_thread).process_an_image_that_finished_loading)(
                 element.cell(),
@@ -411,13 +394,13 @@ pub unsafe extern "C" fn layout_attach_style_images(
     }
     // TODO: Observe other <image> accepting properties once we support them.
 
-    let background_image_element = background_image_element.map(weak_node);
+    let background_image_element = background_image_element.map(WeakNode::of_cell);
     // OPTIMIZATION: A style whose images name no image resources, as gradients do not, needs no client set.
     let names_resources = urls.iter().any(Option::is_some);
     let style_images = Box::new(StyleImages {
         host: NonNull::from(host),
         slot,
-        document: weak_node(document),
+        document: WeakNode::of_cell(document),
         images,
         background_image_element,
         client_set: OnceCell::new(),
