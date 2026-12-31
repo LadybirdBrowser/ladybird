@@ -51,3 +51,29 @@ test("Default parameter is NFC", () => {
     expect(s.normalize("NFC")).toBe(s.normalize());
     expect(s.normalize("NFC")).toBe(s.normalize(undefined));
 });
+
+test("form conversion precedes the quick check", () => {
+    let calls = 0;
+    const form = {
+        toString() {
+            ++calls;
+            return "NFD";
+        },
+    };
+    expect("plain".normalize(form)).toBe("plain");
+    expect("é".normalize(form)).toBe("e\u0301");
+    expect(calls).toBe(2);
+    expect(() => "".normalize("nfc")).toThrow(RangeError);
+});
+
+test("normalization after a long normalized prefix", () => {
+    const latin1 = String.fromCharCode(...Array.from({ length: 256 }, (_, i) => i));
+    expect(latin1.normalize()).toBe(latin1);
+    expect("雪".concat(latin1).slice(1).normalize("NFC")).toBe(latin1);
+    expect("\u00a0".normalize("NFKC")).toBe(" ");
+    for (const prefix of ["a", "あ", "😀", "\ud800", "e\u0301"]) {
+        const input = prefix.repeat(129);
+        expect((input + "A\u030a").normalize()).toBe(prefix.normalize().repeat(129) + "Å");
+        expect((input + "Å").normalize("NFD")).toBe(prefix.normalize("NFD").repeat(129) + "A\u030a");
+    }
+});

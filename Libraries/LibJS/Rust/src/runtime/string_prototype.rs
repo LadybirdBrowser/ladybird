@@ -1037,34 +1037,48 @@ impl StringPrototype {
 
         // 3. If form is undefined, let f be "NFC".
         let form = if form_value.is_undefined() {
-            Utf16String::from_utf8("NFC")
+            NormalizationForm::NFC
         }
         // 4. Else, let f be ? ToString(form).
         else {
-            form_value.to_utf16_string(vm)?
-        };
+            let form = form_value.to_utf16_string(vm)?;
+            let form_view = Utf16View::of_string(&form);
 
-        // 5. If f is not one of "NFC", "NFD", "NFKC", or "NFKD", throw a RangeError exception.
-        let form_view = Utf16View::of_string(&form);
-        if !["NFC", "NFD", "NFKC", "NFKD"].iter().any(|name| form_view == *name) {
-            return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidNormalizationForm, &[&form]);
-        }
+            // 5. If f is not one of "NFC", "NFD", "NFKC", or "NFKD", throw a RangeError exception.
+            if form_view == "NFC" {
+                NormalizationForm::NFC
+            } else if form_view == "NFD" {
+                NormalizationForm::NFD
+            } else if form_view == "NFKC" {
+                NormalizationForm::NFKC
+            } else if form_view == "NFKD" {
+                NormalizationForm::NFKD
+            } else {
+                return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidNormalizationForm, &[&form]);
+            }
+        };
 
         // 6. Let ns be the String value that is the result of normalizing S into the normalization form named by f as specified in https://unicode.org/reports/tr15/.
-        let form = if form_view == "NFD" {
-            NormalizationForm::NFD
-        } else if form_view == "NFC" {
-            NormalizationForm::NFC
-        } else if form_view == "NFKD" {
-            NormalizationForm::NFKD
-        } else {
-            NormalizationForm::NFKC
+        // OPTIMIZATION: All Latin-1 strings are in NFC. ASCII is already in all four normalization forms.
+        //               A substring can have wider storage than its contents require.
+        let view = string.utf16_string_view();
+        let already_normalized = match form {
+            NormalizationForm::NFC => view.as_ak_view().fits_in_latin1(),
+            _ => view.has_ascii_storage() || view.as_ak_view().is_ascii(),
         };
-        let Some(normalized) = normalize(string.utf16_string_view(), form) else {
+        if already_normalized {
+            return Ok(Value::from_string(string));
+        }
+
+        let original = string.utf16_string_in_place();
+        let Some(normalized) = normalize(original, form) else {
             return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
         };
 
         // 7. Return ns.
+        if normalized.raw_identity() == original.raw_identity() {
+            return Ok(Value::from_string(string));
+        }
         Ok(Value::from_utf16_string(vm, normalized))
     }
 

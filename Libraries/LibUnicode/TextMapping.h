@@ -40,7 +40,8 @@ extern "C" {
 void unicode_apply_case_mapping(u16 const* text, size_t length, u8 mapping, u16 const* locale, size_t locale_length, bool preserve_existing, UnicodeTextMappingOutput);
 bool unicode_try_apply_case_mapping(u16 const* text, size_t length, u8 mapping, u16 const* locale, size_t locale_length, bool preserve_existing, size_t max_length, UnicodeTextMappingOutput);
 void unicode_apply_fullwidth_mapping(u16 const* text, size_t length, UnicodeTextMappingOutput);
-bool unicode_normalize(u16 const* text, size_t length, u8 form, size_t max_length, UnicodeTextMappingOutput);
+// If the input is already normalized, this can return true without calling set_result.
+bool unicode_normalize(u16 const* text, size_t length, u8 form, size_t max_length, void* context, void (*set_result)(void*, u16 const*, size_t));
 bool unicode_text_may_require_bidi_processing(u16 const* text, size_t length);
 
 void unicode_current_time_zone(UnicodeTextMappingOutput);
