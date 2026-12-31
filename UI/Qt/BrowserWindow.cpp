@@ -2414,14 +2414,7 @@ void BrowserWindow::toggle_window_maximized()
 
 bool BrowserWindow::start_window_move()
 {
-    auto* handle = windowHandle();
-    if (!handle)
-        return false;
-#if defined(AK_OS_MACOS)
-    if (start_appkit_window_drag(*this))
-        return true;
-#endif
-    return handle->startSystemMove();
+    return m_tabs_container->start_window_move();
 }
 
 void BrowserWindow::set_always_on_top(bool always_on_top)
@@ -2764,9 +2757,8 @@ bool BrowserWindow::eventFilter(QObject* object, QEvent* event)
         if (auto edges = resize_edges_for_position(position); edges & (Qt::LeftEdge | Qt::RightEdge)) {
             // NB: Even if the resize does not start, a press here must not reach the button and close the window.
             if (is_press) {
-                auto* handle = windowHandle();
-                if (handle && event->type() == QEvent::MouseButtonPress && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton)
-                    handle->startSystemResize(edges);
+                if (event->type() == QEvent::MouseButtonPress && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton)
+                    m_tabs_container->start_window_resize(edges);
                 return true;
             }
             is_button = false;
@@ -2790,11 +2782,8 @@ bool BrowserWindow::eventFilter(QObject* object, QEvent* event)
 
     auto edges = uses_client_side_decorations() ? resize_edges_for_position(position) : Qt::Edges {};
     if (event->type() == QEvent::MouseButtonPress && !isMaximized() && !isFullScreen()) {
-        if (edges != Qt::Edges {}) {
-            auto* handle = windowHandle();
-            if (handle && handle->startSystemResize(edges))
-                return true;
-        }
+        if (edges != Qt::Edges {} && m_tabs_container->start_window_resize(edges))
+            return true;
     }
 
     if (is_empty_window_drag_region(*widget, mouse_event->position().toPoint()) && !isFullScreen()) {

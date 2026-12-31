@@ -195,7 +195,6 @@ private:
     qreal tab_drag_card_radius() const;
     QPixmap render_tab_drag_pixmap(int index);
     void toggle_window_maximized();
-    bool start_window_move();
     void start_tab_drag(int index);
     QPoint tab_drag_hot_spot() const;
     void start_strip_drag(int index);
@@ -387,6 +386,8 @@ public:
     void set_new_tab_action(QAction* action);
     void set_window_controls_visible(bool);
     void window_control_buttons_changed();
+    bool start_window_move();
+    bool start_window_resize(Qt::Edges);
     void update_window_button_icons();
     void set_vertical_tabs_enabled(bool);
     void set_everything_in_sidebar(bool);
@@ -507,7 +508,6 @@ private:
     void update_vertical_tabs_overlay_geometry();
     void update_vertical_tabs_content_overlay();
     void toggle_window_maximized();
-    bool start_window_move();
     void accept_tab_drag(QDragMoveEvent*, QWidget* target);
     void accept_tab_drop(QDropEvent*, int index);
 

@@ -11,6 +11,7 @@
 #include <AK/Types.h>
 #include <AK/kmalloc.h>
 
+#include <QDeadlineTimer>
 #include <QObject>
 #include <QPoint>
 
@@ -53,6 +54,9 @@ public:
     void set_held(bool);
     bool is_held() const { return m_held; }
 
+    // Called when the user starts to move or resize the window by dragging it.
+    void window_drag_started();
+
     Function<void(Animate)> on_change;
 
 private:
@@ -76,6 +80,7 @@ private:
     QTimer* m_use_poll_timer { nullptr };
     QTimer* m_conceal_timer { nullptr };
     Optional<QPoint> m_last_pointer_position;
+    QDeadlineTimer m_window_drag_takes_pointer;
     Side m_side { Side::Left };
     int m_concealed_width { 0 };
     bool m_enabled { false };
