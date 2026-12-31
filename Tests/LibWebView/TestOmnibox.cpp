@@ -948,6 +948,23 @@ TEST_CASE(a_literal_url_suggestion_never_completes)
     EXPECT_EQ(harness.commits.last(), "t.example/path"sv);
 }
 
+TEST_CASE(a_typed_address_leads_when_the_text_is_not_completed_to_the_top_row)
+{
+    auto typed_address = literal_row("site.example"sv);
+    typed_address.is_verbatim = true;
+
+    Harness harness;
+    harness.begin_editing("site.example"sv);
+    harness.omnibox.show_all_suggestions();
+    harness.provider->deliver({ history_row("https://site.example/page"sv), typed_address });
+    EXPECT_EQ(harness.display_text, "site.example"sv);
+    EXPECT_EQ(harness.omnibox.suggestions().first().source, AutocompleteSuggestionSource::LiteralURL);
+    EXPECT_EQ(harness.omnibox.selected_suggestion(), 0u);
+
+    harness.omnibox.return_pressed();
+    EXPECT_EQ(harness.commits.last(), "site.example"sv);
+}
+
 TEST_CASE(a_web_ui_suggestion_completes_and_commits_as_a_url)
 {
     Harness harness;
@@ -1944,6 +1961,48 @@ TEST_CASE(deleting_a_visited_hosts_port_submits_the_search)
     scenario.harness.omnibox.return_pressed();
     EXPECT_EQ(scenario.harness.commits.last(), "db"sv);
     EXPECT_EQ(scenario.harness.commit_destination_kinds.last(), WebView::OmniboxDestinationKind::Search);
+}
+
+TEST_CASE(scenario_typing_a_whole_host_keeps_the_completion_of_its_port)
+{
+    ScenarioProfile profile;
+    profile.visit("http://localhost:8792/"sv, "Local server"sv, 3);
+    Scenario scenario(move(profile));
+    scenario.type("local"sv);
+    EXPECT_EQ(scenario.harness.display_text, "localhost:8792"sv);
+    EXPECT_EQ(scenario.harness.selection_start, 5u);
+
+    scenario.type("host"sv);
+    EXPECT_EQ(scenario.harness.display_text, "localhost:8792"sv);
+    EXPECT_EQ(scenario.harness.selection_start, 9u);
+    EXPECT(scenario.top_row_is_highlighted());
+    EXPECT_EQ(scenario.return_destination(), "http://localhost:8792/"sv);
+    EXPECT_EQ(scenario.rows_for("localhost"sv), 1u);
+
+    // Deleting the completion leaves the address as typed, which is where Return goes then.
+    scenario.backspace();
+    EXPECT_EQ(scenario.harness.display_text, "localhost"sv);
+    EXPECT(scenario.top_row_is_highlighted());
+    EXPECT_EQ(scenario.top_row().source, AutocompleteSuggestionSource::LiteralURL);
+    EXPECT_EQ(scenario.return_destination(), "localhost"sv);
+
+    scenario.type(":8"sv);
+    EXPECT_EQ(scenario.harness.display_text, "localhost:8792"sv);
+    EXPECT_EQ(scenario.harness.selection_start, 11u);
+    EXPECT_EQ(scenario.return_destination(), "http://localhost:8792/"sv);
+}
+
+TEST_CASE(scenario_a_typed_address_followed_by_a_space_goes_to_that_address)
+{
+    ScenarioProfile profile;
+    profile.visit("http://localhost:8792/"sv, "Local server"sv, 3);
+    Scenario scenario(move(profile));
+    scenario.type("localhost "sv);
+
+    EXPECT_EQ(scenario.harness.display_text, "localhost "sv);
+    EXPECT(scenario.top_row_is_highlighted());
+    EXPECT_EQ(scenario.top_row().source, AutocompleteSuggestionSource::LiteralURL);
+    EXPECT_EQ(scenario.return_destination(), "localhost "sv);
 }
 
 TEST_CASE(scenario_typing_a_visited_site_completes_it_with_its_favicon)
