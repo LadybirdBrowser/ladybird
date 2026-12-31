@@ -7,7 +7,6 @@ set(SOURCES
     RemoteRecordStream.cpp
     SampleSpecification.cpp
     SharedAudioFrameRing.cpp
-    SpscAudioFrameRing.cpp
 )
 
 set(GENERATED_SOURCES

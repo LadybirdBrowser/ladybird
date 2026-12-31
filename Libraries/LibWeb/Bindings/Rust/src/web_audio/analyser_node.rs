@@ -8,6 +8,7 @@
 
 use std::cell::Cell;
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use ak::math;
 use libjs_rust::api::{
@@ -15,11 +16,9 @@ use libjs_rust::api::{
     typed_array_length,
 };
 use libjs_rust::api::{Gc, Trace};
-use libweb_webaudio::control_message::FfiSharedCppObject;
 use libweb_webaudio::rendering::analyser_render_node::create_analyser_render_node;
-use libweb_webaudio::rendering::audio_frame_ring::{AudioFrameRing, AudioFrameRingCallbacks};
+use libweb_webaudio::rendering::audio_frame_ring::AudioFrameRing;
 use libweb_webaudio::rendering::fft::{FFT, FFTDirection};
-use libweb_webaudio::rendering::node_message::SharedCppObject;
 
 use super::audio_array::overwrite_float32_array;
 use super::audio_node::{AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, inherits_audio_node};
@@ -44,7 +43,7 @@ pub(crate) struct AnalyserNode {
     #[gc(untraced)]
     previous_block: RefCell<Vec<f32>>,
     #[gc(untraced)]
-    time_domain_ring: RefCell<Option<AudioFrameRing>>,
+    time_domain_ring: Arc<AudioFrameRing>,
     #[gc(untraced)]
     history: RefCell<Vec<f32>>,
     history_write_index: Cell<usize>,
@@ -72,10 +71,6 @@ pub(crate) struct AnalyserOptions {
     pub smoothing_time_constant: f64,
 }
 
-unsafe extern "C" {
-    fn web_audio_analyser_create_ring(callbacks: *mut AudioFrameRingCallbacks) -> FfiSharedCppObject;
-}
-
 impl AnalyserNode {
     pub(crate) fn create(
         cx: &BrandedCallContext<'_>,
@@ -92,7 +87,7 @@ impl AnalyserNode {
             min_decibels: Cell::new(options.min_decibels),
             smoothing_time_constant: Cell::new(options.smoothing_time_constant),
             previous_block: RefCell::new(Vec::new()),
-            time_domain_ring: RefCell::new(None),
+            time_domain_ring: Arc::new(AudioFrameRing::new(MAX_FFT_SIZE as usize, 1)),
             history: RefCell::new(Vec::new()),
             history_write_index: Cell::new(0),
             history_valid_frames: Cell::new(0),
@@ -109,42 +104,23 @@ impl AnalyserNode {
         node.node
             .initialize_audio_node_options(cx, &options.parent, &AudioNodeDefaultOptions::default())?;
         node.history.borrow_mut().resize(MAX_FFT_SIZE as usize, 0.);
-        let mut callbacks = std::mem::MaybeUninit::uninit();
-        let ring = unsafe { web_audio_analyser_create_ring(callbacks.as_mut_ptr()) };
-        let callbacks = unsafe { callbacks.assume_init() };
-        *node.time_domain_ring.borrow_mut() = Some(AudioFrameRing {
-            owner: SharedCppObject {
-                pointer: ring.pointer,
-                retain: ring.retain,
-                release: ring.release,
-            },
-            callbacks,
-        });
-        node.node.queue_render_node_creation(unsafe {
-            create_analyser_render_node(
-                node.node.node_id(),
-                BaseAudioContext::RENDER_QUANTUM_SIZE as usize,
-                ring,
-                callbacks,
-            )
-        });
+        node.node.queue_render_node_creation(create_analyser_render_node(
+            node.node.node_id(),
+            BaseAudioContext::RENDER_QUANTUM_SIZE as usize,
+            Arc::clone(&node.time_domain_ring),
+        ));
         Ok(node)
     }
 
     #[allow(clippy::needless_range_loop, reason = "preserve the C++ frame traversal")]
     fn drain_time_domain_ring(&self) {
-        let ring = self.time_domain_ring.borrow();
-        let Some(ring) = &*ring else {
-            return;
-        };
-
         // Ring pops are destructive, so everything the render thread has produced is folded into
         // the control-side history of the last MAX_FFT_SIZE sample-frames. Keeping the full
         // maximum window around means growing fftSize immediately exposes older data, as the
         // spec requires.
         let mut chunk = [0.; 1024];
         loop {
-            let frame_count = ring.try_pop(&mut chunk);
+            let frame_count = self.time_domain_ring.try_pop(&mut chunk);
             if frame_count == 0 {
                 break;
             }

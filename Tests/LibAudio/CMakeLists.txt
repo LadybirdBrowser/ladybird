@@ -4,7 +4,6 @@ set(TEST_SOURCES
     TestPlaybackStream.cpp
     TestSampleSpecification.cpp
     TestSharedAudioFrameRing.cpp
-    TestSpscAudioFrameRing.cpp
 )
 
 if (APPLE)

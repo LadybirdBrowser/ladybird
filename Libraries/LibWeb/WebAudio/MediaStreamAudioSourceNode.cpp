@@ -4,59 +4,52 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibAudio/SpscAudioFrameRing.h>
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegAudioConverter.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/WebAudio/RustFFI.h>
+
 namespace Web::WebAudio {
 
-// Drop whole incoming blocks that cannot fit so the producer never mutates the consumer index.
-static void push_frames_if_enough_room(Audio::SpscAudioFrameRing& ring, ReadonlySpan<float> interleaved_samples)
-{
-    auto channel_count = ring.channel_count();
-    auto frame_count = interleaved_samples.size() / channel_count;
-    if (ring.frames_free() < frame_count)
-        return;
-    [[maybe_unused]] auto frames_pushed = ring.try_push(interleaved_samples);
-    VERIFY(frames_pushed == frame_count);
+extern "C" {
+MediaCapture::AudioFrameSink* web_audio_media_source_attach(MediaCapture::MediaStreamTrack&, RustFFI::AudioFrameRing const*, u32 channel_count, float sample_rate);
+void web_audio_media_source_detach(MediaCapture::MediaStreamTrack&, MediaCapture::AudioFrameSink*);
 }
 
-extern "C" RustFFI::FfiSharedCppObject web_audio_media_source_ring(u32);
-extern "C" void web_audio_media_source_ring_callbacks(RustFFI::AudioFrameRingCallbacks*);
-extern "C" RustFFI::FfiSharedCppObject web_audio_media_source_attach(MediaCapture::MediaStreamTrack*, Audio::SpscAudioFrameRing*, float);
-extern "C" void web_audio_media_source_detach(MediaCapture::MediaStreamTrack*, MediaCapture::AudioFrameSink*);
-RustFFI::FfiSharedCppObject web_audio_media_source_ring(u32 channels)
+// Owns a reference to the ring.
+struct OwnedAudioFrameRing {
+    explicit OwnedAudioFrameRing(RustFFI::AudioFrameRing const* ring)
+        : ring(ring)
+    {
+    }
+    OwnedAudioFrameRing(OwnedAudioFrameRing&& other)
+        : ring(exchange(other.ring, nullptr))
+    {
+    }
+    ~OwnedAudioFrameRing()
+    {
+        if (ring)
+            RustFFI::web_audio_frame_ring_release(ring);
+    }
+
+    RustFFI::AudioFrameRing const* ring;
+};
+
+MediaCapture::AudioFrameSink* web_audio_media_source_attach(MediaCapture::MediaStreamTrack& track, RustFFI::AudioFrameRing const* raw_ring, u32 output_channels, float sample_rate)
 {
-    return { new Audio::SpscAudioFrameRing(3 * 960, channels), [](void* ring) { static_cast<Audio::SpscAudioFrameRing*>(ring)->ref(); }, [](void* ring) { static_cast<Audio::SpscAudioFrameRing*>(ring)->unref(); } };
-}
-void web_audio_media_source_ring_callbacks(RustFFI::AudioFrameRingCallbacks* callbacks)
-{
-    *callbacks = {
-        [](void* ring) { return static_cast<Audio::SpscAudioFrameRing*>(ring)->channel_count(); },
-        [](void* ring) { return static_cast<Audio::SpscAudioFrameRing*>(ring)->frames_available(); },
-        [](void* ring) { return static_cast<Audio::SpscAudioFrameRing*>(ring)->frames_free(); },
-        [](void* ring, Span<float> samples) { return static_cast<Audio::SpscAudioFrameRing*>(ring)->try_pop(samples); },
-        [](void* ring, ReadonlySpan<float> samples) { return static_cast<Audio::SpscAudioFrameRing*>(ring)->try_push(samples); },
-    };
-}
-RustFFI::FfiSharedCppObject web_audio_media_source_attach(MediaCapture::MediaStreamTrack* track, Audio::SpscAudioFrameRing* ring, float sample_rate)
-{
-    auto channel_count = ring->channel_count();
+    OwnedAudioFrameRing ring { raw_ring };
     auto converter = Media::FFmpeg::FFmpegAudioConverter::try_create();
     if (converter.is_error())
-        return { nullptr, [](void*) { }, [](void*) { } };
-    auto channel_map = channel_count == 1 ? Audio::ChannelMap::mono() : Audio::ChannelMap::stereo();
+        return nullptr;
+    auto channel_map = output_channels == 1 ? Audio::ChannelMap::mono() : Audio::ChannelMap::stereo();
     if (converter.value()->set_output_sample_specification(Audio::SampleSpecification(static_cast<u32>(sample_rate), channel_map)).is_error())
-        return { nullptr, [](void*) { }, [](void*) { } };
+        return nullptr;
 
     auto sink = adopt_ref(*new MediaCapture::AudioFrameSink);
-    sink->on_frames = [ring = NonnullRefPtr { *ring }, converter = converter.release_value(), frames_received = u64 { 0 }, scratch = Vector<float>()](float const* samples, size_t frame_count, u8 channels, u32 sample_rate, MonotonicTime) mutable {
+    sink->on_frames = [ring = move(ring), output_channels, channel_map, converter = converter.release_value(), frames_received = u64 { 0 }, scratch = Vector<float>()](float const* samples, size_t frame_count, u8 channels, u32 sample_rate, MonotonicTime) mutable {
         // Own the conversion state and reference only the ring, never the GC-managed source node.
         if (frame_count == 0 || channels == 0 || sample_rate == 0)
             return;
-        auto output_channels = ring->channel_count();
-        auto channel_map = output_channels == 1 ? Audio::ChannelMap::mono() : Audio::ChannelMap::stereo();
         Media::AudioBlock input;
         auto timestamp = AK::Duration::from_microseconds(static_cast<i64>(frames_received) * 1'000'000 / sample_rate);
         frames_received += frame_count;
@@ -77,12 +70,16 @@ RustFFI::FfiSharedCppObject web_audio_media_source_attach(MediaCapture::MediaStr
                 for (size_t channel = 0; channel < output_channels; ++channel)
                     scratch[frame * output_channels + channel] = converted.channel_data(channel)[frame];
             }
-            push_frames_if_enough_room(*ring, scratch);
+            RustFFI::web_audio_frame_ring_push_block(ring.ring, scratch);
         }
     };
-    track->media().add_audio_sink(*sink);
-    return { &sink.leak_ref(), [](void* sink) { static_cast<MediaCapture::AudioFrameSink*>(sink)->ref(); }, [](void* sink) { static_cast<MediaCapture::AudioFrameSink*>(sink)->unref(); } };
+    track.media().add_audio_sink(sink);
+    return &sink.leak_ref();
 }
-void web_audio_media_source_detach(MediaCapture::MediaStreamTrack* track, MediaCapture::AudioFrameSink* sink) { track->media().remove_audio_sink(*sink); }
+
+void web_audio_media_source_detach(MediaCapture::MediaStreamTrack& track, MediaCapture::AudioFrameSink* sink)
+{
+    track.media().remove_audio_sink(adopt_ref(*sink));
+}
 
 }
