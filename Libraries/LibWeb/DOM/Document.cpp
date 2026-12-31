@@ -823,14 +823,6 @@ void Document::update_layout_if_needed_for_node(Node const& node, UpdateLayoutRe
     RustFFI::rust_dom_document_update_layout_if_needed_for_node(&node, reason);
 }
 
-RustFFI::DocumentPendingWork Document::pending_work()
-{
-    return {
-        .needs_scroll_container_resnap = m_needs_scroll_container_resnap,
-        .may_have_scroll_snap_areas = may_have_scroll_snap_areas(),
-    };
-}
-
 bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
 {
     auto begun_read = [&] { return Layout::ForcedReadScope { style_computer().style_engine().render_document() }; };
@@ -859,9 +851,6 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
         return exchange(m_requested_wanted_font_faces, false);
     case RustFFI::DocumentLayoutStep::HandSvgRootNaturalSizeToContainer:
         hand_svg_root_natural_size_to_container(begun_read());
-        return false;
-    case RustFFI::DocumentLayoutStep::ReSnapScrollContainers:
-        navigable()->re_snap_scroll_containers_after_layout_change(begun_read());
         return false;
     case RustFFI::DocumentLayoutStep::FlushPendingDomMutations:
         page().client().flush_pending_dom_mutations();
@@ -2185,15 +2174,6 @@ void Document::schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI:
     set_needs_repaint(InvalidateDisplayList::No);
 }
 
-Vector<Compositing::RustFFI::NodeSlotId> Document::collect_scroll_snap_containers(Layout::BegunRead const& read)
-{
-    Vector<Compositing::RustFFI::NodeSlotId> snap_containers;
-    Layout::RustFFI::render_state_collect_scroll_snap_containers(this, layout_node_arena().host(), &read, &snap_containers, [](void* sink, Compositing::RustFFI::NodeSlotId slot) {
-        static_cast<Vector<Compositing::RustFFI::NodeSlotId>*>(sink)->append(slot);
-    });
-    return snap_containers;
-}
-
 void Document::set_needs_to_record_display_list(InvalidateDisplayList invalidate)
 {
     if (invalidate == InvalidateDisplayList::No)
@@ -2554,11 +2534,6 @@ bool web_dom_document_answer_lifecycle_query(Node* document, DocumentLifecycleQu
 void web_dom_document_layout_state(Node* document, DocumentLayoutState* state)
 {
     *state = as<Document>(*document).layout_state();
-}
-
-void web_dom_document_pending_work(Node* document, DocumentPendingWork* work)
-{
-    *work = as<Document>(*document).pending_work();
 }
 
 void web_dom_document_report_scroll_offset(Node* document, AsyncScrollNodeStableID const* id, CSSPixelPoint offset)

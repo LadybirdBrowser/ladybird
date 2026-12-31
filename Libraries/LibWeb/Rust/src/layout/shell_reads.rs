@@ -147,23 +147,6 @@ pub extern "C" fn layout_row_bound_shell(host: &DocumentHost, read: &BegunRead, 
     bound_shell(host, read, |identities| identities.bound_row(style_node))
 }
 
-/// The layout node of the row the pseudo-element of kind `generated_for` on the element with `style_node` is bound to,
-/// made if nothing has asked for it yet, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_bound_pseudo_element_shell(
-    host: &DocumentHost,
-    read: &BegunRead,
-    style_node: u32,
-    generated_for: u8,
-) -> *mut c_void {
-    let Some(style_node) = StyleNodeID::from_raw(style_node) else {
-        return std::ptr::null_mut();
-    };
-    bound_shell(host, read, |identities| {
-        identities.bound_pseudo_element_row(style_node, generated_for)
-    })
-}
-
 /// The layout node of the viewport row the document is bound to, made if nothing has asked for it yet, or null.
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_row_bound_viewport_shell(host: &DocumentHost, read: &BegunRead) -> *mut c_void {

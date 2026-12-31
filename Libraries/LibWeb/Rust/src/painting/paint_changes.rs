@@ -413,13 +413,7 @@ pub(crate) fn render_state_sync_highlight_pseudo_styles(
     queue(host, change);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_scrollbar_hidden(
-    host: &DocumentHost,
-    node: NodeSlotId,
-    direction: ScrollDirection,
-    hidden: bool,
-) {
+pub(crate) fn set_scrollbar_hidden(host: &DocumentHost, node: NodeSlotId, direction: ScrollDirection, hidden: bool) {
     let change = PaintChange::SetScrollbarHidden {
         node,
         direction,

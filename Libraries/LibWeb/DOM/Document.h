@@ -372,7 +372,6 @@ public:
     [[nodiscard]] bool layout_is_known_stale() const;
     [[nodiscard]] KnownLayoutStaleness known_layout_staleness() const;
     [[nodiscard]] RustFFI::DocumentLayoutState layout_state() const;
-    [[nodiscard]] RustFFI::DocumentPendingWork pending_work();
     // Answers what the step answers, or false where it answers nothing.
     bool take_layout_step(RustFFI::DocumentLayoutStep);
     void clear_devtools_layout_inspection_data();
@@ -504,7 +503,6 @@ public:
     // Reports the state of the containers of this document's child navigables to the UI process, which forwards it to
     // the processes that host child navigables whose documents are in another process.
     void report_container_state_of_child_navigables();
-
 
     bool is_fully_active() const;
     bool is_active() const;
@@ -712,9 +710,6 @@ public:
     bool svg_paint_resources_are_as_painted_frame_saw_them() const;
     void schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope);
 
-    void schedule_scroll_container_resnap() { m_needs_scroll_container_resnap = true; }
-    void cancel_scheduled_scroll_container_resnap() { m_needs_scroll_container_resnap = false; }
-    [[nodiscard]] bool needs_scroll_container_resnap() const { return m_needs_scroll_container_resnap; }
     [[nodiscard]] bool may_have_scroll_snap_areas() const { return m_document_core.may_have_scroll_snap_areas; }
 
     // Whether a layout may move a scroll offset: it clamps those of what is scrolled, and snaps scroll containers.
@@ -727,8 +722,6 @@ public:
     // The page's wheel event listener state generation at the newest change to this document's blocking listeners.
     u64 wheel_event_listener_state_generation() const { return m_wheel_event_listener_state_generation; }
     void set_wheel_event_listener_state_generation(u64 generation) { m_wheel_event_listener_state_generation = generation; }
-
-    [[nodiscard]] Vector<Compositing::RustFFI::NodeSlotId> collect_scroll_snap_containers(Layout::BegunRead const& read);
 
     void gather_active_resize_observations_at_depth(size_t depth, u64 rendering_update_serial);
     [[nodiscard]] size_t broadcast_active_resize_observations();
@@ -987,7 +980,6 @@ private:
 
     u64 m_timeline_declarations_generation { 0 };
 
-    bool m_needs_scroll_container_resnap { false };
     // Whether a layout update requested web faces its layout wanted, which may have resolved at once.
     bool m_requested_wanted_font_faces { false };
     u64 m_wheel_event_listener_state_generation { 0 };

@@ -398,12 +398,6 @@ public:
     template<typename T>
     bool fast_is() const = delete;
 
-    void re_snap_scroll_containers_after_layout_change(Layout::BegunRead const& read);
-    // The element whose scrollbar the compositor drags, or the element generating the pseudo-element whose scrollbar
-    // it drags, as long as the box the compositor scrolls is still there.
-    DOM::Element* element_whose_scrollbar_is_dragged_by_compositor(Layout::BegunRead const& read, Web::ScrollbarDraggedByCompositor const&);
-    // Returns false if the scroller is not in this navigable's active document.
-    bool set_overlay_scrollbar_hidden(Web::AsyncScrollNodeStableID, bool vertical, bool hidden);
     void reset_zoom();
 
 protected:
@@ -496,7 +490,6 @@ private:
     OwnPtr<Compositor::CompositorContextHandle> m_compositor_context;
     GC::Ptr<GC::ForeignCell> m_scrolling;
     ScrollingWork const* m_scrolling_work { nullptr };
-    bool m_is_re_snapping_scroll_containers { false };
 };
 
 extern "C" {
@@ -507,7 +500,6 @@ void web_navigable_scrolling_set_active_document(GC::ForeignCell&, DOM::Document
 bool web_navigable_scrolling_store_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, CSSPixelPoint, CompositorScrollRequest);
 void web_navigable_scrolling_did_store_viewport_scroll_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID, CompositorScrollRequest, bool moved);
 bool web_navigable_scrolling_box_may_leave_its_offset(GC::ForeignCell&, Web::AsyncScrollNodeStableID);
-bool web_navigable_scrolling_re_snap(GC::ForeignCell&, DOM::Document&, u32 slot, DOM::Node const* focused_node, DOM::Node const* targeted_element);
 void web_navigable_scrolling_extend_user_scroll_gesture_of(GC::ForeignCell&, Web::AsyncScrollNodeStableID);
 void web_navigable_scrolling_snap_user_scroll_gestures_that_awaited_layout(GC::ForeignCell&);
 enum class ScrollingTeardown : u8 {

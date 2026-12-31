@@ -158,9 +158,6 @@ public:
         return &CSS::style_record_inherited_values(groups);
     }
 
-    // The element that an element-reference pseudo-element of this element stands for.
-    GC::Ptr<Element> referenced_element(CSS::PseudoElement) const;
-
     // NB: Empty if the steps threw.
     Optional<Utf16String> inner_html() const;
     // NB: False if the steps threw.
@@ -189,8 +186,6 @@ public:
 
     HTML::TaskID queue_an_element_task(HTML::Task::Source, GC::Ref<GC::Function<void()>>, GC::Ptr<GC::Function<void()>> discard_steps = {});
 
-    Layout::NodeWithStyle* pseudo_element_layout_node(Layout::BegunRead const& read, CSS::PseudoElement) const;
-    Layout::NodeWithStyle* pseudo_element_unsafe_layout_node(Layout::BegunRead const& read, CSS::PseudoElement) const;
 
     static bool rust_stays_at_scroll_origin(Node*);
 
@@ -209,9 +204,7 @@ public:
     // Whether an intersection observer was made with this element as its root.
     bool is_intersection_observer_root() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT); }
 
-    CSSPixelPoint scroll_offset(Optional<CSS::PseudoElement> type) const;
     // Returns whether the offset changed.
-    bool store_scroll_offset(Badge<HTML::LocalNavigable>, Optional<CSS::PseudoElement> type, CSSPixelPoint offset);
 
     enum class Directionality {
         Ltr,

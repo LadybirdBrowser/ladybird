@@ -86,7 +86,6 @@ use std::sync::Arc;
 
 unsafe extern "C" {
     fn web_dom_document_did_change_timeline_declarations(document: RawNodeRef);
-    fn web_dom_document_schedule_scroll_container_resnap(document: RawNodeRef);
 }
 
 pub(crate) const COMPUTED_PSEUDO_ELEMENTS: [u8; 9] = [
@@ -398,11 +397,6 @@ pub(super) fn record_partial_relayout_escape(main_thread: &MainThread<'_>, eleme
     if let Some(host) = host_with_layout_arena(main_thread, element) {
         render_state_record_partial_relayout_escape(host);
     }
-}
-
-pub(crate) fn schedule_scroll_container_resnap(document: NodeRef) {
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_schedule_scroll_container_resnap(document) };
 }
 
 pub(crate) fn set_needs_layout_tree_rebuild(
@@ -1045,7 +1039,7 @@ pub(crate) fn apply_style_main_effects(
     }
 
     if effects.intersects(MainEffects::SCROLL_SNAP) && invalidation.resnap_scroll_container {
-        schedule_scroll_container_resnap(document);
+        document.document_core().needs_scroll_container_resnap.set(true);
     }
 
     if effects.intersects(MainEffects::REBUILD) {

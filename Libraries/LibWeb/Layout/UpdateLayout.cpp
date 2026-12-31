@@ -188,8 +188,8 @@ Document::FlownLayout Document::take_flown_layout_in(StyleLeftNothingToLayOut st
         return FlownLayout::GoesOn;
     // As after a layout update, the scroll offsets follow the layout before intersections are observed in it.
     navigable->clamp_viewport_scroll_offset();
-    if (m_needs_scroll_container_resnap) {
-        navigable->re_snap_scroll_containers_after_layout_change(read);
+    if (m_document_core.needs_scroll_container_resnap) {
+        RustFFI::rust_dom_document_re_snap_scroll_containers(this);
         page().client().flush_pending_dom_mutations();
     }
     return m_requested_wanted_font_faces ? FlownLayout::RequestedFontFaces : FlownLayout::LaidOut;

@@ -377,37 +377,6 @@ void RustFFI::web_dom_document_did_change_timeline_declarations(Node* document)
     as<Document>(*document).did_change_timeline_declarations();
 }
 
-void RustFFI::web_dom_document_schedule_scroll_container_resnap(Node* document)
-{
-    as<Document>(*document).schedule_scroll_container_resnap();
-}
-
-Layout::NodeWithStyle* Element::pseudo_element_layout_node(Layout::BegunRead const& read, CSS::PseudoElement pseudo_element) const
-{
-    if (CSS::is_synthetic_pseudo_element(pseudo_element))
-        return pseudo_element_unsafe_layout_node(read, pseudo_element);
-    if (auto referenced_element = this->referenced_element(pseudo_element))
-        return referenced_element->layout_node(read);
-    return nullptr;
-}
-
-Layout::NodeWithStyle* Element::pseudo_element_unsafe_layout_node(Layout::BegunRead const& read, CSS::PseudoElement pseudo_element) const
-{
-    // A synthetic pseudo-element has no StyleNodeID of its own: its box is the row the arena binds to this element's
-    // StyleNodeID and the pseudo-element's type. The generated content inside the box carries the same pair, so only
-    // this binding tells the box from its content. An element-reference pseudo-element has no box of its own and
-    // still has to be asked for the element it stands in for.
-    if (CSS::is_synthetic_pseudo_element(pseudo_element)) {
-        auto* arena = const_cast<Document&>(document()).layout_node_arena_if_created();
-        if (!arena)
-            return nullptr;
-        return static_cast<Layout::NodeWithStyle*>(Layout::RustFFI::layout_row_bound_pseudo_element_shell(arena->host(), &read, style_node_id().value(), Layout::Node::encode_generated_for(pseudo_element)));
-    }
-    if (auto referenced_element = this->referenced_element(pseudo_element))
-        return referenced_element->unsafe_layout_node(read);
-    return nullptr;
-}
-
 bool Element::rust_stays_at_scroll_origin(Node* node)
 {
     auto& element = as<Element>(*node);
@@ -536,31 +505,9 @@ CSS::InstalledStyle* Element::pseudo_element_style(CSS::PseudoElement type) cons
     return rare_data() ? RustFFI::rust_dom_element_pseudo_element_style(this, to_underlying(type)) : nullptr;
 }
 
-GC::Ptr<Element> Element::referenced_element(CSS::PseudoElement type) const
-{
-    return rare_data() ? as_if<Element>(RustFFI::rust_dom_element_referenced_element(this, to_underlying(type))) : nullptr;
-}
-
 bool Element::is_intersection_observation_target() const
 {
     return RustFFI::rust_dom_element_is_intersection_observation_target(this);
-}
-
-CSSPixelPoint Element::scroll_offset(Optional<CSS::PseudoElement> pseudo_element_type) const
-{
-    CSSPixelPoint offset;
-    if (pseudo_element_type.has_value())
-        RustFFI::rust_dom_element_pseudo_element_scroll_offset(this, to_underlying(*pseudo_element_type), &offset);
-    else
-        RustFFI::rust_dom_element_scroll_offset(this, &offset);
-    return offset;
-}
-
-bool Element::store_scroll_offset(Badge<HTML::LocalNavigable>, Optional<CSS::PseudoElement> pseudo_element_type, CSSPixelPoint offset)
-{
-    if (!pseudo_element_type.has_value())
-        return RustFFI::rust_dom_element_store_scroll_offset(this, offset);
-    return RustFFI::rust_dom_element_store_pseudo_element_scroll_offset(this, to_underlying(*pseudo_element_type), offset);
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#the-directionality

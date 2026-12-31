@@ -112,19 +112,6 @@ pub extern "C" fn web_navigable_scrolling_box_may_leave_its_offset(scrolling: &S
     scrolling.box_may_leave_its_offset(id)
 }
 
-/// Answers whether the re-snap waits for a scroll or a gesture of the box to settle.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_navigable_scrolling_re_snap(
-    scrolling: &Scrolling,
-    document: &NodeCell,
-    slot: u32,
-    focused_node: Option<&NodeCell>,
-    targeted_element: Option<&NodeCell>,
-) -> bool {
-    let _call_in = scrolling.call_in();
-    scrolling.re_snap(layout_box(document, slot), focused_node, targeted_element)
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn web_navigable_scrolling_extend_user_scroll_gesture_of(scrolling: &Scrolling, id: StableId) {
     let _call_in = scrolling.call_in();
