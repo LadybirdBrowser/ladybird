@@ -81,6 +81,7 @@
 #include <LibWebCommon/HTML/FocusTrigger.h>
 #include <LibWebCommon/HTML/HistoryHandlingBehavior.h>
 #include <LibWebCommon/HTML/HistoryOperation.h>
+#include <LibWebCommon/HTML/InputMode.h>
 #include <LibWebCommon/HTML/POSTResource.h>
 #include <LibWebCommon/HTML/PostedMessageDescriptor.h>
 #include <LibWebCommon/HTML/ReplicatedNavigableState.h>
@@ -158,6 +159,18 @@ enum class HubWillReply : u8 {
     Yes,
 };
 
+// What the input method of the platform needs to know of the page.
+struct InputMethodState {
+    Optional<DevicePixelRect> caret_rect {};
+    bool is_enabled { false };
+    bool is_sensitive { false };
+    HTML::InputMode input_mode { HTML::InputMode::Text };
+    i32 cursor { 0 };
+    i32 anchor { 0 };
+    Utf16String text_before_cursor {};
+    Utf16String text_after_cursor {};
+};
+
 class WEB_API Page final : public GC::Cell {
     GC_CELL(Page, GC::Cell);
     GC_DECLARE_ALLOCATOR(Page);
@@ -231,6 +244,8 @@ public:
     GC::Ptr<HTML::LocalNavigable> hosted_focused_navigable() const;
     void set_focused_navigable(HTML::Navigable&);
     void system_focus_changed();
+    // Brings the layout of the document with the focus up to date.
+    InputMethodState input_method_state();
     void focused_navigable_changed_in_another_page(HTML::CrossProcessId);
     void navigable_document_destroyed(Badge<DOM::Document>, HTML::LocalNavigable&);
 

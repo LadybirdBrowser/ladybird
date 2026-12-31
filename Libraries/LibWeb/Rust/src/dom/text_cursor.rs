@@ -17,8 +17,10 @@ use super::rare_extras::{ensure_rare_extras, rare_extras};
 use super::scroll_hooks;
 use super::weak_node::WeakNode;
 use crate::css::css_enums::visibility;
+use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::editing::algorithms::{child_at_index, is_text};
 use crate::editing::exec_command::is_mutable;
+use crate::editing::writing_suggestions::dismiss_suggestion;
 use crate::html::focus::focused_area;
 use crate::html::key_input::is_text_entry_control;
 use crate::html::text_control::{self, TEXT_AFFINITY_DOWNSTREAM};
@@ -200,6 +202,24 @@ pub(crate) fn cursor_moved(main_thread: &mut MainThread<'_>, document: NodeRef) 
 pub(crate) fn cursor_moved_and_blinks_anew(main_thread: &mut MainThread<'_>, document: NodeRef) {
     document.document_core().reset_cursor_blink_cycle();
     cursor_moved(main_thread, document);
+}
+
+/// Runs the steps for `document` as the window of its page got or lost the focus.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_window_focus_changed(
+    document: EntryNode<'_>,
+    has_focus: bool,
+    is_active_document_of_local_root: bool,
+) {
+    let (mut main_thread, document) = document.enter();
+    if has_focus && is_active_document_of_local_root {
+        document.document_core().reset_cursor_blink_cycle();
+    }
+    // A writing suggestion is for the user typing in the window, so leaving the window drops it.
+    if !has_focus {
+        dismiss_suggestion(&mut main_thread, document);
+    }
+    request_document_repaint(&mut main_thread, document, DisplayListInvalidation::PaintCommands);
 }
 
 /// Brings layout up to date, and scrolls the nearest box that scrolls the text of `text` so that the caret at `offset`

@@ -12,7 +12,6 @@
 //! The suggestion that shows and the requests whose answers are still to come hold their text nodes as traced members.
 //! Nothing borrows the state across a call into C++.
 
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use core::cell::RefCell;
 
@@ -596,13 +595,6 @@ pub fn did_receive_writing_suggestion(
     let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
     did_receive(&mut main_thread, document, request_id, suggestion);
     update_follows_caret(document);
-}
-
-/// Drops the writing suggestion that shows in `document`, if any.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_dismiss_writing_suggestion(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    dismiss_suggestion(&mut main_thread, document);
 }
 
 /// Drops the writing suggestion that shows in `document`, if any.

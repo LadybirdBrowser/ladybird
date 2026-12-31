@@ -63,7 +63,6 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/Dump.h>
-#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/FetchRecord.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
@@ -2239,11 +2238,6 @@ Optional<CSSPixelRect> Document::current_caret_rect()
     if (auto navigable = this->navigable())
         return navigable->to_page_rect(rect);
     return rect;
-}
-
-void Document::reset_cursor_blink_cycle()
-{
-    m_document_core.cursor_blink_cycle_start_time_ns = MonotonicTime::now().nanoseconds();
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#doc-container-document

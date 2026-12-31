@@ -54,7 +54,6 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Dump.h>
-#include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/Gamepad/GamepadRegistry.h>
@@ -2233,8 +2232,8 @@ void ConnectionFromClient::inspect_accessibility_tree(Web::PageId page_id, IPC::
 void ConnectionFromClient::request_accessibility_tree(Web::PageId page_id)
 {
     // Only an assistive technology asks for the tree (the UIs ask on its behalf once one uses the platform
-    // accessibility API), so from here on, focus changes and DOM changes reach it as well: see Document::
-    // report_accessibility_focus() and the mutation_side_effects hook of LibWeb/DOM/Node.cpp. Users without an
+    // accessibility API), so from here on, focus changes and DOM changes reach it as well: see
+    // report_accessibility_focus() in Rust and the mutation_side_effects hook of LibWeb/DOM/Node.cpp. Users without an
     // assistive technology never reach this path, so they pay for neither.
     if (auto page = this->page(page_id); page.has_value()) {
         page->page().set_accessibility_interested(true);
@@ -3397,53 +3396,6 @@ void ConnectionFromClient::unmark_text_from_input_method(Web::PageId page_id)
     update_input_method_state(page_id);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#input-modalities:-the-inputmode-attribute
-static Web::HTML::InputMode input_mode_of(Web::DOM::Node const& node)
-{
-    auto const* element = as_if<Web::HTML::HTMLElement>(node);
-    if (!element)
-        return Web::HTML::InputMode::Text;
-
-    if (auto input_mode = element->get_attribute(Web::HTML::AttributeNames::inputmode); input_mode.has_value()) {
-        if (input_mode->equals_ignoring_ascii_case("none"sv))
-            return Web::HTML::InputMode::None;
-        if (input_mode->equals_ignoring_ascii_case("text"sv))
-            return Web::HTML::InputMode::Text;
-        if (input_mode->equals_ignoring_ascii_case("tel"sv))
-            return Web::HTML::InputMode::Telephone;
-        if (input_mode->equals_ignoring_ascii_case("url"sv))
-            return Web::HTML::InputMode::URL;
-        if (input_mode->equals_ignoring_ascii_case("email"sv))
-            return Web::HTML::InputMode::Email;
-        if (input_mode->equals_ignoring_ascii_case("numeric"sv))
-            return Web::HTML::InputMode::Numeric;
-        if (input_mode->equals_ignoring_ascii_case("decimal"sv))
-            return Web::HTML::InputMode::Decimal;
-        if (input_mode->equals_ignoring_ascii_case("search"sv))
-            return Web::HTML::InputMode::Search;
-    }
-
-    // NB: An element without a valid inputmode gets the virtual keyboard its type suggests.
-    if (auto const* input_element = as_if<Web::HTML::HTMLInputElement>(*element)) {
-        using enum Web::HTML::InputTypeState;
-        switch (Web::HTML::input_type_state(*input_element)) {
-        case Telephone:
-            return Web::HTML::InputMode::Telephone;
-        case URL:
-            return Web::HTML::InputMode::URL;
-        case Email:
-            return Web::HTML::InputMode::Email;
-        case Number:
-            return Web::HTML::InputMode::Decimal;
-        case Search:
-            return Web::HTML::InputMode::Search;
-        default:
-            break;
-        }
-    }
-    return Web::HTML::InputMode::Text;
-}
-
 void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
 {
     auto page = this->page(page_id);
@@ -3453,45 +3405,8 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
     // Push the updated input state to the UI, so platform input methods can place their overlays. We deliberately
     // push this asynchronously instead of answering a synchronous request from inside a UI-side text-input callback.
     // Blocking there re-enters the run loop and can deadlock input-method server <-> UI <-> WebContent message flow.
-    Optional<Web::DevicePixelRect> caret_rect;
-    bool is_enabled = false;
-    bool is_sensitive = false;
-    auto input_mode = Web::HTML::InputMode::Text;
-    Web::Editing::InputMethodSurroundingText surrounding;
-
-    auto navigable = page->page().hosted_focused_navigable();
-    if (auto document = navigable ? navigable->active_document() : nullptr) {
-        if (auto rect = document->current_caret_rect(); rect.has_value())
-            caret_rect = page->page().enclosing_device_rect(*rect);
-
-        if (auto const* text_control = as_if<Web::HTML::FormAssociatedTextControlElement>(document->focused_area().ptr())) {
-            auto const& html_element = *text_control;
-            auto const* input_element = as_if<Web::HTML::HTMLInputElement>(html_element);
-            // NB: Of the input elements, only those that hold text to edit take text input. That includes the email
-            //     and number fields, which have no selection API: They take text input with no surrounding text.
-            is_enabled = Web::HTML::is_mutable(*text_control);
-            if (input_element && !Web::HTML::input_has_type_fact(*input_element, Web::DOM::RustFFI::INPUT_FACT_HAS_SELECTABLE_TEXT))
-                is_enabled = false;
-            input_mode = input_mode_of(html_element);
-
-            if (input_element && Web::HTML::input_type_state(*input_element) == Web::HTML::InputTypeState::Password) {
-                // NB: Password fields report no surrounding text and are marked as sensitive. Composition still
-                //     works without surrounding text.
-                is_sensitive = true;
-            } else if (Web::HTML::text_control_selection_applies(*text_control)) {
-                surrounding = Web::Editing::input_method_surrounding_text(*document);
-            }
-        } else if (auto focused_area = document->focused_area(); focused_area && focused_area->is_editable_or_editing_host()) {
-            // The focused area is contenteditable, or a document with designMode enabled. Qt answers Qt::ImEnabled from
-            // this. While it's false, no composition begins: A dead key would be dropped before the engine ever saw it.
-            is_enabled = true;
-            input_mode = input_mode_of(*focused_area);
-
-            surrounding = Web::Editing::input_method_surrounding_text(*document);
-        }
-    }
-
-    async_did_update_input_method_state(page_id, caret_rect, is_enabled, is_sensitive, surrounding.cursor, surrounding.anchor, move(surrounding.before), move(surrounding.after), input_mode);
+    auto state = page->page().input_method_state();
+    async_did_update_input_method_state(page_id, state.caret_rect, state.is_enabled, state.is_sensitive, state.cursor, state.anchor, move(state.text_before_cursor), move(state.text_after_cursor), state.input_mode);
 }
 
 void ConnectionFromClient::set_content_blocking_policy(Web::PageId page_id, bool enabled, Vector<String> disabled_sites)

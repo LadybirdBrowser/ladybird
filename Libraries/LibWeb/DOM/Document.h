@@ -192,7 +192,6 @@ public:
     void request_frame_for_pending_repaint();
 
     bool has_spelling_markers() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_SPELLING_MARKERS; }
-    bool editing_follows_caret() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET; }
 
     // The cookie-string for the document's URL for a "non-HTTP" API.
     Utf16String cookie_string();
@@ -852,8 +851,6 @@ public:
     void update_view_transition_pseudo_element_styles();
     bool rendering_suppression_for_view_transitions() const { return m_rendering_suppression_for_view_transitions; }
     void set_rendering_suppression_for_view_transitions(bool);
-
-    void reset_cursor_blink_cycle();
 
     GC::Ptr<DOM::Document> container_document() const;
 

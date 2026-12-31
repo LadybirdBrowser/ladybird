@@ -55,7 +55,6 @@ set(SOURCES
     DOM/Utils.cpp
     DOMURL/DOMURL.cpp
     Dump.cpp
-    Editing/EditingHistory.cpp
     EventTiming/EventTiming.cpp
     Fetch/Fetching/AgentFetching.cpp
     Fetch/Fetching/BodyStreamPullSource.cpp
