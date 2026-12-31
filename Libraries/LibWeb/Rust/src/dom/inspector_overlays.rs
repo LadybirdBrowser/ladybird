@@ -1,0 +1,172 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! What the developer tools have a document paint over its boxes: the box model of a highlighted node, and the tracks
+//! and lines of grid and flex containers. A document names the nodes by their unique IDs, which do not keep them alive.
+
+use super::box_description::describe_box;
+use super::entry_node::EntryNode;
+use super::highlight_states::HighlightReads;
+use super::node_directory::{node_from_unique_id, unique_id};
+use super::node_ref::NodeRef;
+use super::rare_extras::{ensure_rare_extras, rare_extras};
+use crate::animations::timeline_source::row_of;
+use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
+use crate::layout::node_data::NodeSlotId;
+use crate::painting::paint_read::GeometryRead;
+use crate::painting::paintable_geometry::page_border_box_rect;
+use crate::painting::record::inputs::{InspectorHighlight, InspectorOverlayInputs};
+use crate::render_state::BegunRead;
+use libgfx_rust::Color;
+use std::cell::{Cell, OnceCell, RefCell};
+
+#[derive(Default)]
+struct InspectorOverlays {
+    /// The highlighted node, and the pseudo-element of it that is, as CSS::PseudoElement numbers it.
+    highlight: Cell<Option<(i64, Option<u8>)>>,
+    grids: RefCell<Vec<(i64, GridOverlayOptions)>>,
+    flexboxes: RefCell<Vec<(i64, Color)>>,
+}
+
+#[derive(Default)]
+pub(crate) struct InspectorOverlaysField(OnceCell<Box<InspectorOverlays>>);
+
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct GridOverlayOptions {
+    pub color: Color,
+    pub show_area_names: bool,
+    pub show_line_numbers: bool,
+    pub show_track_sizes: bool,
+    pub show_infinite_lines: bool,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum InspectorOverlayKind {
+    Highlight,
+    Grid,
+    Flexbox,
+}
+
+fn overlays<'a>(document: NodeRef) -> Option<&'a InspectorOverlays> {
+    let overlays = rare_extras(document)?.rarer()?.inspector_overlays.0.get()?;
+    Some(overlays)
+}
+
+/// Puts an overlay over `node` with `put`, which gets the unique ID of the node.
+fn put_overlay(node: EntryNode<'_>, put: impl FnOnce(&InspectorOverlays, i64)) {
+    let (mut main_thread, node) = node.enter();
+    let (document, id) = (node.document(), unique_id(&mut main_thread, node));
+    let extras = ensure_rare_extras(&mut main_thread, document).ensure_rarer();
+    put(extras.inspector_overlays.0.get_or_init(Box::default), id);
+    request_document_repaint(&mut main_thread, document, DisplayListInvalidation::PaintCommands);
+}
+
+fn put_in_list<T>(list: &RefCell<Vec<(i64, T)>>, id: i64, options: T) {
+    let mut list = list.borrow_mut();
+    list.retain(|(other, _)| *other != id);
+    list.push((id, options));
+}
+
+/// Highlights `node`, or its pseudo-element `pseudo_element` where that is not `u8::MAX`, in place of what is.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_put_inspector_highlight(node: EntryNode<'_>, pseudo_element: u8) {
+    put_overlay(node, |overlays, id| {
+        let pseudo_element = (pseudo_element != u8::MAX).then_some(pseudo_element);
+        overlays.highlight.set(Some((id, pseudo_element)));
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_put_grid_overlay(node: EntryNode<'_>, options: &GridOverlayOptions) {
+    put_overlay(node, |overlays, id| put_in_list(&overlays.grids, id, *options));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_put_flexbox_overlay(node: EntryNode<'_>, color: &Color) {
+    put_overlay(node, |overlays, id| put_in_list(&overlays.flexboxes, id, *color));
+}
+
+/// Removes the overlays of `kind` of `document` from the node whose unique ID is `node_id`, or all of them where that
+/// is 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_remove_inspector_overlays(
+    document: EntryNode<'_>,
+    kind: InspectorOverlayKind,
+    node_id: i64,
+) {
+    let (mut main_thread, document) = document.enter();
+    let Some(overlays) = overlays(document) else {
+        return;
+    };
+    let stays = |id| node_id != 0 && id != node_id;
+    match kind {
+        InspectorOverlayKind::Highlight => overlays
+            .highlight
+            .set(overlays.highlight.get().filter(|(id, _)| stays(*id))),
+        InspectorOverlayKind::Grid => overlays.grids.borrow_mut().retain(|(id, _)| stays(*id)),
+        InspectorOverlayKind::Flexbox => overlays.flexboxes.borrow_mut().retain(|(id, _)| stays(*id)),
+    }
+    request_document_repaint(&mut main_thread, document, DisplayListInvalidation::PaintCommands);
+}
+
+/// The overlays a recording of the document of `reads` paints.
+pub(super) fn inspector_overlay_inputs(reads: &mut HighlightReads<'_, '_>, read: &BegunRead) -> InspectorOverlayInputs {
+    let Some(overlays) = overlays(reads.document) else {
+        return InspectorOverlayInputs::default();
+    };
+    InspectorOverlayInputs {
+        highlight: overlays
+            .highlight
+            .get()
+            .and_then(|(id, pseudo_element)| highlight(reads, read, id, pseudo_element)),
+        grids: rows_of(reads, &overlays.grids),
+        flexboxes: rows_of(reads, &overlays.flexboxes),
+    }
+}
+
+fn rows_of<T: Copy>(reads: &mut HighlightReads<'_, '_>, list: &RefCell<Vec<(i64, T)>>) -> Vec<(NodeSlotId, T)> {
+    let list = list.borrow();
+    list.iter()
+        .filter_map(|&(id, options)| {
+            let node = node_of(reads, id)?;
+            Some((reads.row_of(node)?, options))
+        })
+        .collect()
+}
+
+fn node_of(reads: &mut HighlightReads<'_, '_>, id: i64) -> Option<NodeRef> {
+    node_from_unique_id(reads.main_thread, id).filter(|node| node.document() == reads.document)
+}
+
+fn highlight(
+    reads: &mut HighlightReads<'_, '_>,
+    read: &BegunRead,
+    id: i64,
+    pseudo_element: Option<u8>,
+) -> Option<InspectorHighlight> {
+    let node = node_of(reads, id)?;
+    let row = match pseudo_element {
+        Some(_) if node.is_element() => row_of(reads.main_thread, reads.host, node, pseudo_element),
+        _ => reads.row_of(node),
+    }?;
+    let border_box = reads.host.read_rows(read, false, |rows| {
+        rows.paintable_row_is_populated(row)
+            .then(|| page_border_box_rect(rows, row).on_page())
+    })?;
+    let description = describe_box(reads.main_thread, reads.document, reads.host, read, row);
+    Some(InspectorHighlight {
+        paintable: row,
+        label: format!(
+            "{description} {}x{} @ {},{}",
+            border_box.width.to_double(),
+            border_box.height.to_double(),
+            border_box.x.to_double(),
+            border_box.y.to_double()
+        ),
+    })
+}

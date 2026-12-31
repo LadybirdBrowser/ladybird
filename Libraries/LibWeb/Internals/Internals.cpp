@@ -757,11 +757,6 @@ static void perform_per_test_cleanup(HTML::Window& window)
     window.page().client().page_did_make_request_for_testing("set-system-visibility-state"sv, Vector<String> { "visible"_string });
 }
 
-static void set_highlighted_node(HTML::Window& window, GC::Ptr<DOM::Node> node)
-{
-    window.associated_document().set_highlighted_node(node, {});
-}
-
 static void set_environments_top_level_url(HTML::Window& window, Utf16String const& url)
 {
     window.associated_document().relevant_settings_object().set_top_level_creation_url(URL::Parser::basic_parse(url.utf16_view()));
@@ -2300,7 +2295,10 @@ FlatPtr web_internals_dump_display_list_for_changes(HTML::Window& window, bool r
 
 void web_internals_set_highlighted_node(HTML::Window& window, GC::Cell* node)
 {
-    set_highlighted_node(window, as_if<DOM::Node>(node));
+    if (node)
+        DOM::Document::highlight_node(as<DOM::Node>(*node), {});
+    else
+        window.associated_document().remove_inspector_overlays(DOM::RustFFI::InspectorOverlayKind::Highlight);
 }
 
 void web_internals_lend_json(FlatPtr text, void* context, WebDriver::JSONNodeSteps steps)

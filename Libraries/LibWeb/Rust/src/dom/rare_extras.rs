@@ -56,6 +56,7 @@ use super::trace::WrappableMember;
 use super::view_transition_tree::ViewTransitionField;
 use crate::css::scroll_state::DocumentScrollStateField;
 use crate::css::style::element_parts::PartNamesField;
+use crate::dom::inspector_overlays::InspectorOverlaysField;
 use crate::html::attr_associated::AriaReferencesField;
 use crate::html::attr_associated::ExplicitlySetAttrElements;
 use crate::html::constraint_validation::ConstraintValidationState;
@@ -215,6 +216,8 @@ pub(crate) struct RarerExtras {
     pub(crate) speculative_fetch_urls: SpeculativeFetchUrlsField,
     /// What follows a document, see html/document_followers.rs.
     pub(crate) document_followers: DocumentFollowersField,
+    /// What the developer tools have a document paint over its boxes.
+    pub(crate) inspector_overlays: InspectorOverlaysField,
     /// What an element has scrolled to.
     pub(crate) element_scroll: OnceCell<Box<ElementScrollState>>,
     /// The pending scroll events, the snapped areas and the scroll-state() query containers of a document.

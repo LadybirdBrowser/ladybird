@@ -11,6 +11,7 @@ use super::document_highlights::{
     for_each_custom_highlight, for_each_find_in_page_highlighted_match, range_is_paintable,
 };
 use super::flat_tree::FlatRange;
+use super::inspector_overlays::inspector_overlay_inputs;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::NodeType;
@@ -36,7 +37,7 @@ use crate::painting::paintable_data::{
     FfiCustomHighlightReplacedEntry, FfiCustomHighlightTextEntry, FfiSearchTextRange, FfiSelectionEntry,
     FfiSpellingError, SELECTION_STATE_END, SELECTION_STATE_FULL, SELECTION_STATE_START, SELECTION_STATE_START_AND_END,
 };
-use crate::painting::record::inputs::{FocusedAreaOutline, FocusedTextControlSelection};
+use crate::painting::record::inputs::{FocusedAreaOutline, FocusedTextControlSelection, InspectorOverlayInputs};
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::selection::core::BoundaryPoint;
 use crate::stage::MainThread;
@@ -45,10 +46,10 @@ use std::rc::Rc;
 
 /// What finding the highlighted boxes of a document reads: the document, the rows of its layout, and the row each of
 /// its nodes is bound to.
-struct HighlightReads<'a, 'm> {
-    main_thread: &'a mut MainThread<'m>,
-    host: &'a DocumentHost,
-    document: NodeRef,
+pub(super) struct HighlightReads<'a, 'm> {
+    pub(super) main_thread: &'a mut MainThread<'m>,
+    pub(super) host: &'a DocumentHost,
+    pub(super) document: NodeRef,
     identities: RowIdentities,
 }
 
@@ -64,7 +65,7 @@ impl<'a, 'm> HighlightReads<'a, 'm> {
 
     /// The row of the layout node of `node`, as DOM::Node::unsafe_layout_node() finds it: the row the arena has bound
     /// to the StyleNodeID of an element or a text node, or the viewport row for the document.
-    fn row_of(&self, node: NodeRef) -> Option<NodeSlotId> {
+    pub(super) fn row_of(&self, node: NodeRef) -> Option<NodeSlotId> {
         let row = if node.node_type() == NodeType::DOCUMENT_NODE {
             self.identities.bound_viewport_row()
         } else if node.is_element() || is_text(node) {
@@ -411,6 +412,7 @@ pub(crate) struct DocumentRecordingFacts {
     pub focused_text_control: Option<FocusedTextControlSelection>,
     pub focused_area_outline: Option<FocusedAreaOutline>,
     pub text_fragment_indications: Box<[FfiTextFragmentIndicationRange]>,
+    pub inspector_overlays: InspectorOverlayInputs,
 }
 
 /// The facts a recording of `document` reads off it. Runs no script.
@@ -423,7 +425,8 @@ pub(crate) fn document_recording_facts(
     let document = NodeRef::from_cell(document, main_thread);
     let document_id = crate::dom::node_directory::unique_id(main_thread, document);
     let focused_area = focused_area(document);
-    let reads = HighlightReads::new(main_thread, host, document, read);
+    let mut reads = HighlightReads::new(main_thread, host, document, read);
+    let inspector_overlays = inspector_overlay_inputs(&mut reads, read);
     let focused_text_control = focused_area.filter(is_text_control).and_then(|text_control| {
         let text_node = text_node(&text_control)?;
         let core = text_control_core(&text_control);
@@ -498,5 +501,6 @@ pub(crate) fn document_recording_facts(
         focused_text_control,
         focused_area_outline,
         text_fragment_indications: text_fragment_indications.into(),
+        inspector_overlays,
     }
 }

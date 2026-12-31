@@ -85,7 +85,6 @@
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
-#include <LibWeb/Painting/FlexboxInspectorOverlay.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/PermissionsAPI/PermissionStore.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
@@ -2119,7 +2118,7 @@ void ConnectionFromClient::highlight_dom_node(Web::PageId page_id, Web::UniqueNo
 
     for (auto& navigable : Web::HTML::all_local_navigables()) {
         if (navigable.active_document() != nullptr) {
-            navigable.active_document()->set_highlighted_node(nullptr, {});
+            navigable.active_document()->remove_inspector_overlays(Web::DOM::RustFFI::InspectorOverlayKind::Highlight);
         }
     }
 
@@ -2137,45 +2136,28 @@ void ConnectionFromClient::highlight_dom_node(Web::PageId page_id, Web::UniqueNo
     if (!node->layout_node(read))
         return;
 
-    document.set_highlighted_node(node, pseudo_element);
+    Web::DOM::Document::highlight_node(*node, pseudo_element);
 }
 
-static Web::Painting::FlexboxInspectorOverlayOptions flexbox_inspector_overlay_options_from_json(JsonValue const& options)
+static Gfx::Color inspector_overlay_color(JsonObject const& options, Gfx::Color fallback)
 {
-    Web::Painting::FlexboxInspectorOverlayOptions result;
-
-    if (options.is_object()) {
-        auto const& object = options.as_object();
-        if (auto color = object.get_string("color"sv); color.has_value()) {
-            if (auto parsed_color = Gfx::Color::from_string(*color); parsed_color.has_value())
-                result.color = *parsed_color;
-        }
-    }
-
-    return result;
+    if (auto color = options.get_string("color"sv); color.has_value())
+        return Gfx::Color::from_string(*color).value_or(fallback);
+    return fallback;
 }
 
-static Web::Painting::GridInspectorOverlayOptions grid_inspector_overlay_options_from_json(JsonValue const& options)
+static Web::DOM::RustFFI::GridOverlayOptions grid_overlay_options_from_json(JsonObject const& options)
 {
-    Web::Painting::GridInspectorOverlayOptions result;
-
-    if (options.is_object()) {
-        auto const& object = options.as_object();
-        if (auto color = object.get_string("color"sv); color.has_value()) {
-            if (auto parsed_color = Gfx::Color::from_string(*color); parsed_color.has_value())
-                result.color = *parsed_color;
-        }
-
-        result.show_area_names = object.get_bool("showGridAreasOverlay"sv).value_or(result.show_area_names);
-        result.show_line_numbers = object.get_bool("showGridLineNumbers"sv).value_or(result.show_line_numbers);
-        result.show_infinite_lines = object.get_bool("showInfiniteLines"sv).value_or(result.show_infinite_lines);
-        result.show_track_sizes = object.get_bool("showGridTrackSizes"sv)
-                                      .value_or(object.get_bool("showGridTrackSizeLabels"sv)
-                                              .value_or(object.get_bool("showTrackSizes"sv)
-                                                      .value_or(result.show_track_sizes)));
-    }
-
-    return result;
+    return {
+        .color = inspector_overlay_color(options, { 76, 179, 212 }),
+        .show_area_names = options.get_bool("showGridAreasOverlay"sv).value_or(true),
+        .show_line_numbers = options.get_bool("showGridLineNumbers"sv).value_or(true),
+        .show_track_sizes = options.get_bool("showGridTrackSizes"sv)
+            .value_or(options.get_bool("showGridTrackSizeLabels"sv)
+                    .value_or(options.get_bool("showTrackSizes"sv)
+                            .value_or(false))),
+        .show_infinite_lines = options.get_bool("showInfiniteLines"sv).value_or(false),
+    };
 }
 
 void ConnectionFromClient::highlight_flexbox(Web::PageId page_id, Web::UniqueNodeID node_id, JsonValue options)
@@ -2194,7 +2176,7 @@ void ConnectionFromClient::highlight_flexbox(Web::PageId page_id, Web::UniqueNod
     if (!node->layout_node(read))
         return;
 
-    document.set_flexbox_highlighted_node(node, flexbox_inspector_overlay_options_from_json(options));
+    Web::DOM::Document::put_flexbox_overlay(*node, inspector_overlay_color(options.is_object() ? options.as_object() : JsonObject {}, { 148, 0, 255 }));
 }
 
 void ConnectionFromClient::clear_flexbox_highlight(Web::PageId page_id, Web::UniqueNodeID node_id)
@@ -2203,16 +2185,9 @@ void ConnectionFromClient::clear_flexbox_highlight(Web::PageId page_id, Web::Uni
     if (!page.has_value())
         return;
 
-    if (node_id != 0) {
-        auto* node = Web::DOM::Node::from_unique_id(node_id);
-        if (node)
-            node->document().clear_flexbox_highlighted_node(node);
-        return;
-    }
-
     for (auto& navigable : Web::HTML::all_local_navigables()) {
         if (navigable.active_document())
-            navigable.active_document()->clear_flexbox_highlighted_node(nullptr);
+            navigable.active_document()->remove_inspector_overlays(Web::DOM::RustFFI::InspectorOverlayKind::Flexbox, node_id);
     }
 }
 
@@ -2232,7 +2207,7 @@ void ConnectionFromClient::highlight_grid(Web::PageId page_id, Web::UniqueNodeID
     if (!node->layout_node(read))
         return;
 
-    document.set_grid_highlighted_node(node, grid_inspector_overlay_options_from_json(options));
+    Web::DOM::Document::put_grid_overlay(*node, grid_overlay_options_from_json(options.is_object() ? options.as_object() : JsonObject {}));
 }
 
 void ConnectionFromClient::clear_grid_highlight(Web::PageId page_id, Web::UniqueNodeID node_id)
@@ -2241,16 +2216,9 @@ void ConnectionFromClient::clear_grid_highlight(Web::PageId page_id, Web::Unique
     if (!page.has_value())
         return;
 
-    if (node_id != 0) {
-        auto* node = Web::DOM::Node::from_unique_id(node_id);
-        if (node)
-            node->document().clear_grid_highlighted_node(node);
-        return;
-    }
-
     for (auto& navigable : Web::HTML::all_local_navigables()) {
         if (navigable.active_document())
-            navigable.active_document()->clear_grid_highlighted_node(nullptr);
+            navigable.active_document()->remove_inspector_overlays(Web::DOM::RustFFI::InspectorOverlayKind::Grid, node_id);
     }
 }
 

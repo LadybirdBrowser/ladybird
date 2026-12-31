@@ -16,8 +16,6 @@
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Painting/DisplayListDumpOptions.h>
 #include <LibWeb/Painting/DisplayListRecording.h>
-#include <LibWeb/Painting/FlexboxInspectorOverlay.h>
-#include <LibWeb/Painting/GridInspectorOverlay.h>
 #include <LibWeb/Painting/ImagePaint.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 
@@ -38,24 +36,6 @@ WEB_API void dump_layout_tree(StringBuilder&, Layout::Node const&, bool interact
 
 WEB_API Compositing::RustFFI::FfiVisualContextTreeInputs visual_context_tree_inputs(DOM::Document&);
 WEB_API void register_geometry_host(Layout::NodeArena&);
-struct InspectorOverlayInputs {
-    Layout::Node const* highlighted_layout_node { nullptr };
-    Color tooltip_color;
-    Color tooltip_text_color;
-    Color tooltip_border_color;
-    struct GridHighlight {
-        Layout::Node const* layout_node { nullptr };
-        GridInspectorOverlayOptions options;
-    };
-    struct FlexHighlight {
-        Layout::Node const* layout_node { nullptr };
-        FlexboxInspectorOverlayOptions options;
-    };
-    Vector<GridHighlight> grid_highlights;
-    Vector<FlexHighlight> flex_highlights;
-    Optional<CSSPixelRect> caret_debug_rect;
-};
-
 struct ElementSnapshot {
     Compositor::Snapshot snapshot;
     CSSPixelSize size;
@@ -65,7 +45,7 @@ struct ElementSnapshot {
 // Starts recording the document's viewport against its visual context tree, of the structural epoch given, unless it has
 // no box to record. Records the document's viewport for the host to publish, or, given `committed`, the presentation of
 // the navigable's next frame, commits the frame to the render owner, which presents it beside the event loop.
-WEB_API Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRead const&, DOM::Document&, u64 visual_context_tree_structural_epoch, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode, HTML::PaintConfig const&, InspectorOverlayInputs const&, Optional<Compositor::FlightPresentation> committed = {});
+WEB_API Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRead const&, DOM::Document&, u64 visual_context_tree_structural_epoch, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode, HTML::PaintConfig const&, Optional<Compositor::FlightPresentation> committed = {});
 // Has the compositor keep a snapshot of the box `layout_node` of the document alone, scaled down to fit in
 // `maximum_size`, if given. Returns the snapshot, its size after that scale, and where `point_in_viewport` lands in it.
 WEB_API Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const&, DOM::Document&, Layout::Node const&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});

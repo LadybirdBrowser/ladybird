@@ -10,12 +10,12 @@ use crate::painting::record::trace::Observer;
 use crate::css::css_enums::flex_direction;
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect};
+use crate::dom::inspector_overlays::GridOverlayOptions;
 use crate::layout::grid_formatting_context;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::commands::{ContextRef, DisplayListGlyph, FontResourceId};
 use crate::painting::display_list::recorder::GlyphRunForRecording;
 use crate::painting::force_dark::ForceDarkRole;
-use crate::painting::host::{FfiFlexOverlayInput, FfiGridOverlayInput};
 use crate::painting::paintable_geometry;
 use crate::painting::record::PaintRecorder;
 use crate::painting::record::inputs::InspectorHighlight;
@@ -27,21 +27,22 @@ use libgfx_rust::{Color, FloatPoint, GlyphRunOrientation, IntPoint, IntRect, Lin
 pub(crate) fn record_inspector_overlays<O: Observer>(recorder: &mut PaintRecorder<'_, O>) {
     let inputs = recorder.inputs;
     recorder.recorder.set_accumulated_visual_context(ContextRef::default());
-    if let Some(highlight) = &inputs.inspector_highlight {
+    let overlays = &inputs.inspector_overlays;
+    if let Some(highlight) = &overlays.highlight {
         with_highlight_context(recorder, highlight.paintable, |recorder, paintable| {
             paint_box_model_highlight(recorder, paintable, highlight);
         });
     }
-    for input in &inputs.flex_overlays {
-        with_highlight_context(recorder, input.paintable, |recorder, paintable| {
-            paint_flex_overlay(recorder, paintable, input);
+    for &(flexbox, color) in &overlays.flexboxes {
+        with_highlight_context(recorder, flexbox, |recorder, paintable| {
+            paint_flex_overlay(recorder, paintable, color);
         });
     }
-    if !inputs.grid_overlays.is_empty() {
+    if !overlays.grids.is_empty() {
         let fonts = OverlayLabelFonts::of_size(10.0, inputs.device_pixels_per_css_pixel);
-        for input in &inputs.grid_overlays {
-            with_highlight_context(recorder, input.paintable, |recorder, paintable| {
-                paint_grid_overlay(recorder, paintable, input, &fonts);
+        for (grid, options) in &overlays.grids {
+            with_highlight_context(recorder, *grid, |recorder, paintable| {
+                paint_grid_overlay(recorder, paintable, options, &fonts);
             });
         }
     }
@@ -128,11 +129,7 @@ fn paint_box_model_highlight<O: Observer>(
     draw_label(recorder, &label, device_rect, inputs.tooltip_text_color);
 }
 
-fn paint_flex_overlay<O: Observer>(
-    recorder: &mut PaintRecorder<'_, O>,
-    paintable: NodeSlotId,
-    input: &FfiFlexOverlayInput,
-) {
+fn paint_flex_overlay<O: Observer>(recorder: &mut PaintRecorder<'_, O>, paintable: NodeSlotId, color: Color) {
     let Some(flex_layout_data) =
         crate::painting::paintable_geometry::committed_flex_layout_data(recorder.source, paintable)
     else {
@@ -144,7 +141,6 @@ fn paint_flex_overlay<O: Observer>(
         y: content_rect.y,
     };
     let viewport_rect = PageRect::new(recorder.inputs.css_viewport_rect).in_space(recorder.space_inside(paintable));
-    let color = input.color;
     let line_color = color.with_alpha(220);
     let container_fill_color = color.with_alpha(28);
     let line_fill_color = color.with_alpha(18);
@@ -271,7 +267,7 @@ fn paint_flex_overlay<O: Observer>(
 fn paint_grid_overlay<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
     paintable: NodeSlotId,
-    input: &FfiGridOverlayInput,
+    options: &GridOverlayOptions,
     fonts: &OverlayLabelFonts,
 ) {
     let Some(grid_layout_data) =
@@ -285,7 +281,11 @@ fn paint_grid_overlay<O: Observer>(
         y: content_rect.y,
     };
     let viewport_rect = PageRect::new(recorder.inputs.css_viewport_rect).in_space(recorder.space_inside(paintable));
-    let color = input.color;
+    let color = options.color;
+    let label_background = color.with_alpha(235);
+    let (black, white) = (Color::from_rgb(0, 0, 0), Color::from_rgb(255, 255, 255));
+    let black_stands_out = label_background.contrast_ratio(black) >= label_background.contrast_ratio(white);
+    let label_color = if black_stands_out { black } else { white };
     let label_height = CssPixels::nearest_value_for_f32(fonts.css_font.facts().pixel_size) + CssPixels::from_integer(4);
     let two = CssPixels::from_integer(2);
 
@@ -305,14 +305,13 @@ fn paint_grid_overlay<O: Observer>(
             height: label_height,
         };
         let label_device_rect = converter.enclosing_device_rect(label_rect);
-        let label_background = color.with_alpha(235);
         recorder
             .recorder
             .fill_rect(label_device_rect, label_background, ForceDarkRole::None);
         recorder
             .recorder
             .draw_rect(label_device_rect, color.with_alpha(255), ForceDarkRole::None);
-        draw_label(recorder, &label, label_device_rect, input.label_foreground_color);
+        draw_label(recorder, &label, label_device_rect, label_color);
     };
     let paint_centered_label = |recorder: &mut PaintRecorder<'_, O>, rect: CssPixelRect, text: &[u16]| {
         let label = shape_overlay_label(recorder, text, fonts);
@@ -349,7 +348,7 @@ fn paint_grid_overlay<O: Observer>(
     for fragment in &grid_layout_data.fragments {
         for column_line in &fragment.columns.lines {
             let x = origin.x + column_line.start;
-            let (line_top, line_height) = if input.show_infinite_lines {
+            let (line_top, line_height) = if options.show_infinite_lines {
                 (viewport_rect.y, viewport_rect.height)
             } else {
                 (content_rect.y, content_rect.height)
@@ -378,7 +377,7 @@ fn paint_grid_overlay<O: Observer>(
                 line_color,
             );
 
-            if input.show_line_numbers {
+            if options.show_line_numbers {
                 let top_left = CssPixelPoint {
                     x: x + two,
                     y: line_top + two,
@@ -389,7 +388,7 @@ fn paint_grid_overlay<O: Observer>(
 
         for row_line in &fragment.rows.lines {
             let y = origin.y + row_line.start;
-            let (line_left, line_width) = if input.show_infinite_lines {
+            let (line_left, line_width) = if options.show_infinite_lines {
                 (viewport_rect.x, viewport_rect.width)
             } else {
                 (content_rect.x, content_rect.width)
@@ -418,7 +417,7 @@ fn paint_grid_overlay<O: Observer>(
                 line_color,
             );
 
-            if input.show_line_numbers {
+            if options.show_line_numbers {
                 let top_left = CssPixelPoint {
                     x: line_left + two,
                     y: y + two,
@@ -427,7 +426,7 @@ fn paint_grid_overlay<O: Observer>(
             }
         }
 
-        if input.show_track_sizes {
+        if options.show_track_sizes {
             for column_track in &fragment.columns.tracks {
                 let track_rect = CssPixelRect {
                     x: origin.x + column_track.start,
@@ -449,7 +448,7 @@ fn paint_grid_overlay<O: Observer>(
             }
         }
 
-        if input.show_area_names {
+        if options.show_area_names {
             for area in &fragment.areas {
                 let column_start = line_start_for_number(&fragment.columns.lines, area.column_start);
                 let column_end = line_start_for_number(&fragment.columns.lines, area.column_end);

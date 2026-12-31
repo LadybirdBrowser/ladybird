@@ -54,6 +54,7 @@ pub mod html_serialization;
 pub mod id_map;
 pub mod inline_style;
 pub mod insert;
+pub mod inspector_overlays;
 pub mod intersection_observation;
 pub mod language;
 pub(crate) mod layout_invalidation;

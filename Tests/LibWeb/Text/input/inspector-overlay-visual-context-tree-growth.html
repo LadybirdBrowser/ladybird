@@ -100,35 +100,10 @@
                           @viewport/scroll-metadata COPY
                           @viewport/background COPY
                           @viewport/border COPY
-                          BlockContainer<HTML>/descendants(background-and-borders) ASSEMBLE
+                          BlockContainer<HTML>/descendants(background-and-borders) COPY
                           @viewport/foreground COPY
-                          BlockContainer<HTML>/descendants(foreground) ASSEMBLE
-                          BlockContainer<HTML> ASSEMBLE
-                            BlockContainer<HTML>/preamble COPY
-                            BlockContainer<HTML>/scroll-metadata COPY
-                            BlockContainer<HTML>/background COPY
-                            BlockContainer<HTML>/border COPY
-                            BlockContainer<BODY>/descendants(background-and-borders) ASSEMBLE
-                              BlockContainer<BODY>/scroll-metadata COPY
-                              BlockContainer<BODY>/background COPY
-                              BlockContainer<BODY>/border COPY
-                              BlockContainer<DIV>#box/descendants(background-and-borders) ASSEMBLE
-                            BlockContainer<HTML>/foreground COPY
-                            BlockContainer<BODY>/descendants(foreground) ASSEMBLE
-                              BlockContainer<BODY>/foreground COPY
-                              BlockContainer<DIV>#box/descendants(foreground) ASSEMBLE
-                              BlockContainer<BODY>/outline COPY
-                              BlockContainer<BODY>/overlay COPY
-                            BlockContainer<DIV>#box ASSEMBLE
-                              BlockContainer<DIV>#box/preamble RECORD (empty)
-                              BlockContainer<DIV>#box/scroll-metadata SKIP
-                              BlockContainer<DIV>#box/background RECORD
-                              BlockContainer<DIV>#box/border SKIP
-                              BlockContainer<DIV>#box/foreground SKIP
-                              BlockContainer<DIV>#box/outline SKIP
-                              BlockContainer<DIV>#box/overlay SKIP
-                            BlockContainer<HTML>/outline COPY
-                            BlockContainer<HTML>/overlay COPY
+                          BlockContainer<HTML>/descendants(foreground) COPY
+                          BlockContainer<HTML> COPY
                           @viewport/outline COPY
                           @viewport/overlay COPY
                     `,

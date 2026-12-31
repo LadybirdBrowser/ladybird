@@ -254,69 +254,19 @@ void commit_unrecorded_frame(Layout::BegunRead const& read, DOM::Document& docum
     });
 }
 
-struct RecordingInputsStorage {
-    Layout::RustFFI::FfiRecordingInputs inputs {};
-    Vector<Layout::RustFFI::FfiGridOverlayInput> grid_overlays;
-    Vector<Layout::RustFFI::FfiFlexOverlayInput> flex_overlays;
-    ByteString inspector_highlight_label_text;
-};
-
-static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::BegunRead const& read, DOM::Document& document, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode cache_mode, HTML::PaintConfig const& config, InspectorOverlayInputs const& overlay_inputs)
+static Layout::RustFFI::FfiRecordingInputs recording_inputs(Layout::BegunRead const& read, DOM::Document& document, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode cache_mode, HTML::PaintConfig const& config)
 {
     auto navigable = document.navigable();
     auto has_root_blocking_wheel_event_listener = Painting::has_root_blocking_wheel_event_listener(document);
-    auto& inputs = storage.inputs;
+    Layout::RustFFI::FfiRecordingInputs inputs {};
     auto find_in_page_dim = document.page().find_in_page_dim(document);
     inputs.find_in_page_dim_opacity = find_in_page_dim.opacity;
     // The page counts as dimmed until the fade timer has ended the fade, because that is when the matches of an ended
     // find are cleared. Before then they would be painted as ordinary highlights.
     inputs.dims_page_for_find_in_page = find_in_page_dim.is_dimmed || find_in_page_dim.is_fading;
     inputs.find_in_page_current_match_scale = find_in_page_dim.current_match_scale;
-    if (overlay_inputs.highlighted_layout_node) {
-        inputs.has_inspector_highlight = true;
-        inputs.inspector_highlight_paintable = committed_row_slot(*overlay_inputs.highlighted_layout_node);
-    }
-    inputs.tooltip_color = overlay_inputs.tooltip_color;
-    inputs.tooltip_text_color = overlay_inputs.tooltip_text_color;
-    inputs.tooltip_border_color = overlay_inputs.tooltip_border_color;
-    auto& ffi_grid_overlays = storage.grid_overlays;
-    for (auto const& highlight : overlay_inputs.grid_highlights) {
-        ffi_grid_overlays.append({
-            .paintable = committed_row_slot(*highlight.layout_node),
-            .color = highlight.options.color,
-            .label_foreground_color = highlight.options.color.with_alpha(235).suggested_foreground_color(),
-            .show_area_names = highlight.options.show_area_names,
-            .show_line_numbers = highlight.options.show_line_numbers,
-            .show_track_sizes = highlight.options.show_track_sizes,
-            .show_infinite_lines = highlight.options.show_infinite_lines,
-        });
-    }
-    inputs.grid_overlays = ffi_grid_overlays.data();
-    inputs.grid_overlay_count = ffi_grid_overlays.size();
-    auto& ffi_flex_overlays = storage.flex_overlays;
-    for (auto const& highlight : overlay_inputs.flex_highlights) {
-        ffi_flex_overlays.append({
-            .paintable = committed_row_slot(*highlight.layout_node),
-            .color = highlight.options.color,
-        });
-    }
-    inputs.flex_overlays = ffi_flex_overlays.data();
-    inputs.flex_overlay_count = ffi_flex_overlays.size();
-    inputs.caret_debug_rect = overlay_inputs.caret_debug_rect;
-    auto& inspector_highlight_label_text = storage.inspector_highlight_label_text;
-    if (overlay_inputs.highlighted_layout_node) {
-        auto const& layout_node = *overlay_inputs.highlighted_layout_node;
-        auto border_rect = absolute_border_box_rect(layout_node);
-        StringBuilder description;
-        DOM::RustFFI::rust_layout_row_describe(&layout_node.document(), layout_node.document_host(), &read, Layout::Node::slot_id(&layout_node), &description, [](void* sink, u8 const* bytes, size_t length) {
-            static_cast<StringBuilder*>(sink)->append(StringView { bytes, length });
-        });
-        inspector_highlight_label_text = ByteString::formatted("{} {}x{} @ {},{}", description.string_view(), border_rect.width(), border_rect.height(), border_rect.x(), border_rect.y());
-        inputs.inspector_highlight_label = {
-            .text = inspector_highlight_label_text.bytes().data(),
-            .text_byte_count = inspector_highlight_label_text.length(),
-        };
-    }
+    if (config.should_show_caret_hit_test_debug_overlay)
+        inputs.caret_debug_rect = document.caret_hit_test_debug_rect();
     inputs.device_viewport_rect = navigable->present_viewport_rect();
     inputs.css_viewport_rect = navigable->viewport_rect();
     inputs.should_show_line_box_borders = config.should_show_line_box_borders;
@@ -340,6 +290,9 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
         inputs.window_is_focused = navigable->is_focused();
         auto palette = document.page().palette();
         inputs.palette_is_dark = palette.is_dark();
+        inputs.tooltip_color = palette.color(Gfx::ColorRole::Tooltip);
+        inputs.tooltip_text_color = palette.color(Gfx::ColorRole::TooltipText);
+        inputs.tooltip_border_color = palette.threed_shadow1();
         auto palette_color_scheme = palette.is_dark() ? CSS::PreferredColorScheme::Dark : CSS::PreferredColorScheme::Light;
         inputs.selection_background_from_palette = CSS::SystemColor::transform_selection_background_color(palette.selection(), palette_color_scheme);
         inputs.selection_background_light = CSS::SystemColor::transform_selection_background_color(palette.light_selection(), CSS::PreferredColorScheme::Light);
@@ -380,14 +333,13 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     }
     inputs.has_navigable_container_with_composited_context = reconcile_navigable_container_paint_facts(read, document);
     inputs.surface_clear_color = surface_clear_color;
+    return inputs;
 }
 
-Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRead const& read, DOM::Document& document, u64 visual_context_tree_structural_epoch, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode cache_mode, HTML::PaintConfig const& config, InspectorOverlayInputs const& overlay_inputs, Optional<Compositor::FlightPresentation> committed)
+Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRead const& read, DOM::Document& document, u64 visual_context_tree_structural_epoch, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode cache_mode, HTML::PaintConfig const& config, Optional<Compositor::FlightPresentation> committed)
 {
     auto* host = document_host(document);
-    RecordingInputsStorage storage;
-    fill_recording_inputs(storage, read, document, surface_clear_color, cache_mode, config, overlay_inputs);
-    auto const& inputs = storage.inputs;
+    auto const inputs = recording_inputs(read, document, surface_clear_color, cache_mode, config);
     DisplayListRecording recording {
         .visual_context_tree_structural_epoch = visual_context_tree_structural_epoch,
         .cache_mode = cache_mode,
@@ -412,11 +364,10 @@ Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const& read, DOM::D
 {
     auto* host = document_host(document);
     auto paint_config = document.navigable()->stamp_paint_config({ .records_whole_document = true });
-    RecordingInputsStorage storage;
-    fill_recording_inputs(storage, read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config, {});
+    auto const inputs = recording_inputs(read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config);
     CSSPixelSize size;
     CSSPixelPoint point_in_raster;
-    auto snapshot = document.page().compositor_host().snapshot_element(document, *host, read, viewport_row_slot(read, document), storage.inputs, committed_row_slot(layout_node), maximum_size, point_in_viewport, size, point_in_raster);
+    auto snapshot = document.page().compositor_host().snapshot_element(document, *host, read, viewport_row_slot(read, document), inputs, committed_row_slot(layout_node), maximum_size, point_in_viewport, size, point_in_raster);
     if (!snapshot.has_value())
         return {};
     return ElementSnapshot {
@@ -435,9 +386,8 @@ void capture_view_transition_image(Layout::BegunRead const& read, DOM::Document&
     if (is_document_element && navigable->is_top_level_traversable())
         unstamped_paint_config.canvas_fill_rect = Gfx::IntRect { {}, navigable->viewport_size_in_device_pixels() };
     auto paint_config = navigable->stamp_paint_config(unstamped_paint_config);
-    RecordingInputsStorage storage;
-    fill_recording_inputs(storage, read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config, {});
-    document.page().compositor_host().capture_view_transition_image(document, *document_host(document), read, viewport_row_slot(read, document), storage.inputs, committed_row_slot(layout_node), is_document_element, image);
+    auto const inputs = recording_inputs(read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config);
+    document.page().compositor_host().capture_view_transition_image(document, *document_host(document), read, viewport_row_slot(read, document), inputs, committed_row_slot(layout_node), is_document_element, image);
 }
 
 void render_vector_images(Layout::BegunRead const& read, DOM::Document& document)
