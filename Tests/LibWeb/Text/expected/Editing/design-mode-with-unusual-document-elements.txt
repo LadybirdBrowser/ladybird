@@ -1,0 +1,12 @@
+div: root true, innermost element true
+select: root true, innermost element true
+optgroup: root true, innermost element true
+option: root true, innermost element true
+svg: root false, innermost element false
+svg with text: root false, innermost element false
+svg with div: root false, innermost element false
+svg with editing host: root false, innermost element true
+math: root false, innermost element false
+math with text: root false, innermost element false
+unknown: root false, innermost element false
+comment: ab

@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<script>
+    test(() => {
+        const documentElements = {
+            "div": "<div xmlns='http://www.w3.org/1999/xhtml'>ab</div>",
+            "select": "<select xmlns='http://www.w3.org/1999/xhtml'/>",
+            "optgroup": "<optgroup xmlns='http://www.w3.org/1999/xhtml'/>",
+            "option": "<option xmlns='http://www.w3.org/1999/xhtml'>ab</option>",
+            "svg": "<svg xmlns='http://www.w3.org/2000/svg'/>",
+            "svg with text": "<svg xmlns='http://www.w3.org/2000/svg'><text>ab</text></svg>",
+            "svg with div": "<svg xmlns='http://www.w3.org/2000/svg'><foreignObject><div xmlns='http://www.w3.org/1999/xhtml'>ab</div></foreignObject></svg>",
+            "svg with editing host": "<svg xmlns='http://www.w3.org/2000/svg'><foreignObject><div xmlns='http://www.w3.org/1999/xhtml' contenteditable=''>ab</div></foreignObject></svg>",
+            "math": "<math xmlns='http://www.w3.org/1998/Math/MathML'/>",
+            "math with text": "<math xmlns='http://www.w3.org/1998/Math/MathML'><mtext>ab</mtext></math>",
+            "unknown": "<x xmlns='urn:x'>ab</x>",
+        };
+        const commands = [["insertHTML", "X"], ["insertText", "X"], ["delete"], ["formatBlock", "p"]];
+
+        const frame = document.getElementById("frame");
+        const frameDocument = frame.contentDocument;
+        const selection = frame.contentWindow.getSelection();
+        const run = () => {
+            for (const [command, value] of commands)
+                frameDocument.execCommand(command, false, value);
+        };
+
+        frameDocument.designMode = "on";
+        for (const [name, source] of Object.entries(documentElements)) {
+            for (const collapseToInnermost of [false, true]) {
+                const root = frameDocument.importNode(new DOMParser().parseFromString(source, "text/xml").documentElement, true);
+                frameDocument.documentElement.replaceWith(root);
+
+                let innermost = root;
+                while (innermost.firstChild)
+                    innermost = innermost.firstChild;
+                if (collapseToInnermost) {
+                    selection.collapse(innermost, innermost.nodeType === Node.TEXT_NODE ? 1 : 0);
+                } else {
+                    const element = innermost.nodeType === Node.TEXT_NODE ? innermost.parentNode : innermost;
+                    println(`${name}: root ${root.matches(":read-write")}, innermost element ${element.matches(":read-write")}`);
+                    selection.collapse(root, 0);
+                }
+                run();
+            }
+        }
+
+        const comment = frameDocument.appendChild(frameDocument.createComment("ab"));
+        selection.collapse(comment, 1);
+        run();
+        println(`comment: ${comment.data}`);
+    });
+</script>
