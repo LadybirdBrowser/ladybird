@@ -34,6 +34,11 @@ public:
         installed.m_record = record;
         return installed;
     }
+    // Takes a reference to the record whose groups `groups` are, or none for null.
+    static InstalledStyle of_groups(ComputedValuesFFI::StyleRecordGroups const* groups)
+    {
+        return InstalledStyle { reinterpret_cast<StyleEngineFFI::Record const*>(groups) };
+    }
     InstalledStyle(InstalledStyle const& other)
         : InstalledStyle(other.m_record)
     {
@@ -72,6 +77,8 @@ public:
 
     // What the record's values depend on, or nothing where nothing is installed.
     StyleRecordDependencyFlag dependency_flags() const { return static_cast<StyleRecordDependencyFlag>(view().dependency_flags); }
+
+    StyleEngineFFI::Record const* raw_record() const { return m_record; }
 
     // The record's groups, which `CSS::style_record_group` reads, or null where nothing is installed. NB: A record's
     // groups are at its head.

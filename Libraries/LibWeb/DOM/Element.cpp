@@ -870,10 +870,10 @@ void RustFFI::web_dom_layout_node_take_installed_style(Node* node, u8 pseudo_ele
         layout_node->set_style_record_identity(element.installed_style(pseudo_element_from_rust(pseudo_element)), element);
 }
 
-void RustFFI::web_dom_layout_node_pin_style_record(Node* node, u8 pseudo_element, Layout::BegunRead const* read)
+void RustFFI::web_dom_layout_node_keep_style(Node* node, u8 pseudo_element, Layout::BegunRead const* read)
 {
     if (auto* layout_node = unsafe_layout_node_from_rust(*node, pseudo_element, *read))
-        layout_node->pin_style_record_for_cxx_consumers();
+        layout_node->set_keeps_style(true);
 }
 
 void RustFFI::web_dom_layout_node_apply_style(Node* node, u8 pseudo_element, Layout::BegunRead const* read, u32 damage)

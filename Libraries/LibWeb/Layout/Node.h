@@ -254,18 +254,18 @@ public:
 
     virtual ~NodeWithStyle() override;
 
-    CSS::StyleRecordID style_record_identity() const { return m_style_record_identity; }
+    CSS::StyleRecordID style_record_identity() const { return m_style.record(); }
 
     template<typename StyleGroup>
     StyleGroup const& style_group() const
     {
-        return CSS::style_record_group<StyleGroup>(m_style_record);
+        return CSS::style_record_group<StyleGroup>(m_style.groups());
     }
     // The inherited longhands the style holds as bits, and its effective zoom.
-    CSS::ComputedValuesFFI::InheritedSetValues const& inherited_set_values() const { return CSS::style_record_inherited_values(m_style_record); }
+    CSS::ComputedValuesFFI::InheritedSetValues const& inherited_set_values() const { return CSS::style_record_inherited_values(m_style.groups()); }
 
     CSS::Display display() const { return CSS::display_from_ffi_display(style_group<CSS::ComputedValues::BoxValues>().display); }
-    CSS::ComputedValuesFFI::ResetBits reset_bits() const { return CSS::style_record_reset_bits(m_style_record); }
+    CSS::ComputedValuesFFI::ResetBits reset_bits() const { return CSS::style_record_reset_bits(m_style.groups()); }
     CSS::Positioning position() const { return CSS::position_from_reset_bits(reset_bits()); }
     CSS::Overflow overflow_x() const { return CSS::overflow_x_from_reset_bits(reset_bits()); }
     CSS::Overflow overflow_y() const { return CSS::overflow_y_from_reset_bits(reset_bits()); }
@@ -311,12 +311,9 @@ public:
     // Whether the row shows a style the arena derived from its node's record, such as a body whose overflow went to
     // the viewport. set_style_record_identity() leaves such a row as it is, and only apply_style() derives it again.
     bool has_layout_derived_style() const { return m_has_layout_derived_style; }
-    void refresh_style_from_arena(RustFFI::NodeKind, CSS::StyleRecordID, CSS::ComputedValuesFFI::StyleRecordGroups const* payloads, bool derived, bool should_attach_resources);
-    // The pin lives on the node's arena row and is released with it, so
-    // Document::tear_down_layout_tree() must free the layout root before the document's style
-    // engine goes away. Every document destruction path goes through that teardown.
-    void pin_style_record_for_cxx_consumers();
-    void release_pinned_style_record();
+    void refresh_style_from_arena(RustFFI::NodeKind, CSS::InstalledStyle, bool derived, bool should_attach_resources);
+    // Whether the box keeps the style it shows when its element lets go of it, until it is given another.
+    void set_keeps_style(bool);
 
 private:
     enum class StyleImages {
@@ -333,13 +330,13 @@ private:
     void did_update_style_record(DOM::Element const*);
 
     void clear_style_value_caches();
-    CSS::ComputedValuesFFI::StyleRecordGroups const* m_style_record { nullptr };
-    // Whether the row holds a pin of its style record for C++'s readers, which only this layout node takes and drops.
-    bool m_style_record_pinned_for_cxx_consumers { false };
+    // The style the box shows, as far as this layout node knows. It reads the style for as long as it knows of it, which
+    // can be after the row took another and the engine let go of the record.
+    CSS::InstalledStyle m_style;
+    bool m_keeps_style { false };
     // Whether the arena derived the row's style record. Only this layout node publishes a record of its node to the row
     // or has the arena adopt one it derived, and a job that derives one tells the layout node.
     bool m_has_layout_derived_style { false };
-    CSS::StyleRecordID m_style_record_identity;
     mutable Optional<Vector<RefPtr<CSS::CursorStyleValue const>>> m_cursor_style_values;
 };
 

@@ -85,7 +85,7 @@ unsafe extern "C" {
     // NB: Each of these is about the layout node of an element, or of its pseudo-element `pseudo_element` where it
     //     names one, and does nothing where there is none.
     fn web_dom_layout_node_take_installed_style(element: RawNodeRef, pseudo_element: u8, read: &BegunRead);
-    fn web_dom_layout_node_pin_style_record(element: RawNodeRef, pseudo_element: u8, read: &BegunRead);
+    fn web_dom_layout_node_keep_style(element: RawNodeRef, pseudo_element: u8, read: &BegunRead);
     fn web_dom_layout_node_apply_style(element: RawNodeRef, pseudo_element: u8, read: &BegunRead, damage: u32);
     fn web_dom_layout_node_attach_style_resources(element: RawNodeRef, pseudo_element: u8, read: &BegunRead);
 
@@ -1242,7 +1242,7 @@ pub(crate) fn clear_computed_style_below_display_none(
     // The layout tree is torn down after the style update. Keep its style alive until then without
     // retaining the record as the descendant's current computed style.
     // SAFETY: The element is live.
-    unsafe { web_dom_layout_node_pin_style_record(element, NO_PSEUDO_ELEMENT, read) };
+    unsafe { web_dom_layout_node_keep_style(element, NO_PSEUDO_ELEMENT, read) };
     let held_before = replace_held_style_of_element(main_thread, element, None);
     let document = element.document();
     if !is_svg_element(element) && may_name_svg_resource(held_before.as_ref()) {
@@ -1529,7 +1529,7 @@ fn clear_synthetic_pseudo_element_style(
         return;
     };
     // SAFETY: The element is live.
-    unsafe { web_dom_layout_node_pin_style_record(element, pseudo_element, read) };
+    unsafe { web_dom_layout_node_keep_style(element, pseudo_element, read) };
     let held_before = replace_held_style(main_thread, installed_style, None);
     if held_before.is_some()
         && let Some(style_node) = element.style_node_id()
