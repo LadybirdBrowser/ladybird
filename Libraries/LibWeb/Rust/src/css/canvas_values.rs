@@ -46,7 +46,7 @@ use crate::css::style::{FontRequest, PublishedFontFaces, ResolvedFor};
 use crate::css::style_compute::{
     FfiComputedNumber, FfiFontMetrics, FfiLengthResolutionContext, collect_external_value_dependencies,
     compute_font_style, initial_value_handle, length_unit_is_absolute, px_length_unit, rust_compute_font_size,
-    rust_compute_font_weight, rust_compute_font_width,
+    rust_compute_font_weight, rust_compute_font_width, value_is_computationally_independent,
 };
 use crate::css::style_value::{
     RetainedPropertyIdList, RetainedStyleValueData, RetainedStyleValueDataList, ShadowPayload, ShorthandPayload,
@@ -105,6 +105,12 @@ fn parse_primitive(text: &ak::Utf16String, value_type: u8) -> Option<CanvasStyle
 /// The text parsed as a CSS <color>, unless it is not one.
 pub fn parse_color(text: &ak::Utf16String) -> Option<CanvasStyleValue> {
     parse_primitive(text, VALUE_TYPE_COLOR)
+}
+
+/// Whether `color` resolves without an element, whose style lengths in it could be relative to.
+/// https://drafts.css-houdini.org/css-properties-values-api/#computationally-independent
+pub fn color_is_computationally_independent(color: &CanvasStyleValue) -> bool {
+    value_is_computationally_independent(color.data()) == Some(true)
 }
 
 /// The text parsed as a CSS <length> and the serialization of the length, unless it is not one.

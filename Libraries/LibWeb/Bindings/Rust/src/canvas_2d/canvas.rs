@@ -248,6 +248,11 @@ impl Canvas {
         unsafe { memory.set_size(self.cell(), size) };
     }
 
+    /// Whether the canvas is an element, whose style the values of the context can depend on.
+    pub(crate) fn is_element(self) -> bool {
+        matches!(self, Self::Element(_))
+    }
+
     /// The cell of the canvas element, or null for an OffscreenCanvas.
     fn element_or_null(self) -> *mut c_void {
         match self {
@@ -414,7 +419,7 @@ impl Canvas {
 
     /// A value of the font attribute, parsed as a CSS font for the canvas, unless the value is not one.
     pub(crate) fn parse_font(self, font: &Utf16String) -> Option<CanvasParsedFont> {
-        canvas_values::parse_font(font, matches!(self, Self::Element(_)))
+        canvas_values::parse_font(font, self.is_element())
     }
 
     /// The font that a parsed value of the font attribute describes, resolved against the canvas, unless a
