@@ -26,6 +26,8 @@
 
 #if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 #    include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
+#elif defined(AK_OS_WINDOWS)
+extern "C" bool ladybird_media_load_mfplat();
 #endif
 
 // Serves the connections of the process on the event loop of this thread, which runs once this returns 0. The hardware
@@ -110,6 +112,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     TRY(Media::FFmpeg::load_bundled_ffmpeg());
 #if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
     Media::FFmpeg::SystemFFmpeg::load();
+#elif defined(AK_OS_WINDOWS)
+    ladybird_media_load_mfplat();
 #endif
 
 #if defined(AK_OS_LINUX)

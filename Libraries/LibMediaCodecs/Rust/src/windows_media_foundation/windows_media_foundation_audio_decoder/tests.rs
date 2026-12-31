@@ -133,8 +133,17 @@ fn total_frame_count(blocks: &[DecodedBlock]) -> usize {
     blocks.iter().map(|block| block.frame_count).sum()
 }
 
+fn with_decoder(test: fn(PlatformAACDecoder)) {
+    if !crate::windows_media_foundation::ladybird_media_load_mfplat() {
+        crate::tests::skip_unless_decoders_are_required("Media Foundation is unavailable");
+        return;
+    }
+    test(DECODER);
+}
+
 #[test]
 fn decodes_aac_lc() {
+<<<<<<< HEAD
     let stream = read_coded_stream("./aac_lc_in_matroska.mka");
     let mut decoder = create_decoder(&stream.track);
 
@@ -148,10 +157,14 @@ fn decodes_aac_lc() {
     }
     expect_contiguous_output(&blocks, stream.samples[0].presentation_timestamp());
     assert_eq!(total_frame_count(&blocks), stream.samples.len() * 1024);
+=======
+    with_decoder(platform_aac_decoding::decodes_aac_lc);
+>>>>>>> f29b30d44 (LibMediaCodecs: Make Media Foundation optional on Windows)
 }
 
 #[test]
 fn discarded_output_is_dropped() {
+<<<<<<< HEAD
     let mut stream = read_coded_stream("./aac_lc_in_matroska.mka");
     let mut baseline_decoder = create_decoder(&stream.track);
     let baseline_blocks = decode_entire_stream(&mut baseline_decoder, &stream, None);
@@ -179,10 +192,14 @@ fn discarded_output_is_dropped() {
     let frame_count_difference = total_frame_count(&blocks) as i64 - expected_frame_count;
     // Millisecond timestamps can put a discard boundary up to a frame away on either end.
     assert!((-2..=2).contains(&frame_count_difference));
+=======
+    with_decoder(platform_aac_decoding::discarded_output_is_dropped);
+>>>>>>> f29b30d44 (LibMediaCodecs: Make Media Foundation optional on Windows)
 }
 
 #[test]
 fn he_aac_output_stays_contiguous_across_the_frames_that_sbr_delays() {
+<<<<<<< HEAD
     let stream = read_coded_stream("./he_aac_in_matroska.mka");
     let mut decoder = create_decoder(&stream.track);
 
@@ -197,10 +214,14 @@ fn he_aac_output_stays_contiguous_across_the_frames_that_sbr_delays() {
     }
     expect_contiguous_output(&blocks, stream.samples[0].presentation_timestamp());
     assert_eq!(total_frame_count(&blocks), stream.samples.len() * 2048);
+=======
+    with_decoder(platform_aac_decoding::he_aac_output_stays_contiguous_across_the_frames_that_sbr_delays);
+>>>>>>> f29b30d44 (LibMediaCodecs: Make Media Foundation optional on Windows)
 }
 
 #[test]
 fn flushing_restarts_output_at_the_next_packet() {
+<<<<<<< HEAD
     let stream = read_coded_stream("./he_aac_in_matroska.mka");
     let mut decoder = create_decoder(&stream.track);
 
@@ -226,10 +247,14 @@ fn flushing_restarts_output_at_the_next_packet() {
         );
     }
     expect_contiguous_output(&blocks, resumed_sample.presentation_timestamp());
+=======
+    with_decoder(platform_aac_decoding::flushing_restarts_output_at_the_next_packet);
+>>>>>>> f29b30d44 (LibMediaCodecs: Make Media Foundation optional on Windows)
 }
 
 #[test]
 fn a_new_configuration_takes_over_once_the_previous_output_is_written() {
+<<<<<<< HEAD
     const HE_AAC_SAMPLE_COUNT: usize = 4;
 
     let he_aac_stream = read_coded_stream("./he_aac_in_matroska.mka");
@@ -263,10 +288,14 @@ fn a_new_configuration_takes_over_once_the_previous_output_is_written() {
     // The frames that the HE-AAC decoder delayed are written before the LC decoder's first packet.
     expect_contiguous_output(&blocks, he_aac_stream.samples[0].presentation_timestamp());
     assert_eq!(total_frame_count(&blocks), (HE_AAC_SAMPLE_COUNT * 2048) + 1024);
+=======
+    with_decoder(platform_aac_decoding::a_new_configuration_takes_over_once_the_previous_output_is_written);
+>>>>>>> f29b30d44 (LibMediaCodecs: Make Media Foundation optional on Windows)
 }
 
 #[test]
 fn surround_channels_are_written_in_the_order_of_their_channel_map() {
+<<<<<<< HEAD
     let stream = read_coded_stream("./aac_5_1_in_matroska.mka");
     let mut decoder = create_decoder(&stream.track);
 
@@ -296,10 +325,14 @@ fn surround_channels_are_written_in_the_order_of_their_channel_map() {
             "{measured_frequency} is not {expected_frequency}"
         );
     }
+=======
+    with_decoder(platform_aac_decoding::surround_channels_are_written_in_the_order_of_their_channel_map);
+>>>>>>> f29b30d44 (LibMediaCodecs: Make Media Foundation optional on Windows)
 }
 
 #[test]
 fn aac_without_a_configuration_is_left_to_another_decoder() {
+<<<<<<< HEAD
     let mut decoder = WindowsMediaFoundationAudioDecoder::try_create_windows_media_foundation(
         CodecID::AAC,
         &SampleSpecification::new(48_000, ChannelMap::stereo()),
@@ -319,10 +352,14 @@ fn aac_without_a_configuration_is_left_to_another_decoder() {
     let result = decoder.receive_coded_data(&frame);
     assert!(result.is_err());
     assert_eq!(result.unwrap_err().category(), DecoderErrorCategory::NotImplemented);
+=======
+    with_decoder(platform_aac_decoding::aac_without_a_configuration_is_left_to_another_decoder);
+>>>>>>> f29b30d44 (LibMediaCodecs: Make Media Foundation optional on Windows)
 }
 
 #[test]
 fn input_after_the_end_of_stream_is_rejected_until_flushed() {
+<<<<<<< HEAD
     let stream = read_coded_stream("./aac_lc_in_matroska.mka");
     let mut decoder = create_decoder(&stream.track);
 
@@ -335,4 +372,7 @@ fn input_after_the_end_of_stream_is_rejected_until_flushed() {
 
     decoder.flush();
     decoder.receive_coded_data(&stream.samples[0]).unwrap();
+=======
+    with_decoder(platform_aac_decoding::input_after_the_end_of_stream_is_rejected_until_flushed);
+>>>>>>> f29b30d44 (LibMediaCodecs: Make Media Foundation optional on Windows)
 }
