@@ -123,7 +123,6 @@ set(TEST_SOURCES
     TestNowPlayingInfo.cpp
     TestOmnibox.cpp
     TestPictureInPictureWindow.cpp
-    TestPlacementPolicy.cpp
     TestPlatformFeatures.cpp
     TestProfile.cpp
     TestRecentLossCounter.cpp
@@ -237,6 +236,7 @@ if (NOT WIN32)
         TestPictureInPictureUserActivation.cpp
         TestPictureInPictureWindowControls.cpp
         TestPictureInPictureWindowLifetime.cpp
+        TestPlacementPolicy.cpp
         TestProcessPlacement.cpp
         TestRendererAllocatedIds.cpp
         TestRendererAttentionClaims.cpp
