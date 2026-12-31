@@ -145,6 +145,11 @@ fn total_frame_count(blocks: &[DecodedBlock]) -> usize {
     blocks.iter().map(|block| block.frame_count).sum()
 }
 
+fn priming_frames(stream: &CodedStream) -> usize {
+    let first = &stream.samples[0];
+    (first.presented_start_timestamp() - first.presentation_timestamp()).to_time_units(1, 48000) as usize
+}
+
 pub fn decodes_aac_lc(platform: PlatformAACDecoder) {
     let stream = read_coded_stream("./aac_lc_in_matroska.mka");
     let mut decoder = platform.create_decoder(&stream.track);
@@ -157,8 +162,15 @@ pub fn decodes_aac_lc(platform: PlatformAACDecoder) {
             SampleSpecification::new(48_000, ChannelMap::stereo())
         );
     }
-    expect_contiguous_output(&blocks, stream.samples[0].presentation_timestamp());
-    assert_eq!(total_frame_count(&blocks), stream.samples.len() * 1024);
+    expect_contiguous_output(&blocks, stream.samples[0].presented_start_timestamp());
+    assert_eq!(
+        total_frame_count(&blocks),
+        stream.samples.len() * 1024 - priming_frames(&stream)
+    );
+}
+
+    expect_contiguous_output(&blocks, Duration::zero());
+    assert_eq!(total_frame_count(&blocks), 2205);
 }
 
 pub fn discarded_output_is_dropped(platform: PlatformAACDecoder) {
@@ -166,20 +178,16 @@ pub fn discarded_output_is_dropped(platform: PlatformAACDecoder) {
     let mut baseline_decoder = platform.create_decoder(&stream.track);
     let baseline_blocks = decode_entire_stream(&mut *baseline_decoder, &stream, None);
 
-    // Trim the stream as appending it with an append window would: the presented span of the first and last frames
-    // shrinks, and the output outside of it is discarded.
     let sample_rate = baseline_blocks[0].sample_specification.sample_rate();
     const LEADING_FRAME_COUNT: i64 = 100;
     const TRAILING_FRAME_COUNT: i64 = 300;
     let leading_discard = Duration::from_time_units(LEADING_FRAME_COUNT, 1, sample_rate);
     let trailing_discard = Duration::from_time_units(TRAILING_FRAME_COUNT, 1, sample_rate);
-    let first_sample = &mut stream.samples[0];
-    first_sample.set_leading_discard(leading_discard);
-    first_sample.set_presentation_timestamp(first_sample.presentation_timestamp() + leading_discard);
-    first_sample.set_duration(first_sample.duration() - leading_discard);
-    let last_sample = stream.samples.last_mut().unwrap();
-    last_sample.set_trailing_discard(trailing_discard);
-    last_sample.set_duration(last_sample.duration() - trailing_discard);
+    let start = baseline_blocks[0].start + leading_discard;
+    let end = baseline_blocks.last().unwrap().end - trailing_discard;
+    for sample in &mut stream.samples {
+        sample.constrain_output(start..end);
+    }
 
     let mut decoder = platform.create_decoder(&stream.track);
     let blocks = decode_entire_stream(&mut *decoder, &stream, None);
@@ -204,8 +212,11 @@ pub fn he_aac_output_stays_contiguous_across_the_frames_that_sbr_delays(platform
             SampleSpecification::new(48_000, ChannelMap::stereo())
         );
     }
-    expect_contiguous_output(&blocks, stream.samples[0].presentation_timestamp());
-    assert_eq!(total_frame_count(&blocks), stream.samples.len() * 2048);
+    expect_contiguous_output(&blocks, stream.samples[0].presented_start_timestamp());
+    assert_eq!(
+        total_frame_count(&blocks),
+        stream.samples.len() * 2048 - priming_frames(&stream)
+    );
 }
 
 pub fn flushing_restarts_output_at_the_next_packet(platform: PlatformAACDecoder) {
@@ -258,7 +269,9 @@ pub fn a_new_configuration_takes_over_once_the_previous_output_is_written(platfo
 
     let mut lc_sample = lc_stream.samples[0].clone();
     assert!(lc_sample.new_codec_configuration().is_some());
-    lc_sample.set_presentation_timestamp(he_aac_stream.samples[HE_AAC_SAMPLE_COUNT].presentation_timestamp());
+    lc_sample.offset_timestamps(
+        he_aac_stream.samples[HE_AAC_SAMPLE_COUNT].presentation_timestamp() - lc_sample.presentation_timestamp(),
+    );
     decoder.receive_coded_data(&lc_sample).unwrap();
     assert_eq!(
         write_available_blocks(&mut *decoder, &mut blocks, None),
@@ -273,8 +286,11 @@ pub fn a_new_configuration_takes_over_once_the_previous_output_is_written(platfo
     }
 
     // The frames that the HE-AAC decoder delayed are written before the LC decoder's first packet.
-    expect_contiguous_output(&blocks, he_aac_stream.samples[0].presentation_timestamp());
-    assert_eq!(total_frame_count(&blocks), (HE_AAC_SAMPLE_COUNT * 2048) + 1024);
+    expect_contiguous_output(&blocks, he_aac_stream.samples[0].presented_start_timestamp());
+    assert_eq!(
+        total_frame_count(&blocks),
+        (HE_AAC_SAMPLE_COUNT * 2048) + 1024 - priming_frames(&he_aac_stream)
+    );
 }
 
 pub fn surround_channels_are_written_in_the_order_of_their_channel_map(platform: PlatformAACDecoder) {

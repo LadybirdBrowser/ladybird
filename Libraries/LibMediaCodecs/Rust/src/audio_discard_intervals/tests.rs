@@ -30,19 +30,22 @@ pub(crate) fn numbered_pcm_frame(
         data[index * 2] = (sample & 0xff) as u8;
         data[(index * 2) + 1] = ((sample >> 8) & 0xff) as u8;
     }
-    let presentation_timestamp = decoded_start + leading_discard;
-    let duration = frames(FRAMES_PER_PACKET as i64) - leading_discard - trailing_discard;
+    let duration = frames(FRAMES_PER_PACKET as i64);
     let mut frame = CodedFrame::new(
         CodecID::S16LE,
-        presentation_timestamp,
-        presentation_timestamp,
+        decoded_start,
+        decoded_start,
         duration,
         FrameFlags::Keyframe,
         data.into_boxed_slice(),
         None,
     );
-    frame.set_leading_discard(leading_discard);
-    frame.set_trailing_discard(trailing_discard);
+    let end = if trailing_discard > Duration::zero() {
+        decoded_start + duration - trailing_discard
+    } else {
+        Duration::max()
+    };
+    frame.constrain_output(decoded_start + leading_discard..end);
     frame
 }
 
@@ -57,9 +60,24 @@ fn block_at(start: Duration, frame_count: usize) -> Box<AudioBlock> {
 }
 
 #[test]
+fn only_an_explicit_output_limit_discards_samples_past_the_coded_duration() {
+    let mut frame = numbered_pcm_frame(0, Duration::zero(), Duration::zero(), Duration::zero());
+    let mut intervals = AudioDiscardIntervals::default();
+    intervals.add_intervals_for_frame(&frame);
+    assert!(!intervals.should_discard(&block_at(frame.duration(), 100)));
+
+    frame.constrain_output(Duration::zero()..frame.duration());
+    intervals.add_intervals_for_frame(&frame);
+    intervals.add_intervals_for_frame(&numbered_pcm_frame(0, frames(900), Duration::zero(), Duration::zero()));
+    assert!(intervals.should_discard(&block_at(frames(800), 100)));
+    assert!(!intervals.should_discard(&block_at(frames(900), 100)));
+}
+
+#[test]
 fn blocks_are_limited_to_end_at_discard_boundaries() {
     let mut intervals = AudioDiscardIntervals::default();
     intervals.add_intervals_for_frame(&numbered_pcm_frame(0, Duration::zero(), frames(200), frames(100)));
+    intervals.add_intervals_for_frame(&numbered_pcm_frame(0, frames(800), Duration::zero(), Duration::zero()));
 
     // The leading discard ends 200 frames in, and the trailing discard starts 100 frames before the frame's end.
     assert_eq!(
@@ -85,6 +103,7 @@ fn blocks_are_limited_to_end_at_discard_boundaries() {
 fn blocks_inside_discarded_intervals_are_discarded() {
     let mut intervals = AudioDiscardIntervals::default();
     intervals.add_intervals_for_frame(&numbered_pcm_frame(0, Duration::zero(), frames(200), frames(100)));
+    intervals.add_intervals_for_frame(&numbered_pcm_frame(0, frames(800), Duration::zero(), Duration::zero()));
 
     assert!(intervals.should_discard(&block_at(Duration::zero(), 200)));
     assert!(!intervals.should_discard(&block_at(frames(200), 500)));

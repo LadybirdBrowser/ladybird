@@ -318,8 +318,8 @@ impl SourceBufferDemuxer {
             for run in &data.runs {
                 for frame in &run.frames {
                     frame_intervals.push(Range {
-                        start: frame.presentation_timestamp(),
-                        end: frame.presentation_timestamp() + frame.duration(),
+                        start: frame.presented_start_timestamp(),
+                        end: frame.presented_end_timestamp(),
                     });
                 }
             }
@@ -415,8 +415,8 @@ impl SourceBufferDemuxer {
     }
 
     fn extend_run_bounds_for_frame(run: &mut FrameRun, frame: &CodedFrame) {
-        let start = frame.presentation_timestamp();
-        let end = start + frame.duration();
+        let start = frame.presented_start_timestamp();
+        let end = frame.presented_end_timestamp();
         if run.frames.is_empty() {
             run.presentation_start = start;
             run.highest_presentation_start = start;
@@ -430,12 +430,12 @@ impl SourceBufferDemuxer {
 
     fn recalculate_run_bounds(run: &mut FrameRun) {
         assert!(!run.frames.is_empty());
-        run.presentation_start = run.frames[0].presentation_timestamp();
+        run.presentation_start = run.frames[0].presented_start_timestamp();
         run.highest_presentation_start = run.presentation_start;
         run.presentation_end = run.presentation_start;
         for frame in &run.frames {
-            let start = frame.presentation_timestamp();
-            let end = start + frame.duration();
+            let start = frame.presented_start_timestamp();
+            let end = frame.presented_end_timestamp();
             run.presentation_start = min(run.presentation_start, start);
             run.highest_presentation_start = max(run.highest_presentation_start, start);
             run.presentation_end = max(run.presentation_end, end);
@@ -504,10 +504,10 @@ impl SourceBufferDemuxer {
             return;
         }
 
-        Self::count_frame_duration(data, frame.duration());
+        Self::count_frame_duration(data, frame.presented_duration());
         data.frame_intervals_to_add_to_ranges.push(Range {
-            start: frame.presentation_timestamp(),
-            end: frame.presentation_timestamp() + frame.duration(),
+            start: frame.presented_start_timestamp(),
+            end: frame.presented_end_timestamp(),
         });
 
         if let Some(run_index) = run_to_continue {
@@ -546,7 +546,7 @@ impl SourceBufferDemuxer {
 
     // Delivery is in decode order, so a reordered frame's presentation can end after that of a later delivered frame.
     fn note_delivered_frame(data: &mut TrackData, frame: &CodedFrame) {
-        let end = frame.presentation_timestamp() + frame.duration();
+        let end = frame.presented_end_timestamp();
         if data
             .highest_delivered_presentation_end
             .is_none_or(|highest_end| end > highest_end)
@@ -691,15 +691,15 @@ impl SourceBufferDemuxer {
                 break;
             }
             if let Some(highest_delivered_presentation_end) = data.highest_delivered_presentation_end
-                && frame.presentation_timestamp() < highest_delivered_presentation_end
+                && frame.presented_start_timestamp() < highest_delivered_presentation_end
             {
                 frame_intervals_to_invalidate.push(Range {
-                    start: frame.presentation_timestamp(),
-                    end: frame.presentation_timestamp() + frame.duration(),
+                    start: frame.presented_start_timestamp(),
+                    end: frame.presented_end_timestamp(),
                 });
             }
             bytes = bytes.wrapping_add(buffered_byte_count(frame));
-            if frame.duration() == data.maximum_frame_duration {
+            if frame.presented_duration() == data.maximum_frame_duration {
                 removed_frames_with_the_maximum_duration = removed_frames_with_the_maximum_duration.wrapping_add(1);
             }
             frame_count = frame_count.wrapping_add(1);
@@ -817,7 +817,7 @@ impl SourceBufferDemuxer {
             let mut first_index = None;
             let mut last_index: usize = 0;
             for (index, frame) in run.frames.iter().enumerate() {
-                let timestamp = frame.presentation_timestamp();
+                let timestamp = frame.presented_start_timestamp();
                 if timestamp < start || timestamp >= end {
                     continue;
                 }
@@ -835,7 +835,7 @@ impl SourceBufferDemuxer {
                     break;
                 }
                 if last_decode_timestamp == Some(frame.decode_timestamp()) {
-                    removed_frame_presentation_timestamp = Some(frame.presentation_timestamp());
+                    removed_frame_presentation_timestamp = Some(frame.presented_start_timestamp());
                 }
             }
 
@@ -962,7 +962,7 @@ impl SourceBufferDemuxer {
                 let mut group_bytes: usize = 0;
                 let mut group_configuration_size = None;
                 for frame in &frames[group_start..group_end] {
-                    if frame.presentation_timestamp() >= protected_start {
+                    if frame.presented_start_timestamp() >= protected_start {
                         return;
                     }
                     group_bytes = group_bytes.wrapping_add(buffered_byte_count(frame));
@@ -983,7 +983,7 @@ impl SourceBufferDemuxer {
                 if group_end < frames.len() && frames[group_end].new_codec_configuration().is_none() {
                     freed_bytes = freed_bytes.wrapping_sub(last_evicted_configuration_size);
                 }
-                if callback(frames[group_start].presentation_timestamp(), freed_bytes).is_break() {
+                if callback(frames[group_start].presented_start_timestamp(), freed_bytes).is_break() {
                     return;
                 }
                 group_start = group_end;
@@ -1089,12 +1089,12 @@ impl SourceBufferDemuxer {
             }
             let frames = &data.runs[run_index].frames;
             for frame in frames.iter().rev() {
-                if frame.presentation_timestamp() <= protected_end {
+                if frame.presented_start_timestamp() <= protected_end {
                     return evictable_frames;
                 }
                 let byte_count = buffered_byte_count(frame);
                 evictable_frames.push(LatestEvictableFrame {
-                    presentation_timestamp: frame.presentation_timestamp(),
+                    presentation_timestamp: frame.presented_start_timestamp(),
                     decode_timestamp: frame.decode_timestamp(),
                     byte_count,
                 });
@@ -1186,7 +1186,7 @@ impl SourceBufferDemuxer {
             let runs = mem::take(&mut data.runs);
             for run in &runs {
                 for frame in &run.frames {
-                    Self::count_frame_duration(data, frame.duration());
+                    Self::count_frame_duration(data, frame.presented_duration());
                 }
             }
             data.runs = runs;
@@ -1241,7 +1241,7 @@ impl SourceBufferDemuxer {
 
         // Frames up to the anchor are reordered frames, or the ones that a seek's target is decoded from.
         let anchor = data.read_anchor.unwrap();
-        if frame.presentation_timestamp() <= anchor {
+        if frame.presented_start_timestamp() <= anchor {
             return true;
         }
 
@@ -1255,7 +1255,7 @@ impl SourceBufferDemuxer {
         {
             return false;
         }
-        frame.presentation_timestamp() < range.end
+        frame.presented_start_timestamp() < range.end
     }
 
     fn continue_into_next_run_while_locked(data: &TrackData, cursor: &mut Cursor) -> bool {
@@ -1377,7 +1377,7 @@ impl SourceBufferDemuxer {
 
         let run_index = data.cursor.run;
         let frame_index = data.cursor.frame;
-        let stored_presentation_timestamp = data.runs[run_index].frames[frame_index].presentation_timestamp();
+        let stored_presentation_timestamp = data.runs[run_index].frames[frame_index].presented_start_timestamp();
         if data
             .read_anchor
             .is_none_or(|read_anchor| stored_presentation_timestamp > read_anchor)
@@ -1410,7 +1410,7 @@ impl SourceBufferDemuxer {
                 if let Some(alpha_data) = stored_frame.alpha_data() {
                     frame.set_alpha_data(Box::from(alpha_data));
                 }
-                data.cursor.presentation_timestamp = Some(frame.presentation_timestamp());
+                data.cursor.presentation_timestamp = Some(frame.presented_start_timestamp());
                 Self::note_delivered_frame(data, &frame);
                 data.cursor.frame = data.cursor.frame.wrapping_add(1);
                 return Ok(frame);
@@ -1420,7 +1420,7 @@ impl SourceBufferDemuxer {
         }
 
         let stored_frame = data.runs[run_index].frames[frame_index].clone();
-        data.cursor.presentation_timestamp = Some(stored_frame.presentation_timestamp());
+        data.cursor.presentation_timestamp = Some(stored_frame.presented_start_timestamp());
         Self::note_delivered_frame(data, &stored_frame);
         data.cursor.frame = data.cursor.frame.wrapping_add(1);
         Ok(stored_frame)
@@ -1435,7 +1435,7 @@ impl SourceBufferDemuxer {
                 if !frame.is_keyframe() {
                     continue;
                 }
-                let timestamp = frame.presentation_timestamp();
+                let timestamp = frame.presented_start_timestamp();
                 if mode == SeekMode::FastBefore {
                     if timestamp <= target && best_timestamp.is_none_or(|best_timestamp| timestamp > best_timestamp) {
                         best_timestamp = Some(timestamp);
@@ -1465,17 +1465,17 @@ impl SourceBufferDemuxer {
         assert!(run.frames[0].is_keyframe());
         let mut keyframe_index: usize = 0;
         for (index, frame) in run.frames.iter().enumerate().skip(1) {
-            if !frame.is_keyframe() || frame.presentation_timestamp() > timestamp {
+            if !frame.is_keyframe() || frame.presented_start_timestamp() > timestamp {
                 continue;
             }
-            if frame.presentation_timestamp() >= run.frames[keyframe_index].presentation_timestamp() {
+            if frame.presented_start_timestamp() >= run.frames[keyframe_index].presented_start_timestamp() {
                 keyframe_index = index;
             }
         }
 
         cursor.run = run_index;
         cursor.frame = keyframe_index;
-        cursor.presentation_timestamp = Some(run.frames[cursor.frame].presentation_timestamp());
+        cursor.presentation_timestamp = Some(run.frames[cursor.frame].presented_start_timestamp());
         cursor.continuity = CursorContinuity::Jumped;
         true
     }

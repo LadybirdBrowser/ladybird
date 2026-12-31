@@ -1111,30 +1111,23 @@ fn queue_packets(status: &mut TrackStatus, header: &PageHeader, mut packets: Vec
             end_time = identification.time_of_units(ends[i].wrapping_sub(trailing_trim_units));
         }
 
-        // Audio before the start of the stream is decoded but not played. Opus decoders drop the pre-skip themselves,
-        // as they do for Matroska, so for Opus it is only left out of the frame's time.
-        let mut presentation_time = start_time;
-        let mut presentation_end_time = end_time;
-        let mut leading_discard = Duration::zero();
-        if identification.r#type == TrackType::Audio && start_time < Duration::zero() {
-            presentation_time = Duration::zero();
-            presentation_end_time = end_time.max(Duration::zero());
-            if identification.codec_id != CodecID::Opus {
-                leading_discard = end_time.min(Duration::zero()) - start_time;
-            }
-        }
-
         let mut frame = CodedFrame::new(
             identification.codec_id,
-            status.link_start_offset + presentation_time,
-            status.link_start_offset + presentation_time,
-            presentation_end_time - presentation_time,
+            status.link_start_offset + start_time,
+            status.link_start_offset + start_time,
+            full_end_time - start_time,
             flags,
             packet,
             None,
         );
-        frame.set_leading_discard(leading_discard);
-        frame.set_trailing_discard(full_end_time - end_time);
+        if identification.r#type == TrackType::Audio {
+            let end = if end_time < full_end_time {
+                status.link_start_offset + end_time
+            } else {
+                Duration::max()
+            };
+            frame.constrain_output(status.link_start_offset..end);
+        }
         status.ready_frames.push_back(frame);
     }
 }

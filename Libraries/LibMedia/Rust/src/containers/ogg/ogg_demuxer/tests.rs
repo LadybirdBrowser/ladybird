@@ -418,10 +418,9 @@ fn demuxer_leaves_opus_pre_skip_out_and_trims_the_last_packet() {
     let frames = read_every_frame(&mut *reader);
     assert!(!frames.is_empty());
     assert!(frames.first().unwrap().new_codec_configuration().is_some());
-    assert_eq!(frames.first().unwrap().presentation_timestamp(), Duration::zero());
-    assert_eq!(frames.first().unwrap().leading_discard(), Duration::zero());
+    assert_eq!(frames.first().unwrap().presented_start_timestamp(), Duration::zero());
     assert_eq!(
-        frames.first().unwrap().duration(),
+        frames.first().unwrap().presented_duration(),
         time_of_sample(960 - OPUS_PRE_SKIP, 48000)
     );
 
@@ -434,11 +433,8 @@ fn demuxer_leaves_opus_pre_skip_out_and_trims_the_last_packet() {
         assert!(frames[i].new_codec_configuration().is_none());
     }
     let last = frames.last().unwrap();
-    assert!(last.trailing_discard() > Duration::zero());
-    assert_eq!(
-        last.presentation_timestamp() + last.duration(),
-        time_of_sample(OPUS_SAMPLE_COUNT, 48000)
-    );
+    assert!(last.presented_duration() < last.duration());
+    assert_eq!(last.presented_end_timestamp(), time_of_sample(OPUS_SAMPLE_COUNT, 48000));
 }
 
 #[test]
@@ -511,7 +507,7 @@ fn demuxer_places_the_last_opus_page_after_a_page_within_the_pre_skip() {
     let frames = read_every_frame(&mut *reader);
     let timing: Vec<(Duration, Duration)> = frames
         .iter()
-        .map(|frame| (frame.presentation_timestamp(), frame.duration()))
+        .map(|frame| (frame.presented_start_timestamp(), frame.presented_duration()))
         .collect();
     assert_eq!(
         timing,
@@ -585,7 +581,7 @@ fn demuxer_seeks_audio_before_the_target() {
             .seek_to_most_recent_keyframe(target, DemuxerSeekOptions::None)
             .unwrap();
         let frame = reader.get_next_sample_for_track().unwrap();
-        let start = frame.presentation_timestamp() - frame.leading_discard();
+        let start = frame.presentation_timestamp();
         assert!(start <= target - Duration::from_milliseconds(80) || start <= Duration::zero());
         assert!(start >= target - Duration::from_milliseconds(1_100));
     }
@@ -610,12 +606,12 @@ fn demuxer_plays_through_a_chained_file() {
     assert!(first_vorbis_frame.new_codec_configuration().is_some());
     // The second link starts where the first ends.
     let first_link_end = time_of_sample(OPUS_SAMPLE_COUNT, 48000);
-    assert!(first_vorbis_frame.presentation_timestamp() >= first_link_end);
-    assert!(first_vorbis_frame.presentation_timestamp() <= first_link_end + Duration::from_milliseconds(50));
+    assert!(first_vorbis_frame.presented_start_timestamp() >= first_link_end);
+    assert!(first_vorbis_frame.presented_start_timestamp() <= first_link_end + Duration::from_milliseconds(50));
     for i in 1..frames.len() {
-        assert!(frames[i].presentation_timestamp() >= frames[i - 1].presentation_timestamp());
+        assert!(frames[i].presented_start_timestamp() >= frames[i - 1].presented_start_timestamp());
     }
-    let end = frames.last().unwrap().presentation_timestamp() + frames.last().unwrap().duration();
+    let end = frames.last().unwrap().presented_end_timestamp();
     assert_eq!(end, first_link_end + Duration::from_seconds(1));
 }
 

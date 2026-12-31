@@ -598,8 +598,8 @@ impl AudioDecoder for WindowsMediaFoundationAudioDecoder {
         };
         let sample = create_input_sample(
             coded_frame.data(),
-            coded_frame.decoded_start_timestamp(),
-            coded_frame.duration() + coded_frame.leading_discard() + coded_frame.trailing_discard(),
+            coded_frame.presentation_timestamp(),
+            coded_frame.duration(),
         )?;
         if transform.next_input_is_discontinuous {
             // SAFETY: `sample` holds a reference to the sample, and the key is a constant.
@@ -610,7 +610,7 @@ impl AudioDecoder for WindowsMediaFoundationAudioDecoder {
         libmedia_rust::decoder_try_alloc!(transform.pending_coded_frame_timestamps.try_reserve(1));
         transform
             .pending_coded_frame_timestamps
-            .push_back(coded_frame.decoded_start_timestamp());
+            .push_back(coded_frame.presentation_timestamp());
         self.discard_intervals.add_intervals_for_frame(coded_frame);
         Ok(())
     }

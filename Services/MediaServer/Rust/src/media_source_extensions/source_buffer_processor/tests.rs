@@ -48,6 +48,36 @@ fn highest_buffered_video_presentation_timestamp(processor: &SourceBufferProcess
 }
 
 #[test]
+fn audio_append_window_trims_both_ends_after_the_timestamp_offset() {
+    use libmedia_rust::demuxer::DemuxerSeekOptions;
+
+    let _decoders = install_test_decoders();
+    let (mut processor, append_error_count) = webm_source_buffer_processor();
+    let mut data = vp9_in_webm_initialization_segment_without_a_default_duration();
+    append_cluster_of_blocks(&mut data, 0, &[(2, 0), (1, 0)]);
+    let start = Duration::from_seconds(1);
+    // The Opus packet starts 6.5 ms before the cluster timestamp.
+    processor.timestamp_offset = start + Duration::from_nanoseconds(6_500_000);
+    processor.append_window_start = start + Duration::from_milliseconds(2);
+    processor.append_window_end = start + Duration::from_milliseconds(9);
+    append(&mut processor, data);
+
+    assert_eq!(append_error_count.get(), 0);
+    let buffer = &processor.track_buffers[&2];
+    let demuxer = buffer.demuxer();
+    demuxer.set_reached_end_of_stream();
+    demuxer
+        .seek_to_most_recent_keyframe(buffer.track(), processor.append_window_start, DemuxerSeekOptions::None)
+        .unwrap();
+    let frame = demuxer.get_next_sample_for_track(buffer.track()).unwrap();
+    assert_eq!(frame.presentation_timestamp(), start);
+    assert_eq!(frame.duration(), Duration::from_milliseconds(10));
+    assert_eq!(frame.presented_start_timestamp(), processor.append_window_start);
+    assert_eq!(frame.presented_end_timestamp(), processor.append_window_end);
+    assert_eq!(frame.presented_duration(), Duration::from_milliseconds(7));
+}
+
+#[test]
 fn the_last_frame_of_a_cluster_keeps_the_timestamp_offset_it_was_appended_with() {
     let _decoders = install_test_decoders();
     let (mut processor, append_error_count) = webm_source_buffer_processor();
