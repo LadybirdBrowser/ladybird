@@ -92,21 +92,6 @@ define_object_class!(ArrayPrototype, extends: [Array, Object], methods: {
     ..ARRAY_OBJECT_METHODS
 });
 
-/// The element at `index` of an object whose indexed storage nothing intercepts, if it has one there. Holes and
-/// elements of dictionary storage, which may be accessors, are left to a [[Get]].
-fn own_plain_indexed_element(object: &Object, index: u64) -> Option<Value> {
-    if object.may_interfere_with_indexed_property_access() {
-        return None;
-    }
-    if !matches!(
-        object.indexed_storage_kind(),
-        IndexedStorageKind::Packed | IndexedStorageKind::Holey
-    ) {
-        return None;
-    }
-    Some(object.indexed_get(u32::try_from(index).ok()?)?.value)
-}
-
 fn property_key(index: u64) -> PropertyKey {
     PropertyKey::from_number(index)
 }
@@ -297,11 +282,10 @@ impl ArrayPrototype {
         // OPTIMIZATION: Reserve once for ordinary arrays and primitive arguments.
         //               A species constructor could have returned one of the inputs.
         if let ArraySpeciesResult::Fresh(result_array) = result
-            && let Some(array) = this_object.downcast::<Array>()
-            && can_spread_in_concat(vm, &array, &concat_spreadable_key)
+            && can_spread_in_concat(vm, &this_object, &concat_spreadable_key)
         {
             let mut all_fast_path_arguments = true;
-            let mut total_length = u64::from(array.indexed_array_like_size());
+            let mut total_length = u64::from(this_object.indexed_array_like_size());
             for i in 0..vm.argument_count() {
                 let arg = vm.argument(i);
                 if !arg.is_object() {
@@ -309,11 +293,8 @@ impl ArrayPrototype {
                     continue;
                 }
 
-                let Some(argument_array) = arg
-                    .as_object()
-                    .downcast::<Array>()
-                    .filter(|argument_array| can_spread_in_concat(vm, argument_array, &concat_spreadable_key))
-                else {
+                let argument_array = arg.as_object();
+                if !can_spread_in_concat(vm, &argument_array, &concat_spreadable_key) {
                     all_fast_path_arguments = false;
                     break;
                 };
@@ -322,7 +303,7 @@ impl ArrayPrototype {
 
             if all_fast_path_arguments && total_length <= u64::from(value_storage::MAX_CAPACITY) {
                 result_array.reserve_packed_elements(total_length as u32);
-                result_array.indexed_append_dense_elements_of(&array);
+                result_array.indexed_append_dense_elements_of(&this_object);
                 for argument_index in 0..vm.argument_count() {
                     let arg = vm.argument(argument_index);
                     if arg.is_object() {
@@ -421,11 +402,10 @@ impl ArrayPrototype {
 
         // OPTIMIZATION: Once the arguments have been converted, copying a hole deletes the
         //               destination element when neither range can observe inherited properties.
-        if let Some(array) = this_object.downcast::<Array>()
-            && can_write_array_elements_directly(&array)
-            && from.max(to) + count <= u64::from(array.indexed_packed_element_count())
+        if can_write_array_elements_directly(&this_object)
+            && from.max(to) + count <= u64::from(this_object.indexed_packed_element_count())
         {
-            array.copy_indexed_elements_within(from as u32..(from + count) as u32, to as u32);
+            this_object.copy_indexed_elements_within(from as u32..(from + count) as u32, to as u32);
             return Ok(Value::from_object(this_object));
         }
 
@@ -486,13 +466,12 @@ impl ArrayPrototype {
         //     we allocate up front for it to 128 MiB of values.
         const MAX_FILL_CAPACITY: u64 = 1 << 24;
         if from < to
-            && let Some(array) = this_object.downcast::<Array>()
-            && u64::from(array.indexed_array_like_size()) == length
-            && can_write_array_elements_directly(&array)
-            && (to <= u64::from(array.indexed_packed_element_count())
+            && u64::from(this_object.indexed_array_like_size()) == length
+            && can_write_array_elements_directly(&this_object)
+            && (to <= u64::from(this_object.indexed_packed_element_count())
                 || (from == 0 && to == length && length <= MAX_FILL_CAPACITY))
         {
-            array.fill_indexed_elements(from as u32..to as u32, vm.argument(0));
+            this_object.fill_indexed_elements(from as u32..to as u32, vm.argument(0));
             return Ok(Value::from_object(this_object));
         }
 
@@ -533,9 +512,7 @@ impl ArrayPrototype {
             return Ok(Value::FALSE);
         };
         let value_to_find = vm.argument(0);
-        if let Some(array) = this_object.downcast::<Array>()
-            && let Some(result) = ArraySearch::Includes.try_search(&array, length, value_to_find, from_index)
-        {
+        if let Some(result) = ArraySearch::Includes.try_search(&this_object, length, value_to_find, from_index) {
             return Ok(result);
         }
         if let Some(index) = host_object_index_of(this_object, length, value_to_find, from_index) {
@@ -578,9 +555,7 @@ impl ArrayPrototype {
             return Ok(Value::from_i32(-1));
         };
 
-        if let Some(array) = object.downcast::<Array>()
-            && let Some(result) = ArraySearch::IndexOf.try_search(&array, length, search_element, k)
-        {
+        if let Some(result) = ArraySearch::IndexOf.try_search(&object, length, search_element, k) {
             return Ok(result);
         }
         if let Some(index) = host_object_index_of(object, length, search_element, k) {
@@ -656,12 +631,7 @@ impl ArrayPrototype {
             }
 
             // b. Let element be ? Get(obj, ! ToString(𝔽(k))).
-            // OPTIMIZATION: Read the elements of objects whose indexed storage nothing intercepts directly. Converting
-            //               an element may run code that changes the object, so this is checked for every element.
-            let element = match own_plain_indexed_element(&this_object, k) {
-                Some(element) => element,
-                None => iterated_array_like_element(vm, &this_object, k)?,
-            };
+            let element = iterated_array_like_element(vm, &this_object, k)?;
 
             // c. If element is neither undefined nor null, then
             if !element.is_nullish() {
@@ -755,8 +725,7 @@ impl ArrayPrototype {
         }
 
         if k >= 0
-            && let Some(array) = object.downcast::<Array>()
-            && let Some(result) = ArraySearch::LastIndexOf.try_search(&array, length, search_element, k as u64)
+            && let Some(result) = ArraySearch::LastIndexOf.try_search(&object, length, search_element, k as u64)
         {
             return Ok(result);
         }
@@ -791,14 +760,11 @@ impl ArrayPrototype {
         let this_object = vm.this_value().to_object(vm)?;
 
         // OPTIMIZATION: A hole at the end reads as undefined when there is no inherited element.
-        if let Some(array) = this_object.downcast::<Array>()
-            && array.is_simple_dense_array()
-            && array.length_is_writable()
-        {
-            if array.indexed_array_like_size() == 0 {
+        if this_object.is_simple_dense_array() && this_object.has_writable_array_length() {
+            if this_object.indexed_array_like_size() == 0 {
                 return Ok(Value::UNDEFINED);
             }
-            let last = array.indexed_take_last();
+            let last = this_object.indexed_take_last();
             if last.value.is_empty() {
                 return Ok(Value::UNDEFINED);
             }
@@ -821,21 +787,19 @@ impl ArrayPrototype {
     fn push(vm: &Vm) -> ThrowCompletionOr<Value> {
         let this_object = vm.this_value().to_object(vm)?;
 
-        if let Some(array) = this_object.downcast::<Array>()
-            && has_unobservable_element_writes(&array)
-        {
+        if has_unobservable_element_writes(&this_object) {
             let arguments = vm.running_execution_context_ref().arguments();
             // OPTIMIZATION: A first push of several values can allocate their storage in one go,
             //               just like the Array constructor. For a single value indexed_append()
             //               leaves room for the next one.
-            if array.indexed_storage_kind() == IndexedStorageKind::None && arguments.len() > 1 {
-                array.set_indexed_property_elements_from(arguments.iter().map(core::cell::Cell::get));
+            if this_object.indexed_storage_kind() == IndexedStorageKind::None && arguments.len() > 1 {
+                this_object.set_indexed_property_elements_from(arguments.iter().map(core::cell::Cell::get));
             } else {
                 for argument in arguments {
-                    array.indexed_append(argument.get(), DEFAULT_ATTRIBUTES);
+                    this_object.indexed_append(argument.get(), DEFAULT_ATTRIBUTES);
                 }
             }
-            return Ok(Value::from_f64(f64::from(array.indexed_array_like_size())));
+            return Ok(Value::from_f64(f64::from(this_object.indexed_array_like_size())));
         }
 
         let length = length_of_array_like(vm, &this_object)?;
@@ -945,9 +909,9 @@ impl ArrayPrototype {
         // OPTIMIZATION: A species constructor could return the source or supply existing
         //               elements that holes must leave alone. Only replace fresh storage.
         if let ArraySpeciesResult::Fresh(result_array) = result
-            && let Some(array) = simple_dense_array(this_object, initial_length)
+            && this_object.is_simple_dense_array_of_length(initial_length)
         {
-            result_array.set_dense_slice(&array, actual_start as u32, count as u32);
+            result_array.set_dense_slice(&this_object, actual_start as u32, count as u32);
             return Ok(Value::from_object(result_array));
         }
 
@@ -1005,15 +969,14 @@ impl ArrayPrototype {
 
         // NB: The comparator can change the receiver. Only write holes back
         //     if the storage still permits them.
-        if let Some(array) = object.downcast::<Array>()
-            && u64::from(array.indexed_array_like_size()) == length
-            && can_write_array_elements_directly(&array)
-            && item_count <= u64::from(array.indexed_packed_element_count())
-            && (item_count == length || array.indexed_storage_kind() == IndexedStorageKind::Holey)
+        if u64::from(object.indexed_array_like_size()) == length
+            && can_write_array_elements_directly(&object)
+            && item_count <= u64::from(object.indexed_packed_element_count())
+            && (item_count == length || object.indexed_storage_kind() == IndexedStorageKind::Holey)
         {
             // SAFETY: Copying the values runs no code and collects no garbage.
             unsafe {
-                array.change_indexed_dense_elements(|elements| {
+                object.change_indexed_dense_elements(|elements| {
                     let (prefix, rest) = elements.split_at_mut(item_count as usize);
                     prefix.copy_from_slice(&sorted_list.values());
                     rest.fill(Value::EMPTY);
@@ -1108,16 +1071,19 @@ impl ArrayPrototype {
 
         // OPTIMIZATION: A fresh result cannot alias the source or contain existing elements.
         if let ArraySpeciesResult::Fresh(removed_array) = result
-            && let Some(array) = this_object.downcast::<Array>()
-            && u64::from(array.indexed_array_like_size()) == initial_length
+            && u64::from(this_object.indexed_array_like_size()) == initial_length
             && new_length <= u64::from(value_storage::MAX_CAPACITY)
-            && has_unobservable_element_writes(&array)
+            && has_unobservable_element_writes(&this_object)
         {
             let start = actual_start as u32;
             let delete_count = actual_delete_count as u32;
-            removed_array.set_dense_slice(&array, start, delete_count);
+            removed_array.set_dense_slice(&this_object, start, delete_count);
             let arguments = vm.running_execution_context_ref().arguments();
-            array.splice_indexed_elements(start, delete_count, arguments.iter().skip(2).map(core::cell::Cell::get));
+            this_object.splice_indexed_elements(
+                start,
+                delete_count,
+                arguments.iter().skip(2).map(core::cell::Cell::get),
+            );
             return Ok(Value::from_object(removed_array));
         }
 
@@ -1250,8 +1216,8 @@ impl ArrayPrototype {
 
         // OPTIMIZATION: With the builtin methods, a string's toLocaleString calls its
         //               toString and returns the string itself. Such arrays join normally.
-        if let Some(array) = simple_dense_array(this_object, length)
-            && can_join_for_locale_string(vm, &array)
+        if this_object.is_simple_dense_array_of_length(length)
+            && can_join_for_locale_string(vm, &this_object)
             && let Some(result) = join_elements_without_running_code(vm, this_object, length, separator)
         {
             return Ok(Value::from_utf16_string(vm, result));
@@ -1545,7 +1511,7 @@ impl ArraySpeciesResult {
 ///               (see `realm_watchpoints`), which changes the shapes of %Array.prototype% and %Array%.
 #[inline]
 pub(crate) fn array_species_create_is_array_create(vm: &Vm, realm: Gc<Realm>, original_array: &Object) -> bool {
-    original_array.is::<Array>()
+    original_array.is_array_exotic_object()
         && original_array.shape().prototype() == Some(realm.array_prototype())
         && original_array.shape().lookup(&NAMES.constructor).is_none()
         && realm_watchpoints::array_species_is_unchanged(vm, realm)
@@ -1637,8 +1603,7 @@ pub(crate) fn clamp_array_index(index: i32, length: u32) -> u32 {
 /// Slice a dense array when ArraySpeciesCreate is known to make a fresh array.
 /// The JIT passes i32::MAX for an omitted end, so longer arrays use the builtin.
 #[cfg(feature = "jit")]
-pub(crate) fn try_slice_array(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, start: i32, end: i32) -> Option<Value> {
-    let array = object.downcast::<Array>()?;
+pub(crate) fn try_slice_array(vm: &Vm, realm: Gc<Realm>, array: Gc<Object>, start: i32, end: i32) -> Option<Value> {
     // NB: Cheapest tests first. The initial array shape rules out an own constructor and gives the array the current
     //     realm's %Array.prototype%.
     let shape = realm.intrinsics().new_array_shape_if_created()?;
@@ -1662,18 +1627,15 @@ pub(crate) fn try_slice_array(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, sta
 
 /// Splice and unshift must not expose inherited properties or move unallocated slots.
 #[inline]
-pub(crate) fn has_unobservable_element_writes(array: &Array) -> bool {
-    !array.is_proxy_target()
-        && !array.may_interfere_with_indexed_property_access()
-        && array.indexed_storage_kind() != IndexedStorageKind::Dictionary
-        && !array.has_unallocated_holes()
-        && array.extensible()
-        && array.length_is_writable()
-        && array.default_prototype_chain_intact()
+pub(crate) fn has_unobservable_element_writes(array: &Object) -> bool {
+    array.can_create_array_elements() && !array.has_unallocated_holes() && array.default_array_prototype_chain_intact()
 }
 
-fn is_simple_packed_or_empty_array(array: &Array) -> bool {
-    if array.is_proxy_target() || array.may_interfere_with_indexed_property_access() {
+fn is_simple_packed_or_empty_array(array: &Object) -> bool {
+    if !array.is_array_exotic_object()
+        || array.is_array_proxy_target()
+        || array.may_interfere_with_indexed_property_access()
+    {
         return false;
     }
     match array.indexed_storage_kind() {
@@ -1684,11 +1646,11 @@ fn is_simple_packed_or_empty_array(array: &Array) -> bool {
 }
 
 /// Whether concat can copy the elements of `array` directly into its result.
-fn can_spread_in_concat(vm: &Vm, array: &Array, concat_spreadable_key: &PropertyKey) -> bool {
+fn can_spread_in_concat(vm: &Vm, array: &Object, concat_spreadable_key: &PropertyKey) -> bool {
     if !array.is_simple_dense_array() || array.has_unallocated_holes() {
         return false;
     }
-    let realm = array.realm();
+    let realm = array.shape().realm();
     let shape = array.shape();
     shape.prototype() == Some(realm.array_prototype())
         && realm_watchpoints::array_prototypes_have_no_is_concat_spreadable(vm, realm)
@@ -1704,9 +1666,15 @@ pub(crate) fn try_concat_arrays(vm: &Vm, receiver: Value, argument: Value) -> Op
     }
     let realm = vm.current_realm()?;
     let shape = realm.intrinsics().new_array_shape_if_created()?;
-    let packed = |array: &Gc<Array>| array.shape() == shape && is_simple_packed_or_empty_array(array);
-    let left = receiver.as_object().downcast::<Array>().filter(packed)?;
-    let right = argument.as_object().downcast::<Array>().filter(packed)?;
+    let left = receiver.as_object();
+    let right = argument.as_object();
+    if left.shape() != shape
+        || right.shape() != shape
+        || !is_simple_packed_or_empty_array(&left)
+        || !is_simple_packed_or_empty_array(&right)
+    {
+        return None;
+    }
     // NB: The builtin makes the arrays that are too long.
     let length = left
         .indexed_array_like_size()
@@ -1729,7 +1697,7 @@ pub(crate) fn try_concat_arrays(vm: &Vm, receiver: Value, argument: Value) -> Op
 
 /// Only allocate a full result buffer when the input already has storage for every index.
 fn is_fully_backed_array(object: Gc<Object>, length: u64) -> bool {
-    simple_dense_array(object, length).is_some_and(|array| !array.has_unallocated_holes())
+    object.is_simple_dense_array_of_length(length) && !object.has_unallocated_holes()
 }
 
 fn read_through_hole(value: Value) -> Value {
@@ -1793,21 +1761,6 @@ fn search_start(length: u64, n: f64) -> Option<u64> {
     (k < length).then_some(k)
 }
 
-/// The array that `object` is, if it is a simple packed array of `length` elements.
-// OPTIMIZATION: Simple packed arrays have an own data property for every index below their length, so HasProperty
-//               and Get cannot produce side effects or observe prototype indexed properties.
-fn simple_packed_array(object: Gc<Object>, length: u64) -> Option<Gc<Array>> {
-    let array = object.downcast::<Array>()?;
-    (array.is_simple_packed_array() && u64::from(array.indexed_array_like_size()) == length).then_some(array)
-}
-
-/// A dense array that still has the captured length after argument coercion. Packed elements
-/// hide inherited properties. With holes, the prototype chain must have no indexed properties.
-fn simple_dense_array(object: Gc<Object>, length: u64) -> Option<Gc<Array>> {
-    let array = object.downcast::<Array>()?;
-    (u64::from(array.indexed_array_like_size()) == length && array.is_simple_dense_array()).then_some(array)
-}
-
 /// Array.prototype.indexOf of a host object of `length` elements from `k` on, if it knows where it has the object
 /// `search_element`, or `None` for other objects and values.
 fn host_object_index_of(object: Gc<Object>, length: u64, search_element: Value, k: u64) -> Option<Value> {
@@ -1822,12 +1775,14 @@ fn host_object_index_of(object: Gc<Object>, length: u64, search_element: Value, 
 /// simple array, which runs no code, or `None` for other objects.
 #[cfg(feature = "jit")]
 pub(crate) fn try_search_array(
-    object: Gc<Object>,
+    array: Gc<Object>,
     search_element: Value,
     from_index: i32,
     includes: bool,
 ) -> Option<Value> {
-    let array = object.downcast::<Array>()?;
+    if !array.is_array_exotic_object() {
+        return None;
+    }
     let length = array.indexed_array_like_size();
     let from = clamp_array_index(from_index, length);
     if from == length {
@@ -1849,7 +1804,7 @@ fn join_builder(length: u64, separator: Utf16View) -> Utf16StringBuilder {
     Utf16StringBuilder::with_capacity(element_capacity + separator_capacity)
 }
 
-fn can_join_for_locale_string(vm: &Vm, array: &Array) -> bool {
+fn can_join_for_locale_string(vm: &Vm, array: &Object) -> bool {
     let is_string_or_empty = |value: &Value| value.is_string() || value.is_nullish() || value.is_empty();
     // SAFETY: Checking the value tags cannot mutate the array.
     if !unsafe { array.with_dense_elements(|values| values.iter().all(is_string_or_empty)) } {
@@ -1885,10 +1840,12 @@ fn join_elements_without_running_code(
     if length == 0 {
         return Some(Utf16String::default());
     }
-    let array = simple_dense_array(object, length)?;
+    if !object.is_simple_dense_array_of_length(length) {
+        return None;
+    }
     // SAFETY: Nothing below runs code or collects garbage (resolving a rope does not), so nothing writes the elements.
     unsafe {
-        array.with_dense_elements(|elements| {
+        object.with_dense_elements(|elements| {
             if elements.len() as u64 != length {
                 return None;
             }
@@ -1961,7 +1918,10 @@ fn join_elements_without_running_code(
 /// booleans, undefined, null or objects known to convert without running code, for an undefined or string separator,
 /// which runs no code, or `None` for other calls.
 pub(crate) fn try_join_array(vm: &Vm, object: Gc<Object>, separator: Value) -> Option<Value> {
-    let length = u64::from(object.downcast::<Array>()?.indexed_array_like_size());
+    if !object.is_array_exotic_object() {
+        return None;
+    }
+    let length = u64::from(object.indexed_array_like_size());
     let separator_string = separator.is_string().then(|| separator.as_string());
     let separator = match &separator_string {
         Some(string) => string.utf16_string_view(),
@@ -2009,10 +1969,12 @@ pub(crate) fn join_if_array_converts_to_it(
 //               elements sort in their storage, stable like the steps sort them, and each Set of the steps writes an
 //               element.
 fn sort_packed_strings(object: Gc<Object>, length: u64) -> Option<Value> {
-    let array = simple_packed_array(object, length)?;
+    if !object.is_simple_packed_array() || u64::from(object.indexed_array_like_size()) != length {
+        return None;
+    }
     // SAFETY: The check runs no code.
     let all_strings = unsafe {
-        array.with_dense_elements(|elements| {
+        object.with_dense_elements(|elements| {
             elements.len() as u64 == length && elements.iter().all(|element| element.is_string())
         })
     };
@@ -2021,7 +1983,7 @@ fn sort_packed_strings(object: Gc<Object>, length: u64) -> Option<Value> {
     }
     // SAFETY: Comparing strings runs no code and collects no garbage, see above.
     unsafe {
-        array.change_indexed_dense_elements(|elements| {
+        object.change_indexed_dense_elements(|elements| {
             // The tag of every element was checked above, and sorting
             // only rearranges those elements.
             elements.sort_by(|x, y| {
@@ -2036,8 +1998,7 @@ fn sort_packed_strings(object: Gc<Object>, length: u64) -> Option<Value> {
 /// Unshift `items` onto an array without invoking user code, or decline before changing anything. `items` must not
 /// come from the storage of the array.
 // OPTIMIZATION: Each Set of the steps writes an element, so the elements move as a whole.
-pub(crate) fn try_unshift_array(object: Gc<Object>, items: impl ExactSizeIterator<Item = Value>) -> Option<Value> {
-    let array = object.downcast::<Array>()?;
+pub(crate) fn try_unshift_array(array: Gc<Object>, items: impl ExactSizeIterator<Item = Value>) -> Option<Value> {
     if !has_unobservable_element_writes(&array) {
         return None;
     }
@@ -2054,20 +2015,18 @@ pub(crate) fn try_unshift_array(object: Gc<Object>, items: impl ExactSizeIterato
 }
 
 /// Reverse a dense array whose elements and holes can all be moved without invoking user code.
-pub(crate) fn try_reverse_array(object: Gc<Object>) -> Option<Value> {
-    let array = object.downcast::<Array>()?;
+pub(crate) fn try_reverse_array(array: Gc<Object>) -> Option<Value> {
     if !can_write_array_elements_directly(&array) || array.has_unallocated_holes() {
         return None;
     }
     // SAFETY: Reversing the elements runs no code and collects no garbage.
     unsafe { array.change_indexed_dense_elements(<[Value]>::reverse) };
-    Some(Value::from_object(object))
+    Some(Value::from_object(array))
 }
 
 /// Shift an array without invoking user code, or decline before changing anything.
-pub(crate) fn try_shift_array(object: Gc<Object>) -> Option<Value> {
-    let array = object.downcast::<Array>()?;
-    if !array.length_is_writable() || !can_write_array_elements_directly(&array) {
+pub(crate) fn try_shift_array(array: Gc<Object>) -> Option<Value> {
+    if !array.has_writable_array_length() || !can_write_array_elements_directly(&array) {
         return None;
     }
     if array.indexed_array_like_size() == 0 {
@@ -2079,7 +2038,7 @@ pub(crate) fn try_shift_array(object: Gc<Object>) -> Option<Value> {
 /// A packed array already has an own data property at every index below its length.
 /// Writing into a hole can invoke an inherited setter or fail on a non-extensible array.
 #[inline]
-fn can_write_array_elements_directly(array: &Array) -> bool {
+fn can_write_array_elements_directly(array: &Object) -> bool {
     array.is_simple_dense_array() && (array.indexed_storage_kind() != IndexedStorageKind::Holey || array.extensible())
 }
 
@@ -2095,17 +2054,17 @@ fn flatten_into_array(
     // OPTIMIZATION: With no nested arrays to visit, just append the
     //               present elements. A species result could alias a source.
     if let ArraySpeciesResult::Fresh(result) = new_array
-        && let Some(source) = simple_dense_array(array.as_gc(), array_length)
-        && target_index + u64::from(source.indexed_packed_element_count()) <= u64::from(value_storage::MAX_CAPACITY)
+        && array.is_simple_dense_array_of_length(array_length)
+        && target_index + u64::from(array.indexed_packed_element_count()) <= u64::from(value_storage::MAX_CAPACITY)
     {
         // SAFETY: Only the fresh result is written. Storage growth cannot collect.
         let copied = unsafe {
-            source.with_dense_elements(|values| {
+            array.with_dense_elements(|values| {
                 if depth > 0.0 && values.iter().any(|value| value.is_object()) {
                     return false;
                 }
-                if source.indexed_storage_kind() == IndexedStorageKind::Packed {
-                    result.indexed_append_dense_elements_of(&source);
+                if array.indexed_storage_kind() == IndexedStorageKind::Packed {
+                    result.indexed_append_dense_elements_of(array);
                 } else {
                     for &value in values.iter().filter(|value| !value.is_empty()) {
                         result.indexed_append(value, DEFAULT_ATTRIBUTES);

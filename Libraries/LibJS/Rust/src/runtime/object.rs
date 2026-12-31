@@ -1545,7 +1545,7 @@ impl Object {
         if self.has_magical_length_property() {
             // NB: The "length" of an array is not in its shape, and never configurable.
             if *property_key == NAMES.length {
-                return if cast_ref::<_, Array>(self).length_is_writable() {
+                return if self.has_writable_array_length() {
                     KnownOwnProperty::WritableData
                 } else {
                     KnownOwnProperty::Unknown
@@ -5303,9 +5303,8 @@ impl Object {
         if self.may_interfere_with_indexed_property_access() {
             return false;
         }
-        if core::ptr::eq(self.methods(), &raw const ARRAY_OBJECT_METHODS) {
-            let array = cast_ref::<_, Array>(self);
-            return !array.is_proxy_target() && array.default_prototype_chain_intact();
+        if self.is_array_exotic_object() {
+            return !self.is_array_proxy_target() && self.default_array_prototype_chain_intact();
         }
         if !core::ptr::eq(self.methods(), &raw const ORDINARY_OBJECT_METHODS) {
             return false;
@@ -5345,9 +5344,7 @@ impl Object {
             element.attributes
         } else {
             if !self.extensible()
-                || (index >= length
-                    && self.has_magical_length_property()
-                    && !cast_ref::<_, Array>(self).length_is_writable())
+                || (index >= length && self.has_magical_length_property() && !self.has_writable_array_length())
             {
                 return false;
             }
