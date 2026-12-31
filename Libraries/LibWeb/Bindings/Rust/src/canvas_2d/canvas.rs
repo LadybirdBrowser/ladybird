@@ -26,10 +26,10 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{Gc, Realm, Vm};
 use libweb_rust::canvas_values::{
     self, CanvasColorStyle, CanvasEnvironment, CanvasFilterEntry, CanvasFontEnvironment, CanvasFontMetrics,
-    CanvasFontSelection, CanvasParsedFont, CanvasStyleValue, FfiColorResolutionStyle,
+    CanvasFontSelection, CanvasParsedFont, CanvasStyleValue,
 };
 use libweb_rust::compositor::connection::CompositorConnection;
-use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::bindings::{self as dom_bindings, OnMainThreadByContract};
 use libweb_rust::dom::hooks::{IMAGE_REQUEST_STATE_BROKEN, IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::image::current_request_state;
@@ -58,18 +58,6 @@ use crate::web_gl::web_gl_rendering_context_base::HTMLCanvasElementOrOffscreenCa
 unsafe extern "C" {
     #[expect(improper_ctypes, reason = "C++ holds the connection opaque, by pointer")]
     fn web_canvas_2d_create_transport(settings_object: *mut c_void, out_transport: *mut TransportAbi) -> bool;
-    fn web_canvas_2d_canvas_font_environment(
-        canvas: *mut c_void,
-        update_layout: bool,
-        out_environment: *mut CanvasFontEnvironment,
-    );
-    fn web_canvas_2d_canvas_environment(
-        canvas: *mut c_void,
-        with_color_style: bool,
-        out_viewport_width: *mut f64,
-        out_viewport_height: *mut f64,
-        out_color_style: *mut FfiColorResolutionStyle,
-    );
     fn web_canvas_2d_image_frame_from_pixels(
         first_row: *const u8,
         pitch: usize,
@@ -269,11 +257,14 @@ impl Canvas {
         matches!(self, Self::Element(_))
     }
 
-    /// The cell of the canvas element, or null for an OffscreenCanvas.
-    fn element_or_null(self) -> *mut c_void {
+    /// The canvas element, on the main thread, where the canvas is not an OffscreenCanvas.
+    fn element_on_main_thread(&self) -> Option<(OnMainThreadByContract, &NodeCell)> {
         match self {
-            Self::Element(cell) => cell.as_ptr(),
-            Self::Offscreen(_) => core::ptr::null_mut(),
+            // SAFETY: The cell is the live canvas element.
+            Self::Element(cell) => Some((on_main_thread(Vm::of_this_thread()), unsafe {
+                cell.cast::<NodeCell>().as_ref()
+            })),
+            Self::Offscreen(_) => None,
         }
     }
 
@@ -441,22 +432,10 @@ impl Canvas {
     /// The font that a parsed value of the font attribute describes, resolved against the canvas, unless a
     /// calculation in it does not resolve.
     pub(crate) fn resolve_font(self, font: &CanvasParsedFont, font_selection: FontSelection) -> Option<ResolvedFont> {
-        let mut environment = CanvasFontEnvironment::default();
-        // SAFETY: The canvas is live, and the environment outlives the call.
-        unsafe {
-            web_canvas_2d_canvas_font_environment(
-                self.element_or_null(),
-                font.uses_container_units(),
-                &raw mut environment,
-            );
-        }
-        let element = match self {
-            // SAFETY: The cell is the live canvas element.
-            Self::Element(cell) => Some((on_main_thread(Vm::of_this_thread()), unsafe {
-                cell.cast::<NodeCell>().as_ref()
-            })),
-            Self::Offscreen(_) => None,
-        };
+        let element = self.element_on_main_thread();
+        let environment = element.map_or_else(CanvasFontEnvironment::default, |(cx, element)| {
+            CanvasFontEnvironment::of_element(cx, element, font)
+        });
         // NB: The style update that finds the environment can have changed the faces.
         let font_faces = self.font_computer().published_font_faces(Vm::of_this_thread());
         let font_selection = CanvasFontSelection {
@@ -475,63 +454,21 @@ impl Canvas {
         })
     }
 
-    /// The viewport of the canvas, and the computed style that colors resolve against where `with_color_style` asks
-    /// for it, as LibWeb finds them for a canvas element.
-    fn environment_of_element(cell: NonNull<c_void>, with_color_style: bool) -> (f64, f64, FfiColorResolutionStyle) {
-        let (mut viewport_width, mut viewport_height) = (0.0, 0.0);
-        let mut color_style = FfiColorResolutionStyle {
-            inherited_ui_values: core::ptr::null(),
-            inherited_text_values: core::ptr::null(),
-        };
-        // SAFETY: The cell is a live canvas element, and LibWeb writes the viewport, and the style if asked to.
-        unsafe {
-            web_canvas_2d_canvas_environment(
-                cell.as_ptr(),
-                with_color_style,
-                &raw mut viewport_width,
-                &raw mut viewport_height,
-                &raw mut color_style,
-            );
-        }
-        (viewport_width, viewport_height, color_style)
-    }
-
     /// Runs the steps with what the CSS values of a context resolve against on the canvas: the viewport of a canvas
-    /// element, and the computed style that its colors resolve against, which an OffscreenCanvas has neither of. The
-    /// style is found up front where `with_color_style` says colors are about to be resolved, and when it is asked for
-    /// otherwise.
-    fn with_environment<R>(
-        self,
-        with_color_style: bool,
-        font: CanvasFontMetrics,
-        steps: impl FnOnce(&CanvasEnvironment) -> R,
-    ) -> R {
-        let Self::Element(cell) = self else {
-            let no_style = || CanvasColorStyle::NONE;
-            return steps(&CanvasEnvironment {
-                viewport_width: 0.0,
-                viewport_height: 0.0,
-                font,
-                color_style: &no_style,
-            });
-        };
-        let (viewport_width, viewport_height, style_up_front) = Self::environment_of_element(cell, with_color_style);
-        let color_style = || {
-            let style = if with_color_style {
-                style_up_front
-            } else {
-                Self::environment_of_element(cell, true).2
-            };
-            // SAFETY: The group payloads of a computed style stay live and unchanged until the next style update, and
-            //         the style is only borrowed for the steps, which resolve the CSS values of a canvas context and
-            //         so run neither script nor a style update.
-            unsafe { CanvasColorStyle::from_ffi(style) }
-        };
+    /// element, and the computed style that its colors resolve against, which an OffscreenCanvas has neither of.
+    fn with_environment<R>(self, font: CanvasFontMetrics, steps: impl FnOnce(&CanvasEnvironment) -> R) -> R {
+        let element = self.element_on_main_thread();
+        let (viewport_width, viewport_height) =
+            element.map_or((0.0, 0.0), |(cx, element)| canvas_values::viewport_size(cx, element));
         steps(&CanvasEnvironment {
             viewport_width,
             viewport_height,
             font,
-            color_style: &color_style,
+            color_style: &|| {
+                element.map_or(CanvasColorStyle::NONE, |(cx, element)| {
+                    CanvasColorStyle::of_element(cx, element)
+                })
+            },
         })
     }
 
@@ -542,7 +479,7 @@ impl Canvas {
         font: CanvasFontMetrics,
         color_space: PredefinedColorSpace,
     ) -> CanvasColor {
-        let (srgb, in_color_space) = self.with_environment(true, font, |environment| {
+        let (srgb, in_color_space) = self.with_environment(font, |environment| {
             canvas_values::resolve_color(color, environment, color_space as u8)
         });
         CanvasColor { srgb, in_color_space }
@@ -550,16 +487,12 @@ impl Canvas {
 
     /// A parsed CSS length in CSS pixels, resolved against the canvas.
     pub(crate) fn resolve_length(self, length: &CanvasStyleValue, font: CanvasFontMetrics) -> f32 {
-        self.with_environment(false, font, |environment| {
-            canvas_values::resolve_length(length, environment)
-        })
+        self.with_environment(font, |environment| canvas_values::resolve_length(length, environment))
     }
 
     /// The entries of a <filter-value-list>, with CSS function lengths and colors resolved against the canvas.
     pub(crate) fn parse_filter(self, filter: &Utf16String, font: CanvasFontMetrics) -> Option<Vec<CanvasFilterEntry>> {
-        self.with_environment(false, font, |environment| {
-            canvas_values::parse_filter(filter, environment)
-        })
+        self.with_environment(font, |environment| canvas_values::parse_filter(filter, environment))
     }
 
     pub(crate) fn resolve_filter(

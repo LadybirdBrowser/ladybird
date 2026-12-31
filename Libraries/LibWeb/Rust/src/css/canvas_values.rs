@@ -25,8 +25,6 @@ use crate::css::color_conversion;
 use crate::css::color_resolution::{
     ColorResolutionInput, PREFERRED_COLOR_SCHEME_LIGHT, Rgba, resolve_color_for_interpolation, to_color,
 };
-pub use crate::css::computed_color::FfiColorResolutionStyle;
-use crate::css::computed_value_types::{InheritedTextValues, InheritedUIValues};
 use crate::css::css_enums::{font_style_keyword, keyword};
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_tokenizer::TokenizerInput;
@@ -40,7 +38,9 @@ use crate::css::style::bridge::{
     FONT_RESOLUTION_FEATURE_INPUT_COUNT, FfiHostHandle, FontResolutionFeatureInput, FontResolutionRequest,
     FontSizeAdjustKind,
 };
+use crate::css::style::computed_style_read::{handle_value, is_in_display_none_subtree};
 use crate::css::style::reaction_application::FfiStyleUpdateMode;
+use crate::css::style::style_computer::DEFAULT_USER_FONT_SIZE;
 use crate::css::style::style_update::update_style_for_element;
 use crate::css::style::{FontRequest, PublishedFontFaces, ResolvedFor};
 use crate::css::style_compute::{
@@ -57,7 +57,10 @@ use crate::css::value_codes::{VALUE_TYPE_COLOR, VALUE_TYPE_LENGTH};
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings;
 use crate::dom::bindings::main_thread_and_node;
+use crate::dom::cssom_view::viewport_rect;
+use crate::dom::document::{UpdateLayoutReason, update_layout};
 use crate::dom::node::NodeCell;
+use crate::html::navigable_container::node_navigable;
 use crate::platform::font_plugin::FontPlugin;
 use crate::stage::OnMainThread;
 
@@ -139,43 +142,49 @@ pub struct CanvasEnvironment<'a> {
     pub viewport_height: f64,
     pub font: CanvasFontMetrics,
     /// Finds the computed style that colors resolve against. It is only asked for when a color is resolved.
-    pub color_style: &'a dyn Fn() -> CanvasColorStyle<'a>,
+    pub color_style: &'a dyn Fn() -> CanvasColorStyle,
 }
 
-/// The computed style that the colors of a canvas resolve against, which borrows the group payloads of the style.
-#[derive(Clone, Copy)]
-pub struct CanvasColorStyle<'a> {
-    inherited_ui_values: Option<&'a InheritedUIValues>,
-    inherited_text_values: Option<&'a InheritedTextValues>,
+/// The computed style that the colors of a canvas resolve against.
+pub struct CanvasColorStyle {
+    scheme: Option<u8>,
+    current_color: Option<Rgba>,
+    current_color_value: Option<RetainedStyleValueData>,
 }
 
-impl CanvasColorStyle<'_> {
+impl CanvasColorStyle {
     /// The style of no element, which colors of an OffscreenCanvas resolve against.
-    pub const NONE: CanvasColorStyle<'static> = CanvasColorStyle {
-        inherited_ui_values: None,
-        inherited_text_values: None,
+    pub const NONE: Self = Self {
+        scheme: None,
+        current_color: None,
+        current_color_value: None,
     };
-}
 
-impl<'a> CanvasColorStyle<'a> {
-    /// The style that C++ names with `style`.
-    ///
-    /// # Safety
-    ///
-    /// Each group payload of `style` must be null, or live and unchanged for `'a`.
-    pub unsafe fn from_ffi(style: FfiColorResolutionStyle) -> Self {
-        // SAFETY: Guaranteed by the caller.
-        unsafe {
-            CanvasColorStyle {
-                inherited_ui_values: style.inherited_ui_values.cast::<InheritedUIValues>().as_ref(),
-                inherited_text_values: style.inherited_text_values.cast::<InheritedTextValues>().as_ref(),
+    /// The style of the canvas element, brought up to date.
+    pub fn of_element(cx: impl OnMainThread, canvas: &NodeCell) -> Self {
+        let (mut main_thread, canvas) = main_thread_and_node(cx, canvas);
+        let canvas = AbstractElement::of_element(canvas);
+        update_style_for_element(&mut main_thread, canvas, FfiStyleUpdateMode::OnlyIfNeeded);
+        canvas.installed_style(&main_thread).map_or(Self::NONE, |style| {
+            let style = style.computed_values();
+            Self {
+                scheme: Some(style.inherited_ui().color_scheme),
+                current_color: Some(Rgba::from_packed(style.inherited_text().color)),
+                current_color_value: handle_value(&style.inherited_text().color_style_value)
+                    .map(RetainedStyleValueData::from_arc),
             }
-        }
+        })
     }
 
     /// What a color resolves against in the style.
-    fn color_resolution_input(self) -> ColorResolutionInput<'a> {
-        crate::css::computed_color::for_style_groups(self.inherited_ui_values, self.inherited_text_values)
+    fn color_resolution_input(&self) -> ColorResolutionInput<'_> {
+        ColorResolutionInput {
+            scheme: self.scheme,
+            current_color: self.current_color,
+            current_color_value: self.current_color_value.as_ref().map(RetainedStyleValueData::data),
+            length: None,
+            channels: None,
+        }
     }
 }
 
@@ -251,7 +260,8 @@ fn color_in_predefined_color_space(
 /// (the underlying value of a Web::Bindings::PredefinedColorSpace).
 pub fn resolve_color(value: &CanvasStyleValue, environment: &CanvasEnvironment, color_space: u8) -> (Color, Color) {
     let absolutized = environment.absolutize(value);
-    let input = (environment.color_style)().color_resolution_input();
+    let style = (environment.color_style)();
+    let input = style.color_resolution_input();
     let srgb = to_color(absolutized.data(), &input).map_or(Color::default(), gfx_color);
     (
         srgb,
@@ -395,18 +405,66 @@ pub fn default_font_metrics() -> CanvasFontMetrics {
     }
 }
 
-/// What the font of a canvas context resolves against, which LibWeb finds for its canvas: `CanvasFontEnvironment` of
-/// Libraries/LibWeb/HTML/Canvas/Canvas2DContextBase.cpp.
-#[derive(Default)]
-#[repr(C)]
+/// What the font of a canvas context inherits: from a canvas element that is connected and has a navigable, its computed
+/// style, and otherwise the initial values with a font size of 10px.
 pub struct CanvasFontEnvironment {
-    /// What the font inherits: from a canvas element that is connected and has a navigable, its computed style, and
-    /// otherwise the initial values with a font size of 10px. The sizes are raw CSSPixels.
-    pub inherited_font_size_raw: i32,
-    pub inherited_math_depth: i32,
-    pub computed_math_depth: i32,
-    pub inherited_font_weight: f64,
-    pub default_user_font_size_raw: i32,
+    font_size: CssPixels,
+    math_depth: i32,
+    font_weight: f64,
+}
+
+impl Default for CanvasFontEnvironment {
+    fn default() -> Self {
+        Self {
+            font_size: CssPixels::from_integer(10),
+            math_depth: 0,
+            font_weight: 400.0,
+        }
+    }
+}
+
+impl CanvasFontEnvironment {
+    /// What `font` inherits from the canvas element, whose style, which the lengths of the font resolve against, this
+    /// brings up to date.
+    pub fn of_element(cx: impl OnMainThread, canvas: &NodeCell, font: &CanvasParsedFont) -> Self {
+        let (mut main_thread, canvas) = main_thread_and_node(cx, canvas);
+        // NB: Container query length units are relative to the size of a container, which layout decides.
+        if collect_external_value_dependencies(font.value.data()).container_relative_length_unit_mask != 0 {
+            update_layout(&mut main_thread, canvas.document(), UpdateLayoutReason::CanvasFont);
+        }
+        // NB: Once pending style work is settled, the canvas's installed style is current, unless it is below
+        //     display:none, where style updates leave it stale. Only then is its style computed again.
+        let element = AbstractElement::of_element(canvas);
+        update_style_for_element(&mut main_thread, element, FfiStyleUpdateMode::OnlyIfNeeded);
+        if element
+            .installed_style(&main_thread)
+            .is_none_or(is_in_display_none_subtree)
+        {
+            update_style_for_element(&mut main_thread, element, FfiStyleUpdateMode::Normal);
+        }
+
+        if !canvas.is_connected() || node_navigable(canvas).is_none() {
+            return Self::default();
+        }
+        // NOTE: The canvas itself is considered the inheritance parent
+        element
+            .installed_style(&main_thread)
+            .map_or_else(Self::default, |style| {
+                let font = style.computed_values().font();
+                Self {
+                    font_size: font.font_size,
+                    math_depth: font.math_depth,
+                    font_weight: font.font_weight,
+                }
+            })
+    }
+}
+
+/// The size of the viewport that the lengths of the canvas element resolve against.
+pub fn viewport_size(cx: impl OnMainThread, canvas: &NodeCell) -> (f64, f64) {
+    let (_, canvas) = main_thread_and_node(cx, canvas);
+    let viewport = viewport_rect(canvas.document());
+    (viewport.width.to_double(), viewport.height.to_double())
 }
 
 /// The text drawing styles of a context that select the fonts of its text beside its font, by the indices of their
@@ -472,11 +530,6 @@ impl CanvasParsedFont {
     /// Whether the font resolves to the same font whatever the style of the canvas and the size of the viewport are.
     pub fn is_context_independent(&self) -> bool {
         self.is_context_independent
-    }
-
-    /// Whether a length in the font is relative to the size of a query container.
-    pub fn uses_container_units(&self) -> bool {
-        collect_external_value_dependencies(self.value.data()).container_relative_length_unit_mask != 0
     }
 }
 
@@ -579,16 +632,18 @@ pub fn resolve_font(
         }
     };
 
-    let inherited_font_size = CssPixels::from_raw(environment.inherited_font_size_raw).to_double();
+    let inherited_font_size = environment.font_size.to_double();
     let font_size = computed_number(
         absolutized(property_id::FONT_SIZE),
         |value| {
             rust_compute_font_size(
                 value,
-                environment.computed_math_depth,
-                environment.inherited_font_size_raw,
-                environment.inherited_math_depth,
-                environment.default_user_font_size_raw,
+                // NOTE: Since we can't set a math depth directly here we always use the inherited value for the
+                //       computed value
+                environment.math_depth,
+                environment.font_size.raw_value(),
+                environment.math_depth,
+                DEFAULT_USER_FONT_SIZE.raw_value(),
             )
         },
         |calculation| resolve_calculated_length_without_context(calculation, inherited_font_size),
@@ -610,7 +665,7 @@ pub fn resolve_font(
     };
     let font_weight = computed_number(
         absolutized(property_id::FONT_WEIGHT),
-        |value| rust_compute_font_weight(value, environment.inherited_font_weight),
+        |value| rust_compute_font_weight(value, environment.font_weight),
         resolve_calculated_number_without_context,
         |value| StyleValueData::Number { value },
     )?;
