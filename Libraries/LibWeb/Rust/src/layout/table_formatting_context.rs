@@ -3235,6 +3235,18 @@ impl<'pass> TableFormattingContext<'pass> {
         cell_box.border_box_top(collapsed) + layout.content_baselines.first.unwrap_or(cell_box.content_block_size)
     }
 
+    /// Whether the cell at `cell_index` takes part in aligning the baselines of its row.
+    // INTEROP: Other engines have an empty cell leave the baseline of its row to the other cells.
+    fn cell_has_content_to_align(&self, cell_index: usize) -> bool {
+        let layout = &self.cell_layouts[cell_index];
+        layout.content_baselines.first.is_some()
+            || layout.box_cells.content_block_size > CssPixels::default()
+            || self.run.pass.children(self.cells[cell_index].box_).any(|child| {
+                let facts = self.node_facts(child);
+                facts.is_box() && !facts.is_absolutely_positioned()
+            })
+    }
+
     /// Notes what a cell contributes to the baseline of its row (see row_baseline) and to the row's height (see
     /// grow_rows_to_aligned_cells).
     fn note_cell_in_row_baseline(&mut self, cell_index: usize, style: &StyleValues<'_>) {
@@ -3250,8 +3262,9 @@ impl<'pass> TableFormattingContext<'pass> {
         } else {
             CssPixels::default()
         };
+        let has_content_to_align = self.cell_has_content_to_align(cell_index);
         let row = &mut self.rows[cell.row_index];
-        if box_alignment::cell_alignment(*style) == box_alignment::CellAlignment::Baseline {
+        if has_content_to_align && box_alignment::cell_alignment(*style) == box_alignment::CellAlignment::Baseline {
             if row.baseline.is_none_or(|baseline| cell.baseline > baseline) {
                 row.baseline_mirror_shift = cell_mirror_shift;
             }
@@ -3993,6 +4006,9 @@ impl<'pass> TableFormattingContext<'pass> {
         }
         match box_alignment::cell_alignment(self.style(cell.box_)) {
             // The baseline of the cell is put at the same height as the baseline of the first of the rows it spans.
+            box_alignment::CellAlignment::Baseline if !self.cell_has_content_to_align(cell_index) => {
+                CssPixels::default()
+            }
             box_alignment::CellAlignment::Baseline => {
                 self.rows[cell.row_index].baseline.unwrap_or(cell.baseline) - cell.baseline
             }

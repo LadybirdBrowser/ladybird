@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/inline-table-baseline-with-empty-cells-ref.html">
+<style>
+    div { font: 20px/20px Ahem, monospace; margin-bottom: 20px; }
+    .table { display: inline-table; border-spacing: 0; background: green; }
+    .cell { display: table-cell; width: 50px; }
+</style>
+<!-- The baseline is the bottom of the content edge of the cells. -->
+<div>x<span class="table"><span class="cell" style="height: 60px"></span></span></div>
+<div>x<span class="table"><span class="cell" style="height: 60px; padding-bottom: 10px"></span></span></div>
+<!-- The baseline is that of the text, whichever cell is taller. -->
+<div>x<span class="table"><span class="cell" style="height: 60px"></span><span class="cell" style="color: green">x</span></span></div>
