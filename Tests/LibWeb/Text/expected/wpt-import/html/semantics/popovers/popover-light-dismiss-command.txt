@@ -1,0 +1,19 @@
+Harness status: OK
+
+Found 14 tests
+
+14 Pass
+Pass	Clicking on invoking element, after using it for activation, shouldn't close its popover
+Pass	Clicking on invoking element, after using it for activation, shouldn't close its popover (nested case)
+Pass	Clicking on invoking element, after using it for activation, shouldn't close its popover (nested case, not used for invocation)
+Pass	Clicking on invoking element, even if it wasn't used for activation, shouldn't close its popover
+Pass	Clicking on command/commandfor element, even if it wasn't used for activation, should hide it exactly once
+Pass	A popover inside an invoking element doesn't participate in that invoker's ancestor chain
+Pass	An invoking element that was not used to invoke the popover is not part of the ancestor chain
+Pass	Clicking inside a shadow DOM popover does not close that popover
+Pass	Clicking outside a shadow DOM popover should close that popover
+Pass	Moving focus back to the invoker element should not dismiss the popover
+Pass	Ensure circular/convoluted ancestral relationships are functional
+Pass	Ensure circular/convoluted ancestral relationships are functional, with a direct showPopover()
+Pass	Pointer down in one document and pointer up in another document shouldn't dismiss popover
+Pass	Pointer down inside invoker and up outside that invoker shouldn't dismiss popover

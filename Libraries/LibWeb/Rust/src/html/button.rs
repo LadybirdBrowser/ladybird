@@ -462,6 +462,57 @@ pub(crate) fn is_button(node: NodeRef) -> bool {
     }
 }
 
+/// https://html.spec.whatwg.org/multipage/popover.html#target-popover
+pub(crate) fn target_popover(main_thread: &MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
+    // To get the target popover given a Node node, perform the following steps. They return an HTML element or null.
+
+    // 1. If node is not a button element, then return node's popover target element.
+    if node.class_id() != NodeClassId::HTMLButtonElement {
+        return popover_target_element(main_thread, node);
+    }
+
+    // 2. If node is disabled, then return null.
+    if is_disabled_form_control(main_thread, node) {
+        return None;
+    }
+
+    // 3. Let target be the result of running node's get the commandfor-associated element.
+    // 4. If target is null, then return node's popover target element.
+    let Some(target) = get_the_attr_associated_element(
+        main_thread,
+        node,
+        ReflectedTarget::Element,
+        ReflectedElementAttribute::CommandFor,
+    ) else {
+        return popover_target_element(main_thread, node);
+    };
+
+    // 5. If node has a form owner:
+    //    1. If element is a submit button, then return null.
+    //    2. If element's type attribute is in the Reset Button state, then return null.
+    //    3. If element's type attribute is in the Auto state, then return null.
+    if form_owner(node).is_some() && type_state(node) != BUTTON_TYPE_STATE_BUTTON {
+        return None;
+    }
+
+    // 6. Let command be node's command attribute.
+    // 7. If command is not in the Toggle Popover, Hide Popover, or Show Popover states, then return null.
+    let command = attribute(as_element(main_thread, node), ak::fly_string_raw!("command"))?.units();
+    if !["toggle-popover", "hide-popover", "show-popover"]
+        .iter()
+        .any(|state| command.eq_ignore_ascii_case(state))
+    {
+        return None;
+    }
+
+    // 8. If target's popover attribute is in the No Popover state, then return null.
+    // NB: The attribute is in the No Popover state exactly where it is missing.
+    attribute(as_element(main_thread, target), ak::fly_string_raw!("popover"))?;
+
+    // 9. Return target.
+    Some(target)
+}
+
 /// https://html.spec.whatwg.org/multipage/popover.html#popover-target-element
 pub(crate) fn popover_target_element(main_thread: &MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
     // To get the popover target element given a Node node, perform the following steps. They return an HTML element or

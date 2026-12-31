@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 10 tests
+
+10 Pass
+Pass	normal opening
+Pass	showPopover(unrelated)
+Pass	showPopover(popover)
+Pass	showPopover(contained)
+Pass	togglePopover(true)
+Pass	togglePopover({force})
+Pass	togglePopover(unrelated)
+Pass	togglePopover(popover)
+Pass	togglePopover({force, popover})
+Pass	null isn't a valid Element
