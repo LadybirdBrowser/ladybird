@@ -38,6 +38,7 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/IsolationKey.h>
 #include <LibWebView/OngoingNavigation.h>
 #include <WebContent/WebContentClientEndpoint.h>
 #include <WebContent/WebContentServerEndpoint.h>
@@ -96,6 +97,7 @@ public:
         Web::PageId page_id;
         NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_context;
         Optional<URL::URL> inherited_url;
+        Optional<IsolationKey> isolation_key {};
         // https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
         Web::HTML::SandboxingFlagSet active_sandboxing_flag_set;
         Web::HTML::EmbedderPolicy embedder_policy;

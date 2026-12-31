@@ -462,6 +462,22 @@ TEST_CASE(queued_same_document_entries_are_addressed_by_identity)
     EXPECT_EQ(updated_current_entry->document_state->navigable_target_name, Utf16String::from_utf8("updated-name"sv));
 }
 
+TEST_CASE(restoring_a_history_entry_keeps_the_initiator_origin_but_not_its_isolation_key)
+{
+    auto descriptor = entry(0, "data:text/html,page"sv);
+    auto origin = parse_url("https://a.example/"sv).origin();
+    WebView::DocumentCreator initiator { origin, WebView::IsolationKey { origin } };
+    auto original = MUST(WebView::CanonicalSessionHistoryEntry::create_from_descriptor(descriptor, initiator));
+    VERIFY(original->document_state->initiator.has_value());
+    EXPECT(original->document_state->initiator->origin.is_same_origin(origin));
+    EXPECT(original->document_state->initiator->isolation_key == WebView::IsolationKey { origin });
+
+    auto restored = MUST(WebView::CanonicalSessionHistoryEntry::create_from_descriptor(original->descriptor(0)));
+    VERIFY(restored->document_state->initiator.has_value());
+    EXPECT(restored->document_state->initiator->origin.is_same_origin(origin));
+    EXPECT(!restored->document_state->initiator->isolation_key.has_value());
+}
+
 TEST_CASE(update_leaves_the_origins_of_a_document_state_alone)
 {
     auto descriptor = entry(0, "https://a.example/"sv);
@@ -480,7 +496,7 @@ TEST_CASE(update_leaves_the_origins_of_a_document_state_alone)
     EXPECT_EQ(updated_entry->document_state.ptr(), held_entry->document_state.ptr());
     EXPECT(held_entry->document_state->ever_populated);
     EXPECT(held_entry->document_state->origin->is_same_origin(origin));
-    EXPECT(held_entry->document_state->initiator_origin->is_same_origin(origin));
+    EXPECT(held_entry->document_state->initiator->origin.is_same_origin(origin));
 }
 
 TEST_CASE(entry_among_its_own_nested_histories_is_rejected)
@@ -1131,6 +1147,8 @@ TEST_CASE(copied_history_shares_nested_histories_as_the_original_does)
 
     history.entry_at(0)->document_state->held_local_file_content = true;
     history.entry_at(0)->document_state->held_extension_uuid = "extension"_string;
+    auto initiator_origin = parse_url("https://a.example/"sv).origin();
+    history.entry_at(0)->document_state->initiator = WebView::DocumentCreator { initiator_origin, WebView::IsolationKey { initiator_origin } };
 
     auto copy = history.copy_with_fresh_ids(allocate_test_ui_process_document_state_id);
     EXPECT_EQ(copy.used_steps(), history.used_steps());
@@ -1144,6 +1162,10 @@ TEST_CASE(copied_history_shares_nested_histories_as_the_original_does)
     EXPECT_EQ(document_state.id.namespace_id, 4u);
     EXPECT(document_state.held_local_file_content);
     EXPECT_EQ(document_state.held_extension_uuid, "extension"_string);
+    auto const& initiator = document_state.initiator;
+    VERIFY(initiator.has_value());
+    EXPECT(initiator->origin.is_same_origin(initiator_origin));
+    EXPECT(initiator->isolation_key == WebView::IsolationKey { initiator_origin });
     EXPECT_EQ(copy.document_states_holding_local_file_content().size(), 1uz);
 
     auto copied_frames = copy.nested_histories(document_state);

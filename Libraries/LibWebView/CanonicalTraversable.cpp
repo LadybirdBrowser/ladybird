@@ -918,9 +918,9 @@ CanonicalTraversable& CanonicalTraversable::create_a_new_top_level_traversable(W
     //    navigable target name: targetName
     //    about base URL: document's about base URL
     // NB: initialHistoryEntry carries targetName, document's about base URL, and the entry's navigation API key and ID.
-    auto history_entry = MUST(CanonicalSessionHistoryEntry::create_from_descriptor(initial_history_entry));
+    auto initiator = opener.has_value() ? Optional<DocumentCreator> { document->as_creator() } : Optional<DocumentCreator> {};
+    auto history_entry = MUST(CanonicalSessionHistoryEntry::create_from_descriptor(initial_history_entry, move(initiator)));
     history_entry->document_state->document = document;
-    history_entry->document_state->initiator_origin = opener.has_value() ? Optional<URL::Origin> { document->origin() } : Optional<URL::Origin> {};
     history_entry->document_state->origin = document->origin();
 
     // 5. Let traversable be a new traversable navigable.
@@ -2363,7 +2363,7 @@ void CanonicalTraversable::navigate_to_a_javascript_url(WebContentPage& source_p
     document_state->history_policy_container = old_doc_state.history_policy_container;
     document_state->request_referrer = old_doc_state.request_referrer;
     document_state->request_referrer_policy = old_doc_state.request_referrer_policy;
-    document_state->initiator_origin = initiator_origin;
+    document_state->initiator = target_navigable.active_document().as_creator();
     document_state->origin = initiator_origin;
     document_state->about_base_url = old_doc_state.about_base_url;
     document_state->ever_populated = true;

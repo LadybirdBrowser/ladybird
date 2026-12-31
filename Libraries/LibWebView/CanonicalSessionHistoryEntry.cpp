@@ -34,7 +34,7 @@ Web::HTML::SessionHistoryDocumentStateDescriptor CanonicalDocumentState::descrip
         .history_policy_container = history_policy_container,
         .request_referrer = request_referrer,
         .request_referrer_policy = request_referrer_policy,
-        .initiator_origin = initiator_origin,
+        .initiator_origin = initiator.map([](auto const& creator) { return creator.origin; }),
         .origin = origin,
         .about_base_url = about_base_url,
         .resource = resource,
@@ -54,7 +54,7 @@ NonnullRefPtr<CanonicalDocumentState> CanonicalDocumentState::copy_with_id(Web::
     copy->history_policy_container = history_policy_container;
     copy->request_referrer = request_referrer;
     copy->request_referrer_policy = request_referrer_policy;
-    copy->initiator_origin = initiator_origin;
+    copy->initiator = initiator;
     copy->origin = origin;
     copy->about_base_url = about_base_url;
     copy->resource = resource;
@@ -69,50 +69,37 @@ NonnullRefPtr<CanonicalDocumentState> CanonicalDocumentState::copy_with_id(Web::
     return copy;
 }
 
-static NonnullRefPtr<CanonicalDocumentState> document_state_from_descriptor(Web::HTML::SessionHistoryDocumentStateDescriptor const& descriptor, CanonicalSessionHistoryEntry::DocumentStates& document_states, CanonicalSessionHistoryEntry::UpdateDocumentState update_document_state)
+void CanonicalDocumentState::record_populated_document(CanonicalDocument const& document)
 {
-    RefPtr<CanonicalDocumentState> existing = document_states.get(descriptor.id).value_or(nullptr);
-    if (existing && update_document_state == CanonicalSessionHistoryEntry::UpdateDocumentState::No)
-        return existing.release_nonnull();
-
-    auto document_state = existing ? NonnullRefPtr { *existing } : CanonicalDocumentState::create(descriptor.id);
-    document_states.set(descriptor.id, document_state);
-    document_state->history_policy_container = descriptor.history_policy_container;
-    document_state->request_referrer = descriptor.request_referrer;
-    document_state->request_referrer_policy = descriptor.request_referrer_policy;
-    // NB: The UI process holds the origins of a document state it already has, which a process's update leaves alone.
-    if (!existing) {
-        document_state->initiator_origin = descriptor.initiator_origin;
-        document_state->origin = descriptor.origin;
-    }
-    document_state->about_base_url = descriptor.about_base_url;
-    document_state->resource = descriptor.resource;
-    document_state->navigation_same_site_status = descriptor.navigation_same_site_status;
-    document_state->reload_pending = descriptor.reload_pending;
-    document_state->reload_bypasses_cache = descriptor.reload_bypasses_cache;
-    document_state->ever_populated = descriptor.ever_populated;
-    document_state->user_agent_initiated = descriptor.user_agent_initiated;
-    document_state->navigable_target_name = descriptor.navigable_target_name;
-    return document_state;
+    if (document.is_local_file_content())
+        held_local_file_content = true;
+    if (auto const& uuid = document.extension_uuid(); uuid.has_value())
+        held_extension_uuid = *uuid;
 }
 
-NonnullRefPtr<CanonicalDocumentState> CanonicalDocumentState::create_from_descriptor(Web::HTML::SessionHistoryDocumentStateDescriptor const& descriptor)
+// NB: A renderer's update leaves the origins recorded by the Hub alone.
+static void update_document_state_from_descriptor(CanonicalDocumentState& document_state, Web::HTML::SessionHistoryDocumentStateDescriptor const& descriptor)
 {
-    CanonicalSessionHistoryEntry::DocumentStates document_states;
-    return document_state_from_descriptor(descriptor, document_states, CanonicalSessionHistoryEntry::UpdateDocumentState::Yes);
+    document_state.history_policy_container = descriptor.history_policy_container;
+    document_state.request_referrer = descriptor.request_referrer;
+    document_state.request_referrer_policy = descriptor.request_referrer_policy;
+    document_state.about_base_url = descriptor.about_base_url;
+    document_state.resource = descriptor.resource;
+    document_state.navigation_same_site_status = descriptor.navigation_same_site_status;
+    document_state.reload_pending = descriptor.reload_pending;
+    document_state.reload_bypasses_cache = descriptor.reload_bypasses_cache;
+    document_state.ever_populated = descriptor.ever_populated;
+    document_state.user_agent_initiated = descriptor.user_agent_initiated;
+    document_state.navigable_target_name = descriptor.navigable_target_name;
 }
 
-static void set_entry_fields_from_descriptor(CanonicalSessionHistoryEntry& entry, Web::HTML::SessionHistoryEntryDescriptor const& descriptor)
+NonnullRefPtr<CanonicalDocumentState> CanonicalDocumentState::create_from_descriptor(Web::HTML::SessionHistoryDocumentStateDescriptor const& descriptor, Optional<DocumentCreator> initiator)
 {
-    entry.url = descriptor.url;
-    entry.classic_history_api_state = descriptor.classic_history_api_state;
-    entry.navigation_api_state = descriptor.navigation_api_state;
-    entry.navigation_api_key = descriptor.navigation_api_key;
-    entry.navigation_api_id = descriptor.navigation_api_id;
-    entry.scroll_restoration_mode = descriptor.scroll_restoration_mode;
-    entry.scroll_position_data = descriptor.scroll_position_data;
-    entry.directive_state_id = descriptor.directive_state_id;
-    entry.directive_state_value = descriptor.directive_state_value;
+    auto state = create(descriptor.id);
+    state->initiator = move(initiator);
+    state->origin = descriptor.origin;
+    update_document_state_from_descriptor(state, descriptor);
+    return state;
 }
 
 // Whether a document state is among the entries of its own nested histories, which a stored snapshot's descriptors
@@ -132,19 +119,46 @@ static bool has_document_state_cycle(Web::HTML::SessionHistoryDocumentStateDescr
     return false;
 }
 
-ErrorOr<NonnullRefPtr<CanonicalSessionHistoryEntry>> CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const& descriptor)
-{
-    DocumentStates document_states;
-    return create_from_descriptor(descriptor, document_states);
-}
-
-ErrorOr<NonnullRefPtr<CanonicalSessionHistoryEntry>> CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const& descriptor, DocumentStates& document_states, UpdateDocumentState update_document_state)
+static ErrorOr<NonnullRefPtr<CanonicalSessionHistoryEntry>> entry_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const& descriptor, NonnullRefPtr<CanonicalDocumentState> document_state)
 {
     Vector<Web::HTML::CrossProcessId> ancestors;
     if (has_document_state_cycle(descriptor.document_state, ancestors))
         return Error::from_string_literal("A session history entry's document state is among its nested histories' entries");
-    auto entry = create(document_state_from_descriptor(descriptor.document_state, document_states, update_document_state));
-    set_entry_fields_from_descriptor(*entry, descriptor);
+    auto entry = CanonicalSessionHistoryEntry::create(move(document_state));
+    entry->url = descriptor.url;
+    entry->classic_history_api_state = descriptor.classic_history_api_state;
+    entry->navigation_api_state = descriptor.navigation_api_state;
+    entry->navigation_api_key = descriptor.navigation_api_key;
+    entry->navigation_api_id = descriptor.navigation_api_id;
+    entry->scroll_restoration_mode = descriptor.scroll_restoration_mode;
+    entry->scroll_position_data = descriptor.scroll_position_data;
+    entry->directive_state_id = descriptor.directive_state_id;
+    entry->directive_state_value = descriptor.directive_state_value;
+    return entry;
+}
+
+ErrorOr<NonnullRefPtr<CanonicalSessionHistoryEntry>> CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const& descriptor, Optional<DocumentCreator> initiator)
+{
+    return entry_from_descriptor(descriptor, CanonicalDocumentState::create_from_descriptor(descriptor.document_state, move(initiator)));
+}
+
+ErrorOr<NonnullRefPtr<CanonicalSessionHistoryEntry>> CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const& descriptor)
+{
+    auto initiator = descriptor.document_state.initiator_origin.map([](auto const& origin) { return DocumentCreator { origin }; });
+    return create_from_descriptor(descriptor, move(initiator));
+}
+
+ErrorOr<NonnullRefPtr<CanonicalSessionHistoryEntry>> CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const& descriptor, DocumentStates& document_states, UpdateDocumentState update_document_state)
+{
+    auto id = descriptor.document_state.id;
+    if (auto existing = document_states.find(id); existing != document_states.end()) {
+        auto entry = TRY(entry_from_descriptor(descriptor, existing->value));
+        if (update_document_state == UpdateDocumentState::Yes)
+            update_document_state_from_descriptor(*entry->document_state, descriptor.document_state);
+        return entry;
+    }
+    auto entry = TRY(create_from_descriptor(descriptor));
+    document_states.set(id, entry->document_state);
     return entry;
 }
 

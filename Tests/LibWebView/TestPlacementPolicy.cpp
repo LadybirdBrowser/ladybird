@@ -10,6 +10,8 @@
 #include <LibWebView/CanonicalBrowsingContextGroup.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalNavigable.h>
+#include <LibWebView/CanonicalSessionHistoryEntry.h>
+#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/IsolationKey.h>
 
@@ -52,6 +54,30 @@ IsolationKey key_of_site(StringView url)
     return { URL::Site::obtain(parse_url(url).origin()) };
 }
 
+}
+
+TEST_CASE(a_replacement_state_records_only_the_document_it_takes)
+{
+    auto original = WebView::CanonicalDocumentState::create({ 1, 2 });
+    auto entry = WebView::CanonicalSessionHistoryEntry::create(original);
+    WebView::CanonicalTraversable navigable { { 1, 3 }, entry };
+    auto extension = create_tab("moz-extension://c0ffee00-0000-4000-8000-000000000001/page.html"sv);
+    original->record_populated_document(extension);
+    VERIFY(original->held_extension_uuid.has_value());
+
+    auto file = create_tab("file:///page.html"sv);
+    file->determine_whether_it_is_local_file_content(nullptr, file->origin());
+    navigable.populate_document(original, file);
+    EXPECT(original->held_local_file_content);
+    EXPECT(original->held_extension_uuid == extension->extension_uuid());
+
+    Web::HTML::HistoryEntryUpdates updates {};
+    updates.replacement_document_state = original->descriptor();
+    updates.replacement_document_state->id = { 1, 4 };
+    navigable.apply_history_entry_updates(*entry, updates);
+    EXPECT(entry->document_state->populated_document == file);
+    EXPECT(entry->document_state->held_local_file_content);
+    EXPECT(!entry->document_state->held_extension_uuid.has_value());
 }
 
 TEST_CASE(a_document_of_a_tuple_origin_has_the_key_of_its_site_or_origin)

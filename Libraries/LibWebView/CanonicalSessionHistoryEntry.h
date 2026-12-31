@@ -29,7 +29,7 @@ class WEBVIEW_API CanonicalDocumentState final : public RefCounted<CanonicalDocu
 public:
     static NonnullRefPtr<CanonicalDocumentState> create(Web::HTML::CrossProcessId);
     static NonnullRefPtr<CanonicalDocumentState> create(Web::HTML::CrossProcessId, NonnullRefPtr<CanonicalDocument>);
-    static NonnullRefPtr<CanonicalDocumentState> create_from_descriptor(Web::HTML::SessionHistoryDocumentStateDescriptor const&);
+    static NonnullRefPtr<CanonicalDocumentState> create_from_descriptor(Web::HTML::SessionHistoryDocumentStateDescriptor const&, Optional<DocumentCreator> initiator);
 
     ~CanonicalDocumentState();
 
@@ -38,6 +38,7 @@ public:
     Web::HTML::SessionHistoryDocumentStateDescriptor descriptor() const;
     // A copy under another identity, without the documents.
     NonnullRefPtr<CanonicalDocumentState> copy_with_id(Web::HTML::CrossProcessId) const;
+    void record_populated_document(CanonicalDocument const&);
 
     // NB: The identity the processes hosting the document state's documents give it.
     Web::HTML::CrossProcessId id;
@@ -53,7 +54,7 @@ public:
     Variant<Web::HTML::SerializedPolicyContainer, Web::HTML::DocumentStateClient> history_policy_container { Web::HTML::DocumentStateClient::Tag };
     Web::Fetch::Infrastructure::RequestReferrerType request_referrer { Web::Fetch::Infrastructure::RequestReferrer::Client };
     Web::ReferrerPolicy::ReferrerPolicy request_referrer_policy { Web::ReferrerPolicy::DEFAULT_REFERRER_POLICY };
-    Optional<URL::Origin> initiator_origin;
+    Optional<DocumentCreator> initiator;
     Optional<URL::Origin> origin;
     Optional<URL::URL> about_base_url;
     Web::HTML::DocumentResource resource;
@@ -91,6 +92,7 @@ public:
 
     static NonnullRefPtr<CanonicalSessionHistoryEntry> create(NonnullRefPtr<CanonicalDocumentState>);
     static ErrorOr<NonnullRefPtr<CanonicalSessionHistoryEntry>> create_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const&);
+    static ErrorOr<NonnullRefPtr<CanonicalSessionHistoryEntry>> create_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const&, Optional<DocumentCreator> initiator);
     static ErrorOr<NonnullRefPtr<CanonicalSessionHistoryEntry>> create_from_descriptor(Web::HTML::SessionHistoryEntryDescriptor const&, DocumentStates&, UpdateDocumentState = UpdateDocumentState::No);
 
     ~CanonicalSessionHistoryEntry();

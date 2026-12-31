@@ -163,6 +163,7 @@ public:
 
     Optional<IsolationKey> const& isolation_key() const { return m_isolation_key; }
     void determine_isolation_key(Optional<URL::Origin> const& creator_origin, WebContentClient const* creators_process);
+    DocumentCreator as_creator() const { return { m_origin, m_isolation_key }; }
 
     // The host of the WebUI the document displays, if it was created from the about: URL of a page with a channel to
     // the UI process.

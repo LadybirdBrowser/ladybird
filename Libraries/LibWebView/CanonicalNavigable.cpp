@@ -1406,10 +1406,7 @@ RefPtr<CanonicalDocument> CanonicalNavigable::document_to_commit() const
 // A document state that is not a navigation's is a history job's, which the navigable holds while the job runs.
 void CanonicalNavigable::populate_document(NonnullRefPtr<CanonicalDocumentState> document_state, NonnullRefPtr<CanonicalDocument> document)
 {
-    if (document->is_local_file_content())
-        document_state->held_local_file_content = true;
-    if (auto const& extension_uuid = document->extension_uuid(); extension_uuid.has_value())
-        document_state->held_extension_uuid = *extension_uuid;
+    document_state->record_populated_document(*document);
     abandon_populated_document(document_state);
     auto is_for_navigation = any_of(m_navigations, [&](auto const& navigation) {
         return navigation->history_entry && navigation->history_entry->document_state == document_state;
@@ -1815,12 +1812,10 @@ void CanonicalNavigable::apply_history_entry_updates(CanonicalSessionHistoryEntr
     if (updates.clear_classic_history_api_state)
         entry.classic_history_api_state = Web::HTML::storage_serialization_record_for_null();
     if (updates.replacement_document_state.has_value() && entry.document_state->id != updates.replacement_document_state->id) {
-        auto document_state = CanonicalDocumentState::create_from_descriptor(*updates.replacement_document_state);
+        auto document_state = CanonicalDocumentState::create_from_descriptor(*updates.replacement_document_state, entry.document_state->initiator);
         document_state->populated_document = exchange(entry.document_state->populated_document, {});
-        if (document_state->populated_document) {
-            document_state->held_local_file_content = document_state->populated_document->is_local_file_content();
-            document_state->held_extension_uuid = document_state->populated_document->extension_uuid();
-        }
+        if (document_state->populated_document)
+            document_state->record_populated_document(*document_state->populated_document);
         if (m_document_state_populated_by_history_job == entry.document_state)
             m_document_state_populated_by_history_job = document_state;
         entry.document_state = move(document_state);

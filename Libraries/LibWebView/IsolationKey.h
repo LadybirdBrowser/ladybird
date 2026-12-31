@@ -48,4 +48,9 @@ struct WEBVIEW_API IsolationKey {
     Variant<URL::Site, URL::Origin, SandboxedOrigin, LocalFiles, WebUI, Extension> owner;
 };
 
+struct DocumentCreator {
+    URL::Origin origin;
+    Optional<IsolationKey> isolation_key {};
+};
+
 }

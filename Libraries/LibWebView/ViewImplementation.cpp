@@ -1573,10 +1573,10 @@ void ViewImplementation::did_request_certificate_warning(Badge<WebContentPage>, 
     // Preserve the form for resubmission before replacing the error page's history entry.
     auto const& document_state = *traversable().session_history().current_entry().document_state;
     if (auto const* form_submission = document_state.resource.get_pointer<Web::HTML::POSTResource>()) {
-        auto const& initiator_origin = document_state.initiator_origin;
-        if (initiator_origin.has_value() && !initiator_origin->is_opaque() && initiator_origin->is_same_site(url.origin())) {
+        auto const& initiator = document_state.initiator;
+        if (initiator.has_value() && !initiator->origin.is_opaque() && initiator->origin.is_same_site(url.origin())) {
             warning.form_submission = *form_submission;
-            warning.form_initiator_origin = *initiator_origin;
+            warning.form_initiator_origin = initiator->origin;
         } else {
             warning.form_is_not_resent = true;
         }
