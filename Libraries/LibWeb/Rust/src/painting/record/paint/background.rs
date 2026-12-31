@@ -897,6 +897,8 @@ fn paint_image_layer<O: Observer>(
             } else {
                 let space = background_positioning_area.width.to_double() % image_rect.width.to_double();
                 x_step = image_rect.width + CssPixels::nearest_value_for(space / (whole_images - 1) as f64);
+                // NB: The first and last images touch the edges of the area, whatever background-position says.
+                image_rect.x = background_positioning_area.left();
                 repeat_x = true;
                 repeat_x_has_gap = true;
             }
@@ -925,6 +927,7 @@ fn paint_image_layer<O: Observer>(
             } else {
                 let space = background_positioning_area.height.to_double() % image_rect.height.to_double();
                 y_step = image_rect.height + CssPixels::nearest_value_for(space / (whole_images - 1) as f64);
+                image_rect.y = background_positioning_area.top();
                 repeat_y = true;
                 repeat_y_has_gap = true;
             }
