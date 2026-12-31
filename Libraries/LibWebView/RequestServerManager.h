@@ -74,6 +74,7 @@ public:
     // The IDs of the clients this RequestServer handed out, besides the UI process's own.
     HashTable<int> const& client_ids() const { return m_client_ids; }
     bool is_retired() const { return m_retired; }
+    bool has_started() const { return m_has_started; }
     bool has_client(int client_id) const { return m_client_ids.contains(client_id); }
     bool has_client_or_ui_client(int client_id) const;
 
@@ -114,6 +115,7 @@ private:
     bool m_has_detached_websockets { false };
     bool m_retire_once_idle { false };
     bool m_retired { false };
+    bool m_has_started { false };
     bool m_has_system_certificates { false };
     bool m_may_ask_for_system_certificates { false };
 
@@ -212,6 +214,7 @@ private:
 
     Vector<NonnullRefPtr<RequestServerInstance>> m_instances;
     size_t m_maximum_site_instances { 0 };
+    bool m_launches_wait_for_start { true };
 
     // Only on Windows, where every RequestServer gets them from here.
     OwnPtr<SystemCertificates> m_system_certificates;

@@ -210,9 +210,20 @@ ErrorOr<void> RequestServerManager::launch_process(RequestServerInstance& instan
     auto is_private = instance.session()->is_private();
     auto keeps_disk_cache = is_private == IsPrivate::No && (instance.site().has_value() || !uses_site_request_servers());
     auto disk_cache_mode = keeps_disk_cache ? Application::request_server_options().http_disk_cache_mode : HTTPDiskCacheMode::Disabled;
-    auto control_client = TRY(launch_request_server_process(instance.cache_path(), instance.site(), is_private, disk_cache_mode));
-
     auto weak_instance = instance.make_weak_ptr();
+    // A RequestServer that ends as it starts has to fail to launch, as it would otherwise be replaced over and over.
+    // So once that happens, every launch waits until its RequestServer has started, until one has.
+    auto wait_for_start = m_launches_wait_for_start ? WaitForStart::Yes : WaitForStart::No;
+    instance.m_has_started = false;
+    auto control_client = TRY(launch_request_server_process(instance.cache_path(), instance.site(), is_private, disk_cache_mode, wait_for_start, [weak_instance] {
+        if (auto instance = weak_instance.strong_ref())
+            instance->m_has_started = true;
+    }));
+    if (wait_for_start == WaitForStart::Yes) {
+        instance.m_has_started = true;
+        m_launches_wait_for_start = false;
+    }
+
     control_client->on_client_disconnected = [weak_instance](int client_id) {
         if (auto instance = weak_instance.strong_ref())
             the().client_disconnected(*instance, client_id);
@@ -249,10 +260,10 @@ ErrorOr<void> RequestServerManager::launch_process(RequestServerInstance& instan
     Application::the().configure_request_server_control_client(*control_client, instance);
 
     for (auto const& exception : instance.session()->trusted_certificates)
-        (void)send_sync_to_helper<Messages::RequestServerControl::TrustCertificate>(*control_client, exception.host, exception.port, exception.fingerprint, exception.errors, exception.error_details);
+        send_to_helper_without_waiting<Messages::RequestServerControl::TrustCertificate>(*control_client, {}, exception.host, exception.port, exception.fingerprint, exception.errors, exception.error_details);
 
     instance.m_control_client = move(control_client);
-    // NB: Until they arrive, the RequestServer connects to nothing.
+    // Until they arrive, the RequestServer connects to nothing over TLS.
     read_system_certificates_for(instance);
     // NB: The client that is replaced may not have heard yet that its process went away. Its host lookups end with it.
     instance.m_ui_client = nullptr;
@@ -359,6 +370,9 @@ void RequestServerManager::did_lose_process(RequestServerInstance& instance)
 {
     if (Core::EventLoop::current().was_exit_requested())
         return;
+
+    if (!instance.m_has_started)
+        m_launches_wait_for_start = true;
 
     // Keep the session alive across callbacks while replacing the process.
     auto session = instance.m_session.strong_ref();

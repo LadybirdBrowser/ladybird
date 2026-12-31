@@ -48,3 +48,29 @@ TEST_CASE(a_request_server_that_cannot_be_replaced_is_retired)
 
     outln("PASS: a RequestServer that cannot be replaced is retired, and the next one asked for is launched");
 }
+
+// Nothing waits for a RequestServer to start, so one can end before the UI process hears anything from it. From then
+// on, launches wait until a RequestServer has started, so that one that never starts fails to launch.
+TEST_CASE(launches_wait_for_the_start_after_a_request_server_ended_as_it_started)
+{
+    Test::HeadlessTestEnvironment environment { "TestRequestServerRelaunchFailure"sv };
+
+    auto app = TRY_OR_FAIL(environment.create_application());
+
+    auto& manager = WebView::RequestServerManager::the();
+    auto& session = WebView::Application::default_session();
+    auto site = "https://site.example"_utf16;
+    auto& process_manager = WebView::Application::process_manager();
+    process_manager.on_process_added = [](WebView::Process& process) {
+        if (process.type() == WebView::ProcessType::RequestServer)
+            MUST(Core::System::kill(process.pid(), SIGKILL));
+    };
+    auto instance = TRY_OR_FAIL(manager.instance_for_site(session, site));
+    Core::EventLoop::current().spin_until([&] { return instance->is_retired(); });
+    EXPECT(manager.instance_for_site(session, site).is_error());
+
+    process_manager.on_process_added = [](WebView::Process&) { };
+    auto replacement = TRY_OR_FAIL(manager.instance_for_site(session, site));
+    EXPECT(replacement.ptr() != instance.ptr());
+    EXPECT(replacement->control_client().is_open());
+}

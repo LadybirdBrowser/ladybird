@@ -70,6 +70,23 @@ OwnPtr<typename RequestType::ResponseType> send_sync_to_helper(ClientType& clien
     return response;
 }
 
+// Sends a helper a synchronous request without waiting for the response. Whatever is sent on the connection later still
+// arrives after it. This is for a helper that is starting, which would take a while to respond.
+template<typename RequestType, typename ClientType, typename... Args>
+void send_to_helper_without_waiting(ClientType& client, Function<void()> on_response, Args&&... args)
+{
+    auto on_reply = expect_helper_to_reply(client, move(on_response));
+    auto terms = on_reply.terms();
+    auto deliver = [on_reply = move(on_reply)](IPC::ReplyOr<NonnullOwnPtr<IPC::Message>> response) {
+        if (response.is_error())
+            on_reply.deliver(response.release_error());
+        else
+            on_reply.deliver({});
+    };
+    auto request = MUST(RequestType(forward<Args>(args)...).encode());
+    client.send_request(request, RequestType::ResponseType::static_message_id(), { move(deliver), move(terms) });
+}
+
 WEBVIEW_API ErrorOr<NonnullRefPtr<WebView::WebContentClient>> launch_web_content_process(BrowsingSession&, Web::PageId initial_page_id, Web::HTML::CrossProcessId root_navigable_id);
 
 WEBVIEW_API ErrorOr<NonnullRefPtr<MediaClient::MediaServerControllerClient>> launch_media_server_process(u64 owner_child_id, IsPrivate);
@@ -88,8 +105,14 @@ WEBVIEW_API void shut_down_video_decoder_servers();
 WEBVIEW_API void video_decoder_server_exited(u64 child_id, bool was_lost);
 // The features are the Compositor's own, in the text form of PlatformFeatures::ProcessFeatures.
 WEBVIEW_API ErrorOr<NonnullRefPtr<WebView::CompositorClient>> launch_compositor_process(ByteString const& platform_features);
+// Whether a launch waits until the RequestServer has started, and fails if it ends before that.
+enum class WaitForStart : u8 {
+    No,
+    Yes,
+};
 // Serves the given site's partitions, or all partitions if site is empty.
-WEBVIEW_API ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_process(ByteString const& cache_path, Optional<Utf16String> const& site, IsPrivate, HTTPDiskCacheMode);
+// The callback is called once the RequestServer has started, unless the launch waited for that.
+WEBVIEW_API ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_process(ByteString const& cache_path, Optional<Utf16String> const& site, IsPrivate, HTTPDiskCacheMode, WaitForStart, Function<void()> on_started);
 WEBVIEW_API void apply_dns_settings(Requests::RequestControlClient&);
 
 // Launches an ImageDecoder, which is listed with the given site, or with the given process if it serves no site.
