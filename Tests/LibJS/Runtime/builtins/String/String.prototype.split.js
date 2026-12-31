@@ -132,3 +132,37 @@ test("many substrings", () => {
         expect(firstWords.join(",").match(/\w+/g)).toEqual(firstWords);
     }
 });
+
+test("a single separator at block boundaries respects the limit and empty fields", () => {
+    for (const separator of [",", "\xff", "\u0100", "\ud800"]) {
+        const fields = ["", "a".repeat(30), "", "b".repeat(29), "", "", "c".repeat(65), ""];
+        const input = fields.join(separator);
+        for (let limit = 0; limit <= fields.length + 1; ++limit)
+            expect(input.split(separator, limit)).toEqual(fields.slice(0, limit));
+    }
+});
+
+test("splitting into code units preserves lone surrogates and stops inside a pair", () => {
+    const units = ["\0", "\x7f", "\x80", "\xff", "雪", "\ud800", "x", "\ud83d", "\ude00"];
+    const input = units.join("").repeat(32);
+    expect(input.split("", units.length - 1)).toEqual(units.slice(0, -1));
+    const parts = input.split("");
+    gc();
+    expect(parts).toHaveLength(input.length);
+    expect(parts.join("")).toBe(input);
+});
+
+test("partial matches and overlaps in multi-code-unit separators", () => {
+    for (const unit of ["a", "ñ", "雪", "\ud800"]) {
+        for (const length of [2, 3, 8, 16, 17]) {
+            const separator = unit.repeat(length - 1) + "b";
+            const fields = ["", unit.repeat(130), "", "!", unit.repeat(65), ""];
+            const input = fields.join(separator);
+            expect(input.split(separator)).toEqual(fields);
+            expect(input.split(separator, 3)).toEqual(fields.slice(0, 3));
+            expect(input.replaceAll(separator, "!")).toBe(fields.join("!"));
+        }
+        expect(unit.repeat(129).split(unit.repeat(2))).toEqual([...Array(64).fill(""), unit]);
+        expect(unit.repeat(129).replaceAll(unit.repeat(2), "$$")).toBe("$".repeat(64) + unit);
+    }
+});
