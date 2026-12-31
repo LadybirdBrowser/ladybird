@@ -139,3 +139,21 @@ jit.compile(point);
 // CHECK-COUNT-0: CallSlowPath
 
 console.log(point("\ud83d", 0), point("\ud83d!", 0), point("😀", 0), point("😀", 1), point("😀", 2));
+
+function stringLength(string) {
+    return string.length;
+}
+jit.prepare(stringLength);
+for (let i = 0; i < 10; ++i) stringLength("ab" + i);
+jit.compile(stringLength);
+if (stringLength("a😃") !== 3) throw new Error("wrong string length");
+
+// CHECK-FUNCTION: stringLength
+// CHECK-PASS: graph building
+// CHECK: BranchString
+// CHECK: StringLength
+// CHECK-COUNT-0: BranchMagicalLength
+// CHECK-COUNT-0: ProbePropertyCache
+// CHECK-COUNT-0: CallSlowPath GetLength
+
+if (stringLength([1, 2]) !== 2) throw new Error("wrong array length after string");

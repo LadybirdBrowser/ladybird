@@ -378,6 +378,31 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         self.build_get(dst, base, entries, None)
     }
 
+    /// At a site that has only seen primitive strings, guard the tag and
+    /// read the length directly. A different receiver resumes at GetLength.
+    pub(super) fn try_build_string_length(
+        &mut self,
+        instruction: &Instruction,
+        dst: Operand,
+        base: Operand,
+    ) -> Result<bool, CompileFailure> {
+        if self.keyed_feedback_bits(instruction) != Some(keyed_feedback_bits::STRING_LENGTH)
+            || !self.may_speculate(ExitKind::BadType)
+        {
+            return Ok(false);
+        }
+
+        let string = self.read(base)?;
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        self.exit_with_instead_of_slow_path(&mut slow_paths, ExitKind::BadType);
+        let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[string], true);
+        let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
+        let length = self.int32_string_length(&mut slow_paths, address);
+        let boxed = self.emit(Op::BoxInt32, &[length], Some(Repr::Tagged));
+        self.finish(slow_paths, boxed, dst)?;
+        Ok(true)
+    }
+
     /// Arrays whose magical length property was the only receiver kind seen
     /// need no property lookup or fallback call. Lengths above i32::MAX exit
     /// before boxing, so the interpreter can produce their double value.

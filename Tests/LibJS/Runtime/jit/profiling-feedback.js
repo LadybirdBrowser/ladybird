@@ -96,7 +96,7 @@ profilingTest("loads and calls record the kinds of the values they produce", () 
     }
     jit.prepare(readAfterWrites);
     readAfterWrites({ value: true, length: 1.5 });
-    expect(feedbackOf(readAfterWrites, "GetLength")).toBe("value of cache#2: Double keyed#0: keys=none elements=Other");
+    expect(feedbackOf(readAfterWrites, "GetLength")).toBe("value of cache#2: Double keyed#0: length=Other");
     expect(feedbackOf(readAfterWrites, "GetById")).toBe("value of cache#3: Boolean");
 
     function call(f) {
@@ -114,6 +114,28 @@ profilingTest("loads and calls record the kinds of the values they produce", () 
     );
     expect(returnsDouble()).toBe(1.5);
     expect(returnsNull()).toBeNull();
+});
+
+profilingTest("length feedback distinguishes arrays, strings and other receivers", () => {
+    function arrayLength(array) {
+        return array.length;
+    }
+    jit.prepare(arrayLength);
+    arrayLength([]);
+    expect(feedbackOf(arrayLength, "GetLength")).toBe("value of cache#0: Int32 keyed#0: length=MagicalLength");
+
+    function lengthOf(value) {
+        return value.length;
+    }
+    jit.prepare(lengthOf);
+    lengthOf("a");
+    expect(feedbackOf(lengthOf, "GetLength")).toBe("value of cache#0: Int32 keyed#0: length=String");
+    lengthOf([0]);
+    expect(feedbackOf(lengthOf, "GetLength")).toBe("value of cache#0: Int32 keyed#0: length=String|MagicalLength");
+    lengthOf({ length: 1 });
+    expect(feedbackOf(lengthOf, "GetLength")).toBe(
+        "value of cache#0: Int32 keyed#0: length=String|MagicalLength|Other"
+    );
 });
 
 profilingTest("calls record their first callee and how the others differ", () => {

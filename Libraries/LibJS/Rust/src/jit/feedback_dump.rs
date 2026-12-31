@@ -15,7 +15,7 @@ use crate::bytecode::executable::Executable;
 use crate::bytecode::feedback::{
     CallFeedbackForwarding, CallSite, KeyedSite, call_feedback_flags, keyed_feedback_bits, value_feedback,
 };
-use crate::bytecode::instruction::instruction_name_from_opcode;
+use crate::bytecode::instruction::{OpCode, instruction_name_from_opcode};
 use crate::gc::class::class_of;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::function_object::NativeFunction;
@@ -172,7 +172,6 @@ fn append_keyed_feedback(out: &mut String, feedback: KeyedSite<'_>) {
         (keyed_feedback_bits::PACKED, "Packed"),
         (keyed_feedback_bits::HOLEY, "Holey"),
         (keyed_feedback_bits::OTHER_ELEMENTS, "Other"),
-        (keyed_feedback_bits::MAGICAL_LENGTH, "MagicalLength"),
         (keyed_feedback_bits::DIRECT_INDEXED_GETTER, "DirectIndexedGetter"),
     ];
     let typed_array_names = TYPED_ARRAY_KINDS.map(|kind| format!("{kind:?}"));
@@ -269,7 +268,21 @@ pub fn describe_feedback(executable: &Executable) -> Option<String> {
             }
             if let Some(slot) = slots.keyed {
                 let _ = write!(out, " keyed#{slot}: ");
-                append_keyed_feedback(&mut out, feedback.keyed_site(slot));
+                let site = feedback.keyed_site(slot);
+                if opcode == OpCode::GetLength as u8 {
+                    out.push_str("length=");
+                    append_bits(
+                        &mut out,
+                        site.bits.get(),
+                        &[
+                            (keyed_feedback_bits::STRING_LENGTH, "String"),
+                            (keyed_feedback_bits::MAGICAL_LENGTH, "MagicalLength"),
+                            (keyed_feedback_bits::OTHER_ELEMENTS, "Other"),
+                        ],
+                    );
+                } else {
+                    append_keyed_feedback(&mut out, site);
+                }
             }
             out.push('\n');
         }

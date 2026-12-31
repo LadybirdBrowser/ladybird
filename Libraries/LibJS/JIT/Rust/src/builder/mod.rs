@@ -1908,15 +1908,16 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 return self.try_inline_super_call(instruction);
             }
             Instruction::GetLength { dst, base, cache, .. } => {
-                // NB: Lengths of arrays never reach the cache, so where the site saw arrays, its cache does not show
-                //     all receivers.
-                let saw_arrays = self
+                // NB: Array and string lengths never reach the property cache.
+                use crate::snapshot::keyed_feedback_bits::{MAGICAL_LENGTH, STRING_LENGTH};
+                let saw_uncached_lengths = self
                     .keyed_feedback_bits(instruction)
-                    .is_some_and(|bits| bits & crate::snapshot::keyed_feedback_bits::MAGICAL_LENGTH != 0);
+                    .is_some_and(|bits| bits & (MAGICAL_LENGTH | STRING_LENGTH) != 0);
                 if !self.try_build_arguments_length(dst, base)?
                     && !self.try_build_array_length(instruction, dst, base)?
+                    && !self.try_build_string_length(instruction, dst, base)?
                     && !self.try_build_typed_array_length(dst, base, cache)?
-                    && (saw_arrays || !self.try_build_native_getter(dst, base, cache)?)
+                    && (saw_uncached_lengths || !self.try_build_native_getter(dst, base, cache)?)
                 {
                     return Ok(None);
                 }
