@@ -192,11 +192,9 @@ ErrorOr<void*> reserve_address_space(size_t size, MemoryTag tag, FlatPtr preferr
         return mach_error_to_error(result);
     return reinterpret_cast<void*>(address);
 #else
-    int flags = MAP_PRIVATE | MAP_ANONYMOUS;
-#    ifdef MAP_NORESERVE
-    flags |= MAP_NORESERVE;
-#    endif
-    auto* ptr = ::mmap(reinterpret_cast<void*>(preferred_address), size, PROT_NONE, flags, mmap_anonymous_fd(tag), 0);
+    // NB: Linux doesn't count inaccessible private memory toward its overcommit limit. With MAP_NORESERVE, it wouldn't
+    //     count the memory once it's committed, either.
+    auto* ptr = ::mmap(reinterpret_cast<void*>(preferred_address), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, mmap_anonymous_fd(tag), 0);
     if (ptr == MAP_FAILED)
         return Error::from_syscall("mmap"sv, errno);
     return ptr;
@@ -211,11 +209,17 @@ ErrorOr<void*> allocate_anonymous_memory(size_t size, MemoryTag tag)
     return ptr;
 }
 
-ErrorOr<void> commit_memory(void* address, size_t size, MemoryTag tag)
+ErrorOr<void> commit_memory(void* address, size_t size, [[maybe_unused]] MemoryTag tag)
 {
+#ifdef AK_OS_MACOS
     auto* ptr = ::mmap(address, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, mmap_anonymous_fd(tag), 0);
     if (ptr == MAP_FAILED)
         return Error::from_syscall("mmap"sv, errno);
+#else
+    // NB: This leaves the reservation in place if it fails.
+    if (::mprotect(address, size, PROT_READ | PROT_WRITE) < 0)
+        return Error::from_syscall("mprotect"sv, errno);
+#endif
     return {};
 }
 
@@ -224,11 +228,7 @@ ErrorOr<void> decommit_memory(void* address, size_t size, MemoryTag tag)
     if (size == 0)
         return {};
 
-    int flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED;
-#ifdef MAP_NORESERVE
-    flags |= MAP_NORESERVE;
-#endif
-    auto* ptr = ::mmap(address, size, PROT_NONE, flags, mmap_anonymous_fd(tag), 0);
+    auto* ptr = ::mmap(address, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, mmap_anonymous_fd(tag), 0);
     if (ptr == MAP_FAILED)
         return Error::from_syscall("mmap"sv, errno);
     VERIFY(ptr == address);
