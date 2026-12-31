@@ -18,7 +18,6 @@
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
-#include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionWebNavigation.h>
 #include <LibWebView/ProcessResponsiveness.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
@@ -1564,11 +1563,10 @@ void CanonicalTraversable::continue_history_navigation_population(Web::HTML::Cro
     NonnullRefPtr loader = populating->loader;
 
     add_history_operation_completion_endpoint(*operation, *host);
+    auto population = loader->take_population();
     if (auto document = loader->take_populated_document())
         changing_navigable->populated_document = move(document);
 
-    auto population = loader->take_population();
-    ExtensionContentScripts::add_to_population(*host, *loader, changing_navigable->populated_document.ptr(), population);
     if (host == &job_page) {
         host->async_continue_history_navigation_population(operation_id, move(population),
             host->history_requests().track([weak_this = make_weak_ptr<CanonicalTraversable>(), host, operation_id, navigable_id](IPC::ReplyOr<Messages::WebContentServer::ContinueHistoryNavigationPopulationResponse> reply) {

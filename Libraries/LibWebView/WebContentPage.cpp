@@ -4104,9 +4104,7 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
             // 5. Queue a global task on the navigation and traversal task source, given navigable's active window, to
             //    run these steps:
             // NB: The UI process ran the task's checks, and the page to host the document runs the rest.
-            auto population = weak_loader->take_population();
-            ExtensionContentScripts::add_to_population(*host, *weak_loader, weak_loader->populated_document(), population);
-            host->async_populate_navigation(move(population));
+            host->async_populate_navigation(weak_loader->take_population());
         });
 
     // A navigation that fetches with a source document the UI process found no record of ends without its navigation
