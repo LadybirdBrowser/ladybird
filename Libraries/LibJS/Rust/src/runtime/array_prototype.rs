@@ -514,10 +514,10 @@ impl ArrayPrototype {
             depth = max(depth_num, 0.0);
         }
 
-        let new_array = array_species_create(vm, &this_object, 0)?;
+        let new_array = array_species_create_result(vm, &this_object, 0)?;
 
-        flatten_into_array(vm, &new_array, &this_object, length, 0, depth, None, Value::UNDEFINED)?;
-        Ok(Value::from_object(new_array))
+        flatten_into_array(vm, new_array, &this_object, length, 0, depth, None, Value::UNDEFINED)?;
+        Ok(Value::from_object(new_array.object()))
     }
 
     // 23.1.3.14 Array.prototype.flatMap ( mapperFunction [ , thisArg ] ), https://tc39.es/ecma262/#sec-array.prototype.flatmap
@@ -537,12 +537,12 @@ impl ArrayPrototype {
         }
 
         // 4. Let A be ? ArraySpeciesCreate(O, 0).
-        let array = array_species_create(vm, &object, 0)?;
+        let array = array_species_create_result(vm, &object, 0)?;
 
         // 5. Perform ? FlattenIntoArray(A, O, sourceLen, 0, 1, mapperFunction, thisArg).
         flatten_into_array(
             vm,
-            &array,
+            array,
             &object,
             source_length,
             0,
@@ -552,7 +552,7 @@ impl ArrayPrototype {
         )?;
 
         // 6. Return A.
-        Ok(Value::from_object(array))
+        Ok(Value::from_object(array.object()))
     }
 
     // 23.1.3.16 Array.prototype.includes ( searchElement [ , fromIndex ] ), https://tc39.es/ecma262/#sec-array.prototype.includes
@@ -2092,7 +2092,7 @@ fn can_write_array_elements_directly(array: &Array) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn flatten_into_array(
     vm: &Vm,
-    new_array: &Object,
+    new_array: ArraySpeciesResult,
     array: &Object,
     array_length: u64,
     mut target_index: u64,
@@ -2101,6 +2101,34 @@ fn flatten_into_array(
     this_arg: Value,
 ) -> ThrowCompletionOr<u64> {
     assert!(mapper_func.is_none() || (!this_arg.is_empty() && depth == 1.0));
+
+    // OPTIMIZATION: With no mapper or nested arrays to visit, just append
+    //               the present elements. A species result could alias a source.
+    if mapper_func.is_none()
+        && let ArraySpeciesResult::Fresh(result) = new_array
+        && let Some(source) = simple_dense_array(array.as_gc(), array_length)
+        && target_index + u64::from(source.indexed_packed_element_count()) <= u64::from(value_storage::MAX_CAPACITY)
+    {
+        // SAFETY: Only the fresh result is written. Storage growth cannot collect.
+        let copied = unsafe {
+            source.with_dense_elements(|values| {
+                if depth > 0.0 && values.iter().any(|value| value.is_object()) {
+                    return false;
+                }
+                if source.indexed_storage_kind() == IndexedStorageKind::Packed {
+                    result.indexed_append_dense_elements_of(&source);
+                } else {
+                    for &value in values.iter().filter(|value| !value.is_empty()) {
+                        result.indexed_append(value, DEFAULT_ATTRIBUTES);
+                    }
+                }
+                true
+            })
+        };
+        if copied {
+            return Ok(u64::from(result.indexed_array_like_size()));
+        }
+    }
 
     for j in 0..array_length {
         let Some(mut value) = array.get_if_present(vm, &property_key(j))? else {
@@ -2139,7 +2167,15 @@ fn flatten_into_array(
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::InvalidIndex, &[]);
         }
 
-        new_array.create_data_property_or_throw(vm, &property_key(target_index), value)?;
+        if let ArraySpeciesResult::Fresh(result) = new_array
+            && target_index < u64::from(value_storage::MAX_CAPACITY)
+        {
+            result.indexed_append(value, DEFAULT_ATTRIBUTES);
+        } else {
+            new_array
+                .object()
+                .create_data_property_or_throw(vm, &property_key(target_index), value)?;
+        }
 
         target_index += 1;
     }
