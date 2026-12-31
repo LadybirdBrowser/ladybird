@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    div { height: 100px; }
+    table { border-spacing: 0; }
+    .border-box { box-sizing: border-box; border: 5px solid; }
+</style>
+<div><table></table></div>
+<script>
+    test(() => {
+        const table = document.querySelector("table");
+        for (const className of ["", "border-box"]) {
+            table.className = className;
+            for (const height of ["stretch", "calc-size(stretch, size / 2)", "calc-size(stretch, 20px)"]) {
+                table.style.height = height;
+                println(`${className || "content-box"} ${height}: ${table.offsetHeight}`);
+            }
+        }
+    });
+</script>
