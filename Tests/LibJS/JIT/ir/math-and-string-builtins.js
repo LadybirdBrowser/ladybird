@@ -67,11 +67,11 @@ jit.compile(characters);
 // CHECK-NEXT: BranchString ([[S:v[0-9]+]])
 // CHECK: [[STRING:v[0-9]+]] = RefineString ([[S]])
 // CHECK-NEXT: [[ADDRESS:v[0-9]+]]:pointer = StringAddress ([[STRING]])
-// CHECK-NEXT: BranchResolvedString ([[ADDRESS]])
-// CHECK: [[READABLE:v[0-9]+]]:pointer = RefineResolvedString ([[ADDRESS]])
 // CHECK-NEXT: [[LENGTH:v[0-9]+]]:int32 = StringLength ([[ADDRESS]])
 // CHECK-NEXT: BranchIndexInBounds ([[INDEX]], [[LENGTH]])
 // CHECK: [[IN_BOUNDS:v[0-9]+]]:int32 = RefineIndexInBounds ([[INDEX]], [[LENGTH]])
+// CHECK-NEXT: BranchResolvedString ([[ADDRESS]])
+// CHECK: [[READABLE:v[0-9]+]]:pointer = RefineResolvedString ([[ADDRESS]])
 // CHECK-NEXT: [[UNIT:v[0-9]+]]:int32 = LoadStringCodeUnit ([[READABLE]], [[IN_BOUNDS]])
 // CHECK-NEXT: BoxInt32 ([[UNIT]])
 // CHECK: [[CHARACTER:v[0-9]+]]:int32 = LoadStringCodeUnit

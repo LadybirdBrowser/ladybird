@@ -401,6 +401,7 @@ jit_intrinsics! {
         MathMax: native(math_object::MAX_FUNCTION);
         MathMin: native(math_object::MIN_FUNCTION);
         MathImul: native(math_object::IMUL_FUNCTION);
+        StringCodeUnitAt: helper(string_code_unit_at);
         StringPrototypeIndexOf: native(string_prototype::INDEX_OF_FUNCTION) helper(string_index_of);
         StringPrototypeToLowerCase: native(string_prototype::TO_LOWERCASE_FUNCTION) helper(string_to_lowercase);
         StringPrototypeToUpperCase: native(string_prototype::TO_UPPERCASE_FUNCTION) helper(string_to_uppercase);
@@ -989,6 +990,13 @@ fn string(value: u64) -> Value {
 fn int32(value: Value) -> u64 {
     // NB: Strings are shorter than 2^31 code units, so their indices are int32 values.
     u64::from(value.as_i32() as u32)
+}
+
+#[jit_abi]
+extern "C" fn string_code_unit_at(_vm: &Vm, string_value: u64, index: i32) -> Int32Result {
+    let string = string(string_value).as_string();
+    assert!((index as usize) < string.length_in_utf16_code_units());
+    Int32Result(u64::from(string.code_unit_at(index as usize)))
 }
 
 /// `string.indexOf(search_string, position)`.
