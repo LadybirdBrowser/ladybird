@@ -44,13 +44,6 @@ impl From<crate::layout::geometry::Sides> for FfiPixelBox {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(C)]
-pub struct FfiOverflowData {
-    pub rect: used_values::FfiCssPixelRect,
-    pub has_scrollable_overflow: bool,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PaintableData {
     pub containing_block: NodeSlotId,

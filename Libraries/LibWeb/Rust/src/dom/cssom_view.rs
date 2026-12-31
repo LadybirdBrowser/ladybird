@@ -115,7 +115,8 @@ pub enum LayoutMetric {
 
 unsafe extern "C" {
     fn web_dom_document_viewport_and_page_facts(document: RawNodeRef, facts: &mut ViewportAndPageFacts);
-    /// Stores the scroll offset of a scroll node of `document`, which the compositor reports its own of, without moving it.
+    /// Stores the scroll offset of a scroll node of `document`, which the compositor reports its own of, without moving
+    /// it.
     fn web_dom_document_report_scroll_offset(
         document: RawNodeRef,
         id: &FfiAsyncScrollNodeStableId,
@@ -2016,9 +2017,9 @@ pub(super) fn scroll_offset_host<'a>(
 
 /// Has the navigable of `document` store the scroll offset that layout settled on for the box in `slot`.
 // NB: The compositor keeps the box in the same scroll range as it takes in the frame of this layout, from wherever the
-//     user has scrolled it since. A jump to the offset this thread knows would take that scroll back. But a later layout
-//     can widen the range again before any frame has this one's in it, and the compositor then never clamps the box, so
-//     it reports where it keeps the box instead.
+//     user has scrolled it since. A jump to the offset this thread knows would take that scroll back. But a later
+//     layout can widen the range again before any frame has this one's in it, and the compositor then never clamps the
+//     box, so it reports where it keeps the box instead.
 pub(crate) fn report_clamped_scroll_offset(
     main_thread: &MainThread<'_>,
     host: &DocumentHost,
@@ -2134,8 +2135,8 @@ pub extern "C" fn rust_dom_document_set_overlay_scrollbar_hidden(
     true
 }
 
-/// The element that the scroll node `id` of `document` stands for, or generates its pseudo-element, if the node has a box
-/// in the committed layout.
+/// The element that the scroll node `id` of `document` stands for, or generates its pseudo-element, if the node has a
+/// box in the committed layout.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_element_of_scroll_node_with_box(
     document: EntryNode<'_>,
@@ -2624,9 +2625,7 @@ impl<'a> ScrollBox<'a> {
     }
 
     fn has_scrollable_overflow_ignoring_committed_box(self) -> bool {
-        let mut overflow = crate::painting::ffi::FfiOptionalOverflowData::default();
-        crate::painting::ffi::render_state_paintable_scrollable_overflow(self.host(), self.slot, &mut overflow);
-        overflow.has_value
+        crate::painting::ffi::scrollable_overflow(self.host(), self.slot).is_some()
     }
 
     /// Whether the box has a committed box with scrollable overflow.
@@ -2636,15 +2635,11 @@ impl<'a> ScrollBox<'a> {
 
     /// The scrolling area of the box, which has scrollable overflow, and whether it overflows rightward and downward.
     pub fn scrolling_area(self) -> (CssPixelRect, bool, bool) {
-        let mut overflow = crate::painting::ffi::FfiOptionalOverflowData::default();
-        crate::painting::ffi::render_state_paintable_scrollable_overflow(self.host(), self.slot, &mut overflow);
-        assert!(
-            overflow.has_value,
-            "a box with a scrolling area has scrollable overflow"
-        );
+        let overflow = crate::painting::ffi::scrollable_overflow(self.host(), self.slot)
+            .expect("a box with a scrolling area has scrollable overflow");
         let directions = crate::painting::ffi::physical_overflow_directions(self.host(), self.slot);
         (
-            overflow.value.rect.into(),
+            overflow.rect.on_page(),
             directions.horizontal_axis_is_positive,
             directions.vertical_axis_is_positive,
         )
@@ -2662,8 +2657,8 @@ impl<'a> ScrollBox<'a> {
         )
     }
 
-    /// The scroll node that scrolling the box to `offset`, clamped to its scroll range, moves, and where to, if it moves
-    /// one.
+    /// The scroll node that scrolling the box to `offset`, clamped to its scroll range, moves, and where to, if it
+    /// moves one.
     pub fn move_to(self, offset: CssPixelPoint) -> Option<(FfiAsyncScrollNodeStableId, CssPixelPoint)> {
         if !self.has_scrollable_overflow() {
             return None;

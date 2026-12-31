@@ -78,7 +78,7 @@ use crate::painting::paint_changes::{
 use crate::painting::paint_read::{GeometryRead as _, PaintRead};
 use crate::painting::paintable_geometry::committed_svg_additional_element_transform;
 use crate::painting::style_queries;
-use crate::painting::viewport_mapping::{FfiViewportMapping, viewport_mapping};
+use crate::painting::viewport_mapping::{LiveViewportMapping, viewport_mapping};
 use crate::painting::visual_animation_builder::{
     CompositorAnimationEffectState, CompositorAnimationTiming, Request, ResolveKeyframeValues,
     effect_only_translates_horizontally, effect_transform_preserves_axes,
@@ -473,7 +473,7 @@ struct Pass<'a> {
     document_host: &'a DocumentHost,
     viewport_size: CssPixelSize,
     /// The mapping of the viewport, made again as a pass forces nodes.
-    viewport_mapping: FfiViewportMapping<'a>,
+    viewport_mapping: LiveViewportMapping<'a>,
     device_pixels_per_css_pixel: f32,
     force_dark_applies: bool,
     time_origin: f64,
@@ -1453,7 +1453,7 @@ fn select_compositor_animations<'a>(
         if document.cpp_flags().is_rendered() {
             viewport_mapping(main_thread, document_host, read, device_pixels_per_css_pixel)
         } else {
-            FfiViewportMapping::default()
+            LiveViewportMapping::default()
         }
     };
     let viewport_mapping = map_viewport(main_thread);
