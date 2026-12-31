@@ -243,6 +243,7 @@ impl CompositorContext<'_> {
             wheel_gesture_mark: None,
             locked_pointer_movement: None,
             ends_middle_button_scroll: false,
+            ui_took_over_scroll_gesture: false,
         };
         self.connection
             .and_then(|connection| {

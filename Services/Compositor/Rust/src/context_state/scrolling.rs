@@ -1181,6 +1181,65 @@ mod tests {
                 .scroll_offset_for_node(self.node_index, &self.context.scroll_state_snapshot)
                 .unwrap()
         }
+<<<<<<< HEAD
+=======
+
+        // A scrollbar at the right edge of the scrollport.
+        fn vertical_scrollbar(&self, kind: AsyncScrollNodeKind) -> AsyncScrollbar {
+            AsyncScrollbar {
+                scroller_stable_node_id: Some(scroller_of_kind(kind)),
+                scroll_node_index: self.node_index,
+                context: ContextRef {
+                    spatial: VISUAL_VIEWPORT_NODE_INDEX,
+                    clip: ClipNodeIndex::NONE,
+                    effect: EffectNodeIndex::NONE,
+                },
+                thumb_rect: IntRect::new(90, 0, 10, 25),
+                track_rect: IntRect::new(90, 0, 10, 100),
+                expanded_gutter_rect: IntRect::new(86, 0, 14, 100),
+                expanded_thumb_rect: IntRect::new(88, 0, 12, 25),
+                scroll_size: 0.075,
+                expanded_scroll_size: 0.075,
+                max_scroll_offset: 1000.0,
+                vertical: true,
+                scrolls_viewport: kind == AsyncScrollNodeKind::Viewport,
+                ..Default::default()
+            }
+        }
+
+        fn set_scrollbar(&mut self, always_shown: bool, scrollbar: AsyncScrollbar) {
+            self.context.scrollbar_controller = ScrollbarController::new(always_shown);
+            self.context.scrollbar_controller.set_scrollbars(&[scrollbar]);
+            self.context.rebuild_wheel_hit_test_targets();
+        }
+    }
+
+    // An event at a point that the scrollbar covers.
+    fn mouse_event(r#type: MouseEventType, button: MouseButton) -> MouseEvent {
+        MouseEvent {
+            r#type,
+            position: DevicePixelPoint { x: 95, y: 10 },
+            screen_position: DevicePixelPoint { x: 95, y: 10 },
+            button,
+            buttons: button,
+            modifiers: KeyModifier::Mod_None,
+            wheel_delta_x: 0.0,
+            wheel_delta_y: 0.0,
+            wheel_tick_120ths_x: 0.0,
+            wheel_tick_120ths_y: 0.0,
+            wheel_delta_precision: WheelDeltaPrecision::Discrete,
+            scroll_gesture_phase: ScrollGesturePhase::None,
+            click_count: 1,
+            async_scroll_performed_default_action: false,
+            id: 1,
+            scrollbar_dragged_by_compositor: None,
+            pointer_data: PointerInputData { properties: None },
+            wheel_gesture_mark: None,
+            locked_pointer_movement: None,
+            ends_middle_button_scroll: false,
+            ui_took_over_scroll_gesture: false,
+        }
+>>>>>>> edaf1b58c (LibWebCommon+Compositor: Let the UI end a scroll gesture with no fling)
     }
 
     fn scroller_of_kind(kind: AsyncScrollNodeKind) -> AsyncScrollNodeStableID {
