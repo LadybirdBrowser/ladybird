@@ -47,6 +47,7 @@ pub(crate) mod directionality;
 pub mod directive_state;
 pub(crate) mod document_accessibility;
 pub mod document_activation;
+pub(crate) mod document_followers;
 pub mod document_lifecycle;
 pub mod document_state;
 pub mod drag_and_drop;

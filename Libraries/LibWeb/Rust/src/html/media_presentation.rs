@@ -493,15 +493,13 @@ pub(crate) fn update_audio_play_state(_: &mut MainThread<'_>, element: NodeRef) 
     (ops().audio_play_state_changed)(element.cell());
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_document_visibility_changed(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
+pub(super) fn document_visibility_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let document = element.document();
     let sink_predicate_may_query_layout_node = document.document_core().is_hidden() || layout_is_up_to_date(document);
     if sink_predicate_may_query_layout_node {
-        sync_video_sink_ticking(&mut main_thread, element, true);
+        sync_video_sink_ticking(main_thread, element, true);
     }
-    update_screen_wake_lock(&mut main_thread, element);
+    update_screen_wake_lock(main_thread, element);
 }
 
 /// Has `element`, a media element, follow that it became or no longer is the Picture-in-Picture element of its

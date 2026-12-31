@@ -26,6 +26,7 @@ use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_ref::NodeRef;
+use crate::html::document_followers;
 use crate::stage::MainThread;
 use crate::svg::animation::begin_timelines_once_loaded;
 
@@ -75,6 +76,7 @@ pub(crate) fn make_active(main_thread: &mut MainThread<'_>, document: NodeRef) {
         run(main_thread, document, Operation::ReportDeferredFinishedLoading);
     }
     if !core.observers_consider_document_fully_active().replace(true) {
+        document_followers::document_became_active(main_thread, document);
         run(main_thread, document, Operation::TellObserversDocumentBecameActive);
     }
 }

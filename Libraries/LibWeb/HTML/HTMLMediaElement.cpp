@@ -9,7 +9,6 @@
 #include <LibGC/Heap.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
@@ -37,17 +36,6 @@ static bool has_media_flag(HTMLMediaElement const& element, u32 flag)
 
 static void upon_has_ended_playback_possibly_changed(HTMLMediaElement&);
 
-static bool has_playback_manager(HTMLMediaElement const& element)
-{
-    return media_core(element).playback_manager.playback_manager() != nullptr;
-}
-
-static MediaClient::RemotePlaybackManager playback_manager_of(HTMLMediaElement const& element)
-{
-    VERIFY(has_playback_manager(element));
-    return MediaClient::RemotePlaybackManager { *media_core(element).playback_manager.playback_manager() };
-}
-
 bool is_media_fetching(HTMLMediaElement const& element)
 {
     return DOM::RustFFI::rust_html_media_is_fetching(&element);
@@ -74,21 +62,6 @@ CORSSettingAttribute media_cors_setting(HTMLMediaElement const& element)
     return cors_setting_attribute_from_keyword(element.get_attribute_ns({}, AttributeNames::crossorigin).map([](auto const& value) { return value.utf16_view(); }));
 }
 
-static void run_creation_steps(HTMLMediaElement& element)
-{
-    auto& core = media_core(element);
-    core.document_observer = DOM::DocumentObserver::create(element.document());
-    core.document_observer->set_document_became_inactive(GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& self) {
-        DOM::RustFFI::rust_html_media_document_became_inactive(&self);
-    }));
-    core.document_observer->set_document_became_active(GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& self) {
-        DOM::RustFFI::rust_html_media_document_became_active(&self);
-    }));
-    core.document_observer->set_document_visibility_state_observer(GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& self, VisibilityState) {
-        DOM::RustFFI::rust_html_media_document_visibility_changed(&self);
-    }));
-}
-
 // https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
 void queue_a_media_element_task(HTMLMediaElement& element, GC::Ref<GC::Function<void(HTMLMediaElement&)>> steps, Task::Retention retention)
 {
@@ -104,21 +77,6 @@ void queue_a_media_element_task(HTMLMediaElement& element, GC::Ref<GC::Function<
             steps->function()(*weak_self);
     });
     main_thread_event_loop().task_queue().add(Task::create_following_element(media_element_event_task_source(element), element, task_steps, retention));
-}
-
-static void run_adopting_steps(HTMLMediaElement& element, DOM::Document& old_document)
-{
-    auto& document = element.document();
-
-    // NB: The became-inactive transition synthesized when moving into a document that is not fully active stops any
-    //     in-flight fetch, and the became-active transition synthesized when moving back into a fully active document
-    //     resumes it. Without the former, the latter would find a fetch controller that is still live and start a
-    //     second fetch on top of it.
-    media_core(element).document_observer->retarget_for_adoption(document);
-
-    // The element's sound plays for the page of the document it is in, without restarting its playback.
-    if (has_playback_manager(element) && &old_document.page() != &document.page())
-        document.page().client().rebind_media_playback_manager(playback_manager_of(element));
 }
 
 void run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argument)
@@ -215,14 +173,13 @@ Compositor::CompositorConnection const* web_html_media_element_compositor_connec
     return element->document().page().compositor_host().compositor_connection();
 }
 
-void web_html_media_element_creation_steps(Node* element)
-{
-    HTML::run_creation_steps(as<HTML::HTMLMediaElement>(*element));
-}
-
 void web_html_media_element_adopting_steps(Node* element, Node* old_document)
 {
-    HTML::run_adopting_steps(as<HTML::HTMLMediaElement>(*element), as<Document>(*old_document));
+    // The element's sound plays for the page of the document it is in, without restarting its playback.
+    auto& page = element->document().page();
+    auto* playback_manager = rust_html_media_core(element)->playback_manager.playback_manager();
+    if (playback_manager && &as<Document>(*old_document).page() != &page)
+        page.client().rebind_media_playback_manager(MediaClient::RemotePlaybackManager { *playback_manager });
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource

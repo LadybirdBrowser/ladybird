@@ -38,14 +38,7 @@ public:
     [[nodiscard]] GC::Ptr<GC::Function<void(HTML::VisibilityState)>> document_visibility_state_observer() const { return m_document_visibility_state_observer; }
     void set_document_visibility_state_observer(GC::Ptr<GC::Function<void(HTML::VisibilityState)>>);
 
-    [[nodiscard]] GC::Ptr<GC::Function<void(bool)>> document_page_showing_observer() const { return m_document_page_showing_observer; }
-
     GC::Ref<Document> document() { return m_document; }
-    void set_document(GC::Ref<Document>);
-
-    // Retargets this observer to the observed element's new document and synthesizes a became-active or
-    // became-inactive callback if the old and new documents differ in fully-active state.
-    void retarget_for_adoption(GC::Ref<Document>);
 
 private:
     explicit DocumentObserver(Document&);
@@ -58,7 +51,6 @@ private:
     GC::Ptr<GC::Function<void()>> m_document_completely_loaded;
     GC::Ptr<GC::Function<void(HTML::DocumentReadyState)>> m_document_readiness_observer;
     GC::Ptr<GC::Function<void(HTML::VisibilityState)>> m_document_visibility_state_observer;
-    GC::Ptr<GC::Function<void(bool)>> m_document_page_showing_observer;
 };
 
 }

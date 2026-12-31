@@ -63,8 +63,9 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal_ascii;
 use crate::dom::trace::fields_without_cells;
-use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef, WrappableMember};
+use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef};
 use crate::editing::document_editing::WeakNode;
+use crate::html::document_followers;
 use crate::html::event_loop::task::TaskRetention;
 use crate::html::event_loop::task::TaskSource;
 use crate::html::event_loop::task::UniqueTaskSource;
@@ -103,7 +104,6 @@ crate::stage::main_thread_ffi_entries!(without_host);
 // NB: C++ sees these as GC::Members of the object they hold, see build.rs.
 type InterfaceCellMember = InterfaceObjectMember;
 type MediaSourceMember = InterfaceObjectMember;
-type DocumentObserverMember = WrappableMember;
 
 fields_without_cells!(PlaybackManagerField, MediaProviderKind, UniqueTaskSource);
 
@@ -176,7 +176,6 @@ pub struct MediaCore {
     pub(crate) attached_media_source: MediaSourceMember,
     pub(crate) assigned_media_provider_object_kind: Cell<MediaProviderKind>,
     pub(crate) state: MediaElementStateField,
-    pub(crate) document_observer: DocumentObserverMember,
     /// https://html.spec.whatwg.org/multipage/media.html#media-element-event-task-source
     pub(crate) event_task_source: UniqueTaskSource,
 }
@@ -218,7 +217,6 @@ impl RustPayload for MediaCore {
             attached_media_source: InterfaceObjectMember::null(),
             assigned_media_provider_object_kind: Cell::new(MediaProviderKind::None),
             state: MediaElementStateField(Cell::new(core::ptr::null_mut())),
-            document_observer: WrappableMember::null(),
             event_task_source: UniqueTaskSource::new(),
         }
     }
@@ -232,7 +230,6 @@ impl RustPayload for MediaCore {
 pub(crate) static AUDIO_PAYLOAD: PayloadClass = payload_class::<MediaCore>();
 
 unsafe extern "C" {
-    fn web_html_media_element_creation_steps(element: RawNodeRef);
     fn web_html_media_element_adopting_steps(element: RawNodeRef, old_document: RawNodeRef);
 }
 
@@ -627,19 +624,19 @@ pub extern "C" fn rust_html_media_core(element: EntryNode<'_>) -> NonNull<MediaC
     NonNull::from(media_core(&element))
 }
 
-pub(crate) fn creation_steps(_: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let lists = (ops().create_track_lists)(element.cell());
     let core = media_core(&element);
     core.audio_tracks.set(lists.audio_tracks);
     core.video_tracks.set(lists.video_tracks);
     core.text_tracks.set(lists.text_tracks);
 
-    // SAFETY: The element is live.
-    unsafe { web_html_media_element_creation_steps(element) };
+    document_followers::follow(main_thread, element);
     (ops().created)(element.cell());
 }
 
 pub(crate) fn finalize(element: NodeRef) {
+    document_followers::unfollow(element, element.document());
     let core = media_core(&element);
     stop_listening_to_playback_manager(core);
     // SAFETY: The collector finalizes on the main thread.
@@ -812,6 +809,10 @@ pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, element: NodeRef,
     //     element below, which releases any lock it still holds from the page of the new one.
     release_screen_wake_lock(element, old_document);
 
+    // NB: Moving into a document that is not fully active stops any in-flight fetch, and moving back into a fully
+    //     active document resumes it. Without the former, the latter would find a fetch controller that is still live
+    //     and start a second fetch on top of it.
+    document_followers::adopting_steps(main_thread, element, old_document);
     // SAFETY: The element and the document are live.
     unsafe { web_html_media_element_adopting_steps(element, old_document) };
     (ops().adopted)(element.cell(), old_document.cell());

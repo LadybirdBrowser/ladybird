@@ -645,7 +645,6 @@ public:
     [[nodiscard]] bool is_temporary_document_for_fragment_parsing() const { return m_temporary_document_for_fragment_parsing; }
 
     void register_document_observer(Badge<DocumentObserver>, DocumentObserver&);
-    void unregister_document_observer(Badge<DocumentObserver>, DocumentObserver&);
 
     bool has_completed_style_update() const { return m_document_core.style_update_flags & RustFFI::DOCUMENT_STYLE_UPDATE_HAS_COMPLETED; }
 

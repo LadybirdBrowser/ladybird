@@ -54,8 +54,8 @@ use crate::dom::trace::WrappableMember;
 use crate::html::available_images::AvailableImageKey;
 use crate::html::decoded_image::DecodedImageDataRef;
 use crate::html::html_image_element::{
-    ensure_document_observer, note_viewport_size, remove_alt_text_shadow_tree, update_alt_text_shadow_tree,
-    update_dimension_attribute_source, update_image_document_zoom_if_needed,
+    note_viewport_size, remove_alt_text_shadow_tree, update_alt_text_shadow_tree, update_dimension_attribute_source,
+    update_image_document_zoom_if_needed,
 };
 use crate::html::image_hooks;
 use crate::html::image_hooks::{
@@ -118,8 +118,8 @@ pub(super) struct ImageCore {
     /// of the Rust bindings.
     decodes_waiting_for_lazy_load: RefCell<VecDeque<NonNull<c_void>>>,
     load_event_delayer: RefCell<Option<DocumentLoadEventDelayer>>,
-    /// The C++ DOM::DocumentObserver, or null (see ensure_document_observer()).
-    pub(super) document_observer: WrappableMember,
+    /// The flags of the last "update the image data", if it waits until the node document is fully active.
+    flags_of_waiting_update: Cell<Option<u8>>,
     /// The source element whose width and height attributes the img element maps, or null for the img element itself.
     /// https://html.spec.whatwg.org/multipage/embedded-content.html#concept-img-dimension-attribute-source
     pub(super) dimension_attribute_source: NodeMember,
@@ -164,7 +164,6 @@ unsafe impl Trace for ImageCore {
         }
         self.associated_map.trace(visitor);
         self.lazy_load_resumption_steps.trace(visitor);
-        self.document_observer.trace(visitor);
         self.dimension_attribute_source.trace(visitor);
         self.alt_text_node.trace(visitor);
         self.resource_from_navigation_response.trace(visitor);
@@ -191,7 +190,7 @@ impl RustPayload for ImageCore {
             lazy_load_resumption_steps: WrappableMember::null(),
             decodes_waiting_for_lazy_load: RefCell::new(VecDeque::new()),
             load_event_delayer: RefCell::new(None),
-            document_observer: WrappableMember::null(),
+            flags_of_waiting_update: Cell::new(None),
             // Each img element has a dimension attribute source, which must initially be the img element itself.
             dimension_attribute_source: NodeMember::null(),
             last_auto_sizes_width: Cell::new(None),
@@ -651,6 +650,7 @@ fn update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<'_>, fla
     let update_the_image_data_count = image.core.update_the_image_data_count.get() + 1;
     image.core.update_the_image_data_count.set(update_the_image_data_count);
     image.core.set(IMAGE_UPDATE_QUEUED, false);
+    image.core.flags_of_waiting_update.set(None);
 
     // 1. If element's node document is not fully active, then:
     if !image.is_fully_active() {
@@ -659,11 +659,8 @@ fn update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<'_>, fla
         // 3. If another instance of this algorithm for element was started after this instance (even if it aborted and
         //    is no longer running), then return.
         // 4. Queue a microtask to continue this algorithm.
-        image.queue(
-            main_thread,
-            ImageContinuation::UpdateTheImageDataWhenFullyActive,
-            ImageContinuationState::new(update_the_image_data_count, flags),
-        );
+        // NB: document_became_active() does the rest.
+        image.core.flags_of_waiting_update.set(Some(flags));
         return;
     }
 
@@ -2071,7 +2068,7 @@ pub fn continue_image(
     let image = image_of(img);
     let main_thread = &mut main_thread;
     match continuation {
-        ImageContinuation::UpdateTheImageDataWhenFullyActive => {
+        ImageContinuation::UpdateTheImageDataOnceFullyActive => {
             if state.update_the_image_data_count == image.core.update_the_image_data_count.get() {
                 update_the_image_data_once_fully_active(
                     main_thread,
@@ -2130,6 +2127,16 @@ pub(super) fn queue_reaction_to_changes_in_the_environment(main_thread: &mut Mai
 
 pub(super) fn finalize(img: NodeRef) {
     image_of(img).unregister_with_decoded_image_data();
+}
+
+/// Has the "update the image data" of `img` that waits for its node document to be fully active, if any, continue.
+// NB: The node document can become fully active more than once, and each time queues a microtask.
+pub(super) fn document_became_active(main_thread: &mut MainThread<'_>, img: NodeRef) {
+    let image = image_of(img);
+    if let Some(flags) = image.core.flags_of_waiting_update.get() {
+        let state = ImageContinuationState::new(image.core.update_the_image_data_count.get(), flags);
+        image.queue(main_thread, ImageContinuation::UpdateTheImageDataOnceFullyActive, state);
+    }
 }
 
 /// Stops what `img`, an img element, waits for as its node document stops being fully active.
@@ -2221,12 +2228,6 @@ pub unsafe fn wait_for_lazy_load(cx: impl OnMainThread, img: &NodeCell, waiter: 
 pub unsafe fn set_lazy_load_resumption_steps(cx: impl OnMainThread, img: &NodeCell, steps: NonNull<c_void>) {
     let (_, img) = main_thread_and_node(cx, img);
     image_core(&img).lazy_load_resumption_steps.set(steps);
-}
-
-/// The C++ DOM::DocumentObserver that `img` keeps alive, which follows its node document.
-pub fn image_document_observer(cx: impl OnMainThread, img: &NodeCell) -> NonNull<c_void> {
-    let (mut main_thread, img) = main_thread_and_node(cx, img);
-    ensure_document_observer(&mut main_thread, img)
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#img-req-state

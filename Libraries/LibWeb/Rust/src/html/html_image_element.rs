@@ -16,10 +16,6 @@ use crate::dom::dispatch::{ListenerSteps, listen_for_events, mouse_event_facts};
 use crate::dom::event::EventRef;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
 use crate::dom::shadow_root::remove_shadow_root;
-use core::cell::RefCell;
-use core::ffi::c_void;
-use core::ptr::NonNull;
-use std::collections::HashSet;
 
 use crate::css::css_pixels::CssPixelSize;
 use crate::css::css_pixels::FfiCssPixelSize;
@@ -43,17 +39,13 @@ use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_core::NodePointer;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::node_ref::RawNodeRef;
 use crate::dom::pre_insert::append;
-use crate::dom::rare_extras::ensure_rare_extras;
-use crate::dom::rare_extras::rare_extras;
-use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::scroll_hooks::{self, ScrollBehavior};
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
+use crate::html::document_followers::{self, for_each_follower};
 use crate::html::html_element::set_attribute_value;
 use crate::html::image;
 use crate::html::image::IMAGE_IS_CHILD_OF_PICTURE;
@@ -63,7 +55,6 @@ use crate::html::image::image_core;
 use crate::html::image::update_the_image_data_for_relevant_mutation;
 use crate::html::image_provider::SharedResourceRequestRef;
 use crate::html::navigable_container::node_navigable;
-use crate::html::navigable_container::retarget_document_observer;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::source::is_picture;
@@ -72,53 +63,15 @@ use crate::html::text_control::set_text_node_data;
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
 
-unsafe extern "C" {
-    /// Returns a new DOM::DocumentObserver of the node document of the img element.
-    fn web_html_image_element_create_document_observer(img: RawNodeRef) -> NonNull<c_void>;
-}
-
-/// The img elements whose node document a document is, which react as its viewport or the results of its media queries
-/// change, and as it stops being fully active. The set keeps none of them alive: each leaves it in its finalizer.
-#[derive(Default)]
-pub(crate) struct ImageElementsField(RefCell<HashSet<NodePointer>>);
-
-fn register_with_document(main_thread: &mut MainThread<'_>, img: NodeRef, document: NodeRef) {
-    let images = &ensure_rare_extras(main_thread, document)
-        .ensure_rarer()
-        .image_elements
-        .0;
-    let is_new = images.borrow_mut().insert(img.pointer());
-    assert!(is_new);
-}
-
-fn image_elements<'a>(document: NodeRef) -> Option<&'a RefCell<HashSet<NodePointer>>> {
-    Some(&rare_extras(document)?.rarer()?.image_elements.0)
-}
-
-fn unregister_from_document(img: NodeRef, document: NodeRef) {
-    let was_removed = image_elements(document).is_some_and(|images| images.borrow_mut().remove(&img.pointer()));
-    assert!(was_removed);
-}
-
 /// Runs `steps` for each img element whose node document is `document`, except one that leaves it before its turn.
 fn for_each_image_element_of(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     mut steps: impl FnMut(&mut MainThread<'_>, NodeRef),
 ) {
-    let Some(images) = image_elements(document) else {
-        return;
-    };
-    with_rooted_nodes(main_thread, |main_thread, rooted_images| {
-        for &img in &*images.borrow() {
-            // SAFETY: An img element leaves the set before it dies.
-            rooted_images.push(unsafe { NodeRef::from_pointer(img) });
-        }
-        for index in 0..rooted_images.len() {
-            let img = rooted_images.get(index);
-            if img.document() == document {
-                steps(main_thread, img);
-            }
+    for_each_follower(main_thread, document, |main_thread, element| {
+        if element.class_id() == NodeClassId::HTMLImageElement {
+            steps(main_thread, element);
         }
     });
 }
@@ -147,44 +100,20 @@ pub(super) fn update_dimension_attribute_source(main_thread: &mut MainThread<'_>
 }
 
 pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, img: NodeRef) {
-    register_with_document(main_thread, img, img.document());
-}
-
-/// The DOM::DocumentObserver that `img` keeps alive, which follows its node document.
-// OPTIMIZATION: Few img elements wait for their node document to become fully active, so only those have an observer.
-pub(super) fn ensure_document_observer(_: &mut MainThread<'_>, img: NodeRef) -> NonNull<c_void> {
-    let member = &image_core(&img).document_observer;
-    member.get().unwrap_or_else(|| {
-        // SAFETY: The element is live.
-        let observer = unsafe { web_html_image_element_create_document_observer(img) };
-        member.set(observer);
-        observer
-    })
-}
-
-/// Has the img elements of `document` stop loading as it stops being fully active.
-pub(super) fn document_became_inactive(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    for_each_image_element_of(main_thread, document, image::document_became_inactive);
+    document_followers::follow(main_thread, img);
 }
 
 // NB: Pending image-data microtasks and fetch callbacks already retain the element;
 //     detached-image-load-survives-gc.html exercises that ownership directly.
 pub(crate) fn finalize(img: NodeRef) {
     image::finalize(img);
-    unregister_from_document(img, img.document());
+    document_followers::unfollow(img, img.document());
 }
 
 pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, img: NodeRef, old_document: NodeRef) {
-    unregister_from_document(img, old_document);
-    register_with_document(main_thread, img, img.document());
     image_core(&img).image_document_zoom_level.set(0.0);
     image::forget_associated_map_element(img);
-    if image_core(&img).document_observer.get().is_some() {
-        retarget_document_observer(img, &image_core(&img).document_observer);
-    }
-    if is_fully_active(old_document) && !is_fully_active(img.document()) {
-        image::document_became_inactive(main_thread, img);
-    }
+    document_followers::adopting_steps(main_thread, img, old_document);
     image::continue_loading_in_new_document(main_thread, img);
 }
 
