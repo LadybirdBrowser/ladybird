@@ -1195,6 +1195,24 @@ fn reconcile(
         .copied()
         .collect();
 
+    // A box has another list to paint once a row that stays goes to another parent, or to another place under the same
+    // one. That's noted before the links change, since they tell which box it is.
+    for (index, row) in planned.iter().enumerate() {
+        let slot = map(row.slot);
+        if row.role != PlannedRole::Kept && slot == row.slot {
+            continue;
+        }
+        let previous_sibling = if index == 0 && !before_start.is_invalid() {
+            before_start
+        } else {
+            map(row.previous_sibling)
+        };
+        let data = host.data(slot);
+        if data.parent.get() != map(row.parent) || data.previous_sibling.get() != previous_sibling {
+            host.arena_mut().note_enclosing_paint_order_change(slot);
+        }
+    }
+
     // The rows of the plan go to the arena. Nothing below binds them to their nodes yet.
     let descendant_count = adopt_planned_rows(host, &mut plan);
 
