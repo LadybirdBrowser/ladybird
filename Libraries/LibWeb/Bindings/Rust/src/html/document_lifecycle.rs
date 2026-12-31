@@ -30,7 +30,7 @@ use crate::bindings::world::on_main_thread;
 use crate::dom::document::{CppDocument, document_of};
 use crate::media_session::active_media_session;
 use crate::page::state::PageState;
-use crate::page::{notifications, translation};
+use crate::page::{find_in_page, notifications, translation};
 use crate::web_sockets::web_socket::WebSocket;
 use crate::{indexed_db, picture_in_picture, pointer_lock, resize_observer, web_locks, web_rtc};
 
@@ -54,7 +54,9 @@ pub(crate) const HOOKS: DocumentLifecycleHooks = DocumentLifecycleHooks {
     },
     stop_activity: |document| {
         let vm = Vm::of_this_thread();
-        notifications::abandon_notifications_of(vm, &document_of(vm, document));
+        let document = document_of(vm, document);
+        notifications::abandon_notifications_of(vm, &document);
+        find_in_page::forget_document(&document);
     },
     make_disappear_all_web_sockets: |document| {
         WebSocket::make_disappear_all(Vm::of_this_thread(), realm_of_node_document(document))

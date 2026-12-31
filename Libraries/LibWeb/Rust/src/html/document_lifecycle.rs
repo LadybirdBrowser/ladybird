@@ -133,7 +133,8 @@ pub struct DocumentLifecycleHooks {
     pub did_completely_finish_loading: fn(document: &NodeCell),
     /// Has the media elements of the document, which stops being active, leave the media session of the page.
     pub leave_media_session: fn(document: &NodeCell),
-    /// Abandons the notifications that the script of the document, which goes away, created.
+    /// Abandons the notifications that the script of the document, which goes away, created, and has the document
+    /// highlight no matches of find-in-page.
     pub stop_activity: fn(document: &NodeCell),
     /// Makes disappear the WebSockets whose relevant global object is the document's Window, and answers whether there
     /// were any.

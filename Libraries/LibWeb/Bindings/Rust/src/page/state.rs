@@ -12,6 +12,7 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
 
+use super::find_in_page::FindInPage;
 use super::fullscreen::Fullscreen;
 use super::geolocation::GeolocationRequests;
 use super::media_context_menu::MediaContextMenu;
@@ -40,9 +41,11 @@ unsafe extern "C" {
 
 #[derive(Trace)]
 pub(crate) struct PageState {
-    page: CppCell,
+    pub(super) page: CppCell,
     pub(crate) active_media_session: ActiveMediaSession,
     pub(crate) client: CppPageClient,
+    /// The find-in-page session, once the page was searched.
+    pub(super) find_in_page: GcRefCell<Option<Gc<EmbedderCell<FindInPage>>>>,
     pub(super) fullscreen: Fullscreen,
     pub(super) geolocation: GeolocationRequests,
     pub(super) media_context_menu: MediaContextMenu,
@@ -104,6 +107,7 @@ pub extern "C" fn web_page_state_create(
         page: CppCell::from_lent(page),
         active_media_session: ActiveMediaSession::default(),
         client: CppPageClient::from_lent(client),
+        find_in_page: GcRefCell::default(),
         fullscreen: Fullscreen::default(),
         geolocation: GeolocationRequests::default(),
         media_context_menu: MediaContextMenu::default(),

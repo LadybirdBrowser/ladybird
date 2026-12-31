@@ -172,8 +172,7 @@ extern "C" {
 void rust_dom_document_populate_with_html_head_and_body(Document&);
 
 // Defined in Bindings/Rust/src/page/find_in_page.rs.
-void web_page_find_in_page_did_drop_highlighted_matches(GC::ForeignCell const*);
-void web_page_find_in_page_forget_document(GC::ForeignCell const*, Document const*);
+void web_page_find_in_page_did_drop_highlighted_matches(GC::ForeignCell&);
 
 // Defined in Bindings/Rust/src/html/history_step_application.rs.
 void web_rust_update_document_for_history_step_application(Document*, HTML::SessionHistoryEntry*, bool do_not_reactivate, u64 script_history_length, u64 script_history_index, HTML::NavigationType const*, ReadonlySpan<HTML::SessionHistoryEntry*> const* entries_for_navigation_api, HTML::SessionHistoryEntry* previous_entry_for_activation, bool previous_entry_for_activation_document_is_initial_about_blank, URL::FFI::FfiOrigin const* initiator_origin, RustFFI::UserNavigationInvolvement const*);
@@ -1203,10 +1202,8 @@ void Document::after_layout_commit(Layout::BegunRead const& read, LayoutTreeChan
     // NB: Called during layout update.
     set_needs_to_record_display_list();
 
-    if (RustFFI::rust_dom_update_highlights_after_layout_commit(this, &read)) {
-        if (auto find_in_page_session = page().find_in_page_session())
-            web_page_find_in_page_did_drop_highlighted_matches(find_in_page_session.ptr());
-    }
+    if (RustFFI::rust_dom_update_highlights_after_layout_commit(this, &read))
+        web_page_find_in_page_did_drop_highlighted_matches(page().state());
 
     // Broadcast the current viewport rect to any new committed boxes, so they know whether
     // they're visible or not.
@@ -2364,8 +2361,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         page().client().page_did_cancel_web_authentication_requests_of_document(id());
         return;
     case StopActivity:
-        if (auto find_in_page_session = m_page->find_in_page_session())
-            web_page_find_in_page_forget_document(find_in_page_session.ptr(), this);
         stop_compositor_animation_timers();
         return;
     case TellObserversDocumentBecameInactive:

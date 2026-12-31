@@ -7,8 +7,8 @@
 //! The find-in-page session of a page, https://html.spec.whatwg.org/multipage/interaction.html#find-in-page: the query,
 //! which of its matches is the active one, and the dim of the page around its matches.
 //!
-//! A cell of this holds the state of a Page, which C++ creates it for once the page is first searched, and traces. Each
-//! document keeps the matches in it, see dom/find_in_page.rs of libweb_rust.
+//! The state of a page holds it once the page is first searched. Each document keeps the matches in it, see
+//! dom/find_in_page.rs of libweb_rust.
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -28,6 +28,7 @@ use crate::bindings::lent_string::LentUtf16String;
 use crate::dom::document::{CppDocument, WeakCppDocument, document_from};
 use crate::html::navigable_scrolling::scroll_into_view::scroll_a_target_into_view;
 use crate::html::navigable_scrolling::{ScrollBehavior, request_repaint};
+use crate::page::state::{PageState, PageStateRef};
 use crate::platform::timer::CppTimer;
 
 /// The documents of the page that find-in-page starts from, as C++ writes them.
@@ -649,38 +650,41 @@ impl FindInPage {
     }
 }
 
-type Session = EmbedderCell<FindInPage>;
+/// The find-in-page session of the page, which this makes if the page has none.
+fn ensure_session(page: PageStateRef) -> Gc<EmbedderCell<FindInPage>> {
+    if let Some(session) = session_if_any(page) {
+        return session;
+    }
+    let vm = Vm::of_this_thread();
+    let session = FIND_IN_PAGE_CLASS.allocate(vm, |_| FindInPage {
+        page: page.page.clone(),
+        match_index: Cell::new(0),
+        last_query: RefCell::new(None),
+        last_url: RefCell::new(String::new()),
+        active_match_document: RefCell::new(None),
+        highlighted_documents: RefCell::new(Vec::new()),
+        dimmed_document: RefCell::new(None),
+        dim_fade_document: RefCell::new(None),
+        dim_fade: Animation::new(DIM_FADE_DURATION),
+        dim_fade_start_opacity: Cell::new(0.0),
+        clears_highlighted_matches_after_dim_fade: Cell::new(false),
+        current_match_bounce: Animation::new(CURRENT_MATCH_BOUNCE_DURATION),
+        current_match_bounce_request_time: Cell::new(None),
+        deferred_current_match_bounce_timer: GcRefCell::new(None),
+    });
+    *page.find_in_page.borrow_mut(vm) = Some(session);
+    session
+}
 
-/// Makes the cell of the find-in-page session of the page, which the page traces.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_find_in_page_create(page: &LentCppCell<cpp_class::Cell>) -> NonNull<c_void> {
-    let vm = page.vm();
-    FIND_IN_PAGE_CLASS
-        .allocate(vm, |_| FindInPage {
-            page: CppCell::from_lent(page),
-            match_index: Cell::new(0),
-            last_query: RefCell::new(None),
-            last_url: RefCell::new(String::new()),
-            active_match_document: RefCell::new(None),
-            highlighted_documents: RefCell::new(Vec::new()),
-            dimmed_document: RefCell::new(None),
-            dim_fade_document: RefCell::new(None),
-            dim_fade: Animation::new(DIM_FADE_DURATION),
-            dim_fade_start_opacity: Cell::new(0.0),
-            clears_highlighted_matches_after_dim_fade: Cell::new(false),
-            current_match_bounce: Animation::new(CURRENT_MATCH_BOUNCE_DURATION),
-            current_match_bounce_request_time: Cell::new(None),
-            deferred_current_match_bounce_timer: GcRefCell::new(None),
-        })
-        .as_non_null()
-        .cast()
+fn session_if_any(page: PageStateRef) -> Option<Gc<EmbedderCell<FindInPage>>> {
+    *page.find_in_page.borrow()
 }
 
 /// Searches the page for the query, or ends the search if its string is empty. This process must host the page's
 /// traversable.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_page_find_in_page_find(session: &Session, query: &LentQuery<'_>) -> FindInPageResult {
-    session.find(Query {
+pub extern "C" fn web_page_find_in_page_find(page: PageStateRef, query: &LentQuery<'_>) -> FindInPageResult {
+    ensure_session(page).find(Query {
         string: query.string.to_utf16_string(),
         is_case_sensitive: query.is_case_sensitive,
         highlights_all_matches: query.highlights_all_matches,
@@ -690,7 +694,10 @@ pub extern "C" fn web_page_find_in_page_find(session: &Session, query: &LentQuer
 
 /// Goes on with the last query, or ends the search. This process must host the page's traversable.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_page_find_in_page_continue(session: &Session, step: FindInPageStep) -> FindInPageResult {
+pub extern "C" fn web_page_find_in_page_continue(page: PageStateRef, step: FindInPageStep) -> FindInPageResult {
+    let Some(session) = session_if_any(page) else {
+        return FindInPageResult::default();
+    };
     match step {
         FindInPageStep::NextMatch => session.find_again(SearchDirection::Forward),
         FindInPageStep::PreviousMatch => session.find_again(SearchDirection::Backward),
@@ -702,47 +709,50 @@ pub extern "C" fn web_page_find_in_page_continue(session: &Session, step: FindIn
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_page_find_in_page_clear_active_match(session: &Session) {
-    session.set_active_match(None);
+pub extern "C" fn web_page_find_in_page_clear_active_match(page: PageStateRef) {
+    if let Some(session) = session_if_any(page) {
+        session.set_active_match(None);
+    }
 }
 
-/// Tells the session that a document stopped highlighting the last of its matches, which ends the dim of the page once
-/// no document highlights any.
+/// Tells the page that a document stopped highlighting the last of its matches, which ends the dim of the page once no
+/// document highlights any.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_page_find_in_page_did_drop_highlighted_matches(session: &Session) {
-    if !session.has_highlighted_matches() {
-        web_page_find_in_page_stop_dimming(session);
+pub extern "C" fn web_page_find_in_page_did_drop_highlighted_matches(page: PageStateRef) {
+    if session_if_any(page).is_some_and(|session| !session.has_highlighted_matches()) {
+        web_page_find_in_page_stop_dimming(page);
     }
 }
 
 /// Ends the dim of the page, if it is dimmed, and once it has faded, the highlighting of the matches.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_page_find_in_page_stop_dimming(session: &Session) {
-    if FindInPage::weak_document(&session.dimmed_document).is_some() {
+pub extern "C" fn web_page_find_in_page_stop_dimming(page: PageStateRef) {
+    if let Some(session) = session_if_any(page)
+        && FindInPage::weak_document(&session.dimmed_document).is_some()
+    {
         session.set_dimmed_document(None);
         session.clear_highlighted_matches_once_dim_has_faded();
     }
 }
 
 /// Has the document, which stops being active, highlight no matches.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_find_in_page_forget_document(
-    session: &Session,
-    document: &LentCppCell<cpp_class::Document>,
-) {
-    let document = CppDocument::from_lent(document);
+pub(crate) fn forget_document(document: &CppDocument) {
     if find_in_page::has_highlighted_matches(on_main_thread(), document.cell()) {
         find_in_page::set_highlighted_matches(on_main_thread(), document.cell(), &[]);
-        web_page_find_in_page_did_drop_highlighted_matches(session);
+        web_page_find_in_page_did_drop_highlighted_matches(PageState::of_document(document));
     }
 }
 
+/// Writes how the document is painted, unless the page was never searched.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_page_find_in_page_dim(
-    session: &Session,
+    page: PageStateRef,
     document: &LentCppCell<cpp_class::Document>,
     dim: &mut FindInPageDim,
 ) {
+    let Some(session) = session_if_any(page) else {
+        return;
+    };
     let document = CppDocument::from_lent(document);
     *dim = FindInPageDim {
         is_dimmed: session.is_dimmed(&document),

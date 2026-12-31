@@ -35,7 +35,7 @@ void web_selection_collapse(Selection*, void* node, u32 offset);
 u8 web_selection_focus_affinity(Selection const*);
 
 // Defined in Bindings/Rust/src/page/find_in_page.rs.
-void web_page_find_in_page_clear_active_match(GC::ForeignCell const*);
+void web_page_find_in_page_clear_active_match(GC::ForeignCell&);
 }
 
 static DOM::Document& document_from_abi(void* document)
@@ -68,8 +68,7 @@ void RustSelectionHooks::selection_range_changed(DOM::Node* document_node, DOM::
     if (old_range)
         old_range->set_associated_with_selection(false);
 
-    if (auto find_in_page_session = document.page().find_in_page_session())
-        web_page_find_in_page_clear_active_match(find_in_page_session.ptr());
+    web_page_find_in_page_clear_active_match(document.page().state());
 
     if (range)
         range->set_associated_with_selection(true);

@@ -548,9 +548,8 @@ public:
     FindInPageResult continue_find_in_page(FindInPageStep);
     FindInPageDim find_in_page_dim(DOM::Document const&) const;
     void stop_dimming_for_find_in_page();
-    // The find-in-page session, a cell of the Rust bindings, or null for a page that was never searched.
+
     GC::Ref<GC::ForeignCell> state() const { return m_state; }
-    GC::Ptr<GC::ForeignCell> find_in_page_session() const { return m_find_in_page_session; }
 
     bool listen_for_dom_mutations() const { return m_listen_for_dom_mutations; }
     void set_listen_for_dom_mutations(bool);
@@ -701,8 +700,6 @@ private:
     // according to user preferences).
     // NOTE: This value also impacts the navigation processing model.
     bool m_pdf_viewer_supported { true };
-
-    GC::Ptr<GC::ForeignCell> m_find_in_page_session;
 
     bool m_listen_for_dom_mutations { false };
     bool m_accessibility_interested { false };
