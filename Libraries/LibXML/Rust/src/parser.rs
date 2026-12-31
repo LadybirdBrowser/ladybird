@@ -767,7 +767,13 @@ impl<'s, 'o> Parser<'s, 'o> {
         let name = self.intern_name(inp, name_start, name_end);
         let element_flags = self.names.analyze(name, Storage::new(self.src, &self.arena));
         self.tape.push(kind::START, name, NONE);
-        self.stamp += 1;
+        #[cfg_attr(
+            ladybird_gc_lints,
+            expect(raw_generation_counter, reason = "a source has fewer than 2^32 start tags")
+        )]
+        {
+            self.stamp += 1;
+        }
         let stamp = self.stamp;
         let has_tokenized = element_flags & flag::HAS_TOKENIZED != 0;
 

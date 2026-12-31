@@ -164,6 +164,40 @@ fn normalize<'tcx>(cx: &LateContext<'tcx>, ty: Ty<'tcx>) -> Ty<'tcx> {
         .unwrap_or(ty)
 }
 
+/// Reports a hit of `lint`, and an attribute that suppresses it without a reason, once for each of
+/// `reported_attributes`.
+pub(crate) fn emit_with_reason_check(
+    cx: &LateContext<'_>,
+    reported_attributes: &mut FxHashSet<Span>,
+    lint: &'static Lint,
+    hir_id: HirId,
+    span: Span,
+    message: String,
+) {
+    let spec = cx.tcx.lint_level_spec_at_node(lint, hir_id);
+    if (spec.is_allow() || spec.is_expect())
+        && let LintLevelSource::Node {
+            span: attribute_span,
+            reason: None,
+            ..
+        } = spec.src
+        && reported_attributes.insert(attribute_span)
+    {
+        cx.tcx.dcx().span_err(
+            attribute_span,
+            format!("allowing `{}` needs a `reason = \"...\"`", lint.name_lower()),
+        );
+    }
+    cx.tcx.emit_node_span_lint(
+        lint,
+        hir_id,
+        span,
+        DiagDecorator(|diag| {
+            diag.primary_message(message);
+        }),
+    );
+}
+
 impl<'tcx> GcLints<'tcx> {
     fn kind(&mut self, tcx: TyCtxt<'_>, def_id: DefId) -> Kind {
         if self.swept_types.contains(&def_id) || self.holds_no_cells_types.contains(&def_id) {
@@ -489,28 +523,7 @@ impl<'tcx> GcLints<'tcx> {
     }
 
     fn emit(&mut self, cx: &LateContext<'_>, lint: &'static Lint, hir_id: HirId, span: Span, message: String) {
-        let spec = cx.tcx.lint_level_spec_at_node(lint, hir_id);
-        if (spec.is_allow() || spec.is_expect())
-            && let LintLevelSource::Node {
-                span: attribute_span,
-                reason: None,
-                ..
-            } = spec.src
-            && self.reported_attributes.insert(attribute_span)
-        {
-            cx.tcx.dcx().span_err(
-                attribute_span,
-                format!("allowing `{}` needs a `reason = \"...\"`", lint.name_lower()),
-            );
-        }
-        cx.tcx.emit_node_span_lint(
-            lint,
-            hir_id,
-            span,
-            DiagDecorator(|diag| {
-                diag.primary_message(message);
-            }),
-        );
+        emit_with_reason_check(cx, &mut self.reported_attributes, lint, hir_id, span, message);
     }
 
     /// Rejects the fields of `def_id` that keep state the collector never reads in a type for traced state.

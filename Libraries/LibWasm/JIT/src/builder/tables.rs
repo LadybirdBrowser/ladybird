@@ -30,7 +30,7 @@ impl Builder {
             Node::new(Op::Helper, ty, 0, [start, 1 + operands.len() as u32, helper as u32]),
         );
         // NB: Growing a memory runs the embedder's callback, which may change globals.
-        self.call_epoch += 1;
+        self.begin_call_epoch();
         value
     }
 

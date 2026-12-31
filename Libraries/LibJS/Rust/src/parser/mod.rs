@@ -289,10 +289,7 @@ impl ScriptData {
     fn make_reparse_context(&self, zone: &Zone) -> ReparseContext {
         let names = KeptNames::of(&Interner::with_names(zone, self.names.parser_names()).tables());
         let name_states = vec![base::UNUSED_NAME; names.len().next_power_of_two()].into_boxed_slice();
-        ReparseContext {
-            names,
-            name_states,
-        }
+        ReparseContext { names, name_states }
     }
 
     fn reparse_code_units<'z, U: Unit>(
