@@ -1,0 +1,26 @@
+Main thread: Right, Down, PageDown, End, Home
+control: x, y, y, y, y
+body hidden: -, -, -, -, -
+html overflow-x hidden: -, y, y, y, y
+html hidden: -, -, -, -, -
+html overflow-y hidden: x, -, -, -, -
+html clip: -, -, -, -, -
+hidden page, scroller that fits: -, -, -, -, -
+smooth scroll destination: 900
+scale: 2
+Right panned horizontally: true
+PageDown reached the visual viewport edge: true
+layout viewport at the edge: 0,0
+visual viewport after Home and Left: 0,0
+PageDown panned and scrolled vertically: true
+UI: Right, Down
+control: x, y
+body hidden: -, -
+html overflow-x hidden: -, y
+smooth scroll destination: 900
+scale: 2
+Right panned horizontally: true
+PageDown reached the visual viewport edge: true
+layout viewport at the edge: 0,0
+visual viewport after Home and Left: 0,0
+PageDown panned and scrolled vertically: true
