@@ -39,7 +39,7 @@ use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::slots::NodeListField;
 use crate::dom::strings::BorrowedString;
 use crate::dom::top_layer;
-use crate::html::button::popover_target_element;
+use crate::html::button::target_popover;
 use crate::html::close_watcher;
 use crate::html::close_watcher::ElementCloseWatcher;
 use crate::html::dialog;
@@ -1260,22 +1260,22 @@ fn topmost_popover_ancestor(
     if indices.is_empty() {
         return None;
     }
-    let last_ancestor_index = |node: NodeRef| {
-        core::iter::successors(flat_tree_ancestor_html_element(node), |&current| {
-            flat_tree_ancestor_html_element(current)
-        })
-        .filter_map(|ancestor| indices.get(&ancestor.pointer()).copied())
-        .max()
+    let last_inclusive_ancestor_index = |node: Option<NodeRef>| {
+        core::iter::successors(node, |&current| flat_tree_ancestor_html_element(current))
+            .filter_map(|ancestor| indices.get(&ancestor.pointer()).copied())
+            .max()
     };
 
     // 5. Let popoverAncestorIndex be the index of the last item in combinedPopovers of which
     //    newPopoverOrTopLayerElement is a flat tree descendant, otherwise -1.
-    let popover_ancestor_index = last_ancestor_index(new_popover_or_top_layer_element);
+    let popover_ancestor_index =
+        last_inclusive_ancestor_index(flat_tree_ancestor_html_element(new_popover_or_top_layer_element));
 
     // 6. Let sourceAncestorIndex be -1.
     // 7. If source is not null, then set sourceAncestorIndex to the index of the last item in combinedPopovers of
     //    which source is a flat tree descendant, otherwise -1.
-    let source_ancestor_index = source.and_then(last_ancestor_index);
+    // INTEROP: In other engines, a source that is a popover itself counts as well.
+    let source_ancestor_index = last_inclusive_ancestor_index(source);
 
     // 8. Let ancestorIndex be the maximum of popoverAncestorIndex and sourceAncestorIndex.
     // 9. If ancestorIndex is -1, then return null.
@@ -1323,8 +1323,8 @@ fn nearest_inclusive_target_popover(main_thread: &MainThread<'_>, node: NodeRef)
 
     // 2. While currentNode is not null:
     loop {
-        // 1. Let targetPopover be currentNode's popover target element.
-        let target_popover = popover_target_element(main_thread, current_node);
+        // 1. Let targetPopover be currentNode's target popover.
+        let target_popover = target_popover(main_thread, current_node);
 
         // 2. If targetPopover is not null and targetPopover's popover attribute is in the Auto state or the Hint state,
         //    and targetPopover's popover visibility state is showing, then return targetPopover.
