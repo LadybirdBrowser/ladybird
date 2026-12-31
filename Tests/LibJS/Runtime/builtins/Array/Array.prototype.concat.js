@@ -226,6 +226,16 @@ describe("non-Array arguments", () => {
 });
 
 describe("holes", () => {
+    test("preserves holes across primitive arguments and repeated arrays", () => {
+        const array = [, 1, , 3];
+        const result = array.concat(undefined, [], "a", array, 4);
+        expect(Object.keys(result)).toEqual(["1", "3", "4", "5", "7", "9", "10"]);
+        expect([...result]).toEqual([undefined, 1, undefined, 3, undefined, "a", undefined, 1, undefined, 3, 4]);
+        result[1] = 9;
+        expect(result[7]).toBe(1);
+        expect(array[1]).toBe(1);
+    });
+
     test("holes in this and arguments stay holes", () => {
         var result = [1, , 3].concat([, 5]);
         expect(result).toHaveLength(5);

@@ -1860,7 +1860,7 @@ extern "C" fn array_slice(vm: &Vm, receiver: u64, start: i32, end: i32) -> Value
     }
     let realm = vm.current_realm().expect("JIT code runs in a realm");
     ValueResult(
-        crate::runtime::array_prototype::try_slice_packed_array(vm, realm, receiver.as_object(), start, end)
+        crate::runtime::array_prototype::try_slice_array(vm, realm, receiver.as_object(), start, end)
             .unwrap_or(Value::EMPTY)
             .0,
     )

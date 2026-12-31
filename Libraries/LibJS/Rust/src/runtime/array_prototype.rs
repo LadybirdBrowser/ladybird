@@ -5,6 +5,7 @@
  */
 
 use core::cell::RefCell;
+use core::ops::Range;
 use std::collections::HashSet;
 
 use ak::Utf16String;
@@ -41,6 +42,7 @@ use crate::runtime::realm_watchpoints;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 use crate::runtime::value::{PreferredType, append_number_to_string, is_strictly_equal, same_value_zero};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
+use crate::runtime::value_storage;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
 
 thread_local! {
@@ -297,24 +299,15 @@ impl ArrayPrototype {
         }
 
         let this_object = vm.this_value().to_object(vm)?;
-
         let result = array_species_create_result(vm, &this_object, 0)?;
         let new_array = result.object();
         let concat_spreadable_key = PropertyKey::from(vm.well_known_symbols().is_concat_spreadable);
 
-        // OPTIMIZATION: Fast path for packed or empty arrays when ArraySpeciesCreate produced an empty default Array and
-        //               every object argument is a packed or empty Array without an own or inherited @@isConcatSpreadable,
-        //               so every Array is spread and every other value is appended as a single element.
-        //               The result must not be one of the inputs, since we copy input storage into it.
-        if let Some(array) = this_object.downcast::<Array>()
+        // OPTIMIZATION: Reserve once for ordinary arrays and primitive arguments.
+        //               A species constructor could have returned one of the inputs.
+        if let ArraySpeciesResult::Fresh(result_array) = result
+            && let Some(array) = this_object.downcast::<Array>()
             && can_spread_in_concat(vm, &array, &concat_spreadable_key)
-            && let Some(result_array) = result.as_fast_array()
-            && result_array != array
-            && result_array.indexed_array_like_size() == 0
-            && matches!(
-                result_array.indexed_storage_kind(),
-                IndexedStorageKind::None | IndexedStorageKind::Packed
-            )
         {
             let mut all_fast_path_arguments = true;
             let mut total_length = u64::from(array.indexed_array_like_size());
@@ -325,32 +318,24 @@ impl ArrayPrototype {
                     continue;
                 }
 
-                let Some(argument_array) = arg.as_object().downcast::<Array>().filter(|argument_array| {
-                    *argument_array != result_array && can_spread_in_concat(vm, argument_array, &concat_spreadable_key)
-                }) else {
+                let Some(argument_array) = arg
+                    .as_object()
+                    .downcast::<Array>()
+                    .filter(|argument_array| can_spread_in_concat(vm, argument_array, &concat_spreadable_key))
+                else {
                     all_fast_path_arguments = false;
                     break;
                 };
                 total_length += u64::from(argument_array.indexed_array_like_size());
             }
 
-            if all_fast_path_arguments && let Ok(total_length) = u32::try_from(total_length) {
-                result_array.reserve_packed_elements(total_length);
-                let append_array = |source: &Array| {
-                    if source.indexed_storage_kind() == IndexedStorageKind::Packed {
-                        result_array.indexed_append_packed_elements_of(source);
-                    }
-                };
-
-                append_array(&array);
+            if all_fast_path_arguments && total_length <= u64::from(value_storage::MAX_CAPACITY) {
+                result_array.reserve_packed_elements(total_length as u32);
+                result_array.indexed_append_dense_elements_of(&array);
                 for argument_index in 0..vm.argument_count() {
                     let arg = vm.argument(argument_index);
                     if arg.is_object() {
-                        append_array(
-                            &arg.as_object()
-                                .downcast::<Array>()
-                                .expect("every object argument of the fast path is an Array"),
-                        );
+                        result_array.indexed_append_dense_elements_of(&arg.as_object());
                     } else {
                         result_array.indexed_append(arg, DEFAULT_ATTRIBUTES);
                     }
@@ -386,21 +371,15 @@ impl ArrayPrototype {
                     return vm.throw_completion(ErrorKind::TypeError, ErrorType::ArrayMaxSize, &[]);
                 }
 
-                // Even when another argument needs the general path, a packed Array has only own data
-                // properties to copy. Recheck the result here, after any spreadability and length getters:
-                // a species constructor can expose it to those getters, or return an input itself.
-                if n + length <= u64::from(u32::MAX)
-                    && let Some(source) = obj.downcast::<Array>()
-                    && source.is_simple_packed_array()
-                    && let Some(result) = fast_array_species_result(new_array)
-                    && result != source
-                    && u64::from(result.indexed_array_like_size()) == n
-                    && matches!(
-                        result.indexed_storage_kind(),
-                        IndexedStorageKind::None | IndexedStorageKind::Packed
-                    )
+                // OPTIMIZATION: Even when another argument needs the general path, we can
+                //               append dense elements to an unexposed result in bulk.
+                if let ArraySpeciesResult::Fresh(target) = result
+                    && n + length <= u64::from(value_storage::MAX_CAPACITY)
+                    && is_fully_backed_array(obj, length)
+                    && u64::from(target.indexed_array_like_size()) == n
+                    && target.indexed_storage_kind() != IndexedStorageKind::Dictionary
                 {
-                    result.indexed_append_packed_elements_of(&source);
+                    target.indexed_append_dense_elements_of(&obj);
                     n += length;
                     return Ok(());
                 }
@@ -1007,14 +986,10 @@ impl ArrayPrototype {
         let result = array_species_create_result(vm, &this_object, count as u64)?;
         let new_array = result.object();
 
-        // OPTIMIZATION: Copy a dense range with its holes when no inherited index can be observed.
-        //               A species constructor can supply existing elements that a hole must leave alone,
-        //               so only a packed source can replace the storage of a constructed result.
-        if let Some(array) = simple_dense_array(this_object, initial_length)
-            && (matches!(result, ArraySpeciesResult::Fresh(_))
-                || array.indexed_storage_kind() == IndexedStorageKind::Packed)
-            && let Some(result_array) = result.as_fast_array()
-            && result_array != array
+        // OPTIMIZATION: A species constructor could return the source or supply existing
+        //               elements that holes must leave alone. Only replace fresh storage.
+        if let ArraySpeciesResult::Fresh(result_array) = result
+            && let Some(array) = simple_dense_array(this_object, initial_length)
         {
             result_array.set_dense_slice(&array, actual_start as u32, count as u32);
             return Ok(Value::from_object(result_array));
@@ -1112,14 +1087,8 @@ impl ArrayPrototype {
         Ok(Value::from_object(object))
     }
 
-    // 23.1.3.31 Array.prototype.splice ( start, deleteCount, ...items ), https://tc39.es/ecma262/#sec-array.prototype.splice
-    fn splice(vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. Let O be ? ToObject(this value).
-        let this_object = vm.this_value().to_object(vm)?;
-
-        // 2. Let len be ? LengthOfArrayLike(O).
-        let initial_length = length_of_array_like(vm, &this_object)?;
-
+    /// The range omitted by splice and toSpliced, and the length after inserting the items.
+    fn splice_range(vm: &Vm, initial_length: u64) -> ThrowCompletionOr<(Range<u64>, u64)> {
         // 3. Let relativeStart be ? ToIntegerOrInfinity(start).
         let relative_start = vm.argument(0).to_integer_or_infinity(vm)?;
 
@@ -1129,11 +1098,7 @@ impl ArrayPrototype {
         let actual_start = clamp_relative_index(relative_start, initial_length as f64) as u64;
 
         // 7. Let itemCount be the number of elements in items.
-        let item_count: u64 = if vm.argument_count() >= 2 {
-            vm.argument_count() as u64 - 2
-        } else {
-            0
-        };
+        let item_count = vm.argument_count().saturating_sub(2) as u64;
 
         // 8. If start is not present, then
         let actual_delete_count = if vm.argument_count() == 0 {
@@ -1151,90 +1116,47 @@ impl ArrayPrototype {
             let delete_count = vm.argument(1).to_integer_or_infinity(vm)?;
 
             // b. Let actualDeleteCount be the result of clamping dc between 0 and len - actualStart.
-            clamp(delete_count, 0.0, (initial_length - actual_start) as f64) as u64
+            delete_count.clamp(0.0, (initial_length - actual_start) as f64) as u64
         };
 
         // 11. If len + itemCount - actualDeleteCount > 2^53 - 1, throw a TypeError exception.
-        if (initial_length + item_count - actual_delete_count) as f64 > MAX_ARRAY_LIKE_INDEX {
+        let new_length = initial_length - actual_delete_count + item_count;
+        if new_length as f64 > MAX_ARRAY_LIKE_INDEX {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::ArrayMaxSize, &[]);
         }
+
+        Ok((actual_start..actual_start + actual_delete_count, new_length))
+    }
+
+    // 23.1.3.31 Array.prototype.splice ( start, deleteCount, ...items ), https://tc39.es/ecma262/#sec-array.prototype.splice
+    fn splice(vm: &Vm) -> ThrowCompletionOr<Value> {
+        // 1. Let O be ? ToObject(this value).
+        let this_object = vm.this_value().to_object(vm)?;
+
+        // 2. Let len be ? LengthOfArrayLike(O).
+        let initial_length = length_of_array_like(vm, &this_object)?;
+
+        let (range, new_length) = Self::splice_range(vm, initial_length)?;
+        let actual_start = range.start;
+        let actual_delete_count = range.end - range.start;
+        let item_count = vm.argument_count().saturating_sub(2) as u64;
 
         // 12. Let A be ? ArraySpeciesCreate(O, actualDeleteCount).
         let result = array_species_create_result(vm, &this_object, actual_delete_count)?;
         let removed_elements = result.object();
 
-        // OPTIMIZATION: Fast path for packed arrays when ArraySpeciesCreate
-        // produced a default Array result and the splice can mutate indexed
-        // storage without going through observable accessors.
-        if let Some(array) = this_object.downcast::<Array>()
-            && array.is_simple_packed_array()
-            && has_unobservable_element_writes(&array)
+        // OPTIMIZATION: A fresh result cannot alias the source or contain existing elements.
+        if let ArraySpeciesResult::Fresh(removed_array) = result
+            && let Some(array) = this_object.downcast::<Array>()
             && u64::from(array.indexed_array_like_size()) == initial_length
-            && actual_start <= u64::from(u32::MAX)
-            && actual_delete_count <= u64::from(u32::MAX)
-            && item_count <= u64::from(u32::MAX)
-            // NB: The removed elements array must not be this array, since we copy from it while shifting its elements.
-            && let Some(removed_array) = result.as_fast_array()
-            && removed_array != array
+            && new_length <= u64::from(value_storage::MAX_CAPACITY)
+            && has_unobservable_element_writes(&array)
         {
-            let element = |index: u32| {
-                array
-                    .indexed_get(index)
-                    .expect("a packed array has every element below its size")
-                    .value
-            };
-            let item = |index: u32| vm.argument(2 + index as usize);
             let start = actual_start as u32;
             let delete_count = actual_delete_count as u32;
-            let item_count_u32 = item_count as u32;
-            let len = array.indexed_array_like_size();
-
-            for i in 0..delete_count {
-                removed_array.indexed_put(i, element(start + i), DEFAULT_ATTRIBUTES);
-            }
-
-            // NB: A species constructor can return an array with more elements than were removed. The spec sets its
-            //     length to actualDeleteCount, which removes them.
-            if removed_array.indexed_array_like_size() != delete_count {
-                assert!(removed_array.set_indexed_array_like_size(delete_count as usize));
-            }
-
-            if item_count_u32 == delete_count {
-                for i in 0..item_count_u32 {
-                    array.indexed_put(start + i, item(i), DEFAULT_ATTRIBUTES);
-                }
-            } else if item_count_u32 < delete_count {
-                for i in 0..item_count_u32 {
-                    array.indexed_put(start + i, item(i), DEFAULT_ATTRIBUTES);
-                }
-
-                let shift = delete_count - item_count_u32;
-                for i in start + item_count_u32..len - shift {
-                    array.indexed_put(i, element(i + shift), DEFAULT_ATTRIBUTES);
-                }
-                assert!(array.set_indexed_array_like_size((len - shift) as usize));
-            } else {
-                let growth = item_count_u32 - delete_count;
-                let new_length = len + growth;
-                assert!(array.set_indexed_array_like_size(new_length as usize));
-                let mut i = new_length;
-                while i > start + item_count_u32 {
-                    array.indexed_put(i - 1, element(i - 1 - growth), DEFAULT_ATTRIBUTES);
-                    i -= 1;
-                }
-                for i in 0..item_count_u32 {
-                    array.indexed_put(start + i, item(i), DEFAULT_ATTRIBUTES);
-                }
-
-                if array.indexed_storage_kind() == IndexedStorageKind::Holey && array.indexed_array_like_size() != 0 {
-                    let last_index = array.indexed_array_like_size() - 1;
-                    let last_value = array
-                        .indexed_get(last_index)
-                        .expect("every index of the spliced array has an element");
-                    array.indexed_put(last_index, last_value.value, DEFAULT_ATTRIBUTES);
-                }
-            }
-
+            removed_array.set_dense_slice(&array, start, delete_count);
+            let arguments = vm.running_execution_context_ref().arguments();
+            array.splice_indexed_elements(start, delete_count, arguments.iter().skip(2).map(core::cell::Cell::get));
             return Ok(Value::from_object(removed_array));
         }
 
@@ -1340,12 +1262,7 @@ impl ArrayPrototype {
         }
 
         // 20. Perform ? Set(O, "length", 𝔽(len - actualDeleteCount + itemCount), true).
-        this_object.set(
-            vm,
-            &NAMES.length,
-            number(initial_length - actual_delete_count + item_count),
-            ShouldThrowExceptions::Yes,
-        )?;
+        this_object.set(vm, &NAMES.length, number(new_length), ShouldThrowExceptions::Yes)?;
 
         // 21. Return A.
         Ok(Value::from_object(removed_elements))
@@ -1776,16 +1693,6 @@ impl ArraySpeciesResult {
             Self::Constructed(object) => object,
         }
     }
-
-    /// Whether we can fill the result directly. Only use this before giving user code a chance
-    /// to change the result.
-    fn as_fast_array(self) -> Option<Gc<Array>> {
-        match self {
-            // ArrayCreate makes an extensible Array with a writable length and no indexed properties.
-            Self::Fresh(array) => Some(array),
-            Self::Constructed(object) => fast_array_species_result(object),
-        }
-    }
 }
 
 /// OPTIMIZATION: For an array of this realm without an own constructor, the steps of ArraySpeciesCreate Get %Array% as
@@ -1883,27 +1790,17 @@ pub(crate) fn clamp_array_index(index: i32, length: u32) -> u32 {
     }
 }
 
-/// OPTIMIZATION: Array.prototype.slice(start, end) of a simple packed array of the initial array shape, whose
-///               ArraySpeciesCreate the realm already knows is ArrayCreate, for int32 values of start and end: the new
-///               array with the elements of the slice, which the steps of the builtin make without running code or
-///               throwing. Returns None, having
-///               done nothing, otherwise. An end of i32::MAX is the length of every array this takes, as an absent
-///               end is.
+/// Slice a dense array when ArraySpeciesCreate is known to make a fresh array.
+/// The JIT passes i32::MAX for an omitted end, so longer arrays use the builtin.
 #[cfg(feature = "jit")]
-pub(crate) fn try_slice_packed_array(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    object: Gc<Object>,
-    start: i32,
-    end: i32,
-) -> Option<Value> {
+pub(crate) fn try_slice_array(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>, start: i32, end: i32) -> Option<Value> {
     let array = object.downcast::<Array>()?;
     // NB: Cheapest tests first. The initial array shape rules out an own constructor and gives the array the current
     //     realm's %Array.prototype%.
     let shape = realm.intrinsics().new_array_shape_if_created()?;
     if array.shape() != shape
         || !realm_watchpoints::array_species_is_known_unchanged(realm)
-        || !can_use_packed_array_fast_path(&array)
+        || !array.is_simple_dense_array()
     {
         return None;
     }
@@ -1911,30 +1808,26 @@ pub(crate) fn try_slice_packed_array(
     if length > i32::MAX as u32 {
         return None;
     }
-    let start = clamp_relative_index(f64::from(start), f64::from(length)) as u32;
-    let end = clamp_relative_index(f64::from(end), f64::from(length)) as u32;
+    let start = clamp_array_index(start, length);
+    let end = clamp_array_index(end, length);
     let count = end.saturating_sub(start);
-    Some(Value::from_object(Array::create_from_packed_range(
+    Some(Value::from_object(Array::create_from_dense_range(
         vm, realm, &array, start, count,
     )))
 }
 
-fn can_use_packed_array_fast_path(array: &Array) -> bool {
-    array.is_simple_packed_array() && array.default_prototype_chain_intact()
-}
-
-/// Whether Sets of the elements of `array`, new ones past its end included, and of its length are writes of its
-/// packed storage, without an observable step or a failure: it is a simple packed or empty array, which has an own
-/// data property for every index below its length, it is extensible, its length is writable, and its prototype
-/// chain is the realm's default one without indexed properties, so that new elements run no setter.
+/// Splice and unshift must not expose inherited properties or move unallocated slots.
+#[inline]
 pub(crate) fn has_unobservable_element_writes(array: &Array) -> bool {
-    is_simple_packed_or_empty_array(array)
+    !array.is_proxy_target()
+        && !array.may_interfere_with_indexed_property_access()
+        && array.indexed_storage_kind() != IndexedStorageKind::Dictionary
+        && !array.has_unallocated_holes()
         && array.extensible()
         && array.length_is_writable()
         && array.default_prototype_chain_intact()
 }
 
-/// An empty array doesn't need storage yet. Like a packed array, it has no holes.
 fn is_simple_packed_or_empty_array(array: &Array) -> bool {
     if array.is_proxy_target() || array.may_interfere_with_indexed_property_access() {
         return false;
@@ -1948,11 +1841,9 @@ fn is_simple_packed_or_empty_array(array: &Array) -> bool {
 
 /// Whether concat can copy the elements of `array` directly into its result.
 fn can_spread_in_concat(vm: &Vm, array: &Array, concat_spreadable_key: &PropertyKey) -> bool {
-    if !is_simple_packed_or_empty_array(array) {
+    if !array.is_simple_dense_array() || array.has_unallocated_holes() {
         return false;
     }
-    // A packed array supplies all its own elements, and an empty array has none to read.
-    // The only property we need to rule out on the prototype chain is @@isConcatSpreadable.
     let realm = array.realm();
     let shape = array.shape();
     shape.prototype() == Some(realm.array_prototype())
@@ -1973,9 +1864,11 @@ pub(crate) fn try_concat_arrays(vm: &Vm, receiver: Value, argument: Value) -> Op
     let left = receiver.as_object().downcast::<Array>().filter(packed)?;
     let right = argument.as_object().downcast::<Array>().filter(packed)?;
     // NB: The builtin makes the arrays that are too long.
-    left.indexed_array_like_size()
+    let length = left
+        .indexed_array_like_size()
         .checked_add(right.indexed_array_like_size())?;
-    if !realm_watchpoints::array_species_is_unchanged(vm, realm)
+    if length > value_storage::MAX_CAPACITY
+        || !realm_watchpoints::array_species_is_unchanged(vm, realm)
         || !realm_watchpoints::array_prototypes_have_no_is_concat_spreadable(vm, realm)
     {
         return None;
@@ -1983,11 +1876,16 @@ pub(crate) fn try_concat_arrays(vm: &Vm, receiver: Value, argument: Value) -> Op
 
     // SAFETY: Only the elements of the new array are written.
     let result = Array::create_with_elements(vm, realm, |defer_gc| unsafe {
-        left.with_packed_or_no_elements(|left| {
-            right.with_packed_or_no_elements(|right| NewElements::packed(vm, defer_gc, &[left, right]))
+        left.with_dense_elements(|left| {
+            right.with_dense_elements(|right| NewElements::packed(vm, defer_gc, &[left, right]))
         })
     });
     Some(Value::from_object(result))
+}
+
+/// Only allocate a full result buffer when the input already has storage for every index.
+fn is_fully_backed_array(object: Gc<Object>, length: u64) -> bool {
+    simple_dense_array(object, length).is_some_and(|array| !array.has_unallocated_holes())
 }
 
 fn read_through_hole(value: Value) -> Value {
@@ -2076,7 +1974,7 @@ fn join_elements_without_running_code(
     let array = simple_packed_array(object, length)?;
     // SAFETY: Nothing below runs code or collects garbage (resolving a rope does not), so nothing writes the elements.
     unsafe {
-        array.with_indexed_packed_elements_from(0, |elements| {
+        array.with_dense_elements(|elements| {
             if elements.len() as u64 != length {
                 return None;
             }
@@ -2193,7 +2091,7 @@ fn sort_packed_strings(object: Gc<Object>, length: u64) -> Option<Value> {
     let array = simple_packed_array(object, length)?;
     // SAFETY: The check runs no code.
     let all_strings = unsafe {
-        array.with_indexed_packed_elements_from(0, |elements| {
+        array.with_dense_elements(|elements| {
             elements.len() as u64 == length && elements.iter().all(|element| element.is_string())
         })
     };
@@ -2224,12 +2122,12 @@ pub(crate) fn try_unshift_array(object: Gc<Object>, items: impl ExactSizeIterato
     }
     let new_length = u64::from(array.indexed_array_like_size()) + items.len() as u64;
     // NB: Longer arrays throw, for lengths past 2^53 - 1 and for array lengths past 2^32 - 1.
-    if new_length > u64::from(u32::MAX) {
+    if new_length > u64::from(value_storage::MAX_CAPACITY) {
         return None;
     }
     // NB: Without items, the steps only set the length to what it is.
     if items.len() > 0 {
-        array.splice_packed_indexed_elements(0, 0, items);
+        array.splice_indexed_elements(0, 0, items);
     }
     Some(number(new_length))
 }
@@ -2262,20 +2160,6 @@ pub(crate) fn try_shift_array(object: Gc<Object>) -> Option<Value> {
 #[inline]
 fn can_write_array_elements_directly(array: &Array) -> bool {
     array.is_simple_dense_array() && (array.indexed_storage_kind() != IndexedStorageKind::Holey || array.extensible())
-}
-
-fn fast_array_species_result(object: Gc<Object>) -> Option<Gc<Array>> {
-    let array = object.downcast::<Array>()?;
-    if array.is_proxy_target()
-        || array.may_interfere_with_indexed_property_access()
-        || array.indexed_storage_kind() == IndexedStorageKind::Dictionary
-        || !array.default_prototype_chain_intact()
-        || !array.extensible()
-        || !array.length_is_writable()
-    {
-        return None;
-    }
-    Some(array)
 }
 
 // 23.1.3.13.1 FlattenIntoArray ( target, source, sourceLen, start, depth [ , mapperFunction [ , thisArg ] ] ), https://tc39.es/ecma262/#sec-flattenintoarray

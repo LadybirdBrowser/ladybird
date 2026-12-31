@@ -815,7 +815,7 @@ pub(crate) fn try_values_from_storage(vm: &Vm, object: Gc<Object>, kind: Propert
         && shape.property_count() == 0
         && object.indexed_storage_kind() == IndexedStorageKind::Packed
     {
-        return Some(Value::from_object(Array::create_from_packed_range(
+        return Some(Value::from_object(Array::create_from_dense_range(
             vm,
             realm,
             &object,

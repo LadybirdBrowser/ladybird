@@ -81,6 +81,35 @@ test("uses ArraySpeciesCreate", () => {
 });
 
 describe("species result that already has elements", () => {
+    test("holes in the removed range leave existing properties alone", () => {
+        const array = [0, , 2, , 4];
+        const result = [5, 6, 7, 8];
+        array.constructor = {
+            [Symbol.species]: function () {
+                return result;
+            },
+        };
+        expect(array.splice(1, 3)).toBe(result);
+        expect(result).toEqual([5, 2, 7]);
+        expect([...array]).toEqual([0, 4]);
+    });
+
+    test("growing the receiver replaces only the indexed properties of the result", () => {
+        const array = [1, 2, 3, 4, 5];
+        const result = [, 6, 7];
+        result.marker = 8;
+        array.constructor = {
+            [Symbol.species]: function () {
+                array[2] = 9;
+                return result;
+            },
+        };
+        expect(array.splice(1, 2, 10, 11, 12)).toBe(result);
+        expect([...result]).toEqual([2, 9]);
+        expect(result.marker).toBe(8);
+        expect([...array]).toEqual([1, 10, 11, 12, 4, 5]);
+    });
+
     test("longer removed array is truncated", () => {
         var array = [1, 2, 3, 4, 5];
         array.constructor = {
@@ -119,6 +148,20 @@ describe("species result that already has elements", () => {
         expect(1 in array).toBeFalse();
         expect(2 in array).toBeFalse();
     });
+});
+
+test("preserves holes in the removed range and the shifted tail", () => {
+    const array = [0, 1, , 3, 4, , 6, undefined, 8];
+    const removed = array.splice(1, 4, "a");
+    expect(removed).toHaveLength(4);
+    expect(Object.keys(removed)).toEqual(["0", "2", "3"]);
+    expect([...removed]).toEqual([1, undefined, 3, 4]);
+    expect(Object.keys(array)).toEqual(["0", "1", "3", "4", "5"]);
+    expect([...array]).toEqual([0, "a", undefined, 6, undefined, 8]);
+
+    array.splice(1, 0, "b", "c");
+    expect(Object.keys(array)).toEqual(["0", "1", "2", "3", "5", "6", "7"]);
+    expect([...array]).toEqual([0, "b", "c", "a", undefined, 6, undefined, 8]);
 });
 
 test("throws if the array length is not writable", () => {
