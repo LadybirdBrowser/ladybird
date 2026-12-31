@@ -16,6 +16,7 @@
 #include <AK/String.h>
 #include <AK/StringView.h>
 #include <AK/Time.h>
+#include <AK/Variant.h>
 #include <AK/WeakPtr.h>
 #include <LibAudio/Audibility.h>
 #include <LibAudio/PlaybackGroupId.h>
@@ -171,7 +172,6 @@ public:
     };
     HTTPCookieAccess http_cookie_access_for(URL::URL const&) const;
     static bool renderers_may_synthesize_input_for_testing();
-    bool may_read_local_files() const;
 
     // The site compatibility data a test gave the process, which the navigations the UI process fetches for its pages
     // read too.
@@ -193,6 +193,7 @@ public:
     bool can_reuse_for(CanonicalDocument const& document) const { return can_host(document, ProcessUse::Reuse); }
     [[nodiscard]] bool prepare_to_host(CanonicalDocument const&, ProcessUse);
 
+    bool may_read_local_files() const;
     Optional<String> hosted_web_ui() const;
     // The UUID of the WebExtension whose pages the process has hosted. The process may load every file of that
     // extension. Site isolation gives such pages processes of their own, which host nothing else.
@@ -201,14 +202,9 @@ public:
     RefPtr<Extension> extension_of_hosted_sandboxed_documents() const;
     // The process of the browsing session that hosts the extension pages with the key, if there is one.
     static RefPtr<WebContentClient> process_hosting_extension(IsolationKey const&, IsPrivate);
-    // A process can take in a tab of an origin only if all it has ever hosted, and so may still hold, is tabs of that
-    // origin with their same-site and data: URL iframes. An origin-keyed tab keeps apart from the other origins of
-    // its site, so it only joins origin-keyed tabs of its origin, in a process that has not hosted iframes of those
-    // other origins. The user may let the tabs of all origins of a site share processes, which then go by site.
-    void note_hosted_document(CanonicalDocument const&);
-    bool has_hosted_only_tabs_like(CanonicalDocument const&) const;
-    // Whether it has hosted a document already, other than tabs like this one and about:blank documents.
-    bool has_hosted_documents_unlike(CanonicalDocument const&) const;
+    // Returns nullptr if the document's tab can share none of the processes of the browsing session.
+    static RefPtr<WebContentClient> process_to_share_tabs_with(CanonicalDocument const&, BrowsingSession const&);
+    bool can_reuse_for_first_document_of_tab(CanonicalDocument const&) const;
     NonnullRefPtr<WebContentPage> register_embedded_page(Web::PageId page_id, CanonicalTraversable&);
     void unregister_embedded_page(Web::PageId page_id);
     RefPtr<WebContentPage> page_for_traversable(CanonicalTraversable const&) const;
@@ -393,6 +389,7 @@ private:
     bool can_host(CanonicalDocument const&, ProcessUse) const;
     void take_isolation_key(IsolationKey const&);
     RefPtr<Extension> extension_of_hosted_pages() const;
+    bool can_share_tabs_with(CanonicalDocument const&) const;
 
     Optional<IsolationKey> m_isolation_key;
     // A process that has hosted local file content may read local files. Site isolation gives such content processes
@@ -400,14 +397,14 @@ private:
     bool m_has_hosted_local_file_content { false };
     // NB: Reloading an extension gives it a new instance with the same UUID.
     RefPtr<Extension> m_extension;
-    Optional<URL::Origin> m_origin_of_hosted_tabs;
-    bool m_hosted_tabs_are_origin_keyed { false };
-    bool m_has_hosted_more_than_tabs_of_one_origin { false };
-    // NB: Such a process takes in more tabs only while the tabs of a site share processes.
-    bool m_has_hosted_tabs_of_more_than_one_origin_of_a_site { false };
     Vector<u64> m_crashed_view_ids;
 
-    bool has_hosted_only_tabs_of_the_site_of(CanonicalDocument const&) const;
+    // NB: Closing tabs or changing the sharing setting leaves the process history intact.
+    struct OnlyBlankDocuments { };
+    struct TabsOfSeveralOrigins { };
+    struct CannotShareTabs { };
+    Variant<OnlyBlankDocuments, URL::Origin, TabsOfSeveralOrigins, CannotShareTabs> m_tab_sharing { OnlyBlankDocuments {} };
+
     WebContentPage& open_page(Web::PageId, CanonicalTraversable&);
     WebContentPage* find_page(Web::PageId) const;
 

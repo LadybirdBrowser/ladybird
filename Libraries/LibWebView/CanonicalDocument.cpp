@@ -133,7 +133,7 @@ URL::Origin CanonicalDocument::site_for_cookies() const
 
 bool CanonicalDocument::may_share_a_process_with_tabs_of_its_origin() const
 {
-    if (!is_top_level() || m_origin.is_opaque() || m_web_ui_host.has_value() || is_local_file_content())
+    if (!is_top_level() || m_origin.is_opaque())
         return false;
 
     auto const& scheme = m_origin.scheme();
