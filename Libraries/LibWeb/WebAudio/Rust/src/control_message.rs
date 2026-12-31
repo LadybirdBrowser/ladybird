@@ -6,9 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::ffi::c_void;
-
-use super::rendering::node_message::{NodeMessage, SharedCppObject};
+use super::rendering::node_message::NodeMessage;
 use super::rendering::render_node::{
     ChannelCountMode, ChannelInterpretation, NodeHandle, OutgoingNodeConnection, OutgoingParamConnection,
 };
@@ -47,28 +45,4 @@ pub enum ControlMessage {
     ReplaceConnections(ReplaceConnections),
     SetChannelConfig(SetChannelConfig),
     NodeMessage(NodeMessage),
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FfiSharedCppObject {
-    pub pointer: *mut c_void,
-    pub retain: unsafe extern "C" fn(*mut c_void),
-    pub release: unsafe extern "C" fn(*mut c_void),
-}
-
-impl FfiSharedCppObject {
-    pub(crate) unsafe fn acquire(self) -> Option<SharedCppObject> {
-        if self.pointer.is_null() {
-            return None;
-        }
-        unsafe {
-            (self.retain)(self.pointer);
-        }
-        Some(SharedCppObject {
-            pointer: self.pointer,
-            retain: self.retain,
-            release: self.release,
-        })
-    }
 }

@@ -6,7 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::ffi::c_void;
 use std::sync::Arc;
 
 use super::biquad_coefficients::BiquadFilterType;
@@ -128,51 +127,11 @@ pub struct SetWaveShaperParameters {
     pub oversample: OverSampleType,
 }
 
-// Attaches the ring buffer that carries a MediaStreamTrack's audio into a
-// MediaStreamAudioSourceNode's render node. Shipped as a message rather than a constructor
-// argument so the ring can be replaced without rebuilding the render node.
-pub struct SetMediaStreamSourceRing {
-    pub node_id: u64,
-    pub ring: Option<SharedCppObject>,
-    pub channel_count: u32,
-}
-
-pub struct SharedCppObject {
-    pub pointer: *mut c_void,
-    pub retain: unsafe extern "C" fn(*mut c_void),
-    pub release: unsafe extern "C" fn(*mut c_void),
-}
-
-// SAFETY: These handles own references to C++ objects whose reference counts are atomic.
-unsafe impl Send for SharedCppObject {}
-unsafe impl Sync for SharedCppObject {}
-impl Clone for SharedCppObject {
-    fn clone(&self) -> Self {
-        unsafe {
-            (self.retain)(self.pointer);
-        }
-        Self {
-            pointer: self.pointer,
-            retain: self.retain,
-            release: self.release,
-        }
-    }
-}
-
-impl Drop for SharedCppObject {
-    fn drop(&mut self) {
-        unsafe {
-            (self.release)(self.pointer);
-        }
-    }
-}
-
 // A control message that updates the state of a single render node.
 pub enum NodeMessage {
     SetBiquadFilterType(SetBiquadFilterType),
     SetBufferSourceParameters(SetBufferSourceParameters),
     SetConvolverKernel(SetConvolverKernel),
-    SetMediaStreamSourceRing(SetMediaStreamSourceRing),
     SetOscillatorWaveform(SetOscillatorWaveform),
     SetPannerParameters(SetPannerParameters),
     SetWaveShaperParameters(SetWaveShaperParameters),
@@ -186,7 +145,6 @@ pub fn node_message_target(message: &NodeMessage) -> u64 {
         NodeMessage::SetBiquadFilterType(value) => value.node_id,
         NodeMessage::SetBufferSourceParameters(value) => value.node_id,
         NodeMessage::SetConvolverKernel(value) => value.node_id,
-        NodeMessage::SetMediaStreamSourceRing(value) => value.node_id,
         NodeMessage::SetOscillatorWaveform(value) => value.node_id,
         NodeMessage::SetPannerParameters(value) => value.node_id,
         NodeMessage::SetWaveShaperParameters(value) => value.node_id,

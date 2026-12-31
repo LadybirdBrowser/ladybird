@@ -4,17 +4,18 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::sync::Arc;
+
 use super::audio_bus::AudioBus;
-use super::audio_frame_ring::{AudioFrameRing, AudioFrameRingCallbacks};
+use super::audio_frame_ring::AudioFrameRing;
 use super::render_graph::RenderGraph;
 use super::render_node::*;
 use super::render_nodes::{BusRef, NodeProcessor, node_handle};
 use crate::MAX_NUMBER_OF_CHANNELS;
-use crate::control_message::FfiSharedCppObject;
 
 // https://webaudio.github.io/web-audio-api/#AnalyserNode
 struct AnalyserRenderNode {
-    time_domain_ring: AudioFrameRing,
+    time_domain_ring: Arc<AudioFrameRing>,
     mono_scratch: AudioBus,
     discard_scratch: Vec<f32>,
 }
@@ -40,7 +41,7 @@ impl NodeProcessor for AnalyserRenderNode {
             // NB: Popping from the producing side bends the SPSC discipline. It can only race with
             //     the control thread while the ring is simultaneously full and being drained by a
             //     getter, in which case the worst outcome is one repeated or skipped quantum in the
-            //     analysis window; the ring's masked indices keep the race memory-safe.
+            //     analysis window.
             if self.time_domain_ring.frames_free() < context.quantum_size {
                 self.time_domain_ring.try_pop(&mut self.discard_scratch);
             }
@@ -49,18 +50,11 @@ impl NodeProcessor for AnalyserRenderNode {
     }
 }
 
-/// # Safety
-/// The ring handle and callbacks must refer to the same live LibAudio ring.
-pub unsafe fn create_analyser_render_node(
+pub fn create_analyser_render_node(
     node_id: u64,
     quantum_size: usize,
-    ring: FfiSharedCppObject,
-    callbacks: AudioFrameRingCallbacks,
+    time_domain_ring: Arc<AudioFrameRing>,
 ) -> Box<NodeHandle> {
-    let time_domain_ring = AudioFrameRing {
-        owner: unsafe { ring.acquire() }.unwrap(),
-        callbacks,
-    };
     assert_eq!(time_domain_ring.channel_count(), 1);
     let mut data = RenderNodeData::new(node_id, 1, 1, quantum_size, 1);
     data.reserve_output_channels(0, MAX_NUMBER_OF_CHANNELS);

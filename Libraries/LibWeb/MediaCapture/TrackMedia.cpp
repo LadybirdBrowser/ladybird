@@ -643,3 +643,10 @@ void web_track_media_remove_video_sink(TrackMedia* media, VideoFrameSink* sink)
 }
 
 }
+
+// Declared in Bindings/Rust/src/web_audio/media_stream_audio_destination_node.rs.
+extern "C" void web_media_capture_deliver_audio_frames(Web::MediaCapture::MediaStreamTrack& track, ReadonlySpan<float> interleaved_samples, u8 channel_count, u32 sample_rate, i64 captured_at_ns);
+void web_media_capture_deliver_audio_frames(Web::MediaCapture::MediaStreamTrack& track, ReadonlySpan<float> interleaved_samples, u8 channel_count, u32 sample_rate, i64 captured_at_ns)
+{
+    track.media().deliver_audio_frames(interleaved_samples.data(), interleaved_samples.size() / channel_count, channel_count, sample_rate, MonotonicTime {} + AK::Duration::from_nanoseconds(captured_at_ns));
+}

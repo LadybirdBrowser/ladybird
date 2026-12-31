@@ -20,7 +20,7 @@ const SYSTEM_CACHE_ALIGNMENT_SIZE: usize = 64;
 #[repr(C)]
 #[cfg_attr(target_arch = "aarch64", repr(align(256)))]
 #[cfg_attr(not(target_arch = "aarch64"), repr(align(64)))]
-struct CacheAligned<T>(T);
+pub struct CacheAligned<T>(pub T);
 
 const _: () = assert!(align_of::<CacheAligned<u64>>() == SYSTEM_CACHE_ALIGNMENT_SIZE);
 
