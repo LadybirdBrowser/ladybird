@@ -329,14 +329,17 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     builder.block = magical;
                     let array = builder.refine(BranchCondition::MagicalLength, true, &[address]);
                     let length = builder.emit(Op::LoadElementsLength, &[array], Some(Repr::Int32));
-                    builder.end_with_length(slow_paths, length);
+                    let length = builder.guard_int32_length(slow_paths, length);
+                    let length = builder.emit(Op::BoxInt32, &[length], Some(Repr::Tagged));
+                    builder.end_hot_path(slow_paths, &[length]);
                     builder.block = named;
                     let length = builder.probe_property_cache(slow_paths, value, cache, u32::MAX, None);
                     builder.end_hot_path(slow_paths, &[length]);
                 } else {
                     let address = builder.emit(Op::StringAddress, &[value], Some(Repr::Pointer));
-                    let length = builder.emit(Op::StringLength, &[address], Some(Repr::Int32));
-                    builder.end_with_length(slow_paths, length);
+                    let length = builder.int32_string_length(slow_paths, address);
+                    let length = builder.emit(Op::BoxInt32, &[length], Some(Repr::Tagged));
+                    builder.end_hot_path(slow_paths, &[length]);
                 }
             },
         );
@@ -345,18 +348,25 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         Ok(Flow::Continue)
     }
 
-    /// Ends a path of `GetLength` with the `Repr::Int32` `length`, which
-    /// takes a slow path where it is no int32, an unsigned length above
-    /// `i32::MAX`.
-    fn end_with_length(&mut self, slow_paths: &mut SlowPaths<'a>, length: NodeId) {
+    /// The nonnegative int32 length of the string at `address`. The bound also
+    /// makes an unsigned index comparison reject every negative int32 index.
+    pub(super) fn int32_string_length(&mut self, slow_paths: &mut SlowPaths<'a>, address: NodeId) -> NodeId {
+        let length = self.emit(Op::StringLength, &[address], Some(Repr::Int32));
+        // OPTIMIZATION: The runtime already enforces a length limit on all strings.
+        //               Keep the guard if the snapshot doesn't provide that guarantee.
+        if (1..=i32::MAX as u32).contains(&self.runtime.rope_allocation.max_length) {
+            return length;
+        }
+        self.guard_int32_length(slow_paths, length)
+    }
+
+    fn guard_int32_length(&mut self, slow_paths: &mut SlowPaths<'a>, length: NodeId) -> NodeId {
         let zero = self.int32_constant(0);
-        let length = self.branch_to_slow_path(
+        self.branch_to_slow_path(
             slow_paths,
             BranchCondition::Int32(Comparison::GreaterThanEquals),
             &[length, zero],
             true,
-        );
-        let length = self.emit(Op::BoxInt32, &[length], Some(Repr::Tagged));
-        self.end_hot_path(slow_paths, &[length]);
+        )
     }
 }

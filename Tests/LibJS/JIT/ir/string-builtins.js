@@ -48,7 +48,7 @@ jit.compile(last);
 
 // CHECK-FUNCTION: last
 // CHECK-PASS: graph building
-// CHECK: [[LENGTH:v[0-9]+]]:int32 = RefineInt32GreaterThanEquals
+// CHECK: [[LENGTH:v[0-9]+]]:int32 = StringLength
 // CHECK-NEXT: [[SIGN:v[0-9]+]]:int32 = Int32RightShift ([[I:v[0-9]+]], #i32:31)
 // CHECK-NEXT: [[OFFSET:v[0-9]+]]:int32 = Int32BitwiseAnd ([[SIGN]], [[LENGTH]])
 // CHECK-NEXT: [[INDEX:v[0-9]+]]:int32 = Int32WrappingAdd ([[I]], [[OFFSET]])
