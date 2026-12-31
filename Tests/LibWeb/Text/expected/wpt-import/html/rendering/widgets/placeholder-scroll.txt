@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Placeholder does not cause overflow on input
+Pass	Placeholder causes overflow on textarea

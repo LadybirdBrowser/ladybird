@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	x
+Pass	y
+Pass	width
+Pass	height

@@ -1,0 +1,40 @@
+Harness status: OK
+
+Found 35 tests
+
+35 Pass
+Pass	rules=none collapses the table's borders and hides its own border
+Pass	rules=none gives the cells the expected border
+Pass	rules=none gives the rows the expected border
+Pass	rules=none gives the row groups the expected border
+Pass	rules=none gives the column group the expected border
+Pass	rules=groups collapses the table's borders and hides its own border
+Pass	rules=groups gives the cells the expected border
+Pass	rules=groups gives the rows the expected border
+Pass	rules=groups gives the row groups the expected border
+Pass	rules=groups gives the column group the expected border
+Pass	rules=rows collapses the table's borders and hides its own border
+Pass	rules=rows gives the cells the expected border
+Pass	rules=rows gives the rows the expected border
+Pass	rules=rows gives the row groups the expected border
+Pass	rules=rows gives the column group the expected border
+Pass	rules=cols collapses the table's borders and hides its own border
+Pass	rules=cols gives the cells the expected border
+Pass	rules=cols gives the rows the expected border
+Pass	rules=cols gives the row groups the expected border
+Pass	rules=cols gives the column group the expected border
+Pass	rules=all collapses the table's borders and hides its own border
+Pass	rules=all gives the cells the expected border
+Pass	rules=all gives the rows the expected border
+Pass	rules=all gives the row groups the expected border
+Pass	rules=all gives the column group the expected border
+Pass	rules=rows applies to a row that is a direct child of the table
+Pass	rules=ROWS is matched ASCII case-insensitively
+Pass	rules with an unrecognised value sets no rule
+Pass	rules with U+017F, which is not an ASCII case match for s sets no rule
+Pass	rules with the empty string sets no rule
+Pass	rules with no value sets no rule
+Pass	rules with no attribute at all sets no rule
+Pass	rules=rows follows the writing mode: the rule is on the row's block edges
+Pass	rules=cols follows the writing mode: the rule is on the cells' inline edges
+Pass	rules=groups follows the writing mode: the rules are on the groups' block and inline edges
