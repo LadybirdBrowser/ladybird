@@ -95,17 +95,6 @@ public:
         return *ptr();
     }
 
-    bool is_initialized() const
-    {
-        T* obj = m_obj.load(AK::MemoryOrder::memory_order_consume);
-        return FlatPtr(obj) > 0x1;
-    }
-
-    void ensure_instance()
-    {
-        ptr();
-    }
-
 private:
     mutable Atomic<T*> m_obj { nullptr };
 };

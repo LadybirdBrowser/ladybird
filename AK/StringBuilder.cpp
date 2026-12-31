@@ -5,7 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/ByteBuffer.h>
 #include <AK/ByteString.h>
 #include <AK/Checked.h>
 #include <AK/String.h>
@@ -317,11 +316,6 @@ ErrorOr<void> StringBuilder::try_append(StringView string)
     return {};
 }
 
-void StringBuilder::append_ascii_without_validation(ReadonlyBytes string)
-{
-    MUST(try_append_ascii_without_validation(string));
-}
-
 ErrorOr<void> StringBuilder::try_append_ascii_without_validation(ReadonlyBytes string)
 {
     if (string.is_empty())
@@ -426,11 +420,6 @@ void StringBuilder::append_repeated(StringView string, size_t n)
 void StringBuilder::append_repeated(Utf16View const& string, size_t n)
 {
     MUST(try_append_repeated(string, n));
-}
-
-ErrorOr<ByteBuffer> StringBuilder::to_byte_buffer() const
-{
-    return ByteBuffer::copy(data(), length());
 }
 
 ByteString StringBuilder::to_byte_string() const
@@ -570,14 +559,6 @@ ErrorOr<void> StringBuilder::try_append(Utf16View const& utf16_view)
 void StringBuilder::append(Utf16View const& utf16_view)
 {
     MUST(try_append(utf16_view));
-}
-
-void StringBuilder::append_as_lowercase(char ch)
-{
-    if (ch >= 'A' && ch <= 'Z')
-        append(ch + 0x20);
-    else
-        append(ch);
 }
 
 void StringBuilder::append_escaped_for_json(StringView string)

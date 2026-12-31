@@ -146,16 +146,6 @@ bool StringView::ends_with(StringView str, CaseSensitivity case_sensitivity) con
     return StringUtils::ends_with(*this, str, case_sensitivity);
 }
 
-bool StringView::matches(StringView mask, Vector<MaskSpan>& mask_spans, CaseSensitivity case_sensitivity) const
-{
-    return StringUtils::matches(*this, mask, case_sensitivity, &mask_spans);
-}
-
-bool StringView::matches(StringView mask, CaseSensitivity case_sensitivity) const
-{
-    return StringUtils::matches(*this, mask, case_sensitivity);
-}
-
 bool StringView::contains(char needle) const
 {
     return memchr(m_characters, static_cast<unsigned char>(needle), m_length) != nullptr;
@@ -240,11 +230,6 @@ ByteString StringView::to_byte_string() const { return ByteString { *this }; }
 ByteString StringView::replace(StringView needle, StringView replacement, ReplaceMode replace_mode) const
 {
     return StringUtils::replace(*this, needle, replacement, replace_mode);
-}
-
-Vector<size_t> StringView::find_all(StringView needle) const
-{
-    return StringUtils::find_all(*this, needle);
 }
 
 Vector<StringView> StringView::split_view_if(Function<bool(char)> const& predicate, SplitBehavior split_behavior) const

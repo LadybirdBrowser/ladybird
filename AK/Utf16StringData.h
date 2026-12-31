@@ -89,8 +89,6 @@ public:
         return create_uninitialized(storage_type, code_unit_length);
     }
 
-    static NonnullRefPtr<Utf16StringData> to_well_formed(Utf16View const&);
-
     ~Utf16StringData()
     {
         VERIFY(ref_count() == 0);

@@ -9,7 +9,6 @@
 #include <AK/ByteString.h>
 #include <AK/FFIHelpers.h>
 #include <AK/Forward.h>
-#include <AK/String.h>
 #include <AK/StringConversions.h>
 #include <AK/StringView.h>
 #include <AK/Try.h>
@@ -19,11 +18,6 @@
 #include <AK/kmalloc.h>
 
 namespace AK {
-
-String ffi_string(u8 const* ptr, size_t len)
-{
-    return MUST(String::from_utf8(ffi_string_view(ptr, len)));
-}
 
 StringView ffi_string_view(u8 const* ptr, size_t len)
 {

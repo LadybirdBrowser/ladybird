@@ -72,14 +72,6 @@ public:
         return raw({});
     }
 
-    [[nodiscard]] static String from_raw(FlatPtr raw)
-    {
-        auto string = adopt_raw(raw);
-        if (!string.is_short_string())
-            string.data_without_union_member_assertion()->ref();
-        return string;
-    }
-
     static void unref_raw(FlatPtr raw)
     {
         // Adopt the bridge's reference and let it drop.
@@ -209,8 +201,6 @@ public:
     [[nodiscard]] bool contains(StringView, CaseSensitivity = CaseSensitivity::CaseSensitive) const;
     [[nodiscard]] bool contains(u32, CaseSensitivity = CaseSensitivity::CaseSensitive) const;
 
-    [[nodiscard]] u32 ascii_case_insensitive_hash() const;
-
     template<Integral T>
     [[nodiscard]] static String number(T);
 
@@ -301,11 +291,6 @@ struct Traits<String> : public DefaultTraits<String> {
 template<>
 struct Formatter<String> : Formatter<StringView> {
     ErrorOr<void> format(FormatBuilder&, String const&);
-};
-
-struct ASCIICaseInsensitiveStringTraits : public Traits<String> {
-    static unsigned hash(String const& s) { return s.ascii_case_insensitive_hash(); }
-    static bool equals(String const& a, String const& b) { return a.bytes_as_string_view().equals_ignoring_ascii_case(b.bytes_as_string_view()); }
 };
 
 }

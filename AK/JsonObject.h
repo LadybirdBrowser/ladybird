@@ -71,7 +71,6 @@ public:
     Optional<JsonArray const&> get_array(StringView key) const;
 
     Optional<double> get_double_with_precision_loss(StringView key) const;
-    Optional<float> get_float_with_precision_loss(StringView key) const;
 
     void set(String key, JsonValue value);
     void set(StringView key, JsonValue value);

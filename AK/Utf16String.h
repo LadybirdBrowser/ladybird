@@ -179,7 +179,6 @@ public:
 
     static Utf16String repeated(u32 code_point, size_t count);
 
-    Utf16String to_well_formed() const;
     String to_well_formed_utf8() const;
 
     // These methods require linking LibUnicode.
@@ -216,11 +215,6 @@ public:
         }
 
         return view.to_ascii_uppercase();
-    }
-
-    ALWAYS_INLINE Utf16String to_ascii_titlecase() const
-    {
-        return utf16_view().to_ascii_titlecase();
     }
 
     ALWAYS_INLINE Utf16String replace(char16_t needle, Utf16View const& replacement, ReplaceMode replace_mode) const
@@ -263,8 +257,6 @@ public:
     {
         return trim(" \n\t\v\f\r"sv, mode);
     }
-
-    ALWAYS_INLINE Utf16String escape_html_entities() const { return utf16_view().escape_html_entities(); }
 
     static Utf16String from_string_builder(Badge<Utf16StringBuilder>, Utf16StringBuilder& builder);
     static ErrorOr<Utf16String> from_ipc_stream(Stream&, size_t length_in_code_units, bool has_latin1_storage);

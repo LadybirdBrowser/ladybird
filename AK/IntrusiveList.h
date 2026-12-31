@@ -55,7 +55,6 @@ public:
     [[nodiscard]] bool is_empty() const;
     [[nodiscard]] size_t size_slow() const;
     void append(T& n);
-    void prepend(T& n);
     void insert_before(T&, T&);
     void remove(T& n);
     [[nodiscard]] bool contains(T const&) const;
@@ -233,25 +232,6 @@ inline void IntrusiveList<T, Container, member>::append(T& n)
     m_storage.m_last = &nnode;
     if (!m_storage.m_first)
         m_storage.m_first = &nnode;
-}
-
-template<class T, typename Container, SubstitutedIntrusiveListNode<T, Container> T::* member>
-inline void IntrusiveList<T, Container, member>::prepend(T& n)
-{
-    remove(n);
-
-    auto& nnode = n.*member;
-    nnode.m_storage = &m_storage;
-    nnode.m_prev = nullptr;
-    nnode.m_next = m_storage.m_first;
-    if constexpr (!RemoveReference<decltype(nnode)>::IsRaw)
-        nnode.m_self.reference = &n;
-
-    if (m_storage.m_first)
-        m_storage.m_first->m_prev = &nnode;
-    m_storage.m_first = &nnode;
-    if (!m_storage.m_last)
-        m_storage.m_last = &nnode;
 }
 
 template<class T, typename Container, SubstitutedIntrusiveListNode<T, Container> T::* member>

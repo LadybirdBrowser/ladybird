@@ -107,22 +107,6 @@ public:
         return callback();
     }
 
-    template<typename Callback, typename O = T, typename Self>
-    [[nodiscard]] ALWAYS_INLINE constexpr ErrorOr<O> try_value_or_lazy_evaluated(this Self&& self, Callback callback)
-    {
-        if (self.has_value())
-            return forward<Self>(self).value();
-        return TRY(callback());
-    }
-
-    template<typename Callback, typename O = T, typename Self>
-    [[nodiscard]] ALWAYS_INLINE constexpr ErrorOr<Optional<O>> try_value_or_lazy_evaluated_optional(this Self&& self, Callback callback)
-    {
-        if (self.has_value())
-            return forward<Self>(self);
-        return TRY(callback());
-    }
-
     template<typename Callable, typename Self>
     [[nodiscard]] ALWAYS_INLINE constexpr T& ensure(this Self& self, Callable callable)
     {
@@ -368,13 +352,6 @@ public:
         return released_value;
     }
 
-    template<typename Self>
-    [[nodiscard]] ALWAYS_INLINE constexpr auto& unchecked_value(this Self& self)
-    {
-        ASSERT(self.m_has_value);
-        return self.m_storage;
-    }
-
 private:
     ALWAYS_INLINE constexpr void construct_null_if_necessary()
     {
@@ -598,22 +575,6 @@ public:
     }
 
     template<typename Callback>
-    [[nodiscard]] ALWAYS_INLINE constexpr ErrorOr<T> try_value_or_lazy_evaluated(Callback callback) const
-    {
-        if (m_pointer != nullptr)
-            return value();
-        return TRY(callback());
-    }
-
-    template<typename Callback>
-    [[nodiscard]] ALWAYS_INLINE constexpr ErrorOr<Optional<T>> try_value_or_lazy_evaluated_optional(Callback callback) const
-    {
-        if (m_pointer != nullptr)
-            return value();
-        return TRY(callback());
-    }
-
-    template<typename Callback>
     [[nodiscard]] ALWAYS_INLINE constexpr T ensure(Callback callback) &
     {
         if (m_pointer == nullptr)
@@ -722,13 +683,6 @@ public:
     [[nodiscard]] constexpr T value() &&
     {
         return release_value();
-    }
-
-    template<typename Self>
-    [[nodiscard]] constexpr auto& unchecked_value(this Self& self)
-    {
-        ASSERT(self.has_value());
-        return self.m_value;
     }
 
     [[nodiscard]] constexpr T release_value()

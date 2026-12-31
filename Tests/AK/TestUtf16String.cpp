@@ -263,7 +263,7 @@ TEST_CASE(from_code_point)
         auto string = Utf16String::from_code_point(code_point);
         EXPECT_EQ(string.length_in_code_units(), 1uz);
         EXPECT_EQ(string.length_in_code_points(), 1uz);
-        EXPECT_EQ(string.code_point_at(0), code_point);
+        EXPECT_EQ(string.utf16_view().code_point_at(0), code_point);
         EXPECT_EQ(string.code_unit_at(0), code_point);
     }
 
@@ -271,7 +271,7 @@ TEST_CASE(from_code_point)
         auto string = Utf16String::from_code_point(code_point);
         EXPECT_EQ(string.length_in_code_units(), 2uz);
         EXPECT_EQ(string.length_in_code_points(), 1uz);
-        EXPECT_EQ(string.code_point_at(0), code_point);
+        EXPECT_EQ(string.utf16_view().code_point_at(0), code_point);
 
         size_t i = 0;
         (void)AK::UnicodeUtils::code_point_to_utf16(code_point, [&](auto code_unit) {
@@ -1289,23 +1289,6 @@ TEST_CASE(code_unit_at)
     test(u"hello there general!"sv, 20);
     test(u"😀"sv, 2);
     test(u"hello 😀 there!"sv, 15);
-}
-
-TEST_CASE(code_point_at)
-{
-    auto test = [](Utf16View const& view, size_t length_in_code_points) {
-        auto string = Utf16String::from_utf16(view);
-        EXPECT_EQ(string.length_in_code_points(), length_in_code_points);
-
-        for (size_t i = 0; i < string.length_in_code_units(); ++i)
-            EXPECT_EQ(string.code_point_at(i), view.code_point_at(i));
-    };
-
-    test({}, 0);
-    test(u"hello"sv, 5);
-    test(u"hello there general!"sv, 20);
-    test(u"😀"sv, 1);
-    test(u"hello 😀 there!"sv, 14);
 }
 
 TEST_CASE(optional)

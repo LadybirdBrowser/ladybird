@@ -36,12 +36,6 @@ constexpr T to_radians(T degrees)
     return degrees * AK::Pi<T> / 180;
 }
 
-template<FloatingPoint T>
-constexpr T to_degrees(T radians)
-{
-    return radians * 180 / AK::Pi<T>;
-}
-
 // NB: These forward to the compiler builtins, which lower to single instructions where the target has them, and are
 //     constant-evaluated by the compiler where it supports that. Their results are exact, so they are the same on
 //     every platform.

@@ -30,7 +30,6 @@ struct timeval {
 
 namespace AK {
 
-constexpr inline double ms_per_day = 86'400'000;
 constexpr inline double seconds_per_day = 86'400;
 constexpr inline auto seconds_per_hour = 3'600;
 constexpr inline auto seconds_per_minute = 60;
@@ -75,9 +74,6 @@ constexpr int day_of_year(i64 year, unsigned month, int day)
 
     return day_of_year;
 }
-
-// Month starts at 1. Month must be >= 1 and <= 12.
-int days_in_month(i64 year, unsigned month);
 
 constexpr unsigned int days_in_year(i64 year)
 {
@@ -144,7 +140,7 @@ constexpr i64 days_since_epoch(i64 year, int month, int day)
 // Maximum: 2**63-1 seconds, 999'999'999 nanoseconds
 // If any operation (e.g. 'from_timeval' or operator-) would over- or underflow, the closest legal value is returned instead.
 // Inputs (e.g. to 'from_timespec') are allowed to be in non-normal form (e.g. "1 second, 2'012'345'678 nanoseconds" or "1 second, -2 microseconds").
-// Outputs (e.g. from 'to_timeval') are always in normal form.
+// Outputs (e.g. from 'to_timespec') are always in normal form.
 //
 // NOTE: This class is naive. It may represent either absolute offsets or relative durations. It does not have a reference point in itself,
 //       and therefore comparing multiple instances of this class is only sensible if you are sure that their reference point is identical.
@@ -253,8 +249,6 @@ public:
 
     [[nodiscard]] f64 to_seconds_f64() const;
     [[nodiscard]] timespec to_timespec() const;
-    // Rounds towards -inf (it was the easiest to implement).
-    [[nodiscard]] timeval to_timeval() const;
     [[nodiscard]] i64 to_time_units(u32 numerator, u32 denominator) const;
 
     [[nodiscard]] bool is_zero() const { return (m_seconds == 0) && (m_nanoseconds == 0); }
@@ -379,8 +373,6 @@ public:
     constexpr UnawareTime& operator=(UnawareTime const&) = default;
 
     [[nodiscard]] timespec to_timespec() const { return m_offset.to_timespec(); }
-    // Rounds towards -inf.
-    [[nodiscard]] timeval to_timeval() const { return m_offset.to_timeval(); }
 
     // We intentionally do not define a comparison operator here to avoid accidentally comparing incompatible time types.
 
@@ -500,7 +492,6 @@ public:
     // %+:      ignore until next '%'
     // %%:      require character '%'
     ErrorOr<String> to_string(StringView format = "%Y-%m-%d %H:%M:%S"sv, LocalTime = LocalTime::Yes) const;
-    Utf16String to_utf16_string(StringView format = "%Y-%m-%d %H:%M:%S"sv, LocalTime = LocalTime::Yes) const;
     ByteString to_byte_string(StringView format = "%Y-%m-%d %H:%M:%S"sv, LocalTime = LocalTime::Yes) const;
     // Parses a string in the given format. Does not support time zone-related format specifiers.
     // If 'from_gmt' is true, the string is parsed as a GMT time, otherwise it is parsed as a local time.
@@ -564,8 +555,6 @@ public:
     [[nodiscard]] f64 to_seconds_f64() const { return m_offset.to_seconds_f64(); }
 
     [[nodiscard]] timespec to_timespec() const { return m_offset.to_timespec(); }
-    // Rounds towards -inf.
-    [[nodiscard]] timeval to_timeval() const { return m_offset.to_timeval(); }
 
     constexpr bool operator==(MonotonicTime const& other) const { return this->m_offset == other.m_offset; }
     constexpr int operator<=>(MonotonicTime const& other) const { return this->m_offset <=> other.m_offset; }
@@ -585,75 +574,6 @@ private:
     {
     }
 };
-
-template<typename TimevalType>
-inline void timeval_sub(TimevalType const& a, TimevalType const& b, TimevalType& result)
-{
-    result.tv_sec = a.tv_sec - b.tv_sec;
-    result.tv_usec = a.tv_usec - b.tv_usec;
-    if (result.tv_usec < 0) {
-        --result.tv_sec;
-        result.tv_usec += 1'000'000;
-    }
-}
-
-template<typename TimevalType>
-inline void timeval_add(TimevalType const& a, TimevalType const& b, TimevalType& result)
-{
-    result.tv_sec = a.tv_sec + b.tv_sec;
-    result.tv_usec = a.tv_usec + b.tv_usec;
-    if (result.tv_usec >= 1'000'000) {
-        ++result.tv_sec;
-        result.tv_usec -= 1'000'000;
-    }
-}
-
-template<typename TimespecType>
-inline void timespec_sub(TimespecType const& a, TimespecType const& b, TimespecType& result)
-{
-    result.tv_sec = a.tv_sec - b.tv_sec;
-    result.tv_nsec = a.tv_nsec - b.tv_nsec;
-    if (result.tv_nsec < 0) {
-        --result.tv_sec;
-        result.tv_nsec += 1'000'000'000;
-    }
-}
-
-template<typename TimespecType>
-inline void timespec_add(TimespecType const& a, TimespecType const& b, TimespecType& result)
-{
-    result.tv_sec = a.tv_sec + b.tv_sec;
-    result.tv_nsec = a.tv_nsec + b.tv_nsec;
-    if (result.tv_nsec >= 1000'000'000) {
-        ++result.tv_sec;
-        result.tv_nsec -= 1000'000'000;
-    }
-}
-
-template<typename TimespecType, typename TimevalType>
-inline void timespec_add_timeval(TimespecType const& a, TimevalType const& b, TimespecType& result)
-{
-    result.tv_sec = a.tv_sec + b.tv_sec;
-    result.tv_nsec = a.tv_nsec + b.tv_usec * 1000;
-    if (result.tv_nsec >= 1000'000'000) {
-        ++result.tv_sec;
-        result.tv_nsec -= 1000'000'000;
-    }
-}
-
-template<typename TimevalType, typename TimespecType>
-inline void timeval_to_timespec(TimevalType const& tv, TimespecType& ts)
-{
-    ts.tv_sec = tv.tv_sec;
-    ts.tv_nsec = tv.tv_usec * 1000;
-}
-
-template<typename TimespecType, typename TimevalType>
-inline void timespec_to_timeval(TimespecType const& ts, TimevalType& tv)
-{
-    tv.tv_sec = ts.tv_sec;
-    tv.tv_usec = ts.tv_nsec / 1000;
-}
 
 // To use these, add a ``using namespace AK::TimeLiterals`` at block or file scope
 namespace TimeLiterals {
@@ -689,19 +609,11 @@ struct Formatter<UnixDateTime> : StandardFormatter {
 #if USING_AK_GLOBALLY
 using AK::day_of_week;
 using AK::day_of_year;
-using AK::days_in_month;
 using AK::days_in_year;
 using AK::days_since_epoch;
 using AK::is_leap_year;
 using AK::iso8061_weeks_in_year;
 using AK::MonotonicTime;
-using AK::timespec_add;
-using AK::timespec_add_timeval;
-using AK::timespec_sub;
-using AK::timespec_to_timeval;
-using AK::timeval_add;
-using AK::timeval_sub;
-using AK::timeval_to_timespec;
 using AK::UnixDateTime;
 using AK::years_to_days_since_epoch;
 #endif

@@ -140,14 +140,6 @@ Optional<double> JsonObject::get_double_with_precision_loss(StringView key) cons
     return {};
 }
 
-Optional<float> JsonObject::get_float_with_precision_loss(StringView key) const
-{
-    auto maybe_value = get(key);
-    if (maybe_value.has_value())
-        return maybe_value->get_float_with_precision_loss();
-    return {};
-}
-
 bool JsonObject::has(StringView key) const
 {
     return m_members.contains(key);

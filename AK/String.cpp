@@ -252,11 +252,6 @@ bool String::operator==(char const* c_string) const
     return bytes_as_string_view() == c_string;
 }
 
-u32 String::ascii_case_insensitive_hash() const
-{
-    return case_insensitive_string_hash(reinterpret_cast<char const*>(bytes().data()), bytes().size());
-}
-
 Utf8View String::code_points() const&
 {
     return Utf8View(bytes_as_string_view());

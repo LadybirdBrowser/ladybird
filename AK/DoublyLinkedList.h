@@ -26,7 +26,6 @@ public:
     }
     ElementType& operator*() { return m_node->value(); }
     ElementType* operator->() { return &m_node->value(); }
-    [[nodiscard]] bool is_end() const { return !m_node; }
     static DoublyLinkedListIterator universal_end() { return DoublyLinkedListIterator(nullptr); }
 
 private:
@@ -108,15 +107,6 @@ public:
         return m_tail->value();
     }
 
-    [[nodiscard]] T& unchecked_last()
-    {
-        return m_tail->value();
-    }
-    [[nodiscard]] T const& unchecked_last() const
-    {
-        return m_tail->value();
-    }
-
     template<typename... Args>
     ALWAYS_INLINE ErrorOr<void> try_append(Args&&... args)
     {
@@ -140,38 +130,10 @@ public:
         return {};
     }
 
-    template<typename U>
-    ErrorOr<void> try_prepend(U&& value)
-    {
-        static_assert(IsSame<T, U>);
-        auto* node = make_node(forward<U>(value));
-        if (!node)
-            return Error::from_errno(ENOMEM);
-        m_size += 1;
-        if (!m_head) {
-            VERIFY(!m_tail);
-            m_head = node;
-            m_tail = node;
-            return {};
-        }
-        VERIFY(m_tail);
-        VERIFY(!node->prev);
-        m_head->prev = node;
-        node->next = m_head;
-        m_head = node;
-        return {};
-    }
-
     template<typename... Args>
     void append(Args&&... args)
     {
         MUST(try_append(forward<Args>(args)...));
-    }
-
-    template<typename U>
-    void prepend(U&& value)
-    {
-        MUST(try_prepend(forward<U>(value)));
     }
 
     [[nodiscard]] bool contains_slow(T const& value) const

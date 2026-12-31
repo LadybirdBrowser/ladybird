@@ -447,16 +447,6 @@ TEST_CASE(to_ascii_uppercase)
     EXPECT_EQ(uppercase, u"ABCDEFGHIJKLMNOPQRSTUVWXYZ ABCDEFGHIJKLMNOPQRSTUVWXYZ"sv);
 }
 
-TEST_CASE(to_ascii_titlecase)
-{
-    EXPECT_EQ(u""sv.to_ascii_titlecase(), u""sv);
-    EXPECT_EQ(u"foobar"sv.to_ascii_titlecase(), u"Foobar"sv);
-    EXPECT_EQ(u"FooBar"sv.to_ascii_titlecase(), u"Foobar"sv);
-    EXPECT_EQ(u"foo bar"sv.to_ascii_titlecase(), u"Foo Bar"sv);
-    EXPECT_EQ(u"FOO BAR"sv.to_ascii_titlecase(), u"Foo Bar"sv);
-    EXPECT_EQ(u"foo 😀 bar"sv.to_ascii_titlecase(), u"Foo 😀 Bar"sv);
-}
-
 TEST_CASE(equals_utf8)
 {
     EXPECT_EQ(u""sv, ""sv);
@@ -536,21 +526,6 @@ TEST_CASE(comparison)
     EXPECT(!(u"❤"sv > u"😀"sv));
     EXPECT(u"😀"sv > u"❤"sv);
     EXPECT(!(u"😀"sv < u"❤"sv));
-}
-
-TEST_CASE(equals_ignoring_case)
-{
-    auto string1 = Utf16String::from_utf8("foobar"sv);
-    auto string2 = Utf16String::from_utf8("FooBar"sv);
-    EXPECT(Utf16View { string1 }.equals_ignoring_case(Utf16View { string2 }));
-
-    string1 = Utf16String::from_utf8(""sv);
-    string2 = Utf16String::from_utf8(""sv);
-    EXPECT(Utf16View { string1 }.equals_ignoring_case(Utf16View { string2 }));
-
-    string1 = Utf16String::from_utf8(""sv);
-    string2 = Utf16String::from_utf8("FooBar"sv);
-    EXPECT(!Utf16View { string1 }.equals_ignoring_case(Utf16View { string2 }));
 }
 
 TEST_CASE(code_unit_offset_of)
@@ -921,22 +896,6 @@ TEST_CASE(find_code_unit_offset_nul_at_any_alignment)
     }
 }
 
-TEST_CASE(find_code_unit_offset_ignoring_case)
-{
-    auto conversion_result = Utf16String::from_utf8("😀Foo😀Bar"sv);
-    Utf16View const view { conversion_result };
-
-    EXPECT_EQ(0u, view.find_code_unit_offset_ignoring_case(u""sv).value());
-    EXPECT_EQ(4u, view.find_code_unit_offset_ignoring_case(u""sv, 4).value());
-    EXPECT(!view.find_code_unit_offset_ignoring_case(u""sv, 16).has_value());
-
-    EXPECT_EQ(0u, view.find_code_unit_offset_ignoring_case(u"😀"sv).value());
-    EXPECT_EQ(5u, view.find_code_unit_offset_ignoring_case(u"😀"sv, 1).value());
-    EXPECT_EQ(2u, view.find_code_unit_offset_ignoring_case(u"foO"sv).value());
-    EXPECT_EQ(7u, view.find_code_unit_offset_ignoring_case(u"baR"sv).value());
-    EXPECT(!view.find_code_unit_offset_ignoring_case(u"baz"sv).has_value());
-}
-
 TEST_CASE(previous_code_point_at)
 {
     // ASCII text.
@@ -1015,7 +974,6 @@ TEST_CASE(latin1_storage)
 
     EXPECT_EQ(view, u"café"sv);
     EXPECT_EQ(view.hash(), u"café"sv.hash());
-    EXPECT_EQ(view.ascii_case_insensitive_hash(), u"CAFé"sv.ascii_case_insensitive_hash());
     EXPECT(view == "café"sv);
     EXPECT_EQ(MUST(view.to_utf8()), "café"sv);
 

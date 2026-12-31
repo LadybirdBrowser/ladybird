@@ -10,8 +10,6 @@
 
 namespace AK {
 
-String ffi_string(u8 const* ptr, size_t len);
-
 StringView ffi_string_view(u8 const* ptr, size_t len);
 
 }
@@ -50,6 +48,5 @@ void ladybird_convert_to_decimal_exponential_form_with_trailing_zeroes(double, b
 }
 
 #ifdef USING_AK_GLOBALLY
-using AK::ffi_string;
 using AK::ffi_string_view;
 #endif

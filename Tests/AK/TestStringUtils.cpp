@@ -213,20 +213,6 @@ TEST_CASE(replace_all_overlapping)
     EXPECT_EQ(replace_like_in_jakt(" auto str5 = \"\\\\\";"sv), " auto str5 = \"\\\";"sv);
 }
 
-TEST_CASE(to_snakecase)
-{
-    EXPECT_EQ(AK::StringUtils::to_snakecase("foobar"sv), "foobar");
-    EXPECT_EQ(AK::StringUtils::to_snakecase("Foobar"sv), "foobar");
-    EXPECT_EQ(AK::StringUtils::to_snakecase("FOOBAR"sv), "foobar");
-    EXPECT_EQ(AK::StringUtils::to_snakecase("fooBar"sv), "foo_bar");
-    EXPECT_EQ(AK::StringUtils::to_snakecase("FooBar"sv), "foo_bar");
-    EXPECT_EQ(AK::StringUtils::to_snakecase("fooBAR"sv), "foo_bar");
-    EXPECT_EQ(AK::StringUtils::to_snakecase("FOOBar"sv), "foo_bar");
-    EXPECT_EQ(AK::StringUtils::to_snakecase("foo_bar"sv), "foo_bar");
-    EXPECT_EQ(AK::StringUtils::to_snakecase("FBar"sv), "f_bar");
-    EXPECT_EQ(AK::StringUtils::to_snakecase("FooB"sv), "foo_b");
-}
-
 TEST_CASE(to_titlecase)
 {
     EXPECT_EQ(AK::StringUtils::to_titlecase(""sv), ""sv);

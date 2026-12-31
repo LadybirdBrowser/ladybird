@@ -28,7 +28,6 @@ public:
     static Utf16FlyString from_utf8(String const& string) { return from_utf8_without_validation(string); }
     static Utf16FlyString from_ascii_without_validation(StringView);
     static Utf16FlyString from_utf8_without_validation(StringView);
-    static Utf16FlyString from_utf8_but_should_be_ported_to_utf16(StringView string) { return from_utf8_without_validation(string); }
 
     static Utf16FlyString from_utf16(Utf16View const&);
 
@@ -145,11 +144,6 @@ public:
         return view.to_ascii_uppercase();
     }
 
-    ALWAYS_INLINE Utf16FlyString to_ascii_titlecase() const
-    {
-        return view().to_ascii_titlecase();
-    }
-
     template<Arithmetic T>
     ALWAYS_INLINE Optional<T> to_number(TrimWhitespace trim_whitespace = TrimWhitespace::Yes, int base = 10) const
     {
@@ -181,7 +175,6 @@ public:
     [[nodiscard]] ALWAYS_INLINE bool equals_ignoring_ascii_case(StringView other) const { return view().equals_ignoring_ascii_case(other); }
 
     [[nodiscard]] ALWAYS_INLINE bool starts_with(StringView string) const { return view().starts_with(string); }
-    [[nodiscard]] ALWAYS_INLINE bool starts_with_ignoring_ascii_case(StringView string) const { return view().starts_with_ignoring_ascii_case(string); }
 
     template<typename... Ts>
     [[nodiscard]] ALWAYS_INLINE bool is_one_of(Ts&&... strings) const
@@ -189,14 +182,7 @@ public:
         return (this->operator==(forward<Ts>(strings)) || ...);
     }
 
-    template<typename... Ts>
-    [[nodiscard]] ALWAYS_INLINE bool is_one_of_ignoring_ascii_case(Ts&&... strings) const
-    {
-        return (this->equals_ignoring_ascii_case(forward<Ts>(strings)) || ...);
-    }
-
     [[nodiscard]] ALWAYS_INLINE u32 hash() const { return m_data.hash(); }
-    [[nodiscard]] ALWAYS_INLINE u32 ascii_case_insensitive_hash() const { return view().ascii_case_insensitive_hash(); }
     [[nodiscard]] ALWAYS_INLINE bool is_empty() const { return m_data.is_empty(); }
     [[nodiscard]] ALWAYS_INLINE bool is_ascii() const { return m_data.is_ascii(); }
 
@@ -204,10 +190,6 @@ public:
     [[nodiscard]] ALWAYS_INLINE size_t length_in_code_points() const { return m_data.length_in_code_points(); }
 
     [[nodiscard]] ALWAYS_INLINE char16_t code_unit_at(size_t code_unit_offset) const { return m_data.code_unit_at(code_unit_offset); }
-    [[nodiscard]] ALWAYS_INLINE u32 code_point_at(size_t code_unit_offset) const { return m_data.code_point_at(code_unit_offset); }
-
-    [[nodiscard]] ALWAYS_INLINE size_t code_unit_offset_of(size_t code_point_offset) const { return m_data.code_unit_offset_of(code_point_offset); }
-    [[nodiscard]] ALWAYS_INLINE size_t code_point_offset_of(size_t code_unit_offset) const { return m_data.code_point_offset_of(code_unit_offset); }
 
     constexpr Utf16FlyString(Badge<SentinelOptionalTraits<Utf16FlyString>>, nullptr_t)
         : m_data(Badge<Utf16FlyString> {}, nullptr)
@@ -266,11 +248,6 @@ template<>
 struct Traits<Utf16FlyString> : public DefaultTraits<Utf16FlyString> {
     static unsigned hash(Utf16FlyString const& string) { return string.hash(); }
     static constexpr bool may_have_slow_equality_check() { return false; }
-};
-
-struct ASCIICaseInsensitiveUtf16FlyStringTraits : public Traits<Utf16FlyString> {
-    static unsigned hash(Utf16FlyString const& string) { return string.ascii_case_insensitive_hash(); }
-    static bool equals(Utf16FlyString const& a, Utf16FlyString const& b) { return a.equals_ignoring_ascii_case(b); }
 };
 
 template<>

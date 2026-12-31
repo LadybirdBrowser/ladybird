@@ -178,13 +178,6 @@ Utf16String Utf16String::repeated(u32 code_point, size_t count)
     return builder.to_string();
 }
 
-Utf16String Utf16String::to_well_formed() const
-{
-    if (utf16_view().validate())
-        return *this;
-    return Utf16String { Detail::Utf16StringData::to_well_formed(*this) };
-}
-
 String Utf16String::to_well_formed_utf8() const
 {
     return MUST(String::from_utf16_with_replacement_character(utf16_view()));

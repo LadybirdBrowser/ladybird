@@ -10,7 +10,6 @@
 #include <AK/Format.h>
 #include <AK/Forward.h>
 #include <AK/StringView.h>
-#include <stdarg.h>
 
 namespace AK {
 
@@ -107,13 +106,10 @@ public:
     void append_code_unit(char16_t);
     void append_code_point(u32);
     void append(char const*, size_t);
-    void appendvf(char const*, va_list);
     void append_repeated(char, size_t);
     void append_repeated(StringView, size_t);
     void append_repeated(Utf16View const&, size_t);
     void append_escaped_for_json(StringView);
-    void append_as_lowercase(char);
-    void append_ascii_without_validation(ReadonlyBytes);
 
     template<typename... Parameters>
     void appendff(CheckedFormatString<Parameters...>&& fmtstr, Parameters const&... parameters)
@@ -126,8 +122,6 @@ public:
 
     [[nodiscard]] String to_string_without_validation();
     ErrorOr<String> to_string();
-
-    [[nodiscard]] ErrorOr<ByteBuffer> to_byte_buffer() const;
 
     [[nodiscard]] StringView string_view() const;
     void clear();

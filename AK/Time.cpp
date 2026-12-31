@@ -12,7 +12,6 @@
 #include <AK/String.h>
 #include <AK/StringBuilder.h>
 #include <AK/Time.h>
-#include <AK/Utf16String.h>
 
 #ifdef AK_OS_WINDOWS
 #    include <AK/Windows.h>
@@ -34,16 +33,6 @@ static bool fill_tm(time_t& timestamp, struct tm& tm, UnixDateTime::LocalTime& l
 }
 
 namespace AK {
-
-int days_in_month(i64 year, unsigned month)
-{
-    VERIFY(month >= 1 && month <= 12);
-    if (month == 2)
-        return is_leap_year(year) ? 29 : 28;
-
-    bool is_long_month = (month == 1 || month == 3 || month == 5 || month == 7 || month == 8 || month == 10 || month == 12);
-    return is_long_month ? 31 : 30;
-}
 
 unsigned day_of_week(i64 year, unsigned month, int day)
 {
@@ -237,15 +226,6 @@ timespec Duration::to_timespec() const
 {
     VERIFY(m_nanoseconds < 1'000'000'000);
     return { static_cast<time_t>(m_seconds), static_cast<long>(m_nanoseconds) };
-}
-
-timeval Duration::to_timeval() const
-{
-    VERIFY(m_nanoseconds < 1'000'000'000);
-    // This is done because winsock defines tv_sec and tv_usec as long, and Linux64 as long int.
-    using sec_type = decltype(declval<timeval>().tv_sec);
-    using usec_type = decltype(declval<timeval>().tv_usec);
-    return { static_cast<sec_type>(m_seconds), static_cast<usec_type>(m_nanoseconds) / 1000 };
 }
 
 i64 Duration::to_time_units(u32 numerator, u32 denominator) const
@@ -676,13 +656,6 @@ ErrorOr<String> UnixDateTime::to_string(StringView format, LocalTime local_time)
     StringBuilder builder;
     TRY(to_string_impl(builder, format, local_time));
     return builder.to_string();
-}
-
-Utf16String UnixDateTime::to_utf16_string(StringView format, LocalTime local_time) const
-{
-    StringBuilder builder;
-    MUST(to_string_impl(builder, format, local_time));
-    return Utf16String::from_utf8_without_validation(MUST(builder.to_string()));
 }
 
 ByteString UnixDateTime::to_byte_string(StringView format, LocalTime local_time) const
