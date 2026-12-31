@@ -1693,7 +1693,8 @@ String PageClient::page_did_make_request_for_testing(StringView action, Readonly
         //     before: wait for the one it sends back at this factor, as the UI process clamps it.
         m_pending_browser_zoom = WebView::clamp_zoom_level(factor);
         client().async_did_set_browser_zoom(m_id, factor);
-        Web::HTML::main_thread_event_loop().spin_until(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
+        auto pause_handle = Web::HTML::main_thread_event_loop().pause(Web::HTML::EventLoop::UpdateTheRendering::No);
+        Web::Platform::EventLoopPlugin::the().spin_until(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
             return !self.m_pending_browser_zoom.has_value() || !self.is_connection_open();
         }));
     } else if (action == "set-device-pixel-ratio"sv) {
@@ -1706,7 +1707,8 @@ String PageClient::page_did_make_request_for_testing(StringView action, Readonly
             return {};
         m_pending_device_pixel_ratio_for_testing = ratio;
         client().async_did_set_device_pixel_ratio_for_testing(m_id, ratio);
-        Web::HTML::main_thread_event_loop().spin_until(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
+        auto pause_handle = Web::HTML::main_thread_event_loop().pause(Web::HTML::EventLoop::UpdateTheRendering::No);
+        Web::Platform::EventLoopPlugin::the().spin_until(GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
             return !self.m_pending_device_pixel_ratio_for_testing.has_value() || !self.is_connection_open();
         }));
     } else if (action == "expire-cookies-with-time-offset"sv) {
