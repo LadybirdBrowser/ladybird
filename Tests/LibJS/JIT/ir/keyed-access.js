@@ -74,6 +74,7 @@ jit.compile(character);
 // CHECK-NEXT: BranchIndexInBounds
 // CHECK: LoadStringCodeUnit
 // CHECK: SingleCharacterString
+// CHECK: CallIntrinsic StringFromWideCodeUnit
 
 // Typed arrays of floats load doubles, which become numbers.
 

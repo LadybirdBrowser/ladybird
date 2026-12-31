@@ -331,7 +331,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 }
                 // NB: The feedback counts the characters of strings as other keys.
                 let code_unit = self.string_code_unit(&mut slow_paths, object, index, false);
-                let character = self.latin1_character_string(&mut slow_paths, code_unit);
+                let character = self.character_string(&mut slow_paths, code_unit);
                 self.end_hot_path(&mut slow_paths, &[character]);
             }
         }

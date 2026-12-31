@@ -594,8 +594,8 @@ impl<'a> GraphBuilder<'a, '_> {
     /// Builds `this_value.charCodeAt(argument)`, `.charAt(argument)` or
     /// `.codePointAt(argument)`, a `Call` of the builtin, for
     /// strings whose characters are readable and int32 indices in bounds,
-    /// if `callee` is the builtin of any realm. `charAt` makes the strings
-    /// of Latin-1 code units, which the VM keeps, and `codePointAt` reads the
+    /// if `callee` is the builtin of any realm. `charAt` uses the VM's
+    /// character strings and `codePointAt` reads the
     /// code units of a surrogate pair. The instruction's slow path,
     /// which calls the callee, handles everything else.
     pub(super) fn build_string_character(
@@ -639,7 +639,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let code_unit = self.string_code_unit(&mut slow_paths, string, index, character == StringCharacter::At);
         let result = match character {
             StringCharacter::CodeUnit => self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged)),
-            StringCharacter::String | StringCharacter::At => self.latin1_character_string(&mut slow_paths, code_unit),
+            StringCharacter::String | StringCharacter::At => self.character_string(&mut slow_paths, code_unit),
             StringCharacter::CodePoint => unreachable!("code points are built above"),
         };
         self.finish(slow_paths, result, dst)
@@ -838,17 +838,27 @@ impl<'a> GraphBuilder<'a, '_> {
         self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32))
     }
 
-    /// The VM's string of `code_unit`, taking a slow path of `slow_paths`
-    /// unless it is Latin-1.
-    pub(super) fn latin1_character_string(&mut self, slow_paths: &mut SlowPaths<'a>, code_unit: NodeId) -> NodeId {
+    /// Reuse a Latin-1 string from the VM table or look up a wider character
+    /// without repeating the indexed read in the slow path.
+    pub(super) fn character_string(&mut self, slow_paths: &mut SlowPaths<'a>, code_unit: NodeId) -> NodeId {
         let limit = self.int32_constant(0x100);
-        let code_unit = self.branch_to_slow_path(
-            slow_paths,
-            BranchCondition::Int32(Comparison::LessThan),
-            &[code_unit, limit],
-            true,
-        );
-        self.emit(Op::SingleCharacterString, &[code_unit], Some(Repr::Tagged))
+        let latin1 = BranchCondition::Int32(Comparison::LessThan);
+        let inputs = &[code_unit, limit];
+        let intrinsic = Intrinsic::StringFromWideCodeUnit;
+        if (self.runtime.helper_calls.0)(intrinsic) == 0 {
+            let code_unit = self.branch_to_slow_path(slow_paths, latin1, inputs, true);
+            return self.emit(Op::SingleCharacterString, &[code_unit], Some(Repr::Tagged));
+        }
+
+        let (hot, cold) = self.branch_with_cold_side(latin1, inputs, true);
+        self.block = hot;
+        let byte = self.refine(latin1, true, inputs);
+        let cached = self.emit(Op::SingleCharacterString, &[byte], Some(Repr::Tagged));
+
+        self.block = cold;
+        let wide = self.emit(Op::CallIntrinsic { intrinsic }, &[code_unit], Some(Repr::Tagged));
+        self.join_blocks(&[hot, cold]);
+        self.add_phi(&[cached, wide])
     }
 
     /// Builds `array.push(...values)`, a `Call` of up to

@@ -1344,6 +1344,8 @@ intrinsics! {
     MathImul;
     /// One code unit at a checked index when JIT code cannot read the string directly.
     StringCodeUnitAt: helper(String; [Int32 { absent: None }] => Int32);
+    /// The one-character string of a code unit outside Latin-1.
+    StringFromWideCodeUnit: helper(Int32 { absent: None }; [] => String);
     /// `String.prototype.indexOf`.
     StringPrototypeIndexOf: helper(String; [String, START] => Int32);
     /// `String.prototype.toLowerCase`.
