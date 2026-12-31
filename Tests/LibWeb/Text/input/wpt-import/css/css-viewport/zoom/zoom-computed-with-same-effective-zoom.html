@@ -1,0 +1,69 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Computed zoom with same effective zoom</title>
+<link rel="help" href="https://drafts.csswg.org/css-viewport/#zoom-property">
+<script src="../../../resources/testharness.js"></script>
+<script src="../../../resources/testharnessreport.js"></script>
+<style>
+.hidden {
+  display: none;
+}
+.inherit {
+  zoom: inherit;
+}
+
+/* Try to hit a style cache for the second item, which also needs
+   blockification. */
+.item {
+  display: inline-block;
+  zoom: 2;
+}
+.flex {
+  display: flex;
+  zoom: 0.5;
+}
+
+.zoomed {
+  zoom: 2;
+}
+</style>
+
+<div class="hidden">
+  <div class="item">
+    <div class="flex">
+      <div class="item">
+        <div class="inherit"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="outer" style="font-size: 40px">
+    <div id="inner" class="zoomed">
+      <div class="inherit"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.querySelector(".hidden").classList.remove("hidden");
+
+function checkZoom(selector, expected) {
+  assert_equals(getComputedStyle(document.querySelector(selector)).zoom,
+                expected, selector);
+}
+
+test(() => {
+  checkZoom(".item", "2");
+  checkZoom(".flex > .item", "2");
+  checkZoom(".flex > .item > .inherit", "2");
+}, "Blockification doesn't affect zoom");
+
+test(() => {
+  checkZoom("#inner", "2");
+  checkZoom("#inner > .inherit", "2");
+  document.querySelector("#outer").classList.add("zoomed");
+  document.querySelector("#inner").classList.remove("zoomed");
+  checkZoom("#inner", "1");
+  checkZoom("#inner > .inherit", "1");
+}, "Inherited zoom updates when parent's computed but not effective zoom changes");
+</script>

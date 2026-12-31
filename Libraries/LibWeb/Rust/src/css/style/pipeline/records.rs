@@ -678,7 +678,15 @@ impl ChildImpact {
         {
             return ChildImpact::All;
         }
+        // NB: No field of a group holds the zoom, only the effective zoom, which can stay the same as the zoom moves.
+        let zoom_moved = || {
+            let zoom_of = |record| {
+                computed::ViewLonghands::of_record(record).value(crate::css::property_metadata::property_id::ZOOM)
+            };
+            zoom_of(new) != zoom_of(old)
+        };
         let impact = match ChildImpact::of_groups(&new.payloads, inherited) {
+            ChildImpact::None if zoom_moved() => Self::ResetReaders,
             ChildImpact::None
                 if !same_sources
                     && crate::css::computed_longhand_table::non_inherited_inheritance_changes(
