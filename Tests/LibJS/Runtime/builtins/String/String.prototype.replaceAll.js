@@ -232,3 +232,14 @@ test("the combined expansion of multiple replacement templates must fit in a str
     expect(() => input.replaceAll("a", "$'")).toThrowWithMessage(RangeError, "string size must not overflow");
     expect(input.replaceAll("a", "$&")).toBe(input);
 });
+
+test("insert several units at every boundary with an empty search string", () => {
+    for (const input of ["a", "fooé", "A😀雪\udc00", "xé".repeat(64), "東京".repeat(65)]) {
+        for (const separator of ["ab", "😀", "é日", "xyz", "😀!", "-long-", "\ud800\ud800"]) {
+            let expected = separator;
+            for (let i = 0; i < input.length; ++i) expected += input[i] + separator;
+            expect(input.replaceAll("", separator)).toBe(expected);
+        }
+    }
+    expect("xy".replaceAll("", "a$&b")).toBe("abxabyab");
+});

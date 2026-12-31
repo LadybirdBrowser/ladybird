@@ -266,26 +266,55 @@ impl Utf16String {
 }
 
 impl Utf16View<'_> {
-    /// Insert a unit before the first code unit, between every pair and after the last.
-    pub fn insert_at_code_unit_boundaries(self, unit: u16) -> Utf16String {
-        fn interleave<T: Copy, U: Copy + From<T>>(input: &[T], output: &mut [MaybeUninit<U>], unit: U) {
-            output[0].write(unit);
-            // OPTIMIZATION: Storing fixed-size pairs lets the compiler interleave a vector at a time.
-            for (&character, pair) in input.iter().zip(output[1..].as_chunks_mut::<2>().0) {
-                *pair = [MaybeUninit::new(U::from(character)), MaybeUninit::new(unit)];
+    /// Insert the separator at every code unit boundary, including the two ends.
+    pub fn insert_at_code_unit_boundaries(self, separator: Utf16View<'_>) -> Utf16String {
+        // OPTIMIZATION: With a fixed stride, LLVM can interleave the input and separator
+        //               with a single vector store for each group of two, three or four lanes.
+        #[inline(always)]
+        fn fixed<const STRIDE: usize, T: Copy, U: Copy + From<T>>(input: &[T], output: &mut [MaybeUninit<U>]) {
+            let (separator, output) = output.split_at_mut(STRIDE - 1);
+            for (&unit, chunk) in input.iter().zip(output.as_chunks_mut::<STRIDE>().0) {
+                chunk[0].write(U::from(unit));
+                for (slot, &value) in chunk[1..].iter_mut().zip(separator.iter()) {
+                    *slot = value;
+                }
             }
         }
 
-        let length = self.len().checked_mul(2).expect("UTF-16 string length overflow") + 1;
-        let mut result = if matches!(self, Self::Latin1(_)) && unit <= 0xff {
+        fn interleave<T: Copy, U: Copy + From<T>>(input: &[T], output: &mut [MaybeUninit<U>], width: usize) {
+            match width {
+                1 => fixed::<2, _, _>(input, output),
+                2 => fixed::<3, _, _>(input, output),
+                3 => fixed::<4, _, _>(input, output),
+                _ => {
+                    let (separator, output) = output.split_at_mut(width);
+                    for (&unit, chunk) in input.iter().zip(output.chunks_exact_mut(width + 1)) {
+                        chunk[0].write(U::from(unit));
+                        chunk[1..].copy_from_slice(separator);
+                    }
+                }
+            }
+        }
+
+        let width = separator.len();
+        let length = self
+            .len()
+            .checked_mul(width + 1)
+            .and_then(|length| length.checked_add(width))
+            .expect("UTF-16 string length overflow");
+        let mut result = if matches!((self, separator), (Self::Latin1(_), Utf16View::Latin1(_))) {
             Utf16StringBuilder::with_capacity(length)
         } else {
             Utf16StringBuilder::wide(length)
         };
-        match (self, result.spare()) {
-            (Self::Latin1(bytes), Spare::Latin1(output)) => interleave(bytes, output, unit as u8),
-            (Self::Latin1(bytes), Spare::Utf16(output)) => interleave(bytes, output, unit),
-            (Self::Utf16(units), Spare::Utf16(output)) => interleave(units, output, unit),
+        // Copy or widen the separator once. The rest of the output consists
+        // of one group per input unit with a copy of this prefix after it.
+        let mut output = result.spare();
+        output.copy(separator);
+        match (self, output) {
+            (Self::Latin1(bytes), Spare::Latin1(output)) => interleave(bytes, output, width),
+            (Self::Latin1(bytes), Spare::Utf16(output)) => interleave(bytes, output, width),
+            (Self::Utf16(units), Spare::Utf16(output)) => interleave(units, output, width),
             (Self::Utf16(_), Spare::Latin1(_)) => unreachable!(),
         }
         result.length = length as u32;
@@ -538,12 +567,22 @@ mod tests {
             let bytes: Vec<_> = (0..length).map(|i| (17 * i) as u8).collect();
             let units: Vec<_> = (0..length).map(|i| if i % 2 == 0 { 0xd840 } else { 0xdc00 }).collect();
             for source in [Utf16View::Latin1(&bytes), Utf16View::Utf16(&units)] {
-                for separator in [0, 0xff, 0x100, 0xd800] {
-                    let result = source.insert_at_code_unit_boundaries(separator);
-                    let result = Utf16View::from(result.as_units());
-                    assert_eq!(result.len(), 2 * length + 1);
-                    for i in 0..result.len() {
-                        assert_eq!(result.unit(i), if i % 2 == 0 { separator } else { source.unit(i / 2) });
+                let narrow = [0, 0xff, b'x', 0x80, b'A'];
+                let wide = [0x100, 0xd840, 0xdc00, 0xff, 0];
+                for width in 0..=5 {
+                    for separator in [Utf16View::Latin1(&narrow[..width]), Utf16View::Utf16(&wide[..width])] {
+                        let result = source.insert_at_code_unit_boundaries(separator);
+                        let result = Utf16View::from(result.as_units());
+                        let stride = width + 1;
+                        assert_eq!(result.len(), stride * length + width);
+                        for i in 0..result.len() {
+                            let expected = if i % stride == width {
+                                source.unit(i / stride)
+                            } else {
+                                separator.unit(i % stride)
+                            };
+                            assert_eq!(result.unit(i), expected);
+                        }
                     }
                 }
             }
