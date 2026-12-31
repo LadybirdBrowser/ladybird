@@ -1208,8 +1208,8 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
 void EventLoop::update_animations_of_decoded_svg_documents(double frame_timestamp)
 {
     GC::RootVector<GC::Ref<DOM::Document>> decoded_svg_documents;
-    for (auto* document : m_decoded_svg_documents_that_requested_frames)
-        decoded_svg_documents.append(*document);
+    for (auto& document : m_decoded_svg_documents_that_requested_frames)
+        decoded_svg_documents.append(document);
     m_decoded_svg_documents_that_requested_frames.clear();
     for (auto& document : decoded_svg_documents) {
         SVG::ScopedSVGImageDocument scope { *document, SVG::ScopedSVGImageDocument::FrameRequests::RouteToCurrentImage };
@@ -1897,13 +1897,12 @@ void EventLoop::add_stats(JsonObject& values) const
 void EventLoop::unregister_document(Badge<DOM::Document>, DOM::Document& document)
 {
     forget_rendering_stats(document);
-    m_decoded_svg_documents_that_requested_frames.remove(&document);
 }
 
 void EventLoop::decoded_svg_document_with_animations_did_request_frame(DOM::Document& document)
 {
     VERIFY(document.is_decoded_svg());
-    m_decoded_svg_documents_that_requested_frames.set(&document);
+    m_decoded_svg_documents_that_requested_frames.set(document);
 }
 
 void EventLoop::register_environment_settings_object(Badge<EnvironmentSettingsObject>, EnvironmentSettingsObject& environment_settings_object)
