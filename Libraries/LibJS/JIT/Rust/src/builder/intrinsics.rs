@@ -2347,6 +2347,12 @@ impl<'a> GraphBuilder<'a, '_> {
         if native_call.map(|native| native.realm) != Some(realm) {
             return Ok(None);
         }
+        if intrinsic == Intrinsic::StringIteratorPrototypeNext
+            && matches!(callee_check, HelperCallee::Feedback)
+            && let Some(flow) = self.try_build_string_iterator_value(instruction)?
+        {
+            return Ok(Some(flow));
+        }
         if intrinsic == Intrinsic::ObjectKeys
             && matches!(callee_check, HelperCallee::Feedback)
             && let Some(flow) = self.try_build_keys_length(instruction)?
@@ -2636,6 +2642,77 @@ impl<'a> GraphBuilder<'a, '_> {
         }
     }
 
+    /// Whether a call result dies in the instruction that reads it.
+    fn consumed_by_read(&mut self, result: Operand, read: usize, destination: Operand) -> bool {
+        // An argument slot can also be observed through the arguments object.
+        if result.raw() >= self.function.layout.registers_and_locals_count {
+            return false;
+        }
+        if result == destination {
+            return true;
+        }
+        let live = self.live_out(read);
+        let escapes = live.contains(result.raw() as usize);
+        self.release_slot_set(live);
+        !escapes
+    }
+
+    /// The value of a string iterator step without the intermediate
+    /// iterator result object. The builtin always creates its own value
+    /// property. An incompatible receiver or an exhausted iterator
+    /// returns the empty value without advancing, so we can exit at next.
+    fn try_build_string_iterator_value(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call {
+            call_feedback,
+            dst: result,
+            callee,
+            this_value,
+            arguments: [],
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        let index = self.function.instruction_index;
+        let Some(block) = self.function.cfg.block_for_pc(self.function.pc) else {
+            return Ok(None);
+        };
+        let end = self.function.cfg.blocks[block].instructions.end;
+        let Some(read) = self.function.instructions[index + 1..end].first() else {
+            return Ok(None);
+        };
+        let Instruction::GetById {
+            base, dst, property, ..
+        } = read.instruction
+        else {
+            return Ok(None);
+        };
+        let keys = self.function.executable.property_key_names;
+        let value_key = ak::utf16_short_string_raw("value").unwrap() as u64;
+        if base != result
+            || self.snapshot[keys].get(property.0 as usize) != Some(&value_key)
+            || !self.instruction_has_run(read)
+            || self.holds_virtual_arguments(this_value)
+            || !self.may_speculate(ExitKind::SlowPath)
+            || !self.consumed_by_read(result, index + 1, dst)
+            || self.checked_intrinsic_callee(call_feedback, callee)?.is_none()
+        {
+            return Ok(None);
+        }
+        let iterator = self.read(this_value)?;
+        let value = self.emit(
+            Op::CallIntrinsic {
+                intrinsic: Intrinsic::StringIteratorStep,
+            },
+            &[iterator],
+            Some(Repr::Tagged),
+        );
+        let value = self.exit_if_empty(value, ExitKind::SlowPath);
+        self.write(dst, value)?;
+        self.function.skipped_instructions = 1;
+        Ok(Some(Flow::Continue))
+    }
+
     /// Compute Object.keys(obj).length without allocating the array when the length
     /// is its only use. In a comparison another array length can be read first.
     /// Guard both loads at the call, before writing either destination, so a failed
@@ -2687,19 +2764,8 @@ impl<'a> GraphBuilder<'a, '_> {
             }
             (2, length)
         };
-        // An argument slot can also be observed through the arguments object.
-        if keys.raw() >= self.function.layout.registers_and_locals_count {
-            return Ok(None);
-        }
-        if length != keys {
-            let live = self.live_out(index + skip);
-            let escapes = live.contains(keys.raw() as usize);
-            self.release_slot_set(live);
-            if escapes {
-                return Ok(None);
-            }
-        }
-        if !self.instruction_has_run(&next[skip - 1])
+        if !self.consumed_by_read(keys, index + skip, length)
+            || !self.instruction_has_run(&next[skip - 1])
             || self.holds_virtual_arguments(this_value)
             || self.holds_virtual_arguments(*object)
             || !self.may_speculate(ExitKind::Overflow)

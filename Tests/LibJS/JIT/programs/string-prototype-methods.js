@@ -597,3 +597,38 @@ for (const part of ["abc", "é", "雪", "😀"]) {
         if (readCharacters(string, index) !== expected.repeat(3)) throw new Error("deferred characters");
     }
 }
+
+function nextCharacter(iterator) {
+    return iterator.next().value;
+}
+function nextCharacterAndResult(iterator) {
+    const result = iterator.next();
+    return [result.value, result];
+}
+for (let i = 0; i < 1024; ++i) {
+    const iterator = "aé雪😃"[Symbol.iterator]();
+    if (nextCharacter(iterator) !== "a" || nextCharacter(iterator) !== "é") throw new Error("step");
+    const [character, result] = nextCharacterAndResult(iterator);
+    if (character !== "雪" || result.value !== character || result.done) throw new Error("result");
+    if (nextCharacter(iterator) !== "😃") throw new Error("pair");
+}
+const exhausted = ""[Symbol.iterator]();
+console.log(nextCharacter(exhausted), nextCharacter(exhausted));
+let calls = 0;
+console.log(
+    nextCharacter({
+        next() {
+            return {
+                get value() {
+                    return ++calls;
+                },
+            };
+        },
+    }),
+    calls
+);
+try {
+    nextCharacter({ next: exhausted.next });
+} catch (error) {
+    console.log(error.name);
+}
