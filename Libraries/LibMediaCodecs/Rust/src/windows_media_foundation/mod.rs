@@ -19,7 +19,8 @@ use windows::Win32::Media::MediaFoundation::{
     MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFT_REGISTER_TYPE_INFO, MFTEnumEx,
 };
 use windows::Win32::System::Com::{CoIncrementMTAUsage, CoTaskMemFree};
-use windows::core::GUID;
+use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+use windows::core::{GUID, w};
 
 pub mod windows_media_foundation_audio_decoder;
 pub mod windows_media_foundation_video_decoder;
@@ -35,9 +36,24 @@ pub fn duration_from_sample_time(sample_time: i64) -> Duration {
     Duration::from_time_units(sample_time, NANOSECONDS_PER_SAMPLE_TIME_UNIT as u32, 1_000_000_000)
 }
 
-fn media_foundation_is_started() -> bool {
+/// Loads the library that every call to Media Foundation here goes to, and answers whether the system has it: Calling it
+/// without the library ends the process. A sandboxed process has to load it before it enters its sandbox, which can keep
+/// it from doing so later.
+#[unsafe(no_mangle)]
+pub extern "C" fn ladybird_media_load_mfplat() -> bool {
+    static LOADED: OnceLock<bool> = OnceLock::new();
+    *LOADED.get_or_init(|| {
+        // SAFETY: The name is a constant, and the library is never unloaded.
+        unsafe { LoadLibraryExW(w!("mfplat.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32) }.is_ok()
+    })
+}
+
+fn start_media_foundation() -> DecoderErrorOr<()> {
     static STARTED: OnceLock<bool> = OnceLock::new();
-    *STARTED.get_or_init(|| {
+    let started = *STARTED.get_or_init(|| {
+        if !ladybird_media_load_mfplat() {
+            return false;
+        }
         // Decoder threads never enter an apartment, so they rely on the process-wide one staying alive.
         // SAFETY: The function takes nothing, and its cookie is never handed back, which keeps the apartment alive.
         if unsafe { CoIncrementMTAUsage() }.is_err() {
@@ -45,7 +61,14 @@ fn media_foundation_is_started() -> bool {
         }
         // SAFETY: The version and flags are constants.
         unsafe { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) }.is_ok()
-    })
+    });
+    if !started {
+        return Err(DecoderError::with_description(
+            DecoderErrorCategory::NotImplemented,
+            "Media Foundation could not be started",
+        ));
+    }
+    Ok(())
 }
 
 // Activates the first decoder the system ranks for the input type's format that can be prepared and accepts the type.
@@ -55,13 +78,6 @@ pub fn create_decoder_transform(
     input_type: &IMFMediaType,
     prepare_transform: Option<&dyn Fn(&IMFTransform) -> bool>,
 ) -> DecoderErrorOr<IMFTransform> {
-    if !media_foundation_is_started() {
-        return Err(DecoderError::with_description(
-            DecoderErrorCategory::NotImplemented,
-            "Media Foundation could not be started",
-        ));
-    }
-
     let input_type_has_no_format = || {
         DecoderError::with_description(
             DecoderErrorCategory::Invalid,

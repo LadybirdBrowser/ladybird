@@ -551,7 +551,7 @@ function(build_rust_binary)
 endfunction()
 
 # test_rust_crate(MANIFEST_PATH path/to/Cargo.toml CRATE_NAME name [IN crate] [LINKS_AK] [FEATURES feature...]
-#                 [ENVIRONMENT VARIABLE=value...] [DEPENDS target...] [TESTS name...] [EXAMPLES name...])
+#                 [ENVIRONMENT VARIABLE=value...] [DEPENDS target...] [TESTS name...] [EXAMPLES name...] [DELAY_LOAD dll...])
 #
 # Builds the unit tests of the crate, and the tests and examples of its package, and has ctest run the tests. TESTS and
 # EXAMPLES name the latter, which are the files of tests/ and examples/ that cargo finds, without their .rs. They are
@@ -570,11 +570,14 @@ endfunction()
 # with RUSTC_BOOTSTRAP for that one rustc: unwinding would build each crate below them again. They have debug
 # assertions where the libraries don't, which only the test binaries get.
 function(test_rust_crate)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "LINKS_AK" "MANIFEST_PATH;CRATE_NAME;IN" "FEATURES;ENVIRONMENT;DEPENDS;TESTS;EXAMPLES")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "LINKS_AK" "MANIFEST_PATH;CRATE_NAME;IN" "FEATURES;ENVIRONMENT;DEPENDS;TESTS;EXAMPLES;DELAY_LOAD")
     if (ARG_LINKS_AK AND NOT RUST_TESTS_CAN_LINK_CXX_LIBRARIES)
         return()
     endif()
     if (WIN32)
+        foreach (library IN LISTS ARG_DELAY_LOAD)
+            string(APPEND RUSTC_TEST_TARGET_FLAGS " -Clink-arg=/DELAYLOAD:${library} -Clink-arg=delayimp.lib")
+        endforeach()
         # A crate's tests built apart from its library have its features, as without the default ones, where only the
         # crate's own library was imported.
         set(feature_flags)

@@ -20,9 +20,11 @@ target_link_libraries(VideoDecoderServer PRIVATE videodecoderserver_service LibC
 
 if (WIN32)
     ladybird_windows_bin(VideoDecoderServer CONSOLE)
+    ladybird_delay_load(VideoDecoderServer mfplat.dll)
 endif()
 
 set_target_properties(VideoDecoderServer PROPERTIES OUTPUT_NAME ladybird-video)
 ladybird_sign_helper_process(VideoDecoderServer)
 
-test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME videodecoderserver_service DEPENDS LibMediaCodecs)
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME videodecoderserver_service DEPENDS LibMediaCodecs
+    DELAY_LOAD mfplat.dll)
