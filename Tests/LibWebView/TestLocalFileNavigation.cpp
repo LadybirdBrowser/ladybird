@@ -131,7 +131,12 @@ TEST_CASE(blob_of_a_local_file_page_in_another_tab_loads_local_files)
         auto& other_view = *WebView::ViewImplementation::find_view_by_handle(*popup);
         VERIFY(Test::spin_until([&] { return other_view.title().starts_with(u"local script"sv); }));
         EXPECT_EQ(other_view.title(), "local script ran"sv);
-        EXPECT(other_view.traversable().active_document().is_local_file_content());
+
+        auto key = other_view.traversable().active_document().isolation_key();
+        EXPECT(key == WebView::IsolationKey { WebView::IsolationKey::LocalFiles {} });
+        other_view.run_javascript("location.href = \"javascript:'<title>replacement</title>'\""_string);
+        VERIFY(Test::spin_until([&] { return other_view.title() == "replacement"sv; }));
+        EXPECT(other_view.traversable().active_document().isolation_key() == key);
     }
     view->on_new_web_view = move(open_popup);
 }

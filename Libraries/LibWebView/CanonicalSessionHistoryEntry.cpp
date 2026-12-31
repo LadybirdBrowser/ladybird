@@ -71,7 +71,7 @@ NonnullRefPtr<CanonicalDocumentState> CanonicalDocumentState::copy_with_id(Web::
 
 void CanonicalDocumentState::record_populated_document(CanonicalDocument const& document)
 {
-    if (document.is_local_file_content())
+    if (document.creation_url().scheme() == "file"sv)
         held_local_file_content = true;
     if (auto const& uuid = document.extension_uuid(); uuid.has_value())
         held_extension_uuid = *uuid;

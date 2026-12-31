@@ -61,7 +61,6 @@ public:
     struct DocumentToPlace {
         NavigationParams const& navigation_params;
         Optional<DocumentCreator> creator;
-        bool is_local_file_blob { false };
     };
     enum class IsNavigationFailure : bool {
         No,

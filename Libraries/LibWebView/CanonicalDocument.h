@@ -156,9 +156,6 @@ public:
     // document may not. Other opener policies only keep cross-origin windows away.
     bool may_share_a_process_with_tabs_of_its_origin() const;
 
-    bool is_local_file_content() const { return m_creation_url.scheme() == "file"sv || m_is_local_file_blob; }
-    void set_is_local_file_blob() { m_is_local_file_blob = true; }
-
     Optional<IsolationKey> const& isolation_key() const { return m_isolation_key; }
     void determine_isolation_key(Optional<DocumentCreator> const& creator) { m_isolation_key = IsolationKey::for_document(*this, creator); }
     DocumentCreator as_creator() const { return { m_origin, m_isolation_key }; }
@@ -210,7 +207,6 @@ private:
     bool m_extensions_were_told_of_completion { false };
     Vector<URLUpdateBeforeCompletion> m_url_updates_before_completion;
     u32 m_unload_counter { 0 };
-    bool m_is_local_file_blob { false };
     Optional<IsolationKey> m_isolation_key;
     bool m_is_the_browsers_own { false };
     Optional<String> m_web_ui_host;

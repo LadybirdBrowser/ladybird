@@ -111,7 +111,7 @@ NavigationLoader::DocumentToPlace NavigationLoader::choose_the_document(Web::HTM
         Optional<URL::Origin> source_origin;
         Optional<DocumentCreator> creator;
         if (failed_url.scheme() == "blob"sv)
-            creator = m_result->blob_url_source.map([](auto const& source) { return source.creator; });
+            creator = m_result->blob_url_creator;
         else if (auto origin = failed_url.origin(); !origin.is_opaque())
             source_origin = move(origin);
         if (!source_origin.has_value() && !creator.has_value() && failed_url == m_requested_url)
@@ -127,39 +127,25 @@ NavigationLoader::DocumentToPlace NavigationLoader::choose_the_document(Web::HTM
         };
     }
 
-    auto const& fetched_navigation_params = m_result->navigation_params.get<NavigationParams>();
+    auto const& params = m_result->navigation_params.get<NavigationParams>();
+    bool const is_pdf = content.get<Web::HTML::NavigationResponseLoadsADocument>().algorithm == Web::HTML::DocumentLoadingAlgorithm::PDF;
+    if (is_pdf) {
+        // NB: The viewer displays the PDF's final URL and keeps the target's sandboxing flags.
+        m_document_content = Web::HTML::NavigationPDFViewer {};
+        m_inline_document_params = create_navigation_params_for_inline_content(params.response->url().value(), m_request.target_snapshot_params.sandboxing_flags, params.origin);
+        m_inline_document_params->iframe_element_referrer_policy = params.iframe_element_referrer_policy;
+        m_inline_document_params->fetch_timing_info = params.fetch_timing_info;
+    } else {
+        m_document_content = move(content);
+    }
+
     auto const& url = m_request.history_entry.url;
     Optional<DocumentCreator> creator;
-    bool is_local_file_blob = false;
-    if (auto const& source = m_result->blob_url_source; url.scheme() == "blob"sv && source.has_value()) {
-        creator = source->creator;
-        is_local_file_blob = source->is_local_file_content && source->creator.origin.is_same_origin(fetched_navigation_params.origin);
-    }
-
-    auto const& document_type = content.get<Web::HTML::NavigationResponseLoadsADocument>();
-    if (document_type.algorithm != Web::HTML::DocumentLoadingAlgorithm::PDF) {
-        if (url.scheme().is_one_of("data"sv, "file"sv) || Web::HTML::url_matches_about_blank(url) || Web::HTML::url_matches_about_srcdoc(url))
-            creator = initiator;
-        m_document_content = move(content);
-        return {
-            .navigation_params = fetched_navigation_params,
-            .creator = move(creator),
-            .is_local_file_blob = is_local_file_blob,
-        };
-    }
-
-    // NB: The viewer displays the PDF's final URL and keeps the target's sandboxing flags.
-    m_document_content = Web::HTML::NavigationPDFViewer {};
-    m_inline_document_params = create_navigation_params_for_inline_content(fetched_navigation_params.response->url().value(), m_request.target_snapshot_params.sandboxing_flags, fetched_navigation_params.origin);
-    // NB: The PDF viewer keeps the iframe element referrer policy and fetch timing of the navigation params.
-    m_inline_document_params->iframe_element_referrer_policy = fetched_navigation_params.iframe_element_referrer_policy;
-    m_inline_document_params->fetch_timing_info = fetched_navigation_params.fetch_timing_info;
-    // NB: A file-backed PDF is placed with local file content, even though its viewer has a new opaque origin.
-    return {
-        .navigation_params = *m_inline_document_params,
-        .creator = move(creator),
-        .is_local_file_blob = is_local_file_blob,
-    };
+    if (url.scheme() == "blob"sv)
+        creator = m_result->blob_url_creator;
+    else if (!is_pdf && (url.scheme() == "data"sv || Web::HTML::url_matches_about_blank(url) || Web::HTML::url_matches_about_srcdoc(url)))
+        creator = initiator;
+    return { .navigation_params = is_pdf ? *m_inline_document_params : params, .creator = move(creator) };
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#loading-a-document

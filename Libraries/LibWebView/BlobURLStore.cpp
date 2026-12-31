@@ -44,8 +44,7 @@ Web::FileAPI::AddedBlobURLEntry BlobURLStore::add_an_entry(Web::FileAPI::Seriali
     }
 
     // 4. Set store[url] to entry.
-    bool is_local_file_content = entry.origin.is_file_origin() && added_by.visit([](auto const& client) { return client && client->may_read_local_files(); });
-    m_entries.set(url, Entry { move(entry), move(added_by), move(creator.isolation_key), is_local_file_content });
+    m_entries.set(url, Entry { move(entry), move(added_by), move(creator.isolation_key) });
 
     // 5. Return url.
     return { .url = move(url), .token = token };
@@ -196,7 +195,7 @@ Optional<BlobURLStore::ResolvedEntry> BlobURLStore::resolve(URL::URL const& url)
         return {};
     return ResolvedEntry {
         .entry = entry->entry,
-        .source = { { entry->entry.origin, entry->creator_isolation_key }, entry->is_local_file_content },
+        .creator = { entry->entry.origin, entry->creator_isolation_key },
     };
 }
 

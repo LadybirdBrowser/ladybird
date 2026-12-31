@@ -293,6 +293,24 @@ TEST_CASE(a_replacement_blank_document_inherits_the_key_of_the_opaque_origin_it_
     EXPECT(IsolationKey::for_document(replacement, creator->as_creator()) == creator->isolation_key());
 }
 
+TEST_CASE(a_local_file_blob_takes_the_local_files_key_unless_sandboxed)
+{
+    auto origin = URL::Origin::create_an_opaque_origin({}, URL::Origin::OpaqueData::Type::File);
+    DocumentCreator creator { origin, IsolationKey { IsolationKey::LocalFiles {} } };
+    auto context = WebView::CanonicalBrowsingContext::create_a_new_top_level_browsing_context_and_document({}).browsing_context;
+    auto blob = create_document_in(context, "blob:null/abc"sv, origin);
+    EXPECT(IsolationKey::for_document(blob, creator) == creator.isolation_key);
+
+    auto viewer = create_opaque_tab("blob:null/abc"sv, origin);
+    EXPECT(IsolationKey::for_document(viewer, creator) == creator.isolation_key);
+
+    auto sandboxed = create_opaque_tab("blob:null/abc"sv, origin, Web::HTML::SandboxingFlagSet::SandboxedOrigin);
+    auto key = IsolationKey::for_document(sandboxed, creator);
+    VERIFY(key.has_value());
+    EXPECT(key->owner.has<IsolationKey::SandboxedOrigin>());
+    EXPECT(!key->may_read_local_files());
+}
+
 TEST_CASE(a_document_inherits_its_creators_key)
 {
     auto creator_origin = parse_url("https://a.example/"sv).origin();

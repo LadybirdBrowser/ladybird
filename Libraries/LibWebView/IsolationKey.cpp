@@ -40,7 +40,7 @@ static Optional<IsolationKey::Owner> owner_for_document(CanonicalDocument const&
     if (document.is_sandboxed_with_content())
         return IsolationKey::SandboxedOrigin { precursor.value_or(origin) };
 
-    if (document.is_local_file_content() || origin.is_opaque_file_origin() || (!origin.is_opaque() && origin.is_file_origin()))
+    if (url.scheme() == "file"sv || origin.is_opaque_file_origin() || (!origin.is_opaque() && origin.is_file_origin()))
         return IsolationKey::LocalFiles {};
 
     if (!origin.is_opaque()) {

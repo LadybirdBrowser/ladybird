@@ -74,9 +74,9 @@ TEST_CASE(a_pdf_file_reloads)
     auto view = Test::create_view();
 
     view->load_from_browser_ui(URL::create_with_file_scheme(path).release_value());
-    EXPECT(Test::spin_until([&] { return !view->is_loading() && view->traversable().active_document().is_local_file_content(); }));
+    EXPECT(Test::spin_until([&] { return !view->is_loading() && view->traversable().active_document().isolation_key() == WebView::IsolationKey { WebView::IsolationKey::LocalFiles {} }; }));
     auto first_document = view->traversable().active_document().id();
     view->reload();
     EXPECT(Test::spin_until([&] { return view->traversable().active_document().id() != first_document; }));
-    EXPECT(view->traversable().active_document().is_local_file_content());
+    EXPECT(view->traversable().active_document().isolation_key() == WebView::IsolationKey { WebView::IsolationKey::LocalFiles {} });
 }
