@@ -47,6 +47,11 @@ impl ExternalMemorySize for PrimitiveString {
     }
 }
 
+enum CodeUnitAccess {
+    First,
+    AfterLeadSurrogate,
+}
+
 #[repr(C)]
 struct RopeParts {
     lhs: Member<PrimitiveString>,
@@ -931,16 +936,30 @@ impl PrimitiveString {
 
     #[inline]
     pub fn code_unit_at(&self, index: usize) -> u16 {
+        self.read_code_unit(index, CodeUnitAccess::First)
+    }
+
+    /// The second unit of a code point belongs to the same read. It can
+    /// be in a different leaf or the next copy of a repeated pattern.
+    #[inline]
+    pub(super) fn code_unit_after_lead_surrogate(&self, index: usize) -> u16 {
+        self.read_code_unit(index, CodeUnitAccess::AfterLeadSurrogate)
+    }
+
+    #[inline]
+    fn read_code_unit(&self, index: usize, access: CodeUnitAccess) -> u16 {
         if let Some(string) = self.resolved_utf16_string() {
             return Utf16View::of_string(string).code_unit_at(index);
         }
-        self.unresolved_code_unit_at(index)
+        self.unresolved_code_unit_at(index, access)
     }
 
-    fn unresolved_code_unit_at(&self, mut index: usize) -> u16 {
+    fn unresolved_code_unit_at(&self, mut index: usize, access: CodeUnitAccess) -> u16 {
         // OPTIMIZATION: A single read only needs one leaf. Descend iteratively, so a deep
         //               rope cannot overflow the stack. Resolve on repeated access so scans
         //               can read the remaining code units from flat storage.
+        let can_descend =
+            |string: &Self| matches!(access, CodeUnitAccess::AfterLeadSurrogate) || string.note_deferred_access();
         debug_assert!(index < self.length_in_utf16_code_units());
         let mut string = Gc::from_ref(self);
         loop {
@@ -950,7 +969,7 @@ impl PrimitiveString {
                 string = source;
                 continue;
             }
-            if !string.has_deferred_kind(DeferredKind::Rope) || !string.note_deferred_access() {
+            if !string.has_deferred_kind(DeferredKind::Rope) || !can_descend(&string) {
                 break;
             }
             let (left, right) = string.as_rope_string().halves();
@@ -963,7 +982,7 @@ impl PrimitiveString {
             }
         }
         if let Some(pattern) = string.repeated_pattern()
-            && string.note_deferred_access()
+            && can_descend(&string)
         {
             return pattern
                 .utf16_string_view()

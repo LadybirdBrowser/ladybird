@@ -17,3 +17,11 @@ test("iterate over a pair spanning a concatenation boundary", () => {
     expect(iterator.next().value).toBe("😃");
     expect(iterator.next().value).toBe("é");
 });
+
+test("reading a pair only needs one copy of a repeated string", () => {
+    const string = "😃".repeat(1024);
+    const iterator = string[Symbol.iterator]();
+    expect(iterator.next().value).toBe("😃");
+    expect(getStringExternalMemorySize(string)).toBe(0);
+    expect(iterator.next().value).toBe("😃");
+});

@@ -187,7 +187,11 @@ pub fn code_point_at(string: Utf16View<'_>, position: usize) -> CodePoint {
 /// Read only the units needed for one code point, even when the primitive string is deferred.
 pub(crate) fn primitive_string_code_point_at(string: &PrimitiveString, position: usize) -> u32 {
     code_point_at_with(string.length_in_utf16_code_units(), position, |i| {
-        string.code_unit_at(i)
+        if i == position {
+            string.code_unit_at(i)
+        } else {
+            string.code_unit_after_lead_surrogate(i)
+        }
     })
     .code_point
 }

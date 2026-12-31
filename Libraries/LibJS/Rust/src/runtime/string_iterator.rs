@@ -79,7 +79,7 @@ impl StringIterator {
 
         let first = string.code_unit_at(position as usize);
         if is_utf16_high_surrogate(first) && position + 1 < length {
-            let second = string.code_unit_at(position as usize + 1);
+            let second = string.code_unit_after_lead_surrogate(position as usize + 1);
             if is_utf16_low_surrogate(second) {
                 self.position.set(position + 2);
                 return Some(Value::from_utf16_string(vm, Utf16String::from_utf16(&[first, second])));
