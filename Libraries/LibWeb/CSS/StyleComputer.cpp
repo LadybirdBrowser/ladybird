@@ -53,22 +53,12 @@
 
 namespace Web::CSS {
 
-// NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/devtools_applied_rules.rs.
-
 GC_DEFINE_ALLOCATOR(StyleComputer);
 
 StyleComputer::StyleComputer(DOM::Document& document)
     : m_document(document)
     , m_style_engine(this)
 {
-}
-
-ComputedStyleRecordView StyleComputer::computed_style_record_view(InstalledStyle const& style) const
-{
-    if (!style)
-        return {};
-    // NB: The view holds the style it reads, so it reads it however long it lives.
-    return ComputedStyleRecordView { style };
 }
 
 // Registration is where an element's publications keyed by its style node begin: an attribute written before it had one

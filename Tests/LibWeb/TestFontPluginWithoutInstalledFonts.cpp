@@ -22,5 +22,5 @@ TEST_CASE(text_is_in_the_bundled_font_without_installed_fonts)
 
     auto document = create_document();
     document->update_style();
-    EXPECT_EQ(family_of_first_available_font(*document->body()->computed_style()), "SerenitySans"_utf16_fly_string);
+    EXPECT_EQ(family_of_first_available_font(*document->body()), "SerenitySans"_utf16_fly_string);
 }

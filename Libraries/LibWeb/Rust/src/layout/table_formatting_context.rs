@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use crate::css::css_enums::visibility;
 use crate::css::style::bridge::element_adjustment_fact;
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -1161,20 +1162,20 @@ impl TableTree for TableFormattingContext<'_> {
     }
 
     fn row_is_collapsed(&self, row: Node, row_group: Option<Node>) -> bool {
-        // CSS::Visibility::Collapse is pinned to zero in
-        // LayoutRustBridge.cpp.
-        self.style(row).visibility() == 0 || row_group.is_some_and(|group| self.style(group).visibility() == 0)
+        self.style(row).visibility() == visibility::COLLAPSE
+            || row_group.is_some_and(|group| self.style(group).visibility() == visibility::COLLAPSE)
     }
 }
 
 impl TableFormattingContext<'_> {
     fn column_is_collapsed(&self, column: Node) -> bool {
-        // CSS::Visibility::Collapse is pinned to zero in LayoutRustBridge.cpp.
-        if self.style(column).visibility() == 0 {
+        if self.style(column).visibility() == visibility::COLLAPSE {
             return true;
         }
         let parent = self.parent(column);
-        !parent.is_invalid() && self.node_facts(parent).is_table_column_group() && self.style(parent).visibility() == 0
+        !parent.is_invalid()
+            && self.node_facts(parent).is_table_column_group()
+            && self.style(parent).visibility() == visibility::COLLAPSE
     }
 
     /// The number of columns a cell spans that are not collapsed; the border spacing inside the cell's span is the

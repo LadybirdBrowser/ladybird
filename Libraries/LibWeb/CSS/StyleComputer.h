@@ -13,7 +13,6 @@
 #include <AK/Utf16View.h>
 #include <AK/WeakPtr.h>
 #include <LibGC/Weak.h>
-#include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/InstalledStyle.h>
 #include <LibWeb/CSS/Selector.h>
@@ -38,16 +37,6 @@ public:
     DOM::Document& document() { return m_document; }
     DOM::Document const& document() const { return m_document; }
 
-    // The style of a pseudo-element the element holds no style for, as the style engine derives it for one read alone;
-    // null where the engine leaves the read to C++.
-
-    // The way back from a StyleEngine rule identity to what that rule contributes to the cascade.
-    // Matching in the engine answers with identities; the cascade needs a declaration and the place
-    // it sits in. Rust owns the rule data and per-document identities; this side resolves only
-    // the source's document/loading state.
-    // DevTools resolves native identities to CSSOM wrappers only when requested.
-
-    [[nodiscard]] ComputedStyleRecordView computed_style_record_view(InstalledStyle const&) const;
     void begin_style_record_view_epoch() const { StyleEngineFFI::style_engine_begin_style_record_view_epoch(m_style_engine.host()); }
     void end_style_record_view_epoch() const { StyleEngineFFI::style_engine_end_style_record_view_epoch(m_style_engine.host()); }
 

@@ -10,8 +10,6 @@
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/SerializationMode.h>
-#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/HTMLDocument.h>
@@ -31,15 +29,14 @@ TEST_CASE(replacing_custom_property_only_inline_blocks_updates_dependent_style)
     child->set_attribute_value(Web::HTML::AttributeNames::style, "color: var(--paint, black)"_utf16);
     document->update_style();
 
-    auto replace_block = [&](Utf16View declarations, Utf16View expected_color) {
+    auto replace_block = [&](Utf16View declarations, Color expected_color) {
         parent->set_attribute_value(Web::HTML::AttributeNames::style, declarations);
         document->update_style();
-        auto color = child->computed_style()->computed_style_value(Web::CSS::PropertyID::Color);
-        EXPECT_EQ(color.to_utf16_string(Web::CSS::SerializationMode::ResolvedValue), expected_color);
+        EXPECT_EQ(child->style_group<Web::CSS::ComputedValues::InheritedTextValues>()->color_value(), expected_color);
     };
-    replace_block("--paint: red"_utf16, "rgb(255, 0, 0)"_utf16);
-    replace_block("--paint: blue"_utf16, "rgb(0, 0, 255)"_utf16);
-    replace_block(""_utf16, "rgb(0, 0, 0)"_utf16);
+    replace_block("--paint: red"_utf16, Color::Red);
+    replace_block("--paint: blue"_utf16, Color::Blue);
+    replace_block(""_utf16, Color::Black);
 }
 
 TEST_CASE(content_blocking_policy_isolated_between_pages)
@@ -78,7 +75,7 @@ static bool is_installed(Web::DOM::Document& document, Utf16FlyString const& fam
     MUST(document.body()->append_child(element));
     element->set_attribute_value(Web::HTML::AttributeNames::style, Utf16String::formatted("font-family: '{}'", family));
     document.update_style();
-    auto installed = family_of_first_available_font(*element->computed_style()) == family;
+    auto installed = family_of_first_available_font(*element) == family;
     element->remove();
     return installed;
 }
@@ -95,8 +92,8 @@ TEST_CASE(generic_font_families_follow_the_content_language)
         child->set_attribute_value(Web::HTML::AttributeNames::lang, language);
         auto installed = is_installed(document, expected);
         document->update_style();
-        auto actual = family_of_first_available_font(*grandchild->computed_style());
-        EXPECT_EQ(actual, installed ? expected : family_of_first_available_font(*parent->computed_style()));
+        auto actual = family_of_first_available_font(*grandchild);
+        EXPECT_EQ(actual, installed ? expected : family_of_first_available_font(*parent));
     };
 
     parent->set_attribute_value(Web::HTML::AttributeNames::style, "font-family: sans-serif, 'Songti SC'"_utf16);
@@ -119,7 +116,7 @@ TEST_CASE(generic_fonts_follow_font_feature_values_changes)
     MUST(document->body()->append_child(target));
     auto has_styleset = [&] {
         document->update_style();
-        auto features = first_available_font(*target->computed_style()).request.features;
+        auto features = first_available_font(*target).request.features;
         return any_of(features, [](auto const& feature) {
             return StringView { reinterpret_cast<char const*>(feature.tag), sizeof(feature.tag) } == "ss01"sv && feature.value == 1;
         });

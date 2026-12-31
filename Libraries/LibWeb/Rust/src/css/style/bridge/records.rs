@@ -21,27 +21,6 @@ pub(in crate::css::style) fn host_record(engine: &StyleEngine, style_record: u64
         .map_or(std::ptr::null(), std::sync::Arc::as_ptr)
 }
 
-/// The groups beneath the animation overlay of the record `view` views, which are its own groups
-/// where it carries none, or null where the view is missing.
-///
-/// # Safety
-/// `view` must be a view of a record the host holds live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_view_base_groups(
-    view: &FfiStyleRecordView,
-) -> *const crate::css::computed_value_views::StyleRecordGroups {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { view.base_groups() }.map_or(std::ptr::null(), |groups| {
-        crate::css::computed_value_views::StyleRecordGroups::of(groups)
-    })
-}
-
-/// The view of `record`, a record the host holds, which reads nothing but the record.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_view(record: &Record) -> FfiStyleRecordView {
-    FfiStyleRecordView::of_record(record)
-}
-
 /// The identity the engine names `record`, a record the host holds, by: that of the slot holding
 /// it, or of the sample it is, or zero for a record no slot holds any longer.
 #[unsafe(no_mangle)]

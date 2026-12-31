@@ -15,10 +15,9 @@
 //! effective-value queries on both the overlay itself and the computed
 //! longhand table.
 
-use crate::css::ffi_support::OwnedBox;
 use std::sync::Arc;
 
-use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
+use crate::css::style_value::RetainedStyleValueData;
 
 #[derive(Default)]
 pub struct AnimatedOverlay {
@@ -188,31 +187,6 @@ pub(crate) fn overlay_wins(entry: &AnimatedOverlayEntry, base_value_is_important
         || entry.post_compute_adjustment
         || entry.follows_animated_font
         || !base_value_is_important
-}
-
-/// Returns a new overlay holding retained copies of `overlay`'s entries.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animated_overlay_clone(overlay: &AnimatedOverlay) -> *mut AnimatedOverlay {
-    Box::into_raw(Box::new(overlay.clone()))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animated_overlay_free(overlay: OwnedBox<AnimatedOverlay>) {
-    drop(overlay);
-}
-
-/// The overlay's effective value for a longhand under the overlay read rule,
-/// or null when the overlay holds no entry or the important base value wins.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animated_overlay_effective_value(
-    overlay: &AnimatedOverlay,
-    property: u16,
-    base_value_is_important: bool,
-) -> *const StyleValueData {
-    overlay
-        .get(property)
-        .filter(|entry| overlay_wins(entry, base_value_is_important))
-        .map_or(std::ptr::null(), |entry| entry.value.pointer())
 }
 
 /// Whether the values of `overlay`'s animations may have substituted against the element's custom properties: they did,

@@ -54,9 +54,7 @@ pub const RESET_BITS_UNICODE_BIDI_WIDTH: u32 = 3;
 pub const RESET_BITS_TABLE_LAYOUT_SHIFT: u32 = 19;
 pub const RESET_BITS_TABLE_LAYOUT_WIDTH: u32 = 1;
 
-// Registered indices of the style groups the computed-values view reads,
-// pinned to the C++ StyleGroupIndex enum by static_asserts in
-// LayoutRustBridge.cpp.
+// The index of each style group.
 pub const STYLE_GROUP_INDEX_INHERITED_LIST_TABLE: usize = 0;
 pub const STYLE_GROUP_INDEX_INHERITED_UI: usize = 1;
 pub const STYLE_GROUP_INDEX_INHERITED_SVG: usize = 2;

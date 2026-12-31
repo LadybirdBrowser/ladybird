@@ -29,32 +29,16 @@ If you need to do this, pester @AtkinsSJ until he gets around to documenting it.
 
 ## Computed style
 
-After parsing and style computation, longhand properties are stored as `StyleValue` pointers in
-`ComputedProperties`. Any shorthands have been expanded out, and so we do not need to store them directly.
+After parsing and style computation, a style holds the computed value of each longhand property. Any shorthands have been
+expanded out, and so we do not need to store them directly.
 
-These longhands then need to be converted to a more usable form. To do this, add a getter to `ComputedProperties` with
-the same name as the property. It should return a type that holds the value in a compact form.
+Layout and painting read values in a more compact form. These are stored in groups of related properties, such as
+`BoxValues` and `EffectsValues`, whose types are in `Libraries/LibWeb/Rust/src/css/computed_value_types.rs`.
+`Libraries/LibWeb/Rust/src/css/computed_values.rs` owns the groups. If your property is used by layout or painting, it
+needs a field in the group that fits it.
 
-Then, `CSS/ComputedValues.h` contains three classes that are relevant:
-- `ComputedValues` holds the computed value of each property, in a flat format. Depending on whether the property is
-  inherited or not, it needs adding to the `m_inherited` or `m_noninherited` structs, with a corresponding getter.
-- `MutableComputedValues` also needs a setter for the value.
-- `InitialValues` has a getter for the default value of the property. This isn't always needed, for example if the
-  default computed value is an empty `Optional` or `Vector`.
-
-Style is copied from `ComputedProperties` to `ComputedValues` in `NodeWithStyle::apply_style()`. Each property is
-copied individually.
-
-Then, read the value of your property with that `ComputedValues` getter we added. For example, this code reads the
-computed values of `visibility` and `opacity`:
-
-```c++
-bool Paintable::is_visible() const
-{
-    auto const& computed_values = this->computed_values();
-    return computed_values.visibility() == CSS::Visibility::Visible && computed_values.opacity() != 0;
-}
-```
+Then, add a getter with the name of the property to `ComputedValuesView` in
+`Libraries/LibWeb/Rust/src/css/computed_value_views.rs`, and read the value with that getter.
 
 ## JavaScript
 

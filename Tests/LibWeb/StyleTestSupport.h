@@ -33,15 +33,14 @@ GC::Ref<Web::DOM::Document> create_document()
     return document;
 }
 
-Gfx::FFI::FontFacts const& first_available_font(Web::CSS::ComputedValues const& style)
+Gfx::FFI::FontFacts const& first_available_font(Web::DOM::Element const& element)
 {
-    auto const& values = *static_cast<Web::CSS::ComputedValues::FontValues const*>(style.style_group_payload(Web::CSS::StyleGroupIndex::FontValues));
-    return *static_cast<Gfx::FFI::FontFacts const*>(values.resolved_first_available_font);
+    return *static_cast<Gfx::FFI::FontFacts const*>(element.style_group<Web::CSS::ComputedValues::FontValues>()->resolved_first_available_font);
 }
 
-[[maybe_unused]] Utf16FlyString family_of_first_available_font(Web::CSS::ComputedValues const& style)
+[[maybe_unused]] Utf16FlyString family_of_first_available_font(Web::DOM::Element const& element)
 {
-    return reinterpret_cast<Gfx::FFI::TypefaceFacts const*>(first_available_font(style).typeface)->family;
+    return reinterpret_cast<Gfx::FFI::TypefaceFacts const*>(first_available_font(element).typeface)->family;
 }
 
 }

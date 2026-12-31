@@ -1018,12 +1018,6 @@ pub fn map_logical_alias_to_physical(property_id: u16, writing_mode: u8, directi
     }
 }
 
-/// FFI accessor for map_logical_alias_to_physical().
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_map_logical_alias_to_physical(property_id: u16, writing_mode: u8, direction: u8) -> u16 {
-    map_logical_alias_to_physical(property_id, writing_mode, direction)
-}
-
 /// Maps a physical longhand to its logical alias for the given writing mode
 /// and direction, or returns the property itself when it has no logical alias.
 pub fn map_physical_to_logical_alias(property_id: u16, writing_mode: u8, direction: u8) -> u16 {

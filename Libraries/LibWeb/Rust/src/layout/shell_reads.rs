@@ -180,13 +180,6 @@ pub extern "C" fn layout_row_read_of_held_node(host: &DocumentHost) -> *const Be
     host.begun_read_of_held_node(node_read())
 }
 
-/// The layout node of the box whose content box the row is laid out against, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_containing_block_shell_if_live(host: &DocumentHost, id: NodeSlotId) -> *mut c_void {
-    let containing_block = read_rows(host, |rows| rows.node_containing_block_if_live(id));
-    shell_of(host, node_read(), containing_block)
-}
-
 /// The row of the box whose content box the row is laid out against, or the invalid slot. It makes no layout node.
 pub(crate) fn layout_row_containing_block_if_live(host: &DocumentHost, id: NodeSlotId) -> NodeSlotId {
     read_rows(host, |rows| rows.node_containing_block_if_live(id)).unwrap_or(NodeSlotId::INVALID)

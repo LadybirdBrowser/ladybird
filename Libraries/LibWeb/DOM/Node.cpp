@@ -1206,9 +1206,9 @@ public:
     }
 };
 
-extern "C" void web_page_client_request_select_dropdown(Node*, ReadonlySpan<RustFFI::SelectPickerItem>, u64 request_id, double* anchor);
+extern "C" void web_page_client_request_select_dropdown(Node*, ReadonlySpan<RustFFI::SelectPickerItem>, CSSPixelRect const& element_rect, i32 item_font_size_raw, u64 request_id, double* anchor);
 
-void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::SelectPickerItem> picker_items, u64 request_id, double* anchor)
+void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::SelectPickerItem> picker_items, CSSPixelRect const& element_rect, i32 item_font_size_raw, u64 request_id, double* anchor)
 {
     auto& element = as<HTML::HTMLElement>(*node);
     Vector<HTML::SelectItem> items;
@@ -1240,7 +1240,7 @@ void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::S
         }
     }
 
-    auto rect = element.document().page().request_select_dropdown(element, move(items), request_id);
+    auto rect = element.document().page().request_select_dropdown(element, move(items), element_rect, CSSPixels::from_raw(item_font_size_raw), request_id);
     anchor[0] = rect.x().to_double();
     anchor[1] = rect.y().to_double();
     anchor[2] = rect.width().to_double();

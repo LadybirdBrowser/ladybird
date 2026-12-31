@@ -7,9 +7,7 @@
 //! The computed style of an element, or of one of its pseudo-elements, as the CSSOM and the CSS Typed OM read it.
 //! https://drafts.csswg.org/cssom/#resolved-values
 
-use super::bridge::{
-    FfiDemandedPseudoElement, FfiStyleRecordView, PseudoElementRecordDemand, host_record_identity, retain_host_record,
-};
+use super::bridge::{FfiDemandedPseudoElement, PseudoElementRecordDemand, host_record_identity, retain_host_record};
 use super::computed::{IN_DISPLAY_NONE_SUBTREE, ViewLonghands};
 use super::document_style::{begin_style_stabilization_epoch, end_style_stabilization_epoch};
 use super::engine_calls::answer_pseudo_element_record_demand;
@@ -185,7 +183,10 @@ pub(crate) fn has_animated_overlay(record: &Record) -> bool {
 }
 
 pub(crate) fn is_in_display_none_subtree(record: &Record) -> bool {
-    FfiStyleRecordView::of_record(record).dependency_flags & IN_DISPLAY_NONE_SUBTREE != 0
+    let dependency_flags = record
+        .sample_of_animations()
+        .map_or_else(|| record.view_dependency_flags(), |sample| sample.dependency_flags);
+    dependency_flags & IN_DISPLAY_NONE_SUBTREE != 0
 }
 
 /// Whether the node, or a node its style descends from, is display: none both beneath its animations and with them. One

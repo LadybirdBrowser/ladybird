@@ -1406,9 +1406,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         Path::new("StyleEngineRustFFI.h"),
     );
 
-    // Computed values header - namespace Web::CSS::ComputedValuesFFI. Exposes the style group
-    // vtable and lifecycle functions; the reference count header layout is documented in
-    // computed_values.rs and mirrored by StyleStructRef.
+    // Computed values header - namespace Web::CSS::ComputedValuesFFI. Exposes the style groups.
     let mut computed_values_config = base_config.clone();
     computed_values_config.namespaces = Some(vec![
         "Web".to_string(),
@@ -1490,18 +1488,15 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             .insert(name.to_string(), "void".to_string());
         computed_values_config.export.exclude.push(name.to_string());
     }
-    // The style record a computed value is read from, and the view of one a working set is created over, are the style
-    // engine header's.
-    for name in ["Record", "FfiStyleRecordView"] {
-        computed_values_config
-            .export
-            .rename
-            .insert(name.to_string(), format!("Web::CSS::StyleEngineFFI::{name}"));
-    }
+    // The style record a computed value is read from is the style engine header's.
+    computed_values_config
+        .export
+        .rename
+        .insert("Record".to_string(), "Web::CSS::StyleEngineFFI::Record".to_string());
     computed_values_config
         .after_includes
         .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::StyleEngineFFI { struct Record; struct FfiStyleRecordView; }");
+        .push_str("\nnamespace Web::CSS::StyleEngineFFI { struct Record; }");
     computed_values_config.export.rename.insert(
         "DeclarationBlockHeader".to_string(),
         "Web::CSS::Parser::ValueParserFFI::DeclarationBlockHeader".to_string(),
