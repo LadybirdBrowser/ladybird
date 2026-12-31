@@ -34,7 +34,7 @@ use crate::runtime::intl::collator::Collator;
 use crate::runtime::intl::collator_compare_function::compare_strings;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{NewElements, define_object_class};
-use crate::runtime::primitive_string::{INLINE_STRING_CAPACITY, PrimitiveString};
+use crate::runtime::primitive_string::{DeferredKind, INLINE_STRING_CAPACITY, PrimitiveString};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
@@ -104,6 +104,28 @@ fn substring_value(vm: &Vm, string: Gc<PrimitiveString>, code_unit_offset: usize
         code_unit_offset,
         code_unit_length,
     ))
+}
+
+// OPTIMIZATION: Searching all the way from either end for a single code unit need not
+//               allocate contiguous storage for a rope or a repeated string.
+#[inline]
+fn find_in_string<const REVERSE: bool>(string: &PrimitiveString, needle: Utf16View<'_>, start: usize) -> Option<usize> {
+    if matches!(string.deferred_kind(), DeferredKind::Rope | DeferredKind::Repeated)
+        && needle.length_in_code_units() == 1
+        && start
+            == if REVERSE {
+                string.length_in_utf16_code_units() - 1
+            } else {
+                0
+            }
+    {
+        return string.find_unit_in_pieces::<REVERSE>(needle);
+    }
+    if REVERSE {
+        string_last_index_of(string.utf16_string_view(), needle, start)
+    } else {
+        string_index_of(string.utf16_string_view(), needle, start)
+    }
 }
 
 // 6.1.4.1 StringIndexOf ( string, searchValue, fromIndex ), https://tc39.es/ecma262/#sec-stringindexof
@@ -377,7 +399,7 @@ impl StringPrototype {
         let start = clamp_to_index(position, string.length_in_utf16_code_units());
 
         // 8. Return 𝔽(StringIndexOf(S, searchStr, start)).
-        let index = string_index_of(string.utf16_string_view(), search_string.utf16_string_view(), start);
+        let index = find_in_string::<false>(&string, search_string.utf16_string_view(), start);
         index.map_or(Value::from_i32(-1), |index| Value::from_f64(index as f64))
     }
 
@@ -688,7 +710,7 @@ impl StringPrototype {
         let start = clamp_to_index(position, string.length_in_utf16_code_units());
 
         // 10. Let index be StringIndexOf(S, searchStr, start).
-        let index = string_index_of(string.utf16_string_view(), search_string.utf16_string_view(), start);
+        let index = find_in_string::<false>(&string, search_string.utf16_string_view(), start);
 
         // 11. If index ≠ -1, return true.
         // 12. Return false.
@@ -766,7 +788,7 @@ impl StringPrototype {
         let start = clamp_to_index(pos, string_length - search_length);
 
         // 12. Let result be StringLastIndexOf(S, searchStr, start).
-        let result = string_last_index_of(string.utf16_string_view(), search_view, start);
+        let result = find_in_string::<true>(&string, search_view, start);
 
         // 13. If result is NOT-FOUND, return -1𝔽.
         // 14. Return 𝔽(result).

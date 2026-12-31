@@ -1190,6 +1190,40 @@ impl PrimitiveString {
             .set(self.deferred_kind_and_flags.get() | INTERNED_FLAG);
     }
 
+    /// Search the whole string for a single unit. A match cannot cross a piece boundary.
+    #[inline(never)]
+    pub(super) fn find_unit_in_pieces<const REVERSE: bool>(&self, needle: Utf16View<'_>) -> Option<usize> {
+        debug_assert_eq!(needle.length_in_code_units(), 1);
+        let find = |string: &Self| {
+            // OPTIMIZATION: Only the first or last copy of a repeated pattern can supply the result.
+            let pattern;
+            let source = if string.has_deferred_kind(DeferredKind::Repeated) {
+                pattern = string.repeated_pattern();
+                &*pattern
+            } else {
+                string
+            };
+            let view = source.utf16_string_view().as_ak_view();
+            if REVERSE {
+                let offset = string.length_in_utf16_code_units() - view.len();
+                view.rfind(needle.as_ak_view()).map(|index| offset + index)
+            } else {
+                view.find(needle.as_ak_view())
+            }
+        };
+
+        // NB: Resolve deeper ropes in the usual iterative traversal.
+        let Some((left, right)) = self.halves_without_ropes() else {
+            return find(self);
+        };
+        let find_right = || find(&right).map(|index| left.length_in_utf16_code_units() + index);
+        if REVERSE {
+            find_right().or_else(|| find(&left))
+        } else {
+            find(&left).or_else(find_right)
+        }
+    }
+
     /// The halves of this string if it is a rope and neither half is one.
     fn halves_without_ropes(&self) -> Option<(Gc<PrimitiveString>, Gc<PrimitiveString>)> {
         if !self.has_deferred_kind(DeferredKind::Rope) {
