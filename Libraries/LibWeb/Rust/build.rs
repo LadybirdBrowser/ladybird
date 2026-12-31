@@ -1738,6 +1738,15 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     tree_builder_config.export.exclude = vec!["ladybird_layout_node_shell_destroy".to_string()];
     // The groups of a style record are opaque to C++, which holds them by pointer.
     declare_style_record_groups_of_computed_values_header(&mut tree_builder_config);
+    // The style a layout node shows is the style engine header's record.
+    tree_builder_config
+        .export
+        .rename
+        .insert("Record".to_string(), "Web::CSS::StyleEngineFFI::Record".to_string());
+    tree_builder_config
+        .after_includes
+        .get_or_insert_with(String::new)
+        .push_str("\nnamespace Web::CSS::StyleEngineFFI { struct Record; }");
     expose_css_pixel_types_as_web_types(&mut tree_builder_config);
     expose_compositing_types_as_cpp_types(&mut tree_builder_config);
     generate_ffi_header(

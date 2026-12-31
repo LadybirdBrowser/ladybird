@@ -9,15 +9,18 @@
 
 use super::LayoutNodeArena;
 use super::math_formatting_context::MathAttributeFacts;
-use super::node_data::{NodeFlag, NodeSlotId};
+use super::node_data::{LayoutStyleRef, NodeFlag, NodeSlotId};
 use super::svg_formatting_context::{FfiFloatPoint, FfiSvgTextPosition, SvgAttributeFacts};
 use super::tree_mutation::{HostCalls, HostWorkDue, OwedHostWork};
 use crate::css::css_pixels::CssPixelPoint;
 use crate::css::style::NaturalSize;
+use crate::css::style::bridge::host_record_identity;
+use crate::css::style::pipeline::Record;
 use crate::css::style::tree::StyleNodeID;
 use crate::painting::host::FfiNaturalSize;
 use crate::render_state::{ArenaChange, DocumentHost, RenderWait};
 use smallvec::SmallVec;
+use std::sync::Arc;
 
 /// One write of the host to a document's layout marks or layout facts, which the render state applies to the arena
 /// before anything that reads it.
@@ -169,21 +172,16 @@ pub(crate) enum LayoutChange {
         kind: super::node_data::CompositorAnimationFrameKind,
         value: bool,
     },
-    /// The row takes the style record `record`, whose payloads `payloads` holds. Where the move changes what layout reads
-    /// of the row's style, the sizes the row and its ancestors cached are measured again.
+    /// The row takes the style `style`. Where the move changes what layout reads of the row's style, the sizes the row
+    /// and its ancestors cached are measured again.
     SetNodeStyle {
         node: NodeSlotId,
-        record: u64,
-        payloads: Option<super::node_data::LayoutStyleRef>,
+        style: Arc<Record>,
     },
-    /// The host's readers of the row hold the style record `record` until the host releases it or the row is freed.
-    PinNodeStyleRecordForHost {
+    /// Whether the row keeps the style it shows, whatever its element holds, until the host gives it another.
+    SetNodeKeepsStyle {
         node: NodeSlotId,
-        record: u64,
-    },
-    /// The host's readers of the row let go of the style record they held.
-    ReleaseNodeStyleRecordPinForHost {
-        node: NodeSlotId,
+        keeps_style: bool,
     },
     /// How the host learns what boxes a DOM node has, or none.
     SetBoxPresenceHost(Option<super::layout_node_arena::BoxPresenceHost>),
@@ -246,8 +244,7 @@ impl LayoutChange {
             | Self::RestampTableSpans { .. }
             | Self::RestampFrameSetLayout { .. }
             | Self::SetNodeNeedsCompositorAnimationFrame { .. }
-            | Self::PinNodeStyleRecordForHost { .. }
-            | Self::ReleaseNodeStyleRecordPinForHost { .. }
+            | Self::SetNodeKeepsStyle { .. }
             | Self::SetBoxPresenceHost(_)
             | Self::BeginLayoutTrace { .. }
             | Self::NameLayoutTraceOwners(_)
@@ -256,8 +253,8 @@ impl LayoutChange {
     }
 
     /// Whether the change may move a fact the host knows of the render state (see
-    /// [`crate::render_state::StateFacts`]). Noting which nodes sit in a focused text control, pinning a row's style
-    /// record and tracing the layout never do.
+    /// [`crate::render_state::StateFacts`]). Noting which nodes sit in a focused text control, having a row keep
+    /// its style and tracing the layout never do.
     pub(crate) fn may_move_facts(&self) -> bool {
         match self {
             Self::MarkBox { marks, .. } => marks.may_lay_out(),
@@ -266,8 +263,7 @@ impl LayoutChange {
             | Self::RecordLastSuccessfulPositionOptions
             | Self::RecordLastRememberedSizes { .. }
             | Self::ForgetRowsEnrolledToRememberTheirSize
-            | Self::PinNodeStyleRecordForHost { .. }
-            | Self::ReleaseNodeStyleRecordPinForHost { .. }
+            | Self::SetNodeKeepsStyle { .. }
             | Self::BeginLayoutTrace { .. }
             | Self::NameLayoutTraceOwners(_) => false,
             _ => true,
@@ -388,7 +384,10 @@ impl LayoutChange {
             Self::SetNodeNeedsCompositorAnimationFrame { node, kind, value } => {
                 arena.set_node_needs_compositor_animation_frame(node, kind, value);
             }
-            Self::SetNodeStyle { node, record, payloads } => {
+            Self::SetNodeStyle { node, style } => {
+                let record = host_record_identity(&style);
+                debug_assert_ne!(record, 0, "a record that is held keeps its slot");
+                let payloads = Some(LayoutStyleRef::of(style.computed_values().record_groups()));
                 let previous_record = arena.slot_is_live(node).then(|| arena.node_style_record(node));
                 if arena.slot_is_live(node) && arena.node_style_record_is_derived(node) {
                     arena.install_style_record_in_place_of_derived_style(node, record, payloads);
@@ -411,8 +410,7 @@ impl LayoutChange {
                     );
                 }
             }
-            Self::PinNodeStyleRecordForHost { node, record } => arena.pin_node_style_record_for_host(node, record),
-            Self::ReleaseNodeStyleRecordPinForHost { node } => arena.release_node_style_record_pin_for_host(node),
+            Self::SetNodeKeepsStyle { node, keeps_style } => arena.set_node_keeps_style(node, keeps_style),
             Self::SetBoxPresenceHost(host) => arena.set_box_presence_host(host),
             Self::BeginLayoutTrace { tree_builds } => arena.layout_trace.begin(tree_builds),
             Self::NameLayoutTraceOwners(names) => arena.name_layout_trace_owners(names),

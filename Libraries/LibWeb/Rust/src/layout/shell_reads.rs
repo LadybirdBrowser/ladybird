@@ -93,11 +93,6 @@ pub extern "C" fn layout_row_style_node(host: &DocumentHost, id: NodeSlotId) -> 
         .map_or(0, crate::css::style::tree::StyleNodeID::raw)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_style_record(host: &DocumentHost, id: NodeSlotId) -> u64 {
-    styles(host, id, node_read()).style_record(id)
-}
-
 /// Whether the arena derived the style record of the row `id`, which only a job changes but for the layout node's own
 /// writes, and a job tells the layout node of.
 #[unsafe(no_mangle)]
