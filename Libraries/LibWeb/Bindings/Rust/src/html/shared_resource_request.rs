@@ -65,7 +65,7 @@ use crate::fetch::infrastructure::http::requests::{
 };
 use crate::fetch::infrastructure::http::response_view::{CppResponseView, ResponseFields};
 use crate::html::cors_setting_attribute::CORSSettingAttribute;
-use crate::html::decoded_image_data::create_from_decoded_image;
+use crate::html::decoded_image_data::{create_from_decoded_image, decode_svg_image};
 use crate::html::fetch_client::FetchClient;
 use crate::html::fetching::create_a_potential_cors_request;
 
@@ -76,15 +76,6 @@ unsafe extern "C" {
     fn web_page_end_rendering_pending_operation(request: *mut c_void);
     /// Writes the size of the viewport of the document in device pixels, and answers whether it has one that is not empty.
     fn web_html_document_viewport_size_in_device_pixels(document: *mut c_void, size: &mut IntSize) -> bool;
-    /// Decodes the SVG image at `url` whose file has the bytes, and calls
-    /// web_rust_shared_resource_request_svg_decoded() once it did, unless the request was collected by then.
-    fn web_svg_decode_image_of_shared_resource_request(
-        request: *mut c_void,
-        document: *mut c_void,
-        url: &RustUrl,
-        bytes: ak::Span<'_, u8>,
-        is_cors_cross_origin: bool,
-    );
 }
 
 /// How much decoded image data without clients a document keeps in its shared resource requests and in its list of
@@ -553,16 +544,17 @@ impl SharedResourceRequest {
 
         if is_svg_image {
             *this.image_mime_type.borrow_mut() = Some("image/svg+xml".to_owned());
-            // SAFETY: The request and its document are live, and the URL and the bytes are lent for the call.
-            unsafe {
-                web_svg_decode_image_of_shared_resource_request(
-                    this.as_ptr().cast(),
-                    this.document.as_ptr(),
-                    &RustUrl::from_url(url),
-                    ak::Span::new(data),
-                    is_cors_cross_origin,
-                );
-            }
+            let request = GcWeak::new(vm.heap(), this);
+            decode_svg_image(&this.document, url, data, move |image_data| {
+                let Some(request) = request.get() else {
+                    return;
+                };
+                let vm = Vm::of_this_thread();
+                match image_data {
+                    Some(image_data) => Self::did_load(request, vm, image_data, is_cors_cross_origin),
+                    None => Self::did_fail(request, vm),
+                }
+            });
             return;
         }
 
@@ -747,7 +739,7 @@ impl ProcessBody for ProcessImageBody {
     }
 }
 
-fn file_name_ends_with(url: &Url, suffix: &[u8]) -> bool {
+pub(super) fn file_name_ends_with(url: &Url, suffix: &[u8]) -> bool {
     url.path_segments()
         .last()
         .is_some_and(|name| percent_decode_bytes(name.as_bytes()).ends_with(suffix))
@@ -966,21 +958,6 @@ pub(crate) const HOOKS: SharedResourceRequestHooks = SharedResourceRequestHooks 
     stop_response_body_fetch,
     prune_image_caches: prune_image_caches_of,
 };
-
-/// Ends the fetch of the request with the decoded SVG image, or as failed where `image_data` is none.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_shared_resource_request_svg_decoded(
-    request: &EmbedderCell<SharedResourceRequest>,
-    image_data: Option<DecodedImageDataRef>,
-    is_cors_cross_origin: bool,
-) {
-    let vm = Vm::of_this_thread();
-    let request = Gc::from_ref(request);
-    match image_data {
-        Some(image_data) => SharedResourceRequest::did_load(request, vm, image_data, is_cors_cross_origin),
-        None => SharedResourceRequest::did_fail(request, vm),
-    }
-}
 
 /// The number of shared resource requests that the document has.
 #[unsafe(no_mangle)]

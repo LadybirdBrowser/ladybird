@@ -7,6 +7,7 @@
 use core::ffi::c_void;
 
 use ak::{Span, Utf16String};
+use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{Root, Trace, Value, Vm};
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::fullscreen::FullscreenRequestType;
@@ -19,6 +20,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::dom::document::CppDocument;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::infrastructure::http::responses::ImmutableBytes;
+use crate::html::favicon::FaviconChangeCause;
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::window::UserActivationConsumption;
 use crate::webdriver::json::{ErrorSlot, JsonBuilder, JsonCloneSteps, Session, json_clone_steps};
@@ -66,6 +68,14 @@ unsafe extern "C" {
         consumption: UserActivationConsumption,
     );
     fn web_page_client_page_did_notify_about_user_activation(page_client: *mut c_void, document: *mut c_void);
+    fn web_page_client_is_headless(page_client: *mut c_void) -> bool;
+    fn web_page_client_page_did_change_favicon(
+        page_client: *mut c_void,
+        document: *mut c_void,
+        url: Option<&RustUrl>,
+        frame: *const c_void,
+        cause: FaviconChangeCause,
+    );
     fn web_page_client_page_did_close_shared_worker(page_client: *mut c_void);
     fn web_page_client_page_did_import_service_worker_script(
         page_client: *mut c_void,
@@ -225,6 +235,26 @@ impl CppPageClient {
     pub(crate) fn page_did_notify_about_user_activation(&self, document: &CppDocument) {
         // SAFETY: The page client and the document are live.
         unsafe { web_page_client_page_did_notify_about_user_activation(self.0.as_ptr(), document.as_ptr()) };
+    }
+
+    pub(crate) fn is_headless(&self) -> bool {
+        // SAFETY: The page client is live.
+        unsafe { web_page_client_is_headless(self.0.as_ptr()) }
+    }
+
+    /// Shows the icon at the URL for the document, or none.
+    pub(crate) fn page_did_change_favicon(
+        &self,
+        document: &CppDocument,
+        icon: Option<(&Url, &ImageFrameHandle)>,
+        cause: FaviconChangeCause,
+    ) {
+        let url = icon.map(|(url, _)| RustUrl::from_url(url));
+        let frame = icon.map_or(core::ptr::null(), |(_, frame)| frame.as_raw());
+        // SAFETY: The page client and the document are live, and the URL and the frame are lent for the call.
+        unsafe {
+            web_page_client_page_did_change_favicon(self.0.as_ptr(), document.as_ptr(), url.as_ref(), frame, cause);
+        }
     }
 
     pub(crate) fn page_did_close_shared_worker(&self) {

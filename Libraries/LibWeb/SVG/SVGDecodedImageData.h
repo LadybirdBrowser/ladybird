@@ -21,14 +21,9 @@
 
 namespace Web::SVG {
 
-// Decodes an SVG image: parses its document into a page of its own, which the SVG images of the host page share, and
-// resolves once the document has loaded completely.
-using SVGImageDecodePromise = Core::Promise<GC::Root<HTML::DecodedImageData>>;
-WEB_API NonnullRefPtr<SVGImageDecodePromise> decode_svg_image(GC::Ref<Page>, URL::URL const&, ReadonlyBytes encoded_svg);
-
 WEB_API NonnullRefPtr<Core::Promise<RefPtr<Gfx::Bitmap const>>> render_svg_icon(GC::Ref<Page>, ReadonlyBytes, Gfx::IntSize, CSS::PreferredColorScheme);
 
-// The client of the page of the documents of SVG images, see decode_svg_image().
+// The client of the page of the documents of SVG images, see decode_svg_image() in SVGDecodedImageData.cpp.
 class SVGPageClient final : public PageClient {
     GC_CELL(SVGPageClient, PageClient);
     GC_DECLARE_ALLOCATOR(SVGPageClient);
@@ -135,6 +130,3 @@ private:
 };
 
 }
-
-// NB: The promise resolves to a root, and keeps the callbacks of whoever waits for it.
-GC_UNTRACED_CAPTURE_WITH_ROOTED_CALLBACKS(Web::SVG::SVGImageDecodePromise);

@@ -84,6 +84,10 @@ void web_page_start_translation(GC::ForeignCell&, ReadonlyBytes source_language,
 void web_page_stop_translation(GC::ForeignCell&);
 TranslationLanguageSampleABI web_page_translation_language_sample(GC::ForeignCell&);
 
+// Defined in Bindings/Rust/src/html/favicon.rs.
+void web_html_load_fallback_favicon_if_needed(DOM::Document&);
+void web_html_update_favicon_for_media_queries(DOM::Document&);
+
 // Defined in Bindings/Rust/src/page/pickers.rs.
 void web_page_close_picker_of_destroyed_document(DOM::Node&);
 void web_page_select_dropdown_closed(GC::ForeignCell&, u64 request_id, u32 const* chosen_id);

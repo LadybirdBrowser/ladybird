@@ -83,6 +83,7 @@ pub(crate) mod event_source;
 pub(crate) mod exception_reporting;
 pub(crate) mod exports;
 pub(crate) mod external;
+pub(crate) mod favicon;
 pub(crate) mod fetch_client;
 pub(crate) mod fetching;
 pub(crate) mod file_input;

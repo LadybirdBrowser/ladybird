@@ -178,7 +178,7 @@ impl BrowsingContextRef {
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#is-auxiliary
-    pub(super) fn is_auxiliary(self) -> bool {
+    pub fn is_auxiliary(self) -> bool {
         self.core().is_auxiliary.get()
     }
 

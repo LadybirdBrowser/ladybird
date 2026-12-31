@@ -26,6 +26,7 @@ unsafe extern "C" {
     );
     fn web_page_pdf_viewer_supported(page: *mut c_void) -> bool;
     fn web_page_is_webdriver_active(page: *mut c_void) -> bool;
+    fn web_page_preferred_color_scheme(page: *mut c_void) -> u8;
     fn web_page_window_position(page: *mut c_void, position: &mut IntPoint);
     fn web_page_window_size(page: *mut c_void, size: &mut IntSize);
     fn web_page_prepare_canvas_contexts_for_compositing(page: *mut c_void);
@@ -80,6 +81,12 @@ impl CppPage {
     pub(crate) fn is_webdriver_active(&self) -> bool {
         // SAFETY: The page is live.
         unsafe { web_page_is_webdriver_active(self.as_ptr()) }
+    }
+
+    /// CSS::PreferredColorScheme.
+    pub(crate) fn preferred_color_scheme(&self) -> u8 {
+        // SAFETY: The page is live.
+        unsafe { web_page_preferred_color_scheme(self.as_ptr()) }
     }
 
     /// The position of the client window, in device pixels.

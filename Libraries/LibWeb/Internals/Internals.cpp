@@ -1345,7 +1345,6 @@ WebIDL::Promise* web_internals_advance_permission_clock(HTML::Window&, u64 milli
 void web_internals_permission_cache_origins(void* strings, void (*append)(void*, FlatPtr));
 FlatPtr web_internals_decoded_image_frame_size(GC::Cell& image);
 bool web_internals_dispatch_user_activated_event(DOM::RustFFI::HookException*, GC::Cell& target, DOM::Event& event, bool& dispatch_result);
-GC::Cell* web_internals_active_favicon(HTML::Window&);
 FlatPtr web_internals_dump_display_list(HTML::Window&, bool owners, bool text, bool fonts, bool record_ids, bool chunks, bool raw_node_indices, bool jsonl);
 FlatPtr web_internals_dump_display_list_for_changes(HTML::Window&, bool raw_node_indices, i64& document_id);
 void web_internals_set_highlighted_node(HTML::Window&, GC::Cell* node);
@@ -2327,11 +2326,6 @@ bool web_internals_dispatch_user_activated_event(DOM::RustFFI::HookException* ex
         return false;
     dispatch_result = result.release_value();
     return true;
-}
-
-GC::Cell* web_internals_active_favicon(HTML::Window& window)
-{
-    return window.associated_document().active_favicon().ptr();
 }
 
 FlatPtr web_internals_dump_display_list(HTML::Window& window, bool owners, bool text, bool fonts, bool record_ids, bool chunks, bool raw_node_indices, bool jsonl)

@@ -70,6 +70,7 @@ use crate::html::animation_frame_callbacks::web_html_global_scope_has_animation_
 use crate::html::console_input_completion;
 use crate::html::decoded_image_data::{animated_facts_for_testing, data_from_ref};
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
+use crate::html::favicon::active_favicon;
 use crate::html::message_port::MessagePort;
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::scripts::javascript_state_of;
@@ -565,7 +566,6 @@ unsafe extern "C" {
         event: &EventCell,
         dispatch_result: &mut bool,
     ) -> bool;
-    fn web_internals_active_favicon(window: *mut c_void) -> *mut c_void;
     fn web_internals_dump_display_list(
         window: *mut c_void,
         owners: bool,
@@ -4708,9 +4708,9 @@ impl Internals {
     }
 
     pub(crate) fn active_favicon(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
-        // SAFETY: The window is live.
-        let favicon = unsafe { web_internals_active_favicon(self.window.as_ptr()) };
-        // SAFETY: C++ returns a live node, or null.
+        let favicon = active_favicon(&realm_window_associated_document(cx.realm()))
+            .map_or(core::ptr::null_mut(), |link| link.as_ptr());
+        // SAFETY: A DomNode is a live node.
         Ok(unsafe { wrapped_cpp_object(cx, favicon) })
     }
 

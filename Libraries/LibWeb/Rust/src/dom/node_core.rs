@@ -949,6 +949,7 @@ pub enum DocumentCell {
     CssImageResources,
     SharedResourceRequests,
     SvgResourceDocuments,
+    Favicons,
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#document-load-timing-info
@@ -1133,6 +1134,7 @@ pub struct DocumentCore {
     shared_resource_requests: ForeignCellMember,
     /// See Bindings/Rust/src/svg/resource_document.rs.
     svg_resource_documents: ForeignCellMember,
+    favicons: ForeignCellMember,
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
     browsing_context: BrowsingContextMember,
     deferred_parser_start: ParserStartMember,
@@ -1251,6 +1253,8 @@ pub struct DocumentCore {
     created_for_a_history_traversal: Cell<bool>,
     window_is_taken_over_after_unload: Cell<bool>,
     needs_to_call_page_did_load: Cell<bool>,
+    /// Whether the event loop has updated the rendering of the document.
+    has_been_rendered: Cell<bool>,
     /// Whether the document had a body element as the children of its html element last changed.
     had_body_element: Cell<bool>,
     /// The DOCUMENT_STYLE_UPDATE_* flags.
@@ -1282,7 +1286,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 816);
+const _: () = assert!(size_of::<DocumentCore>() == 832);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1359,6 +1363,7 @@ impl DocumentCore {
             css_image_resources: ForeignCellMember::null(),
             shared_resource_requests: ForeignCellMember::null(),
             svg_resource_documents: ForeignCellMember::null(),
+            favicons: ForeignCellMember::null(),
             browsing_context: BrowsingContextMember::null(),
             deferred_parser_start: ParserStartMember(WrappableMember::null()),
             parser_start_hold_cap: TimerMember::null(),
@@ -1413,6 +1418,7 @@ impl DocumentCore {
             created_for_a_history_traversal: Cell::new(false),
             window_is_taken_over_after_unload: Cell::new(false),
             needs_to_call_page_did_load: Cell::new(false),
+            has_been_rendered: Cell::new(false),
             had_body_element: Cell::new(false),
             style_update_flags: Cell::new(0),
             invalidated_viewport_axes: Cell::new(0),
@@ -1604,6 +1610,10 @@ impl DocumentCore {
         &self.opened_contents_still_loading
     }
 
+    pub(crate) fn has_been_rendered(&self) -> bool {
+        self.has_been_rendered.get()
+    }
+
     pub(crate) fn needs_to_call_page_did_load(&self) -> &Cell<bool> {
         &self.needs_to_call_page_did_load
     }
@@ -1674,6 +1684,7 @@ impl DocumentCore {
             DocumentCell::CssImageResources => self.css_image_resources.get(),
             DocumentCell::SharedResourceRequests => self.shared_resource_requests.get(),
             DocumentCell::SvgResourceDocuments => self.svg_resource_documents.get(),
+            DocumentCell::Favicons => self.favicons.get(),
         }
     }
 
@@ -1692,6 +1703,7 @@ impl DocumentCore {
             DocumentCell::CssImageResources => self.css_image_resources.set(cell),
             DocumentCell::SharedResourceRequests => self.shared_resource_requests.set(cell),
             DocumentCell::SvgResourceDocuments => self.svg_resource_documents.set(cell),
+            DocumentCell::Favicons => self.favicons.set(cell),
         }
     }
 

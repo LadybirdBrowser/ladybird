@@ -394,7 +394,6 @@ class DedicatedWorkerThreadLink;
 class DocumentState;
 class DOMStringList;
 class EventLoop;
-class Favicon;
 class FormAssociatedTextControlElement;
 class History;
 class HistoryExecutor;
