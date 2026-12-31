@@ -27,3 +27,14 @@ test("UTF-16", () => {
     expect(s.codePointAt(1)).toBe(0xde00);
     expect(s.codePointAt(2)).toBe(undefined);
 });
+
+test("read code points from ropes and repetitions", () => {
+    const repeated = "a雪".repeat(4096);
+    expect(repeated.codePointAt(8171)).toBe(0x96ea);
+    expect(getStringExternalMemorySize(repeated)).toBe(0);
+    const prefix = "A".repeat(2048) + "\ud83d";
+    const suffix = "\ude00" + "B".repeat(2048);
+    expect((prefix + suffix).codePointAt(2048)).toBe(0x1f600);
+    expect("\udc00\ud800".repeat(1024).codePointAt(1)).toBe(0x10000);
+    expect("\udc00\ud800".repeat(1024).codePointAt(2047)).toBe(0xd800);
+});

@@ -130,7 +130,9 @@ jit.compile(point);
 // CHECK-FUNCTION: point
 // CHECK-PASS: graph building
 // CHECK: BranchIndexInBounds
+// CHECK: BranchResolvedString
 // CHECK: LoadStringCodeUnit
+// CHECK: CallIntrinsic StringCodePointAt
 // CHECK: BranchIndexInBounds
 // CHECK: LoadStringCodeUnit
 // CHECK-NOT: CallSlowPath

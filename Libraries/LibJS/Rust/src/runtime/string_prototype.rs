@@ -180,14 +180,26 @@ pub(crate) fn is_string_well_formed_unicode(string: &PrimitiveString) -> bool {
     pattern.as_deref().unwrap_or(string).utf16_string_view().validate()
 }
 
-// 11.1.4 CodePointAt ( string, position ), https://tc39.es/ecma262/#sec-codepointat
 pub fn code_point_at(string: Utf16View<'_>, position: usize) -> CodePoint {
+    code_point_at_with(string.length_in_code_units(), position, |i| string.code_unit_at(i))
+}
+
+/// Read only the units needed for one code point, even when the primitive string is deferred.
+pub(crate) fn primitive_string_code_point_at(string: &PrimitiveString, position: usize) -> u32 {
+    code_point_at_with(string.length_in_utf16_code_units(), position, |i| {
+        string.code_unit_at(i)
+    })
+    .code_point
+}
+
+// 11.1.4 CodePointAt ( string, position ), https://tc39.es/ecma262/#sec-codepointat
+fn code_point_at_with(size: usize, position: usize, read_unit: impl Fn(usize) -> u16) -> CodePoint {
     // 1. Let size be the length of string.
     // 2. Assert: position ≥ 0 and position < size.
-    assert!(position < string.length_in_code_units());
+    assert!(position < size);
 
     // 3. Let first be the code unit at index position within string.
-    let first = string.code_unit_at(position);
+    let first = read_unit(position);
 
     // 4. Let cp be the code point whose numeric value is that of first.
     let code_point = u32::from(first);
@@ -203,7 +215,7 @@ pub fn code_point_at(string: Utf16View<'_>, position: usize) -> CodePoint {
     }
 
     // 6. If first is a trailing surrogate or position + 1 = size, then
-    if is_utf16_low_surrogate(first) || position + 1 == string.length_in_code_units() {
+    if is_utf16_low_surrogate(first) || position + 1 == size {
         // a. Return the Record { [[CodePoint]]: cp, [[CodeUnitCount]]: 1, [[IsUnpairedSurrogate]]: true }.
         return CodePoint {
             is_unpaired_surrogate: true,
@@ -213,7 +225,7 @@ pub fn code_point_at(string: Utf16View<'_>, position: usize) -> CodePoint {
     }
 
     // 7. Let second be the code unit at index position + 1 within string.
-    let second = string.code_unit_at(position + 1);
+    let second = read_unit(position + 1);
 
     // 8. If second is not a trailing surrogate, then
     if !is_utf16_low_surrogate(second) {
@@ -616,10 +628,10 @@ impl StringPrototype {
         }
 
         // 6. Let cp be CodePointAt(S, position).
-        let code_point = code_point_at(string.utf16_string_view(), position as usize);
+        let code_point = primitive_string_code_point_at(&string, position as usize);
 
         // 7. Return 𝔽(cp.[[CodePoint]]).
-        Ok(Value::from_f64(f64::from(code_point.code_point)))
+        Ok(Value::from_i32(code_point as i32))
     }
 
     // 22.1.3.5 String.prototype.concat ( ...args ), https://tc39.es/ecma262/#sec-string.prototype.concat
