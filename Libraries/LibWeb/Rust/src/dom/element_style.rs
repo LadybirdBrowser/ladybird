@@ -7,7 +7,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::abstract_element::{AbstractElement, NO_PSEUDO_ELEMENT};
+use super::abstract_element::AbstractElement;
 use super::anchor_name_map;
 use super::cssom_view::{document_element, forced_read, host_of};
 use super::document::{is_running_update_layout, layout_is_up_to_date};
@@ -70,8 +70,10 @@ use crate::css::style_compute::{declare_timelines, timeline_declarations_equal};
 use crate::dom::element::has_custom_highlight_styles;
 use crate::html::document_accessibility;
 use crate::layout::layout_changes::render_state_record_partial_relayout_escape;
+use crate::layout::node_style::{
+    apply_style_to_box, attach_images_of_box, box_of, pin_style_of_box, repaint_box_subtree, take_installed_style,
+};
 use crate::layout::render_state_reinherit_display_contents_text;
-use crate::layout::shell_reads::layout_row_bound_shell;
 use crate::layout::tree_update_marks::{
     layout_tree_update_reuse_reason, render_state_layout_tree_update_reuse_reasons,
 };
@@ -82,18 +84,7 @@ use crate::svg::referrers::followed_shape_changed;
 use crate::svg::{style_references, svg_element};
 use std::sync::Arc;
 
-#[expect(improper_ctypes, reason = "C++ holds the read opaque, by pointer")]
 unsafe extern "C" {
-    // NB: Each of these is about the layout node of an element, or of its pseudo-element `pseudo_element` where it
-    //     names one, and does nothing where there is none.
-    fn web_dom_layout_node_take_installed_style(element: RawNodeRef, pseudo_element: u8, read: &BegunRead);
-    fn web_dom_layout_node_pin_style_record(element: RawNodeRef, pseudo_element: u8, read: &BegunRead);
-    fn web_dom_layout_node_apply_style(element: RawNodeRef, pseudo_element: u8, read: &BegunRead, damage: u32);
-    fn web_dom_layout_node_attach_style_resources(element: RawNodeRef, pseudo_element: u8, read: &BegunRead);
-
-    /// Answers whether `node` has a committed box.
-    fn web_dom_repaint_committed_box_subtree(node: RawNodeRef, read: &BegunRead) -> bool;
-
     fn web_dom_document_did_change_timeline_declarations(document: RawNodeRef);
     fn web_dom_document_schedule_scroll_container_resnap(document: RawNodeRef);
 }
@@ -389,8 +380,7 @@ pub(super) fn host_with_layout_arena<'a>(main_thread: &'a MainThread<'_>, node: 
 
 fn has_layout_node(main_thread: &MainThread<'_>, element: NodeRef, read: &BegunRead) -> bool {
     host_with_layout_arena(main_thread, element)
-        .zip(element.style_node_id())
-        .is_some_and(|(host, style_node)| !layout_row_bound_shell(host, read, style_node.raw()).is_null())
+        .is_some_and(|host| box_of(host, read, AbstractElement::of_element(element)).is_some())
 }
 
 fn queue_style_change(main_thread: &MainThread<'_>, element: NodeRef, change: StyleChange) {
@@ -503,8 +493,7 @@ fn apply_computed_style_to_layout_node_if_needed(
             .installed_style(main_thread)
             .is_some()
     );
-    // SAFETY: The element is live.
-    unsafe { web_dom_layout_node_apply_style(element, NO_PSEUDO_ELEMENT, read, invalidation.pack()) };
+    apply_style_to_box(main_thread, read, AbstractElement::of_element(element), invalidation);
 
     apply_computed_pseudo_element_styles_to_layout_nodes_if_needed(main_thread, read, element, invalidation);
 }
@@ -524,15 +513,10 @@ fn apply_computed_pseudo_element_styles_to_layout_nodes_if_needed(
     }
 
     for pseudo_element in synthetic_pseudo_elements(element) {
-        if AbstractElement::of_pseudo_element(element, pseudo_element)
-            .installed_style(main_thread)
-            .is_none()
-        {
-            continue;
+        let target = AbstractElement::of_pseudo_element(element, pseudo_element);
+        if target.installed_style(main_thread).is_some() {
+            apply_style_to_box(main_thread, read, target, invalidation);
         }
-
-        // SAFETY: The element is live.
-        unsafe { web_dom_layout_node_apply_style(element, pseudo_element, read, invalidation.pack()) };
     }
 }
 
@@ -542,8 +526,7 @@ fn repaint_highlights(main_thread: &mut MainThread<'_>, read: &BegunRead, elemen
     //     painted ancestor's subtree so cached text commands take the new highlight.
     let mut node = Some(element);
     while let Some(current) = node {
-        // SAFETY: The node is live.
-        if unsafe { web_dom_repaint_committed_box_subtree(current, read) } {
+        if repaint_box_subtree(main_thread, read, current) {
             break;
         }
         node = current.parent_or_shadow_host();
@@ -892,8 +875,7 @@ pub(crate) fn swap_in_style_record(
     // On the first style installation there is usually no box yet. A frame in flight can
     // have built one since the host last heard of the element's box.
     if may_have_layout_box(element) {
-        // SAFETY: The element is live.
-        unsafe { web_dom_layout_node_take_installed_style(element, NO_PSEUDO_ELEMENT, read) };
+        take_installed_style(main_thread, read, AbstractElement::of_element(element));
     }
 }
 
@@ -1078,12 +1060,14 @@ pub(crate) fn apply_style_main_effects(
 
     if effects.intersects(MainEffects::IMAGES) {
         if may_have_layout_box(element) {
-            // SAFETY: The element is live.
-            unsafe { web_dom_layout_node_attach_style_resources(element, NO_PSEUDO_ELEMENT, read) };
+            attach_images_of_box(main_thread, read, AbstractElement::of_element(element));
         }
         for pseudo_element in synthetic_pseudo_elements(element) {
-            // SAFETY: As above.
-            unsafe { web_dom_layout_node_attach_style_resources(element, pseudo_element, read) };
+            attach_images_of_box(
+                main_thread,
+                read,
+                AbstractElement::of_pseudo_element(element, pseudo_element),
+            );
         }
     }
 
@@ -1245,8 +1229,7 @@ pub(crate) fn clear_computed_style_below_display_none(
 
     // The layout tree is torn down after the style update. Keep its style alive until then without
     // retaining the record as the descendant's current computed style.
-    // SAFETY: The element is live.
-    unsafe { web_dom_layout_node_pin_style_record(element, NO_PSEUDO_ELEMENT, read) };
+    pin_style_of_box(main_thread, read, AbstractElement::of_element(element));
     let held_before = replace_held_style_of_element(main_thread, element, None);
     let document = element.document();
     if !is_svg_element(element) && may_name_svg_resource(held_before.as_ref()) {
@@ -1333,8 +1316,7 @@ fn replace_installed_style(
     // The element holds the record it installed before until the engine takes the new one in, so the layout node reads
     // what it moves from, and everything below that compares against the old record is read from it, before the
     // element lets go of it. The engine keeps the old record until it takes the new one in.
-    // SAFETY: The element is live.
-    unsafe { web_dom_layout_node_take_installed_style(element, NO_PSEUDO_ELEMENT, read) };
+    take_installed_style(main_thread, read, AbstractElement::of_element(element));
     let was_display_none = held_before.as_deref().is_none_or(display_is_none);
     // https://drafts.csswg.org/scroll-animations-1/#timeline-scoping
     let timeline_declarations_changed = timeline_declarations_differ(held_before.as_ref(), style.as_ref());
@@ -1506,8 +1488,11 @@ fn replace_synthetic_pseudo_element_style(
     // The pseudo-element holds the record it installed before until the engine takes the new one in, so the layout node
     // reads what it moves from before the pseudo-element lets go of it.
     let held_before = replace_held_style(main_thread, installed_style, Some(style.clone()));
-    // SAFETY: The element is live.
-    unsafe { web_dom_layout_node_take_installed_style(element, pseudo_element, read) };
+    take_installed_style(
+        main_thread,
+        read,
+        AbstractElement::of_pseudo_element(element, pseudo_element),
+    );
     if tell_style_engine == TellStyleEngine::Yes
         && let Some(style_node) = element.style_node_id()
     {
@@ -1532,8 +1517,11 @@ fn clear_synthetic_pseudo_element_style(
     let Some(installed_style) = pseudo_element::installed_style(element, pseudo_element) else {
         return;
     };
-    // SAFETY: The element is live.
-    unsafe { web_dom_layout_node_pin_style_record(element, pseudo_element, read) };
+    pin_style_of_box(
+        main_thread,
+        read,
+        AbstractElement::of_pseudo_element(element, pseudo_element),
+    );
     let held_before = replace_held_style(main_thread, installed_style, None);
     if held_before.is_some()
         && let Some(style_node) = element.style_node_id()

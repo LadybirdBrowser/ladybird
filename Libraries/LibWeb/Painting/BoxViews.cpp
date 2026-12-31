@@ -172,12 +172,6 @@ public:
     }
 };
 
-void mark_box(Layout::Node const& node, Layout::RustFFI::FfiBoxMarks marks)
-{
-    Layout::RustFFI::render_state_mark_row_box(node.document_host(), Layout::Node::slot_id(&node), marks);
-    BoxViewRepaintAccess::set_document_needs_repaint(const_cast<DOM::Document&>(node.document()), display_list_invalidation_of(marks));
-}
-
 Layout::RustFFI::FfiBoxMarks repaint_marks(InvalidateDisplayList should_invalidate_display_list)
 {
     Layout::RustFFI::FfiBoxMarks marks {};
@@ -186,52 +180,9 @@ Layout::RustFFI::FfiBoxMarks repaint_marks(InvalidateDisplayList should_invalida
     return marks;
 }
 
-InvalidateDisplayList display_list_invalidation_of(Layout::RustFFI::FfiBoxMarks marks)
-{
-    if (marks.repaint_hit_testing || marks.repaint_subtree || marks.has_dom_paint_facts)
-        return InvalidateDisplayList::PaintCommandsAndHitTestList;
-    return marks.repaint ? InvalidateDisplayList::PaintCommands : InvalidateDisplayList::No;
-}
-
-void set_needs_repaint(Layout::Node const& node, InvalidateDisplayList should_invalidate_display_list)
-{
-    if (has_committed_box(node))
-        mark_box(node, repaint_marks(should_invalidate_display_list));
-}
-
 void request_document_repaint(DOM::Document const& document, InvalidateDisplayList should_invalidate_display_list)
 {
     BoxViewRepaintAccess::set_document_needs_repaint(const_cast<DOM::Document&>(document), should_invalidate_display_list);
-}
-
-void set_needs_repaint_in_subtree(Layout::Node const& node)
-{
-    if (!has_committed_box(node))
-        return;
-    Layout::RustFFI::FfiBoxMarks marks {};
-    marks.repaint_subtree = true;
-    mark_box(node, marks);
-}
-
-static void invalidate_propagated_text_decoration_caches(Layout::Node const& node)
-{
-    Layout::RustFFI::FfiBoxMarks marks {};
-    marks.propagated_text_decorations = true;
-    mark_box(node, marks);
-}
-
-void repaint_after_style_change(Layout::Node const& node, u32 damage)
-{
-    using namespace CSS::StyleEngineFFI;
-    auto const repaint = rust_repaint_after_style_change(damage);
-    if (repaint.display_lists != DisplayListInvalidation::No)
-        set_needs_repaint(node, static_cast<InvalidateDisplayList>(repaint.display_lists));
-    if (repaint.background_visibility_changed)
-        const_cast<DOM::Document&>(node.document()).forget_page_darkness();
-    if (repaint.propagated_text_decorations)
-        invalidate_propagated_text_decoration_caches(node);
-    if (repaint.rebuilds_stacking_contexts)
-        const_cast<DOM::Document&>(node.document()).schedule_accumulated_visual_context_update(node, DOM::Document::AccumulatedVisualContextUpdateScope::Structure);
 }
 
 CSSPixelRect bounding_client_rect(Layout::Node const& node, Layout::RustFFI::FfiViewportMapping const& viewport_mapping)

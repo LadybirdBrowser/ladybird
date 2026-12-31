@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use super::node_style::{repaint_box_after_style_change, tell_of_style_change};
+use crate::css::style::style_invalidation::StyleInvalidation;
 use crate::layout::LayoutNodeArena;
 use crate::layout::layout_node_arena::FreedSubtree;
 use crate::layout::layout_node_arena::SubtreeRemoval;
@@ -176,7 +178,7 @@ impl HostWorkDue {
     }
 
     /// Makes the host calls owed.
-    pub(crate) fn pay(self, main_thread: &MainThread) {
+    pub(crate) fn pay(self, main_thread: &mut MainThread<'_>) {
         self.box_presence.tell(main_thread);
         for call in self.calls {
             match call {
@@ -184,81 +186,24 @@ impl HostWorkDue {
                     crate::layout::layout_node_arena::tell_host_of_row_detach(main_thread, row, kind);
                 }
                 DueHostCall::Freed(freed) => freed.destroy_shells_and_invoke_callbacks(main_thread),
+                // NB: The hosts of the unit tests have no document that shows the boxes.
+                DueHostCall::ShellStyleChanged { .. } | DueHostCall::ShellStyleDamaged { .. } if cfg!(test) => {}
                 DueHostCall::ShellStyleChanged {
                     facts,
                     record,
                     payloads,
                     derived,
                     attach_resources,
-                } => tell_shell_of_style_change(main_thread, facts, record, payloads, derived, attach_resources),
+                } => tell_of_style_change(main_thread, facts, record, payloads, derived, attach_resources),
                 DueHostCall::ShellStyleDamaged { facts, damage } => {
-                    tell_shell_of_style_damage(main_thread, facts, damage);
+                    if let Some(host) = main_thread.host() {
+                        let damage = StyleInvalidation::unpack(damage);
+                        repaint_box_after_style_change(main_thread, host, facts.id, damage);
+                    }
                 }
             }
         }
     }
-}
-
-/// Tells the layout node of the row `facts` describes of its new style, if something made one.
-fn tell_shell_of_style_change(
-    main_thread: &MainThread,
-    facts: crate::layout::host_tables::ShellFacts,
-    record: u64,
-    payloads: Option<crate::layout::node_data::LayoutStyleRef>,
-    derived: bool,
-    attach_resources: bool,
-) {
-    let Some(host_tables) = main_thread.host_tables() else {
-        return;
-    };
-    let Some(callbacks) = host_tables.style_record_host.get() else {
-        return;
-    };
-    // A row owed its style resources gets its shell now: the shell is what loads them, and a shell made later by the
-    // factory would not attach them.
-    let shell = if attach_resources {
-        if facts.kind == NodeKind::Unset {
-            return;
-        }
-        std::ptr::NonNull::new(host_tables.shell_of(facts))
-    } else {
-        host_tables.shells.borrow().get(&facts.id).copied()
-    };
-    let Some(shell) = shell else {
-        return;
-    };
-    // SAFETY: The engine and shell remain live. Native style-store mutation has finished before the host can reenter
-    // Rust through its resource consumers.
-    unsafe {
-        (callbacks.shell_style_changed)(
-            callbacks.context,
-            shell.as_ptr(),
-            facts.kind,
-            record,
-            payloads.map_or(std::ptr::null(), |payloads| payloads.as_ptr()),
-            derived,
-            attach_resources,
-        );
-    };
-}
-
-/// Tells the layout node of the row `facts` describes, made now if nothing made one, what the move of the row to its
-/// style damages.
-fn tell_shell_of_style_damage(main_thread: &MainThread, facts: crate::layout::host_tables::ShellFacts, damage: u32) {
-    if facts.kind == NodeKind::Unset {
-        return;
-    }
-    let Some(host_tables) = main_thread.host_tables() else {
-        return;
-    };
-    let Some(callbacks) = host_tables.style_record_host.get() else {
-        return;
-    };
-    let Some(shell) = std::ptr::NonNull::new(host_tables.shell_of(facts)) else {
-        return;
-    };
-    // SAFETY: The engine and shell remain live, and the host has its job back.
-    unsafe { (callbacks.shell_style_damaged)(callbacks.context, shell.as_ptr(), damage) };
 }
 
 impl HostCalls<'_> {

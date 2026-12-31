@@ -707,18 +707,12 @@ public:
 
     GC::Ptr<Element const> scrolling_element() const;
 
-    enum class AccumulatedVisualContextUpdateScope : u8 {
-        Values,
-        Structure,
-    };
     void note_svg_paint_resources_changed();
     void svg_resource_element_removed();
     // Whether the DOM's SVG paint resources are as the frame being painted saw them: as they were when its layout flew,
     // for a frame that flew.
     bool svg_paint_resources_are_as_painted_frame_saw_them() const;
     void schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope);
-    void schedule_accumulated_visual_context_update(Layout::BegunRead const& read, Element&, AccumulatedVisualContextUpdateScope);
-    void schedule_accumulated_visual_context_update(Layout::Node const&, AccumulatedVisualContextUpdateScope);
 
     void schedule_scroll_container_resnap() { m_needs_scroll_container_resnap = true; }
     void cancel_scheduled_scroll_container_resnap() { m_needs_scroll_container_resnap = false; }

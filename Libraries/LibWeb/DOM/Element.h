@@ -203,8 +203,6 @@ public:
 
     void serialize_children_as_json(Layout::BegunRead const& read, JsonObjectSerializer<Utf16StringBuilder>&) const;
 
-    bool is_viewport_propagation_source() const;
-
     static bool rust_stays_at_scroll_origin(Node*);
 
     bool has_display_contents() const;

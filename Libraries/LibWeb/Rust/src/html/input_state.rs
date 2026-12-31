@@ -8,7 +8,7 @@
 //! attribute states, https://html.spec.whatwg.org/multipage/input.html
 //!
 //! An input element keeps its value and its flags in the TextControlCore of html/text_control.rs, and what applies to
-//! it in each type attribute state is ladybird_input_type_facts, which C++ reads too.
+//! it in each type attribute state is INPUT_TYPE_FACTS.
 
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::style::dom_inputs::record_element_state_changed;
@@ -75,7 +75,7 @@ use crate::stage::MainThread;
 /// The number of type attribute states of an input element, see INPUT_TYPE_STATE_*.
 pub const INPUT_TYPE_STATE_COUNT: usize = 22;
 
-// What applies to an input element in a type attribute state, as the bits of ladybird_input_type_facts.
+// What applies to an input element in a type attribute state, as the bits of INPUT_TYPE_FACTS.
 
 /// The value IDL attribute is in mode value.
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value-value
@@ -172,8 +172,7 @@ const CHECKABLE: u32 = INPUT_FACT_VALUE_MODE_DEFAULT_ON
 
 /// What applies to an input element in each type attribute state, as INPUT_FACT_* bits, by INPUT_TYPE_STATE_*.
 /// https://html.spec.whatwg.org/multipage/input.html#do-not-apply
-#[unsafe(no_mangle)]
-pub static ladybird_input_type_facts: [u32; INPUT_TYPE_STATE_COUNT] = [
+static INPUT_TYPE_FACTS: [u32; INPUT_TYPE_STATE_COUNT] = [
     // Hidden
     INPUT_FACT_VALUE_MODE_DEFAULT,
     // Text
@@ -257,7 +256,7 @@ pub(crate) fn type_state(input: NodeRef) -> u8 {
 /// What applies to an input element in the type attribute state `type_state`, as INPUT_FACT_* bits.
 #[inline(always)]
 pub(crate) fn facts(type_state: u8) -> u32 {
-    ladybird_input_type_facts[usize::from(type_state)]
+    INPUT_TYPE_FACTS[usize::from(type_state)]
 }
 
 pub(crate) fn supports_a_picker(main_thread: &MainThread<'_>, input: NodeRef) -> bool {

@@ -16,7 +16,7 @@ use crate::css::color_resolution::{
 use crate::css::computed_value_types::{
     ComputedLengthPercentageOrAuto, ComputedShadow, ComputedStyleValueHandle, TransformValues,
 };
-use crate::css::computed_value_views::{ComputedValuesView, StyleRecordGroups, resolve_calc_to_px_without_rounding};
+use crate::css::computed_value_views::{ComputedValuesView, resolve_calc_to_px_without_rounding};
 use crate::css::css_enums::{box_sizing, keyword, positioning, writing_mode};
 use crate::css::css_pixels::{
     CssPixelRect, CssPixels, FfiCssPixelRect, FfiCssPixelSize, MAX_INTEGER_VALUE, MIN_INTEGER_VALUE,
@@ -529,10 +529,9 @@ struct ResolvedValueBox<'a> {
 }
 
 pub(crate) fn node_style(host: &DocumentHost, node: NodeSlotId) -> ComputedValuesView<'_> {
-    let groups = crate::layout::shell_reads::layout_row_style(host, node);
-    assert!(!groups.is_null(), "a layout node has a style");
+    let style = crate::layout::shell_reads::layout_row_style(host, node).expect("a layout node has a style");
     // SAFETY: The style of a layout node stays live while the host reads the node.
-    ComputedValuesView::of_record_groups(unsafe { &*groups.cast::<StyleRecordGroups>() })
+    unsafe { style.view() }
 }
 
 pub(crate) fn has_committed_box(host: &DocumentHost, node: NodeSlotId) -> bool {

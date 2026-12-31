@@ -1421,7 +1421,7 @@ mod tests {
             LayoutWrite::DropSubtree { root: parent },
         );
         assert!(!written.was_attached);
-        written.host_work.pay(&crate::stage::MainThread::for_test());
+        written.host_work.pay(&mut crate::stage::MainThread::for_test());
         assert_eq!(host.with_arena_for_test(|arena| arena.live_slot_count()), 0);
     }
 

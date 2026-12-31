@@ -20,7 +20,6 @@ namespace Web::HTML {
 
 // NB: libweb_rust keeps the state of HTML elements and runs their steps, see Rust/src/html/html_element.rs.
 
-bool uses_button_layout(HTMLElement const&);
 WEB_API Utf16String get_the_text_steps(HTMLElement const&);
 
 // NB: libweb_rust calls these, see Rust/src/dom/hooks.rs.

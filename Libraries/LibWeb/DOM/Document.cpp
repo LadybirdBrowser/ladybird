@@ -451,25 +451,19 @@ Layout::NodeArena& Document::layout_node_arena()
         m_layout_node_arena->set_document({}, this);
         Layout::RustFFI::document_host_set_document(m_layout_node_arena->host(), this);
         Layout::RustFFI::document_host_set_paint_preparation_host(m_layout_node_arena->host(), paint_preparation_host_callbacks());
-        Layout::RustFFI::FfiStyleRecordHostCallbacks style_record_host_callbacks {
-            .context = this,
-            .shell_style_changed = [](void*, void* shell, Layout::RustFFI::NodeKind kind, u64 record, CSS::ComputedValuesFFI::StyleRecordGroups const* payloads, bool derived, bool attach_resources) { as<Layout::NodeWithStyle>(*static_cast<Layout::Node*>(shell)).refresh_style_from_arena(kind, CSS::StyleRecordID { record }, payloads, derived, attach_resources); },
-            .shell_style_damaged = [](void*, void* shell, u32 damage) { Painting::repaint_after_style_change(*static_cast<Layout::Node*>(shell), damage); },
-        };
-        Layout::RustFFI::document_host_set_style_record_host_callbacks(m_layout_node_arena->host(), style_record_host_callbacks);
         m_layout_node_arena->start_reporting_box_presence({});
         Layout::RustFFI::document_host_set_shell_factory(m_layout_node_arena->host(), this, [](void* context, Compositing::RustFFI::NodeSlotId slot, Layout::RustFFI::NodeKind kind) {
             auto& document = *static_cast<Document*>(context);
             switch (kind) {
             case Layout::RustFFI::NodeKind::TextNode:
             case Layout::RustFFI::NodeKind::GeneratedTextNode:
-                Layout::allocate_layout_node<Layout::Node>(document, Layout::BindToPreparedArenaSlot::Yes, slot, kind);
+                Layout::allocate_layout_node<Layout::Node>(document, Layout::BindToPreparedArenaSlot::Yes, slot);
                 return;
             case Layout::RustFFI::NodeKind::Unset:
             case Layout::RustFFI::NodeKind::Node:
                 VERIFY_NOT_REACHED();
             default:
-                Layout::allocate_layout_node<Layout::NodeWithStyle>(document, Layout::BindToPreparedArenaSlot::Yes, slot, kind);
+                Layout::allocate_layout_node<Layout::NodeWithStyle>(document, Layout::BindToPreparedArenaSlot::Yes, slot);
                 return;
             }
         });
@@ -2221,11 +2215,6 @@ void RustFFI::web_svg_resource_element_removed(Node* document)
     as<Document>(*document).svg_resource_element_removed();
 }
 
-void RustFFI::web_svg_schedule_clip_update(Layout::BegunRead const* read, Node* element)
-{
-    element->document().schedule_accumulated_visual_context_update(*read, as<Element>(*element), Document::AccumulatedVisualContextUpdateScope::Structure);
-}
-
 bool Document::svg_paint_resources_are_as_painted_frame_saw_them() const
 {
     return !m_reads_layout_as_it_flew || m_svg_paint_resource_changes == m_svg_paint_resource_changes_when_layout_flew;
@@ -2236,27 +2225,6 @@ void Document::schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI:
     if (m_layout_node_arena)
         Layout::RustFFI::render_state_visual_context_request_full_rebuild(m_layout_node_arena->host(), scope);
     set_needs_repaint(InvalidateDisplayList::No);
-}
-
-void Document::schedule_accumulated_visual_context_update(Layout::Node const& layout_node, AccumulatedVisualContextUpdateScope scope)
-{
-    if (!Painting::has_committed_box(layout_node))
-        return;
-    Layout::RustFFI::render_state_note_visual_context_style_change(
-        layout_node_arena().host(),
-        Painting::committed_row_slot(layout_node),
-        scope == AccumulatedVisualContextUpdateScope::Structure);
-    set_needs_repaint(InvalidateDisplayList::No);
-}
-
-void Document::schedule_accumulated_visual_context_update(Layout::BegunRead const& read, Element& element, AccumulatedVisualContextUpdateScope scope)
-{
-    if (auto* layout_node = element.unsafe_layout_node(read))
-        schedule_accumulated_visual_context_update(*layout_node, scope);
-    element.for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element) {
-        if (auto* pseudo_element_layout_node = element.pseudo_element_unsafe_layout_node(read, pseudo_element))
-            schedule_accumulated_visual_context_update(*pseudo_element_layout_node, scope);
-    });
 }
 
 Vector<Compositing::RustFFI::NodeSlotId> Document::collect_scroll_snap_containers(Layout::BegunRead const& read)

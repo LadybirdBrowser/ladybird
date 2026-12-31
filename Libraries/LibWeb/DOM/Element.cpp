@@ -317,35 +317,6 @@ bool Element::has_attribute(Utf16FlyString const& name) const
     return find_attribute_index(name).has_value();
 }
 
-// https://drafts.csswg.org/css-overflow-3/#overflow-propagation
-// https://drafts.csswg.org/css-writing-modes-4/#principal-flow
-// The root element and, for an html root, its first body child are the elements whose overflow, writing mode, and
-// direction every full layout pass reads for viewport propagation.
-bool Element::is_viewport_propagation_source() const
-{
-    auto const* document_element = document().document_element();
-    if (!document_element)
-        return false;
-    if (this == document_element)
-        return true;
-    return document_element->is_html_html_element()
-        && document_element->first_child_of_type<HTML::HTMLBodyElement>() == this;
-}
-
-// Repaints the box of `layout_node` as a style change with `damage` asks. The render side repainted a box it
-// installed the record of itself, which leaves the document to record its display list again.
-static void repaint_layout_node_after_style_change(Layout::NodeWithStyle const& layout_node, u32 damage)
-{
-    if (Layout::style_record_installed_by_render_state(layout_node, layout_node.style_record_identity())) {
-        auto display_lists = CSS::StyleEngineFFI::rust_repaint_after_style_change(damage).display_lists;
-        if (display_lists != CSS::StyleEngineFFI::DisplayListInvalidation::No)
-            Painting::request_document_repaint(layout_node.document(), static_cast<InvalidateDisplayList>(display_lists));
-        return;
-    }
-    if (Painting::has_committed_box(layout_node))
-        Painting::repaint_after_style_change(layout_node, damage);
-}
-
 u64 Element::animation_style_generation() const
 {
     return RustFFI::rust_dom_element_animation_style_generation(this);
@@ -400,58 +371,6 @@ HTML::TaskID Element::queue_an_element_task(HTML::Task::Source source, GC::Ref<G
 bool RustFFI::web_dom_element_is_subject_to_content_security_policies(Node* element)
 {
     return !element->document().relevant_settings_object().policy_container()->csp_list.policies().is_empty();
-}
-
-static Optional<CSS::PseudoElement> pseudo_element_from_rust(u8 pseudo_element)
-{
-    if (pseudo_element == NumericLimits<u8>::max())
-        return {};
-    return static_cast<CSS::PseudoElement>(pseudo_element);
-}
-
-static Layout::NodeWithStyle* unsafe_layout_node_from_rust(Node& node, u8 pseudo_element, Layout::BegunRead const& read)
-{
-    auto& element = as<Element>(node);
-    if (auto pseudo_element_type = pseudo_element_from_rust(pseudo_element); pseudo_element_type.has_value())
-        return element.pseudo_element_unsafe_layout_node(read, *pseudo_element_type);
-    return element.unsafe_layout_node(read);
-}
-
-void RustFFI::web_dom_layout_node_take_installed_style(Node* node, u8 pseudo_element, Layout::BegunRead const* read)
-{
-    auto& element = as<Element>(*node);
-    if (auto* layout_node = unsafe_layout_node_from_rust(element, pseudo_element, *read))
-        layout_node->set_style_record_identity(element.installed_style(pseudo_element_from_rust(pseudo_element)), element);
-}
-
-void RustFFI::web_dom_layout_node_pin_style_record(Node* node, u8 pseudo_element, Layout::BegunRead const* read)
-{
-    if (auto* layout_node = unsafe_layout_node_from_rust(*node, pseudo_element, *read))
-        layout_node->pin_style_record_for_cxx_consumers();
-}
-
-void RustFFI::web_dom_layout_node_apply_style(Node* node, u8 pseudo_element, Layout::BegunRead const* read, u32 damage)
-{
-    auto& element = as<Element>(*node);
-    if (auto* layout_node = unsafe_layout_node_from_rust(element, pseudo_element, *read)) {
-        layout_node->apply_style(element.installed_style(pseudo_element_from_rust(pseudo_element)));
-        repaint_layout_node_after_style_change(*layout_node, damage);
-    }
-}
-
-void RustFFI::web_dom_layout_node_attach_style_resources(Node* node, u8 pseudo_element, Layout::BegunRead const* read)
-{
-    if (auto* layout_node = unsafe_layout_node_from_rust(*node, pseudo_element, *read))
-        layout_node->attach_style_resources();
-}
-
-bool RustFFI::web_dom_repaint_committed_box_subtree(Node* node, Layout::BegunRead const* read)
-{
-    auto* layout_node = node->unsafe_layout_node(*read);
-    if (!layout_node || !Painting::has_committed_box(*layout_node))
-        return false;
-    Painting::set_needs_repaint_in_subtree(*layout_node);
-    return true;
 }
 
 void RustFFI::web_dom_document_did_change_timeline_declarations(Node* document)

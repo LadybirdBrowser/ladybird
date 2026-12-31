@@ -112,28 +112,17 @@ pub(crate) fn render_state_node_is_live(
     live_row(host, read, id).is_some()
 }
 
-/// The style record the render side installed in the box `node` ahead of the host with the style update the host
-/// took last, which the box's layout node adopts without publishing it again, or 0 where it installed none.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_installed_style_record(host: &DocumentHost, node: NodeSlotId) -> u64 {
-    host.render_state_installed_box_record(node).unwrap_or(0)
-}
-
 /// The anonymous rows below the row inherit its style again, which their layout nodes hear of once the host has its next
 /// job back. A table box, which `is_table_box` says the row's style makes it, may itself take a record the arena derives
 /// as its wrapper inherits its style again, which its layout node hears of before it reads its style again.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_reinherit_anonymous_descendants(
+pub(crate) fn render_state_reinherit_anonymous_descendants(
+    _: &mut MainThread<'_>,
     host: &DocumentHost,
     node: NodeSlotId,
     is_table_box: bool,
 ) {
     if is_table_box {
-        // SAFETY: Guaranteed by the caller.
+        // SAFETY: The caller shows that it is on the main thread.
         unsafe { write_and_pay(host, node_read(), LayoutWrite::ReinheritAnonymousDescendants { node }) };
         return;
     }
@@ -160,13 +149,8 @@ pub(crate) fn render_state_refresh_line_and_letter_styles(host: &DocumentHost) {
 
 /// The viewport and the boxes of the root element and its body take the styles viewport propagation gives them, which
 /// their layout nodes hear of before the host goes on.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_propagate_root_styles_to_viewport(host: &DocumentHost) {
-    // SAFETY: Guaranteed by the caller.
+pub(crate) fn render_state_propagate_root_styles_to_viewport(_: &mut MainThread<'_>, host: &DocumentHost) {
+    // SAFETY: The caller shows that it is on the main thread.
     unsafe { write_and_pay(host, node_read(), LayoutWrite::PropagateRootStylesToViewport) };
 }
 
@@ -179,8 +163,8 @@ pub unsafe extern "C" fn render_state_propagate_root_styles_to_viewport(host: &D
 unsafe fn write_and_pay(host: &DocumentHost, wait: impl crate::render_state::RenderWait, write: LayoutWrite) -> bool {
     let written = crate::layout::layout_changes::write(wait, host, write);
     // SAFETY: Guaranteed by the entry point's contract.
-    let main_thread = unsafe { main_thread(host) };
-    written.host_work.pay(&main_thread);
+    let mut main_thread = unsafe { main_thread(host) };
+    written.host_work.pay(&mut main_thread);
     written.was_attached
 }
 

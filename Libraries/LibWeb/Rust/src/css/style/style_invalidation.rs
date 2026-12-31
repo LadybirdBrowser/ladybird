@@ -6,6 +6,7 @@
 
 use super::bridge::{ElementBoxKind, FfiAnimationInvalidation, FfiStyleInvalidationField, element_adjustment_fact};
 use super::computed::{ENGINE_INHERITED_GROUP_COUNT, StyleRecordView, ViewLonghands};
+use super::reaction_application::DisplayListInvalidation;
 use super::{RetainedState, StyleNodeID};
 use crate::css::animated_overlay::{AnimatedOverlay, overlay_wins};
 use crate::css::computed_value_types::{ComputedFilter, SVG_PAINT_NONE};
@@ -110,6 +111,15 @@ impl StyleInvalidation {
 
     pub(crate) fn needs_repaint(self) -> bool {
         self.level >= INVALIDATION_REPAINT || self.rebuild_stacking_context
+    }
+
+    /// The display lists that go stale.
+    pub(crate) fn display_list_invalidation(self) -> DisplayListInvalidation {
+        match self.needs_repaint() {
+            false => DisplayListInvalidation::No,
+            true if self.invalidates_hit_test_display_list() => DisplayListInvalidation::PaintCommandsAndHitTestList,
+            true => DisplayListInvalidation::PaintCommands,
+        }
     }
 
     pub(crate) fn needs_relayout(self) -> bool {

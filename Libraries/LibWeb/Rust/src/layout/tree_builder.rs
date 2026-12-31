@@ -6,7 +6,6 @@
 
 use super::*;
 
-use crate::css::computed_value_views::StyleRecordGroups;
 use crate::css::css_enums::{content_visibility, white_space_collapse};
 use crate::css::style::RecordDemand;
 use crate::css::style::RetainedState;
@@ -1209,9 +1208,7 @@ pub(crate) fn node_kind_is_node_with_style(kind: NodeKind) -> bool {
 
 /// What the style that layout derived for a box, if any, was derived for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
-pub enum DerivedBoxStyle {
+pub(crate) enum DerivedBoxStyle {
     None,
     OfElement,
     OfReplacedElement,
@@ -1222,18 +1219,14 @@ pub enum DerivedBoxStyle {
 /// published. A box can't show a display that generates no box. And a box whose kind its display decided can't show a
 /// display that asks for another kind of box. The layout tree update that the display change marks replaces or removes
 /// such a box, and until then it keeps the style it was built for.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_box_can_show_style(
+pub(crate) fn box_can_show_style(
     kind: NodeKind,
     derived_style: DerivedBoxStyle,
-    shown: Option<&StyleRecordGroups>,
-    style: Option<&StyleRecordGroups>,
+    shown: ComputedValuesView<'_>,
+    style: ComputedValuesView<'_>,
 ) -> bool {
-    let (Some(shown), Some(style)) = (shown, style) else {
-        return true;
-    };
-    let shown = ComputedValuesView::of_record_groups(shown).display();
-    let mut display = ComputedValuesView::of_record_groups(style).display();
+    let shown = shown.display();
+    let mut display = style.display();
     let generates_box = match kind {
         NodeKind::SVGMarkerBox => true,
         _ if display.is_contents() => shown.is_contents() || derived_style == DerivedBoxStyle::OfPseudoElement,
@@ -2268,7 +2261,7 @@ mod tests {
         arena.bind_row(before_box);
         arena.set_node_flag(parent, NodeFlag::ChildrenAreInline, true);
 
-        let main_thread = MainThread::for_test();
+        let mut main_thread = MainThread::for_test();
         let work = crate::layout::tree_mutation::OwedHostWork::default();
         arena.queue_box_presence();
         let mut host = super::TreeBuilderHost {
@@ -2276,7 +2269,7 @@ mod tests {
             work: &work,
         };
         assert!(!host.clear_stale_layout_node(element, None));
-        work.resolve(&mut arena).pay(&main_thread);
+        work.resolve(&mut arena).pay(&mut main_thread);
 
         assert!(!arena.slot_is_live(element_box));
         assert!(!arena.slot_is_live(before_box));

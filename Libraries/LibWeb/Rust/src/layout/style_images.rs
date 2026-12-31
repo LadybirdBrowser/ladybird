@@ -12,7 +12,6 @@
 //! or not it names an image resource.
 
 use crate::dom::document::device_pixels_per_css_pixel_for_style;
-use crate::dom::entry_node::{EntryHost, LentNode};
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
 use core::cell::{OnceCell, RefCell};
@@ -24,7 +23,7 @@ use smallvec::{SmallVec, smallvec};
 use super::node_data::{NodeKind, NodeSlotId};
 use super::update_layout::document_of;
 use crate::css::absolutize::number_from_value;
-use crate::css::computed_value_views::{ComputedValuesView, StyleRecordGroups};
+use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_pixels::{CssPixelSize, CssPixels};
 use crate::css::style::reaction_application::{self, DisplayListInvalidation};
 use crate::css::style_value::{StyleValueData, image_set_select_option};
@@ -322,27 +321,6 @@ impl ImageClient for StyleImages {
             );
         }
     }
-}
-
-/// [`attach_style_resources`] for C++.
-///
-/// # Safety
-///
-/// `style` must be null or the live style of the box.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn layout_attach_style_resources(
-    host: EntryHost<'_>,
-    slot: NodeSlotId,
-    kind: NodeKind,
-    style: Option<&StyleRecordGroups>,
-    node: Option<&LentNode>,
-    generator: Option<&LentNode>,
-) {
-    let (mut main_thread, host) = host.enter();
-    let style = style.map(ComputedValuesView::of_record_groups);
-    let node = node.map(|node| node.hold(&main_thread));
-    let generator = generator.map(|generator| generator.hold(&main_thread));
-    attach_style_resources(&mut main_thread, host, slot, kind, style, node, generator);
 }
 
 /// Attaches the image resources that `style`, the style of the box `slot` of `kind`, asks for, and has the box paint

@@ -945,12 +945,7 @@ bool web_page_show_image_cursor(DOM::Document* document, CSS::ComputedValuesFFI:
     auto const* painted_for = as_if<Layout::NodeWithStyle>(arena.node_if_live(read, painted_for_slot));
     auto const& layout_node = painted_for ? *painted_for : *owner->parent();
 
-    RefPtr<CSS::CursorStyleValue const> cursor_style_value;
-    if (owner && index < owner->cursor_style_values().size())
-        cursor_style_value = owner->cursor_style_values()[index];
-    if (!cursor_style_value)
-        cursor_style_value = CSS::ComputedValues::InheritedUIValues::cursor_style_value(*cursor);
-    VERIFY(cursor_style_value);
+    auto cursor_style_value = owner ? owner->cursor_style_value(index, *cursor) : CSS::ComputedValues::InheritedUIValues::cursor_style_value(*cursor).release_nonnull();
     auto image = Layout::RustFFI::layout_style_cursor_image(arena.host(), owner_slot, index, cursor_style_value->value().data());
     auto image_cursor = cursor_style_value->make_image_cursor(layout_node, image);
     if (!image_cursor.has_value())

@@ -15,8 +15,9 @@ use super::formatting_context::{LayoutStageFacts, lay_out_boundaries, lay_out_ro
 use super::generated_image::attach_generated_image;
 use super::layout_changes::{LayoutChange, LayoutWrite};
 use super::layout_node_arena::{OwedImageResources, sync_enrolled_content_for_layout};
-use super::node_data::{NodeFlag, NodeKind, NodeSlotId};
+use super::node_data::NodeSlotId;
 use super::node_facts;
+use super::node_style::NodesOfBox;
 use super::partial_relayout::FfiPartialRelayoutHostFacts;
 use super::row_reads::RowIdentities;
 use super::style_images::attach_style_resources;
@@ -330,19 +331,17 @@ fn attach_owed_image_resources(main_thread: &mut MainThread, host: &DocumentHost
         if owed.owns_provider() {
             host.queue_change(ArenaChange::Layout(LayoutChange::HandOverOwnedProvider { node: row }));
         }
-        let node_of = |style_node| host.engine_memo().style_nodes.node(style_node);
-        let styled_node = identities.style_node(row).and_then(node_of);
-        let is_anonymous = identities.identity_flags(row) & NodeFlag::Anonymous as u32 != 0;
-        let node = match facts.kind {
-            _ if is_anonymous => None,
-            // The viewport stands for the document, which has no StyleNodeID there.
-            NodeKind::Viewport => Some(document),
-            _ => styled_node,
-        };
+        let NodesOfBox {
+            is_anonymous,
+            node,
+            generator,
+        } = NodesOfBox::of(host, &identities, facts);
         // A box is no longer owed them where the node it stands for left the tree since, nor where the generator of a
         // generated image box went away. The box goes with the next build.
         let is_still_owed = match owed {
-            OwedImageResources::GeneratedImage { generator, .. } => node_of(generator).is_some(),
+            OwedImageResources::GeneratedImage { generator, .. } => {
+                host.engine_memo().style_nodes.node(generator).is_some()
+            }
             OwedImageResources::StyleResources { .. } => is_anonymous || node.is_some(),
         };
         if !is_still_owed {
@@ -359,7 +358,6 @@ fn attach_owed_image_resources(main_thread: &mut MainThread, host: &DocumentHost
         let styles = host.row_styles_of(row, read);
         // SAFETY: The box's style outlives the host's reads of the update.
         let style = styles.style(row).map(|style| unsafe { style.view() });
-        let generator = styled_node.filter(|_| identities.generated_for(row) != 0);
         attach_style_resources(main_thread, host, row, facts.kind, style, node, generator);
     }
 }

@@ -20,15 +20,6 @@ namespace Web::HTML {
 
 // NB: libweb_rust runs the steps of HTML elements, see Rust/src/html/html_element.rs.
 
-// https://html.spec.whatwg.org/multipage/rendering.html#button-layout
-// https://html.spec.whatwg.org/multipage/rendering.html#the-button-element-2:button-layout-2
-bool uses_button_layout(HTMLElement const& element)
-{
-    if (auto const* input = as_if<HTMLInputElement>(element))
-        return input_has_type_fact(*input, DOM::RustFFI::INPUT_FACT_USES_BUTTON_LAYOUT);
-    return element.is_html_button_element();
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#get-the-text-steps
 Utf16String get_the_text_steps(HTMLElement const& element)
 {

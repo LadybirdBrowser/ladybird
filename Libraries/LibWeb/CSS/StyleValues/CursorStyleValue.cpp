@@ -33,12 +33,18 @@ Optional<Gfx::ImageCursor> CursorStyleValue::make_image_cursor(Layout::NodeWithS
     auto current_color = layout_node.color();
     auto const current_color_scheme = document.page().preferred_color_scheme();
 
+    Gfx::IntSize const size { image.width, image.height };
+    if (m_cached_image_data.ptr() != decoded_image_data || m_cached_gradient != image.gradient || (m_cached_bitmap.has_value() && m_cached_bitmap->bitmap()->size() != size)) {
+        m_cached_image_data = decoded_image_data.ptr();
+        m_cached_gradient = image.gradient;
+        m_cached_bitmap.clear();
+        m_cached_bitmap_color.clear();
+    }
+
     // Create a bitmap if needed.
-    // The cursor size for a given image never changes. It's based either on the image itself, or our default size,
-    // neither of which is affected by what layout node it's for.
     if (!m_cached_bitmap.has_value()) {
         // FIXME: Ask the OS for the default size, and how do we determine what cursor sizes the OS allows?
-        auto maybe_bitmap = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { image.width, image.height });
+        auto maybe_bitmap = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, size);
         if (maybe_bitmap.is_error()) {
             dbgln("Failed to create cursor bitmap: {}", maybe_bitmap.error());
             return {};

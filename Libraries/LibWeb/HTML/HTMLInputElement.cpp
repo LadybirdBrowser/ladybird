@@ -28,15 +28,6 @@
 
 namespace Web::HTML {
 
-// NB: libweb_rust keeps what applies to an input element in each of its type attribute states, see
-//     Rust/src/html/input_state.rs.
-extern "C" Array<u32, DOM::RustFFI::INPUT_TYPE_STATE_COUNT> const ladybird_input_type_facts;
-
-bool input_has_type_fact(HTMLInputElement const& input, u32 fact)
-{
-    return ladybird_input_type_facts.data()[to_underlying(input_type_state(input))] & fact;
-}
-
 // NB: libweb_rust updates the selection, see Rust/src/html/file_input.rs.
 void input_did_select_files(HTMLInputElement& input, Span<SelectedFile> selected_files, MultipleHandling multiple_handling)
 {

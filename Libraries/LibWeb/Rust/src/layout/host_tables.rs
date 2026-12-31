@@ -11,8 +11,9 @@
 
 use super::LayoutNodeArena;
 use super::generated_image::GeneratedImage;
-use super::layout_node_arena::{FfiStyleRecordHostCallbacks, ShellFactory};
+use super::layout_node_arena::ShellFactory;
 use super::node_data::{NodeKind, NodeSlotId};
+use super::node_style::ShownStyle;
 use super::style_images::StyleImages;
 use crate::css::style::fast_hash::{FastMap as HashMap, FastSet as HashSet};
 use crate::dom::entry_node::EntryNode;
@@ -37,7 +38,6 @@ pub(crate) struct HostTables {
     pub(super) document: Cell<Option<NodeRef>>,
     /// Makes the shell of an anonymous row the first time something asks for it.
     pub(super) shell_factory: Cell<Option<ShellFactory>>,
-    pub(super) style_record_host: Cell<Option<FfiStyleRecordHostCallbacks>>,
     /// What the overflow pass tells the document once it has settled a box's scroll offset.
     pub(crate) geometry_host: Cell<Option<FfiGeometryHostCallbacks>>,
     /// What preparing the paint and hit testing properties asks of the document, and tells it.
@@ -54,6 +54,8 @@ pub(crate) struct HostTables {
     /// not name. A row is keyed with its generation, so a slot restamped before the layout node of
     /// the row it replaced is destroyed holds both apart.
     pub(crate) shells: RefCell<HashMap<NodeSlotId, NonNull<c_void>>>,
+    /// The style each box shows that the main thread gave a style, or asked for the style of.
+    pub(super) shown_styles: RefCell<HashMap<NodeSlotId, ShownStyle>>,
     /// Whether the document runs a layout update, which it does one at a time.
     pub(crate) update_layout_running: Cell<bool>,
     /// Whether the host gave the rows search text highlights that it has not cleared since.
@@ -108,7 +110,6 @@ impl HostTables {
     pub(super) fn clear_callbacks(&self) {
         self.document.set(None);
         self.shell_factory.set(None);
-        self.style_record_host.set(None);
         self.geometry_host.set(None);
         self.paint_preparation_host.set(None);
     }
@@ -271,7 +272,7 @@ mod tests {
 
         let host = crate::render_state::DocumentHost::for_test();
         let host_tables = host.host_tables();
-        let main_thread = MainThread::for_test_with_host(&host);
+        let mut main_thread = MainThread::for_test_with_host(&host);
         let mut arena = LayoutNodeArena::new();
         arena.queue_box_presence();
         let work = OwedHostWork::default();
@@ -290,7 +291,7 @@ mod tests {
         // The walk can ask for the new row's layout node before the old one is destroyed.
         host_tables.attach_shell(reused, object(16));
 
-        work.resolve(&mut arena).pay(&main_thread);
+        work.resolve(&mut arena).pay(&mut main_thread);
         assert_eq!(
             host_tables.shells.borrow().get(&reused).map(|shell| shell.as_ptr()),
             Some(object(16))

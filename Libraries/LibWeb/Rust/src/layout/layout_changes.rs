@@ -760,8 +760,7 @@ pub(crate) fn set_math_attribute_facts(host: &DocumentHost, element: StyleNodeID
     );
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_node_flag(host: &DocumentHost, node: NodeSlotId, flag: NodeFlag, value: bool) {
+pub(crate) fn render_state_set_node_flag(host: &DocumentHost, node: NodeSlotId, flag: NodeFlag, value: bool) {
     queue(host, LayoutChange::SetNodeFlag { node, flag, value });
 }
 
@@ -794,7 +793,7 @@ mod tests {
             .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
         LayoutChange::SetNeedsLayoutUpdate { node: freed }
             .apply_owing(&mut arena)
-            .pay(&crate::stage::MainThread::for_test());
+            .pay(&mut crate::stage::MainThread::for_test());
         assert!(!arena.slot_is_live(freed));
     }
 
@@ -807,7 +806,7 @@ mod tests {
         assert!(!arena.node_needs_layout_update(node));
         LayoutChange::SetNeedsLayoutUpdate { node }
             .apply_owing(&mut arena)
-            .pay(&crate::stage::MainThread::for_test());
+            .pay(&mut crate::stage::MainThread::for_test());
         assert!(arena.node_needs_layout_update(node));
         arena
             .free_subtree(node)
@@ -823,10 +822,10 @@ mod tests {
         let written = LayoutWrite::DropSubtree { root: child }.apply(&mut arena);
         assert!(written.was_attached);
         assert!(!arena.slot_is_live(child));
-        written.host_work.pay(&crate::stage::MainThread::for_test());
+        written.host_work.pay(&mut crate::stage::MainThread::for_test());
         let written = LayoutWrite::DropSubtree { root: parent }.apply(&mut arena);
         assert!(!written.was_attached);
-        written.host_work.pay(&crate::stage::MainThread::for_test());
+        written.host_work.pay(&mut crate::stage::MainThread::for_test());
         assert_eq!(arena.live_slot_count(), 0);
     }
 }
