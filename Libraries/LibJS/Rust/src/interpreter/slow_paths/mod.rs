@@ -175,8 +175,8 @@ pub(crate) fn helper_single_digit_string(vm: u64, digit: u64) -> u64 {
     crate::runtime::number_prototype::NumberPrototype::single_digit_string(vm_from_helper_argument(vm), digit as u32).0
 }
 
-pub(crate) fn helper_single_ascii_character_string(vm: u64, encoded_value: u64) -> u64 {
-    operators::helper_single_ascii_character_string(vm_from_helper_argument(vm), encoded_value)
+pub(crate) fn helper_single_latin1_character_string(vm: u64, encoded_value: u64) -> u64 {
+    operators::helper_single_latin1_character_string(vm_from_helper_argument(vm), encoded_value)
 }
 
 /// Apply the first cache entry's shape transition. The interpreter already matched the object's

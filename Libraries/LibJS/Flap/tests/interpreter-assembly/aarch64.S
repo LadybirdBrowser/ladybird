@@ -5166,10 +5166,10 @@ asm_handler_GetByValue:
     add x1, x2, #1
     ldrb w1, [x1, x0]
 .Lasm_GetByValue.ssa_block_40:
-    cmp x1, #128
+    cmp x1, #256
     b.hs .Lasm_GetByValue.ssa_block_1
     mov x0, x20
-    bl CSYM(asm_helper_single_ascii_character_string)
+    bl CSYM(asm_helper_single_latin1_character_string)
     mov w9, #65530
     cmp x9, x0, lsr #48
     b.ne .Lasm_GetByValue.assert_predicate_failure_233

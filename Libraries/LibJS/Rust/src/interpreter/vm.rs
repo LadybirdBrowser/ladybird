@@ -513,7 +513,7 @@ pub const KEY_CONCATENATION_CACHE_SIZE: usize = 256;
 pub const FLY_STRING_CACHE_SIZE: usize = 1024;
 pub const NUMERIC_STRING_CACHE_SIZE: usize = 1000;
 pub const LARGE_NUMERIC_STRING_CACHE_SIZE: usize = 1024;
-const SINGLE_ASCII_CHARACTER_STRING_COUNT: usize = 128;
+const SINGLE_LATIN1_CHARACTER_STRING_COUNT: usize = 256;
 
 /// Remembers the property key of a string that is not stored as a fly string.
 #[derive(Default)]
@@ -689,7 +689,7 @@ pub struct Vm {
     empty_realm: OnceCell<Gc<Realm>>,
     error_data_cell_without_frames: OnceCell<Gc<ErrorDataCell>>,
     cached_strings: OnceCell<CachedStrings>,
-    single_ascii_character_strings: OnceCell<[Gc<PrimitiveString>; SINGLE_ASCII_CHARACTER_STRING_COUNT]>,
+    single_latin1_character_strings: OnceCell<[Gc<PrimitiveString>; SINGLE_LATIN1_CHARACTER_STRING_COUNT]>,
     well_known_symbols: OnceCell<WellKnownSymbols>,
     /// What unwinds script after an interrupt (see request_interrupt()). Nothing can allocate it at that point, and
     /// script never gets to see it.
@@ -892,7 +892,7 @@ impl Vm {
             empty_realm: OnceCell::new(),
             error_data_cell_without_frames: OnceCell::new(),
             cached_strings: OnceCell::new(),
-            single_ascii_character_strings: OnceCell::new(),
+            single_latin1_character_strings: OnceCell::new(),
             well_known_symbols: OnceCell::new(),
             interrupt_exception: OnceCell::new(),
             global_symbol_registry: OnceCell::new(),
@@ -984,26 +984,23 @@ impl Vm {
     }
 
     fn allocate_preallocated_strings_and_symbols(&self) {
-        // NB: The empty and single ASCII character strings are interned without being in the table of interned
+        // NB: The empty and single Latin-1 character strings are interned without being in the table of interned
         //     strings, since every way to create one of them returns these.
-        let allocate_interned_string = |string: &str| {
-            let string = self
-                .heap()
-                .allocate(|_| PrimitiveString::new(Utf16String::from_utf8(string)));
+        let allocate_interned_string = |string: Utf16String| {
+            let string = self.heap().allocate(|_| PrimitiveString::new(string));
             string.set_interned();
             string
         };
 
-        let _ = self.empty_string.set(allocate_interned_string(""));
+        let _ = self.empty_string.set(allocate_interned_string(Utf16String::default()));
         let _ = self
             .error_data_cell_without_frames
             .set(ErrorDataCell::without_frames(self));
 
         let _ = self
-            .single_ascii_character_strings
+            .single_latin1_character_strings
             .set(core::array::from_fn(|character| {
-                let character = [character as u8];
-                allocate_interned_string(core::str::from_utf8(&character).expect("ASCII is UTF-8"))
+                allocate_interned_string(Utf16String::from_latin1(&[character as u8]))
             }));
 
         let create_interned = |string: &str| PrimitiveString::create_interned(self, &Utf16FlyString::from_utf8(string));
@@ -1526,7 +1523,7 @@ impl Vm {
         self.empty_string.trace(visitor);
         self.empty_realm.trace(visitor);
         self.error_data_cell_without_frames.trace(visitor);
-        self.single_ascii_character_strings.trace(visitor);
+        self.single_latin1_character_strings.trace(visitor);
         self.json_parse_cache.trace(visitor);
         self.json_stringify_cache.trace(visitor);
         self.cached_strings.trace(visitor);
@@ -2545,18 +2542,17 @@ impl Vm {
         *self.empty_realm.get_or_init(|| Realm::create_empty(self))
     }
 
-    pub fn single_ascii_character_string(&self, character: u8) -> Gc<PrimitiveString> {
-        assert!(character < 0x80);
-        self.single_ascii_character_strings
+    pub fn single_latin1_character_string(&self, character: u8) -> Gc<PrimitiveString> {
+        self.single_latin1_character_strings
             .get()
-            .expect("the VM allocates the single ASCII character strings")[usize::from(character)]
+            .expect("the VM allocates the single Latin-1 character strings")[usize::from(character)]
     }
 
-    /// The address of the strings of the ASCII characters, indexed by character, for JIT code.
-    pub fn single_ascii_character_strings_address(&self) -> u64 {
-        self.single_ascii_character_strings
+    /// The address of the strings of the Latin-1 characters, indexed by character, for JIT code.
+    pub fn single_latin1_character_strings_address(&self) -> u64 {
+        self.single_latin1_character_strings
             .get()
-            .expect("the VM allocates the single ASCII character strings")
+            .expect("the VM allocates the single Latin-1 character strings")
             .as_ptr()
             .expose_provenance() as u64
     }

@@ -297,7 +297,7 @@ impl NumberPrototype {
 
     pub(crate) fn single_digit_string(vm: &Vm, digit: u32) -> Value {
         let character = number_prototype_algorithms::DIGITS[digit as usize];
-        Value::from_string(vm.single_ascii_character_string(character))
+        Value::from_string(vm.single_latin1_character_string(character))
     }
 
     // 21.1.3.7 Number.prototype.valueOf ( ), https://tc39.es/ecma262/#sec-number.prototype.valueof

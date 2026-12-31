@@ -444,6 +444,6 @@ pub fn helper_strictly_equals(encoded_lhs: u64, encoded_rhs: u64) -> u64 {
     u64::from(strictly_equals(lhs, rhs))
 }
 
-pub fn helper_single_ascii_character_string(vm: &Vm, encoded_value: u64) -> u64 {
-    Value::from_string(vm.single_ascii_character_string(encoded_value as u8)).0
+pub fn helper_single_latin1_character_string(vm: &Vm, encoded_value: u64) -> u64 {
+    Value::from_string(vm.single_latin1_character_string(encoded_value as u8)).0
 }

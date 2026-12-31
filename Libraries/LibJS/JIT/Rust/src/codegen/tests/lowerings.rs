@@ -1349,7 +1349,7 @@ fn fake_object_layout() -> RuntimeLayout {
         utf16_string_data_flags: 16,
         utf16_string_data_has_utf16_storage: 1,
         utf16_string_data_storage: 24,
-        single_ascii_character_strings: 0,
+        single_latin1_character_strings: 0,
         function_object_builtin: 15,
         empty_string: 0,
         typeof_strings: crate::snapshot::TypeofStrings::default(),
@@ -3885,8 +3885,8 @@ fn fake_string_data(units: &[u16], wide: bool) -> u64 {
 
 #[test]
 fn get_by_value_of_string_characters() {
-    // Fake strings of the ASCII characters, at their cell addresses.
-    let characters: &'static [u64; 128] = Box::leak(Box::new(core::array::from_fn(|character| {
+    // Fake strings of the Latin-1 characters, at their cell addresses.
+    let characters: &'static [u64; 256] = Box::leak(Box::new(core::array::from_fn(|character| {
         0x10_0000 + 64 * character as u64
     })));
     let get = |base: u64, index: u64| {
@@ -3894,7 +3894,7 @@ fn get_by_value_of_string_characters() {
         let (result, _) = run_program_with_snapshot(
             &program,
             &[base, index],
-            |snapshot| snapshot.runtime.layout.single_ascii_character_strings = characters.as_ptr() as u64,
+            |snapshot| snapshot.runtime.layout.single_latin1_character_strings = characters.as_ptr() as u64,
             |_| {},
         );
         assert_eq!(result.status, RETURNED);
@@ -3927,8 +3927,14 @@ fn get_by_value_of_string_characters() {
     );
     assert_eq!(get(wide, value::int32(0)), character(b'x'));
     assert_eq!(get(wide, value::int32(2)), character(b'y'));
-    // Characters beyond ASCII take the slow path.
-    assert_eq!(get(wide, value::int32(1)), MARKER);
+    assert_eq!(get(wide, value::int32(1)), character(0xe9));
+    // Characters beyond Latin-1 take the slow path.
+    let boundary = with_length(
+        fake_string_with_storage(fake_string_data(&[0xff, 0x100], true), false),
+        2,
+    );
+    assert_eq!(get(boundary, value::int32(0)), character(0xff));
+    assert_eq!(get(boundary, value::int32(1)), MARKER);
     // Static strings have their data in the table of static strings, at the offset above their tag byte. Without the
     // table, they take the slow path.
     let units: Vec<u16> = "blockquote".encode_utf16().collect();
@@ -3940,7 +3946,7 @@ fn get_by_value_of_string_characters() {
             &program,
             &[static_string, index],
             |snapshot| {
-                snapshot.runtime.layout.single_ascii_character_strings = characters.as_ptr() as u64;
+                snapshot.runtime.layout.single_latin1_character_strings = characters.as_ptr() as u64;
                 snapshot.runtime.layout.utf16_static_string_data = table;
             },
             |_| {},
@@ -4003,7 +4009,7 @@ fn fake_function(builtin: Option<Builtin>) -> u64 {
 
 #[test]
 fn string_character_builtin_calls() {
-    let characters: &'static [u64; 128] = Box::leak(Box::new(core::array::from_fn(|character| {
+    let characters: &'static [u64; 256] = Box::leak(Box::new(core::array::from_fn(|character| {
         0x10_0000 + 64 * character as u64
     })));
     let call = |code_unit: bool, callee: u64, this_value: u64, index: u64| {
@@ -4013,7 +4019,7 @@ fn string_character_builtin_calls() {
             &program,
             &[callee, this_value, index],
             |snapshot| {
-                snapshot.runtime.layout.single_ascii_character_strings = characters.as_ptr() as u64;
+                snapshot.runtime.layout.single_latin1_character_strings = characters.as_ptr() as u64;
                 saw_builtin(
                     snapshot,
                     if code_unit {
@@ -4048,8 +4054,10 @@ fn string_character_builtin_calls() {
     assert_eq!(call(false, char_at, wide, value::int32(2)), character(b'b'));
     assert_eq!(call(true, char_code_at, wide, value::int32(3)), MARKER);
     assert_eq!(call(false, char_at, string, value::int32(0)), character(b'a'));
-    // Code units beyond ASCII have no string of the VM's.
-    assert_eq!(call(false, char_at, string, value::int32(1)), MARKER);
+    assert_eq!(call(false, char_at, string, value::int32(1)), character(0xe9));
+    assert_eq!(call(false, char_at, latin1, value::int32(1)), character(0xe9));
+    // The surrogate still needs the slow path.
+    assert_eq!(call(false, char_at, wide, value::int32(0)), MARKER);
     // Indices out of bounds and of other types, other this values and
     // callees take the slow path.
     assert_eq!(call(true, char_code_at, string, value::int32(2)), MARKER);

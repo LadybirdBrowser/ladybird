@@ -377,18 +377,16 @@ fn keyed_property_lookup_cache_key(key: Value, property_key: &PropertyKey) -> u6
     0
 }
 
-/// The string of the code unit of the string `string` at `index`, if there is one there and it is an ASCII one.
-fn ascii_code_unit_string_at(vm: &Vm, string: Value, index: i32) -> Option<Value> {
+/// The string of the code unit of the string `string` at `index`, if there is one there and it is a Latin-1 one.
+fn latin1_code_unit_string_at(vm: &Vm, string: Value, index: i32) -> Option<Value> {
     let index = usize::try_from(index).ok()?;
     let string = string.as_string();
     let view = string.utf16_string_view();
     if index >= view.length_in_code_units() {
         return None;
     }
-    let code_unit = u8::try_from(view.code_unit_at(index))
-        .ok()
-        .filter(|code_unit| *code_unit < 0x80)?;
-    Some(Value::from_string(vm.single_ascii_character_string(code_unit)))
+    let code_unit = u8::try_from(view.code_unit_at(index)).ok()?;
+    Some(Value::from_string(vm.single_latin1_character_string(code_unit)))
 }
 
 pub fn get_by_value(
@@ -440,10 +438,10 @@ fn get_by_value_impl<A: AccessorCalls>(
     base_value: Value,
     property_key_value: Value,
 ) -> ThrowCompletionOr<A::Get> {
-    // OPTIMIZATION: An index of a string reads a string of one code unit, and the VM has those of ASCII code units.
+    // OPTIMIZATION: An index of a string reads a string of one code unit, and the VM has those of Latin-1 code units.
     if base_value.is_string()
         && property_key_value.is_int32()
-        && let Some(value) = ascii_code_unit_string_at(vm, base_value, property_key_value.as_i32())
+        && let Some(value) = latin1_code_unit_string_at(vm, base_value, property_key_value.as_i32())
     {
         return Ok(A::value(value));
     }

@@ -595,7 +595,7 @@ impl<'a> GraphBuilder<'a, '_> {
     /// `.codePointAt(argument)`, a `Call` of the builtin, for
     /// strings whose characters are readable and int32 indices in bounds,
     /// if `callee` is the builtin of any realm. `charAt` makes the strings
-    /// of ASCII code units, which the VM keeps, and `codePointAt` reads the
+    /// of Latin-1 code units, which the VM keeps, and `codePointAt` reads the
     /// code units of a surrogate pair. The instruction's slow path,
     /// which calls the callee, handles everything else.
     pub(super) fn build_string_character(
@@ -634,7 +634,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let code_unit = self.string_code_unit(&mut slow_paths, string, index, character == StringCharacter::At);
         let result = match character {
             StringCharacter::CodeUnit => self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged)),
-            StringCharacter::String | StringCharacter::At => self.ascii_character_string(&mut slow_paths, code_unit),
+            StringCharacter::String | StringCharacter::At => self.latin1_character_string(&mut slow_paths, code_unit),
             StringCharacter::CodePoint => unreachable!("code points are built above"),
         };
         self.finish(slow_paths, result, dst)
@@ -820,9 +820,9 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     /// The VM's string of `code_unit`, taking a slow path of `slow_paths`
-    /// unless it is ASCII.
-    pub(super) fn ascii_character_string(&mut self, slow_paths: &mut SlowPaths<'a>, code_unit: NodeId) -> NodeId {
-        let limit = self.int32_constant(0x80);
+    /// unless it is Latin-1.
+    pub(super) fn latin1_character_string(&mut self, slow_paths: &mut SlowPaths<'a>, code_unit: NodeId) -> NodeId {
+        let limit = self.int32_constant(0x100);
         let code_unit = self.branch_to_slow_path(
             slow_paths,
             BranchCondition::Int32(Comparison::LessThan),
@@ -2545,8 +2545,8 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     /// Builds `String.fromCharCode` of an int32 whose code unit (ToUint16)
-    /// is ASCII, and `String.fromCodePoint` (`intrinsic`) of an int32 that is
-    /// an ASCII code point, as the VM's string of that character, if the
+    /// is Latin-1, and `String.fromCodePoint` (`intrinsic`) of an int32 that is
+    /// a Latin-1 code point, as the VM's string of that character, if the
     /// site saw only the builtin, and in a cold slow path otherwise, which
     /// also throws the RangeError of code points out of range. Returns
     /// `None`, having built nothing, if the site saw something else.
@@ -2568,8 +2568,8 @@ impl<'a> GraphBuilder<'a, '_> {
         let code = self.read(argument)?;
         let code = self.int32_or_slow_path(&mut slow_paths, code);
         // NB: A code point is no code unit: Negative ones go to the slow path, which throws, as unsigned numbers
-        //     above the ASCII ones.
-        let (code_unit, ascii) = if intrinsic == Intrinsic::StringFromCharCode {
+        //     above the Latin-1 ones.
+        let (code_unit, latin1) = if intrinsic == Intrinsic::StringFromCharCode {
             let mask = self.int32_constant(0xFFFF);
             let code_unit = self.emit(
                 Op::Int32Binary {
@@ -2582,11 +2582,11 @@ impl<'a> GraphBuilder<'a, '_> {
         } else {
             (code, Comparison::Below)
         };
-        let ascii_limit = self.int32_constant(0x80);
+        let latin1_limit = self.int32_constant(0x100);
         let code_unit = self.branch_to_slow_path(
             &mut slow_paths,
-            BranchCondition::Int32(ascii),
-            &[code_unit, ascii_limit],
+            BranchCondition::Int32(latin1),
+            &[code_unit, latin1_limit],
             true,
         );
         let string = self.emit(Op::SingleCharacterString, &[code_unit], Some(Repr::Tagged));

@@ -246,7 +246,7 @@ fn header_of<T: Extends<CellHeader>>(cell: Gc<T>) -> Gc<CellHeader> {
 
 /// The image of a new rope string, with null halves.
 fn rope_image(vm: &Vm, snapshot: &mut SnapshotWriter) -> Option<CellImage> {
-    let half = vm.single_ascii_character_string(b' ');
+    let half = vm.single_latin1_character_string(b' ');
     let rope = vm.heap().allocate(|_| RopeString::new(half, half));
     let image = cell_image(snapshot, rope, size_of::<RopeString>())?;
     // NB: A snapshot that had no room for the words does not have all of them (see `Snapshot::is_complete()`).

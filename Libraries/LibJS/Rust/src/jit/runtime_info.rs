@@ -252,7 +252,7 @@ fn runtime_layout() -> RuntimeLayout {
         utf16_string_data_has_utf16_storage: ak::HAS_UTF16_STORAGE,
         utf16_string_data_storage: offset(size_of::<ak::Utf16StringDataHeader>()),
         // NB: Filled in by runtime_info().
-        single_ascii_character_strings: 0,
+        single_latin1_character_strings: 0,
         function_object_builtin: offset(offset_of!(Object, class_bits)),
         // NB: Filled in by runtime_info().
         empty_string: 0,
@@ -402,7 +402,7 @@ pub fn runtime_info(
     layout.keyed_lookup_cache_entries = keyed_lookup_cache.entries;
     layout.keyed_store_cache_entries = vm.keyed_property_store_cache().jit_layout().entries;
     layout.keyed_lookup_cache_name = keyed_lookup_cache.property_name;
-    layout.single_ascii_character_strings = vm.single_ascii_character_strings_address();
+    layout.single_latin1_character_strings = vm.single_latin1_character_strings_address();
     layout.utf16_static_string_data = ak::static_string_data_address().expose_provenance() as u64;
     layout.fly_string_cache = vm.fly_string_cache().as_ptr().expose_provenance() as u64;
     layout.key_concatenation_cache = vm.key_concatenation_cache().as_ptr().expose_provenance() as u64;

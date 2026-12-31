@@ -443,8 +443,8 @@ impl StringValueCache {
         }
         if units.len() == 1 {
             let unit: u32 = units[0].into();
-            if unit < 0x80 {
-                return vm.single_ascii_character_string(unit as u8);
+            if let Ok(byte) = u8::try_from(unit) {
+                return vm.single_latin1_character_string(byte);
             }
         }
         // The cache stores the length in one byte. Compare the full value on a fingerprint hit.

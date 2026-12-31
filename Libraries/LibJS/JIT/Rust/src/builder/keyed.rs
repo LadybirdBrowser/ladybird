@@ -13,7 +13,7 @@
 //! elements a check for a hole, each a node of its own. Sites that saw
 //! holes or indices past the end read undefined there, where the prototype
 //! chain has no indexed properties. Strings give the
-//! strings of their ASCII characters. Other keys probe the property lookup
+//! strings of their Latin-1 characters. Other keys probe the property lookup
 //! caches. Everything else takes the instruction's slow path, and all paths
 //! join after the instruction. `PutByValue` is built the same way, and
 //! fills holes of arrays where that runs no code.
@@ -230,7 +230,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let bits = self.keyed_access_bits(instruction);
         let kinds = self.elements_kinds_seen(bits);
         let host_objects = bits & DIRECT_INDEXED_GETTER != 0;
-        let strings = bits & OTHER_KEY != 0 && self.runtime.layout.single_ascii_character_strings != 0;
+        let strings = bits & OTHER_KEY != 0 && self.runtime.layout.single_latin1_character_strings != 0;
         let indexed = !kinds.is_empty() || strings || host_objects;
         let named = bits & (STRING_KEY | SYMBOL_KEY) != 0;
         // NB: Holes and indices past the end read undefined where the
@@ -331,7 +331,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 }
                 // NB: The feedback counts the characters of strings as other keys.
                 let code_unit = self.string_code_unit(&mut slow_paths, object, index, false);
-                let character = self.ascii_character_string(&mut slow_paths, code_unit);
+                let character = self.latin1_character_string(&mut slow_paths, code_unit);
                 self.end_hot_path(&mut slow_paths, &[character]);
             }
         }
