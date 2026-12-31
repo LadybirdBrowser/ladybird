@@ -841,7 +841,8 @@ impl Client {
         if let Some(certificate_path) = &server.options.certificate_path {
             tls::trust_root_certificates_in(&easy, certificate_path);
         }
-        let result = tls::configure_tls_handshake(&easy);
+        // The fetch itself is over plain HTTP, but it can go through an HTTPS proxy.
+        let result = tls::configure_tls_without_certificate_verification(&easy);
         if result != CURLE_OK {
             ak::warnln!("RequestServer: AIA fetch failed to configure its TLS handshake: {result}");
         }
