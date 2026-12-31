@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/svg-view-follows-changes-ref.html">
+<style>
+    iframe { border: none; width: 200px; height: 100px; display: block; }
+</style>
+<!-- The media fragment selects the right half of the image, which is green once the image is twice as wide. -->
+<iframe id="area"></iframe>
+<!-- The view stretches its green rectangle once its preserveAspectRatio is none. -->
+<iframe id="view"></iframe>
+<script>
+    const urlOf = (source, fragment) =>
+        URL.createObjectURL(new Blob([source], { type: "image/svg+xml" })) + fragment;
+
+    function load(frame, url) {
+        return new Promise(resolve => {
+            frame.onload = resolve;
+            frame.src = url;
+        });
+    }
+
+    Promise.all([
+        load(area, urlOf(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" preserveAspectRatio="none">
+            <rect width="200" height="100" fill="red"/>
+            <rect x="200" width="200" height="100" fill="green"/>
+        </svg>`, "#xywh=percent:50,0,50,100")),
+        load(view, urlOf(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">
+            <view id="v" viewBox="0 0 10 10"/>
+            <rect width="10" height="10" fill="green"/>
+        </svg>`, "#v")),
+    ]).then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+        area.contentDocument.documentElement.setAttribute("width", "400");
+        view.contentDocument.getElementById("v").setAttribute("preserveAspectRatio", "none");
+        document.documentElement.classList.remove("reftest-wait");
+    })));
+</script>
+</html>

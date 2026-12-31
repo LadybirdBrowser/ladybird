@@ -8,6 +8,7 @@ use super::parser::{Input, Parser};
 use crate::css::calc::ANGLE_UNIT_NAMES;
 use crate::dom::strings::{equals_ignoring_ascii_case, units_equal_ascii};
 use libgfx_rust::{AffineTransform, multiply_affine, trigonometry};
+use liburl_rust::url::percent_decode_bytes;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct NumberPercentage {
@@ -549,11 +550,29 @@ pub fn parse_svg_transform(input: ak::Utf16StringUnits<'_>) -> Option<Vec<(u8, [
     })
 }
 
-/// The view box that an SVG view specification gives, if `fragment` is one: the fragment is no view specification at
-/// all when it doesn't follow the grammar, names an attribute more than once, or holds an attribute value that doesn't
+/// What an SVG fragment identifier sets of the view of an svg element.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct ViewSpecification {
+    pub(crate) view_box: Option<[f64; 4]>,
+    /// The alignment and the meet-or-slice value.
+    pub(crate) preserve_aspect_ratio: Option<(u8, u8)>,
+}
+
+/// The view that an SVG view specification gives, if `fragment` is one: the fragment is no view specification at all
+/// when it doesn't follow the grammar, names an attribute more than once, or holds an attribute value that doesn't
 /// parse.
 /// https://svgwg.org/svg2-draft/linking.html#SVGFragmentIdentifiersDefinitions
-pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 4]>> {
+pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<ViewSpecification> {
+    // "SVGFragmentIdentifier ::= ... | SVGViewSpec [ "&" timesegment ] | ..."
+    let fragment = match fragment.iter().position(|unit| *unit == u16::from(b'&')) {
+        Some(end)
+            if fragment[end + 1..].starts_with(&[u16::from(b't'), u16::from(b'=')])
+                && !fragment[end + 1..].contains(&u16::from(b'&')) =>
+        {
+            &fragment[..end]
+        }
+        _ => fragment,
+    };
     // "SVGViewSpec ::= 'svgView(' SVGViewAttributes ')'"
     let prefix = b"svgView(";
     if fragment.len() <= prefix.len()
@@ -570,7 +589,7 @@ pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 
 
     // "SVGViewAttributes ::= SVGViewAttribute | SVGViewAttribute ';' SVGViewAttributes"
     // "SVGViewAttribute ::= viewBoxSpec | preserveAspectRatioSpec | transformSpec | zoomAndPanSpec"
-    let mut view_box = None;
+    let mut specification = ViewSpecification::default();
     let mut seen = [false; 5];
     let mut remaining = attributes;
     loop {
@@ -595,10 +614,11 @@ pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 
             if value.last().copied().is_some_and(is_whitespace) {
                 return None;
             }
-            view_box = parse_view_box(Input::Utf16(value));
-            (0, view_box.is_some())
+            specification.view_box = parse_view_box(Input::Utf16(value));
+            (0, specification.view_box.is_some())
         } else if ascii_token_equals(name, b"preserveAspectRatio") {
-            (1, parse_preserve_aspect_ratio(Input::Utf16(value)).is_some())
+            specification.preserve_aspect_ratio = parse_preserve_aspect_ratio(Input::Utf16(value));
+            (1, specification.preserve_aspect_ratio.is_some())
         } else if ascii_token_equals(name, b"transform") {
             (2, parse_transform(Input::Utf16(value)).is_some())
         } else if ascii_token_equals(name, b"zoomAndPan") {
@@ -622,7 +642,52 @@ pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 
         }
         remaining = remaining.strip_prefix(&[u16::from(b';')])?;
     }
-    Some(view_box)
+    Some(specification)
+}
+
+/// The area of an image that a media fragment selects.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SpatialFragment {
+    /// The x, y, width and height.
+    pub(crate) area: [f64; 4],
+    /// Whether the area is in percent of the size of the image, rather than in pixels.
+    pub(crate) is_percentage: bool,
+}
+
+/// The area that the media fragment `fragment` selects, which is still percent-encoded.
+/// https://www.w3.org/TR/media-frags/#naming-space
+pub(crate) fn parse_spatial_fragment(fragment: &str) -> Option<SpatialFragment> {
+    // NB: The last valid occurrence of a dimension counts.
+    //     https://www.w3.org/TR/media-frags/#error-uri-general
+    fragment.rsplit('&').find_map(|name_and_value| {
+        let (name, value) = name_and_value.split_once('=')?;
+        if percent_decode_bytes(name.as_bytes()) != b"xywh" {
+            return None;
+        }
+        let value = percent_decode_bytes(value.as_bytes());
+        // "xywhparam = [ xywhunit ":" ] 1*DIGIT "," 1*DIGIT "," 1*DIGIT "," 1*DIGIT"
+        let (is_percentage, numbers) = if let Some(numbers) = value.strip_prefix(b"percent:") {
+            (true, numbers)
+        } else {
+            (false, value.strip_prefix(b"pixel:").unwrap_or(&value))
+        };
+        let mut area = [0.0f64; 4];
+        let mut count = 0;
+        for number in numbers.split(|&byte| byte == b',') {
+            if number.is_empty() || !number.iter().all(u8::is_ascii_digit) {
+                return None;
+            }
+            *area.get_mut(count)? = std::str::from_utf8(number).ok()?.parse().ok()?;
+            count += 1;
+        }
+        let [x, y, width, height] = area;
+        let is_valid = count == 4
+            && area.iter().all(|number| number.is_finite())
+            && width > 0.0
+            && height > 0.0
+            && (!is_percentage || (x + width <= 100.0 && y + height <= 100.0));
+        is_valid.then_some(SpatialFragment { area, is_percentage })
+    })
 }
 
 /// The length of a <clock-value> in milliseconds, as SVG parses it.

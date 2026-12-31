@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/view-specification-ignores-nested-svg-ref.html">
+<style>
+    img { display: block; }
+</style>
+<!-- The fragment of the URL sets the view of the root element only, not of the svg elements inside of it. -->
+<img width="100" height="100" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><rect width='200' height='200' fill='red'/><svg x='100' y='100' width='100' height='100' viewBox='0 0 2 2'><rect width='2' height='2' fill='green'/></svg></svg>#svgView(viewBox(100,100,100,100))">
+<img width="100" height="100" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><rect width='200' height='200' fill='red'/><svg x='100' y='100' width='100' height='100' viewBox='0 0 2 2'><rect width='2' height='2' fill='green'/></svg></svg>#xywh=100,100,100,100">

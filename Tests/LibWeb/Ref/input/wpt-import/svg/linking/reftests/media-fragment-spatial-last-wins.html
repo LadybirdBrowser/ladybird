@@ -1,0 +1,15 @@
+<!doctype html>
+<title>SVG media fragment: last xywh occurrence wins</title>
+<link rel="help" href="https://www.w3.org/TR/media-frags/#processing-name-value-components">
+<link rel="help" href="https://w3c.github.io/svgwg/svg2-draft/linking.html#LinksIntoSVG">
+<link rel="match" href="../../../../../expected/wpt-import/svg/linking/reftests/../../struct/reftests/reference/green-100x100.html">
+<style>
+  div {
+    width: 100px;
+    height: 100px;
+    background-repeat: no-repeat;
+    /* Per spec section 5.1, the last valid occurrence of a dimension should win. */
+    background-image: url("support/red-green-200x200.svg#xywh=0,0,100,100&xywh=100,100,100,100");
+  }
+</style>
+<div></div>

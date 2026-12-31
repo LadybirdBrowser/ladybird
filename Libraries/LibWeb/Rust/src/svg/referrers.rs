@@ -23,6 +23,7 @@ use crate::editing::document_editing::WeakNode;
 use crate::stage::MainThread;
 use crate::svg::geometry::republish_attribute_facts;
 use crate::svg::paint_servers::referenced_id;
+use crate::svg::svg_svg_element::is_active_view_of;
 use crate::svg::use_element::{document_references, ensure_document_references};
 use ak::{Utf16FlyString, Utf16StringUnits};
 use core::cell::{Cell, RefCell};
@@ -210,19 +211,25 @@ pub(crate) fn view_attribute_change_steps(
     _old_value: Option<BorrowedString>,
     _value_changed: bool,
 ) {
-    // NB: An <svg> that has made this element its active view takes its view box from here, so the change has to reach
-    //     that element's published facts as well as this one's.
-    if name.local_name().raw_identity() != ak::fly_string_raw!("viewBox") {
+    // NB: An <svg> that has made this element its active view takes its view box and its preserveAspectRatio from here,
+    //     so the change has to reach that element's published facts as well as this one's.
+    if !matches!(
+        name.local_name().raw_identity(),
+        ak::fly_string_raw!("viewBox") | ak::fly_string_raw!("preserveAspectRatio")
+    ) {
         return;
     }
     with_rooted_nodes(main_thread, |main_thread, svg_elements| {
-        for node in view.document().descendants() {
+        for node in view.root().inclusive_descendants() {
             if node.class_id() == NodeClassId::SVGSVGElement {
                 svg_elements.push(node);
             }
         }
         for &svg_element in svg_elements.as_slice() {
             republish_attribute_facts(main_thread, svg_element);
+            if is_active_view_of(view, svg_element) {
+                set_needs_layout_update(main_thread, svg_element, LayoutUpdateReason::SVGViewBoxChange);
+            }
         }
     });
 }
