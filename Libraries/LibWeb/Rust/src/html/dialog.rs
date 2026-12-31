@@ -17,9 +17,9 @@ use core::cell::UnsafeCell;
 
 use libgc_api::Trace;
 
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::computed_style_read;
 use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::css::style::input_types::StateFact;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::dispatch::{fire_an_event, fire_beforetoggle_event};
@@ -245,7 +245,7 @@ fn set_is_modal(dialog: NodeRef, is_modal: bool) -> bool {
         state & !DIALOG_IS_MODAL
     });
     // NB: A fullscreen element is modal whether or not it is a dialog shown as modal.
-    record_element_state_changed(dialog, FfiStateFact::Modal, is_modal || fullscreen_flag(dialog));
+    record_element_state_changed(dialog, StateFact::Modal, is_modal || fullscreen_flag(dialog));
     true
 }
 
@@ -958,7 +958,7 @@ pub(crate) fn attribute_change_steps(
 
     let has_old_value = old_value.is_some();
     let has_value = has_open_attribute(main_thread, element);
-    record_element_state_changed(element, FfiStateFact::Open, has_value);
+    record_element_state_changed(element, StateFact::Open, has_value);
 
     // 3. If value is null and oldValue is not null, then run the dialog cleanup steps given element.
     if !has_value && has_old_value {

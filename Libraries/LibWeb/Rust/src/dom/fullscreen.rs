@@ -40,8 +40,8 @@ use super::slots::NodeListField;
 use super::strings::units_equal_ascii;
 use super::top_layer;
 use super::tree::for_each_shadow_including_inclusive_descendant;
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::css::style::input_types::StateFact;
 use crate::dom::document::is_fully_active;
 use crate::dom::node_class::NodeClassId;
 use crate::html::dialog;
@@ -136,10 +136,10 @@ fn set_fullscreen_flag(main_thread: &mut MainThread<'_>, element: NodeRef, value
         return;
     }
     set_flag(element, ELEMENT_EXTRA_FULLSCREEN, value);
-    record_element_state_changed(element, FfiStateFact::Fullscreen, value);
+    record_element_state_changed(element, StateFact::Fullscreen, value);
     // NB: A fullscreen element is modal, as a dialog shown as modal is.
     let is_modal_dialog = element.class_id().is_a(NodeClassId::HTMLDialogElement) && dialog::is_modal(element);
-    record_element_state_changed(element, FfiStateFact::Modal, value || is_modal_dialog);
+    record_element_state_changed(element, StateFact::Modal, value || is_modal_dialog);
     // https://w3c.github.io/picture-in-picture/#fullscreen
     // It is RECOMMENDED that when a Picture-in-Picture element's fullscreen flag is set, the user agent runs these
     // steps:

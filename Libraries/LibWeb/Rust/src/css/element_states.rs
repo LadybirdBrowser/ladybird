@@ -6,7 +6,6 @@
 
 //! The boolean pseudo-classes an element is in, as the style engine publishes them as facts and the matchers ask them.
 
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::presentational_hints::republish_presentational_hints;
@@ -333,14 +332,10 @@ pub(crate) fn hyperlink_state_changed(main_thread: &mut MainThread<'_>, element:
     }
     let is_link = matches_link(main_thread, element);
     let is_visited = matches_visited();
-    record_element_state_changed(element, FfiStateFact::Link, is_link);
-    record_element_state_changed(element, FfiStateFact::AnyLink, is_link || is_visited);
-    record_element_state_changed(
-        element,
-        FfiStateFact::LocalLink,
-        matches_local_link(main_thread, element),
-    );
-    record_element_state_changed(element, FfiStateFact::Visited, is_visited);
+    record_element_state_changed(element, StateFact::Link, is_link);
+    record_element_state_changed(element, StateFact::AnyLink, is_link || is_visited);
+    record_element_state_changed(element, StateFact::LocalLink, matches_local_link(main_thread, element));
+    record_element_state_changed(element, StateFact::Visited, is_visited);
     // The body's link colors are hints on the element by the link state it is now in.
     if has_link_colors(element.document()) {
         republish_presentational_hints(main_thread, element);
@@ -353,7 +348,7 @@ pub(crate) fn set_being_activated(main_thread: &mut MainThread<'_>, element: Nod
         if let Some(core) = element.element_core() {
             core.set_state_flag(ELEMENT_STATE_BEING_ACTIVATED, active);
         }
-        record_element_state_changed(element, FfiStateFact::Active, active);
+        record_element_state_changed(element, StateFact::Active, active);
         // The body's alink colour is a hint on an active link.
         if has_link_color_hints(main_thread, element) {
             republish_presentational_hints(main_thread, element);
@@ -546,7 +541,7 @@ pub(crate) fn required_state(main_thread: &MainThread<'_>, element: NodeRef) -> 
 }
 
 #[inline(always)]
-fn bit(fact: FfiStateFact) -> u64 {
+fn bit(fact: StateFact) -> u64 {
     1 << fact as u8
 }
 
@@ -559,7 +554,7 @@ pub(crate) fn arrival_states(
     focused: bool,
 ) -> u64 {
     let mut states = 0;
-    let mut set = |fact: FfiStateFact, holds: bool| {
+    let mut set = |fact: StateFact, holds: bool| {
         if holds {
             states |= bit(fact);
         }
@@ -567,24 +562,24 @@ pub(crate) fn arrival_states(
 
     let document = element.document();
     let document = document.document_core();
-    set(FfiStateFact::Target, document.target_element() == Some(element));
+    set(StateFact::Target, document.target_element() == Some(element));
     set(
-        FfiStateFact::PictureInPicture,
+        StateFact::PictureInPicture,
         document.picture_in_picture_element() == Some(element),
     );
-    set(FfiStateFact::Active, is_being_activated(element));
-    set(FfiStateFact::ActiveViewTransition, has_active_view_transition(element));
-    set(FfiStateFact::Defined, custom_element_state(element).is_defined());
-    set(FfiStateFact::Focus, focused);
+    set(StateFact::Active, is_being_activated(element));
+    set(StateFact::ActiveViewTransition, has_active_view_transition(element));
+    set(StateFact::Defined, custom_element_state(element).is_defined());
+    set(StateFact::Focus, focused);
     set(
-        FfiStateFact::FocusVisible,
+        StateFact::FocusVisible,
         focused && focused_area(element.document()) == Some(element) && should_indicate_focus(main_thread, element),
     );
-    set(FfiStateFact::Fullscreen, is_fullscreen(element));
-    set(FfiStateFact::Modal, is_modal(element));
-    set(FfiStateFact::PopoverOpen, popover_is_open(main_thread, element));
+    set(StateFact::Fullscreen, is_fullscreen(element));
+    set(StateFact::Modal, is_modal(element));
+    set(StateFact::PopoverOpen, popover_is_open(main_thread, element));
     set(
-        FfiStateFact::FocusWithin,
+        StateFact::FocusWithin,
         element
             .element_core()
             .is_some_and(|core| core.has_state_flag(ELEMENT_STATE_MARKED_ON_FOCUS_WITHIN_CHAIN)),
@@ -606,19 +601,19 @@ pub(crate) fn arrival_states(
     // Read-write is what the editing hosts answer, so it is asked of everything too.
     let read_write = (is_control || may_be_editable_or_editing_host(main_thread, element))
         && matches_read_write(main_thread, element, || disabled);
-    set(FfiStateFact::ReadWrite, read_write);
-    set(FfiStateFact::ReadOnly, !read_write);
+    set(StateFact::ReadWrite, read_write);
+    set(StateFact::ReadOnly, !read_write);
 
     if is_link_kind(element) {
         let is_link = matches_link(main_thread, element);
         let is_visited = matches_visited();
-        set(FfiStateFact::Link, is_link);
-        set(FfiStateFact::Visited, is_visited);
-        set(FfiStateFact::AnyLink, is_link || is_visited);
+        set(StateFact::Link, is_link);
+        set(StateFact::Visited, is_visited);
+        set(StateFact::AnyLink, is_link || is_visited);
         if is_link && host.known_selectors_test_local_link() == Some(false) {
             host.engine_memo().local_link_state_is_withheld.set(true);
         } else if is_link || is_visited {
-            set(FfiStateFact::LocalLink, matches_local_link(main_thread, element));
+            set(StateFact::LocalLink, matches_local_link(main_thread, element));
         }
     }
 
@@ -631,74 +626,71 @@ pub(crate) fn arrival_states(
         }
 
         let checked = matches_checked(element);
-        set(FfiStateFact::Checked, checked == Some(true));
-        set(FfiStateFact::Unchecked, checked == Some(false));
-        set(FfiStateFact::Disabled, disabled);
-        set(FfiStateFact::Enabled, !disabled && can_match_enabled(element));
-        set(FfiStateFact::Indeterminate, matches_indeterminate(main_thread, element));
-        set(FfiStateFact::Open, matches_open(main_thread, element));
-        set(FfiStateFact::LibwebListBox, matches_list_box(main_thread, element));
+        set(StateFact::Checked, checked == Some(true));
+        set(StateFact::Unchecked, checked == Some(false));
+        set(StateFact::Disabled, disabled);
+        set(StateFact::Enabled, !disabled && can_match_enabled(element));
+        set(StateFact::Indeterminate, matches_indeterminate(main_thread, element));
+        set(StateFact::Open, matches_open(main_thread, element));
+        set(StateFact::LibwebListBox, matches_list_box(main_thread, element));
         set(
-            FfiStateFact::PlaceholderShown,
+            StateFact::PlaceholderShown,
             matches_placeholder_shown(main_thread, element),
         );
 
         if form_associated || is(element, NodeClassId::HTMLOptionElement) {
-            set(FfiStateFact::Default, is_default(main_thread, element));
+            set(StateFact::Default, is_default(main_thread, element));
         }
 
         if form_associated {
             let required = required_state(main_thread, element);
-            set(FfiStateFact::Required, required == RequiredState::Required);
-            set(FfiStateFact::Optional, required == RequiredState::Optional);
+            set(StateFact::Required, required == RequiredState::Required);
+            set(StateFact::Optional, required == RequiredState::Optional);
 
             if ask_validity {
                 let user_validity = user_validity_state(main_thread, element);
-                set(FfiStateFact::UserValid, user_validity == ValidityState::Valid);
-                set(FfiStateFact::UserInvalid, user_validity == ValidityState::Invalid);
+                set(StateFact::UserValid, user_validity == ValidityState::Valid);
+                set(StateFact::UserInvalid, user_validity == ValidityState::Invalid);
             }
         }
 
         if ask_validity && can_have_validity {
             let validity = validity_state(main_thread, element);
-            set(FfiStateFact::Valid, validity == ValidityState::Valid);
-            set(FfiStateFact::Invalid, validity == ValidityState::Invalid);
+            set(StateFact::Valid, validity == ValidityState::Valid);
+            set(StateFact::Invalid, validity == ValidityState::Invalid);
         }
 
         if ask_validity && is(element, NodeClassId::HTMLInputElement) {
             let range = element_range_state(main_thread, element);
-            set(FfiStateFact::InRange, range == InputRangeState::InRange);
-            set(FfiStateFact::OutOfRange, range == InputRangeState::OutOfRange);
+            set(StateFact::InRange, range == InputRangeState::InRange);
+            set(StateFact::OutOfRange, range == InputRangeState::OutOfRange);
         }
     }
 
     if class.is_a(NodeClassId::HTMLMediaElement) {
-        for (fact, state) in [
-            (FfiStateFact::Buffering, StateFact::Buffering),
-            (FfiStateFact::Muted, StateFact::Muted),
-            (FfiStateFact::Paused, StateFact::Paused),
-            (FfiStateFact::Playing, StateFact::Playing),
-            (FfiStateFact::Seeking, StateFact::Seeking),
-            (FfiStateFact::Stalled, StateFact::Stalled),
+        for fact in [
+            StateFact::Buffering,
+            StateFact::Muted,
+            StateFact::Paused,
+            StateFact::Playing,
+            StateFact::Seeking,
+            StateFact::Stalled,
         ] {
-            set(fact, matches_media_state(element, state));
+            set(fact, matches_media_state(element, fact));
         }
     }
 
     if class.is_a(NodeClassId::HTMLMeterElement) {
         let meter = meter_values(main_thread, element);
         set(
-            FfiStateFact::EvenLessGoodValue,
+            StateFact::EvenLessGoodValue,
             meter.value_state == MeterValueState::EvenLessGood,
         );
-        set(FfiStateFact::HighValue, meter.actual > meter.high);
-        set(FfiStateFact::LowValue, meter.actual < meter.low);
+        set(StateFact::HighValue, meter.actual > meter.high);
+        set(StateFact::LowValue, meter.actual < meter.low);
+        set(StateFact::OptimalValue, meter.value_state == MeterValueState::Optimal);
         set(
-            FfiStateFact::OptimalValue,
-            meter.value_state == MeterValueState::Optimal,
-        );
-        set(
-            FfiStateFact::SuboptimalValue,
+            StateFact::SuboptimalValue,
             meter.value_state == MeterValueState::Suboptimal,
         );
     }

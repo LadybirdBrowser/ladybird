@@ -1419,7 +1419,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/css/element_states.rs"),
             manifest_dir.join("src/css/state_invalidation.rs"),
             parser_dir.join("src/platform/font_plugin.rs"),
-            out_dir.join("ffi_state_fact_generated.rs"),
         ],
         out_dir,
         Path::new("StyleEngineRustFFI.h"),

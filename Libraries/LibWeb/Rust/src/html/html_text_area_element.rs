@@ -17,7 +17,7 @@
 
 use crate::css::selector::PseudoElementType;
 use crate::css::state_invalidation::{invalidate_after_validity_change, record_current_state};
-use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::input_types::StateFact;
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event, fire_input_event};
 use crate::dom::document::{UpdateLayoutReason, update_layout_if_needed_for_node};
 use crate::dom::pseudo_element::set_associated_shadow_host_pseudo_element;
@@ -424,7 +424,7 @@ fn replace_value(
     // AD-HOC: Changing the value may change which validity pseudo-classes match.
     invalidate_after_validity_change(main_thread, text_area);
     show_value(main_thread, text_area);
-    record_current_state(main_thread, text_area, FfiStateFact::PlaceholderShown);
+    record_current_state(main_thread, text_area, StateFact::PlaceholderShown);
     true
 }
 
@@ -636,7 +636,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, text_area: NodeR
 
     // Whether the placeholder shows is decided by the control's value, which the element keeps in the shadow tree
     // that was just built. The state published as the element connected was read before that existed.
-    record_current_state(main_thread, text_area, FfiStateFact::PlaceholderShown);
+    record_current_state(main_thread, text_area, StateFact::PlaceholderShown);
 }
 
 fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
@@ -760,7 +760,7 @@ pub(crate) fn children_changed_steps(
         set_text_node_data(main_thread, text_node, &api_value(text_area));
     }
     update_placeholder_visibility(main_thread, text_area);
-    record_current_state(main_thread, text_area, FfiStateFact::PlaceholderShown);
+    record_current_state(main_thread, text_area, StateFact::PlaceholderShown);
 }
 
 /// The attribute change steps of textarea elements.

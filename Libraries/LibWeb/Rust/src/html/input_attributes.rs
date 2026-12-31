@@ -17,7 +17,6 @@ use crate::css::state_invalidation::invalidate_after_default_state_change;
 use crate::css::state_invalidation::invalidate_after_read_write_state_change;
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::state_invalidation::record_current_state;
-use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::presentational_hints::republish_presentational_hints;
@@ -450,8 +449,8 @@ fn update_rendering_and_behavior_to_type_state(
 
     let changed_facts = facts(old_state) ^ facts(new_state);
     if can_record_state_changes && changed_facts & INPUT_FACT_CHECKED_APPLIES != 0 {
-        record_current_state(main_thread, input, FfiStateFact::Checked);
-        record_current_state(main_thread, input, FfiStateFact::Unchecked);
+        record_current_state(main_thread, input, StateFact::Checked);
+        record_current_state(main_thread, input, StateFact::Unchecked);
     }
 
     input
@@ -491,7 +490,7 @@ fn update_rendering_and_behavior_to_type_state(
     {
         record_element_state_changed(
             focused_element,
-            FfiStateFact::FocusVisible,
+            StateFact::FocusVisible,
             should_indicate_focus(main_thread, focused_element),
         );
     }
