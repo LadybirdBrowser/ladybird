@@ -1811,6 +1811,19 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             }
             return true;
         }
+        // https://drafts.csswg.org/css-sizing-3/#sizing-values
+        // NB: The min-content, max-content and fit-content block sizes of a block container are its automatic one. The
+        //     margins of its contents only collapse through its block end where it is sized as such.
+        if size.is_intrinsic_sizing_constraint()
+            && size.calc_size().is_none()
+            && !facts.is_replaced_box()
+            && !facts.has_preferred_aspect_ratio()
+            && !facts.is_absolutely_positioned()
+            && style.display().is_block_outside()
+            && formatting_context::formatting_context_type_created_by_box(facts).is_none()
+        {
+            return true;
+        }
         // AD-HOC: If the box has a preferred aspect ratio and an intrinsic keyword for height...
         if facts.has_preferred_aspect_ratio() && size.is_intrinsic_sizing_constraint() {
             // If a replaced box has no natural width to resolve the aspect ratio, we treat the height as auto.
