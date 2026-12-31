@@ -83,7 +83,12 @@ impl<K: CanvasKind> RenderingContext2D<K> {
         // If the new value is syntactically incorrect (including using property-independent style sheet syntax like
         // 'inherit' or 'initial'), then it must be ignored, without assigning a new font value.
         // NB: LibWeb's C++ parses the value and resolves it against the canvas.
-        self.assign_font(cx.vm(), &font);
+        // INTEROP: The specification does not say that this resets fontVariantCaps, but it does in other engines.
+        //          Spec issue: https://github.com/whatwg/html/issues/8103
+        if self.assign_font(cx.vm(), &font) && self.drawing_state().font_variant_caps != CanvasFontVariantCaps::Normal {
+            self.drawing_state_mut(cx.vm()).font_variant_caps = CanvasFontVariantCaps::Normal;
+            self.assign_font(cx.vm(), &font);
+        }
         Ok(())
     }
 
