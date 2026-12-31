@@ -199,26 +199,20 @@ pub(crate) fn initial_values_read_the_viewport(document: NodeRef) -> bool {
     })
 }
 
-/// What the initial value of the custom property registered with the name whose raw identity is `name` computes to,
-/// retained for the caller, or null where it is not registered or has no initial value.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_registered_custom_property_initial_value(
-    document: EntryNode<'_>,
-    name: usize,
-) -> *const StyleValueData {
-    let (_, document) = document.enter();
-    // SAFETY: The caller keeps the name alive for the call.
-    let name = unsafe { Utf16FlyString::from_raw_borrowed(name) };
+/// What the initial value of the custom property registered as `name` computes to, or none where it is not registered
+/// or has no initial value.
+pub(crate) fn registered_custom_property_initial_value(
+    document: NodeRef,
+    name: &Utf16FlyString,
+) -> Option<RetainedStyleValueData> {
     let style = style_of(&document);
     let registered_property_set = style.registered_property_set.borrow();
     let from_rules = style.registered_properties_from_css_property_rules.borrow();
     registered_property_set
-        .get(&name)
-        .or_else(|| from_rules.get(&name))
+        .get(name)
+        .or_else(|| from_rules.get(name))
         .filter(|registration| registration.initial_value.is_some())
-        .map_or(std::ptr::null(), |registration| {
-            registration.compute_initial_value(document).into_raw().cast()
-        })
+        .map(|registration| registration.compute_initial_value(document))
 }
 
 fn did_change_custom_property_registrations(document: NodeRef) {

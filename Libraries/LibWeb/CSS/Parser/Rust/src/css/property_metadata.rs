@@ -308,14 +308,6 @@ pub fn expanded_longhands_for_shorthand(property_id: u16) -> &'static [u16] {
     EXPANDED_LONGHANDS_FOR_SHORTHAND[(property_id - FIRST_SHORTHAND_PROPERTY_ID) as usize]
 }
 
-/// FFI accessor for expanded_longhands_for_shorthand(). The length is 0 for a property that is not a shorthand.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_expanded_longhands_for_shorthand(property_id: u16, out_length: &mut usize) -> *const u16 {
-    let longhands = expanded_longhands_for_shorthand(property_id);
-    *out_length = longhands.len();
-    longhands.as_ptr()
-}
-
 /// The shorthands a property maps to, in preferred order.
 pub(crate) fn shorthands_for_longhand(property_id: u16) -> &'static [u16] {
     SHORTHANDS_FOR_LONGHAND[property_index(property_id)]

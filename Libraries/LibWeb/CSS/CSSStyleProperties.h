@@ -9,9 +9,9 @@
 #include <AK/Utf16View.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Bindings/RustInterface.h>
-#include <LibWeb/CSS/RustDeclarationBlock.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/ValueParserRustFFI.h>
 
 namespace Web::CSS {
 
@@ -25,7 +25,6 @@ public:
 
     // NB: An empty value removes the property.
     void set_property(PropertyID, Utf16View value);
-    void set_properties(RustDeclarationBlock const&);
 };
 
 }

@@ -12,6 +12,7 @@ pub(crate) mod animation_effect;
 pub(crate) mod animation_frame;
 pub mod bindings_api;
 pub(crate) mod clock_plan;
+pub(crate) mod commit_styles;
 pub(crate) mod composite_order;
 pub(crate) mod compositor_update;
 pub(crate) mod css_events;

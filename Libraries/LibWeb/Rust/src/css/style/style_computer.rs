@@ -845,7 +845,7 @@ pub(crate) fn refresh_animations_into_each(
     }
 }
 
-fn compute_style_for_animation_commit(
+pub(crate) fn compute_style_for_animation_commit(
     main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
     read: &BegunRead,

@@ -20,11 +20,11 @@ use libweb_rust::AnimationRecordRef;
 use libweb_rust::dom::bindings::EventTargetCell;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::web_animations::{
-    AnimationException, AnimationInterfaceKind, AnimationProcedure, AttachmentRangeEdgeValue, CssAnimationFlag,
-    CssEventType, EffectRecordRef, HostEffect, HostEffectKind, PROPERTY_ID_ANIMATION_RANGE_END,
+    AnimationException, AnimationInterfaceKind, AnimationProcedure, AttachmentRangeEdgeValue, CommitStylesError,
+    CssAnimationFlag, CssEventType, EffectRecordRef, HostEffect, HostEffectKind, PROPERTY_ID_ANIMATION_RANGE_END,
     PROPERTY_ID_ANIMATION_RANGE_START, PendingAnimationEvent, PendingAnimationEventKind, PlaybackEventType,
     TimeEventType, absolutize_style_value, append_pending_animation_event, attachment_range_edge_from_computed_value,
-    numeric_type_matches_time, parse_property_value, style_value_has_relative_length,
+    commit_computed_styles, numeric_type_matches_time, parse_property_value, style_value_has_relative_length,
 };
 
 use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
@@ -47,6 +47,7 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::css::css_animation::CSSAnimation;
 use crate::css::css_keyword_value::CSSKeywordValue;
 use crate::css::css_numeric_value::{AnyCSSNumericValue, CSSNumberish};
+use crate::css::css_style_properties::commit_styles;
 use crate::css::css_transition::CSSTransition;
 use crate::css::typed_om::reify_a_numeric_value;
 use crate::dom::event::{AnyEvent, EventInit};
@@ -60,16 +61,6 @@ unsafe extern "C" {
         pseudo_element: u8,
         scope: StyleUpdateScope,
     );
-    fn web_animation_commit_styles(animation: *const c_void) -> CommitStylesResult;
-}
-
-/// What committing the computed styles of an animation to the style attribute of its target answers.
-#[repr(u8)]
-#[allow(dead_code, reason = "The host constructs the outcomes")]
-enum CommitStylesResult {
-    Committed,
-    TargetCannotHaveInlineStyle,
-    TargetIsNotBeingRendered,
 }
 
 // https://drafts.csswg.org/web-animations-2/#dictdef-timelinerangeoffset
@@ -888,15 +879,20 @@ impl Animation {
     }
 
     // https://drafts.csswg.org/web-animations-1/#dom-animation-commitstyles
-    pub(crate) fn commit_styles(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The animation is live for the call, and the host commits its styles without retaining it.
-        match unsafe { web_animation_commit_styles(self.record.as_host_ptr()) } {
-            CommitStylesResult::Committed => Ok(()),
-            CommitStylesResult::TargetCannotHaveInlineStyle => Err(Exception::dom(
+    pub(crate) fn commit_styles(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        match commit_computed_styles(cx, &self.record) {
+            Ok(Some(styles)) => {
+                // 5.5. Set a CSS declaration of property for effect value in inline style.
+                // 6. Update style attribute for inline style.
+                commit_styles(styles);
+                Ok(())
+            }
+            Ok(None) => Ok(()),
+            Err(CommitStylesError::TargetCannotHaveInlineStyle) => Err(Exception::dom(
                 "NoModificationAllowedError",
                 "The animation target cannot have an inline style",
             )),
-            CommitStylesResult::TargetIsNotBeingRendered => Err(Exception::dom(
+            Err(CommitStylesError::TargetIsNotBeingRendered) => Err(Exception::dom(
                 "InvalidStateError",
                 "The animation target is not being rendered",
             )),

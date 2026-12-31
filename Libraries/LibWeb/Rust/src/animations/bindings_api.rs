@@ -37,6 +37,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::stage::{MainThread, OnMainThread};
 use libcompositing_rust::easing::{Easing, FfiEasingKind};
 
+pub use super::commit_styles::{CommitStylesError, CommittedStyles, commit_computed_styles};
 pub use super::ffi::{FfiHostEffect as HostEffect, HostEffectPerformer};
 pub use super::keyframes::CompositeOperationOrAuto;
 pub use crate::css::animation::FfiCompositeOperation as CompositeOperation;

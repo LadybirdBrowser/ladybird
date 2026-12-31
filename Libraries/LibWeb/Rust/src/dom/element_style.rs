@@ -1604,12 +1604,3 @@ pub extern "C" fn rust_dom_element_custom_property_data(element: EntryNode<'_>, 
         .custom_property_data(&main_thread)
         .map_or(std::ptr::null(), |data| Arc::into_raw(data).cast())
 }
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_custom_property_data_is_animation_overlay(
-    element: EntryNode<'_>,
-    pseudo_element: u32,
-) -> bool {
-    let (main_thread, element) = element.enter();
-    AbstractElement::from_host(element, pseudo_element).custom_property_data_is_animation_overlay(&main_thread)
-}

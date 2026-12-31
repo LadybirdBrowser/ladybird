@@ -5022,32 +5022,6 @@ pub extern "C" fn rust_custom_property_store_retain(store: ArcRef<'_, CustomProp
     let _ = Arc::into_raw(store.to_arc());
 }
 
-/// The store `store` lies over in its chain, or, for the values an element's animations sample,
-/// the store of the environment they lie over; borrowed, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_custom_property_store_chain_parent(store: &CustomPropertyStore) -> *const c_void {
-    store
-        .chain_parent()
-        .map_or(std::ptr::null(), |parent| Arc::as_ptr(parent).cast())
-}
-
-/// The value `name_raw` takes in `store`, or in a store it lies over, borrowed, with whether it
-/// is important in `important`; null where none of them holds a value of it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_custom_property_store_get(
-    store: &CustomPropertyStore,
-    name_raw: usize,
-    important: &mut bool,
-) -> *const StyleValueData {
-    match store.get(name_raw) {
-        Some(entry) => {
-            *important = entry.important;
-            entry.value.pointer()
-        }
-        None => std::ptr::null(),
-    }
-}
-
 /// Hands every custom property `store` holds a value of, its own or one of a store it lies over,
 /// to `callback`, each name once with the value the nearest store holds.
 ///

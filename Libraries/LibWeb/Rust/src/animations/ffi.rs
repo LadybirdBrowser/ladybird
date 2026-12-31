@@ -342,27 +342,6 @@ unsafe fn retained_value(value: *const c_void) -> RetainedStyleValueData {
     unsafe { RetainedStyleValueData::from_retained_pointer(retain_style_value(value.cast::<StyleValueData>())) }
 }
 
-/// What follows from a set's keyframes alone, borrowed from the set: the longhands they animate, sorted, the raw fly
-/// strings of the names of the custom properties they animate, and what the set answers of them.
-#[repr(C)]
-pub struct FfiKeyframeSetFacts {
-    pub target_properties: *const u16,
-    pub target_property_count: usize,
-    pub target_custom_properties: *const usize,
-    pub target_custom_property_count: usize,
-}
-
-/// What follows from the keyframes of a set alone.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_keyframe_set_facts(set: &KeyframeSet) -> FfiKeyframeSetFacts {
-    FfiKeyframeSetFacts {
-        target_properties: set.target_properties().as_ptr(),
-        target_property_count: set.target_properties().len(),
-        target_custom_properties: set.target_custom_properties().as_ptr().cast(),
-        target_custom_property_count: set.target_custom_properties().len(),
-    }
-}
-
 /// Takes a reference of its own to `effect`, which the host gives up with `animations_effect_release`.
 ///
 /// # Safety
@@ -387,12 +366,6 @@ pub extern "C" fn animations_effect_object_cell(effect: &AnimationEffectCell) ->
 pub unsafe extern "C" fn animations_effect_release(effect: *const AnimationEffectCell) {
     // SAFETY: Guaranteed by the caller.
     drop(unsafe { EffectHandle::from_raw(effect) });
-}
-
-/// The keyframe set `effect` runs, borrowed until its keyframes change, or null where it has none.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_effect_keyframe_set(effect: &AnimationEffectCell) -> *const KeyframeSet {
-    effect.borrow().keyframes().map_or(std::ptr::null(), Arc::as_ptr)
 }
 
 /// The animation whose associated effect `effect` is, which it borrows for as long as it is, or null where it is the
@@ -1974,21 +1947,6 @@ pub(crate) fn element_tree_order() -> impl FnMut(NonNull<c_void>, NonNull<c_void
     |first, second| {
         // SAFETY: Animations compare live elements of the host on the main thread.
         unsafe { compare_elements_in_tree_order_for_composite_order(first, second) }
-    }
-}
-
-/// https://www.w3.org/TR/web-animations-1/#animation-composite-order
-/// The relative composite order of the animations `first` and `second`: less than zero where `first` comes first, zero
-/// for the same animation, and greater than zero otherwise.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_animation_composite_order(first: &AnimationCell, second: &AnimationCell) -> i32 {
-    if std::ptr::eq(first, second) {
-        return 0;
-    }
-    match super::composite_order::composite_order(&first.borrow(), &second.borrow(), &mut element_tree_order()) {
-        Ordering::Less => -1,
-        Ordering::Equal => 0,
-        Ordering::Greater => 1,
     }
 }
 

@@ -5,7 +5,6 @@
  */
 
 use crate::css::css_string::CssString;
-use crate::css::ffi_support::{FfiUtf16View, OwnedBox};
 use crate::css::parser::syntax_parser::{RuleContext, parse_declaration_block_contents};
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
 use crate::css::property_metadata::{
@@ -23,7 +22,6 @@ use crate::css::style_value_arc::StyleValueArc;
 use ak::Utf16String;
 use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
 use std::cell::RefCell;
-use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
@@ -1010,14 +1008,6 @@ impl DeclarationBlockBuilder {
     }
 }
 
-#[repr(C)]
-pub struct FfiDeclaredProperty<'a> {
-    pub property_id: u16,
-    pub important: bool,
-    pub value: *const c_void,
-    pub name: FfiUtf16View<'a>,
-}
-
 const PROPERTY_BITSET_WORDS: usize = 10;
 
 struct MutableDeclarationBlock {
@@ -1414,54 +1404,6 @@ pub extern "C" fn rust_declaration_block_is_empty(block: &DeclarationBlock) -> b
     block.is_empty()
 }
 
-unsafe fn retain_value(value: *const c_void) -> StyleValueArc {
-    let value = value.cast::<StyleValueData>();
-    assert!(!value.is_null());
-    unsafe {
-        StyleValueArc::increment_strong_count(value);
-        StyleValueArc::from_raw(value)
-    }
-}
-
-/// # Safety
-/// `property.value` must point to a live shared style value.
-pub unsafe fn declaration_from_view(property: &FfiDeclaredProperty) -> DeclaredProperty {
-    DeclaredProperty {
-        property_id: property.property_id,
-        important: property.important,
-        value: unsafe { retain_value(property.value) },
-    }
-}
-
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn rust_declaration_block_create(
-    properties: *const FfiDeclaredProperty,
-    property_count: usize,
-    custom_properties: *const FfiDeclaredProperty,
-    custom_property_count: usize,
-) -> *mut DeclarationBlock {
-    let mut data = DeclarationBlockBuilder::from_specified_properties(
-        (0..property_count).map(|index| unsafe { declaration_from_view(&*properties.add(index)) }),
-    );
-    for index in 0..custom_property_count {
-        let property = unsafe { &*custom_properties.add(index) };
-        data.set_custom_property(CssString::from_utf16(&property.name.to_utf16().unwrap()), unsafe {
-            declaration_from_view(property)
-        });
-    }
-    Box::into_raw(Box::new(DeclarationBlock::new(data.finish())))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_declaration_block_share(block: &DeclarationBlock) -> *mut DeclarationBlock {
-    Box::into_raw(Box::new(DeclarationBlock::new(block.data())))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_declaration_block_destroy(block: OwnedBox<DeclarationBlock>) {
-    drop(block);
-}
-
 /// Visit the declaration itself for a longhand, or the longhands a shorthand expands to in order.
 fn for_each_declaration(declaration: DeclaredProperty, mut visit: impl FnMut(DeclaredProperty)) {
     if !property_is_shorthand(declaration.property_id) {
@@ -1759,29 +1701,6 @@ impl DeclarationBlock {
     /// Takes the declarations of `source` as they are, sharing them until either side changes.
     pub fn cssom_replace(&self, source: &Self) {
         self.replace(source);
-    }
-
-    /// Sets each of the declarations of `source`, and returns whether the declarations were updated.
-    pub fn cssom_set_all(&self, source: &Self) -> bool {
-        let source = source.data();
-        let mut updated = false;
-        for property in source.properties() {
-            updated |= self.cssom_set(
-                property.property_id,
-                &Utf16String::default(),
-                RetainedStyleValueData::from_arc(property.value.clone()),
-                property.important,
-            );
-        }
-        for property in source.custom_properties().iter() {
-            updated |= self.cssom_set(
-                property_id::CUSTOM,
-                &Utf16String::from_utf16(property.name.units()),
-                RetainedStyleValueData::from_arc(property.declaration.value.clone()),
-                property.declaration.important,
-            );
-        }
-        updated
     }
 
     /// Empties the declarations, and inserts those that `text` parses as.
@@ -2122,7 +2041,7 @@ mod tests {
         assert_eq!(borrowed.custom_properties().len(), 1);
         assert!(!rust_declaration_block_is_empty(block));
         assert!(block.cssom_external_memory_size() > 0);
-        let fork = unsafe { Box::from_raw(rust_declaration_block_share(block)) };
+        let fork = DeclarationBlock::new(block.data());
         assert!(!fork.remove_expanding_shorthands(property_id::HEIGHT));
         assert!(matches!(*block.state.borrow(), DeclarationBlockState::Immutable(_)));
         assert!(matches!(*fork.state.borrow(), DeclarationBlockState::Immutable(_)));

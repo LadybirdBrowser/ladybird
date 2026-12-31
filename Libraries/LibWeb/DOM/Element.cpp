@@ -904,11 +904,6 @@ RefPtr<CSS::CustomPropertyData const> Element::custom_property_data(Optional<CSS
     return CSS::CustomPropertyData::adopt(data);
 }
 
-bool Element::custom_property_data_is_animation_overlay(Optional<CSS::PseudoElement> pseudo_element) const
-{
-    return RustFFI::rust_dom_element_custom_property_data_is_animation_overlay(this, pseudo_element_for_rust(pseudo_element));
-}
-
 bool Element::is_intersection_observation_target() const
 {
     return RustFFI::rust_dom_element_is_intersection_observation_target(this);

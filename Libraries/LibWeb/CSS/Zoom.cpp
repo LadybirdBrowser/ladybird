@@ -5,24 +5,11 @@
  */
 
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/CSS/Zoom.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/Layout/Node.h>
 
 namespace Web::CSS {
-
-// https://drafts.csswg.org/css-viewport/#zoom-om
-// Computed style APIs (i.e., all values returned by getComputedStyle()) that are non-auto and non-percentage lengths
-// must be unscaled.
-RustStyleValueHandle unscaled_by_zoom(PropertyID property_id, RustStyleValueHandle value, double zoom)
-{
-    if (zoom == 1 || property_id == PropertyID::Zoom)
-        return value;
-    if (auto const* unscaled = StyleValueFFI::rust_style_value_unscaled_by_zoom(value.data(), zoom))
-        return RustStyleValueHandle { unscaled };
-    return value;
-}
 
 // https://drafts.csswg.org/css-viewport/#unscaled
 // The unscaled value of a CSS length relative to an element is the scaled value divided by the element's effective
