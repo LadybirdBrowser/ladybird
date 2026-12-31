@@ -2,9 +2,8 @@ Harness status: OK
 
 Found 5 tests
 
-4 Pass
-1 Fail
-Fail	SVGAnimatedRect interface - utilizing the viewBox property of SVGSVGElement
+5 Pass
+Pass	SVGAnimatedRect interface - utilizing the viewBox property of SVGSVGElement
 Pass	baseVal/animVal are zero rects when the viewBox attribute is unset
 Pass	baseVal/animVal return the same SVGRect across reads
 Pass	setAttribute('viewBox', ...) is reflected in baseVal/animVal
