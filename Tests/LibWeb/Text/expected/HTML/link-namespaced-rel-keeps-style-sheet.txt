@@ -1,0 +1,2 @@
+Has a style sheet: true
+Has a style sheet after changing rel: false

@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<link id="link" rel="stylesheet" href="data:text/css,">
+<script>
+    asyncTest(done => {
+        window.onload = () => {
+            link.setAttributeNS("urn:test", "x:rel", "other");
+            println(`Has a style sheet: ${link.sheet !== null}`);
+            link.rel = "other";
+            println(`Has a style sheet after changing rel: ${link.sheet !== null}`);
+            done();
+        };
+    });
+</script>
