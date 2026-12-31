@@ -8,6 +8,7 @@ t=0.25
   percentage: 25.0
   too-large: 25.0
   changed: 25.0
+  invalid-with-duration: 25.0
 t=1.25
   unspecified: 0.0
   two: 25.0
@@ -18,6 +19,7 @@ t=1.25
   percentage: 0.0
   too-large: 0.0
   changed: 25.0
+  invalid-with-duration: 25.0
 t=2.25
   unspecified: 0.0
   two: 0.0
@@ -28,6 +30,7 @@ t=2.25
   percentage: 0.0
   too-large: 0.0
   changed: 25.0
+  invalid-with-duration: 25.0
 t=2.75
   unspecified: 0.0
   two: 0.0
@@ -38,6 +41,7 @@ t=2.75
   percentage: 0.0
   too-large: 0.0
   changed: 75.0
+  invalid-with-duration: 0.0
 t=10.25
   unspecified: 0.0
   two: 0.0
@@ -48,3 +52,4 @@ t=10.25
   percentage: 0.0
   too-large: 0.0
   changed: 0.0
+  invalid-with-duration: 0.0
