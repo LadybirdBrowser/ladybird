@@ -15,9 +15,10 @@ use libjs_rust::api::Trace;
 use crate::bindings::interface::Wrappable;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::web_vtt::settings::ParsedRegion;
 
 /// The enumeration ScrollSetting of WebVTT/VTTRegion.idl.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ScrollSetting {
     Empty,
     Up,
@@ -52,6 +53,20 @@ pub(crate) struct VTTRegion {
 impl Wrappable for VTTRegion {}
 
 impl VTTRegion {
+    /// The region object for a region that the parser collected.
+    pub(crate) fn from_parsed(region: &ParsedRegion) -> Self {
+        Self {
+            identifier: RefCell::new(region.identifier.clone()),
+            width: Cell::new(region.width),
+            lines: Cell::new(region.lines),
+            anchor_x: Cell::new(region.anchor.0),
+            anchor_y: Cell::new(region.anchor.1),
+            viewport_anchor_x: Cell::new(region.viewport_anchor.0),
+            viewport_anchor_y: Cell::new(region.viewport_anchor.1),
+            scroll_setting: Cell::new(region.scroll),
+        }
+    }
+
     // https://w3c.github.io/webvtt/#dom-vttregion-vttregion
     pub(crate) fn construct(_: &BrandedCallContext<'_>) -> WebIdlResult<Self> {
         // 1. Create a new WebVTT region. Let region be that WebVTT region.

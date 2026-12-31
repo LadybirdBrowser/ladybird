@@ -8,5 +8,6 @@
 
 mod cue_text;
 pub(crate) mod parser;
+pub(crate) mod settings;
 pub(crate) mod vtt_cue;
 pub(crate) mod vtt_region;
