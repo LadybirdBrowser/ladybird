@@ -197,6 +197,7 @@ impl CancelAlgorithm {
             Self::ReturnsResolvedUndefined => resolved_with_undefined(cx),
             Self::Callback { cancel, this_value } => cancel.invoke(cx.vm(), *this_value, (reason,)),
             Self::FromIterable { iterator_record } => {
+                let reason = StoredValue::from(reason).load_mirroring_a_promise(cx).raw();
                 readable_stream_from_iterable_cancel_algorithm(cx, *iterator_record, reason)
             }
             Self::DefaultTee { state, for_branch2 } => {

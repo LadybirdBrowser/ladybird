@@ -1,0 +1,128 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    function pageScript() {
+        const lines = [];
+        const text = () => document.documentElement.dataset.text;
+        const realmOf = value => (value instanceof Object || value === undefined ? "its own realm" : "another realm");
+        const take = (what, value) =>
+            lines.push(`  the page got ${what} ${JSON.stringify(value)} of ${realmOf(value)}`);
+        const next = () => {
+            let count = 0;
+            return new Proxy(() => {}, {
+                apply(target, self, args) {
+                    take("arguments", args);
+                    return Promise.resolve({ value: "chunk", done: ++count === 2 });
+                },
+            });
+        };
+        const from = () => ReadableStream.from({ [Symbol.asyncIterator]: () => ({ next: next(), return: finish }) });
+        const finish = reason => {
+            take("reason", reason);
+            return Promise.resolve({});
+        };
+        const cancelable = type =>
+            new ReadableStream({
+                type,
+                cancel(reasons) {
+                    take("reasons", reasons);
+                    for (const reason of reasons) take("reason", reason);
+                },
+            });
+        const bytes = pull => new ReadableStream({ type: "bytes", autoAllocateChunkSize: 4, pull });
+        const read = async reading => {
+            const { value } = await reading;
+            take(`chunk ${value} with a buffer`, value.buffer);
+            document.dispatchEvent(new Event("read"));
+        };
+        document.addEventListener("of-script", event => read(new ReadableStreamDefaultReader(event.detail).read()));
+        document.addEventListener("into-view-of-script", event =>
+            read(new ReadableStreamBYOBReader(event.detail).read(new Uint8Array(4)))
+        );
+        const give = (name, data) => dispatchEvent(new MessageEvent("message", { data, lastEventId: name }));
+        const trapped = result =>
+            new Proxy(() => {}, {
+                apply(target, self, args) {
+                    take("arguments", args);
+                    return result;
+                },
+            });
+
+        document.addEventListener("case", () => lines.push(text()));
+        document.addEventListener("line", () => lines.push(`  ${text()}`));
+        document.addEventListener("dispatch", () => {
+            for (const name of [
+                "cancel()",
+                "cancel() of a reader",
+                "for await",
+                "new ReadableStreamDefaultReader()",
+                "getReader()",
+                "pipeTo()",
+                "pipeTo() a stream that fails",
+            ])
+                give(name, from());
+            const returning = value => ReadableStream.from({ [Symbol.asyncIterator]: () => ({ next, return: value }) });
+            give(
+                "cancel() of an iterator that throws",
+                returning(reason => {
+                    take("reason", reason);
+                    throw { b: 2 };
+                })
+            );
+            give("cancel() of an iterator with a wrong return", returning(1));
+            give("tee()", cancelable());
+            give("tee() of a byte stream", cancelable("bytes"));
+            give("cancel() with a promise", returning(finish));
+            for (const name of ["read", "read into a view"]) {
+                give(
+                    `byte stream that responds, ${name}`,
+                    bytes(({ byobRequest }) => {
+                        take("buffer", byobRequest.view.buffer);
+                        byobRequest.view[0] = 1;
+                        byobRequest.respond(1);
+                    })
+                );
+                give(
+                    `byte stream that enqueues, ${name}`,
+                    bytes(controller => controller.enqueue(new Uint8Array([1, 2])))
+                );
+            }
+            give(
+                "branch of a byte stream, read into a view",
+                bytes(controller => controller.enqueue(new Uint8Array([1, 2])))
+            );
+            const [branch, other] = cancelable().tee();
+            other.cancel({ b: 2 });
+            give("one branch of a tee()", branch);
+            give("TextEncoderStream", ReadableStream.from(["text", { toString: trapped("converted") }]));
+            const chunk = Object.defineProperty({}, "type", { enumerable: true, get: trapped("write") });
+            chunk.data = "data";
+            give("FileSystemWritableFileStream", ReadableStream.from([chunk]));
+            give("getWriter()", new WritableStream({ write: chunk => take("chunk", chunk) }));
+            give("abort()", new WritableStream({ abort: reason => take("reason", reason) }));
+        });
+        document.addEventListener("finish", () => parent.postMessage(lines.join("\n"), "*"));
+    }
+
+    promiseTest(async () => {
+        const { uuid, id } = JSON.parse(await internals.loadTestExtension("content-script-streams"));
+        const url = new URL(
+            await httpTestServer().createEcho("GET", `/content-script-streams-${uuid}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+                body: `<!doctype html><body><script>(${pageScript})()</` + "script>",
+            })
+        );
+        url.hostname = "content-script-streams.localhost";
+        url.search = uuid;
+        const frame = document.createElement("iframe");
+        const report = new Promise(resolve =>
+            addEventListener("message", event => event.source === frame.contentWindow && resolve(event.data))
+        );
+        frame.src = url.href;
+        document.body.append(frame);
+        println(await report);
+        frame.remove();
+        await internals.unloadExtension(id);
+    });
+</script>

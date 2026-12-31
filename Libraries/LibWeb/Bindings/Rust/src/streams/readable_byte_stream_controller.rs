@@ -13,14 +13,15 @@ use core::cell::Cell;
 
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType,
-    FunctionObject, Gc, GcRefCell, MarkedVec, Must, RecordedCell, Throw, Trace, TypedArrayBase, Value, Vm,
+    FunctionObject, Gc, GcRefCell, MarkedVec, Must, Realm, RecordedCell, Throw, Trace, TypedArrayBase, Value, Vm,
     clone_array_buffer, construct,
 };
 
 use crate::bindings::conversions::{ArrayBufferView, BufferSource};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::exception_value;
-use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
+use crate::bindings::realm_data::is_of_another_world;
+use crate::bindings::world::{self, BrandedCallContext, StoredPromise, with_call_context};
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::streams::abstract_operations::{
     can_copy_data_block_bytes_buffer, can_transfer_array_buffer, transfer_array_buffer,
@@ -565,6 +566,15 @@ pub(crate) fn readable_byte_stream_controller_commit_pull_into_descriptor(
     }
 }
 
+/// The buffer for a view that is created in the realm: the buffer itself, or if it is of another world, a buffer of the
+/// realm that its bytes are transferred to, since a view and its buffer are of the same world.
+fn buffer_for_view_of(vm: &Vm, realm: Gc<Realm>, buffer: Gc<ArrayBuffer>) -> Gc<ArrayBuffer> {
+    if !is_of_another_world(vm, realm, buffer.shape().realm()) {
+        return buffer;
+    }
+    with_call_context(vm, realm, |cx| transfer_array_buffer(cx, buffer)).must()
+}
+
 // https://streams.spec.whatwg.org/#readable-byte-stream-controller-convert-pull-into-descriptor
 pub(crate) fn readable_byte_stream_controller_convert_pull_into_descriptor(
     cx: &BrandedCallContext<'_>,
@@ -586,6 +596,7 @@ pub(crate) fn readable_byte_stream_controller_convert_pull_into_descriptor(
 
     // 5. Let buffer be ! TransferArrayBuffer(pullIntoDescriptor’s buffer).
     let buffer = transfer_array_buffer(cx, pull_into_descriptor.buffer.get()).must();
+    let buffer = buffer_for_view_of(vm, pull_into_descriptor.view_constructor.shape().realm(), buffer);
 
     // 6. Return ! Construct(pullIntoDescriptor’s view constructor, « buffer, pullIntoDescriptor’s byte offset,
     //    bytesFilled ÷ elementSize »).
@@ -1105,7 +1116,7 @@ pub(crate) fn readable_byte_stream_controller_fill_read_request_from_queue(
         vm,
         cx.realm().intrinsics().uint8_array_constructor(vm),
         &[
-            Value::from_object(entry.buffer),
+            Value::from_object(buffer_for_view_of(vm, cx.realm(), entry.buffer)),
             Value::from_f64(entry.byte_offset as f64),
             Value::from_f64(entry.byte_length as f64),
         ],
@@ -1132,6 +1143,9 @@ pub(crate) fn readable_byte_stream_controller_get_byob_request(
 
         // 2. Let view be ! Construct(%Uint8Array%, « firstDescriptor’s buffer, firstDescriptor’s byte offset +
         //    firstDescriptor’s bytes filled, firstDescriptor’s byte length − firstDescriptor’s bytes filled »).
+        first_descriptor
+            .buffer
+            .set(buffer_for_view_of(vm, cx.realm(), first_descriptor.buffer.get()));
         let view_object = construct(
             vm,
             cx.realm().intrinsics().uint8_array_constructor(vm),

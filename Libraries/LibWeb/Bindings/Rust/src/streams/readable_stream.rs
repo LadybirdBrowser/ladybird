@@ -1484,5 +1484,10 @@ pub(crate) fn readable_stream_has_default_reader(stream: Ref<ReadableStream>) ->
 
 /// The composite reason of the cancel algorithms of a tee, ! CreateArrayFromList(« reason1, reason2 »).
 pub(crate) fn create_array_from_list(cx: &BrandedCallContext<'_>, values: &[Value]) -> Value {
-    Value::from_object(Array::create_from(cx.vm(), cx.realm(), values).upcast::<Object>())
+    // NB: Script of different worlds can have given the values, and an array only holds values of its own world.
+    let values_of_world = MarkedVec::with_capacity(cx.vm(), values.len());
+    for &value in values {
+        values_of_world.push(StoredValue::from(value).load_mirroring_a_promise(cx).raw());
+    }
+    Value::from_object(Array::create_from(cx.vm(), cx.realm(), &values_of_world.values()).upcast::<Object>())
 }
