@@ -5,6 +5,7 @@
  */
 
 #include "HeadlessTest.h"
+#include <AK/Base64.h>
 #include <AK/LexicalPath.h>
 #include <AK/Random.h>
 #include <LibCore/Directory.h>
@@ -39,6 +40,12 @@ NonnullOwnPtr<WebView::HeadlessWebView> create_view()
         return MUST(Gfx::load_system_theme(theme_path.string()));
     }();
     return WebView::HeadlessWebView::create(theme, { 800, 600 });
+}
+
+void replace_page_from_itself(WebView::HeadlessWebView& view, StringView html)
+{
+    auto encoded_html = MUST(encode_base64(html.bytes()));
+    view.run_javascript(MUST(String::formatted("location.href = 'data:text/html;base64,{}';", encoded_html)));
 }
 
 bool spin_until(Function<bool()> condition, AK::Duration timeout)

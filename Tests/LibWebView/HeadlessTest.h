@@ -23,6 +23,9 @@ Web::HTML::CrossProcessId next_renderer_allocated_id(WebView::WebContentClient c
 
 NonnullOwnPtr<WebView::HeadlessWebView> create_view();
 
+// Navigates from the page, which keeps its process.
+void replace_page_from_itself(WebView::HeadlessWebView&, StringView html);
+
 // Returns whether the condition held before the timeout.
 bool spin_until(Function<bool()> condition, AK::Duration timeout = AK::Duration::from_seconds(10));
 

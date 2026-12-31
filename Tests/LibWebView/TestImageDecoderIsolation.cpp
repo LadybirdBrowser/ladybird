@@ -100,9 +100,13 @@ TEST_CASE(image_decoder_isolation)
     });
 
     // Both renderers decode again, and only the one that lost its decoder gets a new one.
-    first_view->load_html(page_with_image);
-    second_view->load_html(page_with_image);
+    auto first_renderer = first_view->web_content_pid();
+    auto second_renderer = second_view->web_content_pid();
+    Test::replace_page_from_itself(*first_view, page_with_image);
+    Test::replace_page_from_itself(*second_view, page_with_image);
     Core::EventLoop::current().spin_until([&] { return first_view_loads >= 3 && second_view_loads >= 3; });
+    VERIFY(first_view->web_content_pid() == first_renderer);
+    VERIFY(second_view->web_content_pid() == second_renderer);
 
     auto decoders_after_crash = processes_of_type(WebView::ProcessType::ImageDecoder);
     VERIFY(decoders_after_crash.size() == 2);
