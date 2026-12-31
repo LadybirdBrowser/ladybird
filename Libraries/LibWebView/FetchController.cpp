@@ -570,7 +570,7 @@ NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web
     for (size_t i = 0; i < url_list.size(); ++i) {
         auto resolved = rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i]);
         if (i == 0 && resolved.has_value()) {
-            controller->m_blob_url_source = move(resolved->source);
+            controller->m_blob_url_creator = move(resolved->creator);
             fetch_params->set_blob_url_entry(move(resolved->entry));
         }
     }

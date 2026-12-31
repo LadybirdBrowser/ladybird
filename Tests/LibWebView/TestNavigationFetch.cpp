@@ -1739,9 +1739,8 @@ TEST_CASE(a_blob_response_keeps_its_policy_container_and_creator_after_revocatio
     VERIFY(params);
     EXPECT(has_flag(params->final_sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxedScripts));
 
-    auto const& source = results[0].blob_url_source;
-    VERIFY(source.has_value());
-    EXPECT(source->creator.origin.is_same_origin(creator_origin));
-    EXPECT(source->creator.isolation_key == creator_key);
-    EXPECT(!source->is_local_file_content);
+    auto const& creator = results[0].blob_url_creator;
+    VERIFY(creator.has_value());
+    EXPECT(creator->origin.is_same_origin(creator_origin));
+    EXPECT(creator->isolation_key == creator_key);
 }

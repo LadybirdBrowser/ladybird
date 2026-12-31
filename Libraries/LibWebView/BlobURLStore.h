@@ -22,11 +22,6 @@ namespace WebView {
 
 using BlobURLEntryOwner = Variant<WeakPtr<WebContentClient>, WeakPtr<WebWorkerClient>>;
 
-struct BlobURLSource {
-    DocumentCreator creator;
-    bool is_local_file_content { false };
-};
-
 // https://w3c.github.io/FileAPI/#BlobURLStore
 class WEBVIEW_API BlobURLStore : public Weakable<BlobURLStore> {
 public:
@@ -39,7 +34,7 @@ public:
 
     struct ResolvedEntry {
         Web::FileAPI::SerializedBlobURLEntry entry;
-        BlobURLSource source;
+        DocumentCreator creator;
     };
     Optional<ResolvedEntry> resolve(URL::URL const&) const;
     Optional<Web::FileAPI::SerializedBlobURLEntry> resolve(Utf16String const& url_string, Optional<URL::BlobURLEntry::Token>) const;
@@ -56,7 +51,6 @@ private:
         Web::FileAPI::SerializedBlobURLEntry entry;
         BlobURLEntryOwner added_by;
         Optional<IsolationKey> creator_isolation_key;
-        bool is_local_file_content { false };
         bool revoked { false };
         size_t handles { 0 };
     };

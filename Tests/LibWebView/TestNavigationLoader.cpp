@@ -186,25 +186,6 @@ TEST_CASE(origin_agent_cluster_uses_the_reserved_environments_secure_context_fla
     }
 }
 
-TEST_CASE(a_sandboxed_blob_does_not_inherit_local_file_access)
-{
-    using namespace Web::HTML;
-    auto url = URL::Parser::basic_parse("blob:null/abc"sv).release_value();
-    auto file_origin = URL::Origin::create_an_opaque_origin({}, URL::Origin::OpaqueData::Type::File);
-    NavigationPopulationRequest request {};
-    request.history_entry.url = url;
-    auto loader = WebView::NavigationLoader::create(move(request));
-    auto params = navigation_params_for(url);
-    params.origin = URL::Origin::create_an_opaque_origin(file_origin);
-    loader->did_finish_navigation_params_creation({
-                                                      .navigation_params = move(params),
-                                                      .blob_url_source = WebView::BlobURLSource { .creator = { file_origin }, .is_local_file_content = true },
-                                                  },
-        {});
-    auto placement = loader->choose_the_document(html_document(), WebView::NavigationLoader::IsNavigationFailure::No, {});
-    EXPECT(!placement.is_local_file_blob);
-}
-
 TEST_CASE(a_network_error_uses_the_failed_urls_origin_as_its_precursor)
 {
     using namespace Web::HTML;
@@ -236,7 +217,7 @@ TEST_CASE(only_a_blob_pdf_has_a_creator_for_placement)
         WebView::NavigationPopulationResult result { .navigation_params = navigation_params_for(url) };
         if (is_blob) {
             result.navigation_params.get<WebView::NavigationParams>().origin = blob_origin;
-            result.blob_url_source = WebView::BlobURLSource { .creator = blob_creator, .is_local_file_content = true };
+            result.blob_url_creator = blob_creator;
         }
         loader->did_finish_navigation_params_creation(move(result), {});
         auto placement = loader->choose_the_document(NavigationResponseLoadsADocument { DocumentLoadingAlgorithm::PDF, "application/pdf"_string }, WebView::NavigationLoader::IsNavigationFailure::No, initiator);
@@ -244,9 +225,7 @@ TEST_CASE(only_a_blob_pdf_has_a_creator_for_placement)
             VERIFY(placement.creator.has_value());
             EXPECT(placement.creator->origin.is_same_origin(blob_origin));
             EXPECT(placement.creator->isolation_key == blob_creator.isolation_key);
-            EXPECT(placement.is_local_file_blob);
         } else {
-            EXPECT(!placement.is_local_file_blob);
             EXPECT(!placement.creator.has_value());
             EXPECT(placement.navigation_params.origin.precursor_origin() == url.origin());
         }

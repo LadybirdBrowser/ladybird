@@ -1297,10 +1297,7 @@ ErrorOr<CanonicalNavigable::PlacedDocument> CanonicalNavigable::place_document(C
 
     auto create_document = [&](ReuseInitialWindow reuse_initial_window) {
         auto initialized = create_and_initialize_a_document(to_place.navigation_params, document_id, reuse_initial_window);
-        auto& document = *initialized.document;
-        if (to_place.is_local_file_blob && document.creation_url().scheme() == "blob"sv)
-            document.set_is_local_file_blob();
-        document.determine_isolation_key(to_place.creator);
+        initialized.document->determine_isolation_key(to_place.creator);
         return initialized;
     };
     auto initialized = create_document(active_host && active_host->is_open() && !window_is_taken ? ReuseInitialWindow::Yes : ReuseInitialWindow::No);
@@ -1380,13 +1377,11 @@ void CanonicalNavigable::populate_document(NonnullRefPtr<CanonicalDocumentState>
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-to-a-javascript:-url
 void CanonicalNavigable::populate_document_for_javascript_url(CanonicalNavigation& navigation, NonnullRefPtr<CanonicalSessionHistoryEntry> history_entry, NonnullRefPtr<CanonicalDocument> document)
 {
-    if (document->creation_url().scheme() == "blob"sv && active_document().is_local_file_content() && document->origin().is_same_origin(active_document().origin()))
-        document->set_is_local_file_blob();
+    document->determine_isolation_key(active_document().as_creator());
+
     // NB: The document takes the URL of the active document, which must not give it access that document does not have.
     if (auto key = IsolationKey::for_document(*document, {}); key.has_value() && key->is_privileged() && key != IsolationKey::for_document(active_document(), {}))
         return;
-    document->determine_isolation_key(active_document().as_creator());
-
     auto host = active_document().host();
     if (!host || !host->client().can_reuse_for(*document))
         return;
