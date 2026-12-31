@@ -849,9 +849,9 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
         //         request is broken it renders its alt text instead.
         image.image_data_changed(main_thread);
 
-        if element_has_attribute(main_thread, image.img, ak::fly_string_raw!("src"))
-            || uses_srcset_or_picture(main_thread, image.img)
-        {
+        // INTEROP: Other engines fire no error event at an element without a src attribute, even if it uses srcset or
+        //          picture.
+        if element_has_attribute(main_thread, image.img, ak::fly_string_raw!("src")) {
             image
                 .core
                 .update_that_owes_error_event
