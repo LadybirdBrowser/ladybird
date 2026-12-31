@@ -588,18 +588,14 @@ impl RetainedState {
             .map_or(node, |(_, host)| host)
     }
 
-    /// Where `node` stands among its element siblings, as the tree-counting functions count: an
-    /// element whose parent is a shadow root has no parent element, and is an only child. `None`
-    /// for a node the retained tree does not hold.
+    /// Where `node` stands among its element siblings, as the tree-counting functions count. The
+    /// children of a shadow root are siblings as well. `None` for a node the retained tree does not
+    /// hold.
     pub(super) fn sibling_position(&self, node: StyleNodeID) -> Option<SiblingPosition> {
         if !self.projection.is_live(node) {
             return None;
         }
-        let Some(parent) = self
-            .projection
-            .parent(node)
-            .filter(|&parent| self.projection.host_of(parent).is_none())
-        else {
+        let Some(parent) = self.projection.parent(node) else {
             return Some(SiblingPosition { count: 1, index: 1 });
         };
         // OPTIMIZATION: Each element of a run of many siblings asks for its place as a style pass reaches it, which

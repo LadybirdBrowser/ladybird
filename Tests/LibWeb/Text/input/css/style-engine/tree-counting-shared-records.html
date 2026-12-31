@@ -16,8 +16,8 @@
     // theirs from a donor's, or reuse the store a sibling built for their winners. Each record still
     // reads its own element's place among its siblings, so an element inserted before them reaches
     // every one: first records, warm records moved to a substituting state, records derived from a
-    // donor, and pseudo-elements. A child of a shadow root has no parent element, and counts as an
-    // only child.
+    // donor, and pseudo-elements. The children of a shadow root count as siblings, although they have
+    // no parent element.
     test(() => {
         const kinds = ["direct", "substituted", "warm", "donor", "pseudo"];
         const lists = new Map();

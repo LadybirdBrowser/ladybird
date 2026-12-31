@@ -2335,8 +2335,11 @@ impl<'a> ElementFacts<'a> {
         //        alway resolve to 0.
         let node = self.element.read(&self.main_thread);
 
-        // If there is no parent we are the root node
-        if !node.parent().is_some_and(|parent| parent.is_element()) {
+        // If there is no parent element or shadow root, we are the root node
+        if !node
+            .parent()
+            .is_some_and(|parent| parent.is_element() || parent.is_shadow_root())
+        {
             return (1, 1);
         }
 
