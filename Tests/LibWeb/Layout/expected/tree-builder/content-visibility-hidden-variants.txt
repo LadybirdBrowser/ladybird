@@ -16,8 +16,8 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
         TextNode <#text> (not painted)
         InlineNode <(anonymous)> (not painted)
           GeneratedTextNode <(anonymous)> (not painted)
-      TableWrapper <(anonymous)> at [8,40] [0+0+0 2 0+0+782] [0+0+0 0 0+0+0] [BFC] children: not-inline
-        Box <table.cv> at [8,40] table-box [0+0+0 2 0+0+0] [0+0+0 0 0+0+0] [TFC] children: not-inline
+      TableWrapper <(anonymous)> at [8,40] [0+0+0 0 0+0+784] [0+0+0 0 0+0+0] [BFC] children: not-inline
+        Box <table.cv> at [8,40] table-box [0+0+0 0 0+0+0] [0+0+0 0 0+0+0] [TFC] children: not-inline
           Box <tbody> (not painted) table-row-group children: not-inline
             Box <tr> (not painted) table-row children: not-inline
               BlockContainer <td> (not painted) table-cell [BFC] children: inline
@@ -31,6 +31,6 @@ SC for Viewport<#document> [0,0 800x600] (z-index: auto)
   SC for BlockContainer<DIV>.cv [8,8 784x0] (z-index: auto)
   SC for ListItemBox<LI>.cv [48,24 744x0] (z-index: auto)
   SC for BlockContainer<DIV>.cv.pseudo [8,40 784x0] (z-index: auto)
-  SC for TableWrapper(anonymous) [8,40 2x0] (z-index: auto)
-   SC for Box<TABLE>.cv [8,40 2x0] (z-index: auto)
+  SC for TableWrapper(anonymous) [8,40 0x0] (z-index: auto)
+   SC for Box<TABLE>.cv [8,40 0x0] (z-index: auto)
   SC for Box<DIV>.cv [8,40 784x0] (z-index: auto)
