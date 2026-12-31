@@ -305,7 +305,18 @@ pub fn evaluate_cubic_bezier_easing(x1: f64, y1: f64, x2: f64, y2: f64, input_pr
 
 pub fn evaluate_steps_easing(interval_count: i32, position: u8, input_progress: f64, before_flag: bool) -> f64 {
     // https://drafts.csswg.org/css-easing-1/#step-easing-algo
-    let mut current_step = (input_progress * f64::from(interval_count)).floor();
+    // NB: The input progress is often the result of a division, so where it lands on a step up to an error of rounding,
+    //     it is on that step.
+    let exact_step_progress = input_progress * f64::from(interval_count);
+    let nearest_step = exact_step_progress.round();
+    let step_progress = if (exact_step_progress - nearest_step).abs() < 1e-9 {
+        nearest_step
+    } else {
+        exact_step_progress
+    };
+
+    // 1. Calculate the current step as floor(input progress value × steps).
+    let mut current_step = step_progress.floor();
 
     // 2. If the step position property is one of:
     //    - jump-start,
@@ -322,7 +333,6 @@ pub fn evaluate_steps_easing(interval_count: i32, position: u8, input_progress: 
     //    - the before flag is set, and
     //    - input progress value × steps mod 1 equals zero (that is, if input progress value × steps is integral), then
     //    decrement current step by one.
-    let step_progress = input_progress * f64::from(interval_count);
     if before_flag && step_progress.trunc() == step_progress {
         current_step -= 1.0;
     }
