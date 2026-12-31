@@ -174,6 +174,7 @@ enum class ConfigVariableID : u8 {
     ShowFeedbackButton,
     UseClientSideWindowDecorations,
     VerticalTabsHoverExpandDelay,
+    VerticalTabsHoverCollapseDelay,
     VerticalTabsHoverExpandAnimationDuration,
     MaximumDiskCacheSize,
     MaximumConnectionsPerDownload,

@@ -887,9 +887,6 @@ TEST_CASE(sidebar_expanded_on_hover_animates_both_ways)
         QCursor::setPos(rail_position);
         QMouseEvent move(QEvent::MouseMove, window.mapFromGlobal(rail_position), rail_position, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
         QCoreApplication::sendEvent(window.windowHandle(), &move);
-        EXPECT(sidebar.column.underMouse());
-        EXPECT_EQ(finish(), sidebar.rail_width);
-        wait_for_motion();
         EXPECT_EQ(finish(), open_width);
 
         // Opening the sidebar for good while it is over the page moves only the page.
@@ -900,6 +897,118 @@ TEST_CASE(sidebar_expanded_on_hover_animates_both_ways)
         EXPECT(sidebar.room_beside_page() > sidebar.rail_width && sidebar.room_beside_page() < open_width);
         VERIFY(QTest::qWaitFor([&] { return !sidebar.tabs.vertical_tabs_are_toggling(); }));
         EXPECT_EQ(sidebar.room_beside_page(), open_width);
+    }
+}
+
+class LeaveEventBlocker final : public QObject {
+public:
+    LeaveEventBlocker() { qApp->installEventFilter(this); }
+
+private:
+    virtual bool eventFilter(QObject*, QEvent* event) override { return event->type() == QEvent::Leave; }
+};
+
+TEST_CASE(sidebar_expanded_on_hover_stays_while_it_is_in_use)
+{
+    auto& settings = Application::settings();
+    auto collapse_delay = settings.config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverCollapseDelay);
+    ScopeGuard restore_collapse_delay = [&] {
+        settings.set_config_variable(WebView::ConfigVariableID::VerticalTabsHoverCollapseDelay, collapse_delay);
+    };
+    for (auto position : { WebView::VerticalTabsPosition::Left, WebView::VerticalTabsPosition::Right }) {
+        auto restore_settings = put_tabs_on_the_side(position);
+        auto& window = new_window_with_blank_tabs(1);
+        auto cleanup = delete_after_test(window);
+        NarrowingSidebar sidebar(window, position);
+        auto& tabs = sidebar.tabs;
+        auto is_collapsed = [&] { return !tabs.sidebar_is_moving() && sidebar.column.width() == sidebar.rail_width; };
+        auto is_expanded = [&] { return !tabs.sidebar_is_moving() && sidebar.column.width() > sidebar.rail_width; };
+        // The distance is from the window's edge that the sidebar is on.
+        auto move_pointer = [&](int distance, int y) {
+            auto global_position = tabs.mapToGlobal(QPoint(sidebar.on_right ? tabs.width() - 1 - distance : distance, y));
+            QCursor::setPos(global_position);
+            QtGuiTest::synthesizeMouseEvent(global_position, Qt::NoButton, Qt::NoButton, QEvent::MouseMove, Qt::NoModifier);
+        };
+        auto middle_y = tabs.height() / 2;
+
+        // Neither the address field nor a pointer over the toolbar has the collapsed sidebar expand.
+        window.current_tab()->focus_location_editor();
+        move_pointer(sidebar.rail_width / 2, sidebar.column.y() / 2);
+        QTest::qWait(300);
+        EXPECT(is_collapsed());
+        window.view().setFocus();
+
+        // The pointer can go to anywhere on the collapsed sidebar, and stray a little from the expanded one.
+        move_pointer(sidebar.rail_width - 2, middle_y);
+        VERIFY(QTest::qWaitFor(is_expanded));
+        EXPECT_EQ(sidebar.room_beside_page(), sidebar.rail_width);
+        move_pointer(sidebar.column.width() + 10, middle_y);
+        QTest::qWait(500);
+        EXPECT(is_expanded());
+        move_pointer(sidebar.column.width() + 40, middle_y);
+        VERIFY(QTest::qWaitFor(is_collapsed));
+
+        // The sidebar has a delay of its own to collapse.
+        settings.set_config_variable(WebView::ConfigVariableID::VerticalTabsHoverCollapseDelay, 600);
+        move_pointer(sidebar.rail_width / 2, middle_y);
+        VERIFY(QTest::qWaitFor(is_expanded));
+        move_pointer(tabs.width() / 2, middle_y);
+        QTest::qWait(300);
+        EXPECT(is_expanded());
+        VERIFY(QTest::qWaitFor(is_collapsed));
+        settings.set_config_variable(WebView::ConfigVariableID::VerticalTabsHoverCollapseDelay, collapse_delay);
+
+        // A pointer that comes back once the sidebar has collapsed waits for it to expand like any other.
+        settings.set_config_variable(WebView::ConfigVariableID::VerticalTabsHoverExpandDelay, 200);
+        move_pointer(sidebar.rail_width / 2, middle_y);
+        EXPECT(is_collapsed());
+        VERIFY(QTest::qWaitFor(is_expanded));
+        settings.set_config_variable(WebView::ConfigVariableID::VerticalTabsHoverExpandDelay, 0);
+
+        // A menu keeps the expanded sidebar as it is, and the collapsed one as well.
+        QMenu menu(&window);
+        menu.addAction("Item");
+        menu.popup(window.mapToGlobal(window.rect().center()));
+        QCursor::setPos(-1000, -1000);
+        QTest::qWait(500);
+        EXPECT(is_expanded());
+        menu.close();
+        VERIFY(QTest::qWaitFor(is_collapsed));
+        menu.popup(window.mapToGlobal(window.rect().center()));
+        auto rail_position = sidebar.pointer_position(true);
+        QCursor::setPos(rail_position);
+        QMouseEvent move(QEvent::MouseMove, window.mapFromGlobal(rail_position), rail_position, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window.windowHandle(), &move);
+        QTest::qWait(300);
+        EXPECT(is_collapsed());
+        menu.close();
+        move_pointer(tabs.width() / 2, middle_y);
+
+        // That also goes for a menu that opens, such as with a shortcut, just before the sidebar would expand. Qt has the
+        // pointer leave the window for the menu, but only a moment later.
+        {
+            LeaveEventBlocker leave_event_blocker;
+            move_pointer(sidebar.rail_width / 2, middle_y);
+            menu.popup(window.mapToGlobal(window.rect().center()));
+            QTest::qWait(300);
+            EXPECT(is_collapsed());
+        }
+        menu.close();
+        move_pointer(tabs.width() / 2, middle_y);
+
+        // The new tab page only has the sidebar show where it would hide completely.
+        auto& tab = window.new_tab_from_url(settings.new_tab_page_url(), Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::end());
+        VERIFY(QTest::qWaitFor([&] { return tab.is_loaded() && tab.is_new_tab_page(); }));
+        QTest::qWait(300);
+        EXPECT(is_collapsed());
+
+        // Without the setting, the sidebar stays collapsed.
+        auto tab_settings = settings.tab_settings();
+        tab_settings.vertical_tabs_expand_on_hover = false;
+        settings.set_tab_settings(tab_settings);
+        move_pointer(sidebar.rail_width / 2, middle_y);
+        QTest::qWait(300);
+        EXPECT(is_collapsed());
     }
 }
 

@@ -174,6 +174,7 @@ static constexpr auto EVERY_SETTING = R"({
         "ui.toolbar.show_feedback_button": false,
         "ui.window.use_client_side_decorations": false,
         "ui.tabs.vertical_tabs_hover_expand_delay_ms": 0,
+        "ui.tabs.vertical_tabs_hover_collapse_delay_ms": 50,
         "ui.tabs.vertical_tabs_hover_expand_animation_duration_ms": 250,
         "network.http_cache.maximum_size_mb": 1024,
         "downloads.maximum_connections_per_download": 8,
@@ -285,6 +286,7 @@ TEST_CASE(every_setting_reaches_its_reader)
     for (auto id : { ShowFeedbackButton, UseClientSideWindowDecorations, RestartStalledConnections })
         EXPECT(!settings.config_variable_as_bool(id));
     EXPECT_EQ(settings.config_variable_as_integer<u32>(VerticalTabsHoverExpandDelay), 0u);
+    EXPECT_EQ(settings.config_variable_as_integer<u32>(VerticalTabsHoverCollapseDelay), 50u);
     EXPECT_EQ(settings.config_variable_as_integer<u32>(VerticalTabsHoverExpandAnimationDuration), 250u);
     EXPECT_EQ(settings.config_variable_as_integer<u32>(MaximumConnectionsPerDownload), 8u);
     EXPECT_EQ(settings.disk_cache_settings().maximum_size, 1 * GiB);
