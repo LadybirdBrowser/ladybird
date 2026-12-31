@@ -32,6 +32,19 @@
                 frame.remove();
                 return value;
             }
+            if (kind === "dataInInitialBlank") {
+                document.body.append(frame);
+                const nestedFrame = frame.contentDocument.createElement("iframe");
+                const reply = new Promise(resolve => {
+                    frame.contentWindow.onmessage = event => resolve(event.data);
+                });
+                const html = `<!doctype html><script>parent.postMessage((${markers})(document), "*")<\/script>`;
+                nestedFrame.src = "data:text/html," + encodeURIComponent(html);
+                frame.contentDocument.body.append(nestedFrame);
+                const value = await reply;
+                frame.remove();
+                return value;
+            }
             if (sandbox) frame.sandbox = "allow-scripts";
             const reply = new Promise(resolve => {
                 addEventListener("message", function receive(event) {
@@ -126,6 +139,7 @@
         results.blankInBlob = await child("blob", false, "blank");
         results.srcdocInBlob = await child("blob", false, "srcdoc");
         results.blankInData = await child("data", false, "blank");
+        results.dataInInitialBlankInData = await child("data", false, "dataInInitialBlank");
         results.dataBack = await back("data");
         results.blobBack = await back("blob");
         results.dataBackInSandbox = await child("network", true, "dataBack");

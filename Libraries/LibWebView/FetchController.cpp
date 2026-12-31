@@ -569,7 +569,7 @@ NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web
     auto& url_list = request->url_list();
     for (size_t i = 0; i < url_list.size(); ++i) {
         if (i == 0)
-            fetch_params->set_blob_url_entry(rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i], &controller->m_blob_content_script_precursor));
+            fetch_params->set_blob_url_entry(rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i]));
         else
             (void)rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i]);
     }

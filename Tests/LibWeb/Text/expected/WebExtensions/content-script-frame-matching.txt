@@ -16,6 +16,7 @@ matching blobInData: manifest origin registered
 matching blankInBlob: manifest origin registered
 matching srcdocInBlob: manifest origin registered
 matching blankInData: manifest origin registered
+matching dataInInitialBlankInData: manifest origin registered
 matching dataBack: manifest origin registered / manifest origin registered
 matching blobBack: manifest origin registered / manifest origin registered
 matching dataBackInSandbox: manifest origin registered / manifest origin registered
@@ -39,6 +40,7 @@ other blobInData: none
 other blankInBlob: none
 other srcdocInBlob: none
 other blankInData: none
+other dataInInitialBlankInData: none
 other dataBack: none / none
 other blobBack: none / none
 other dataBackInSandbox: none / none

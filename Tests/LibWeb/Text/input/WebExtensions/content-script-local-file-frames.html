@@ -1,0 +1,37 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A content script that matches local files and has match_origin_as_fallback runs in the frames whose content a
+    // local file supplied.
+    promiseTest(async () => {
+        const { id } = JSON.parse(await internals.loadTestExtension("content-script-local-file-frames"));
+        const html = `<!doctype html><script>
+            parent.postMessage(document.documentElement.dataset.contentScript ?? "did not run", "*");
+        <\/script>`;
+        const run = async (name, setUp) => {
+            const frame = document.createElement("iframe");
+            frame.name = "content-script-local-file-frames";
+            setUp(frame);
+            const reply = new Promise(resolve => {
+                addEventListener("message", event => resolve(event.data), { once: true });
+            });
+            document.body.append(frame);
+            println(`${name}: ${await reply}`);
+            frame.remove();
+        };
+        await run("srcdoc", frame => {
+            frame.srcdoc = html;
+        });
+        await run("sandboxed srcdoc", frame => {
+            frame.sandbox = "allow-scripts";
+            frame.srcdoc = html;
+        });
+        await run("data", frame => {
+            frame.src = "data:text/html," + encodeURIComponent(html);
+        });
+        await run("blob", frame => {
+            frame.src = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+        });
+        await internals.unloadExtension(id);
+    });
+</script>

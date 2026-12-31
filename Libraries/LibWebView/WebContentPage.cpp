@@ -3884,7 +3884,6 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigatio
         .page_id = page.id(),
         .client_context = navigation_source_client_context(navigable, fetch_client),
         .inherited_url = move(inherited_url),
-        .content_script_precursor = navigable.active_document().content_script_precursor(),
         .active_sandboxing_flag_set = navigable.active_document().active_sandboxing_flag_set(),
         .embedder_policy = navigable.active_document().embedder_policy(),
         .session = page.client().session().make_weak_ptr(),
@@ -5559,7 +5558,7 @@ Messages::WebContentClient::DidAddBlobUrlEntryResponse WebContentPage::did_add_b
         return { {}, 0 };
 
     auto added_by_local_file_content = client().may_read_local_files() ? AddedByLocalFileContent::Yes : AddedByLocalFileContent::No;
-    auto added_entry = client().session().blob_url_store->add_an_entry(move(entry), document->origin(), WeakPtr<WebContentClient> { client() }, added_by_local_file_content, document->content_script_precursor());
+    auto added_entry = client().session().blob_url_store->add_an_entry(move(entry), document->origin(), WeakPtr<WebContentClient> { client() }, added_by_local_file_content);
     return { move(added_entry.url), added_entry.token };
 }
 
