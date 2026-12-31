@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 545 tests
 
-446 Pass
-99 Fail
+451 Pass
+94 Fail
 Pass	idl_test setup
 Pass	idl_test validation
 Pass	Partial interface Element: original interface defined
@@ -113,7 +113,7 @@ Pass	CSSNumericValue interface: operation min(CSSNumberish...)
 Pass	CSSNumericValue interface: operation max(CSSNumberish...)
 Pass	CSSNumericValue interface: operation equals(CSSNumberish...)
 Pass	CSSNumericValue interface: operation to(USVString)
-Fail	CSSNumericValue interface: operation toSum(USVString...)
+Pass	CSSNumericValue interface: operation toSum(USVString...)
 Pass	CSSNumericValue interface: operation type()
 Pass	CSSNumericValue interface: operation parse(USVString)
 Pass	CSSUnitValue interface: existence and properties of interface object
@@ -144,8 +144,8 @@ Pass	CSSNumericValue interface: unitValue must inherit property "equals(CSSNumbe
 Pass	CSSNumericValue interface: calling equals(CSSNumberish...) on unitValue with too few arguments must throw TypeError
 Pass	CSSNumericValue interface: unitValue must inherit property "to(USVString)" with the proper type
 Pass	CSSNumericValue interface: calling to(USVString) on unitValue with too few arguments must throw TypeError
-Fail	CSSNumericValue interface: unitValue must inherit property "toSum(USVString...)" with the proper type
-Fail	CSSNumericValue interface: calling toSum(USVString...) on unitValue with too few arguments must throw TypeError
+Pass	CSSNumericValue interface: unitValue must inherit property "toSum(USVString...)" with the proper type
+Pass	CSSNumericValue interface: calling toSum(USVString...) on unitValue with too few arguments must throw TypeError
 Pass	CSSNumericValue interface: unitValue must inherit property "type()" with the proper type
 Pass	CSSNumericValue interface: unitValue must inherit property "parse(USVString)" with the proper type
 Fail	CSSNumericValue interface: calling parse(USVString) on unitValue with too few arguments must throw TypeError
@@ -187,8 +187,8 @@ Pass	CSSNumericValue interface: mathSum must inherit property "equals(CSSNumberi
 Pass	CSSNumericValue interface: calling equals(CSSNumberish...) on mathSum with too few arguments must throw TypeError
 Pass	CSSNumericValue interface: mathSum must inherit property "to(USVString)" with the proper type
 Pass	CSSNumericValue interface: calling to(USVString) on mathSum with too few arguments must throw TypeError
-Fail	CSSNumericValue interface: mathSum must inherit property "toSum(USVString...)" with the proper type
-Fail	CSSNumericValue interface: calling toSum(USVString...) on mathSum with too few arguments must throw TypeError
+Pass	CSSNumericValue interface: mathSum must inherit property "toSum(USVString...)" with the proper type
+Pass	CSSNumericValue interface: calling toSum(USVString...) on mathSum with too few arguments must throw TypeError
 Pass	CSSNumericValue interface: mathSum must inherit property "type()" with the proper type
 Pass	CSSNumericValue interface: mathSum must inherit property "parse(USVString)" with the proper type
 Fail	CSSNumericValue interface: calling parse(USVString) on mathSum with too few arguments must throw TypeError

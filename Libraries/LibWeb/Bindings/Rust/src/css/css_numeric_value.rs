@@ -644,6 +644,91 @@ impl CSSNumericValue {
         self.this().to_unit(cx.vm(), &unit)
     }
 
+    // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssnumericvalue-tosum
+    pub(crate) fn to_sum(&self, cx: &BrandedCallContext<'_>, units: Vec<UsvString>) -> WebIdlResult<Ref<CSSMathSum>> {
+        // The toSum(...units) method converts an existing CSSNumericValue this into a CSSMathSum of only CSSUnitValues
+        // with the specified units, if possible. When called, it must perform the following steps:
+        let vm = cx.vm();
+
+        // 1. For each unit in units, if the result of creating a type from unit is failure, throw a SyntaxError.
+        let units: Vec<String> = units
+            .into_iter()
+            .map(|unit| typed_om::to_rust_string(&unit.into_utf16_string()))
+            .collect();
+        if let Some(unit) = units.iter().find(|unit| create_a_type_from_unit(unit).is_none()) {
+            return Err(Exception::dom("SyntaxError", &format!("Unrecognized unit '{unit}'")));
+        }
+
+        // 2. Let sum be the result of creating a sum value from this. If sum is failure, throw a TypeError.
+        let Some(sum) = self.this().create_a_sum_value() else {
+            return Err(Exception::type_error("Unable to create a sum from this value"));
+        };
+
+        // 3. Let values be the result of creating a CSSUnitValue for each item in sum. If any item of values is
+        //    failure, throw a TypeError.
+        let values = MarkedVec::new(vm);
+        for item in &sum {
+            let Some(value) = CSSUnitValue::create_from_sum_value_item(vm, item) else {
+                return Err(Exception::type_error(
+                    "The sum of this value has an item with a compound unit",
+                ));
+            };
+            values.push(value);
+        }
+
+        // 4. If units is empty, sort values in code point order according to the unit internal slot of its items, then
+        //    return a new CSSMathSum object whose values internal slot is set to values.
+        if units.is_empty() {
+            let values = values.values();
+            let mut order: Vec<usize> = (0..values.len()).collect();
+            order.sort_by(|&a, &b| values[a].raw_unit().cmp(values[b].raw_unit()));
+            let result = MarkedVec::new(vm);
+            for index in order {
+                result.push(AnyCSSNumericValue::CSSUnitValue(values[index]));
+            }
+            return CSSMathSum::add_all_types_into_math_sum(vm, &result);
+        }
+
+        // 5. Otherwise, let result initially be an empty list. For each unit in units:
+        let result = MarkedVec::new(vm);
+        let mut is_removed = vec![false; sum.len()];
+        for unit in &units {
+            // 1. Let temp initially be a new CSSUnitValue whose unit internal slot is set to unit and whose value
+            //    internal slot is set to 0.
+            let mut temp = 0.0;
+
+            // 2. For each value in values:
+            for (value, is_removed) in values.values().iter().zip(&mut is_removed) {
+                if *is_removed {
+                    continue;
+                }
+                // 1. Let value unit be value's unit internal slot.
+                // 2. If value unit is a compatible unit with unit, then:
+                if let Some(converted_value) = value.converted_to_unit(vm, unit) {
+                    // 1. Let converted value be the result of converting value to unit.
+                    // 2. Increment temp's value internal slot by the value of converted value's value internal slot.
+                    temp += converted_value.raw_value();
+
+                    // 3. Remove value from values.
+                    *is_removed = true;
+                }
+            }
+
+            // 3. Append temp to result.
+            result.push(AnyCSSNumericValue::CSSUnitValue(CSSUnitValue::create(vm, temp, unit)));
+        }
+
+        // 6. If values is not empty, throw a TypeError.
+        // NOTE: this had units that you didn't ask for.
+        if is_removed.contains(&false) {
+            return Err(Exception::type_error("This value has units that were not asked for"));
+        }
+
+        // 7. Return a new CSSMathSum object whose values internal slot is set to result.
+        // NB: This throws a TypeError if the types of the units cannot be added.
+        CSSMathSum::add_all_types_into_math_sum(vm, &result)
+    }
+
     pub(crate) fn type_for_bindings(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<CSSNumericType> {
         let mut result = CSSNumericType::default();
         for (base_type, power) in self.numeric_type.exponents.iter().enumerate() {
