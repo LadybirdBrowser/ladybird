@@ -838,10 +838,3 @@ pub(crate) fn is_in_skipped_contents(main_thread: &MainThread<'_>, element: Node
 pub(crate) fn skips_contents(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     any_skips_contents(main_thread, element, std::iter::once(element))
 }
-
-/// See [`is_in_content_visibility_hidden_skipped_contents`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_is_in_content_visibility_hidden_skipped_contents(element: EntryNode<'_>) -> bool {
-    let (main_thread, element) = element.enter();
-    is_in_content_visibility_hidden_skipped_contents(&main_thread, element)
-}

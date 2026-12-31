@@ -616,8 +616,7 @@ fn offset_parent(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<N
 /// The offsetParent of `element`, found without updating layout.
 fn offset_parent_in_up_to_date_layout(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<NodeRef> {
     let host = host_of(main_thread, element)?;
-    let read = core::ptr::from_ref(host.begun_read_of_script_call(forced_read())).cast();
-    crate::html::offset_parent::offset_parent(main_thread, read, element)
+    crate::html::offset_parent::offset_parent(main_thread, host, element)
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsettop
@@ -1174,6 +1173,16 @@ pub unsafe fn html_element_offset_parent(cx: impl OnMainThread, element: &NodeCe
     offset_parent(&mut main_thread, element_ref)
         // SAFETY: The offset parent is a flat tree ancestor of the element, which keeps it alive.
         .map(|offset_parent| unsafe { &*core::ptr::from_ref(offset_parent.cell()) })
+}
+
+/// The scrollParent of `element`, an HTML element, or null.
+/// https://drafts.csswg.org/cssom-view/#dom-htmlelement-scrollparent
+pub fn html_element_scroll_parent(cx: impl OnMainThread, element: &NodeCell) -> Option<NodeRef> {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    // NOTE: We have to ensure that the layout is up-to-date before querying the layout tree.
+    update_layout_if_needed_for_node(&mut main_thread, element, UpdateLayoutReason::HTMLElementScrollParent);
+    let host = host_of(&main_thread, element)?;
+    crate::html::offset_parent::scroll_parent(&main_thread, host, element)
 }
 
 /// The member `metric` of `element`, an HTML element for the members of HTMLElement, for C++.

@@ -1295,8 +1295,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .select_step = RustDOMHooks::select_step,
         .select_type_ahead = RustDOMHooks::select_type_ahead,
         .media_step = HTML::run_media_step,
-        .rendered_text_box = HTML::read_rendered_text_box,
-        .offset_parent_step = HTML::run_offset_parent_step,
         .intersection_observation_facts = IntersectionObserver::intersection_observation_facts,
         .stays_at_scroll_origin = Element::rust_stays_at_scroll_origin,
         .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,

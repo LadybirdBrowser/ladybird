@@ -6,21 +6,22 @@
 
 //! The members of HTMLElement that are implemented in Rust, https://html.spec.whatwg.org/multipage/dom.html#htmlelement
 
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
+use libjs_rust::api::Vm;
 use libweb_rust::dom::bindings::{
     self as dom_bindings, CustomElementState, HTMLElementBooleanMember, HTMLElementStringMember, Hidden, HiddenValue,
     InvalidContentEditableValue, OuterTextException, PopoverException,
 };
-use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::cssom_view::LayoutMetric;
 use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::html::inner_text::get_the_text_steps;
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, check_validity};
 use crate::bindings::interface::{Ref, cell_into_abi};
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::long_layout_metric;
 use crate::html::custom_element_registry::definition_of;
@@ -28,7 +29,6 @@ use crate::html::element_internals::ElementInternals;
 pub(crate) use crate::html::html_or_svg_or_math_ml_element::{
     attribute_style_map, blur, dataset, focus, nonce, set_nonce, set_tab_index, style, tab_index,
 };
-use libweb_rust::dom::cssom_view::LayoutMetric;
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#focusoptions
 pub(crate) struct FocusOptions {
@@ -296,20 +296,10 @@ pub(crate) fn click(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult
     Ok(())
 }
 
-unsafe extern "C" {
-    fn web_html_element_scroll_parent(element: *mut c_void) -> *mut NodeCell;
-    fn web_html_element_get_the_text(element: *mut c_void) -> usize;
-}
-
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-scrollparent
-pub(crate) fn scroll_parent(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live HTML element, the bindings run on the main thread, and LibWeb returns a live element
-    //         or null.
-    Ok(unsafe {
-        web_html_element_scroll_parent(NonNull::from(this.cell()).cast().as_ptr())
-            .as_ref()
-            .map(DomNode::from)
-    })
+pub(crate) fn scroll_parent(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    let scroll_parent = libweb_rust::dom::cssom_view::html_element_scroll_parent(cx, this.cell());
+    Ok(scroll_parent.map(|scroll_parent| DomNode::from(scroll_parent.cell())))
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetparent
@@ -353,13 +343,7 @@ pub(crate) fn outer_text(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlRe
 
 /// https://html.spec.whatwg.org/multipage/dom.html#get-the-text-steps
 pub(crate) fn get_the_text(this: &DomNode) -> WebIdlResult<Utf16String> {
-    // NB: The steps query the layout, which C++ runs.
-    // SAFETY: The node is a live HTML element, the bindings run on the main thread, and LibWeb returns an owned string.
-    Ok(unsafe {
-        Utf16String::from_raw_owned(web_html_element_get_the_text(
-            NonNull::from(this.cell()).cast().as_ptr(),
-        ))
-    })
+    Ok(get_the_text_steps(on_main_thread(Vm::of_this_thread()), this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-innertext

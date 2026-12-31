@@ -21,13 +21,10 @@ namespace Web::HTML {
 // NB: libweb_rust keeps the state of HTML elements and runs their steps, see Rust/src/html/html_element.rs.
 
 bool uses_button_layout(HTMLElement const&);
-WEB_API Utf16String get_the_text_steps(HTMLElement&);
-GC::Ptr<DOM::Element> scroll_parent(HTMLElement const&);
+WEB_API Utf16String get_the_text_steps(HTMLElement const&);
 
 // NB: libweb_rust calls these, see Rust/src/dom/hooks.rs.
 bool show_validation_message(HTMLElement&);
-void read_rendered_text_box(void const* read, DOM::Node*, DOM::RustFFI::RenderedTextBox*);
-bool run_offset_parent_step(void const* read, DOM::Node*, DOM::RustFFI::OffsetParentStep);
 void keyboard_scroll_editability_changed(DOM::Node* document);
 
 WEB_API GC::Ref<DOM::DocumentFragment> template_contents(HTMLTemplateElement const&);

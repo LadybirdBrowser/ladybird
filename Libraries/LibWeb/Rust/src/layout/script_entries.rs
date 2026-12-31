@@ -668,14 +668,6 @@ pub(crate) fn rendered_text_with_dom_offsets_of_text_row(
     })
 }
 
-/// The text the rows of the text node whose primary row is `primary` render, as a raw `AK::Utf16String`
-/// representation for which the caller takes one reference. The primary and its fragments must be live text rows with
-/// styled parents, on the document's thread.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_rendered_text(host: &DocumentHost, primary: NodeSlotId) -> usize {
-    ak::Utf16String::from_utf16(&rendered_text_of_text_row(host, primary)).into_raw()
-}
-
 /// The text the pseudo-element `owner` resolved its generated content to when its box was built.
 pub(crate) fn generated_content_accessible_text(
     host: &DocumentHost,

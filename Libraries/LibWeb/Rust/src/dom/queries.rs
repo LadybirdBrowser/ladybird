@@ -365,15 +365,6 @@ pub(crate) fn is_closed_shadow_hidden_from(a: NodeRef, b: NodeRef) -> bool {
     }
 }
 
-/// Whether `a` is closed-shadow-hidden from `b`, for DOM::Node.
-/// https://dom.spec.whatwg.org/#concept-closed-shadow-hidden
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_is_closed_shadow_hidden_from(a: EntryNode<'_>, b: &NodeCell) -> bool {
-    let (main_thread, a) = a.enter();
-    let b = NodeRef::from_cell(b, &main_thread);
-    is_closed_shadow_hidden_from(a, b)
-}
-
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#browsing-context-connected
 pub(crate) fn is_browsing_context_connected(node: NodeRef) -> bool {
     // A node is browsing-context connected when it is connected and its shadow-including root's browsing context is

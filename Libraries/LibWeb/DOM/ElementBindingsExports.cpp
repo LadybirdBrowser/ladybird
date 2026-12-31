@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Utf16String.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementRareData.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -29,8 +28,6 @@ extern "C" {
 
 // Called by Bindings/Rust/src/css/css.rs and Bindings/Rust/src/html/html_element.rs.
 double web_dom_element_metric(Element*, ElementMetric);
-Element* web_html_element_scroll_parent(HTML::HTMLElement*);
-FlatPtr web_html_element_get_the_text(HTML::HTMLElement*);
 
 double web_dom_element_metric(Element* element, ElementMetric metric)
 {
@@ -43,16 +40,6 @@ double web_dom_element_metric(Element* element, ElementMetric metric)
         return element->current_css_zoom();
     }
     VERIFY_NOT_REACHED();
-}
-
-Element* web_html_element_scroll_parent(HTML::HTMLElement* element)
-{
-    return HTML::scroll_parent(*element).ptr();
-}
-
-FlatPtr web_html_element_get_the_text(HTML::HTMLElement* element)
-{
-    return HTML::get_the_text_steps(*element).to_raw_leaked();
 }
 }
 
