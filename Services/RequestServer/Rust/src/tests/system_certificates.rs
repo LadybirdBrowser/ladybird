@@ -7,12 +7,13 @@
 use std::time::Duration;
 
 use libhttp_rust::cache::CacheMode;
+use libipc_rust::wire::ByteString;
 
 use super::harness::{default_options, run_test, start_request, websocket_connect};
 use super::scripted_http_server::ScriptedHttpServer;
 use crate::ipc_types::{
-    HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, RequestServer_SiteBinding, request_server, request_server_control,
-    request_server_control_client,
+    HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Proxy, HTTP_ProxyConfiguration, HTTP_ProxyType,
+    RequestServer_SiteBinding, request_server, request_server_control, request_server_control_client,
 };
 use crate::server::Options;
 
@@ -90,6 +91,43 @@ fn unavailable_system_certificates_are_asked_for_again() {
         // An answer without certificates doesn't keep the request from connecting.
         service.post(certificates(false));
         server.wait_for_connections(2).await;
+
+        // The DNS server may be asked over TLS, so a lookup asks for them as well. One in the cache connects to nothing.
+        let resolve_host = |cache_only| request_server::messages::ResolveHost {
+            host: ByteString(b"localhost".to_vec()),
+            cache_only,
+            bypass_cache: false,
+        };
+        let lookup = client.call(resolve_host(true));
+        client.answer(lookup).await;
+        let lookup = client.call(resolve_host(false));
+        service
+            .wait_for(|message| {
+                matches!(
+                    message,
+                    request_server_control_client::Message::NeedsSystemCertificates(_)
+                )
+                .then_some(())
+            })
+            .await;
+        let cached_lookup = client.call(resolve_host(true));
+        assert!(!client.answer(cached_lookup).await.addresses.is_empty());
+
+        // Nothing is looked up once a proxy is configured, even if that happens during the wait.
+        service.post(request_server_control::messages::SetProxyConfiguration {
+            proxy_configuration: HTTP_ProxyConfiguration {
+                http_proxy: Some(HTTP_Proxy {
+                    kind: HTTP_ProxyType::HTTP,
+                    host: ByteString(b"127.0.0.1".to_vec()),
+                    port: 8080,
+                    userinfo: ByteString(Vec::new()),
+                }),
+                https_proxy: None,
+                no_proxy: Vec::new(),
+            },
+        });
+        service.post(certificates(true));
+        assert!(client.answer(lookup).await.addresses.is_empty());
     });
 }
 

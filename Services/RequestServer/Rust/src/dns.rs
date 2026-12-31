@@ -654,7 +654,9 @@ impl Resolver {
 
     pub async fn lookup_records(&self, name: &str, types: &[ResourceType], options: LookupOptions) -> LookupOutcome {
         // The DNS server may be asked over TLS.
-        if let Some(server) = self.server.upgrade() {
+        if !options.cache_only
+            && let Some(server) = self.server.upgrade()
+        {
             server.wait_for_system_certificates().await;
         }
         let (sender, receiver) = oneshot::channel();
