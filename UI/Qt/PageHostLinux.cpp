@@ -1085,9 +1085,9 @@ void PageHost::destroy_page_window()
 void PageHost::shown_view_changed()
 {
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
-    // An image over the page belongs to the page of the view that was shown.
+    // The images over the page belong to the page of the view that was shown.
     if (m_page_surface)
-        m_page_surface->hide_overlay();
+        m_page_surface->hide_overlays();
 #endif
     update_vulkan_window_mask();
     present_frame_of_shown_view();
@@ -1694,21 +1694,21 @@ QPoint PageHost::position_in_surface_of(QWindow const& parent, QPoint position) 
     return m_covered_widget->mapTo(m_covered_widget->window(), position) + QPoint { frame_margins.left(), frame_margins.top() };
 }
 
-bool PageHost::show_image_over_page(QImage const& image, QPoint position)
+bool PageHost::show_image_over_page(ImageOverPage which, QImage const& image, QPoint position)
 {
     auto* parent = m_covered_widget->window()->windowHandle();
-    if (!m_page_surface || !m_shown_view || !parent || !m_page_surface->show_overlay(*parent, image, position_in_surface_of(*parent, position)))
+    if (!m_page_surface || !m_shown_view || !parent || !m_page_surface->show_overlay(which, *parent, image, position_in_surface_of(*parent, position)))
         return false;
     // NB: The overlay changes on screen when the browser window commits next, so have Qt repaint a pixel of it.
     m_shown_view->update(0, 0, 1, 1);
     return true;
 }
 
-void PageHost::hide_image_over_page()
+void PageHost::hide_image_over_page(ImageOverPage which)
 {
     if (!m_page_surface)
         return;
-    m_page_surface->hide_overlay();
+    m_page_surface->hide_overlay(which);
     if (m_shown_view)
         m_shown_view->update(0, 0, 1, 1);
 }

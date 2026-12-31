@@ -1111,13 +1111,13 @@ void Tab::update_hover_label()
     auto image = render_hover_text(text);
     auto size = image.deviceIndependentSize().toSize();
     QPoint position { m_hover_text_is_on_right ? m_view->width() - size.width() : 0, m_view->height() - size.height() };
-    if (m_view->show_image_over_page(image, position)) {
+    if (m_view->show_image_over_page(ImageOverPage::HoveredLink, image, position)) {
         m_hover_text_is_over_page = true;
         m_hover_label->hide();
         return;
     }
     if (m_hover_text_is_over_page) {
-        m_view->hide_image_over_page();
+        m_view->hide_image_over_page(ImageOverPage::HoveredLink);
         m_hover_text_is_over_page = false;
     }
 
@@ -1136,7 +1136,7 @@ void Tab::hide_hover_label()
 {
     m_hover_text = {};
     if (m_hover_text_is_over_page) {
-        m_view->hide_image_over_page();
+        m_view->hide_image_over_page(ImageOverPage::HoveredLink);
         m_hover_text_is_over_page = false;
     }
     m_hover_label->hide();

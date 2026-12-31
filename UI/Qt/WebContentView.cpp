@@ -2456,12 +2456,12 @@ void WebContentView::set_page_cover_color(Optional<QColor> cover_color)
 }
 
 #ifndef LADYBIRD_HAS_WAYLAND_GPU_QUERY
-bool WebContentView::show_image_over_page(QImage const&, QPoint)
+bool WebContentView::show_image_over_page(ImageOverPage, QImage const&, QPoint)
 {
     return false;
 }
 
-void WebContentView::hide_image_over_page()
+void WebContentView::hide_image_over_page(ImageOverPage)
 {
 }
 #endif

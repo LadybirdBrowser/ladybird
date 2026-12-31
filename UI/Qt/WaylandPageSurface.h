@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Array.h>
 #include <AK/Function.h>
 #include <AK/HashTable.h>
 #include <AK/NonnullOwnPtr.h>
@@ -42,6 +43,8 @@ struct zwp_linux_buffer_params_v1;
 struct zwp_linux_dmabuf_v1;
 
 namespace Ladybird {
+
+enum class ImageOverPage : u8;
 
 // A Wayland subsurface of the browser window that shows the page's frames by attaching the dma-bufs the Compositor
 // painted them into, so that the compositor of the desktop composites, or even scans out, the frames as they are.
@@ -102,9 +105,10 @@ public:
     // Whether the compositor may still read the buffer that shows this backing store.
     bool holds_backing_store(u64 page_id, i32 bitmap_id) const;
 
-    // An image over the page, such as the address of a hovered link. It changes on screen with the parent's next commit.
-    bool show_overlay(QWindow& parent, QImage const&, QPoint logical_position);
-    void hide_overlay();
+    // An image over the page changes on screen with the parent's next commit.
+    bool show_overlay(ImageOverPage, QWindow& parent, QImage const&, QPoint logical_position);
+    void hide_overlay(ImageOverPage);
+    void hide_overlays();
 
     struct HeldBackingStore {
         u64 page_id;
@@ -202,10 +206,16 @@ private:
 
     Vector<NonnullOwnPtr<Buffer>> m_buffers;
 
-    wl_surface* m_overlay_surface { nullptr };
-    wp_viewport* m_overlay_viewport { nullptr };
-    wl_subsurface* m_overlay_subsurface { nullptr };
-    bool m_overlay_is_attached { false };
+    struct Overlay {
+        wl_surface* surface { nullptr };
+        wp_viewport* viewport { nullptr };
+        wl_subsurface* subsurface { nullptr };
+        bool is_attached { false };
+    };
+    static void hide_overlay(Overlay&);
+
+    // One for each ImageOverPage, in its order.
+    Array<Overlay, 2> m_overlays;
     // The compositor may read these until it releases them.
     Vector<wl_buffer*> m_overlay_buffers;
 };
