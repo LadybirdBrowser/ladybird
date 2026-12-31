@@ -13,20 +13,19 @@ block0:
   [  14] End value:reg5
 
 
-f$89b7e304 default-param-self-reference.js:1:12
-  Registers: 5
+f$d9e42215 default-param-self-reference.js:1:12
+  Registers: 6
   Blocks:    3
   Constants:
-    [0] = <Empty>
-    [1] = Undefined
+    [0] = Undefined
 
 block0:
   [   0] Enter
   [   1] JumpUndefined condition:arg0, true_target:block1, false_target:block2
 
 block1:
-  [   b] Mov dst:arg0, src:<Empty>
-  [   e] ThrowIfTDZ src:arg0
+  [   b] NewReferenceError dst:reg5, Binding x is not initialized
+  [   f] Throw src:reg5
 
 block2:
-  [  10] End value:Undefined
+  [  11] End value:Undefined

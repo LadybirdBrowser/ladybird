@@ -270,3 +270,40 @@ test("freezing a function keeps its legacy caller and arguments working", () => 
     expect(ordinary(1)[0]).toBe(1);
     expect(ordinary.arguments).toBeNull();
 });
+
+test("legacy arguments property has the passed arguments after a parameter is used before its initialization", () => {
+    function argumentsDuringThrow(callee) {
+        let argumentsObject;
+        const iterator = {
+            [Symbol.iterator]() {
+                return this;
+            },
+            next() {
+                return { value: undefined, done: false };
+            },
+            return() {
+                argumentsObject = callee.arguments;
+                return {};
+            },
+        };
+        expect(() => {
+            callee(iterator, "passed");
+        }).toThrowWithMessage(ReferenceError, "Binding second is not initialized");
+        expect(argumentsObject).toHaveLength(2);
+        return argumentsObject[1];
+    }
+
+    expect(argumentsDuringThrow(function ([first = second], second) {})).toBe("passed");
+    expect(argumentsDuringThrow(function ([first = typeof second], second) {})).toBe("passed");
+    expect(argumentsDuringThrow(function ([first = (second = 1)], second) {})).toBe("passed");
+    expect(argumentsDuringThrow(function ([first = second++], second) {})).toBe("passed");
+    expect(argumentsDuringThrow(function ([first = ([second] = [1])], second) {})).toBe("passed");
+    expect(argumentsDuringThrow(function ([first = second], second = 2) {})).toBe("passed");
+    expect(argumentsDuringThrow(function ([first = second], ...second) {})).toBe("passed");
+    expect(argumentsDuringThrow(function ([first = second()], second) {})).toBe("passed");
+    expect(
+        argumentsDuringThrow(function ([first = second], second) {
+            return () => second;
+        })
+    ).toBe("passed");
+});
