@@ -30,7 +30,7 @@ pub const SHEET_ENGINE_HAS_IMPORTS: u8 = 1 << 2;
 const OWNERS_FOUND_BY_WALKING: usize = 8;
 
 /// What a native sheet keeps of how its documents hold it, laid out as C++ reads it in place through the state of the
-/// sheet. Rust writes the owners, the engine sheet and most flags. C++ writes the owner node, the constructor document
+/// sheet. Rust writes the owners, the owner node, the engine sheet and most flags. C++ writes the constructor document
 /// and the title, which it reads beside the rest.
 #[repr(C)]
 pub struct SheetEngineState {
@@ -220,12 +220,21 @@ impl NativeStyleSheet {
         (0..self.engine.owners.len()).any(|index| self.engine.owners.get(index).is_document())
     }
 
+    /// The owner node of this sheet or, for an imported sheet, which has none, of the sheet at the head of the chain of
+    /// sheets that import it.
+    pub(super) fn owner_node_of_import_chain(&self) -> Option<NodeRef> {
+        match self.parent() {
+            Some(parent) => parent.owner_node_of_import_chain(),
+            None => self.engine.owner_node(),
+        }
+    }
+
     /// The document of the first owner, or else of the owner node, or none.
     pub(super) fn owning_document(&self) -> Option<NodeRef> {
         if !self.engine.owners.is_empty() {
             return Some(self.engine.owners.get(0).document());
         }
-        self.engine.owner_node().map(NodeRef::document)
+        self.owner_node_of_import_chain().map(NodeRef::document)
     }
 
     pub(super) fn occurrence_id(&self) -> u64 {

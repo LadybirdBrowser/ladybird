@@ -1,0 +1,36 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const token = `style-element-removed-while-nested-import-loads-${uniqueID()}`;
+        const createSheet = (name, body, options = {}) =>
+            server.createEcho("GET", `/style-element-removed-while-nested-import-loads/${name}.css`, {
+                status: 200,
+                headers: { "Content-Type": "text/css" },
+                body,
+                ...options,
+            });
+        const heldURL = await createSheet("held", ".held { color: green; }", { wait_for_unblock: token });
+        const middleURL = await createSheet("middle", `@import url("${heldURL}");`);
+
+        const style = document.createElement("style");
+        const events = [];
+        for (const type of ["load", "error"]) style.addEventListener(type, () => events.push(type));
+        style.textContent = `@import url("${middleURL}");`;
+        document.head.append(style);
+        const outerRule = style.sheet.cssRules[0];
+        while (!outerRule.styleSheet) await timeout(5);
+        const middleRule = outerRule.styleSheet.cssRules[0];
+        println(`nested import is loading: ${middleRule.styleSheet === null}`);
+
+        style.remove();
+        internals.gc();
+        await fetch(`${server.baseURL}/unblock/${token}`);
+        while (!middleRule.styleSheet) await timeout(5);
+        await timeout(0);
+        println(`nested import loaded: ${middleRule.styleSheet.cssRules.length}`);
+        println(`events of the removed style element: ${events.length}`);
+        done();
+    });
+</script>
