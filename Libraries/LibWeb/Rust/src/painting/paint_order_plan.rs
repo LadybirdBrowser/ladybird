@@ -487,8 +487,10 @@ impl PaintOrderInputs {
         } else {
             committed_containing_block
         };
+        let is_replaced = kind.is_some_and(node_facts::kind_is_replaced_box);
+        // NB: A line shows a replaced box that is a block in an inline box the same way as an inline one.
         let atomic_inline_content = !fragmented_inline
-            && display.is_inline_outside()
+            && (display.is_inline_outside() || is_replaced)
             && (is_known_atomic_inline || is_an_atomic_inline_fragment_of(arena, row, containing_block));
         debug_assert!(!is_known_atomic_inline || is_an_atomic_inline_fragment_of(arena, row, containing_block));
         use PaintOrderFlag::*;
@@ -499,7 +501,7 @@ impl PaintOrderInputs {
             (Inline, display.is_inline_outside()),
             (FlexOrGridItem, node.is_some_and(PaintRow::is_flex_or_grid_item)),
             (FragmentedInline, fragmented_inline),
-            (Replaced, kind.is_some_and(node_facts::kind_is_replaced_box)),
+            (Replaced, is_replaced),
             (
                 InlineLevelContext,
                 display.is_inline_outside() && (display.is_flow_root_inside() || display.is_table_inside()),
