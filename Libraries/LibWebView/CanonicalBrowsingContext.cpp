@@ -110,6 +110,8 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::c
     //     is initial about:blank: true
     auto document = CanonicalDocument::create(document_id, URL::about_blank(), origin, browsing_context, window, sandbox_flags, CanonicalDocument::IsInitialAboutBlank::Yes);
     document->set_permissions_policy(move(permissions_policy));
+    if (creator && creator->isolation_key().has_value() && origin.is_same_origin(creator->origin()))
+        document->determine_isolation_key(creator->as_creator());
 
     // 16. Let iframeReferrerPolicy be the result of determining the iframe element referrer policy given embedder.
     // NB: The process holding embedder reports that policy with its container state.

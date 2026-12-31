@@ -58,19 +58,16 @@ public:
 
     ~NavigationLoader();
 
-    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#process-a-navigate-response
-    // The document the response creates: the params to create it from, and the origins its placement depends on. The
-    // document of a blob: URL has the URL's origin as its creator's, and any other the fallback.
     struct DocumentToPlace {
         NavigationParams const& navigation_params;
+        Optional<DocumentCreator> creator;
         bool is_local_file_blob { false };
-        Optional<URL::Origin> fallback_creator_origin;
     };
     enum class IsNavigationFailure : bool {
         No,
         Yes,
     };
-    DocumentToPlace choose_the_document(Web::HTML::NavigationDocumentContent, IsNavigationFailure);
+    DocumentToPlace choose_the_document(Web::HTML::NavigationDocumentContent, IsNavigationFailure, Optional<DocumentCreator> const& initiator);
     void did_place_document(CanonicalDocument const&, Web::HTML::DocumentInitialization);
 
     using PopulationCompletionSteps = Function<void(RefPtr<WebContentPage>)>;

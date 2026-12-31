@@ -204,6 +204,56 @@ TEST_CASE(a_data_url_page_of_unknown_origin_leaves_the_process_of_a_viewer)
     EXPECT_NE(load(*fixture.view, URL::Parser::basic_parse("data:text/html,page"sv).release_value()), viewer_process);
 }
 
+TEST_CASE(traversing_back_through_about_blank_after_a_browsing_context_group_switch)
+{
+    Fixture fixture;
+    auto& view = *fixture.view;
+    Test::PageServer page { [](StringView path) -> Test::PageResponse {
+        if (path == "/coop"sv)
+            return { .headers = "Cross-Origin-Opener-Policy: same-origin\r\n"sv, .body = "<!DOCTYPE html>"sv };
+        return { .headers = "Origin-Agent-Cluster: ?1\r\n"sv, .body = "<!DOCTYPE html>"sv };
+    } };
+    auto first = page.url("localhost"sv, "/"sv);
+    auto blank = URL::Parser::basic_parse("about:blank#x"sv).release_value();
+    load(view, first);
+    auto const& traversable = view.traversable();
+    EXPECT(traversable.active_document().isolation_key() == WebView::IsolationKey { first.origin() });
+    navigate_from_page(view, blank);
+    navigate_from_page(view, page.url("localhost"sv, "/coop"sv));
+
+    view.traverse_the_history_by_delta(-1);
+    process_displaying(view, blank);
+    view.traverse_the_history_by_delta(-1);
+    EXPECT(Test::spin_until([&] { return !view.is_loading() && traversable.active_document().creation_url() == first; }));
+}
+
+TEST_CASE(a_data_url_keeps_its_opaque_creators_key_across_history_traversal_and_reload)
+{
+    Fixture fixture;
+    auto& view = *fixture.view;
+    auto& traversable = view.traversable();
+    load(view, URL::Parser::basic_parse("data:text/html,creator"sv).release_value());
+    auto creator_key = traversable.active_document().isolation_key();
+    VERIFY(creator_key.has_value());
+    EXPECT(creator_key->owner.has<URL::Origin>());
+
+    auto url = URL::Parser::basic_parse("data:text/html,child"sv).release_value();
+    navigate_from_page(view, url);
+    EXPECT(traversable.active_document().isolation_key() == creator_key);
+
+    Test::PageServer page { respond_with_page };
+    load(view, page.url("localhost"sv, "/"sv));
+    view.traverse_the_history_by_delta(-1);
+    process_displaying(view, url);
+    EXPECT(traversable.active_document().isolation_key() == creator_key);
+
+    auto document_id = traversable.active_document().id();
+    view.reload();
+    VERIFY(Test::spin_until([&] { return !view.is_loading() && traversable.active_document().id() != document_id; }));
+    EXPECT_EQ(traversable.active_document().creation_url(), url);
+    EXPECT(traversable.active_document().isolation_key() == creator_key);
+}
+
 TEST_CASE(a_data_url_page_keeps_the_process_of_the_page_that_opens_it_without_an_opener)
 {
     Fixture fixture;

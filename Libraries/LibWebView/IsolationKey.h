@@ -16,6 +16,8 @@
 
 namespace WebView {
 
+struct DocumentCreator;
+
 struct WEBVIEW_API IsolationKey {
     struct SandboxedOrigin {
         bool operator==(SandboxedOrigin const&) const = default;
@@ -36,7 +38,7 @@ struct WEBVIEW_API IsolationKey {
         String uuid;
     };
 
-    static Optional<IsolationKey> for_document(CanonicalDocument const&, Optional<URL::Origin> const& creator_origin, Optional<IsolationKey> const& key_of_creators_process);
+    static Optional<IsolationKey> for_document(CanonicalDocument const&, Optional<DocumentCreator> const&);
 
     static bool allows_hosting(Optional<IsolationKey> const& key_of_process, CanonicalDocument const&);
 

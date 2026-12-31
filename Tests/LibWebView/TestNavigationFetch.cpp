@@ -509,7 +509,7 @@ TEST_CASE(the_window_of_a_fetched_document_takes_the_navigations_reserved_enviro
 
     auto loader = WebView::NavigationLoader::create(population_request(traversable, "http://a.test/"sv));
     loader->did_finish_navigation_params_creation(move(results[0]), {});
-    auto const& navigation_params = loader->choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string }, WebView::NavigationLoader::IsNavigationFailure::No).navigation_params;
+    auto const& navigation_params = loader->choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string }, WebView::NavigationLoader::IsNavigationFailure::No, {}).navigation_params;
     auto [document, initialization] = traversable.create_and_initialize_a_document(navigation_params, { 1, 2 });
     loader->did_place_document(*document, move(initialization));
 
@@ -551,7 +551,7 @@ TEST_CASE(the_pdf_viewer_uses_its_own_document_params_and_keeps_the_pdf_response
 
     auto loader = WebView::NavigationLoader::create(request);
     loader->did_finish_navigation_params_creation(move(results[0]), {});
-    auto const& navigation_params = loader->choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::PDF, "application/pdf"_string }, WebView::NavigationLoader::IsNavigationFailure::No).navigation_params;
+    auto const& navigation_params = loader->choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::PDF, "application/pdf"_string }, WebView::NavigationLoader::IsNavigationFailure::No, {}).navigation_params;
     auto [document, initialization] = traversable.create_and_initialize_a_document(navigation_params, { 1, 2 });
     loader->did_place_document(*document, move(initialization));
 
@@ -925,7 +925,7 @@ TEST_CASE(a_srcdoc_documents_window_id_is_given_without_a_reserved_environment)
 
     auto loader = WebView::NavigationLoader::create(request);
     loader->did_finish_navigation_params_creation(move(results[0]), {});
-    auto const& navigation_params = loader->choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string }, WebView::NavigationLoader::IsNavigationFailure::No).navigation_params;
+    auto const& navigation_params = loader->choose_the_document(Web::HTML::NavigationResponseLoadsADocument { Web::HTML::DocumentLoadingAlgorithm::HTML, "text/html"_string }, WebView::NavigationLoader::IsNavigationFailure::No, {}).navigation_params;
     auto [document, initialization] = frame.create_and_initialize_a_document(navigation_params, { 1, 2 });
     loader->did_place_document(*document, move(initialization));
 

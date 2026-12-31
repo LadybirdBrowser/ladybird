@@ -48,7 +48,7 @@ static Web::HTML::NavigationDocumentContent html_document()
 
 static Web::HTML::NavigationPopulation populate_document(WebView::NavigationLoader& loader, WebView::CanonicalNavigable& navigable, Web::HTML::NavigationDocumentContent content = html_document(), WebView::NavigationLoader::IsNavigationFailure is_navigation_failure = WebView::NavigationLoader::IsNavigationFailure::No)
 {
-    auto const& params = loader.choose_the_document(move(content), is_navigation_failure).navigation_params;
+    auto const& params = loader.choose_the_document(move(content), is_navigation_failure, {}).navigation_params;
     auto [document, initialization] = navigable.create_and_initialize_a_document(params, { 1, 4 });
     loader.did_place_document(*document, move(initialization));
     auto population = loader.take_population();
@@ -201,8 +201,40 @@ TEST_CASE(a_sandboxed_blob_does_not_inherit_local_file_access)
                                                       .blob_url_source = WebView::BlobURLSource { .creator = { file_origin }, .is_local_file_content = true },
                                                   },
         {});
-    auto placement = loader->choose_the_document(html_document(), WebView::NavigationLoader::IsNavigationFailure::No);
+    auto placement = loader->choose_the_document(html_document(), WebView::NavigationLoader::IsNavigationFailure::No, {});
     EXPECT(!placement.is_local_file_blob);
+}
+
+TEST_CASE(only_a_blob_pdf_has_a_creator_for_placement)
+{
+    using namespace Web::HTML;
+    auto initiator_origin = URL::Parser::basic_parse("https://initiator.example/"sv)->origin();
+    WebView::DocumentCreator initiator { initiator_origin, WebView::IsolationKey { initiator_origin } };
+    auto blob_origin = URL::Origin::create_an_opaque_origin({}, URL::Origin::OpaqueData::Type::File);
+    WebView::DocumentCreator blob_creator { blob_origin, WebView::IsolationKey { WebView::IsolationKey::LocalFiles {} } };
+    for (auto is_blob : { false, true }) {
+        auto url = URL::Parser::basic_parse(is_blob ? "blob:null/abc"sv : "https://example.com/file.pdf"sv).release_value();
+        NavigationPopulationRequest request {};
+        request.history_entry.url = url;
+        auto loader = WebView::NavigationLoader::create(move(request));
+        WebView::NavigationPopulationResult result { .navigation_params = navigation_params_for(url) };
+        if (is_blob) {
+            result.navigation_params.get<WebView::NavigationParams>().origin = blob_origin;
+            result.blob_url_source = WebView::BlobURLSource { .creator = blob_creator, .is_local_file_content = true };
+        }
+        loader->did_finish_navigation_params_creation(move(result), {});
+        auto placement = loader->choose_the_document(NavigationResponseLoadsADocument { DocumentLoadingAlgorithm::PDF, "application/pdf"_string }, WebView::NavigationLoader::IsNavigationFailure::No, initiator);
+        if (is_blob) {
+            VERIFY(placement.creator.has_value());
+            EXPECT(placement.creator->origin.is_same_origin(blob_origin));
+            EXPECT(placement.creator->isolation_key == blob_creator.isolation_key);
+            EXPECT(placement.is_local_file_blob);
+        } else {
+            EXPECT(!placement.is_local_file_blob);
+            EXPECT(!placement.creator.has_value());
+            EXPECT(placement.navigation_params.origin.precursor_origin() == url.origin());
+        }
+    }
 }
 
 TEST_CASE(a_pdf_viewer_uses_its_own_origin_and_policy_for_placement)
@@ -242,6 +274,30 @@ TEST_CASE(a_pdf_viewer_uses_its_own_origin_and_policy_for_placement)
     EXPECT(!viewer.content.get<NavigationPDFViewer>().response.headers.is_empty());
     VERIFY(loader->history_entry_updates().origin.has_value());
     EXPECT(loader->history_entry_updates().origin->is_same_origin(viewer.initialization.origin));
+}
+
+TEST_CASE(an_unresolved_blob_error_uses_the_initiator_only_for_the_requested_url)
+{
+    using namespace Web::HTML;
+    auto origin = URL::Parser::basic_parse("https://a.example.test/"sv)->origin();
+    WebView::DocumentCreator initiator { origin, WebView::IsolationKey { origin } };
+    auto failed_url = URL::Parser::basic_parse("blob:https://b.example.test/missing"sv).release_value();
+    for (auto redirected : { false, true }) {
+        NavigationPopulationRequest request {};
+        request.history_entry.url = redirected ? URL::Parser::basic_parse("https://a.example.test/start"sv).release_value() : failed_url;
+        auto loader = WebView::NavigationLoader::create(move(request));
+        WebView::NavigationPopulationResult result { .navigation_params = NavigationParamsNullOrError { "Missing blob"_utf16 } };
+        loader->did_finish_navigation_params_creation(move(result), {});
+        auto placement = loader->choose_the_document(NavigationErrorPage { .failed_url = failed_url, .message = "Missing blob"_utf16 }, WebView::NavigationLoader::IsNavigationFailure::No, initiator);
+        if (redirected) {
+            EXPECT(!placement.creator.has_value());
+            EXPECT(!placement.navigation_params.origin.precursor_origin().has_value());
+        } else {
+            VERIFY(placement.creator.has_value());
+            EXPECT(placement.creator->isolation_key == initiator.isolation_key);
+            EXPECT(placement.navigation_params.origin.precursor_origin() == origin);
+        }
+    }
 }
 
 TEST_CASE(an_empty_http_error_is_placed_as_an_opaque_about_error_document)

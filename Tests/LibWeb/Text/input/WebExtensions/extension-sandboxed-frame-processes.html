@@ -57,10 +57,17 @@
                 const url = await webPage(server, action, next);
                 const blank = action === "blank" ? nextMessage() : null;
                 frame.contentWindow.postMessage({ action, url }, "*");
-                if (blank)
-                    println(`blank: starts in the sandboxed frame's process: ${await blank}`);
+                if (blank) println(`blank: starts in the sandboxed frame's process: ${await blank}`);
                 await check(server, action, sandboxProcess);
                 if (next) await check(server, `${action}-next`, sandboxProcess);
+            }
+            // NB: The document that replaces the blank one has its origin, so the two can script each other.
+            if (escape) {
+                for (const action of ["replace", "blob"]) {
+                    const replaced = nextMessage();
+                    frame.contentWindow.postMessage({ action }, "*");
+                    println(`${action}: shares the sandboxed frame's process: ${await replaced}`);
+                }
             }
             // NB: A frame that the frame's document made navigates itself here, so no document above it does.
             const own = nextMessage();

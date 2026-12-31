@@ -5,6 +5,21 @@ addEventListener("message", event => {
         const popup = window.open("about:blank");
         parent.postMessage(internals.isWindowInThisProcess(popup), "*");
         popup.location.href = url;
+    } else if (action === "replace" || action === "blob") {
+        const popup = window.open("about:blank");
+        const initialDocument = popup.document;
+        const target =
+            action === "blob"
+                ? URL.createObjectURL(new Blob(["<!doctype html>"], { type: "text/html" }))
+                : "about:blank";
+        popup.location.href = target;
+        const interval = setInterval(() => {
+            if (popup.document === initialDocument || popup.document.readyState !== "complete") return;
+            clearInterval(interval);
+            if (action === "blob") URL.revokeObjectURL(target);
+            parent.postMessage(internals.isWindowInThisProcess(popup), "*");
+            popup.close();
+        }, 10);
     } else if (action === "link") {
         const link = document.createElement("a");
         link.target = "_blank";

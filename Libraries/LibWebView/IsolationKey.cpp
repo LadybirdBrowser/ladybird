@@ -21,11 +21,13 @@ static bool is_for_a_web_ui_or_extension(IsolationKey const& key)
     return key.owner.has<IsolationKey::WebUI>() || key.owner.has<IsolationKey::Extension>();
 }
 
-Optional<IsolationKey> IsolationKey::for_document(CanonicalDocument const& document, Optional<URL::Origin> const& creator_origin, Optional<IsolationKey> const& key_of_creators_process)
+Optional<IsolationKey> IsolationKey::for_document(CanonicalDocument const& document, Optional<DocumentCreator> const& creator)
 {
-    // NB: An about:blank document can inherit a site's or a file's origin.
     auto const& url = document.creation_url();
     auto const& origin = document.origin();
+    if (origin.is_opaque() && creator.has_value() && creator->isolation_key.has_value() && origin.is_same_origin(creator->origin))
+        return creator->isolation_key;
+
     auto precursor = origin.precursor_origin();
     if (origin.is_opaque() && !precursor.has_value() && (Web::HTML::url_matches_about_blank(url) || url == URL::about_error()))
         return {};
@@ -47,11 +49,11 @@ Optional<IsolationKey> IsolationKey::for_document(CanonicalDocument const& docum
         return IsolationKey { URL::Site::obtain(origin) };
     }
 
-    if (key_of_creators_process.has_value() && !is_for_a_web_ui_or_extension(*key_of_creators_process))
-        return key_of_creators_process;
+    if (creator.has_value() && creator->isolation_key.has_value() && !is_for_a_web_ui_or_extension(*creator->isolation_key))
+        return creator->isolation_key;
 
     // NB: An opaque origin doesn't tell us whether its creator was sandboxed.
-    if (!precursor.has_value() || (creator_origin.has_value() && creator_origin->is_opaque()))
+    if (!precursor.has_value() || (creator.has_value() && creator->origin.is_opaque()))
         return IsolationKey { origin };
     return IsolationKey { URL::Site::obtain(*precursor) };
 }
@@ -61,9 +63,9 @@ bool IsolationKey::allows_hosting(Optional<IsolationKey> const& key_of_process, 
     auto const& key = document.isolation_key();
     if (key.has_value() && key_of_process.has_value())
         return key == key_of_process;
-    // NB: Privileged documents and others never share a process, but for about:blank documents, which are empty.
     if (key.has_value())
         return !key->is_privileged();
+    // NB: The only unkeyed document a privileged process can host is about:blank.
     return !key_of_process.has_value() || !key_of_process->is_privileged() || Web::HTML::url_matches_about_blank(document.creation_url());
 }
 
