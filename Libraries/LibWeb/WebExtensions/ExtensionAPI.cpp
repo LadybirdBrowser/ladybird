@@ -697,7 +697,12 @@ void web_extensions_document_was_created(DOM::Document& document, HTML::Navigati
 
 void web_extensions_initial_document_was_created(DOM::Document& document)
 {
+    // NB: The surface script runs in the middle of creating a navigable, where script of the page must not run. So, the
+    //     microtasks that the page has queued wait for the next checkpoint.
+    auto& event_loop = HTML::main_thread_event_loop();
+    event_loop.defer_microtask_checkpoints();
     document_was_created(document);
+    event_loop.resume_microtask_checkpoints();
 }
 
 void load_reached_document(DOM::Document& document, String const& extension_uuid, u64 extension_load_serial)
