@@ -63,8 +63,8 @@ jit.compile(firstCodes);
 // CHECK-FUNCTION: firstCodes
 // CHECK-PASS: loop invariant code motion
 // CHECK: {{b[0-9]+}} {{.*}}loop:
-// CHECK: [[READABLE:v[0-9]+]]:pointer = RefineResolvedString
 // CHECK: [[INDEX:v[0-9]+]]:int32 = RefineIndexInBounds
+// CHECK: [[READABLE:v[0-9]+]]:pointer = RefineResolvedString
 // CHECK-NEXT: LoadStringCodeUnit ([[READABLE]], [[INDEX]])
 
 console.log(firstCodes("abc", 3));

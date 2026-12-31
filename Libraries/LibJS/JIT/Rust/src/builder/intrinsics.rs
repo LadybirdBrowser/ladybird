@@ -617,7 +617,7 @@ impl<'a> GraphBuilder<'a, '_> {
             .and_then(|feedback| feedback.monomorphic_builtin(builtin))
             .is_some_and(|target| self.graph.constant_value(callee) == Some(self.boxed_object(target)));
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        // A successful charCodeAt on a flat string returns an int32 without running user code.
+        // An in-bounds charCodeAt on a string returns an int32 without running user code.
         // Keep that knowledge through character scans until this call site needs the fallback.
         if is_builtin && character == StringCharacter::CodeUnit {
             self.exit_instead_of_slow_path(&mut slow_paths);
@@ -628,6 +628,11 @@ impl<'a> GraphBuilder<'a, '_> {
         let index = self.int32_or_slow_path(&mut slow_paths, index);
         if character == StringCharacter::CodePoint {
             let result = self.string_code_point(slow_paths, string, index);
+            self.write(dst, result)?;
+            return Ok(Flow::Continue);
+        }
+        if character == StringCharacter::CodeUnit && (self.runtime.helper_calls.0)(Intrinsic::StringCodeUnitAt) != 0 {
+            let result = self.string_char_code_at(slow_paths, string, index);
             self.write(dst, result)?;
             return Ok(Flow::Continue);
         }
@@ -711,6 +716,35 @@ impl<'a> GraphBuilder<'a, '_> {
         let result = self.join_hot_paths(slow_paths).expect("the instruction has a value");
         self.write(dst, result)?;
         Ok(Flow::Continue)
+    }
+
+    /// Branch to a helper for deferred strings after checking the index. Both paths
+    /// return an int32 and neither runs user code, so that a scan can stay in JIT
+    /// code even when its first read has to follow a rope or a repeated pattern.
+    fn string_char_code_at(&mut self, mut slow_paths: SlowPaths<'a>, string: NodeId, index: NodeId) -> NodeId {
+        let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[string], true);
+        let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
+        let length = self.int32_string_length(&mut slow_paths, address);
+        let index = self.branch_to_slow_path(&mut slow_paths, BranchCondition::IndexInBounds, &[index, length], true);
+        let (hot, cold) = self.branch_with_cold_side(BranchCondition::ResolvedString, &[address], true);
+
+        self.block = hot;
+        let readable = self.refine(BranchCondition::ResolvedString, true, &[address]);
+        let code_unit = self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32));
+        let result = self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged));
+        self.end_hot_path(&mut slow_paths, &[result]);
+
+        self.block = cold;
+        let code_unit = self.emit(
+            Op::CallIntrinsic {
+                intrinsic: Intrinsic::StringCodeUnitAt,
+            },
+            &[string, index],
+            Some(Repr::Int32),
+        );
+        let result = self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged));
+        self.end_hot_path(&mut slow_paths, &[result]);
+        self.join_hot_paths(slow_paths).expect("the instruction has a value")
     }
 
     /// The code point that starts at `index` of the tagged `string`, boxed, joined with the slow paths of `slow_paths`:

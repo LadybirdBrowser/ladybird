@@ -383,3 +383,16 @@ replacing(
     delete String.prototype[Symbol.replace];
     console.log("String.prototype[@@replace]", result, "abc".replace(new String("b"), "z"));
 }
+
+function readCodeUnit(string, index) {
+    return string.charCodeAt(index);
+}
+for (let i = 0; i < 1000; ++i) {
+    const pattern = i & 1 ? "ab" : "雪\udc00";
+    const repeated = pattern.repeat(2048);
+    const rope = pattern.concat(repeated);
+    if (readCodeUnit(repeated, i) !== pattern.charCodeAt(i % 2)) throw new Error("repetition");
+    if (readCodeUnit(rope, i) !== pattern.charCodeAt(i % 2)) throw new Error("rope");
+    if (readCodeUnit(rope, 4097) !== pattern.charCodeAt(1)) throw new Error("last");
+}
+console.log(readCodeUnit("", 0), readCodeUnit("a", -1), readCodeUnit("hello", 2));

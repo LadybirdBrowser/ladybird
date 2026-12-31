@@ -75,3 +75,23 @@ jit.compile(box);
 // CHECK: CallSlowPath CallConstruct
 
 console.log(box("abc").length);
+
+// A first indexed read can encounter deferred storage. Keep the integer
+// result on that path too, with the bounds check before both reads.
+function readCodeUnit(string, index) {
+    return string.charCodeAt(index);
+}
+jit.prepare(readCodeUnit);
+for (let i = 0; i < 10; ++i) readCodeUnit("abc", i % 3);
+jit.compile(readCodeUnit);
+
+// CHECK-FUNCTION: readCodeUnit
+// CHECK-PASS: graph building
+// CHECK: StringLength
+// CHECK-NOT: BranchInt32GreaterThanEquals
+// CHECK: BranchIndexInBounds
+// CHECK: BranchResolvedString
+// CHECK: LoadStringCodeUnit
+// CHECK: CallIntrinsic StringCodeUnitAt
+
+console.log(readCodeUnit("abc".repeat(1024), 3001), readCodeUnit("x", -1));

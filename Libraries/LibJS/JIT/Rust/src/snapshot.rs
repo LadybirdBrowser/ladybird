@@ -1342,6 +1342,8 @@ intrinsics! {
     MathMin;
     /// `Math.imul`.
     MathImul;
+    /// One code unit at a checked index when JIT code cannot read the string directly.
+    StringCodeUnitAt: helper(String; [Int32 { absent: None }] => Int32);
     /// `String.prototype.indexOf`.
     StringPrototypeIndexOf: helper(String; [String, START] => Int32);
     /// `String.prototype.toLowerCase`.
