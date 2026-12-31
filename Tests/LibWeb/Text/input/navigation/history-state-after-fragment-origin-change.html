@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const real = { "Content-Type": "text/html" };
+        const opaque = { ...real, "Content-Security-Policy": "sandbox allow-scripts" };
+        const away = await server.createEcho("GET", "/away", { status: 200, headers: real, body: "<!DOCTYPE html>" });
+        const report = `function report(event) {
+            const kind = origin === "null" ? "opaque" : "real";
+            parent.postMessage(event + ": " + kind + " origin, state " + JSON.stringify(history.state), "*");
+        }`;
+
+        const messages = [];
+        addEventListener("message", event => messages.push(event.data));
+        async function printNextMessage() {
+            if (!await waitForCondition(() => messages.length > 0, 200)) {
+                throw new Error("The frame did not report");
+            }
+            println(messages.shift());
+        }
+
+        for (const [name, initialHeaders, secondHeaders] of [["opaque-to-real", opaque, real], ["real-to-opaque", real, opaque]]) {
+            const second = await server.createEcho("GET", `/${name}-second`, {
+                status: 200,
+                headers: secondHeaders,
+                body: `<!DOCTYPE html><script>
+                    ${report}
+                    addEventListener("load", () => report("Second loaded"));
+                    addEventListener("popstate", () => report("Second got popstate"));
+                <\/script>`,
+            });
+            const initial = await server.createEcho("GET", `/${name}-initial`, {
+                status: 200,
+                headers: initialHeaders,
+                body: `<!DOCTYPE html><script>
+                    ${report}
+                    addEventListener("load", () => {
+                        if (location.hash) {
+                            report("Fragment loaded");
+                            return;
+                        }
+                        // Navigating within the load event would replace the entry.
+                        setTimeout(() => {
+                            location.hash = "fragment";
+                        }, 0);
+                    });
+                    addEventListener("hashchange", () => {
+                        history.replaceState("of fragment", "");
+                        history.pushState("of second", "", ${JSON.stringify(second)});
+                        report("Second pushed");
+                    });
+                <\/script>`,
+            });
+
+            println(`${name}:`);
+            const frame = document.createElement("iframe");
+            async function frameLoad(action) {
+                const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+                action();
+                await loaded;
+                // Let loading finish so the next navigation creates a history entry.
+                await timeout(0);
+            }
+
+            await frameLoad(() => {
+                frame.src = initial;
+                document.body.append(frame);
+            });
+            await printNextMessage();
+            await frameLoad(() => {
+                frame.src = away;
+            });
+
+            await frameLoad(() => history.back());
+            await printNextMessage();
+            history.back();
+            await printNextMessage();
+            frame.remove();
+        }
+    });
+</script>

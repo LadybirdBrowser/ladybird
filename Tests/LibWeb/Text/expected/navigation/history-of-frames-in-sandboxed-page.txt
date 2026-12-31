@@ -1,0 +1,4 @@
+Inner frame at first: first
+Inner frame after navigating: second
+Inner frame after going back: second
+Steps removed: 0

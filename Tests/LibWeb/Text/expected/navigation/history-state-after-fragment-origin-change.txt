@@ -1,0 +1,8 @@
+opaque-to-real:
+Second pushed: opaque origin, state "of second"
+Second loaded: real origin, state null
+Fragment loaded: opaque origin, state null
+real-to-opaque:
+Second pushed: real origin, state "of second"
+Second loaded: opaque origin, state null
+Fragment loaded: real origin, state "of fragment"
