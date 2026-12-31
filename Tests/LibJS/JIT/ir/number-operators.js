@@ -180,3 +180,40 @@ jit.compile(ratio);
 // CHECK-NEXT: [[B:v[0-9]+]]:float64 = CheckNumber
 // CHECK-NEXT: Float64Div ([[A]], [[B]])
 // CHECK-NOT: CallSlowPath Div
+
+function readAsInteger(array, index) {
+    return array[index] | 0;
+}
+
+const values = [42, , -1, false, true, undefined, null, NaN, 3.75];
+jit.prepare(readAsInteger);
+for (let i = 0; i < 10; ++i) {
+    readAsInteger(values, 0);
+    readAsInteger(values, 1);
+}
+jit.compile(readAsInteger);
+for (let i = 0; i < values.length; ++i) {
+    if (readAsInteger(values, i) !== [42, 0, -1, 0, 1, 0, 0, 0, 3][i]) throw new Error("wrong ToInt32");
+}
+if (readAsInteger([{ valueOf: () => 13 }], 0) !== 13) throw new Error("missed valueOf");
+
+// CHECK-FUNCTION: readAsInteger
+// CHECK-PASS: graph building
+// CHECK: BranchInt32Payload
+// CHECK: UnboxInt32
+
+function countMatches(count, array, value) {
+    return count + array.includes(value);
+}
+
+jit.prepare(countMatches);
+for (let i = 0; i < 10; ++i) countMatches(i, values, i);
+jit.compile(countMatches);
+if (countMatches(41, values, undefined) !== 42) throw new Error("missing match");
+if (countMatches(41, values, 1) !== 41) throw new Error("spurious match");
+if (countMatches(2147483647, values, NaN) !== 2147483648) throw new Error("overflow");
+
+// CHECK-FUNCTION: countMatches
+// CHECK-PASS: graph building
+// CHECK: BranchInt32OrBoolean
+// CHECK: Int32Add

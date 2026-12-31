@@ -219,6 +219,9 @@ pub enum BranchCondition {
     /// The input is a tagged value: is it an int32 or a boolean, whose low
     /// 32 bits are its ToInt32 either way?
     Int32OrBoolean,
+    /// Is the tagged input an int32, a boolean, null or undefined?
+    /// Their low 32 bits give their ToInt32.
+    Int32Payload,
     /// The input is a tagged value: is it a double, a number that is no
     /// int32?
     Double,
@@ -1345,9 +1348,9 @@ define_ops! {
             call: Option<u32>,
         },
         // Numbers and strings.
-        /// The `Repr::Int32` of the tagged input 0, which must be an int32: a
-        /// branch on `BranchCondition::Int32Value` decides that first. Of a
-        /// boolean (see `BranchCondition::Int32OrBoolean`), it is 0 or 1.
+        /// The low 32 bits of the tagged input as a `Repr::Int32`. The
+        /// preceding test decides whether it must be an int32 or may be
+        /// another value whose low bits are its ToInt32.
         UnboxInt32,
         /// The absolute value of the `Repr::Int32` input 0, which must not be
         /// `i32::MIN`, as a `Repr::Int32`.

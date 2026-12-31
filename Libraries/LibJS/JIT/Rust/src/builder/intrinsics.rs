@@ -384,7 +384,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let argument = self.read(argument)?;
         let integer = match self.float64_value_of(argument) {
             Some(double) => self.emit(Op::Float64ToInt32, &[double], Some(Repr::Int32)),
-            None => self.int32_of_operand_on_path(&mut slow_paths, argument, true, false),
+            None => self.int32_of_operand_on_path(&mut slow_paths, argument, true, BranchCondition::Int32Value),
         };
         let count = self.emit(Op::Int32CountLeadingZeros, &[integer], Some(Repr::Int32));
         let result = self.emit(Op::BoxInt32, &[count], Some(Repr::Tagged));
@@ -505,8 +505,7 @@ impl<'a> GraphBuilder<'a, '_> {
     }
 
     /// Like `on_int32_or_double()`, with `integer` deciding the first case:
-    /// `BranchCondition::Int32Value`, or `BranchCondition::Int32OrBoolean`,
-    /// whose booleans `UnboxInt32` makes 0 or 1 of.
+    /// values whose low 32 bits `UnboxInt32` can use directly.
     pub(super) fn on_integer_or_double(
         &mut self,
         integer: BranchCondition,

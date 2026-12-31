@@ -80,7 +80,7 @@ impl GraphBuilder<'_, '_> {
             *operand = Some(if op == AtomicsOperation::Store {
                 self.int32_or_slow_path(&mut slow_paths, value)
             } else {
-                self.int32_of_operand_on_path(&mut slow_paths, value, true, false)
+                self.int32_of_operand_on_path(&mut slow_paths, value, true, BranchCondition::Int32Value)
             });
         }
         let object = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[array], true);

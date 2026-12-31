@@ -884,6 +884,7 @@ impl BranchCondition {
             | BranchCondition::Object
             | BranchCondition::NonNegativeInt32
             | BranchCondition::Int32Value
+            | BranchCondition::Int32Payload
             | BranchCondition::Int32OrBoolean
             | BranchCondition::Double
             | BranchCondition::String

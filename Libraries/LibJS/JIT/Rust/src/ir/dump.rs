@@ -149,6 +149,7 @@ impl fmt::Display for ConditionText {
             BranchCondition::TaggedEquals { equal: false } => "TaggedNotEquals",
             BranchCondition::Int32Value => "Int32Value",
             BranchCondition::Int32OrBoolean => "Int32OrBoolean",
+            BranchCondition::Int32Payload => "Int32Payload",
             BranchCondition::Double => "Double",
             BranchCondition::String => "String",
             BranchCondition::IdentityComparable => "IdentityComparable",
