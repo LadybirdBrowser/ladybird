@@ -1981,7 +1981,8 @@ impl StringPrototype {
 
         // NB: Neither view changes while substrings of the string are made, since resolved strings never change.
         let string_view = string.resolved_utf16_string_view();
-        let separator_view = separator.resolved_utf16_string_view();
+        let separator_string = separator.utf16_string();
+        let separator_view = Utf16View::of_string(&separator_string);
 
         // 13. Let searchStart be 0.
         let mut search_start = 0;
