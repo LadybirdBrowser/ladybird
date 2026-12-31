@@ -347,34 +347,6 @@ pub(crate) fn caret_in_layout(
     })
 }
 
-/// Where the viewport of the document that the navigable container in `slot` shows lies, which has `natural_size`.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_content_navigable_rect(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    natural_size: &crate::painting::host::FfiNaturalSize,
-    out: &mut FfiCssPixelRect,
-) {
-    *out = read_rows(host, |arena| {
-        crate::painting::paintable_geometry::content_navigable_rect_or_default(arena, slot, natural_size)
-            .on_page()
-            .into()
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_paintable_absolute_rect(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    out: &mut FfiCssPixelRect,
-) {
-    *out = read_rows(host, |arena| {
-        crate::painting::paintable_geometry::page_rect_or_default(arena, slot)
-            .on_page()
-            .into()
-    });
-}
-
 pub(crate) fn page_padding_box_rect(host: &DocumentHost, slot: NodeSlotId) -> PageRect {
     read_rows(host, |rows| {
         if !rows.paintable_row_is_populated(slot) {

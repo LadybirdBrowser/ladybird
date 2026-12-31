@@ -60,6 +60,11 @@ unsafe extern "C" {
     fn web_html_set_viewport_size_of_content_navigable(container: RawNodeRef, size: &FfiCssPixelSize);
     /// Reports the state of `container`, which has a content navigable, to the UI process.
     fn web_html_navigable_container_report_state(container: RawNodeRef);
+    /// Notes in the stats log whether the page shows the content navigable of `container`, and reports it to the UI
+    /// process if that `changed`. Does nothing without a stats log.
+    fn web_html_navigable_container_report_rendering_displayed(container: RawNodeRef, displayed: bool, changed: bool);
+    /// Reports `viewport` of the content navigable of `container` to the UI process.
+    fn web_html_navigable_container_report_viewport(container: RawNodeRef, viewport: &ReportedContentNavigableViewport);
     /// Returns a new navigable, initialized given a new document state and `parent`. `target_name` is the raw
     /// word of the navigable target name, or 0 for null.
     fn web_html_create_and_initialize_a_child_navigable(
@@ -884,15 +889,13 @@ pub extern "C" fn rust_html_navigable_container_used_color_scheme_is_dark(contai
     state(container).is_some_and(|state| state.used_color_scheme_is_dark.get())
 }
 
-/// Returns whether this changed the used color scheme of `container`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_navigable_container_set_used_color_scheme_is_dark(
-    container: EntryNode<'_>,
-    is_dark: bool,
-) -> bool {
-    let (mut main_thread, container) = container.enter();
-    let state = ensure_state(&mut main_thread, container);
-    state.used_color_scheme_is_dark.replace(is_dark) != is_dark
+/// Reports the used color scheme of `container`, which has a content navigable, where that changed. A content navigable
+/// whose document another process hosts decides by it whether its canvas is opaque.
+pub(super) fn report_used_color_scheme(main_thread: &mut MainThread<'_>, container: NodeRef, is_dark: bool) {
+    let state = ensure_state(main_thread, container);
+    if state.used_color_scheme_is_dark.replace(is_dark) != is_dark {
+        report_container_state(main_thread, container);
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -901,24 +904,23 @@ pub extern "C" fn rust_html_navigable_container_stats_displayed(container: Entry
     state(container).is_some_and(|state| state.reported_stats_displayed.get() == Some(true))
 }
 
-/// Returns whether `displayed` differs from what `container` reported last.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_navigable_container_set_reported_stats_displayed(
-    container: EntryNode<'_>,
-    displayed: bool,
-) -> bool {
-    let (mut main_thread, container) = container.enter();
-    let state = ensure_state(&mut main_thread, container);
-    state.reported_stats_displayed.replace(Some(displayed)) != Some(displayed)
+/// Reports whether the page shows any of what `container`, which has a content navigable, embeds, for the stats log.
+pub(super) fn report_rendering_displayed(main_thread: &mut MainThread<'_>, container: NodeRef, displayed: bool) {
+    let state = ensure_state(main_thread, container);
+    let changed = state.reported_stats_displayed.replace(Some(displayed)) != Some(displayed);
+    // SAFETY: The container is live, and has a content navigable.
+    unsafe { web_html_navigable_container_report_rendering_displayed(container, displayed, changed) };
 }
 
-/// Returns whether `viewport` differs from what `container` reported last.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_navigable_container_set_reported_viewport(
-    container: EntryNode<'_>,
+/// Reports `viewport` of the content navigable that `container` has, where it changed.
+pub(super) fn report_viewport(
+    main_thread: &mut MainThread<'_>,
+    container: NodeRef,
     viewport: ReportedContentNavigableViewport,
-) -> bool {
-    let (mut main_thread, container) = container.enter();
-    let state = ensure_state(&mut main_thread, container);
-    state.reported_viewport.replace(Some(viewport)) != Some(viewport)
+) {
+    let state = ensure_state(main_thread, container);
+    if state.reported_viewport.replace(Some(viewport)) != Some(viewport) {
+        // SAFETY: The container is live, and has a content navigable.
+        unsafe { web_html_navigable_container_report_viewport(container, &viewport) };
+    }
 }

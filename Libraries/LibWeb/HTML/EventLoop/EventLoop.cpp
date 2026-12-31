@@ -41,7 +41,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/PointerLock/PointerLock.h>
@@ -1670,13 +1669,8 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
     // AD-HOC: Any scroll or layout of a document between a navigable container and its local root moves the rect the
     //         UI process routes input over the container's content navigable by. Report the rects of the containers
     //         in docs, whose layout is up to date along with that of every document above them.
-    for (auto container : all_navigable_containers()) {
-        if (any_of(docs, [&](auto const& document) { return document.ptr() == &container->document(); })) {
-            // The container's box is the rendering update's own read of its document's render state.
-            Layout::ForcedReadScope read { container->document() };
-            report_content_navigable_viewport_rect(*container, read);
-        }
-    }
+    for (auto& document : docs)
+        DOM::RustFFI::rust_html_report_content_navigable_viewports(document.ptr());
 
     // 23. For each doc of docs, process top layer removals given doc.
     for (auto& document : docs) {

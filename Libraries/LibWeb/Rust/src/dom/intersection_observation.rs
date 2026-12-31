@@ -270,13 +270,7 @@ fn root_intersection_rectangle(
 
         // A local root another process embeds is the top-level viewport only where its embedder shows it, and a
         // margin cannot bring back what it shows none of.
-        if root_facts.has_viewport_intersection {
-            let intersection = CssPixelRect::new(
-                CssPixels::from_raw(root_facts.viewport_intersection_x),
-                CssPixels::from_raw(root_facts.viewport_intersection_y),
-                CssPixels::from_raw(root_facts.viewport_intersection_width),
-                CssPixels::from_raw(root_facts.viewport_intersection_height),
-            );
+        if let Some(intersection) = root_facts.viewport_intersection() {
             if intersection.is_empty() {
                 return None;
             }

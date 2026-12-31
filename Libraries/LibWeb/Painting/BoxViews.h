@@ -25,7 +25,6 @@ Compositing::RustFFI::NodeSlotId viewport_row_slot(Layout::BegunRead const&, DOM
 WEB_API bool has_committed_box(Layout::Node const&);
 WEB_API Layout::Node* layout_node_for_committed_slot(Layout::BegunRead const&, Layout::NodeArena&, Compositing::RustFFI::NodeSlotId);
 
-WEB_API CSSPixelRect absolute_rect(Layout::Node const&);
 WEB_API CSSPixelRect absolute_border_box_rect(Layout::Node const&);
 WEB_API Optional<CSSPixelRect> scrollable_overflow_rect(Layout::Node const&);
 
@@ -35,13 +34,6 @@ WEB_API bool is_navigable_container_viewport_paintable(Layout::Node const&);
 // brought up to date, under its scroll offsets, as the host has them where the mapping is used. A document without a
 // committed viewport box maps nothing.
 WEB_API Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const&);
-// Maps a rect on the page, of what the box paints.
-WEB_API CSSPixelRect rect_to_viewport(Layout::Node const&, CSSPixelRect const&, Layout::RustFFI::ViewportSpace);
-// The part of a rect in the viewport that the content clips of the box's containing blocks leave.
-WEB_API CSSPixelRect visible_rect_in_containing_blocks(Layout::Node const&, CSSPixelRect const&, Layout::RustFFI::ViewportSpace);
-// Where on the page the box paints what shows at the point, past any clips, or the point itself where the box's transforms
-// hide it.
-WEB_API CSSPixelPoint point_to_page(Layout::Node const&, CSSPixelPoint, Layout::RustFFI::ViewportSpace);
 
 WEB_API Optional<String> grid_layout_json(Layout::Node const&, UniqueNodeID);
 WEB_API Optional<String> flex_layout_json(Layout::Node const&, UniqueNodeID);

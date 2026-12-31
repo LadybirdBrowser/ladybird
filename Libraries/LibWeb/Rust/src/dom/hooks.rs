@@ -28,6 +28,7 @@ use super::node_ref::RawNullableNodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::range::RangeCell;
 use crate::css::color_resolution::Rgba;
+use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::css::display::FfiDisplay;
 use crate::css::property_metadata::property_id;
 use crate::css::style::computed_style_read;
@@ -900,6 +901,21 @@ pub struct IntersectionObservationFacts {
     pub viewport_height: i32,
     /// The device pixels per CSS pixel of the document's page, where the document is rendered.
     pub device_pixels_per_css_pixel: f64,
+}
+
+impl IntersectionObservationFacts {
+    /// The part of the document's viewport that the process that embeds it shows, if its navigable is a local root that
+    /// another process embeds.
+    pub(crate) fn viewport_intersection(&self) -> Option<CssPixelRect> {
+        self.has_viewport_intersection.then(|| {
+            CssPixelRect::new(
+                CssPixels::from_raw(self.viewport_intersection_x),
+                CssPixels::from_raw(self.viewport_intersection_y),
+                CssPixels::from_raw(self.viewport_intersection_width),
+                CssPixels::from_raw(self.viewport_intersection_height),
+            )
+        })
+    }
 }
 
 /// The facts of `document` that the intersection observations of a rendering update read, the same-origin fact

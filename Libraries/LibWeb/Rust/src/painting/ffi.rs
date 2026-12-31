@@ -11,13 +11,11 @@ use crate::layout::query::inline_cursor::{CaretPosition, InlineCursor, InlineLin
 use crate::layout::script_entries::CaretPositionInLayout;
 use crate::layout::used_values::FfiCssPixelPoint;
 use crate::layout::used_values::FfiCssPixelRect;
-use crate::painting::hit_test::to_css_point;
 use crate::painting::paint_changes::{PaintChange, queue};
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::paintable_data::*;
 use crate::painting::paintable_rows::{PaintableRowsRead, with_inline_pieces};
-use crate::painting::space::{PagePoint, PageRect, PlacedContext, Space};
-use crate::painting::visual_context::ClipBehavior;
+use crate::painting::space::{PagePoint, Space};
 use crate::render_state::{DocumentHost, RenderWait};
 use std::ffi::c_void;
 
@@ -343,76 +341,6 @@ pub enum FfiRecordingLanding {
     /// The committed frame's recording renders SVG images, which the host renders for it with
     /// `render_state_render_vector_images`, and flies again.
     NeedsVectorImages,
-}
-
-/// The part of `rect`, in the viewport, that the content clips of the containing blocks of the box in `slot` leave.
-/// Maps `rect`, on the page, of what the box in `slot` paints, into the viewport.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_rect_to_viewport(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    viewport_mapping: crate::painting::viewport_mapping::FfiViewportMapping<'_>,
-    rect: FfiCssPixelRect,
-    space: crate::painting::viewport_mapping::ViewportSpace,
-    out: &mut FfiCssPixelRect,
-) {
-    let viewport_mapping = viewport_mapping.resolve();
-    let viewport_mapping = viewport_mapping.mapping();
-    *out = host.read_rows(node_read(), false, |rows| {
-        viewport_mapping
-            .rect_to_viewport(rows, slot, PageRect::new(rect.into()), space)
-            .into()
-    });
-}
-
-/// Maps `point`, in the viewport, to where on the page the box in `slot` paints what shows there, or gives false where
-/// the box paints nothing or its transforms hide the point. Clips are ignored: C++ maps points over a box it hit or captured, and the
-/// corners of a rect it clipped already.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_point_to_page(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    viewport_mapping: crate::painting::viewport_mapping::FfiViewportMapping<'_>,
-    point: FfiCssPixelPoint,
-    space: crate::painting::viewport_mapping::ViewportSpace,
-    out: &mut FfiCssPixelPoint,
-) -> bool {
-    let viewport_mapping = viewport_mapping.resolve();
-    let viewport_mapping = viewport_mapping.mapping();
-    let page_point = host.read_rows(node_read(), false, |rows| {
-        if !rows.paintable_row_is_populated(slot) {
-            return None;
-        }
-        viewport_mapping.point_to_page(
-            PlacedContext::of_box(rows, slot),
-            point.into(),
-            space,
-            ClipBehavior::Ignore,
-        )
-    });
-    let Some(page_point) = page_point else {
-        return false;
-    };
-    *out = to_css_point(page_point).into();
-    true
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_visible_rect_in_containing_blocks(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    viewport_mapping: crate::painting::viewport_mapping::FfiViewportMapping<'_>,
-    rect: FfiCssPixelRect,
-    space: crate::painting::viewport_mapping::ViewportSpace,
-    out: &mut FfiCssPixelRect,
-) {
-    let viewport_mapping = viewport_mapping.resolve();
-    let viewport_mapping = viewport_mapping.mapping();
-    *out = host.read_rows(node_read(), false, |rows| {
-        let visible =
-            viewport_mapping.visible_rect_in_ancestor(rows, slot, rect.into(), NodeSlotId::INVALID, space, |clip| clip);
-        visible.into()
-    });
 }
 
 #[unsafe(no_mangle)]
