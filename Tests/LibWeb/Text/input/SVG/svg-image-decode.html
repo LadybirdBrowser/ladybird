@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const SVG_IMAGE = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/>";
+
+    function createImage(href) {
+        const image = document.createElementNS("http://www.w3.org/2000/svg", "image");
+        if (href)
+            image.setAttribute("href", href);
+        return image;
+    }
+
+    async function report(name, promise) {
+        try {
+            println(`${name}: resolved with ${await promise}`);
+        } catch (error) {
+            println(`${name}: rejected with ${error.name}`);
+        }
+    }
+
+    promiseTest(async () => {
+        await report("PNG", createImage(PNG).decode());
+        await report("SVG", createImage(SVG_IMAGE).decode());
+        await report("Corrupt PNG", createImage("data:image/png;base64,iVBO00PDR0").decode());
+        await report("No href", createImage(null).decode());
+
+        const image = createImage(PNG);
+        const promise = image.decode();
+        image.setAttribute("href", SVG_IMAGE);
+        await report("Before a change of href", promise);
+        await report("After a change of href", image.decode());
+        image.removeAttribute("href");
+        await report("After the removal of href", image.decode());
+    });
+</script>
