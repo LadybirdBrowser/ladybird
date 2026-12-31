@@ -933,6 +933,7 @@ select:not(:-libweb-list-box) {
 select:-libweb-list-box {
     overflow-inline: hidden;
     overflow-block: scroll;
+    white-space: nowrap;
 }
 
 input, button {
