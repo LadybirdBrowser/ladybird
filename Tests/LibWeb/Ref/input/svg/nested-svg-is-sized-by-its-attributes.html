@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/nested-svg-is-sized-by-its-attributes-ref.html">
+<style>
+    body { margin: 0; }
+    .outer { position: absolute; top: 0; width: 100px; height: 100px; }
+    .outer > svg:not(.calculated) { width: 20px; height: 70px; }
+    .outer > svg.unstyled:not(.calculated) { width: auto; height: auto; }
+    rect { fill: green; }
+</style>
+<svg class="outer"><svg width="50" height="40"><rect width="200" height="200"/></svg></svg>
+<svg class="outer" style="left: 110px"><svg id="namespaced"><rect width="200" height="200"/></svg></svg>
+<svg class="outer" style="left: 220px"><svg width="50%" height="2em" font-size="20px"><rect width="200" height="200"/></svg></svg>
+<svg class="outer" style="left: 330px"><svg class="unstyled" width="50" height="40"><rect width="200" height="200"/></svg></svg>
+<svg class="outer" style="left: 440px"><svg id="changed" width="10" height="10"><rect width="200" height="200"/></svg></svg>
+<svg class="outer" style="left: 550px"><svg width="10" height="40"><animate attributeName="width" values="50;50" dur="100s"/><rect width="200" height="200"/></svg></svg>
+<svg class="outer" style="left: 660px"><svg class="calculated" width="calc(10px + 40px)" height="40"><rect width="200" height="200"/></svg></svg>
+<script>
+    namespaced.setAttributeNS("urn:test", "width", "25");
+    changed.getBoundingClientRect();
+    changed.setAttribute("width", "50");
+    changed.setAttribute("height", "40");
+</script>

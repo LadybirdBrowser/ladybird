@@ -23,9 +23,10 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::html::microsyntaxes::code_units;
-use crate::html::presentational_hints::{attribute, in_quirks_mode};
+use crate::html::presentational_hints::{attribute_in_no_namespace, in_quirks_mode};
 use crate::layout::svg_formatting_context::{
-    FfiSvgLengthValue, FfiSvgViewBox, SVG_LENGTH_KIND_LENGTH, SvgAttributeFacts,
+    FfiSvgLengthValue, FfiSvgViewBox, SVG_LENGTH_KIND_LENGTH, SVG_LENGTH_KIND_MATH_FUNCTION,
+    SVG_LENGTH_KIND_PERCENTAGE, SvgAttributeFacts,
 };
 use crate::stage::{MainThread, OnMainThread};
 use crate::svg::attribute_parser::parse_view_specification;
@@ -60,17 +61,26 @@ impl Default for ActiveSvgView {
     }
 }
 
-/// A width or height attribute of an svg element, parsed as the CSS property of the same name, where that yields a
-/// plain <length>, the only case the natural size negotiation can use.
-fn length_attribute(element: Element<'_>, name: usize, property: u16) -> Option<(f64, u8)> {
+/// A width or height attribute of an svg or symbol element, parsed as the CSS property of the same name.
+fn viewport_size_attribute(element: Element<'_>, name: usize, property: u16) -> FfiSvgLengthValue {
     // NB: If the `width` attribute is an empty string, WebKit and Blink treat it as 100% while Firefox does not (the
-    //     spec is unclear); a percentage never contributes here either way, so nothing distinguishes it from any other
-    //     non-<length> value.
-    let value = attribute(element, name)?;
-    match &*shared_presentation_attribute_value(in_quirks_mode(element), property, &code_units(value.units()))? {
-        StyleValueData::Length { value, unit } => Some((*value, *unit)),
-        _ => None,
-    }
+    //     spec is unclear), so nothing distinguishes it from any other invalid value.
+    let parsed = attribute_in_no_namespace(element, name).and_then(|value| {
+        shared_presentation_attribute_value(in_quirks_mode(element), property, &code_units(value.units()))
+    });
+    let (value, kind, unit) = match parsed.as_deref() {
+        Some(StyleValueData::Length { value, unit }) => (*value, SVG_LENGTH_KIND_LENGTH, *unit),
+        Some(StyleValueData::Percentage { value }) => (*value, SVG_LENGTH_KIND_PERCENTAGE, 0),
+        Some(StyleValueData::Calculated { .. }) => (0.0, SVG_LENGTH_KIND_MATH_FUNCTION, 0),
+        _ => return FfiSvgLengthValue::default(),
+    };
+    FfiSvgLengthValue { value, kind, unit }
+}
+
+/// A width or height attribute of an svg element where it is a plain <length>.
+fn length_attribute(element: Element<'_>, name: usize, property: u16) -> Option<(f64, u8)> {
+    let length = viewport_size_attribute(element, name, property);
+    (length.kind == SVG_LENGTH_KIND_LENGTH).then_some((length.value, length.unit))
 }
 
 /// The view box of the active SVG view of `svg`, which a view element or a view specification gives.
@@ -186,28 +196,23 @@ fn view_box_natural_aspect_ratio(main_thread: &MainThread<'_>, svg_root: NodeRef
     None
 }
 
-/// Writes what the natural size of the svg element `element` is negotiated from into `facts`: its width and height
-/// where they are a <length>, which layout resolves against the box's style, and the aspect ratio its active SVG view
-/// or viewBox gives it.
+/// Writes what sizes the viewport of the svg or symbol element `element` into `facts`: its width and height, and for an
+/// svg element, the aspect ratio its active SVG view or viewBox gives it.
 pub(crate) fn write_viewport_facts(main_thread: &MainThread<'_>, element: NodeRef, facts: &mut SvgAttributeFacts) {
-    if element.class_id() != NodeClassId::SVGSVGElement {
+    let is_svg = element.class_id() == NodeClassId::SVGSVGElement;
+    if !is_svg && element.class_id() != NodeClassId::SVGSymbolElement {
         return;
     }
-    let to_ffi_length = |length: Option<(f64, u8)>| {
-        length.map_or_else(FfiSvgLengthValue::default, |(value, unit)| FfiSvgLengthValue {
-            value,
-            kind: SVG_LENGTH_KIND_LENGTH,
-            unit,
-        })
-    };
-    let svg = as_element(main_thread, element);
-    facts.rarer_mut().natural_width =
-        to_ffi_length(length_attribute(svg, ak::fly_string_raw!("width"), property_id::WIDTH));
-    facts.rarer_mut().natural_height = to_ffi_length(length_attribute(
-        svg,
-        ak::fly_string_raw!("height"),
-        property_id::HEIGHT,
-    ));
+    let viewport = as_element(main_thread, element);
+    let width = viewport_size_attribute(viewport, ak::fly_string_raw!("width"), property_id::WIDTH);
+    let height = viewport_size_attribute(viewport, ak::fly_string_raw!("height"), property_id::HEIGHT);
+    if width != FfiSvgLengthValue::default() || height != FfiSvgLengthValue::default() {
+        facts.rarer_mut().viewport_width = width;
+        facts.rarer_mut().viewport_height = height;
+    }
+    if !is_svg {
+        return;
+    }
     if let Some((numerator, denominator)) = view_box_natural_aspect_ratio(main_thread, element) {
         facts.rarer_mut().has_view_box_aspect_ratio = true;
         facts.rarer_mut().view_box_aspect_ratio_numerator = numerator;
