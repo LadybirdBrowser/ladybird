@@ -622,9 +622,9 @@ impl<'a> GraphBuilder<'a, '_> {
             .and_then(|feedback| feedback.monomorphic_builtin(builtin))
             .is_some_and(|target| self.graph.constant_value(callee) == Some(self.boxed_object(target)));
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        // An in-bounds charCodeAt on a string returns an int32 without running user code.
+        // An in-bounds charCodeAt or codePointAt on a string returns an int32 without running user code.
         // Keep that knowledge through character scans until this call site needs the fallback.
-        if is_builtin && character == StringCharacter::CodeUnit {
+        if is_builtin && matches!(character, StringCharacter::CodeUnit | StringCharacter::CodePoint) {
             self.exit_instead_of_slow_path(&mut slow_paths);
         }
         if !is_builtin {
@@ -742,11 +742,12 @@ impl<'a> GraphBuilder<'a, '_> {
         let condition = BranchCondition::IndexInBounds;
         let inputs = &[index, length];
         let outside = match method {
-            Some(StringCharacter::At | StringCharacter::CodePoint) => value::UNDEFINED,
+            Some(StringCharacter::At) => value::UNDEFINED,
             Some(StringCharacter::String) if self.runtime.layout.empty_string != 0 => self.runtime.layout.empty_string,
             // NB: Preserve the integer result of an in-bounds character scan
             //     until this site has taken a slow path.
             Some(StringCharacter::CodeUnit) if !self.may_speculate(ExitKind::SlowPath) => value::CANONICAL_NAN,
+            Some(StringCharacter::CodePoint) if !self.may_speculate(ExitKind::SlowPath) => value::UNDEFINED,
             _ => return self.branch_to_slow_path(slow_paths, condition, inputs, true),
         };
         let (inside, out_of_bounds) = self.branch_with_cold_side(condition, inputs, true);
@@ -786,9 +787,8 @@ impl<'a> GraphBuilder<'a, '_> {
         self.join_hot_paths(slow_paths).expect("the instruction has a value")
     }
 
-    /// The code point that starts at `index` of the tagged `string`, boxed, joined with the slow paths of `slow_paths`:
-    /// the code unit there, or the code point of the surrogate pair that starts there. A lead surrogate that no trail
-    /// surrogate follows takes a slow path, like strings whose characters cannot be read directly.
+    /// Compute the code point of a surrogate pair. All other in-bounds
+    /// cases, including unpaired lead surrogates, return the first unit.
     fn string_code_point(&mut self, mut slow_paths: SlowPaths<'a>, string: NodeId, index: NodeId) -> NodeId {
         const SURROGATE_MASK: i32 = 0xFC00;
         const LEAD_SURROGATE: i32 = 0xD800;
@@ -807,18 +807,13 @@ impl<'a> GraphBuilder<'a, '_> {
         let kind = self.int32_binary(BinaryOp::BitwiseAnd, code_unit, mask);
         self.branch_to_next_case(
             &mut slow_paths,
-            BranchCondition::Int32(Comparison::StrictlyInequals),
+            BranchCondition::Int32(Comparison::StrictlyEquals),
             &[kind, lead_surrogate],
             true,
         );
-        let result = self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged));
-        self.end_hot_path(&mut slow_paths, &[result]);
-
-        let is_lead_surrogate = self.start_next_case(&mut slow_paths);
-        assert!(is_lead_surrogate, "the branch on lead surrogates has two sides");
         let one = self.int32_constant(1);
         let next_index = self.int32_binary(BinaryOp::Add, index, one);
-        let next_index = self.branch_to_slow_path(
+        let next_index = self.branch_to_next_case(
             &mut slow_paths,
             BranchCondition::IndexInBounds,
             &[next_index, length],
@@ -827,7 +822,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let trail = self.emit(Op::LoadStringCodeUnit, &[readable, next_index], Some(Repr::Int32));
         let trail_kind = self.int32_binary(BinaryOp::BitwiseAnd, trail, mask);
         let trail_surrogate = self.int32_constant(TRAIL_SURROGATE);
-        self.branch_to_slow_path(
+        self.branch_to_next_case(
             &mut slow_paths,
             BranchCondition::Int32(Comparison::StrictlyEquals),
             &[trail_kind, trail_surrogate],
@@ -839,6 +834,11 @@ impl<'a> GraphBuilder<'a, '_> {
         let bias = self.int32_constant(PAIR_BIAS);
         let code_point = self.int32_binary(BinaryOp::Add, pair, bias);
         let result = self.emit(Op::BoxInt32, &[code_point], Some(Repr::Tagged));
+        self.end_hot_path(&mut slow_paths, &[result]);
+
+        let single = self.start_next_case(&mut slow_paths);
+        assert!(single, "a code point can consist of a single code unit");
+        let result = self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged));
         self.end_hot_path(&mut slow_paths, &[result]);
         self.join_hot_paths(slow_paths).expect("the instruction has a value")
     }
