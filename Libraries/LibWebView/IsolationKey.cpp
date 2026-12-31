@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibURL/ExtensionScheme.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebView/CanonicalBrowsingContextGroup.h>
@@ -12,6 +13,13 @@
 #include <LibWebView/IsolationKey.h>
 
 namespace WebView {
+
+static bool is_for_a_web_ui_or_extension(IsolationKey const& key)
+{
+    if (auto const* sandboxed = key.owner.get_pointer<IsolationKey::SandboxedOrigin>())
+        return !sandboxed->origin.is_opaque() && URL::is_extension_scheme(sandboxed->origin.scheme().value_or({}));
+    return key.owner.has<IsolationKey::WebUI>() || key.owner.has<IsolationKey::Extension>();
+}
 
 Optional<IsolationKey> IsolationKey::for_document(CanonicalDocument const& document, Optional<URL::Origin> const& creator_origin, Optional<IsolationKey> const& key_of_creators_process)
 {
@@ -39,7 +47,7 @@ Optional<IsolationKey> IsolationKey::for_document(CanonicalDocument const& docum
         return IsolationKey { URL::Site::obtain(origin) };
     }
 
-    if (key_of_creators_process.has_value())
+    if (key_of_creators_process.has_value() && !is_for_a_web_ui_or_extension(*key_of_creators_process))
         return key_of_creators_process;
 
     // NB: An opaque origin doesn't tell us whether its creator was sandboxed.
