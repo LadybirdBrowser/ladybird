@@ -44,6 +44,12 @@ class WaylandPageSurface;
 class WebContentView;
 enum class LayerUpdateStage : u8;
 
+// The images that can lie over the page, from the bottom up. Each is shown and hidden on its own.
+enum class ImageOverPage : u8 {
+    HoveredLink,
+    SwipeIndicator,
+};
+
 // The surface in the page area of a window. A view belongs to at most one page host, and the host shows one of its
 // views. Where the Compositor has remote layers, the Hub gives the host one, which the Compositor commits the frames of
 // the shown view into, so the host only has to place it. Elsewhere, the host shows the frames that the shown view is
@@ -122,8 +128,8 @@ public:
     void view_let_go_of_backing_stores();
     void browser_window_commits_after_painting_page();
     // Shows an image over the page, at a position in the covered widget, and returns false where it cannot.
-    bool show_image_over_page(QImage const&, QPoint position);
-    void hide_image_over_page();
+    bool show_image_over_page(ImageOverPage, QImage const&, QPoint position);
+    void hide_image_over_page(ImageOverPage);
 #    endif
 #endif
 

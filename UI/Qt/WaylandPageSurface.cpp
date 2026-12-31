@@ -8,6 +8,7 @@
 #include <AK/Format.h>
 #include <AK/NeverDestroyed.h>
 #include <LibGfx/SharedImageBuffer.h>
+#include <UI/Qt/PageHost.h>
 #include <UI/Qt/WaylandPageSurface.h>
 #include <UI/Qt/WaylandRegistry.h>
 #include <UI/Qt/WaylandSurfaceGeometry.h>
@@ -106,13 +107,15 @@ WaylandPageSurface::WaylandPageSurface(Globals globals)
 {
     m_surface = wl_compositor_create_surface(m_globals.compositor);
     m_viewport = wp_viewporter_get_viewport(m_globals.viewporter, m_surface);
-    m_overlay_surface = wl_compositor_create_surface(m_globals.compositor);
-    m_overlay_viewport = wp_viewporter_get_viewport(m_globals.viewporter, m_overlay_surface);
 
     // NB: Input goes to the browser window underneath, where Qt delivers it to the view.
     auto* empty_region = wl_compositor_create_region(m_globals.compositor);
     wl_surface_set_input_region(m_surface, empty_region);
-    wl_surface_set_input_region(m_overlay_surface, empty_region);
+    for (auto& overlay : m_overlays) {
+        overlay.surface = wl_compositor_create_surface(m_globals.compositor);
+        overlay.viewport = wp_viewporter_get_viewport(m_globals.viewporter, overlay.surface);
+        wl_surface_set_input_region(overlay.surface, empty_region);
+    }
     wl_region_destroy(empty_region);
 }
 
@@ -136,8 +139,10 @@ WaylandPageSurface::~WaylandPageSurface()
 
     for (auto* buffer : m_overlay_buffers)
         wl_buffer_destroy(buffer);
-    wp_viewport_destroy(m_overlay_viewport);
-    wl_surface_destroy(m_overlay_surface);
+    for (auto& overlay : m_overlays) {
+        wp_viewport_destroy(overlay.viewport);
+        wl_surface_destroy(overlay.surface);
+    }
     wp_viewport_destroy(m_viewport);
     wl_surface_destroy(m_surface);
 }
@@ -201,9 +206,10 @@ bool WaylandPageSurface::ensure_subsurface(QWindow& parent)
         wl_subsurface_set_sync(m_subsurface);
     else
         wl_subsurface_set_desync(m_subsurface);
-    // NB: A new subsurface goes on top of its siblings, so the overlay is above the page. It stays synchronized, so
-    //     that what it shows and where it shows it change together.
-    m_overlay_subsurface = wl_subcompositor_get_subsurface(m_globals.subcompositor, m_overlay_surface, parent_surface);
+    // NB: A new subsurface goes on top of its siblings, so the overlays are above the page. They stay synchronized, so
+    //     that what they show and where they show it change together.
+    for (auto& overlay : m_overlays)
+        overlay.subsurface = wl_subcompositor_get_subsurface(m_globals.subcompositor, overlay.surface, parent_surface);
     m_parent_surface = parent_surface;
     m_parent_surface_id = wl_proxy_get_id(reinterpret_cast<wl_proxy*>(parent_surface));
     return true;
@@ -222,15 +228,16 @@ void WaylandPageSurface::destroy_subsurface()
         wl_subsurface_destroy(m_subsurface);
         m_subsurface = nullptr;
     }
-    if (m_overlay_subsurface) {
-        wl_subsurface_destroy(m_overlay_subsurface);
-        m_overlay_subsurface = nullptr;
+    for (auto& overlay : m_overlays) {
+        if (overlay.subsurface)
+            wl_subsurface_destroy(overlay.subsurface);
+        overlay.subsurface = nullptr;
     }
     m_parent_surface = nullptr;
     m_parent_surface_id = 0;
     m_position.clear();
     hide();
-    hide_overlay();
+    hide_overlays();
 }
 
 WaylandPageSurface::Buffer* WaylandPageSurface::buffer_for(Frame const& frame)
@@ -567,7 +574,7 @@ void WaylandPageSurface::set_synchronized(bool synchronized)
         wl_subsurface_set_desync(m_subsurface);
 }
 
-bool WaylandPageSurface::show_overlay(QWindow& parent, QImage const& image, QPoint logical_position)
+bool WaylandPageSurface::show_overlay(ImageOverPage which, QWindow& parent, QImage const& image, QPoint logical_position)
 {
     if (image.isNull() || !ensure_subsurface(parent))
         return false;
@@ -599,22 +606,34 @@ bool WaylandPageSurface::show_overlay(QWindow& parent, QImage const& image, QPoi
     wl_buffer_add_listener(buffer, &buffer_listener, this);
     m_overlay_buffers.append(buffer);
 
-    wl_subsurface_set_position(m_overlay_subsurface, rect->x(), rect->y());
-    wp_viewport_set_destination(m_overlay_viewport, rect->width(), rect->height());
-    wl_surface_attach(m_overlay_surface, buffer, 0, 0);
-    wl_surface_damage_buffer(m_overlay_surface, 0, 0, INT32_MAX, INT32_MAX);
-    wl_surface_commit(m_overlay_surface);
-    m_overlay_is_attached = true;
+    auto& overlay = m_overlays[to_underlying(which)];
+    wl_subsurface_set_position(overlay.subsurface, rect->x(), rect->y());
+    wp_viewport_set_destination(overlay.viewport, rect->width(), rect->height());
+    wl_surface_attach(overlay.surface, buffer, 0, 0);
+    wl_surface_damage_buffer(overlay.surface, 0, 0, INT32_MAX, INT32_MAX);
+    wl_surface_commit(overlay.surface);
+    overlay.is_attached = true;
     return true;
 }
 
-void WaylandPageSurface::hide_overlay()
+void WaylandPageSurface::hide_overlay(ImageOverPage which)
 {
-    if (!m_overlay_is_attached)
+    hide_overlay(m_overlays[to_underlying(which)]);
+}
+
+void WaylandPageSurface::hide_overlays()
+{
+    for (auto& overlay : m_overlays)
+        hide_overlay(overlay);
+}
+
+void WaylandPageSurface::hide_overlay(Overlay& overlay)
+{
+    if (!overlay.is_attached)
         return;
-    wl_surface_attach(m_overlay_surface, nullptr, 0, 0);
-    wl_surface_commit(m_overlay_surface);
-    m_overlay_is_attached = false;
+    wl_surface_attach(overlay.surface, nullptr, 0, 0);
+    wl_surface_commit(overlay.surface);
+    overlay.is_attached = false;
 }
 
 void WaylandPageSurface::overlay_buffer_released(void* data, wl_buffer* buffer)

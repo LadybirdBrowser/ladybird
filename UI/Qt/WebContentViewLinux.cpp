@@ -91,15 +91,15 @@ void WebContentView::did_accept_presented_backing_store(i32, Gfx::IntRect damage
     m_damage_since_page_surface_showed_a_frame.unite(damage_rect);
 }
 
-bool WebContentView::show_image_over_page(QImage const& image, QPoint position)
+bool WebContentView::show_image_over_page(ImageOverPage which, QImage const& image, QPoint position)
 {
-    return is_shown_by_page_host() && m_page_host->show_image_over_page(image, position);
+    return is_shown_by_page_host() && m_page_host->show_image_over_page(which, image, position);
 }
 
-void WebContentView::hide_image_over_page()
+void WebContentView::hide_image_over_page(ImageOverPage which)
 {
     if (is_shown_by_page_host())
-        m_page_host->hide_image_over_page();
+        m_page_host->hide_image_over_page(which);
 }
 #endif
 

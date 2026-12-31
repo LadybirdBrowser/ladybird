@@ -120,8 +120,8 @@ public:
 
     // Shows an image over the page, at a position in the view, where the window system can stack it above the page
     // itself. Returns false where it cannot, and Qt has to show the image some other way.
-    bool show_image_over_page(QImage const&, QPoint position);
-    void hide_image_over_page();
+    bool show_image_over_page(ImageOverPage, QImage const&, QPoint position);
+    void hide_image_over_page(ImageOverPage);
 
     // Tells the pages which widget gets a key, from when it is pressed until it is released.
     static void did_press_key(QKeyEvent const&, QWidget& receiver);
