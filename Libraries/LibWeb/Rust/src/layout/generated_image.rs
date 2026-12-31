@@ -15,13 +15,12 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libgc_api::WeakImpl;
-
 use super::layout_changes::render_state_set_needs_layout_update;
 use super::node_data::NodeSlotId;
-use super::style_images::{ImageClientSet, request_document_repaint, resolution_and_resource, weak_node};
+use super::style_images::{ImageClientSet, request_document_repaint, resolution_and_resource};
 use crate::css::css_pixels::CssPixels;
 use crate::dom::node::NodeCell;
+use crate::dom::weak_node::WeakNode;
 use crate::html::decoded_image::{DecodedImageDataRef, WeakDecodedImageData};
 use crate::html::image_hooks::{ImageClient, ImageUpdate};
 use crate::painting::host::FfiNaturalSize;
@@ -35,7 +34,7 @@ pub(crate) struct GeneratedImage {
     host: NonNull<DocumentHost>,
     slot: NodeSlotId,
     /// The document of the box, which repaints as the image changes.
-    document: WeakImpl,
+    document: WeakNode,
     /// The client set of the image, or none for an image that names no resource, or whose box left the layout tree.
     client_set: Cell<Option<ImageClientSet>>,
     /// The image data of the image. NB: The request of the resource keeps the image data alive while the client set is
@@ -134,7 +133,7 @@ pub unsafe extern "C" fn layout_attach_generated_image(
     let generated = Box::new(GeneratedImage {
         host: NonNull::from(host),
         slot,
-        document: weak_node(document),
+        document: WeakNode::of_cell(document),
         client_set: Cell::new(None),
         image_data: RefCell::new(None),
         resolution,

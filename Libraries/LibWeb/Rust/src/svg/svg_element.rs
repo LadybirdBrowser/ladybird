@@ -29,7 +29,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_OPEN_HAS_HAD_SVG_PAINT_RESOURCE;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
-use crate::editing::document_editing::WeakNode;
+use crate::dom::weak_node::WeakNode;
 use crate::fast_hash::FastMap;
 use crate::html::html_or_svg_element;
 use crate::html::microsyntaxes::code_units;

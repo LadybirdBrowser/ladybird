@@ -37,7 +37,7 @@ use crate::dom::shadow_root::create_user_agent_shadow_root;
 use crate::dom::slots::set_uses_document_style_sheets;
 use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
-use crate::editing::document_editing::WeakNode;
+use crate::dom::weak_node::WeakNode;
 use crate::html::hyperlink::href_or_xlink_href_value;
 use crate::html::image_provider::SharedResourceRequestMember;
 use crate::html::microsyntaxes::code_units;

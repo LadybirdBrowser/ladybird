@@ -14,9 +14,6 @@ use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::VideoSinkHandle;
 use libcompositing_rust::video_frame_hold::VideoFrameHold;
 use libcompositing_rust::video_frame_presentation_page::PresentedFrame;
-use libcore_rust::core_event_loop::CoreEventLoop;
-use libcore_rust::event_loop_handle::{LoopBoundWeak, Timer};
-use libgc_api::WeakImpl;
 use libmedia_rust::video_sink_handle::VideoSinkHandle as MediaVideoSinkHandle;
 
 use crate::compositor::active_video_sink::{ActiveVideoSink, VideoFrameCounts};
@@ -34,13 +31,14 @@ use crate::dom::hooks::MediaStep;
 use crate::dom::intersection_observation::intersection_observer_hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::weak_node::{NodeTimer, Repeats, WeakNode};
 use crate::html::html_video_element::{
     self, VideoRepresentation, current_representation, has_video_frame_request_callbacks, is_shown_elsewhere,
     visual_clones, visual_source,
 };
 use crate::html::media::{
     HAVE_CURRENT_DATA, MEDIA_HAS_STARTED_PLAYBACK, MEDIA_HOLDS_SCREEN_WAKE_LOCK, MEDIA_IS_PLAYING_AUDIO,
-    MediaElementState, media_core, playback_manager, step, weak_element, with_live_element,
+    MediaElementState, media_core, playback_manager, step,
 };
 use crate::html::media_controls;
 use crate::html::media_data::ops;
@@ -58,45 +56,6 @@ unsafe extern "C" {
     fn web_dom_document_hold_screen_wake_lock(document: RawNodeRef, holds: bool);
 }
 
-/// A timer that runs its steps with a media element, unless that was collected.
-pub(super) struct ElementTimer {
-    pub(super) timer: Timer,
-    _element: Rc<WeakImpl>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Repeats {
-    No,
-    Yes,
-}
-
-impl ElementTimer {
-    pub(super) fn new(
-        element: NodeRef,
-        interval_in_milliseconds: i64,
-        repeats: Repeats,
-        steps: fn(&mut MainThread<'_>, NodeRef),
-    ) -> Self {
-        let element = Rc::new(weak_element(element));
-        let event_loop = CoreEventLoop::current();
-        let weak = LoopBoundWeak::new(event_loop.clone(), Rc::downgrade(&element));
-        let interval = Duration::from_milliseconds(interval_in_milliseconds);
-        let on_timeout = move || {
-            if let Some(element) = weak.upgrade() {
-                with_live_element(&element, steps);
-            }
-        };
-        let timer = match repeats {
-            Repeats::No => Timer::create_single_shot(event_loop, interval, on_timeout),
-            Repeats::Yes => Timer::create_repeating(event_loop, interval, on_timeout),
-        };
-        Self {
-            timer,
-            _element: element,
-        }
-    }
-}
-
 /// What a media element keeps of the video sink that it shows, and of those it showed before.
 #[derive(Default)]
 pub(super) struct VideoSinkState {
@@ -105,7 +64,7 @@ pub(super) struct VideoSinkState {
     /// unstarted until the first decision.
     is_ticking: Cell<Option<bool>>,
     frame_was_recently_captured: Cell<bool>,
-    capture_keepalive_timer: OnceCell<ElementTimer>,
+    capture_keepalive_timer: OnceCell<NodeTimer>,
     frame_counts_of_released_sinks: Cell<VideoFrameCounts>,
     frame_counts_at_last_load: Cell<VideoFrameCounts>,
 }
@@ -133,11 +92,11 @@ pub(crate) fn attach_selected_video_track_sink(
     let playback_manager = playback_manager(main_thread, element).expect("the element has a playback manager");
     let handle = playback_manager.reserve_video_sink_handle(track_identifier);
     if is_video(element) {
-        let weak = weak_element(element);
+        let weak = WeakNode::new(element);
         playback_manager.set_video_resize_handler(
             handle,
             Some(Rc::new(move |size| {
-                with_live_element(&weak, |main_thread, video| {
+                weak.with_live(|main_thread, video| {
                     let dimensions = Some((size.width(), size.height()));
                     html_video_element::set_intrinsic_video_dimensions(main_thread, video, dimensions);
                 });
@@ -281,7 +240,7 @@ fn sink_to_capture(main_thread: &mut MainThread<'_>, video: NodeRef) -> Option<R
     state
         .capture_keepalive_timer
         .get_or_init(|| {
-            ElementTimer::new(
+            NodeTimer::new(
                 video,
                 CAPTURE_KEEPALIVE_TIMEOUT_MS,
                 Repeats::No,

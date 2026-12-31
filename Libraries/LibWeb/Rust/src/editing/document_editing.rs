@@ -20,9 +20,8 @@
 
 use core::cell::Cell;
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
-use libgc_api::{Trace, Visitor, WeakImpl};
+use libgc_api::{Trace, Visitor};
 
 use crate::dom::bindings::{OnMainThread, main_thread_and_node, node};
 use crate::dom::hooks;
@@ -167,25 +166,6 @@ pub(crate) fn update_follows_caret(document: NodeRef) {
     document
         .document_core()
         .set_rust_style_flag(DOCUMENT_STYLE_EDITING_FOLLOWS_CARET, follows);
-}
-
-/// A node that the editing state holds weakly, which dies as soon as nothing else keeps it alive.
-#[derive(Clone)]
-pub(crate) struct WeakNode(WeakImpl);
-
-impl WeakNode {
-    pub(crate) fn new(node: NodeRef) -> Self {
-        // SAFETY: A node reference names the start of a live cell.
-        Self(unsafe { WeakImpl::for_cell(NonNull::from(node.cell()).cast()) })
-    }
-
-    /// The node, if it is still alive.
-    pub(crate) fn get(&self) -> Option<NodeRef> {
-        // SAFETY: The weak reference names a live node, or none once it died.
-        self.0
-            .cell()
-            .map(|cell| unsafe { NodeRef::from_cell_unchecked(cell.cast::<NodeCell>()) })
-    }
 }
 
 /// Where the user's caret is in text.

@@ -50,7 +50,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::child_text_content;
 use crate::dom::strings::BorrowedString;
-use crate::editing::document_editing::WeakNode;
+use crate::dom::weak_node::WeakNode;
 use crate::html::event_loop::task::TaskSource;
 use crate::html::event_loop::task::queue_an_element_task;
 use crate::html::link::HeldSheet;

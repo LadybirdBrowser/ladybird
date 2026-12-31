@@ -106,7 +106,7 @@ use crate::css::style::style_computer::record_published_style_to_recompute;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::InlineType;
-use crate::editing::document_editing::WeakNode;
+use crate::dom::weak_node::WeakNode;
 use crate::editing::spelling;
 use crate::html::form_owner::reposition_associated_elements_after_move;
 use crate::html::hover_link;
