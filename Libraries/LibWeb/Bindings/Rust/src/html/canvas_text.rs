@@ -40,6 +40,7 @@ impl ContextState {
             FloatPoint { x, y },
             letter_spacing,
             word_spacing,
+            self.text_language(),
         );
         let mut path = path_of_runs(&runs);
         let text_width: f32 = runs.iter().map(|run| run.width).sum();
@@ -105,6 +106,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
             FloatPoint { x: 0.0, y: 0.0 },
             letter_spacing,
             word_spacing,
+            self.text_language(),
         );
 
         // NB: The glyphs are not filled as outlines, since the glyphs of a color font can have none. All runs are a
@@ -186,9 +188,10 @@ impl<K: CanvasKind> RenderingContext2D<K> {
         let font = self.current_font(cx.vm());
         let letter_spacing = self.resolved_letter_spacing();
         let word_spacing = self.resolved_word_spacing();
-        // FIXME: 4. Let language be the target's language.
-        // FIXME: 5. If language is "inherit": ...
-        // FIXME: 6. If language is the empty string, then set language to explicitly unknown.
+        // 4. Let language be the target's language.
+        // 5. If language is "inherit": ...
+        // 6. If language is the empty string, then set language to explicitly unknown.
+        // NB: text_language() takes these steps.
         // 7. Apply the appropriate step from the following list to determine the value of direction: ...
         let is_rtl = self.direction_is_rtl();
 
@@ -201,6 +204,7 @@ impl<K: CanvasKind> RenderingContext2D<K> {
             FloatPoint { x: 0.0, y: 0.0 },
             letter_spacing,
             word_spacing,
+            self.text_language(),
         );
 
         // FIXME: Actually use a LineBox here instead of, you know, using the default font and measuring its size

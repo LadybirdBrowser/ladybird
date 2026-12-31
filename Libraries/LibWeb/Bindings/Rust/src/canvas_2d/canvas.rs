@@ -23,6 +23,7 @@ use libgfx_rust::IntSize;
 use libgfx_rust::filter::Filter;
 use libgfx_rust::font::FrozenFontList;
 use libgfx_rust::image_frame::ImageFrameHandle;
+use libgfx_rust::text_layout::ShapingLanguage;
 use libjs_rust::api::{Gc, Realm, Vm};
 use libweb_rust::canvas_values::{
     self, CanvasColorStyle, CanvasEnvironment, CanvasFilterEntry, CanvasFontEnvironment, CanvasFontMetrics,
@@ -421,6 +422,19 @@ impl Canvas {
             // FIXME: Return the inherited direction of an OffscreenCanvas, which OffscreenCanvas does not keep yet. It
             //        is 'ltr' unless transferControlToOffscreen() or a transfer set it.
             Self::Offscreen(_) => false,
+        }
+    }
+
+    /// The language of a canvas element, or the inherited language of an OffscreenCanvas.
+    pub(crate) fn language(self) -> ShapingLanguage {
+        match self {
+            Self::Element(cell) => {
+                // SAFETY: The cell is the live canvas element.
+                let element = unsafe { cell.cast::<NodeCell>().as_ref() };
+                dom_bindings::element_shaping_language(on_main_thread(Vm::of_this_thread()), element)
+            }
+            // FIXME: Return the inherited language of an OffscreenCanvas, which OffscreenCanvas does not keep yet.
+            Self::Offscreen(_) => ShapingLanguage::default(),
         }
     }
 
