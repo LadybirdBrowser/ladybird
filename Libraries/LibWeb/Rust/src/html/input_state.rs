@@ -137,9 +137,8 @@ pub const INPUT_FACT_SUPPORTS_A_PICKER: u32 = 1 << 20;
 pub const INPUT_FACT_IS_SUBMIT_BUTTON: u32 = 1 << 21;
 pub const INPUT_FACT_DATA_LIST_SUGGESTIONS: u32 = 1 << 22;
 
-/// What applies to the states that edit text on one line: the Text, Search, Telephone and Password states.
-/// NB: For web compatibility, the Email and Number states are one line plain text edit controls as well, which the URL
-///     state is not.
+/// What applies to the states that edit text on one line: the Text, Search, Telephone, URL and Password states.
+/// NB: For web compatibility, the Email and Number states are one line plain text edit controls as well.
 const TEXT_EDIT: u32 = INPUT_FACT_VALUE_MODE_VALUE
     | INPUT_FACT_SELECT_APPLIES
     | INPUT_FACT_SELECTION_APPLIES
@@ -182,7 +181,7 @@ static INPUT_TYPE_FACTS: [u32; INPUT_TYPE_STATE_COUNT] = [
     // Telephone
     TEXT_EDIT | INPUT_FACT_DATA_LIST_SUGGESTIONS,
     // URL
-    (TEXT_EDIT & !INPUT_FACT_IS_SINGLE_LINE) | INPUT_FACT_DATA_LIST_SUGGESTIONS,
+    TEXT_EDIT | INPUT_FACT_DATA_LIST_SUGGESTIONS,
     // Email
     (TEXT_EDIT & !(INPUT_FACT_SELECTION_APPLIES | INPUT_FACT_SELECTION_DIRECTION_APPLIES))
         | INPUT_FACT_MULTIPLE_APPLIES
