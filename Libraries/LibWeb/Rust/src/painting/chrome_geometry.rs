@@ -467,7 +467,7 @@ impl<'a, Arena: PaintRead> ChromeGeometry<'a, Arena> {
     }
 }
 
-fn is_canvas_background_source(
+pub(crate) fn is_canvas_background_source(
     arena: &impl PaintRead,
     slot: NodeSlotId,
     root_background_source: RootBackgroundSource,

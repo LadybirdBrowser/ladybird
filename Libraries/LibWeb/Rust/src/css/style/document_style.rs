@@ -16,22 +16,36 @@ use super::tree::StyleNodeID;
 use crate::animations::animated_style_updates::animations_of;
 use crate::animations::animation_frame::commit_provisional_animation_events;
 use crate::animations::rendering_trace::note_rendering_trace_event;
+use crate::css::computed_value_types::InheritedUIValues;
+use crate::css::css_enums::keyword;
 use crate::css::custom_properties::CustomPropertyRegistry;
 use crate::css::custom_property_registration::CustomPropertyRegistration;
 use crate::css::inline_style_blocks::InlineStyleBlocks;
 use crate::css::style::presentational_hints::publish_presentational_hints;
 use crate::css::style_sheet::style_sheet_matches_dark_color_scheme;
+use crate::dom::cssom_view::document_element;
 use crate::dom::document_shadow_roots::shadow_roots;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::{DocumentReadyState, PageDarkness};
 use crate::dom::node_directory::{node_from_unique_id, unique_id};
 use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::{FastMap, FastSet};
 use crate::html::body::LinkColors;
+use crate::html::navigable_container::is_top_level_document;
+use crate::layout::shell_reads::read_arena;
+use crate::layout::viewport_propagation::root_background_source;
+use crate::painting::force_dark::canvas_is_already_dark;
+use crate::painting::page_darkness::visible_page_background_is_dark;
+use crate::painting::paint_read::PaintRead;
+use crate::painting::record::paint::background_resolution::canvas_background_color;
+use crate::painting::style_queries::system_color;
 use crate::render_state::BegunRead;
 use crate::stage::MainThread;
 use ak::Utf16FlyString;
+use libgfx_rust::Color;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -194,10 +208,128 @@ pub extern "C" fn style_engine_supports_color_scheme(document: EntryNode<'_>, sc
         .any(|supported| supported.raw_identity() == scheme)
 }
 
+/// What `answer` reads of the style of the box of the html element of `document`, if that has one.
+fn read_html_element_ui<R>(
+    document: NodeRef,
+    read: &BegunRead,
+    answer: impl FnOnce(&InheritedUIValues) -> R,
+) -> Option<R> {
+    let html_element =
+        document_element(document).filter(|element| element.class_id() == NodeClassId::HTMLHtmlElement)?;
+    let host = document.document_core().style_engine_host()?;
+    let row = host.row_identities(read).bound_row(html_element.style_node_id()?)?;
+    host.read_rows(read, false, |rows| {
+        Some(answer(rows.node_style_if_live(row)?.inherited_ui()))
+    })
+}
+
+fn lists_color_scheme(schemes: &[Utf16FlyString], code: u8) -> bool {
+    let name = if code == DARK { "dark" } else { "light" };
+    schemes
+        .iter()
+        .any(|scheme| scheme.as_units().eq_ignore_ascii_case(name))
+}
+
+/// The color scheme of the canvas of `document`, whose page prefers `preferred`.
 #[unsafe(no_mangle)]
-pub extern "C" fn style_engine_supported_color_schemes_are_only(document: EntryNode<'_>) -> bool {
+pub extern "C" fn style_engine_canvas_color_scheme(document: EntryNode<'_>, read: &BegunRead, preferred: u8) -> u8 {
     let (_, document) = document.enter();
-    style_of(&document).supported_color_schemes_are_only.get()
+    canvas_color_scheme(document, read, preferred)
+}
+
+/// The color of the canvas of `document`, whose page prefers the color scheme `preferred`, with its background on top.
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_canvas_background_color(
+    document: EntryNode<'_>,
+    read: &BegunRead,
+    preferred: u8,
+) -> u32 {
+    let (_, document) = document.enter();
+    let canvas_color = canvas_color(document, read, preferred);
+    let Some(host) = document.document_core().style_engine_host() else {
+        return canvas_color.0;
+    };
+    let background_color = read_arena(host, read, (), |arena, ()| {
+        canvas_background_color(&arena.paintable_rows(), root_background_source(arena))
+    });
+    canvas_color.blend(background_color).0
+}
+
+fn canvas_color(document: NodeRef, read: &BegunRead, preferred: u8) -> Color {
+    system_color(keyword::CANVAS, canvas_color_scheme(document, read, preferred) == DARK)
+}
+
+fn canvas_color_scheme(document: NodeRef, read: &BegunRead, preferred: u8) -> u8 {
+    let supported = style_of(&document).supported_color_schemes.borrow();
+    match read_html_element_ui(document, read, |ui| {
+        (ui.color_scheme, ui.color_schemes.as_slice().is_empty())
+    }) {
+        Some((DARK, _)) => DARK,
+        Some((_, true)) if lists_color_scheme(supported.as_deref().unwrap_or_default(), preferred) => preferred,
+        // The canvas of a page that hasn't got to say what it supports is not to flash in another scheme.
+        None if supported.is_none()
+            && document.document_core().readiness() == DocumentReadyState::Loading
+            && is_top_level_document(document) =>
+        {
+            preferred
+        }
+        _ => LIGHT,
+    }
+}
+
+/// Whether force dark leaves the colors of `document`, whose page prefers the color scheme `preferred`, as they are.
+///
+/// A page listing 'dark' already offers a dark theme of its own; a page saying 'only' wants its colors kept as written
+/// either way — CSS Color Adjust puts UA overrides like force-dark behind exactly that keyword.
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_opts_out_of_force_dark(
+    document: EntryNode<'_>,
+    read: &BegunRead,
+    preferred: u8,
+) -> bool {
+    let (_, document) = document.enter();
+    let style = style_of(&document);
+    // Decided the way canvas_color_scheme() decides it: The root element's own list wins outright, and the meta tag
+    // only gets to weigh in when the root says nothing.
+    let of_root = read_html_element_ui(document, read, |ui| {
+        let schemes = ui.color_schemes.as_slice();
+        let lists_dark = || {
+            schemes
+                .iter()
+                .any(|scheme| scheme.to_fly_string().as_units().eq_ignore_ascii_case("dark"))
+        };
+        (ui.color_scheme_only, (!schemes.is_empty()).then(lists_dark))
+    });
+    let lists_dark = match of_root {
+        Some((true, _)) => return true,
+        Some((false, Some(lists_dark))) => lists_dark,
+        _ if style.supported_color_schemes_are_only.get() => return true,
+        _ => lists_color_scheme(
+            style.supported_color_schemes.borrow().as_deref().unwrap_or_default(),
+            DARK,
+        ),
+    };
+    (lists_dark || has_matching_dark_color_scheme_query(document)) && page_is_dark(document, read, preferred)
+}
+
+/// Whether `document` is dark as it is, which stands until something that decides it changes.
+fn page_is_dark(document: NodeRef, read: &BegunRead, preferred: u8) -> bool {
+    let known = &document.document_core().page_darkness;
+    if known.get() == PageDarkness::Unknown {
+        let canvas_color = canvas_color(document, read, preferred);
+        let is_dark = match document.document_core().style_engine_host() {
+            Some(host) => read_arena(host, read, canvas_color, |arena, canvas_color| {
+                visible_page_background_is_dark(arena, canvas_color)
+            }),
+            None => canvas_is_already_dark(canvas_color),
+        };
+        known.set(if is_dark {
+            PageDarkness::Dark
+        } else {
+            PageDarkness::Light
+        });
+    }
+    known.get() == PageDarkness::Dark
 }
 
 /// Writes the PreferredColorScheme codes of the color schemes `document` supports, each once and in order, and answers
@@ -228,9 +360,7 @@ pub extern "C" fn style_engine_supported_color_scheme_codes(
     schemes.is_some()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_has_matching_dark_color_scheme_query(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
+fn has_matching_dark_color_scheme_query(document: NodeRef) -> bool {
     let style = style_of(&document);
     if style.script_matched_dark_color_scheme.get() {
         return true;

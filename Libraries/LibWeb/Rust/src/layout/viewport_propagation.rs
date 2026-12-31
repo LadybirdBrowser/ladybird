@@ -193,7 +193,7 @@ pub(crate) fn root_background_source(arena: &LayoutNodeArena) -> crate::painting
         let Some(root_style) = published_style(engine, root_element) else {
             return;
         };
-        if root_style.background_color() != 0
+        if libgfx_rust::Color(root_style.background_color()).alpha() != 0
             || has_any_containment(root_style)
             || crate::painting::style_queries::background_layers_have_image(root_style)
         {

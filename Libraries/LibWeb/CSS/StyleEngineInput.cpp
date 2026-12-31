@@ -208,10 +208,8 @@ void StyleEngineFFI::web_css_apply_document_style_invalidation(DOM::Node const* 
     auto const repaint = rust_repaint_after_style_change(packed_invalidation);
     if (repaint.cursor_changed)
         document.set_cursor_may_be_stale();
-    if (repaint.background_visibility_changed) {
-        if (auto navigable = document.navigable())
-            navigable->invalidate_cached_background_darkness();
-    }
+    if (repaint.background_visibility_changed)
+        document.forget_page_darkness();
     if (repaint.display_lists == DisplayListInvalidation::No)
         return;
     if (repaint.display_lists == DisplayListInvalidation::PaintCommandsAndHitTestList)

@@ -354,7 +354,7 @@ public:
     u64 generation_of_current_content() const { return m_needs_repaint ? m_committed_generation + 1 : m_committed_generation; }
     bool needs_to_record_display_list() const { return m_needs_to_record_display_list; }
     void set_needs_to_record_display_list() { m_needs_to_record_display_list = true; }
-    void invalidate_cached_background_darkness() { m_cached_document_is_already_dark = {}; }
+    void forget_darkness_of_active_document();
     void repaint_after_compositor_process_reconnect();
 
     [[nodiscard]] bool has_inclusive_ancestor_with_visibility_hidden() const;
@@ -378,7 +378,6 @@ public:
     void update_force_dark_for_active_document();
     void set_force_dark_enabled(bool);
     void set_force_dark_thresholds(i32 foreground, i32 background);
-    bool active_document_opts_out_of_force_dark() const;
     bool force_dark_applies_to_active_document() const;
     bool force_dark_enabled() const { return m_force_dark_enabled; }
     PaintConfig stamp_paint_config(PaintConfig) const;
@@ -477,7 +476,6 @@ private:
 
     bool m_should_show_line_box_borders { false };
     bool m_force_dark_enabled { false };
-    mutable Optional<bool> m_cached_document_is_already_dark;
     bool m_force_dark_default { false };
     HashMap<String, bool> m_force_dark_per_host;
     i32 m_force_dark_foreground_threshold { default_force_dark_foreground_threshold };

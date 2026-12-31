@@ -329,10 +329,8 @@ void repaint_after_style_change(Layout::Node const& node, u32 damage)
     auto const repaint = rust_repaint_after_style_change(damage);
     if (repaint.display_lists != DisplayListInvalidation::No)
         set_needs_repaint(node, static_cast<InvalidateDisplayList>(repaint.display_lists));
-    if (repaint.background_visibility_changed) {
-        if (auto navigable = node.document().navigable())
-            navigable->invalidate_cached_background_darkness();
-    }
+    if (repaint.background_visibility_changed)
+        const_cast<DOM::Document&>(node.document()).forget_page_darkness();
     if (repaint.propagated_text_decorations)
         invalidate_propagated_text_decoration_caches(node);
     if (repaint.rebuilds_stacking_contexts)

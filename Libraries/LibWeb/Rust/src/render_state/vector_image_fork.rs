@@ -123,7 +123,7 @@ impl VectorImageFork {
         };
         let frozen = freeze_recording_frame(arena, frame_inputs).ok_or(ForkNeedsHost::ForEverySize)?;
         let mut inputs = inputs;
-        inputs.uncaptured.root_background_source = frozen.root_background_source;
+        inputs.uncaptured.set_canvas_background_of(&frozen);
 
         // NB: The recorder state is new, so the recording copies nothing of the one before it, which was of another size.
         let mut recorder = RecorderState::default();

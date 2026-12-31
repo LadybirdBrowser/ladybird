@@ -755,7 +755,7 @@ pub unsafe extern "C" fn render_state_record_display_list(
         host.recording().give_back_recorder(recorder);
         return FfiRecordingStart::NothingToRecord;
     };
-    let inputs = inputs.for_frame(frame.tree_inputs, frame.root_background_source);
+    let inputs = inputs.for_frame(&frame);
     let answer =
         crate::painting::recording_slot::RecordingJob::new(frame, recorder, viewport, None).run_on_paint_thread(inputs);
     host.recording().accept_recording_answer(answer);
@@ -906,7 +906,7 @@ unsafe fn record_isolated(
         };
         (tree, context, space, border_box)
     };
-    let mut inputs = inputs.for_frame(frozen.tree_inputs, frozen.root_background_source);
+    let mut inputs = inputs.for_frame(&frozen);
     inputs.isolated_subtree = Some(subtree);
     inputs.shown_frames = Some(shown_frames);
     let viewport_rect = inputs.bitmap_rect().to_float();
@@ -1275,7 +1275,7 @@ unsafe fn record_document_element(
     let scroll_offsets = host.scroll_state().device_offsets().to_vec();
     let device_pixels_per_css_pixel = frozen.tree_inputs.device_pixels_per_css_pixel;
     let tree = frozen.frame.paint_state().visual_context_tree.clone()?;
-    let mut inputs = inputs.for_frame(frozen.tree_inputs, frozen.root_background_source);
+    let mut inputs = inputs.for_frame(&frozen);
     inputs.captures_document_element = !shows_view_transition;
     inputs.shown_frames = Some(shown_frames);
     let bounds = inputs.bitmap_rect().to_float();

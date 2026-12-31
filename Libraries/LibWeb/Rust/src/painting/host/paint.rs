@@ -33,7 +33,6 @@ pub struct FfiRecordingInputs {
     pub canvas_fill_rect: used_values::OptionalIntRect,
     pub canvas_color: Color,
     pub opaque_canvas: bool,
-    pub background_color: Color,
     pub publishes_recording: bool,
     pub window_is_focused: bool,
     pub selection_background_from_palette: Color,
@@ -120,7 +119,7 @@ impl FfiRecordingInputs {
                     .middle_button_scroll_active
                     .then(|| self.middle_button_scroll_origin.into()),
                 canvas_color: self.canvas_color,
-                background_color: self.background_color,
+                background_color: Default::default(),
             },
             wheel_event_listener_state_generation: self.wheel_event_listener_state_generation,
             device_viewport_rect: self.device_viewport_rect,
