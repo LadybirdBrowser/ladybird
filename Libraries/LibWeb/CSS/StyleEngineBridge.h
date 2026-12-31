@@ -33,12 +33,6 @@ namespace Web::CSS::StyleEngineFFI {
 using Layout::RustFFI::BegunRead;
 using Layout::RustFFI::DocumentHost;
 
-// The entries of the table in Rust/src/css/style/boundary.rs, which cbindgen cannot see: a macro expands to them. A
-// test there checks each declaration against its row.
-extern "C" {
-void style_engine_set_fold_id_and_class_name_case(DocumentHost const*, bool fold);
-}
-
 }
 
 namespace Web::CSS {

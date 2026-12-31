@@ -362,7 +362,7 @@ pub use crate::svg::reflected_objects::KeptObject;
 pub use crate::svg::reflected_objects::SynchronizeSteps as SvgSynchronizeSteps;
 pub use crate::svg::use_element::{ResourceDocumentHooks, resource_document_done};
 use libcompositing_rust::video_frame_hold::VideoFrameHold;
-use libweb_html_tokenizer::parser::RustFfiHtmlQuirksMode;
+use libweb_html_tokenizer::parser::QuirksMode;
 
 /// https://dom.spec.whatwg.org/#event-target
 #[inline(always)]
@@ -3680,10 +3680,10 @@ pub fn is_in_quirks_mode(cx: impl OnMainThread, document: &NodeCell) -> bool {
     node(cx, document).document_core().in_quirks_mode()
 }
 
-/// Sets the mode of the document to "no-quirks".
-pub fn set_document_to_no_quirks_mode(cx: impl OnMainThread, document: &NodeCell) {
+/// See [`parser::set_document_mode`].
+pub fn set_document_mode(cx: impl OnMainThread, document: &NodeCell, mode: QuirksMode) {
     let (mut main_thread, document) = main_thread_and_node(cx, document);
-    parser::set_document_mode(&mut main_thread, document, RustFfiHtmlQuirksMode::No);
+    parser::set_document_mode(&mut main_thread, document, mode);
 }
 
 /// Sets the parser cannot change the mode flag of the document.

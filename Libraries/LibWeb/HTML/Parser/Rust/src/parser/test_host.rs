@@ -11,8 +11,8 @@ use super::AdjustedInsertionLocation;
 use super::DeclarativeShadowRootInit;
 use super::ElementForToken;
 use super::HostParser;
+use super::QuirksMode;
 use super::RustFfiHtmlNamespace;
-use super::RustFfiHtmlQuirksMode;
 use super::SanitizerAction;
 use super::TreeHost;
 use super::TreeNode;
@@ -292,7 +292,7 @@ impl TestHost {
         })
     }
 
-    fn set_document_quirks_mode(_: &mut HostParser<'_>, _mode: RustFfiHtmlQuirksMode) {}
+    fn set_document_quirks_mode(_: &mut HostParser<'_>, _mode: QuirksMode) {}
 
     fn document_is_iframe_srcdoc_document(_: &HostParser<'_>) -> bool {
         false

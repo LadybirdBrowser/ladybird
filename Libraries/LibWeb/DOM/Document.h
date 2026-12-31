@@ -101,12 +101,6 @@ enum class TemporaryDocumentForFragmentParsing : u8 {
     Yes,
 };
 
-enum class QuirksMode {
-    No,
-    Limited,
-    Yes
-};
-
 using KnownLayoutStaleness = RustFFI::KnownLayoutStaleness;
 
 // The parts of the document's environment a style change moves, as the style engine's StyleEnvironment bits. Each
@@ -117,9 +111,6 @@ enum class StyleEnvironmentChange : u8 {
     DevicePixelRatio = 1 << 1,
     // The media features a value's if() or custom function may test.
     MediaFeatures = 1 << 2,
-    // What every element may compute from: the quirks mode, which only the parser and document.open() move, before
-    // the document holds an element.
-    Everything = 1 << 7,
 };
 AK_ENUM_BITWISE_OPERATORS(StyleEnvironmentChange);
 
@@ -428,11 +419,8 @@ public:
     HTML::ScriptRegistry& script_registry() { return m_script_registry; }
     HTML::ScriptRegistry const& script_registry() const { return m_script_registry; }
 
-    QuirksMode mode() const { return m_quirks_mode; }
-    bool in_quirks_mode() const { return m_quirks_mode == QuirksMode::Yes; }
-
-    bool in_limited_quirks_mode() const { return m_quirks_mode == QuirksMode::Limited; }
-    void set_quirks_mode(QuirksMode);
+    bool in_quirks_mode() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_IN_QUIRKS_MODE; }
+    bool in_limited_quirks_mode() const { return has_lifecycle_flag(RustFFI::DocumentLifecycleFlag::InLimitedQuirksMode); }
 
     // The used `color-scheme` of the element referencing this document, when it is an SVG being
     // used as an image. `prefers-color-scheme` inside such a document answers with it rather than
@@ -988,8 +976,6 @@ private:
     GC::Ptr<Node> m_inspected_node;
 
     HTML::ScriptRegistry m_script_registry;
-
-    QuirksMode m_quirks_mode { QuirksMode::No };
 
     Optional<CSS::PreferredColorScheme> m_svg_image_color_scheme;
     bool m_decoded_svg_holds_foreign_content { false };

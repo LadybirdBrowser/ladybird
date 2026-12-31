@@ -28,6 +28,7 @@ use libjs_rust::api::{
 use liburl_rust::origin::{Host, Origin};
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{FfiOrigin, FfiUrlHost, RustUrl, Url};
+use libweb_html_tokenizer::parser::QuirksMode;
 use libweb_rust::dom::bindings::{
     self as dom_bindings, AdoptNodeError, CollectionFilter, CreateCDATASectionError, CreateElementError,
     CreateProcessingInstructionError, DocumentBodyColor, DocumentFollower, DocumentParser, DocumentStateChange,
@@ -1886,7 +1887,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     );
 
     // 16. Set document to no-quirks mode.
-    dom_bindings::set_document_to_no_quirks_mode(cx, document.cell());
+    dom_bindings::set_document_mode(cx, document.cell(), QuirksMode::No);
 
     // INTEROP: The HTML Standard says the document open steps do not affect whether a Document is ready for post-load
     //          tasks. Blink and WebKit reset their corresponding frame load-completion state, while Gecko marks the

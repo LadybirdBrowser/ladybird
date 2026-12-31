@@ -305,7 +305,6 @@ RustFFI::OriginList* web_dom_document_internal_ancestor_origin_objects_list_crea
 void web_dom_document_initialize_for_a_new_browsing_context(Document& document, HTML::BrowsingContext& browsing_context, Element* embedder, HTML::CrossProcessId const& id)
 {
     document.set_id(id);
-    document.set_quirks_mode(QuirksMode::Yes);
     document.set_browsing_context(browsing_context);
     document.set_permissions_policy(HTML::create_a_permissions_policy(as_if<HTML::NavigableContainer>(embedder), document.origin()));
 }
@@ -447,9 +446,6 @@ void Document::create_style_computer()
 {
     m_style_computer = GC::Heap::the().allocate<CSS::StyleComputer>(*this);
     CSS::prepare_user_agent_rules(*this);
-    // NB: A quirks mode set before the style computer existed told no engine about it.
-    if (in_quirks_mode())
-        CSS::StyleEngineFFI::style_engine_set_fold_id_and_class_name_case(m_style_computer->style_engine().host(), true);
 }
 
 Layout::NodeArena& Document::layout_node_arena()
@@ -641,11 +637,6 @@ Node* RustFFI::web_dom_document_create(Node* node, NodeClassId class_id, URL::FF
     default:
         return Document::create(page, relevant_global_event_target, url).ptr();
     }
-}
-
-void RustFFI::web_dom_document_copy_mode(Node* copy, Node* node)
-{
-    as<Document>(*copy).set_quirks_mode(as<Document>(*node).mode());
 }
 
 Element* Document::document_element()
@@ -952,29 +943,6 @@ RustFFI::DocumentLayoutState Document::layout_state() const
         .reads_layout_as_it_flew = m_reads_layout_as_it_flew,
         .has_layout_node_arena = m_layout_node_arena != nullptr,
     };
-}
-
-void Document::set_quirks_mode(QuirksMode mode)
-{
-    if (m_quirks_mode == mode)
-        return;
-    m_quirks_mode = mode;
-    // NB: libweb_rust reads the mode as it folds the IDs and classes it tells the style engine of.
-    auto quirks_flag = RustFFI::DOCUMENT_STYLE_IN_QUIRKS_MODE;
-    m_document_core.style_flags = static_cast<u8>(in_quirks_mode() ? (m_document_core.style_flags | quirks_flag) : (m_document_core.style_flags & ~quirks_flag));
-
-    // Quirks mode changes how id and class selectors match, so cached query results must not survive it.
-    bump_dom_tree_version();
-
-    // The data that new elements can adopt holds declarations of style attributes parsed in the old mode.
-    RustFFI::rust_dom_document_drop_shared_element_data(this);
-
-    // It also changes which case a rule cache buckets id and class selectors under, and brings a user
-    // agent stylesheet with it, so no scope's rule cache and no element's style survives it either.
-    if (auto* style_computer = style_computer_if_created())
-        CSS::StyleEngineFFI::style_engine_set_fold_id_and_class_name_case(style_computer->style_engine().host(), in_quirks_mode());
-    CSS::StyleEngineFFI::rust_css_invalidate_style_caches(this);
-    record_style_environment_change(StyleEnvironmentChange::Everything);
 }
 
 void Document::record_style_environment_change(StyleEnvironmentChange changes)
@@ -2621,7 +2589,6 @@ extern "C" {
 Document* web_dom_document_entry_document();
 void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document*);
 void web_dom_document_set_was_initial_about_blank_opened(Document*);
-void web_dom_document_set_mode(Document&, QuirksMode);
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document*);
 }
 
@@ -2642,13 +2609,6 @@ void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_
 void web_dom_document_set_was_initial_about_blank_opened(Document* document)
 {
     HTML::relevant_window(*document).navigation()->set_was_initial_about_blank_opened();
-}
-
-// NB: Called by Rust/src/html/parser.rs, whose RustFfiHtmlQuirksMode has the values of QuirksMode.
-static_assert(to_underlying(QuirksMode::No) == 0 && to_underlying(QuirksMode::Limited) == 1 && to_underlying(QuirksMode::Yes) == 2);
-void web_dom_document_set_mode(Document& document, QuirksMode mode)
-{
-    document.set_quirks_mode(mode);
 }
 
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document* document)

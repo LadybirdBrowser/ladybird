@@ -41,8 +41,6 @@ UNDEFINED_SYMBOL_KINDS = frozenset("Uwv")
 OBJECTS_PER_NM_CALL = 256
 UNBUILT_OBJECTS_LISTED = 5
 ALLOWLIST_FILE_NAME = "check-dead-rust-exports-allowlist.txt"
-STYLE_ENGINE_ENTRY_PREFIX = "style_engine_"
-STYLE_BOUNDARY_TABLE = "Libraries/LibWeb/Rust/src/css/style/boundary.rs"
 
 # A line of `nm -P -A`: "<file>: <name> <kind> [<value> [<size>]]", where <file> is "<archive>[<member>]" for a member
 # of an archive. GNU nm leaves out the value and size of an undefined symbol, and an Objective-C name may hold ": " and
@@ -176,9 +174,6 @@ def git_grep(source_root: Path, arguments: List[str]) -> List[str]:
 
 def export_source_hints(source_root: Path, name: str) -> List[str]:
     hints = git_grep(source_root, ["-w", "-F", f"fn {name}", "--", "*.rs"])
-    if name.startswith(STYLE_ENGINE_ENTRY_PREFIX):
-        row = name[len(STYLE_ENGINE_ENTRY_PREFIX) :]
-        hints += git_grep(source_root, ["-w", "-E", f"^[[:space:]]*{row}", "--", STYLE_BOUNDARY_TABLE])
     hints += git_grep(source_root, ["-w", "-F", name, "--", "*.h", "*.cpp", "*.mm"])
     return hints
 

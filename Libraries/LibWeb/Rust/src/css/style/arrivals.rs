@@ -919,6 +919,12 @@ pub(super) fn track_document_tree(main_thread: &mut MainThread<'_>, document: No
     }
     let host = host_of(document);
     document.document_core().set_style_engine_host(host);
+    // NB: No engine was told of a quirks mode that was set before.
+    if document.document_core().in_quirks_mode() {
+        host.queue_change(ArenaChange::Style(StyleChange::SetFoldIdAndClassNameCase {
+            fold: true,
+        }));
+    }
     // The document is not an element and gets no style, but it is the parent the document element's place in the DOM
     // child sequence names, and so the root the sequence can be walked from. It is deliberately kept out of the
     // element-only relation columns: a selector that reaches for the document element's parent must still find nothing.

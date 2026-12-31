@@ -16,6 +16,7 @@ use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::num::NonZeroU32;
 use core::ptr::NonNull;
+use libweb_html_tokenizer::parser::QuirksMode;
 use std::rc::Rc;
 
 use libgc_api::Trace;
@@ -824,8 +825,7 @@ pub const DOCUMENT_VISIBILITY_STATE_HIDDEN: u8 = 1;
 /// DOM's mutations consume first, see DOM::Document::flush_deferred_style_change_event(). C++ keeps it as the style
 /// engine's state of it changes.
 pub const DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT: u8 = 1 << 0;
-/// Whether the document is in quirks mode, where its IDs and classes match without their ASCII case. C++ keeps it as
-/// the document's mode changes.
+/// Whether the document is in quirks mode, where its IDs and classes match without their ASCII case.
 /// https://dom.spec.whatwg.org/#concept-document-quirks
 pub const DOCUMENT_STYLE_IN_QUIRKS_MODE: u8 = 1 << 1;
 /// Whether the document's top layer contains an element, which Rust keeps, see top_layer.rs, so that C++ reads the top
@@ -925,6 +925,8 @@ pub enum DocumentLifecycleFlag {
     WillDeclarativelyRefresh = 1 << 4,
     /// https://html.spec.whatwg.org/multipage/parsing.html#parser-cannot-change-the-mode-flag
     ParserCannotChangeTheMode = 1 << 5,
+    /// https://dom.spec.whatwg.org/#concept-document-limited-quirks
+    InLimitedQuirksMode = 1 << 6,
 }
 
 #[repr(u8)]
@@ -2262,6 +2264,23 @@ impl DocumentCore {
     #[inline(always)]
     pub fn in_quirks_mode(&self) -> bool {
         self.style_flags.get() & DOCUMENT_STYLE_IN_QUIRKS_MODE != 0
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-document-mode
+    pub(crate) fn mode(&self) -> QuirksMode {
+        if self.in_quirks_mode() {
+            QuirksMode::Yes
+        } else if self.has_lifecycle_flag(DocumentLifecycleFlag::InLimitedQuirksMode) {
+            QuirksMode::Limited
+        } else {
+            QuirksMode::No
+        }
+    }
+
+    /// Keeps `mode` as the mode of the document, see html::parser::set_document_mode().
+    pub(crate) fn set_mode(&self, mode: QuirksMode) {
+        self.set_rust_style_flag(DOCUMENT_STYLE_IN_QUIRKS_MODE, mode == QuirksMode::Yes);
+        self.set_lifecycle_flag(DocumentLifecycleFlag::InLimitedQuirksMode, mode == QuirksMode::Limited);
     }
 
     /// Whether the document's custom element registry is a global custom element registry.

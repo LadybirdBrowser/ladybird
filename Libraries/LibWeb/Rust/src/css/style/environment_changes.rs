@@ -16,9 +16,10 @@ use super::engine_calls::viewport_dependent_nodes;
 use super::input_types::{
     STYLE_REACTION_PUBLISHED_STYLE, STYLE_REACTION_RECOMPUTE_STYLE, STYLE_REACTION_VIEWPORT_MOVED, StyleEnvironment,
 };
+use super::inputs::ENVIRONMENT_CHANGE_EVERYTHING;
 use super::media_rules::evaluate_media_queries_of_sheets;
 use super::reaction_application::{DisplayListInvalidation, request_document_repaint};
-use super::scope_sheets::invalidate_counter_styles_that_read_the_viewport;
+use super::scope_sheets::{invalidate_counter_styles_that_read_the_viewport, invalidate_style_caches};
 use super::style_nodes::node_for_style_node;
 use super::tree::StyleNodeID;
 use crate::animations::rendering_trace::note_rendering_trace_event;
@@ -61,6 +62,21 @@ fn record_style_environment_change(document: NodeRef, changes: u8) {
     if let Some(host) = core.style_engine_host() {
         host.queue_change(ArenaChange::Style(StyleChange::RecordEnvironmentChange { changes }));
     }
+}
+
+/// Restyles all of `document` as its mode changed, which only the parser and document.open() do, before the document
+/// holds an element.
+pub(crate) fn document_mode_changed(document: NodeRef) {
+    let core = document.document_core();
+    // The mode also changes which case a rule cache buckets id and class selectors under, and brings a user agent
+    // stylesheet with it, so no scope's rule cache and no element's style survives it either.
+    if let Some(host) = core.style_engine_host() {
+        host.queue_change(ArenaChange::Style(StyleChange::SetFoldIdAndClassNameCase {
+            fold: core.in_quirks_mode(),
+        }));
+    }
+    invalidate_style_caches(document);
+    record_style_environment_change(document, ENVIRONMENT_CHANGE_EVERYTHING);
 }
 
 pub(super) fn supported_color_schemes_changed(document: NodeRef) {

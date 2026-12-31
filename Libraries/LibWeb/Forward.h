@@ -280,7 +280,6 @@ class ShadowRoot;
 class Text;
 class XMLDocument;
 
-enum class QuirksMode;
 enum class StyleEnvironmentChange : u8;
 using UpdateLayoutReason = RustFFI::UpdateLayoutReason;
 

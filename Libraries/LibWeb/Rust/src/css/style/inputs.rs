@@ -243,6 +243,10 @@ pub(crate) struct HeldCustomPropertyEnvironment {
     pub(crate) data: RetainedCustomPropertyData,
 }
 
+/// The bit of an environment change that can move how any element computes, restyling every element: the quirks mode
+/// moving, which only the parser and `document.open()` do, before the document holds an element.
+pub(super) const ENVIRONMENT_CHANGE_EVERYTHING: u8 = 1 << 7;
+
 impl RetainedState {
     /// Says whether the document matches id and class selectors ASCII case-insensitively.
     ///
@@ -1834,16 +1838,11 @@ impl StyleEngine {
         }
     }
 
-    /// The `StyleEnvironmentChange` bit of a change that can move how any element computes,
-    /// restyling every element: the quirks mode moving, which only the parser and `document.open()`
-    /// do, before the document holds an element.
-    const ENVIRONMENT_CHANGE_EVERYTHING: u8 = 1 << 7;
-
     /// Record a change to style inputs which are properties of the document environment rather
     /// than of an element or stylesheet rule: the parts `changes` names as `StyleEnvironmentChange`
     /// bits, which restyle the elements reading them, or every element where it names everything.
     pub fn record_environment_change(&mut self, changes: u8) {
-        if changes & Self::ENVIRONMENT_CHANGE_EVERYTHING != 0 {
+        if changes & ENVIRONMENT_CHANGE_EVERYTHING != 0 {
             self.host.element_inputs.restyle_everything();
         }
         self.host

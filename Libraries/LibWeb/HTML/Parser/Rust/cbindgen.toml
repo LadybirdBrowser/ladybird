@@ -28,6 +28,5 @@ all_features = false
 include = [
     "RustFfiHtmlAttributeNamespace",
     "RustFfiHtmlNamespace",
-    "RustFfiHtmlQuirksMode",
     "RustFfiTokenizerHandle",
 ]
