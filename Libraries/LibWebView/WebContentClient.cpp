@@ -68,6 +68,7 @@
 #include <LibWebView/WebContentTestClient.h>
 #include <LibWebView/WebDriverBiDi.h>
 #include <LibWebView/WebUI.h>
+#include <LibWebView/WebWorkerClient.h>
 #include <LibWebView/WorkerAgentManager.h>
 #include <RustFFI.h>
 
@@ -286,6 +287,16 @@ bool WebContentClient::prepare_to_host(CanonicalDocument const& document, Proces
     if (auto const& key = document.isolation_key(); key.has_value() && !m_isolation_key.has_value())
         take_isolation_key(*key);
     return true;
+}
+
+void WebContentClient::start_worker_thread(WebWorkerClient const& worker, IPC::ChannelEnd<WebWorkerServerEndpoint> worker_end)
+{
+    VERIFY(worker.host() == this);
+    VERIFY(m_pages.is_empty());
+    auto const& settings = *worker.inside_settings();
+    auto const& key = settings.isolation_key();
+    take_isolation_key({ key.has_value() ? key->owner : IsolationKey::Owner { settings.origin() } });
+    async_start_worker_thread(move(worker_end), worker.agent_type());
 }
 
 void WebContentClient::take_isolation_key(IsolationKey const& key)
