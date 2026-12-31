@@ -168,7 +168,8 @@ startup polling interval only waits for the WebDriver listening socket.
 
 To inspect a visible browser, remove `--headless` and set `ladybird:headless` to
 `false`. For a browser process waiting for a debugger, add, for example,
-`--debug-process ladybird-render` and allow enough request time to attach. Use
+`--debug-process ladybird-render` and allow enough request time to attach to each
+new renderer. A cross-site navigation or frame can start another renderer. Use
 `--force-cpu-painting` when investigating differences involving GPU painting.
 
 For authenticated investigations, `--profile-path /absolute/path/to/profile`

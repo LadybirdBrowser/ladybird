@@ -339,8 +339,6 @@ void Settings::set_appearance(Appearance const& appearance)
 
 void Settings::set_tab_settings(TabSettings const& tabs)
 {
-    // NB: Only the command line turns site isolation off.
-    VERIFY(tabs.tab_processes != TabProcesses::PerTabWithoutSiteIsolation);
     change({ .tag = Tag::Tabs, .tabs = { {
                                    .horizontal_tab_min_width_preset = static_cast<FFI::HorizontalTabMinWidthPreset>(tabs.horizontal_tab_min_width_preset),
                                    .vertical_tabs_enabled = tabs.vertical_tabs_enabled,

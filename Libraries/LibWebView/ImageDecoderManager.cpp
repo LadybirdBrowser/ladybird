@@ -21,7 +21,7 @@ ImageDecoderManager::~ImageDecoderManager() = default;
 
 ErrorOr<void> ImageDecoderManager::connect_new_client(u64 client_child_id, RefPtr<BrowsingSession> const& session, Optional<Utf16String> site, IPC::ChannelEnd<ImageDecoderServerEndpoint> client)
 {
-    if (Application::the().tab_processes() == TabProcesses::PerTabWithoutSiteIsolation || !session)
+    if (!session)
         site.clear();
 
     // NB: A decoder that died is of no use to anyone, whether or not its clients have noticed yet.
