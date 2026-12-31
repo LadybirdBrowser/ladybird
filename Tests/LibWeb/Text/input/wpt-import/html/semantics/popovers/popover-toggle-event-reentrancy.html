@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>State changes during popover toggle event dispatch</title>
+<link rel="help" href="https://html.spec.whatwg.org/multipage/popover.html#queue-a-popover-toggle-event-task">
+<script src="../../../resources/testharness.js"></script>
+<script src="../../../resources/testharnessreport.js"></script>
+<body>
+<script>
+function create(t, element) {
+  document.body.append(element);
+  t.add_cleanup(() => element.remove());
+  return element;
+}
+
+function recordToggles(t, element) {
+  const events = [];
+  const record = event => events.push(event);
+  element.addEventListener("toggle", record);
+  t.add_cleanup(() => element.removeEventListener("toggle", record));
+  return events;
+}
+
+// Returns a function that queues a toggle task on a marker element, and a promise that resolves
+// when that task runs, after any toggle task queued before it.
+function endMarker(t) {
+  const marker = create(t, document.createElement("details"));
+  const ended = new Promise(resolve => marker.addEventListener("toggle", resolve, { once: true }));
+  return [() => { marker.open = true; }, ended];
+}
+
+for (const initiallyOpen of [false, true]) {
+  promise_test(async t => {
+    const element = create(t, Object.assign(document.createElement("div"), { popover: "manual" }));
+    if (initiallyOpen) {
+      element.showPopover();
+      await new Promise(resolve => element.addEventListener("toggle", resolve, { once: true }));
+      await new Promise(resolve => t.step_timeout(resolve, 0));
+    }
+
+    const events = recordToggles(t, element);
+    const [queueEndMarker, ended] = endMarker(t);
+    element.addEventListener("toggle", () => {
+      initiallyOpen ? element.showPopover() : element.hidePopover();
+      queueEndMarker();
+    }, { once: true });
+    initiallyOpen ? element.hidePopover() : element.showPopover();
+    await ended;
+
+    const oldState = initiallyOpen ? "open" : "closed";
+    const newState = initiallyOpen ? "closed" : "open";
+    assert_array_equals(events.map(event => event.oldState), [oldState, newState],
+      "The second event must not inherit the first event's oldState");
+    assert_array_equals(events.map(event => event.newState), [newState, oldState]);
+  }, `${initiallyOpen ? "Opening in a closing" : "Closing in an opening"} popover toggle listener starts a new transition`);
+}
+
+promise_test(async t => {
+  const element = create(t, Object.assign(document.createElement("div"), { popover: "manual" }));
+  const sentinel = create(t, document.createElement("details"));
+  const events = recordToggles(t, element);
+  const [queueEndMarker, ended] = endMarker(t);
+
+  element.addEventListener("toggle", () => {
+    // Queue another DOM manipulation task before the closing toggle task.
+    // Its listener reopens the element after the first dispatch has finished.
+    sentinel.addEventListener("toggle", () => {
+      element.showPopover();
+      queueEndMarker();
+    }, { once: true });
+    sentinel.open = true;
+    element.hidePopover();
+  }, { once: true });
+
+  element.showPopover();
+  await ended;
+
+  assert_array_equals(events.map(event => event.oldState), ["closed", "open"]);
+  assert_array_equals(events.map(event => event.newState), ["open", "open"],
+    "A transition queued by a listener must still coalesce after dispatch finishes");
+}, "A popover toggle listener's pending transition remains tracked after dispatch");
+</script>

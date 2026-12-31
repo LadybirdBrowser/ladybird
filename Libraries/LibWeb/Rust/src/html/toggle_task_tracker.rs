@@ -60,6 +60,11 @@ pub(super) fn queue_a_toggle_event_task(
         source,
         TaskSource::DOMManipulation,
         move |main_thread, element, source| {
+            // INTEROP: The specification only sets the tracker to null after firing the event. Other engines do so
+            //          before, so that a change that a listener makes is a transition of its own, from the state that the
+            //          event reported, and so that its task stays tracked afterwards.
+            tracker_of(&element).task_id.set(0);
+
             // 1. Fire an event named toggle at element, using ToggleEvent, with the oldState attribute initialized to
             //    oldState, the newState attribute initialized to newState, and the source attribute initialized to
             //    source.
@@ -74,7 +79,7 @@ pub(super) fn queue_a_toggle_event_task(
             );
 
             // 2. Set element's popover toggle task tracker to null.
-            tracker_of(&element).task_id.set(0);
+            // NB: This happened above.
         },
     );
 
