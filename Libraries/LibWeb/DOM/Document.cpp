@@ -197,7 +197,6 @@ bool web_rust_document_intersection_observers_has_observation_targets(GC::Foreig
 bool web_rust_document_intersection_observers_any_target(void* observers, void const* context, bool (*matches)(void const*, void*));
 bool web_rust_document_intersection_observers_any_root(void* observers, void const* context, bool (*matches)(void const*, void*));
 bool web_rust_document_intersection_observers_run_update_steps(void* document, GC::ForeignCell*, double time, u64 rendering_update_serial, i64 visual_animation_sample_time_ns);
-void web_rust_document_intersection_observers_collect(void* observers, void* collector);
 
 // Defined in Bindings/Rust/src/view_transition/document_view_transitions.rs.
 bool web_rust_document_has_active_view_transition(Document const&);
@@ -2753,159 +2752,6 @@ bool Document::has_associated_animations() const
     return Animations::RustFFI::animations_document_has_associated_animations(this);
 }
 
-// What the document answers and keeps for one compositor animation update, which the animation records in Rust ask it
-// of through their host.
-struct CompositorAnimationUpdatePass {
-    CompositorAnimationUpdatePass(Document& document, Layout::BegunRead const& read)
-        : document(document)
-        , read(read)
-    {
-    }
-
-    GC::Ref<Document> document;
-    Layout::BegunRead const& read;
-    Layout::RustFFI::FfiViewportMapping viewport_mapping {};
-    // The target the keyframes of the compositor animation being built resolve their values against.
-    Optional<Animations::RustFFI::FfiCompositorTarget> keyframe_target;
-
-    static CompositorAnimationUpdatePass& of(void* context) { return *static_cast<CompositorAnimationUpdatePass*>(context); }
-
-    static AbstractElement target_of(Animations::RustFFI::FfiCompositorTarget const& target)
-    {
-        return AbstractElement {
-            *static_cast<Element*>(target.element),
-            target.has_pseudo_element ? Optional<CSS::PseudoElement> { static_cast<CSS::PseudoElement>(target.pseudo_element) } : Optional<CSS::PseudoElement> {},
-        };
-    }
-
-    Layout::Node* node(Compositing::RustFFI::NodeSlotId slot) const { return document->layout_node_arena().node_if_live(read, slot); }
-
-    static Compositing::RustFFI::NodeSlotId layout_node(void* context, Animations::RustFFI::FfiCompositorTarget target)
-    {
-        return Layout::Node::slot_id(target_of(target).unsafe_layout_node(of(context).read));
-    }
-
-    static void set_retains_animated_content(void* context, Compositing::RustFFI::NodeSlotId slot, bool retains)
-    {
-        auto* layout_node = of(context).node(slot);
-        if (!layout_node)
-            return;
-        Layout::RustFFI::render_state_set_node_flag(layout_node->document_host(), slot, Layout::RustFFI::NodeFlag::HasAnimatedOpacityOrTransform, retains);
-        Painting::set_needs_repaint(*layout_node, InvalidateDisplayList::PaintCommandsAndHitTestList);
-    }
-
-    static void const* resolved_keyframe_value(void* context, u16 property_id, void const* declared_value);
-    static bool prepare_compositor_animation(void* context, Animations::RustFFI::FfiCompositorAnimationPreparation const* preparation, void* request, void* keyframe_host);
-
-    static void set_needs_frame(Layout::Node& layout_node, Animations::RustFFI::FfiCompositorFrameKind kind, bool needs_frame)
-    {
-        if (kind == Animations::RustFFI::FfiCompositorFrameKind::EffectsLayer)
-            layout_node.set_needs_compositor_effects_layer(needs_frame);
-        else
-            layout_node.set_needs_compositor_background_color_frame(needs_frame);
-        layout_node.document().schedule_accumulated_visual_context_update(layout_node, Document::AccumulatedVisualContextUpdateScope::Structure);
-        Painting::set_needs_repaint(layout_node, InvalidateDisplayList::PaintCommands);
-    }
-
-    static bool request_frame(void* context, Compositing::RustFFI::NodeSlotId slot, Animations::RustFFI::FfiCompositorFrameKind kind)
-    {
-        auto* layout_node = of(context).node(slot);
-        if (!layout_node)
-            return false;
-        bool const needs_frame = kind == Animations::RustFFI::FfiCompositorFrameKind::EffectsLayer
-            ? layout_node->needs_compositor_effects_layer()
-            : layout_node->needs_compositor_background_color_frame();
-        if (needs_frame)
-            return false;
-        set_needs_frame(*layout_node, kind, true);
-        return true;
-    }
-
-    static void release_frame(void* context, Compositing::RustFFI::NodeSlotId slot, Animations::RustFFI::FfiCompositorFrameKind kind)
-    {
-        if (auto* layout_node = of(context).node(slot))
-            set_needs_frame(*layout_node, kind, false);
-    }
-
-    static void refresh_viewport_mapping(void* context)
-    {
-        auto& pass = of(context);
-        pass.viewport_mapping = Painting::viewport_mapping(pass.document);
-    }
-
-};
-
-void const* CompositorAnimationUpdatePass::resolved_keyframe_value(void* context, u16 property_id, void const* declared_value)
-{
-    auto& pass = of(context);
-    auto target = target_of(*pass.keyframe_target);
-    if (!declared_value) {
-        // NB: Synthesized endpoints use the underlying style, just as main-thread keyframe sampling does.
-        auto computed_style = target.computed_style();
-        if (!computed_style)
-            return nullptr;
-        auto style_value = computed_style->computed_style_value(static_cast<CSS::PropertyID>(property_id), CSS::ComputedValues::WithAnimationsApplied::No);
-        if (!style_value)
-            return nullptr;
-        return CSS::StyleValueFFI::rust_style_value_retain(style_value.data());
-    }
-
-    HTML::note_rendering_trace_event("compositor keyframe values resolved"sv);
-    auto custom_property_data = target.custom_property_data();
-    auto inheritance_parent = target.element_to_inherit_style_from();
-    auto inheritance_custom_property_data = inheritance_parent.has_value() ? inheritance_parent->custom_property_data() : nullptr;
-    auto document_base_url = target.document().serialized_base_url().bytes();
-    return Animations::RustFFI::animations_resolve_compositor_keyframe_value(
-        target.document().style_computer().style_engine().host(),
-        &pass.read,
-        &*pass.keyframe_target,
-        custom_property_data ? custom_property_data->rust_store() : nullptr,
-        inheritance_custom_property_data ? inheritance_custom_property_data->rust_store() : nullptr,
-        document_base_url.data(),
-        document_base_url.size(),
-        property_id,
-        declared_value);
-}
-
-bool CompositorAnimationUpdatePass::prepare_compositor_animation(void* context, Animations::RustFFI::FfiCompositorAnimationPreparation const* preparation, void* request_pointer, void* keyframe_host)
-{
-    auto& pass = of(context);
-    auto target = target_of(preparation->target);
-    auto* layout_node = as_if<Layout::NodeWithStyle>(pass.node(preparation->layout_node));
-    if (!layout_node)
-        return false;
-    auto target_kind = static_cast<Compositing::RustFFI::FfiVisualAnimationTargetKind>(preparation->target_kind);
-    bool targets_transform = target_kind == Compositing::RustFFI::FfiVisualAnimationTargetKind::Transform;
-    if (preparation->checked) {
-        if (target.element().namespace_uri() == Namespace::SVG) {
-            // NB: The compositor has no animations for the documents of SVG images.
-            if (target_kind == Compositing::RustFFI::FfiVisualAnimationTargetKind::BackgroundColor || target.document().is_decoded_svg())
-                return false;
-        }
-        if (!Painting::has_committed_box(*layout_node))
-            return false;
-    }
-
-    auto& request = *static_cast<Layout::RustFFI::FfiCompositorAnimationRequest*>(request_pointer);
-    auto target_color_resolution_style = CSS::ColorResolutionStyle::for_element(target);
-    request.target_inherited_ui_values = target_color_resolution_style.inherited_ui_values;
-    request.target_inherited_text_values = target_color_resolution_style.inherited_text_values;
-    request.target_style_generation = target.element().animation_style_generation();
-    request.style_environment_version = CSS::StyleEngineFFI::style_engine_style_environment_version_for_sharing(&target.document());
-    if (targets_transform) {
-        auto reference_box_size = Painting::transform_reference_box(*layout_node).size();
-        request.reference_box_width = reference_box_size.width().to_float();
-        request.reference_box_height = reference_box_size.height().to_float();
-    }
-    request.device_pixels_per_css_pixel = static_cast<float>(target.document().page().client().device_pixels_per_css_pixel());
-    pass.keyframe_target = preparation->target;
-    *static_cast<Layout::RustFFI::FfiCompositorAnimationHost*>(keyframe_host) = {
-        .context = &pass,
-        .resolved_keyframe_value = resolved_keyframe_value,
-    };
-    return true;
-}
-
 void Document::schedule_compositor_animation_wakeup(double delay_ms)
 {
     auto timer_delay_ms = static_cast<int>(ceil(clamp(delay_ms, 1.0, static_cast<double>(NumericLimits<int>::max()))));
@@ -2939,6 +2785,17 @@ void Animations::RustFFI::web_animation_schedule_wakeup(DOM::Node const* documen
     const_cast<DOM::Document&>(document->document()).schedule_compositor_animation_wakeup(delay_ms);
 }
 
+void Animations::RustFFI::web_animation_set_observes_compositor_animations(DOM::Node const* document, bool observes)
+{
+    const_cast<DOM::Document&>(document->document()).set_observes_compositor_animations(observes);
+}
+
+bool Animations::RustFFI::web_animation_force_dark_applies(DOM::Node const* document)
+{
+    auto navigable = document->document().navigable();
+    return navigable && navigable->force_dark_applies_to_active_document();
+}
+
 }
 
 namespace Web::DOM {
@@ -2957,75 +2814,23 @@ void Document::fire_compositor_animation_wakeup_for_testing(double frame_time_ms
     service_compositor_animation_wakeup(frame_time_ms);
 }
 
-void Document::force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing()
+void Document::set_observes_compositor_animations(bool observes)
 {
-    m_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing = true;
-}
-
-void Document::update_compositor_animations(Layout::BegunRead const& read)
-{
-    CompositorAnimationUpdatePass pass { *this, read };
-    pass.viewport_mapping = Painting::viewport_mapping(*this);
-    Layout::RustFFI::render_state_begin_compositor_animation_update(layout_node_arena().host());
-
-    // Force-dark resolves colors when the display list is recorded, on the main thread. A compositor-driven
-    // background color is sampled at play time instead, and would paint as authored. While force-dark applies,
-    // background-color animations stay on the main thread, where every tick re-records the darkened color.
-    auto navigable = this->navigable();
-    Animations::RustFFI::FfiCompositorUpdateHost host {
-        .context = &pass,
-        .document_host = layout_node_arena().host(),
-        .read = &read,
-        .viewport_size = viewport_rect().size(),
-        .viewport_mapping = &pass.viewport_mapping,
-        .force_dark_applies = navigable && navigable->force_dark_applies_to_active_document(),
-        .time_origin = relevant_settings_object().time_origin(),
-        .layout_node = CompositorAnimationUpdatePass::layout_node,
-        .set_retains_animated_content = CompositorAnimationUpdatePass::set_retains_animated_content,
-        .prepare_compositor_animation = CompositorAnimationUpdatePass::prepare_compositor_animation,
-        .request_frame = CompositorAnimationUpdatePass::request_frame,
-        .release_frame = CompositorAnimationUpdatePass::release_frame,
-        .refresh_viewport_mapping = CompositorAnimationUpdatePass::refresh_viewport_mapping,
-    };
-    auto outcome = Animations::RustFFI::animations_document_update_compositor_animations(this, &host, m_document_core.intersection_observers.ptr(), web_rust_document_intersection_observers_collect);
-
-    if (m_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing) {
-        m_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing = false;
-        schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI::VisualContextUpdateScope::FreshTree);
-    }
-
-    // A descriptor must target the tree it is published with. The selection pass above can force
-    // or release animation-only visual context nodes, so redo it after applying those updates.
-    if (Layout::RustFFI::document_host_visual_contexts_need_update(layout_node_arena().host())) {
-        Layout::RustFFI::render_state_publish_compositor_animations(layout_node_arena().host(), &read, false);
-        update_compositor_animations(read);
-        return;
-    }
-
-    Layout::RustFFI::render_state_publish_compositor_animations(layout_node_arena().host(), &read, true);
-
-    if (outcome.has_wakeup_delay)
-        schedule_compositor_animation_wakeup(outcome.wakeup_delay);
-
-    if (!outcome.has_observation_relevant_compositor_animation) {
+    if (!observes) {
         if (m_compositor_animation_observation_timer)
             m_compositor_animation_observation_timer->stop();
-    } else {
-        if (!m_compositor_animation_observation_timer) {
-            m_compositor_animation_observation_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(100), GC::weak_callback(*this, [](auto& document) {
-                HTML::note_rendering_trace_event("animation frame pump request"sv);
-                set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
-                document.page().client().request_frame_for(document);
-                document.m_compositor_animation_observation_timer->start();
-            }));
-        }
-        if (!m_compositor_animation_observation_timer->is_active()) {
-            m_compositor_animation_observation_timer->start();
-        }
+        return;
     }
-
-    if (outcome.requested_withdrawn_effect_sample)
-        HTML::note_rendering_trace_event("animation frame pump request"sv);
+    if (!m_compositor_animation_observation_timer) {
+        m_compositor_animation_observation_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(100), GC::weak_callback(*this, [](auto& document) {
+            HTML::note_rendering_trace_event("animation frame pump request"sv);
+            set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
+            document.page().client().request_frame_for(document);
+            document.m_compositor_animation_observation_timer->start();
+        }));
+    }
+    if (!m_compositor_animation_observation_timer->is_active())
+        m_compositor_animation_observation_timer->start();
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#making-entire-documents-editable:-the-designmode-idl-attribute

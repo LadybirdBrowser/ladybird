@@ -115,6 +115,13 @@ pub(crate) fn computed_style_value(record: &Record, property: u16) -> Option<Sty
         .map(|value| value.clone().into_arc())
 }
 
+/// The computed value of the longhand `property` in the style of `record`, as [`computed_style_value`] has it but with
+/// no animations applied.
+pub(crate) fn computed_style_value_without_animations(record: &Record, property: u16) -> Option<StyleValueArc> {
+    let base = record.sample_of_animations().map_or(record, |sample| &sample.base);
+    computed_style_value(base, property)
+}
+
 fn handle_value(handle: &ComputedStyleValueHandle) -> Option<StyleValueArc> {
     // SAFETY: A handle that is not null points at the counted value its group keeps.
     handle.data().map(|value| unsafe {

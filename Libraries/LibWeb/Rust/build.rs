@@ -1839,12 +1839,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         layout_config.export.rename.insert(name.to_string(), "void".to_string());
         layout_config.export.exclude.push(name.to_string());
     }
-    // The host fills in a compositor animation request, and the host its keyframes resolve with, as the animation
-    // records ask it to, which no function here takes.
-    layout_config
-        .export
-        .include
-        .extend(["FfiCompositorAnimationRequest", "FfiCompositorAnimationHost"].map(String::from));
     // The render clock's hover takes the link of its page and those of its document as the DOM header declares them.
     for name in ["PageHoverLink", "DocumentHoverLinks"] {
         layout_config

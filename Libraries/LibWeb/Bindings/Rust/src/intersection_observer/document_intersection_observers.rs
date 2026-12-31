@@ -20,7 +20,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::interface::{Ref, Wrapped, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::on_main_thread;
-use crate::dom::document::CppDocument;
+use crate::dom::document::{CppDocument, document_of};
 use crate::geometry::dom_rect_read_only::DOMRectReadOnly;
 use crate::resize_observer::resize_observation::element_node_cell;
 use libcompositing_rust::css_pixels::CssPixelRect;
@@ -520,14 +520,11 @@ pub extern "C" fn web_rust_document_intersection_observers_run_update_steps(
     )
 }
 
-/// Hands each observer that has observation targets, and then each of its live targets, to `collector`, an
-/// IntersectionObserverCollector. Runs no script.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_document_intersection_observers_collect(observers: *mut c_void, collector: *mut c_void) {
-    // SAFETY: The document lends its live intersection observers.
-    let intersection_observers = unsafe { observers_from_abi(observers) };
-    // SAFETY: The core hands a live collector, for the call.
-    let collector = unsafe { &mut *collector.cast::<IntersectionObserverCollector<'_, '_, '_>>() };
+/// See IntersectionObserverHooks::collect_observers.
+pub(super) fn collect_observers(document: &NodeCell, collector: &mut IntersectionObserverCollector<'_, '_, '_>) {
+    let Some(intersection_observers) = intersection_observers_of(&document_of(Vm::of_this_thread(), document)) else {
+        return;
+    };
     for observer in intersection_observers.observers.borrow().iter() {
         let Some(observer) = observer.get() else {
             continue;

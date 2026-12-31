@@ -1267,11 +1267,9 @@ FlatPtr web_internals_display_list_window_scroll_positions(GC::Cell& document);
 bool web_internals_last_frame_keyboard_scroll_state_is_current(HTML::Window&);
 void web_internals_release_held_frame();
 bool web_internals_rendering_update_holds_tasks_of(GC::Cell& document);
-void web_internals_update_compositor_animations(HTML::Window&);
 bool web_internals_run_empty_animation_style_update_for_testing(HTML::Window&);
 void web_internals_arm_compositor_animation_timers_for_testing(HTML::Window&);
 void web_internals_fire_compositor_animation_wakeup_for_testing(HTML::Window&, double frame_time_ms);
-void web_internals_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(HTML::Window&);
 void web_internals_request_reentrant_animation_style_flush_for_testing(HTML::Window&, GC::Cell& node);
 void web_internals_request_full_layout_tree_update(HTML::Window&);
 void web_internals_did_finish_test(HTML::Window&, FlatPtr text);
@@ -1915,12 +1913,6 @@ bool web_internals_rendering_update_holds_tasks_of(GC::Cell& document)
     return HTML::main_thread_event_loop().rendering_update_in_flight_holds_tasks_of_for_testing(as<DOM::Document>(document));
 }
 
-void web_internals_update_compositor_animations(HTML::Window& window)
-{
-    Layout::ForcedReadScope read { window.associated_document() };
-    window.associated_document().update_compositor_animations(read);
-}
-
 bool web_internals_run_empty_animation_style_update_for_testing(HTML::Window& window)
 {
     return Animations::RustFFI::animations_document_run_empty_animation_style_update_for_testing(&window.associated_document());
@@ -1934,11 +1926,6 @@ void web_internals_arm_compositor_animation_timers_for_testing(HTML::Window& win
 void web_internals_fire_compositor_animation_wakeup_for_testing(HTML::Window& window, double frame_time_ms)
 {
     window.associated_document().fire_compositor_animation_wakeup_for_testing(frame_time_ms);
-}
-
-void web_internals_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(HTML::Window& window)
-{
-    window.associated_document().force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing();
 }
 
 void web_internals_request_reentrant_animation_style_flush_for_testing(HTML::Window&, GC::Cell& node)

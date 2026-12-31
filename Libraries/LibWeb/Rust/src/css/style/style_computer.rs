@@ -488,9 +488,7 @@ pub(crate) fn republish_element_custom_property_environments(
 }
 
 /// The environment as a compositor animation request names it: the document's version and the viewport's.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_style_environment_version_for_sharing(document: EntryNode<'_>) -> u64 {
-    let (_, document) = document.enter();
+pub(crate) fn style_environment_version_for_sharing(document: NodeRef) -> u64 {
     let host = sheet_input::host_of(document);
     let viewport_version = host.engine_memo().style_computer.viewport_environment_version.get();
     document.document_core().style_environment_version() ^ (viewport_version << 32)

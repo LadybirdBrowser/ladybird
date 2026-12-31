@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::easing::FfiEasingDescriptor;
 use crate::layout::svg_formatting_context::FfiSvgNumberPercentage;
 use crate::layout::used_values::OptionalCssPixelRect;
 use libgfx_rust::filter::Filter;
@@ -161,74 +160,13 @@ pub(crate) struct ResolvedSvgFilter {
     pub svg_filter_bounds: OptionalCssPixelRect,
 }
 
-/// The timing of an effect at the moment the main thread anchored it to the monotonic clock.
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct FfiCompositorAnimationTiming {
-    pub monotonic_time_at_anchor_ns: i64,
-    pub local_time_at_anchor_ms: f64,
-    pub playback_rate: f64,
-    /// The effect's timing, every time in milliseconds.
-    pub effect: crate::animations::timing::AnimationEffectTiming,
-    pub easing: FfiEasingDescriptor,
-}
-
 pub const TARGETED_TRANSFORM_PROPERTY_TRANSLATE: u8 = 1;
 pub const TARGETED_TRANSFORM_PROPERTY_ROTATE: u8 = 2;
 pub const TARGETED_TRANSFORM_PROPERTY_SCALE: u8 = 4;
 pub const TARGETED_TRANSFORM_PROPERTY_TRANSFORM: u8 = 8;
 
-/// What the builder needs from an effect to build the compositor animation of one target kind, once
-/// the main thread has found the effect eligible.
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct FfiCompositorAnimationRequest {
-    pub target_kind: FfiVisualAnimationTargetKind,
-    /// The target's box, whose visual context nodes the animation drives.
-    pub layout_node: crate::layout::node_data::NodeSlotId,
-    /// The target's InheritedUIValues and InheritedTextValues group payloads, whose used color-scheme and color
-    /// the keyframes' colors resolve against.
-    pub target_inherited_ui_values: *const std::ffi::c_void,
-    pub target_inherited_text_values: *const std::ffi::c_void,
-    pub timing: FfiCompositorAnimationTiming,
-    /// The `KeyframeSet` the effect runs, which the host holds a reference to, or null for an effect with none.
-    pub keyframe_set: *const std::ffi::c_void,
-    /// Whether the effect's composite operation, which a keyframe whose own is `auto` runs, is `replace`.
-    pub effect_composite_is_replace: bool,
-    /// The easing a keyframe that declares none runs: its animation's.
-    pub default_easing: FfiEasingDescriptor,
-    /// The versions of the style the keyframes resolve against; the builder keeps the values it lowered while these
-    /// and the keyframe set stay the same.
-    pub target_style_generation: u64,
-    pub style_environment_version: u64,
-    /// The box transform percentages resolve against, in CSS pixels; zero for the other kinds.
-    pub reference_box_width: f32,
-    pub reference_box_height: f32,
-    pub device_pixels_per_css_pixel: f32,
-    /// The transform-family properties the effect targets, as TARGETED_TRANSFORM_PROPERTY flags.
-    pub targeted_transform_properties: u8,
-    /// Whether the effect targets the transform property and nothing else.
-    pub targets_only_transform: bool,
-}
-
-/// What the builder asks the main thread for while lowering keyframe values.
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct FfiCompositorAnimationHost {
-    pub context: *mut std::ffi::c_void,
-    /// The value `declared_value` a keyframe declares for the property, resolved and absolutized for the target, as a
-    /// retained style value; null when it resolves to nothing usable. Where `declared_value` is null, the keyframe
-    /// takes the target's underlying style, and the target's computed value without animations is answered instead.
-    pub resolved_keyframe_value: unsafe extern "C" fn(
-        context: *mut std::ffi::c_void,
-        property_id: u16,
-        declared_value: *const std::ffi::c_void,
-    ) -> *const std::ffi::c_void,
-}
-
 #[derive(Clone, Copy, Debug, Default)]
-#[repr(C)]
-pub struct FfiCompositorAnimationBuildOutcome {
+pub struct CompositorAnimationBuildOutcome {
     /// The animation is built and waits with the effect's other pending animations.
     pub built: bool,
     /// The animation was valid but the target owns no node of the kind it drives yet.

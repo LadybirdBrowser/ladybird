@@ -12,9 +12,9 @@
 use crate::animations::keyframes::{
     CompositeOperationOrAuto, Keyframe, KeyframeEasing, KeyframeSet, KeyframeValue, offset_of_key,
 };
+use crate::animations::timing::AnimationEffectTiming;
 use crate::css::absolutize::number_from_value;
-use crate::css::color_resolution::to_color;
-use crate::css::computed_color::FfiColorResolutionStyle;
+use crate::css::color_resolution::{ColorResolutionInput, to_color};
 use crate::css::css_enums::keyword;
 use crate::css::css_pixels::CssPixels;
 use crate::css::easing::Easing;
@@ -33,8 +33,7 @@ use crate::css::table_group_builder::{
 use crate::css::value_codes::COLOR_SYNTAX_LEGACY;
 use crate::painting::filter_bytes::{FfiFilterFunction, FfiFilterFunctionKind};
 use crate::painting::host::{
-    FfiCompositorAnimationBuildOutcome, FfiCompositorAnimationHost, FfiCompositorAnimationRequest,
-    FfiCompositorAnimationTiming, FfiVisualAnimationTargetKind, FfiVisualAnimationTransformOperationKind,
+    CompositorAnimationBuildOutcome, FfiVisualAnimationTargetKind, FfiVisualAnimationTransformOperationKind,
     TARGETED_TRANSFORM_PROPERTY_ROTATE, TARGETED_TRANSFORM_PROPERTY_SCALE, TARGETED_TRANSFORM_PROPERTY_TRANSFORM,
     TARGETED_TRANSFORM_PROPERTY_TRANSLATE,
 };
@@ -88,34 +87,17 @@ impl AnimatedProperty {
     }
 }
 
-/// The main thread's answers to what the builder asks while lowering values.
-pub struct Host<'a>(&'a FfiCompositorAnimationHost);
-
-impl<'a> Host<'a> {
-    pub fn new(host: &'a FfiCompositorAnimationHost) -> Self {
-        Self(host)
-    }
-
-    /// The value of `property` a keyframe gives, `value`, resolved for the target.
-    fn resolved_keyframe_value(
+/// What the keyframes of an effect give its target, as the main thread computes it.
+pub(crate) trait ResolveKeyframeValues {
+    /// The computed value of the property in the target's underlying style, without animations.
+    fn underlying_value(&self, property_id: u16) -> Option<RetainedStyleValueData>;
+    /// The value `declared_value` a keyframe declares for the property, resolved and absolutized for the target, or
+    /// none where it resolves to nothing usable.
+    fn resolved_value(
         &self,
-        property: AnimatedProperty,
-        value: KeyframeValueOf<'_>,
-    ) -> Option<RetainedStyleValueData> {
-        let declared_value = match value {
-            KeyframeValueOf::Absent => return None,
-            KeyframeValueOf::UnderlyingStyle => std::ptr::null(),
-            KeyframeValueOf::Declared(value) => value.pointer().cast(),
-        };
-        // SAFETY: The host returns a retained style value or null, synchronously. The declared value is the keyframe
-        //         set's, which the request keeps live.
-        let value = unsafe { (self.0.resolved_keyframe_value)(self.0.context, property.property_id(), declared_value) };
-        if value.is_null() {
-            return None;
-        }
-        // SAFETY: The host hands over one strong reference, which the wrapper releases.
-        Some(unsafe { RetainedStyleValueData::from_retained_pointer(value.cast()) })
-    }
+        property_id: u16,
+        declared_value: &RetainedStyleValueData,
+    ) -> Option<RetainedStyleValueData>;
 }
 
 /// What a keyframe gives a property: a value of its own, the target's underlying style, or nothing.
@@ -126,42 +108,61 @@ enum KeyframeValueOf<'a> {
     Declared(&'a RetainedStyleValueData),
 }
 
-/// A build request with the keyframes the effect runs in reach.
-pub struct Request<'a> {
-    ffi: &'a FfiCompositorAnimationRequest,
-    keyframe_set: Option<Arc<KeyframeSet>>,
-    /// The translation in CSS pixels that the x and y of a <use> element apply after its transform.
-    additional_translation: (f32, f32),
+impl KeyframeValueOf<'_> {
+    /// The value for the target that `values` resolves for.
+    fn resolved(
+        self,
+        property: AnimatedProperty,
+        values: &dyn ResolveKeyframeValues,
+    ) -> Option<RetainedStyleValueData> {
+        match self {
+            Self::Absent => None,
+            Self::UnderlyingStyle => values.underlying_value(property.property_id()),
+            Self::Declared(value) => values.resolved_value(property.property_id(), value),
+        }
+    }
 }
 
-impl<'a> Request<'a> {
-    /// # Safety
-    ///
-    /// The request's keyframe set must be null or one the host holds a reference to.
-    pub unsafe fn new(ffi: &'a FfiCompositorAnimationRequest) -> Self {
-        Self {
-            ffi,
-            // SAFETY: Guaranteed by the caller.
-            keyframe_set: (!ffi.keyframe_set.is_null())
-                .then(|| unsafe { KeyframeSet::retained_from_host(ffi.keyframe_set.cast()) }),
-            additional_translation: (0.0, 0.0),
-        }
-    }
+/// The timing of an effect at the moment the main thread anchored it to the monotonic clock.
+#[derive(Clone)]
+pub(crate) struct CompositorAnimationTiming {
+    pub(crate) monotonic_time_at_anchor_ns: i64,
+    pub(crate) local_time_at_anchor_ms: f64,
+    pub(crate) playback_rate: f64,
+    /// The effect's timing, every time in milliseconds.
+    pub(crate) effect: AnimationEffectTiming,
+    pub(crate) easing: Easing,
+}
 
-    pub fn set_additional_translation(&mut self, x: f32, y: f32) {
-        self.additional_translation = (x, y);
-    }
+/// What the builder needs from an effect to build the compositor animation of one target kind, once the main thread has
+/// found the effect eligible.
+#[derive(Clone)]
+pub(crate) struct Request<'a> {
+    pub(crate) target_kind: FfiVisualAnimationTargetKind,
+    /// What the keyframes' colors resolve against in the target's style.
+    pub(crate) target_colors: ColorResolutionInput<'a>,
+    pub(crate) timing: CompositorAnimationTiming,
+    pub(crate) keyframe_set: Option<Arc<KeyframeSet>>,
+    /// Whether the effect's composite operation, which a keyframe whose own is `auto` runs, is `replace`.
+    pub(crate) effect_composite_is_replace: bool,
+    /// The easing a keyframe that declares none runs: its animation's.
+    pub(crate) default_easing: Easing,
+    /// The versions of the style the keyframes resolve against; the builder keeps the values it lowered while these
+    /// and the keyframe set stay the same.
+    pub(crate) target_style_generation: u64,
+    pub(crate) style_environment_version: u64,
+    /// The size of the box transform percentages resolve against, in CSS pixels; zero for the other kinds.
+    pub(crate) reference_box: (f32, f32),
+    /// The translation in CSS pixels that the x and y of a <use> element apply after its transform.
+    pub(crate) additional_translation: (f32, f32),
+    pub(crate) device_pixels_per_css_pixel: f32,
+    /// The transform-family properties the effect targets, as TARGETED_TRANSFORM_PROPERTY flags.
+    pub(crate) targeted_transform_properties: u8,
+    /// Whether the effect targets the transform property and nothing else.
+    pub(crate) targets_only_transform: bool,
+}
 
-    /// A request for the keyframes of `keyframe_set`, for a unit test.
-    #[cfg(test)]
-    fn with_keyframe_set(ffi: &'a FfiCompositorAnimationRequest, keyframe_set: &Arc<KeyframeSet>) -> Self {
-        Self {
-            ffi,
-            keyframe_set: Some(Arc::clone(keyframe_set)),
-            additional_translation: (0.0, 0.0),
-        }
-    }
-
+impl Request<'_> {
     /// The keyframes the effect runs, in the order they are used.
     fn keyframes(&self) -> &[Keyframe] {
         self.keyframe_set.as_deref().map_or(&[], KeyframeSet::keyframes)
@@ -189,8 +190,7 @@ impl<'a> Request<'a> {
     /// against the target, which keeps the effect off the compositor.
     fn easing_of(&self, keyframe: &Keyframe) -> Option<Easing> {
         match &keyframe.easing {
-            // SAFETY: The host keeps the default easing's points live for the build.
-            KeyframeEasing::None => Some(unsafe { Easing::from_descriptor(&self.ffi.default_easing) }),
+            KeyframeEasing::None => Some(self.default_easing.clone()),
             KeyframeEasing::Easing(easing) => Some(easing.clone()),
             KeyframeEasing::Value(_) => None,
         }
@@ -201,64 +201,32 @@ impl<'a> Request<'a> {
         match keyframe.composite {
             CompositeOperationOrAuto::Replace => true,
             CompositeOperationOrAuto::Add | CompositeOperationOrAuto::Accumulate => false,
-            CompositeOperationOrAuto::Auto => self.ffi.effect_composite_is_replace,
+            CompositeOperationOrAuto::Auto => self.effect_composite_is_replace,
         }
-    }
-
-    pub fn target_kind(&self) -> FfiVisualAnimationTargetKind {
-        self.ffi.target_kind
-    }
-
-    pub fn layout_node(&self) -> crate::layout::node_data::NodeSlotId {
-        self.ffi.layout_node
     }
 
     /// The color a resolved color value names for the target.
     fn resolve_color(&self, value: &StyleValueData) -> Option<Color> {
-        let target_style = FfiColorResolutionStyle {
-            inherited_ui_values: self.ffi.target_inherited_ui_values,
-            inherited_text_values: self.ffi.target_inherited_text_values,
-        };
-        // SAFETY: The host keeps the target's style group payloads live for the build.
-        let input = unsafe { crate::css::computed_color::for_ffi_style(&raw const target_style) };
-        let color = to_color(value, &input)?;
+        let color = to_color(value, &self.target_colors)?;
         Some(Color::from_rgba(color.r, color.g, color.b, color.a))
     }
 
     fn targets(&self, property: AnimatedProperty) -> bool {
-        self.ffi.targeted_transform_properties & property.targeted_transform_flag() != 0
+        self.targeted_transform_properties & property.targeted_transform_flag() != 0
     }
 
     fn targeted_transform_property_count(&self) -> usize {
-        self.ffi.targeted_transform_properties.count_ones() as usize
-    }
-
-    fn targets_only_transform(&self) -> bool {
-        self.ffi.targets_only_transform
-    }
-
-    fn timing(&self) -> &FfiCompositorAnimationTiming {
-        &self.ffi.timing
-    }
-
-    fn reference_box(&self) -> (f32, f32) {
-        (self.ffi.reference_box_width, self.ffi.reference_box_height)
-    }
-
-    fn device_pixels_per_css_pixel(&self) -> f32 {
-        self.ffi.device_pixels_per_css_pixel
+        self.targeted_transform_properties.count_ones() as usize
     }
 
     fn cache_key(&self) -> KeyframeValueCacheKey {
         KeyframeValueCacheKey {
             keyframe_set: self.keyframe_set.clone(),
-            target_style_generation: self.ffi.target_style_generation,
-            style_environment_version: self.ffi.style_environment_version,
-            reference_box_width: self.ffi.reference_box_width,
-            reference_box_height: self.ffi.reference_box_height,
-            device_pixels_per_css_pixel: self.ffi.device_pixels_per_css_pixel,
-            additional_translation_x: self.additional_translation.0,
-            additional_translation_y: self.additional_translation.1,
+            target_style_generation: self.target_style_generation,
+            style_environment_version: self.style_environment_version,
+            reference_box: self.reference_box,
+            device_pixels_per_css_pixel: self.device_pixels_per_css_pixel,
+            additional_translation: self.additional_translation,
         }
     }
 }
@@ -296,7 +264,7 @@ fn background_color_from_style_value(value: &StyleValueData, request: &Request) 
 }
 
 fn filter_functions_from_style_value(value: &StyleValueData, request: &Request) -> Option<Vec<FfiFilterFunction>> {
-    let device_pixels_per_css_pixel = request.device_pixels_per_css_pixel();
+    let device_pixels_per_css_pixel = request.device_pixels_per_css_pixel;
     if is_none_keyword(value) {
         return Some(Vec::new());
     }
@@ -607,7 +575,7 @@ fn transform_lists_only_translate_horizontally<'a>(
 /// or none when one of them cannot be lowered or takes the underlying style.
 fn own_transform_keyframe_operations(
     request: &Request,
-    host: &Host,
+    host: &dyn ResolveKeyframeValues,
 ) -> Option<Vec<Vec<VisualAnimationTransformOperation>>> {
     let mut lists = Vec::new();
     for keyframe in request.keyframes() {
@@ -616,12 +584,12 @@ fn own_transform_keyframe_operations(
             KeyframeValueOf::UnderlyingStyle => return None,
             declared @ KeyframeValueOf::Declared(_) => declared,
         };
-        let value = host.resolved_keyframe_value(AnimatedProperty::Transform, declared)?;
+        let value = declared.resolved(AnimatedProperty::Transform, host)?;
         lists.push(transform_operations_from_style_value(
             AnimatedProperty::Transform,
             value.data(),
-            request.reference_box(),
-            request.device_pixels_per_css_pixel(),
+            request.reference_box,
+            request.device_pixels_per_css_pixel,
             None,
         )?);
     }
@@ -629,8 +597,8 @@ fn own_transform_keyframe_operations(
 }
 
 /// Whether an effect that targets only the transform property only ever translates horizontally.
-pub fn effect_only_translates_horizontally(request: &Request, host: &Host) -> bool {
-    if !request.targets_only_transform() {
+pub fn effect_only_translates_horizontally(request: &Request, host: &dyn ResolveKeyframeValues) -> bool {
+    if !request.targets_only_transform {
         return false;
     }
     let Some(lists) = own_transform_keyframe_operations(request, host) else {
@@ -641,7 +609,7 @@ pub fn effect_only_translates_horizontally(request: &Request, host: &Host) -> bo
 
 /// Whether the transforms an effect animates keep the axes in place: it does not rotate, and its
 /// transform keyframes only translate and scale.
-pub fn effect_transform_preserves_axes(request: &Request, host: &Host) -> bool {
+pub fn effect_transform_preserves_axes(request: &Request, host: &dyn ResolveKeyframeValues) -> bool {
     if request.targets(AnimatedProperty::Rotate) {
         return false;
     }
@@ -663,11 +631,9 @@ struct KeyframeValueCacheKey {
     keyframe_set: Option<Arc<KeyframeSet>>,
     target_style_generation: u64,
     style_environment_version: u64,
-    reference_box_width: f32,
-    reference_box_height: f32,
+    reference_box: (f32, f32),
     device_pixels_per_css_pixel: f32,
-    additional_translation_x: f32,
-    additional_translation_y: f32,
+    additional_translation: (f32, f32),
 }
 
 impl PartialEq for KeyframeValueCacheKey {
@@ -680,11 +646,9 @@ impl PartialEq for KeyframeValueCacheKey {
         same_keyframe_set
             && self.target_style_generation == other.target_style_generation
             && self.style_environment_version == other.style_environment_version
-            && self.reference_box_width == other.reference_box_width
-            && self.reference_box_height == other.reference_box_height
+            && self.reference_box == other.reference_box
             && self.device_pixels_per_css_pixel == other.device_pixels_per_css_pixel
-            && self.additional_translation_x == other.additional_translation_x
-            && self.additional_translation_y == other.additional_translation_y
+            && self.additional_translation == other.additional_translation
     }
 }
 
@@ -700,7 +664,11 @@ struct KeyframeValueCache {
 /// cache build when a keyframe needs it. The outer option is the memo, the inner the shape found.
 type TransformIdentityShapes = [Option<Option<Vec<VisualAnimationTransformOperation>>>; 4];
 
-fn build_keyframe_value_cache(request: &Request, host: &Host, key: KeyframeValueCacheKey) -> KeyframeValueCache {
+fn build_keyframe_value_cache(
+    request: &Request,
+    host: &dyn ResolveKeyframeValues,
+    key: KeyframeValueCacheKey,
+) -> KeyframeValueCache {
     let mut identity_shapes: TransformIdentityShapes = Default::default();
     let mut values: Option<Vec<Option<VisualAnimationValue>>> = request
         .keyframes()
@@ -835,11 +803,11 @@ fn give_zero_rotations_the_axis_of_the_other_keyframes(values: &mut [Option<Visu
 /// kind to the effect to synthesize, and no outcome when the keyframe cannot be lowered.
 fn lower_keyframe(
     request: &Request,
-    host: &Host,
+    host: &dyn ResolveKeyframeValues,
     keyframe: &Keyframe,
     identity_shapes: &mut TransformIdentityShapes,
 ) -> Option<Option<VisualAnimationValue>> {
-    let kind = request.target_kind();
+    let kind = request.target_kind;
     let property = match kind {
         FfiVisualAnimationTargetKind::Opacity => AnimatedProperty::Opacity,
         FfiVisualAnimationTargetKind::BackgroundColor => AnimatedProperty::BackgroundColor,
@@ -852,7 +820,7 @@ fn lower_keyframe(
     if matches!(value, KeyframeValueOf::Absent) {
         return Some(None);
     }
-    let resolved = host.resolved_keyframe_value(property, value)?;
+    let resolved = value.resolved(property, host)?;
     let value = match kind {
         FfiVisualAnimationTargetKind::Opacity => {
             VisualAnimationValue::Opacity(opacity_from_style_value(resolved.data())?)
@@ -867,7 +835,7 @@ fn lower_keyframe(
 
 fn lower_transform_keyframe(
     request: &Request,
-    host: &Host,
+    host: &dyn ResolveKeyframeValues,
     keyframe: &Keyframe,
     identity_shapes: &mut TransformIdentityShapes,
 ) -> Option<Option<VisualAnimationValue>> {
@@ -882,7 +850,7 @@ fn lower_transform_keyframe(
             // one that leaves out some of several cannot be lowered.
             return (request.targeted_transform_property_count() == 1).then_some(None);
         }
-        let resolved = host.resolved_keyframe_value(*property, value)?;
+        let resolved = value.resolved(*property, host)?;
         let identity_shape = if is_none_keyword(resolved.data()) {
             identity_shapes[property_index]
                 .get_or_insert_with(|| resolve_transform_identity_shape(request, host, *property))
@@ -893,8 +861,8 @@ fn lower_transform_keyframe(
         operations.extend(transform_operations_from_style_value(
             *property,
             resolved.data(),
-            request.reference_box(),
-            request.device_pixels_per_css_pixel(),
+            request.reference_box,
+            request.device_pixels_per_css_pixel,
             identity_shape,
         )?);
     }
@@ -902,7 +870,7 @@ fn lower_transform_keyframe(
     // every list applies after whatever the others have interpolated to.
     let (x, y) = request.additional_translation;
     if x != 0.0 || y != 0.0 {
-        let scale = request.device_pixels_per_css_pixel();
+        let scale = request.device_pixels_per_css_pixel;
         operations.push(VisualAnimationTransformOperation::new(
             FfiVisualAnimationTransformOperationKind::Translate,
             &[x * scale, y * scale],
@@ -915,14 +883,14 @@ fn lower_transform_keyframe(
 /// giving the property a value of its own that is not `none`.
 fn resolve_transform_identity_shape(
     request: &Request,
-    host: &Host,
+    host: &dyn ResolveKeyframeValues,
     property: AnimatedProperty,
 ) -> Option<Vec<VisualAnimationTransformOperation>> {
     for keyframe in request.keyframes() {
         let declared @ KeyframeValueOf::Declared(_) = request.value_of(keyframe, property) else {
             continue;
         };
-        let Some(candidate) = host.resolved_keyframe_value(property, declared) else {
+        let Some(candidate) = declared.resolved(property, host) else {
             continue;
         };
         if is_none_keyword(candidate.data()) {
@@ -931,8 +899,8 @@ fn resolve_transform_identity_shape(
         return transform_operations_from_style_value(
             property,
             candidate.data(),
-            request.reference_box(),
-            request.device_pixels_per_css_pixel(),
+            request.reference_box,
+            request.device_pixels_per_css_pixel,
             None,
         );
     }
@@ -949,9 +917,13 @@ pub struct CompositorAnimationEffectState {
 }
 
 impl CompositorAnimationEffectState {
-    fn resolved_values_for_target(&mut self, request: &Request, host: &Host) -> &KeyframeValueCache {
+    fn resolved_values_for_target(
+        &mut self,
+        request: &Request,
+        host: &dyn ResolveKeyframeValues,
+    ) -> &KeyframeValueCache {
         let key = request.cache_key();
-        let slot = &mut self.keyframe_value_caches[target_kind_index(request.target_kind())];
+        let slot = &mut self.keyframe_value_caches[target_kind_index(request.target_kind)];
         if !slot.as_ref().is_some_and(|cache| cache.key == key) {
             *slot = Some(build_keyframe_value_cache(request, host, key));
         }
@@ -963,11 +935,11 @@ impl CompositorAnimationEffectState {
     pub fn build(
         &mut self,
         request: &Request,
-        host: &Host,
+        host: &dyn ResolveKeyframeValues,
         target_node_indices: impl FnOnce(FfiVisualAnimationTargetKind) -> Vec<u32>,
-    ) -> FfiCompositorAnimationBuildOutcome {
-        let mut outcome = FfiCompositorAnimationBuildOutcome::default();
-        let kind = request.target_kind();
+    ) -> CompositorAnimationBuildOutcome {
+        let mut outcome = CompositorAnimationBuildOutcome::default();
+        let kind = request.target_kind;
         if request
             .keyframes()
             .iter()
@@ -997,7 +969,7 @@ impl CompositorAnimationEffectState {
 
         if kind == FfiVisualAnimationTargetKind::Transform {
             outcome.only_translates_horizontally_is_known = true;
-            outcome.only_translates_horizontally = request.targets_only_transform()
+            outcome.only_translates_horizontally = request.targets_only_transform
                 && transform_lists_only_translate_horizontally(keyframes.iter().filter_map(|keyframe| {
                     match &keyframe.value {
                         VisualAnimationValue::Transform(operations) => Some(operations.as_slice()),
@@ -1006,7 +978,7 @@ impl CompositorAnimationEffectState {
                 }));
         }
 
-        let timing = request.timing();
+        let timing = request.timing.clone();
         let animation = VisualAnimation {
             target_kind: kind,
             node_indices: target_node_indices(kind),
@@ -1014,8 +986,7 @@ impl CompositorAnimationEffectState {
             local_time_at_anchor_ms: timing.local_time_at_anchor_ms,
             playback_rate: timing.playback_rate,
             timing: timing.effect,
-            // SAFETY: The request's easing point ranges are live for the build.
-            easing: unsafe { Easing::from_descriptor(&timing.easing) },
+            easing: timing.easing,
             keyframes,
         };
         // An unsupported animation is turned down before a missing target node is asked for, so that
@@ -1085,8 +1056,8 @@ impl CompositorAnimationEffectState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::animations::timing::{AnimationEffectTiming, FillMode, TimeValue};
-    use crate::css::easing::{FfiEasingDescriptor, FfiEasingKind, FfiLinearEasingPoint};
+    use crate::animations::timing::{FillMode, TimeValue};
+    use crate::css::color_resolution::EMPTY_INPUT;
     use crate::css::style_value::{ColorBase, CssString, RetainedStyleValueDataList};
     use crate::css::style_value::{ColorFunctionPayload, StyleValueBox};
     use crate::css::style_value_arc::StyleValueArc;
@@ -1209,55 +1180,36 @@ mod tests {
                 .insert(property.property_id(), StyleValueArc::new(value));
             self
         }
+    }
 
-        fn ffi(&self) -> FfiCompositorAnimationHost {
-            FfiCompositorAnimationHost {
-                context: std::ptr::from_ref(self).cast_mut().cast(),
-                resolved_keyframe_value: test_resolved_keyframe_value,
-            }
+    impl ResolveKeyframeValues for TestHost {
+        fn underlying_value(&self, property_id: u16) -> Option<RetainedStyleValueData> {
+            *self.resolutions.borrow_mut() += 1;
+            let value = self.underlying_values.get(&property_id)?;
+            Some(RetainedStyleValueData::from_arc(StyleValueArc::clone(value)))
+        }
+
+        fn resolved_value(
+            &self,
+            property_id: u16,
+            declared_value: &RetainedStyleValueData,
+        ) -> Option<RetainedStyleValueData> {
+            *self.resolutions.borrow_mut() += 1;
+            let &StyleValueData::Integer { value: keyframe_index } = declared_value.data() else {
+                unreachable!("a test keyframe declares its index");
+            };
+            let value = self.values.get(&(keyframe_index as usize, property_id))?;
+            Some(RetainedStyleValueData::from_arc(StyleValueArc::clone(value)))
         }
     }
 
-    unsafe extern "C" fn test_resolved_keyframe_value(
-        context: *mut std::ffi::c_void,
-        property_id: u16,
-        declared_value: *const std::ffi::c_void,
-    ) -> *const std::ffi::c_void {
-        let host = unsafe { &*context.cast::<TestHost>() };
-        *host.resolutions.borrow_mut() += 1;
-        let value = match unsafe { declared_value.cast::<StyleValueData>().as_ref() } {
-            None => host.underlying_values.get(&property_id),
-            Some(&StyleValueData::Integer { value: keyframe_index }) => {
-                host.values.get(&(keyframe_index as usize, property_id))
+    impl Request<'_> {
+        /// The request for the keyframes of `keyframe_set`.
+        fn with_keyframe_set(&self, keyframe_set: &Arc<KeyframeSet>) -> Self {
+            Self {
+                keyframe_set: Some(Arc::clone(keyframe_set)),
+                ..self.clone()
             }
-            Some(_) => unreachable!("a test keyframe declares its index"),
-        };
-        value.map_or(std::ptr::null(), |value| {
-            StyleValueArc::into_raw(StyleValueArc::clone(value)).cast()
-        })
-    }
-
-    fn linear_easing() -> FfiEasingDescriptor {
-        static POINTS: [FfiLinearEasingPoint; 2] = [
-            FfiLinearEasingPoint {
-                input: 0.0,
-                output: 0.0,
-            },
-            FfiLinearEasingPoint {
-                input: 1.0,
-                output: 1.0,
-            },
-        ];
-        FfiEasingDescriptor {
-            kind: FfiEasingKind::Linear,
-            linear_points: POINTS.as_ptr(),
-            linear_point_count: POINTS.len(),
-            x1: 0.0,
-            y1: 0.0,
-            x2: 1.0,
-            y2: 1.0,
-            interval_count: 1,
-            step_position: 0,
         }
     }
 
@@ -1315,8 +1267,8 @@ mod tests {
         ))
     }
 
-    fn timing() -> crate::painting::host::FfiCompositorAnimationTiming {
-        crate::painting::host::FfiCompositorAnimationTiming {
+    fn timing() -> CompositorAnimationTiming {
+        CompositorAnimationTiming {
             monotonic_time_at_anchor_ns: 1_000,
             local_time_at_anchor_ms: 0.0,
             playback_rate: 1.0,
@@ -1326,27 +1278,22 @@ mod tests {
                 fill_mode: FillMode::None,
                 ..AnimationEffectTiming::default()
             },
-            easing: linear_easing(),
+            easing: Easing::default(),
         }
     }
 
-    fn build_request(
-        kind: FfiVisualAnimationTargetKind,
-        targeted_transform_properties: u8,
-    ) -> FfiCompositorAnimationRequest {
-        FfiCompositorAnimationRequest {
+    fn build_request(kind: FfiVisualAnimationTargetKind, targeted_transform_properties: u8) -> Request<'static> {
+        Request {
             target_kind: kind,
-            layout_node: crate::layout::node_data::NodeSlotId::INVALID,
-            target_inherited_ui_values: std::ptr::null(),
-            target_inherited_text_values: std::ptr::null(),
+            target_colors: EMPTY_INPUT,
             timing: timing(),
-            keyframe_set: std::ptr::null(),
+            keyframe_set: None,
             effect_composite_is_replace: true,
-            default_easing: linear_easing(),
+            default_easing: Easing::default(),
             target_style_generation: 1,
             style_environment_version: 1,
-            reference_box_width: 200.0,
-            reference_box_height: 100.0,
+            reference_box: (200.0, 100.0),
+            additional_translation: (0.0, 0.0),
             device_pixels_per_css_pixel: 2.0,
             targeted_transform_properties,
             targets_only_transform: targeted_transform_properties == TARGETED_TRANSFORM_PROPERTY_TRANSFORM,
@@ -1375,17 +1322,16 @@ mod tests {
         let host = TestHost::default()
             .with_value(0, AnimatedProperty::Opacity, opacity_value(0.25))
             .with_value(1, AnimatedProperty::Opacity, opacity_value(0.75));
-        let ffi_host = host.ffi();
         let keyframes = [
             present(0.0, AnimatedProperty::Opacity),
             present(1.0, AnimatedProperty::Opacity),
         ];
-        let ffi_request = build_request(FfiVisualAnimationTargetKind::Opacity, 0);
+        let base_request = build_request(FfiVisualAnimationTargetKind::Opacity, 0);
         let set = keyframe_set(&keyframes);
-        let request = Request::with_keyframe_set(&ffi_request, &set);
+        let request = base_request.with_keyframe_set(&set);
         let mut state = CompositorAnimationEffectState::default();
 
-        let outcome = state.build(&request, &Host::new(&ffi_host), |_| vec![3]);
+        let outcome = state.build(&request, &host, |_| vec![3]);
         assert!(outcome.built);
         assert!(!outcome.missing_visual_context_node);
         assert!(!outcome.only_translates_horizontally_is_known);
@@ -1399,14 +1345,14 @@ mod tests {
         assert!(animation.is_valid());
         assert_eq!(*host.resolutions.borrow(), 2);
 
-        let outcome = state.build(&request, &Host::new(&ffi_host), |_| vec![3]);
+        let outcome = state.build(&request, &host, |_| vec![3]);
         assert!(outcome.built);
         assert_eq!(*host.resolutions.borrow(), 2, "the cached values are reused");
 
-        let mut changed_style = ffi_request;
+        let mut changed_style = base_request.clone();
         changed_style.target_style_generation += 1;
-        let request = Request::with_keyframe_set(&changed_style, &set);
-        assert!(state.build(&request, &Host::new(&ffi_host), |_| vec![3]).built);
+        let request = changed_style.with_keyframe_set(&set);
+        assert!(state.build(&request, &host, |_| vec![3]).built);
         assert_eq!(*host.resolutions.borrow(), 4, "a style change lowers the values again");
     }
 
@@ -1415,40 +1361,39 @@ mod tests {
         let host = TestHost::default()
             .with_value(0, AnimatedProperty::Opacity, opacity_value(0.0))
             .with_value(1, AnimatedProperty::Opacity, opacity_value(1.0));
-        let ffi_host = host.ffi();
         let keyframes = [
             present(0.0, AnimatedProperty::Opacity),
             present(1.0, AnimatedProperty::Opacity),
         ];
-        let ffi_request = build_request(FfiVisualAnimationTargetKind::Opacity, 0);
-        let request = Request::with_keyframe_set(&ffi_request, &keyframe_set(&keyframes));
+        let base_request = build_request(FfiVisualAnimationTargetKind::Opacity, 0);
+        let request = base_request.with_keyframe_set(&keyframe_set(&keyframes));
         let mut state = CompositorAnimationEffectState::default();
 
-        let outcome = state.build(&request, &Host::new(&ffi_host), |_| Vec::new());
+        let outcome = state.build(&request, &host, |_| Vec::new());
         assert!(!outcome.built);
         assert!(outcome.missing_visual_context_node);
         assert!(!state.has_pending());
 
         let mut additive = keyframes.clone();
         additive[1].composite = CompositeOperationOrAuto::Add;
-        let ffi_request = build_request(FfiVisualAnimationTargetKind::Opacity, 0);
-        let request = Request::with_keyframe_set(&ffi_request, &keyframe_set(&additive));
-        assert!(!state.build(&request, &Host::new(&ffi_host), |_| vec![3]).built);
+        let base_request = build_request(FfiVisualAnimationTargetKind::Opacity, 0);
+        let request = base_request.with_keyframe_set(&keyframe_set(&additive));
+        assert!(!state.build(&request, &host, |_| vec![3]).built);
 
         let mut unsupported_easing = keyframes.clone();
         unsupported_easing[0].easing = KeyframeEasing::Value(retained(none()));
-        let ffi_request = build_request(FfiVisualAnimationTargetKind::Opacity, 0);
-        let request = Request::with_keyframe_set(&ffi_request, &keyframe_set(&unsupported_easing));
-        assert!(!state.build(&request, &Host::new(&ffi_host), |_| vec![3]).built);
+        let base_request = build_request(FfiVisualAnimationTargetKind::Opacity, 0);
+        let request = base_request.with_keyframe_set(&keyframe_set(&unsupported_easing));
+        assert!(!state.build(&request, &host, |_| vec![3]).built);
 
         // A keyframe without the property is left out; too few remain for an animation.
         let sparse = [
             present(0.0, AnimatedProperty::Opacity),
             keyframe(1.0, AnimatedProperty::Opacity, ValueState::Absent),
         ];
-        let ffi_request = build_request(FfiVisualAnimationTargetKind::Opacity, 0);
-        let request = Request::with_keyframe_set(&ffi_request, &keyframe_set(&sparse));
-        assert!(!state.build(&request, &Host::new(&ffi_host), |_| vec![3]).built);
+        let base_request = build_request(FfiVisualAnimationTargetKind::Opacity, 0);
+        let request = base_request.with_keyframe_set(&keyframe_set(&sparse));
+        assert!(!state.build(&request, &host, |_| vec![3]).built);
     }
 
     #[test]
@@ -1457,18 +1402,17 @@ mod tests {
             .with_underlying_value(AnimatedProperty::Opacity, opacity_value(0.25))
             .with_value(1, AnimatedProperty::Opacity, opacity_value(0.5))
             .with_underlying_value(AnimatedProperty::Opacity, opacity_value(0.25));
-        let ffi_host = host.ffi();
         let underlying = ValueState::UsesUnderlyingStyle;
         let keyframes = [
             keyframe(0.0, AnimatedProperty::Opacity, underlying),
             present(0.5, AnimatedProperty::Opacity),
             keyframe(1.0, AnimatedProperty::Opacity, underlying),
         ];
-        let ffi_request = build_request(FfiVisualAnimationTargetKind::Opacity, 0);
-        let request = Request::with_keyframe_set(&ffi_request, &keyframe_set(&keyframes));
+        let base_request = build_request(FfiVisualAnimationTargetKind::Opacity, 0);
+        let request = base_request.with_keyframe_set(&keyframe_set(&keyframes));
         let mut state = CompositorAnimationEffectState::default();
 
-        assert!(state.build(&request, &Host::new(&ffi_host), |_| vec![1]).built);
+        assert!(state.build(&request, &host, |_| vec![1]).built);
         let animation = pending_animation(&state, FfiVisualAnimationTargetKind::Opacity);
         assert_eq!(animation.keyframes[0].value, VisualAnimationValue::Opacity(0.25));
         assert_eq!(animation.keyframes[1].value, VisualAnimationValue::Opacity(0.5));
@@ -1530,19 +1474,18 @@ mod tests {
                     transformation(transform_function::ROTATE, vec![deg(180.0)]),
                 ]),
             );
-        let ffi_host = host.ffi();
         let keyframes = [
             present(0.0, AnimatedProperty::Transform),
             present(1.0, AnimatedProperty::Transform),
         ];
-        let ffi_request = build_request(
+        let base_request = build_request(
             FfiVisualAnimationTargetKind::Transform,
             TARGETED_TRANSFORM_PROPERTY_TRANSFORM,
         );
-        let request = Request::with_keyframe_set(&ffi_request, &keyframe_set(&keyframes));
+        let request = base_request.with_keyframe_set(&keyframe_set(&keyframes));
         let mut state = CompositorAnimationEffectState::default();
 
-        let outcome = state.build(&request, &Host::new(&ffi_host), |_| vec![1]);
+        let outcome = state.build(&request, &host, |_| vec![1]);
         assert!(outcome.built);
         assert!(outcome.only_translates_horizontally_is_known);
         assert!(!outcome.only_translates_horizontally);
@@ -1649,18 +1592,17 @@ mod tests {
             let host = TestHost::default()
                 .with_value(0, AnimatedProperty::Transform, value_list(vec![from]))
                 .with_value(1, AnimatedProperty::Transform, value_list(vec![to]));
-            let ffi_host = host.ffi();
             let keyframes = [
                 present(0.0, AnimatedProperty::Transform),
                 present(1.0, AnimatedProperty::Transform),
             ];
-            let ffi_request = build_request(
+            let base_request = build_request(
                 FfiVisualAnimationTargetKind::Transform,
                 TARGETED_TRANSFORM_PROPERTY_TRANSFORM,
             );
-            let request = Request::with_keyframe_set(&ffi_request, &keyframe_set(&keyframes));
+            let request = base_request.with_keyframe_set(&keyframe_set(&keyframes));
             let mut state = CompositorAnimationEffectState::default();
-            assert!(state.build(&request, &Host::new(&ffi_host), |_| vec![1]).built);
+            assert!(state.build(&request, &host, |_| vec![1]).built);
             pending_animation(&state, FfiVisualAnimationTargetKind::Transform)
                 .keyframes
                 .iter()
@@ -1773,19 +1715,18 @@ mod tests {
                 AnimatedProperty::Scale,
                 transformation(transform_function::SCALE, vec![number_value(3.0)]),
             );
-        let ffi_host = host.ffi();
 
         let keyframes = [
             present(0.0, AnimatedProperty::Transform),
             present(1.0, AnimatedProperty::Transform),
         ];
-        let ffi_request = build_request(
+        let base_request = build_request(
             FfiVisualAnimationTargetKind::Transform,
             TARGETED_TRANSFORM_PROPERTY_TRANSFORM,
         );
-        let request = Request::with_keyframe_set(&ffi_request, &keyframe_set(&keyframes));
+        let request = base_request.with_keyframe_set(&keyframe_set(&keyframes));
         let mut state = CompositorAnimationEffectState::default();
-        assert!(state.build(&request, &Host::new(&ffi_host), |_| vec![1]).built);
+        assert!(state.build(&request, &host, |_| vec![1]).built);
         let animation = pending_animation(&state, FfiVisualAnimationTargetKind::Transform);
         assert_eq!(
             animation.keyframes[0].value,
@@ -1803,13 +1744,13 @@ mod tests {
             keyframe(0.0, AnimatedProperty::Scale, ValueState::UsesUnderlyingStyle),
             present(1.0, AnimatedProperty::Scale),
         ];
-        let ffi_request = build_request(
+        let base_request = build_request(
             FfiVisualAnimationTargetKind::Transform,
             TARGETED_TRANSFORM_PROPERTY_SCALE,
         );
-        let request = Request::with_keyframe_set(&ffi_request, &keyframe_set(&keyframes));
+        let request = base_request.with_keyframe_set(&keyframe_set(&keyframes));
         let mut state = CompositorAnimationEffectState::default();
-        assert!(state.build(&request, &Host::new(&ffi_host), |_| vec![1]).built);
+        assert!(state.build(&request, &host, |_| vec![1]).built);
         let animation = pending_animation(&state, FfiVisualAnimationTargetKind::Transform);
         assert_eq!(
             animation.keyframes[0].value,
@@ -1840,30 +1781,29 @@ mod tests {
                     vec![px(50.0), px(3.0)],
                 )]),
             );
-        let ffi_host = host.ffi();
         let keyframes = [
             present(0.0, AnimatedProperty::Transform),
             present(1.0, AnimatedProperty::Transform),
         ];
-        let ffi_request = build_request(
+        let base_request = build_request(
             FfiVisualAnimationTargetKind::Transform,
             TARGETED_TRANSFORM_PROPERTY_TRANSFORM,
         );
-        let request = Request::with_keyframe_set(&ffi_request, &keyframe_set(&keyframes));
-        assert!(effect_only_translates_horizontally(&request, &Host::new(&ffi_host)));
-        assert!(effect_transform_preserves_axes(&request, &Host::new(&ffi_host)));
+        let request = base_request.with_keyframe_set(&keyframe_set(&keyframes));
+        assert!(effect_only_translates_horizontally(&request, &host));
+        assert!(effect_transform_preserves_axes(&request, &host));
 
         let mut state = CompositorAnimationEffectState::default();
-        let outcome = state.build(&request, &Host::new(&ffi_host), |_| vec![1]);
+        let outcome = state.build(&request, &host, |_| vec![1]);
         assert!(outcome.built);
         assert!(outcome.only_translates_horizontally);
 
-        let mut with_rotate = ffi_request;
+        let mut with_rotate = base_request.clone();
         with_rotate.targeted_transform_properties |= TARGETED_TRANSFORM_PROPERTY_ROTATE;
         with_rotate.targets_only_transform = false;
-        let request = Request::with_keyframe_set(&with_rotate, &keyframe_set(&keyframes));
-        assert!(!effect_only_translates_horizontally(&request, &Host::new(&ffi_host)));
-        assert!(!effect_transform_preserves_axes(&request, &Host::new(&ffi_host)));
+        let request = with_rotate.with_keyframe_set(&keyframe_set(&keyframes));
+        assert!(!effect_only_translates_horizontally(&request, &host));
+        assert!(!effect_transform_preserves_axes(&request, &host));
 
         let vertical = TestHost::default()
             .with_value(
@@ -1882,13 +1822,9 @@ mod tests {
                     vec![px(50.0), px(4.0)],
                 )]),
             );
-        let vertical_host = vertical.ffi();
-        let request = Request::with_keyframe_set(&ffi_request, &keyframe_set(&keyframes));
-        assert!(!effect_only_translates_horizontally(
-            &request,
-            &Host::new(&vertical_host)
-        ));
-        assert!(effect_transform_preserves_axes(&request, &Host::new(&vertical_host)));
+        let request = base_request.with_keyframe_set(&keyframe_set(&keyframes));
+        assert!(!effect_only_translates_horizontally(&request, &vertical));
+        assert!(effect_transform_preserves_axes(&request, &vertical));
     }
 
     #[test]
@@ -1909,15 +1845,14 @@ mod tests {
                     filter(FILTER_KIND_COLOR, ColorFilterType::Sepia as u8, percentage(50.0)),
                 ]),
             );
-        let ffi_host = host.ffi();
         let keyframes = [
             present(0.0, AnimatedProperty::Filter),
             present(1.0, AnimatedProperty::Filter),
         ];
-        let ffi_request = build_request(FfiVisualAnimationTargetKind::Filter, 0);
-        let request = Request::with_keyframe_set(&ffi_request, &keyframe_set(&keyframes));
+        let base_request = build_request(FfiVisualAnimationTargetKind::Filter, 0);
+        let request = base_request.with_keyframe_set(&keyframe_set(&keyframes));
         let mut state = CompositorAnimationEffectState::default();
-        assert!(state.build(&request, &Host::new(&ffi_host), |_| vec![2]).built);
+        assert!(state.build(&request, &host, |_| vec![2]).built);
         let animation = pending_animation(&state, FfiVisualAnimationTargetKind::Filter);
         assert_eq!(animation.keyframes[0].value, VisualAnimationValue::Filter(Vec::new()));
         let VisualAnimationValue::Filter(functions) = &animation.keyframes[1].value else {
@@ -1951,9 +1886,8 @@ mod tests {
                     shadow(Some(color_function(1)), 1.0, 2.0, None),
                 )]),
             );
-        let modern_host = modern.ffi();
         let mut state = CompositorAnimationEffectState::default();
-        assert!(!state.build(&request, &Host::new(&modern_host), |_| vec![2]).built);
+        assert!(!state.build(&request, &modern, |_| vec![2]).built);
     }
 
     #[test]
@@ -1966,15 +1900,14 @@ mod tests {
                     color_function(COLOR_SYNTAX_LEGACY),
                 )
                 .with_value(1, AnimatedProperty::BackgroundColor, value);
-            let ffi_host = host.ffi();
             let keyframes = [
                 present(0.0, AnimatedProperty::BackgroundColor),
                 present(1.0, AnimatedProperty::BackgroundColor),
             ];
-            let ffi_request = build_request(FfiVisualAnimationTargetKind::BackgroundColor, 0);
-            let request = Request::with_keyframe_set(&ffi_request, &keyframe_set(&keyframes));
+            let base_request = build_request(FfiVisualAnimationTargetKind::BackgroundColor, 0);
+            let request = base_request.with_keyframe_set(&keyframe_set(&keyframes));
             let mut state = CompositorAnimationEffectState::default();
-            let built = state.build(&request, &Host::new(&ffi_host), |_| vec![2]).built;
+            let built = state.build(&request, &host, |_| vec![2]).built;
             built.then(|| pending_animation(&state, FfiVisualAnimationTargetKind::BackgroundColor).clone())
         };
         let legacy = build(color_function(COLOR_SYNTAX_LEGACY)).expect("legacy colors are compositor driven");

@@ -14,7 +14,7 @@
 //! The entries that find the layout node of an element, a document or a row take the read the host began, and the
 //! reads of a node found so spend that read (see [`NodeRead`]).
 
-use super::node_data::{CompositorAnimationFrameKind, FfiNodeLink, NodeSlotId};
+use super::node_data::{FfiNodeLink, NodeSlotId};
 use super::row_reads::{RowIdentities, RowSnapshot};
 use crate::css::style::tree::StyleNodeID;
 use crate::painting::paint_read::{PaintRead, PaintSource};
@@ -74,15 +74,6 @@ pub extern "C" fn layout_row_link_shell(host: &DocumentHost, id: NodeSlotId, lin
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_row_generated_for(host: &DocumentHost, id: NodeSlotId) -> u8 {
     identities(host, node_read()).generated_for(id)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_has_compositor_animation_frame(
-    host: &DocumentHost,
-    id: NodeSlotId,
-    kind: CompositorAnimationFrameKind,
-) -> bool {
-    rows(host, node_read()).has_compositor_animation_frame(id, kind)
 }
 
 /// The style node of the row, or 0 for a row that is gone or carries none.

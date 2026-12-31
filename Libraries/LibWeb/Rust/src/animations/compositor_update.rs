@@ -5,11 +5,11 @@
  */
 
 //! Which animations of a document the compositor runs, which it replaces, and which are throttled, as a rendering
-//! update decides it, and the wakeups that keep the main thread's view of them current. The host answers what the
-//! layout, paint and observer state of the document says of their targets.
+//! update decides it, and the wakeups that keep the main thread's view of them current.
 
 use super::animated_style_updates::{self, animations_of};
 use super::animation::{AnimationCell, AnimationHandle};
+use super::animation_frame::{schedule_wakeup, set_observes_compositor_animations};
 use super::composite_order::composite_order;
 use super::document_animations::{DocumentAnimationSetKind, DocumentAnimations};
 use super::effect::{AnimationEffectCell, AnimationEffectId, CompositorAnimationStateAccess, EffectFlag, EffectHandle};
@@ -17,86 +17,81 @@ use super::ffi::element_tree_order;
 use super::host_effects::AnimationRoots;
 use super::host_timing::{FfiAnimationKind, FfiAnimationTimingState, FfiCompositorAnchorKind};
 use super::keyframes::{KeyframeSet, KeyframeValue};
+use super::rendering_trace::note_rendering_trace_event;
 use super::throttling::{
     can_skip_per_frame_animation_tick, can_skip_per_frame_style_update, is_held_in_skipped_contents,
 };
+use super::timeline_source::row_of;
 use super::timing::{AnimationEffectPhase, AnimationPlayState, TimeValueType};
 use crate::css::absolutize::{Absolutized, ElementFacts, absolutize_with_element_facts};
+use crate::css::color_resolution::EMPTY_INPUT;
+use crate::css::computed_color::for_style;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{keyword, overflow, positioning, transform_box, vector_effect};
-use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelSize};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels};
+use crate::css::custom_properties::CustomPropertyStore;
 use crate::css::property_metadata::property_id;
 use crate::css::selector::{PseudoElementType, pseudo_element_from_ffi};
-use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
+use crate::css::style::computed_style_read::computed_style_value_without_animations;
+use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
+use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::style_computer::style_environment_version_for_sharing;
+use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::transform_functions::multiply_transform_functions;
+use crate::dom::abstract_element::AbstractElement;
 use crate::dom::attributes::{HTML_NAMESPACE, SVG_NAMESPACE};
 use crate::dom::box_description::dom_node_of_row;
-use crate::dom::cssom_view::document_element;
-use crate::dom::element::as_element;
+use crate::dom::cssom_view::{ViewportAndPageFacts, document_element, viewport_and_page_facts};
+use crate::dom::element::{animation_style_generation, as_element};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::intersection_observation::{CompositorObservations, TransformObservationQuery};
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
-use crate::dom::rooted_nodes::with_rooted_node_list;
+use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::units_equal_ascii;
 use crate::fast_hash::{FastMap, FastSet};
 use crate::html::body::body_element;
-use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
+use crate::html::window_hooks::time_origin;
+use crate::layout::layout_changes::render_state_set_node_flag;
+use crate::layout::node_data::{CompositorAnimationFrameKind, NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts;
+use crate::layout::render_state_node_is_live;
 use crate::layout::row_reads::RowSnapshot;
+use crate::layout::set_node_needs_compositor_animation_frame;
+use crate::layout::shell_reads::read_arena;
+use crate::layout::tree_update_marks::{FfiBoxMarks, render_state_mark_row_box};
 use crate::painting::client_rects::bounding_client_rect;
 use crate::painting::css_filter;
-use crate::painting::ffi::background_color_can_be_compositor_animated;
-use crate::painting::ffi::committed_transform_reference_box;
+use crate::painting::ffi::{
+    background_color_can_be_compositor_animated, committed_transform_reference_box,
+    committed_transform_reference_box_size, publish_compositor_animations, render_state_has_paintable_row,
+};
 use crate::painting::host::{
-    FfiCompositorAnimationBuildOutcome, FfiCompositorAnimationHost, FfiCompositorAnimationRequest,
-    FfiCompositorAnimationTiming, FfiVisualAnimationTargetKind, TARGETED_TRANSFORM_PROPERTY_ROTATE,
+    CompositorAnimationBuildOutcome, FfiVisualAnimationTargetKind, TARGETED_TRANSFORM_PROPERTY_ROTATE,
     TARGETED_TRANSFORM_PROPERTY_SCALE, TARGETED_TRANSFORM_PROPERTY_TRANSFORM, TARGETED_TRANSFORM_PROPERTY_TRANSLATE,
 };
-use crate::painting::paint_read::{GeometryRead as _, PaintRead};
-use crate::painting::style_queries;
-use crate::painting::viewport_mapping::FfiViewportMapping;
-use crate::painting::visual_animation_builder::{
-    CompositorAnimationEffectState, Host, Request, effect_only_translates_horizontally, effect_transform_preserves_axes,
+use crate::painting::paint_changes::{
+    render_state_note_visual_context_style_change, render_state_visual_context_request_full_rebuild,
 };
+use crate::painting::paint_read::{GeometryRead as _, PaintRead};
+use crate::painting::paintable_geometry::committed_svg_additional_element_transform;
+use crate::painting::style_queries;
+use crate::painting::viewport_mapping::{FfiViewportMapping, viewport_mapping};
+use crate::painting::visual_animation_builder::{
+    CompositorAnimationEffectState, CompositorAnimationTiming, Request, ResolveKeyframeValues,
+    effect_only_translates_horizontally, effect_transform_preserves_axes,
+};
+use crate::painting::visual_context::dirty::VisualContextUpdateScope;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use libcompositing_rust::easing::Easing;
 use libgfx_rust::FloatMatrix4x4;
+use liburl_rust::url::ExcludeFragment;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::c_void;
-use std::ptr::NonNull;
 use std::sync::Arc;
-
-/// The target of an effect as the host's `DOM::AbstractElement`: the host's `DOM::Element`, and the host's
-/// `PseudoElement` where `has_pseudo_element`.
-#[repr(C)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct FfiCompositorTarget {
-    pub element: NonNull<c_void>,
-    pub has_pseudo_element: bool,
-    pub pseudo_element: u8,
-}
-
-/// A visual context node the host forces on a box for a compositor animation.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum FfiCompositorFrameKind {
-    EffectsLayer,
-    BackgroundColor,
-}
-
-/// What the host prepares a compositor animation of an effect for: the target kind, and the target and its box.
-/// `checked` asks the host to check that the compositor can run the animation for the box too.
-#[repr(C)]
-pub struct FfiCompositorAnimationPreparation {
-    pub target_kind: u8,
-    pub target: FfiCompositorTarget,
-    pub layout_node: NodeSlotId,
-    pub checked: bool,
-}
 
 /// What a paint-only effect animates, as far as proving its target offscreen goes.
 struct OffscreenPaintQuery {
@@ -110,7 +105,7 @@ struct OffscreenPaintQuery {
 
 /// A target of an in-effect transform animation, which an observation of a transformed subtree tells apart.
 struct TransformAnimationTarget {
-    element: NonNull<c_void>,
+    element: NodeRef,
     effect: AnimationEffectId,
 }
 
@@ -136,10 +131,8 @@ impl TransformObservationQuery for TransformObservation<'_, '_> {
             if transform_target.effect == self.effect {
                 return false;
             }
-            // SAFETY: The effect keeps its target alive.
-            let effect_target = unsafe { NodeRef::from_cell_unchecked(transform_target.element.cast()) };
-            is_shadow_including_inclusive_descendant_of(effect_target, animated_target)
-                && is_shadow_including_inclusive_descendant_of(observation_target, effect_target)
+            is_shadow_including_inclusive_descendant_of(transform_target.element, animated_target)
+                && is_shadow_including_inclusive_descendant_of(observation_target, transform_target.element)
         })
     }
 
@@ -153,49 +146,22 @@ impl TransformObservationQuery for TransformObservation<'_, '_> {
     }
 }
 
-crate::stage::main_thread_ffi_entries!();
-
-/// What the host answers and does for an update of a document's compositor animations, with `context`.
-#[repr(C)]
-pub struct FfiCompositorUpdateHost {
-    pub context: *mut c_void,
-    pub document_host: *const DocumentHost,
-    pub read: *const BegunRead,
-    /// The size of the document's viewport, and the mapping of its viewport, which the host keeps current.
-    pub viewport_size: FfiCssPixelSize,
-    pub viewport_mapping: *const FfiViewportMapping<'static>,
-    pub force_dark_applies: bool,
-    pub time_origin: f64,
-    pub layout_node: unsafe extern "C" fn(context: *mut c_void, target: FfiCompositorTarget) -> NodeSlotId,
-    /// Has the box retain content that its compositor animations may show, or stop retaining it.
-    pub set_retains_animated_content:
-        unsafe extern "C" fn(context: *mut c_void, layout_node: NodeSlotId, retains: bool),
-    /// Fills in what the host knows of the request and the host the keyframes' values resolve with, answering whether
-    /// the compositor can run the animation.
-    pub prepare_compositor_animation: unsafe extern "C" fn(
-        context: *mut c_void,
-        preparation: &FfiCompositorAnimationPreparation,
-        request: *mut c_void,
-        keyframe_host: *mut c_void,
-    ) -> bool,
-    /// Forces the node on the box where it has none yet, answering whether it did.
-    pub request_frame:
-        unsafe extern "C" fn(context: *mut c_void, layout_node: NodeSlotId, kind: FfiCompositorFrameKind) -> bool,
-    /// Stops forcing the node on the box, which an earlier pass kept.
-    pub release_frame:
-        unsafe extern "C" fn(context: *mut c_void, layout_node: NodeSlotId, kind: FfiCompositorFrameKind),
-    /// Maps the viewport again, through the visual contexts forcing a node changed.
-    pub refresh_viewport_mapping: unsafe extern "C" fn(context: *mut c_void),
+unsafe extern "C" {
+    /// Whether the navigable of the document darkens the colors it paints.
+    fn web_animation_force_dark_applies(document: &NodeCell) -> bool;
 }
 
-/// What an update of a document's compositor animations leaves the host to do.
-#[repr(C)]
+fn force_dark_applies(document: NodeRef) -> bool {
+    // SAFETY: The document is live.
+    unsafe { web_animation_force_dark_applies(document.cell()) }
+}
+
+/// What an update of a document's compositor animations leaves to do.
 #[derive(Default)]
-pub struct FfiCompositorUpdateOutcome {
-    pub has_observation_relevant_compositor_animation: bool,
-    pub requested_withdrawn_effect_sample: bool,
-    pub has_wakeup_delay: bool,
-    pub wakeup_delay: f64,
+struct UpdateOutcome {
+    has_observation_relevant_compositor_animation: bool,
+    requested_withdrawn_effect_sample: bool,
+    wakeup_delay: Option<f64>,
 }
 
 /// What a wakeup of the compositor animations of a document found.
@@ -206,79 +172,101 @@ pub(super) struct CompositorWakeupOutcome {
     pub(super) reached_compositor_active_start: bool,
 }
 
-/// What a keyframe value of `target` computes to for the compositor, which offloads an animation only where the value is
-/// what a sample on the main thread would compute: a value written as a token stream is substituted against the
-/// custom-property store the target holds now and the one it inherits from. Returns a retained style value, or null where
-/// the value does not compute.
-///
-/// # Safety
-///
-/// The call must be made on the document's thread. The target must name a live element that holds a style, each store must
-/// be null or live, and `declared_value` must be a live style value.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_resolve_compositor_keyframe_value(
-    host: &DocumentHost,
-    read: &BegunRead,
-    target: &FfiCompositorTarget,
-    custom_property_store: *const c_void,
-    inheritance_custom_property_store: *const c_void,
-    document_base_url: *const u8,
-    document_base_url_length: usize,
-    property_id: u16,
-    declared_value: *const c_void,
-) -> *const c_void {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, declared_value, document_base_url) = unsafe {
-        (
-            main_thread(host),
-            &*declared_value.cast::<StyleValueData>(),
-            ak::slice_from_raw_parts(document_base_url, document_base_url_length),
-        )
-    };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { NodeRef::from_cell(target.element.cast().as_ref(), &main_thread) };
-    let pseudo_kind = target.has_pseudo_element.then_some(target.pseudo_element);
-    let mut facts = ElementFacts::new(main_thread, host, read, element, pseudo_kind);
+/// What the keyframes of an effect give its target, for the compositor.
+struct KeyframeValuesOfTarget<'p, 'a> {
+    pass: &'p Pass<'a>,
+    target: AbstractElement,
+}
 
-    // SAFETY: The value is live, and the handle takes the reference.
-    let mut value = unsafe { RetainedStyleValueData::from_retained_pointer(retain_style_value(declared_value)) };
-    if matches!(value.data(), StyleValueData::Unresolved(_)) {
-        // Whether a `style()` query reads the sibling position is noted when the main thread samples the same value.
-        let style_query_references = std::cell::RefCell::new(None);
-        value = facts.with_engine(|engine, node| {
-            engine.substitute_keyframe_value(
-                node.expect("an element that holds a style has a style node"),
-                pseudo_kind,
-                custom_property_store,
-                inheritance_custom_property_store,
-                property_id,
-                &[],
-                &value,
-                &style_query_references,
-                // NB: The main thread drew the keys when it sampled the same value.
-                None,
-            )
-        });
+impl ResolveKeyframeValues for KeyframeValuesOfTarget<'_, '_> {
+    /// NB: Synthesized endpoints use the underlying style, just as main-thread keyframe sampling does.
+    fn underlying_value(&self, property_id: u16) -> Option<RetainedStyleValueData> {
+        let main_thread = self.pass.main_thread.borrow();
+        let style = self.target.installed_style(&main_thread)?;
+        computed_style_value_without_animations(style, property_id).map(RetainedStyleValueData::from_arc)
     }
-    if matches!(
-        value.data(),
-        StyleValueData::GuaranteedInvalid | StyleValueData::Unresolved(_) | StyleValueData::PendingSubstitution { .. }
-    ) {
-        return std::ptr::null();
-    }
-    // Absolutizing against the target's used color-scheme collapses light-dark() as computing the value would, so
-    // the color the builder resolves needs no length context.
-    let (length, color_scheme) = facts.length_resolution_context_and_color_scheme();
-    let absolutized = absolutize_with_element_facts(
-        value.data(),
-        &length,
-        Some(color_scheme),
-        document_base_url,
-        Some(&facts),
-    );
-    match absolutized {
-        Some(Absolutized::Changed(value)) => value.into_raw().cast(),
-        Some(Absolutized::Unchanged) | None => value.into_raw().cast(),
+
+    /// The compositor runs an animation only where the value is what a sample on the main thread would compute: a value
+    /// written as a token stream is substituted against the custom properties the target holds now and those it
+    /// inherits.
+    fn resolved_value(
+        &self,
+        property_id: u16,
+        declared_value: &RetainedStyleValueData,
+    ) -> Option<RetainedStyleValueData> {
+        note_rendering_trace_event("compositor keyframe values resolved");
+        let Pass {
+            document_host, read, ..
+        } = *self.pass;
+        let AbstractElement {
+            element,
+            pseudo_element,
+        } = self.target;
+        let mut main_thread = self.pass.main_thread.borrow_mut();
+
+        let mut value = declared_value.clone();
+        if matches!(value.data(), StyleValueData::Unresolved(_)) {
+            let custom_properties = self.target.custom_property_data(&main_thread);
+            let inherited_custom_properties = self
+                .target
+                .element_to_inherit_style_from(&main_thread)
+                .and_then(|parent| parent.custom_property_data(&main_thread));
+            let store = |store: &Option<Arc<CustomPropertyStore>>| store.as_ref().map_or(std::ptr::null(), Arc::as_ptr);
+            // Whether a `style()` query reads the sibling position is noted when the main thread samples the same
+            // value.
+            let style_query_references = RefCell::new(None);
+            let facts = ElementFacts::new(
+                main_thread.with_host(document_host),
+                document_host,
+                read,
+                element,
+                pseudo_element,
+            );
+            value = facts.with_engine(|engine, node| {
+                engine.substitute_keyframe_value(
+                    node.expect("an element that holds a style has a style node"),
+                    pseudo_element,
+                    store(&custom_properties).cast(),
+                    store(&inherited_custom_properties).cast(),
+                    property_id,
+                    &[],
+                    &value,
+                    &style_query_references,
+                    // NB: The main thread drew the keys when it sampled the same value.
+                    None,
+                )
+            });
+        }
+        if matches!(
+            value.data(),
+            StyleValueData::GuaranteedInvalid
+                | StyleValueData::Unresolved(_)
+                | StyleValueData::PendingSubstitution { .. }
+        ) {
+            return None;
+        }
+        // Absolutizing against the target's used color-scheme collapses light-dark() as computing the value would, so
+        // the color the builder resolves needs no length context.
+        let mut facts = ElementFacts::new(
+            main_thread.with_host(document_host),
+            document_host,
+            read,
+            element,
+            pseudo_element,
+        );
+        let (length, color_scheme) = facts.length_resolution_context_and_color_scheme();
+        let document = element.document();
+        let base_url = document.document_object().borrow_base_url();
+        match absolutize_with_element_facts(
+            value.data(),
+            &length,
+            Some(color_scheme),
+            base_url.serialize(ExcludeFragment::No).as_bytes(),
+            Some(&facts),
+        ) {
+            Some(Absolutized::Changed(value)) => Some(value),
+            Some(Absolutized::Unchanged) | None => Some(value),
+        }
     }
 }
 
@@ -320,7 +308,7 @@ fn minimum(delay: &mut Option<f64>, candidate: f64) {
 /// What the pass reads of an effect's record once.
 struct EffectFacts {
     id: AnimationEffectId,
-    target: Option<FfiCompositorTarget>,
+    target: Option<AbstractElement>,
     keyframes: Option<Arc<KeyframeSet>>,
     composite_is_replace: bool,
     may_run_on_the_compositor: bool,
@@ -331,13 +319,10 @@ impl EffectFacts {
         let record = effect.borrow();
         Self {
             id: record.id(),
-            target: record.target_element().map(|element| {
-                let pseudo_element = record.pseudo_element();
-                FfiCompositorTarget {
-                    element,
-                    has_pseudo_element: pseudo_element.is_some(),
-                    pseudo_element: pseudo_element.map_or(0, |pseudo_element| pseudo_element.kind),
-                }
+            target: record.target_element().map(|element| AbstractElement {
+                // SAFETY: The effect keeps its target alive.
+                element: unsafe { NodeRef::from_cell_unchecked(element.cast()) },
+                pseudo_element: record.pseudo_element().map(|pseudo_element| pseudo_element.kind),
             }),
             keyframes: record.keyframes().cloned(),
             composite_is_replace: record.composite() == crate::css::animation::FfiCompositeOperation::Replace,
@@ -428,12 +413,12 @@ struct Candidate {
     was_published: bool,
 }
 
-/// The compositor animation of `kind` of an effect for the box `layout_node` of `target` the pass asks the host to
-/// prepare, anchored at `timing_anchor` as the monotonic time and the local time there, where the host is `checked`
-/// it can run it.
+/// The compositor animation of `kind` of an effect for the box `layout_node` of `target`, anchored at `timing_anchor`
+/// as the monotonic time and the local time there. One that is `checked` is asked for only where the compositor can run
+/// it.
 #[derive(Clone, Copy)]
 struct CompositorAnimationAsk {
-    target: FfiCompositorTarget,
+    target: AbstractElement,
     layout_node: NodeSlotId,
     kind: FfiVisualAnimationTargetKind,
     checked: bool,
@@ -467,26 +452,32 @@ pub(crate) struct ForcedCompositorFrames {
 }
 
 impl ForcedCompositorFrames {
-    fn of_kind(&self, kind: FfiCompositorFrameKind) -> &ForcedFrames {
+    fn of_kind(&self, kind: CompositorAnimationFrameKind) -> &ForcedFrames {
         match kind {
-            FfiCompositorFrameKind::EffectsLayer => &self.effects_layers,
-            FfiCompositorFrameKind::BackgroundColor => &self.background_colors,
+            CompositorAnimationFrameKind::Opacity => &self.effects_layers,
+            CompositorAnimationFrameKind::BackgroundColor => &self.background_colors,
         }
     }
 
-    fn of_kind_mut(&mut self, kind: FfiCompositorFrameKind) -> &mut ForcedFrames {
+    fn of_kind_mut(&mut self, kind: CompositorAnimationFrameKind) -> &mut ForcedFrames {
         match kind {
-            FfiCompositorFrameKind::EffectsLayer => &mut self.effects_layers,
-            FfiCompositorFrameKind::BackgroundColor => &mut self.background_colors,
+            CompositorAnimationFrameKind::Opacity => &mut self.effects_layers,
+            CompositorAnimationFrameKind::BackgroundColor => &mut self.background_colors,
         }
     }
 }
 
-/// What a pass knows as it goes, which the host's queries read back through its callbacks.
+/// What a pass knows as it goes.
 struct Pass<'a> {
-    host: &'a FfiCompositorUpdateHost,
-    last_frame_timestamp: Option<f64>,
+    document: NodeRef,
     document_host: &'a DocumentHost,
+    viewport_size: CssPixelSize,
+    /// The mapping of the viewport, made again as a pass forces nodes.
+    viewport_mapping: FfiViewportMapping<'a>,
+    device_pixels_per_css_pixel: f32,
+    force_dark_applies: bool,
+    time_origin: f64,
+    last_frame_timestamp: Option<f64>,
     main_thread: RefCell<MainThread<'a>>,
     read: &'a BegunRead,
     frames_kept_by_last_pass: ForcedCompositorFrames,
@@ -494,8 +485,8 @@ struct Pass<'a> {
     /// The boxes of the targets, with whether each retained its content as the pass reached it.
     retained_content_before: FastMap<NodeSlotId, bool>,
     boxes_retaining_content: RefCell<FastSet<NodeSlotId>>,
-    competing_effects: Vec<(FfiCompositorTarget, CompetingEffects)>,
-    competing_index: HashMap<FfiCompositorTarget, usize>,
+    competing_effects: Vec<(AbstractElement, CompetingEffects)>,
+    competing_index: HashMap<AbstractElement, usize>,
     in_effect_transform_effects_by_layout_node: HashMap<NodeSlotId, Vec<(EffectHandle, AnimationHandle)>>,
     animated_transform_preserves_axes: RefCell<HashMap<AnimationEffectId, bool>>,
     observations: RefCell<CompositorObservations<'a>>,
@@ -523,32 +514,24 @@ fn has_retained_compositor_animations(effect: &AnimationEffectCell) -> bool {
 }
 
 impl Pass<'_> {
-    /// The element of `target`.
-    fn element(&self, target: FfiCompositorTarget) -> NodeRef {
-        // SAFETY: The effect keeps its target alive.
-        unsafe { NodeRef::from_cell_unchecked(target.element.cast()) }
-    }
-
     /// Whether an observer tracks the visibility of the element of `target` or of something in it.
-    fn visibility_is_observed(&self, target: FfiCompositorTarget) -> bool {
-        self.observations.borrow().visibility_is_observed(self.element(target))
+    fn visibility_is_observed(&self, target: AbstractElement) -> bool {
+        self.observations.borrow().visibility_is_observed(target.element)
     }
 
     /// Whether the clips of the ancestors of the box of the element of `target` keep its subtree outside the viewport,
     /// however its transform moves it.
-    fn transform_subtree_is_clipped_outside_viewport(&self, target: FfiCompositorTarget) -> bool {
+    fn transform_subtree_is_clipped_outside_viewport(&self, target: AbstractElement) -> bool {
         let viewport_bounds = CssPixelRect::new(
             CssPixels::from_raw(0),
             CssPixels::from_raw(0),
-            self.host.viewport_size.width,
-            self.host.viewport_size.height,
+            self.viewport_size.width,
+            self.viewport_size.height,
         );
-        // SAFETY: The host lends its viewport mapping for the pass.
-        let viewport_mapping = unsafe { &*self.host.viewport_mapping };
         CompositorObservations::transform_subtree_is_clipped_outside(
             &self.main_thread.borrow(),
-            viewport_mapping,
-            self.element(target),
+            &self.viewport_mapping,
+            target.element,
             viewport_bounds,
             None,
             None,
@@ -557,12 +540,13 @@ impl Pass<'_> {
 
     /// The box of `target`, where it is rendered: a box in the contents of an element that skips them is not.
     /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
-    fn layout_node(&self, target: FfiCompositorTarget) -> Option<NodeSlotId> {
-        // SAFETY: The host answers synchronously.
-        let slot = unsafe { (self.host.layout_node)(self.host.context, target) };
-        if slot == NodeSlotId::INVALID {
-            return None;
-        }
+    fn layout_node(&self, target: AbstractElement) -> Option<NodeSlotId> {
+        let slot = row_of(
+            &self.main_thread.borrow(),
+            self.document_host,
+            target.element,
+            target.pseudo_element,
+        )?;
         let rows = self.document_host.fresh_rows(self.read);
         let mut ancestor = rows.node(slot).map(|row| row.parent);
         while let Some(row) = ancestor.and_then(|ancestor| rows.node(ancestor)) {
@@ -576,7 +560,7 @@ impl Pass<'_> {
 
     /// Whether an element with content-visibility: auto is in the box of `target`, or is its element. Where it is decides
     /// whether it skips its contents, so rendering updates have to follow a transform that moves it.
-    fn moves_auto_content_visibility(&self, target: FfiCompositorTarget) -> bool {
+    fn moves_auto_content_visibility(&self, target: AbstractElement) -> bool {
         let boxes = self
             .document_host
             .host_tables()
@@ -606,51 +590,92 @@ impl Pass<'_> {
             .or_insert_with(|| rows.flags(layout_node) & NodeFlag::HasAnimatedOpacityOrTransform as u32 != 0);
     }
 
-    /// Forces the node on the box, which the host repaints, where it has none yet, answering whether it did.
-    fn request_frame(&self, layout_node: NodeSlotId, kind: FfiCompositorFrameKind) -> bool {
-        // SAFETY: The host answers synchronously.
-        unsafe { (self.host.request_frame)(self.host.context, layout_node, kind) }
+    /// Marks the box to paint again, and `marks` more, as of the next frame.
+    fn repaint(&self, layout_node: NodeSlotId, marks: FfiBoxMarks) {
+        if !render_state_has_paintable_row(self.document_host, layout_node) {
+            return;
+        }
+        let marks = FfiBoxMarks { repaint: true, ..marks };
+        render_state_mark_row_box(self.document_host, layout_node, marks);
+        request_document_repaint(
+            &mut self.main_thread.borrow_mut(),
+            self.document,
+            marks.display_list_invalidation(),
+        );
     }
 
-    fn keep_frame(&self, layout_node: NodeSlotId, kind: FfiCompositorFrameKind) {
+    /// Has the box retain content that its compositor animations may show, or stop retaining it.
+    fn set_retains_animated_content(&self, layout_node: NodeSlotId, retains: bool) {
+        let flag = NodeFlag::HasAnimatedOpacityOrTransform;
+        render_state_set_node_flag(self.document_host, layout_node, flag, retains);
+        let marks = FfiBoxMarks {
+            repaint_hit_testing: true,
+            ..Default::default()
+        };
+        self.repaint(layout_node, marks);
+    }
+
+    fn set_needs_frame(&self, layout_node: NodeSlotId, kind: CompositorAnimationFrameKind, needs_frame: bool) {
+        set_node_needs_compositor_animation_frame(self.document_host, layout_node, kind, needs_frame);
+        if render_state_has_paintable_row(self.document_host, layout_node) {
+            render_state_note_visual_context_style_change(self.document_host, layout_node, true);
+        }
+        self.repaint(layout_node, FfiBoxMarks::default());
+    }
+
+    /// Forces the node on the box where it has none yet, answering whether it did.
+    fn request_frame(&self, layout_node: NodeSlotId, kind: CompositorAnimationFrameKind) -> bool {
+        if self
+            .document_host
+            .fresh_rows(self.read)
+            .has_compositor_animation_frame(layout_node, kind)
+        {
+            return false;
+        }
+        self.set_needs_frame(layout_node, kind, true);
+        true
+    }
+
+    fn keep_frame(&self, layout_node: NodeSlotId, kind: CompositorAnimationFrameKind) {
         self.kept_frames.borrow_mut().of_kind_mut(kind).keep(layout_node);
     }
 
     /// Whether the last pass kept the node forced on the box, which this pass has not kept yet.
-    fn frame_is_stale(&self, layout_node: NodeSlotId, kind: FfiCompositorFrameKind) -> bool {
+    fn frame_is_stale(&self, layout_node: NodeSlotId, kind: CompositorAnimationFrameKind) -> bool {
         self.frames_kept_by_last_pass.of_kind(kind).contains(layout_node)
             && !self.kept_frames.borrow().of_kind(kind).contains(layout_node)
     }
 
-    /// Has the host take in what the pass decided of the boxes, and answers the frames it kept.
+    /// Has the boxes take in what the pass decided of them, and answers the frames it kept.
     fn finish(self) -> ForcedCompositorFrames {
         // Retention changes whether zero-opacity or singular-transform content is recorded. It is written once the
         // pass is complete, so an animation that stays on the compositor changes nothing.
-        let boxes_retaining_content = self.boxes_retaining_content.into_inner();
+        let boxes_retaining_content = self.boxes_retaining_content.take();
         for (&layout_node, &retained_before) in &self.retained_content_before {
             let retains = boxes_retaining_content.contains(&layout_node);
             if retains != retained_before {
-                // SAFETY: The host answers synchronously.
-                unsafe { (self.host.set_retains_animated_content)(self.host.context, layout_node, retains) };
+                self.set_retains_animated_content(layout_node, retains);
             }
         }
 
-        let kept_frames = self.kept_frames.into_inner();
+        let kept_frames = self.kept_frames.take();
         for kind in [
-            FfiCompositorFrameKind::EffectsLayer,
-            FfiCompositorFrameKind::BackgroundColor,
+            CompositorAnimationFrameKind::Opacity,
+            CompositorAnimationFrameKind::BackgroundColor,
         ] {
             for &layout_node in &self.frames_kept_by_last_pass.of_kind(kind).boxes {
-                if !kept_frames.of_kind(kind).contains(layout_node) {
-                    // SAFETY: The host answers synchronously.
-                    unsafe { (self.host.release_frame)(self.host.context, layout_node, kind) };
+                // NB: The box may be gone since the last pass.
+                if !kept_frames.of_kind(kind).contains(layout_node)
+                    && render_state_node_is_live(self.document_host, self.read, layout_node)
+                {
+                    self.set_needs_frame(layout_node, kind, false);
                 }
             }
         }
         kept_frames
     }
 
-    fn competing(&self, target: &FfiCompositorTarget) -> Option<&CompetingEffects> {
+    fn competing(&self, target: &AbstractElement) -> Option<&CompetingEffects> {
         self.competing_index
             .get(target)
             .map(|&index| &self.competing_effects[index].1)
@@ -663,84 +688,112 @@ impl Pass<'_> {
         composite_order(&a.borrow(), &b.borrow(), &mut element_tree_order()).is_lt()
     }
 
-    /// Prepares the request for a compositor animation of `kind` of the effect for the box `layout_node`, answering it
-    /// with the host its keyframes resolve with, where the host finds the compositor can run it.
-    fn prepare(
+    /// Whether the compositor can run a compositor animation of the box of `ask`, as far as its target and box go.
+    fn compositor_can_run(&self, ask: &CompositorAnimationAsk, facts: &EffectFacts) -> bool {
+        let element = ask.target.element;
+        let is_svg_target = as_element(&self.main_thread.borrow(), element)
+            .namespace()
+            .is_some_and(|value| units_equal_ascii(value.units(), SVG_NAMESPACE));
+        // NB: The compositor has no animations for the documents of SVG images.
+        if is_svg_target
+            && (ask.kind == FfiVisualAnimationTargetKind::BackgroundColor
+                || element.document().document_core().is_decoded_svg())
+        {
+            return false;
+        }
+        render_state_has_paintable_row(self.document_host, ask.layout_node)
+            && (ask.kind != FfiVisualAnimationTargetKind::Transform
+                || self.compositor_can_run_transform_of(
+                    element,
+                    is_svg_target,
+                    ask.layout_node,
+                    facts.targeted_transform_properties(),
+                ))
+    }
+
+    /// Runs `run` with the request for the compositor animation that `ask` is of, and what its keyframes give its
+    /// target, where the compositor can run it.
+    fn with_request<T>(
         &self,
         effect: &AnimationEffectCell,
         animation: &AnimationCell,
         facts: &EffectFacts,
         ask: CompositorAnimationAsk,
-        default_easing: &Easing,
-    ) -> Option<(FfiCompositorAnimationRequest, FfiCompositorAnimationHost)> {
+        default_easing: Easing,
+        run: impl FnOnce(&Request, &dyn ResolveKeyframeValues) -> T,
+    ) -> Option<T> {
+        if ask.checked && !self.compositor_can_run(&ask, facts) {
+            return None;
+        }
         let CompositorAnimationAsk {
             target,
             layout_node,
             kind,
-            checked,
             timing_anchor,
+            ..
         } = ask;
-        let effect_timing = effect.borrow().timing();
-        let mut request = FfiCompositorAnimationRequest {
-            target_kind: kind,
-            layout_node,
-            target_inherited_ui_values: std::ptr::null(),
-            target_inherited_text_values: std::ptr::null(),
-            timing: FfiCompositorAnimationTiming {
+        let (style, target_style_generation) = {
+            let mut main_thread = self.main_thread.borrow_mut();
+            (
+                target.held_style(&main_thread),
+                animation_style_generation(&mut main_thread, target.element),
+            )
+        };
+        let mut reference_box = (0.0, 0.0);
+        let mut additional_translation = (0.0, 0.0);
+        if kind == FfiVisualAnimationTargetKind::Transform {
+            let size = self
+                .document_host
+                .read_rows(self.read, false, |rows| {
+                    committed_transform_reference_box_size(rows, layout_node)
+                })
+                .unwrap_or_default();
+            reference_box = (size.width.to_float(), size.height.to_float());
+            if let Some(transform) = read_arena(self.document_host, self.read, layout_node, |arena, layout_node| {
+                committed_svg_additional_element_transform(arena, layout_node)
+            }) {
+                additional_translation = (transform.e, transform.f);
+            }
+        }
+        let timing = {
+            let effect = effect.borrow();
+            CompositorAnimationTiming {
                 monotonic_time_at_anchor_ns: (timing_anchor.0 * 1_000_000.0) as i64,
                 local_time_at_anchor_ms: timing_anchor.1,
-                playback_rate: animation.borrow().playback().effective_playback_rate(),
-                effect: effect_timing,
-                easing: default_easing.descriptor(),
-            },
-            keyframe_set: facts
-                .keyframes
+                playback_rate: animation.borrow().playback().playback_rate,
+                effect: effect.timing(),
+                easing: effect.timing_function().easing(),
+            }
+        };
+        let request = Request {
+            target_kind: kind,
+            target_colors: style
                 .as_ref()
-                .map_or(std::ptr::null(), |keyframes| Arc::as_ptr(keyframes).cast()),
+                .map_or(EMPTY_INPUT, |style| for_style(style.computed_values())),
+            timing,
+            keyframe_set: facts.keyframes.clone(),
             effect_composite_is_replace: facts.composite_is_replace,
-            default_easing: default_easing.descriptor(),
-            target_style_generation: 0,
-            style_environment_version: 0,
-            reference_box_width: 0.0,
-            reference_box_height: 0.0,
-            device_pixels_per_css_pixel: 1.0,
+            default_easing,
+            target_style_generation,
+            style_environment_version: style_environment_version_for_sharing(target.element.document()),
+            reference_box,
+            additional_translation,
+            device_pixels_per_css_pixel: self.device_pixels_per_css_pixel,
             targeted_transform_properties: facts.targeted_transform_properties(),
             targets_only_transform: facts.properties() == [property_id::TRANSFORM] && !facts.has_custom_properties(),
         };
-        if checked
-            && kind == FfiVisualAnimationTargetKind::Transform
-            && !self.compositor_can_run_transform_of(target, layout_node, request.targeted_transform_properties)
-        {
-            return None;
-        }
-        let mut keyframe_host = std::mem::MaybeUninit::<FfiCompositorAnimationHost>::uninit();
-        let preparation = FfiCompositorAnimationPreparation {
-            target_kind: kind as u8,
-            target,
-            layout_node,
-            checked,
-        };
-        // SAFETY: The host answers synchronously, and fills in the keyframe host where it answers true.
-        unsafe {
-            (self.host.prepare_compositor_animation)(
-                self.host.context,
-                &preparation,
-                std::ptr::from_mut(&mut request).cast(),
-                keyframe_host.as_mut_ptr().cast(),
-            )
-            .then(|| (request, keyframe_host.assume_init()))
-        }
+        Some(run(&request, &KeyframeValuesOfTarget { pass: self, target }))
     }
 
     /// Builds the compositor animation of `kind` for the effect, which it keeps pending, where the compositor can run
     /// it.
-    fn build(&self, candidate: &Candidate, kind: FfiVisualAnimationTargetKind) -> FfiCompositorAnimationBuildOutcome {
+    fn build(&self, candidate: &Candidate, kind: FfiVisualAnimationTargetKind) -> CompositorAnimationBuildOutcome {
         let effect = &candidate.effect;
         let animation = &candidate.animation;
         let facts = &candidate.facts;
         let state = &candidate.timing;
         if state.compositor_anchor == FfiCompositorAnchorKind::None || !facts.has_target_properties() {
-            return FfiCompositorAnimationBuildOutcome::default();
+            return CompositorAnimationBuildOutcome::default();
         }
         let targets_kind = match kind {
             FfiVisualAnimationTargetKind::Opacity => facts.targets(property_id::OPACITY),
@@ -749,57 +802,53 @@ impl Pass<'_> {
             FfiVisualAnimationTargetKind::Transform => facts.targets_transform(),
         };
         if !targets_kind || !facts.may_run_on_the_compositor {
-            return FfiCompositorAnimationBuildOutcome::default();
+            return CompositorAnimationBuildOutcome::default();
         }
         let Some(target) = facts.target else {
-            return FfiCompositorAnimationBuildOutcome::default();
+            return CompositorAnimationBuildOutcome::default();
         };
         let monotonic_time_at_anchor = if state.compositor_anchor == FfiCompositorAnchorKind::OriginRelativeTime {
-            state.compositor_anchor_origin_relative_time + self.host.time_origin
+            state.compositor_anchor_origin_relative_time + self.time_origin
         } else if let Some(last_frame_timestamp) = self.last_frame_timestamp {
-            last_frame_timestamp + self.host.time_origin
+            last_frame_timestamp + self.time_origin
         } else {
-            return FfiCompositorAnimationBuildOutcome::default();
+            return CompositorAnimationBuildOutcome::default();
         };
         let Some(layout_node) = self.layout_node(target) else {
-            return FfiCompositorAnimationBuildOutcome::default();
+            return CompositorAnimationBuildOutcome::default();
         };
         if facts
             .keyframes
             .as_ref()
             .is_none_or(|keyframes| keyframes.keyframes().len() < 2)
         {
-            return FfiCompositorAnimationBuildOutcome::default();
+            return CompositorAnimationBuildOutcome::default();
         }
-        let default_easing = default_easing_of(animation, state);
-        let Some((request, keyframe_host)) = self.prepare(
-            effect,
-            animation,
-            facts,
-            CompositorAnimationAsk {
-                target,
-                layout_node,
-                kind,
-                checked: true,
-                timing_anchor: (monotonic_time_at_anchor, state.compositor_anchor_local_time),
-            },
-            &default_easing,
-        ) else {
-            return FfiCompositorAnimationBuildOutcome::default();
+        let ask = CompositorAnimationAsk {
+            target,
+            layout_node,
+            kind,
+            checked: true,
+            timing_anchor: (monotonic_time_at_anchor, state.compositor_anchor_local_time),
         };
-        let state = state_of(effect);
-        // SAFETY: The effect keeps its state for as long as it lives, the document host is live for the pass, and the
-        //         request and the keyframe host live for the call.
-        unsafe {
-            crate::painting::ffi::build_compositor_animation_effect(
-                &mut *state,
-                self.document_host,
-                request,
-                effect,
-                animation,
-                &keyframe_host,
-            )
-        }
+        let default_easing = default_easing_of(animation, state);
+        self.with_request(effect, animation, facts, ask, default_easing, |request, values| {
+            let state = state_of(effect);
+            let node_indices = |kind| {
+                read_arena(
+                    self.document_host,
+                    self.read,
+                    (layout_node, kind),
+                    |arena, (layout_node, kind)| {
+                        let tree = arena.paint_state().visual_context.tree.clone();
+                        arena.paintable_visual_animation_target_indices(layout_node, tree.as_deref(), kind)
+                    },
+                )
+            };
+            // SAFETY: The effect keeps its state for as long as it lives.
+            unsafe { &mut *state }.build(request, values, node_indices)
+        })
+        .unwrap_or_default()
     }
 
     /// Answers `question` of the transform keyframes of the effect for the box `layout_node`.
@@ -808,7 +857,7 @@ impl Pass<'_> {
         effect: &EffectHandle,
         facts: &EffectFacts,
         layout_node: NodeSlotId,
-        question: fn(&Request, &Host) -> bool,
+        question: fn(&Request, &dyn ResolveKeyframeValues) -> bool,
     ) -> bool {
         let Some(animation) = effect.borrow().associated_animation() else {
             return false;
@@ -820,25 +869,16 @@ impl Pass<'_> {
             return false;
         }
         let state = animation.borrow().timing_state(None);
-        let default_easing = default_easing_of(&animation, &state);
-        let Some((request, keyframe_host)) = self.prepare(
-            effect,
-            &animation,
-            facts,
-            CompositorAnimationAsk {
-                target,
-                layout_node,
-                kind: FfiVisualAnimationTargetKind::Transform,
-                checked: false,
-                timing_anchor: (0.0, 0.0),
-            },
-            &default_easing,
-        ) else {
-            return false;
+        let ask = CompositorAnimationAsk {
+            target,
+            layout_node,
+            kind: FfiVisualAnimationTargetKind::Transform,
+            checked: false,
+            timing_anchor: (0.0, 0.0),
         };
-        // SAFETY: The request lives for the call.
-        let request = unsafe { Request::new(&request) };
-        question(&request, &Host::new(&keyframe_host))
+        let default_easing = default_easing_of(&animation, &state);
+        self.with_request(effect, &animation, facts, ask, default_easing, question)
+            .unwrap_or_default()
     }
 
     fn animated_transform_preserves_axes(&self, effect: &EffectHandle, layout_node: NodeSlotId) -> bool {
@@ -860,7 +900,7 @@ impl Pass<'_> {
     }
 
     /// Whether a paint-only effect cannot show, as its target is offscreen.
-    fn paint_only_effect_is_offscreen(&self, facts: &EffectFacts, target: FfiCompositorTarget) -> bool {
+    fn paint_only_effect_is_offscreen(&self, facts: &EffectFacts, target: AbstractElement) -> bool {
         // NB: Only properties whose changes are confined to painting are eligible. In particular, color can
         //     affect SVG stroke geometry, and transforms can affect layout. Filters require an ancestor clip.
         if facts.has_custom_properties() {
@@ -911,21 +951,17 @@ impl Pass<'_> {
         self.paint_is_offscreen(target, &query)
     }
 
-    /// Whether the compositor can run an animation of the transform of `target`, whose box is `layout_node`, that
+    /// Whether the compositor can run an animation of the transform of `element`, whose box is `layout_node`, that
     /// targets the transform properties `targeted`.
     fn compositor_can_run_transform_of(
         &self,
-        target: FfiCompositorTarget,
+        element: NodeRef,
+        is_svg_target: bool,
         layout_node: NodeSlotId,
         targeted: u8,
     ) -> bool {
         let mut main_thread = self.main_thread.borrow_mut();
-        // SAFETY: The target of an effect is a live element.
-        let element = unsafe { NodeRef::from_cell(target.element.cast().as_ref(), &main_thread) };
         let document = element.document();
-        let is_svg_target = as_element(&main_thread, element)
-            .namespace()
-            .is_some_and(|value| units_equal_ascii(value.units(), SVG_NAMESPACE));
         let snapshot = self.document_host.fresh_rows(self.read);
         self.document_host.read_rows(self.read, false, |rows| {
             let Some(style) = rows.node_style_if_live(layout_node) else {
@@ -990,18 +1026,13 @@ impl Pass<'_> {
         animated_target: NodeRef,
         observation_root: NodeRef,
     ) -> bool {
-        let target = FfiCompositorTarget {
-            element: NonNull::from(animated_target.cell()).cast(),
-            has_pseudo_element: false,
-            pseudo_element: 0,
-        };
-        let Some(layout_node) = self.layout_node(target) else {
+        let Some(layout_node) = self.layout_node(AbstractElement::of_element(animated_target)) else {
             return true;
         };
-        // NB: Asking whether the transform animations of a box keep its axes in place can call into the host, so the
+        // NB: Asking whether the transform animations of a box keep its axes in place can take the main thread, so the
         //     boxes up to the observation root are read first.
         let ancestors = {
-            let main_thread = self.main_thread.borrow_mut();
+            let main_thread = self.main_thread.borrow();
             let document = animated_target.document();
             let snapshot = self.document_host.fresh_rows(self.read);
             self.document_host.read_rows(self.read, false, |rows| {
@@ -1048,28 +1079,22 @@ impl Pass<'_> {
         let Some(element) = element.filter(|element| element.is_element()) else {
             return false;
         };
-        let target = FfiCompositorTarget {
-            element: NonNull::from(element.cell()).cast(),
-            has_pseudo_element: false,
-            pseudo_element: 0,
-        };
-        self.competing(&target)
+        self.competing(&AbstractElement::of_element(element))
             .is_some_and(|effects| effects.filter.winner.is_some())
     }
 
     /// Whether the paint of `target` that an effect animates as `query` says is offscreen, so the effect cannot show.
-    fn paint_is_offscreen(&self, target: FfiCompositorTarget, query: &OffscreenPaintQuery) -> bool {
-        if target.has_pseudo_element
-            && !matches!(
-                pseudo_element_from_ffi(target.pseudo_element),
+    fn paint_is_offscreen(&self, target: AbstractElement, query: &OffscreenPaintQuery) -> bool {
+        if target.pseudo_element.is_some_and(|pseudo_element| {
+            !matches!(
+                pseudo_element_from_ffi(pseudo_element),
                 PseudoElementType::Before | PseudoElementType::After
             )
-        {
+        }) {
             return false;
         }
-        let main_thread = self.main_thread.borrow_mut();
-        // SAFETY: The target of an effect is a live element.
-        let element = unsafe { NodeRef::from_cell(target.element.cast().as_ref(), &main_thread) };
+        let main_thread = self.main_thread.borrow();
+        let element = target.element;
         let document = element.document();
         let namespace_is = |namespace| {
             as_element(&main_thread, element)
@@ -1153,10 +1178,8 @@ impl Pass<'_> {
                 }
             }
 
-            let viewport_bounds =
-                CssPixelRect::from_location_and_size(CssPixelPoint::default(), self.host.viewport_size.into());
-            // SAFETY: The host keeps the mapping live for the pass.
-            let viewport_mapping = unsafe { &*self.host.viewport_mapping }.resolve();
+            let viewport_bounds = CssPixelRect::from_location_and_size(CssPixelPoint::default(), self.viewport_size);
+            let viewport_mapping = self.viewport_mapping.resolve();
             let bounds_in_viewport = |slot| bounding_client_rect(rows, slot, &viewport_mapping.mapping());
             let mut containing_blocks = FastSet::default();
             let mut container = rows.node_containing_block_if_live(layout_node);
@@ -1367,66 +1390,93 @@ fn candidates_of(
         .collect()
 }
 
-/// https://www.w3.org/TR/web-animations-1/#animation-composite-order
-/// Updates which of the associated animations of `document` the compositor runs, replaces or throttles, through `host`.
-///
-/// # Safety
-/// `host` must hold live callbacks, a live document host and a live read of its render state for the call.
-/// The intersection observers of the document are `intersection_observers`, the cell the document holds for them, or
-/// null where it has none, which `collect_intersection_observers` hands over.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_document_update_compositor_animations(
-    document: EntryNode<'_>,
-    host: &FfiCompositorUpdateHost,
-    intersection_observers: *mut c_void,
-    collect_intersection_observers: Option<unsafe extern "C" fn(observers: *mut c_void, collector: *mut c_void)>,
-) -> FfiCompositorUpdateOutcome {
-    let (_, document) = document.enter();
-    // SAFETY: Guaranteed by the caller.
-    let document_host = unsafe { &*host.document_host };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_rooted_node_list(|nodes| {
-            let observations = CompositorObservations::collect(
-                &mut main_thread(document_host),
-                nodes,
-                intersection_observers,
-                collect_intersection_observers,
-            );
+/// Updates which of the associated animations of `document` the compositor runs, replaces or throttles, and publishes
+/// the ones it runs with the visual context tree.
+pub(crate) fn update_compositor_animations(main_thread: &mut MainThread<'_>, document: NodeRef, read: &BegunRead) {
+    let document_host = layout_node_arena_host(document, true).expect("a document makes its host where it has none");
+    let outcome = loop {
+        let outcome = with_rooted_nodes(main_thread, |main_thread, nodes| {
+            let observations = CompositorObservations::collect(main_thread, nodes, document);
             AnimationRoots::scope(|roots| {
-                update_compositor_animations(animations_of(document), host, observations, roots)
+                select_compositor_animations(main_thread, document, document_host, read, observations, roots)
             })
-        })
+        });
+        // SAFETY: The document is live, and the borrow ends here.
+        let animations = unsafe { &mut *animations_of(document) };
+        if std::mem::take(&mut animations.force_visual_context_tree_rebuild_on_next_update_for_testing) {
+            render_state_visual_context_request_full_rebuild(document_host, VisualContextUpdateScope::FreshTree);
+            request_document_repaint(main_thread, document, DisplayListInvalidation::No);
+        }
+        // A descriptor must target the tree it is published with. The selection pass above can force
+        // or release animation-only visual context nodes, so redo it after applying those updates.
+        let is_of_current_tree = !document_host.paint_preparation().visual_contexts_need_update.get();
+        publish_compositor_animations(main_thread, document_host, read, is_of_current_tree);
+        if is_of_current_tree {
+            break outcome;
+        }
+    };
+
+    if let Some(delay) = outcome.wakeup_delay {
+        schedule_wakeup(document, delay);
+    }
+    set_observes_compositor_animations(document, outcome.has_observation_relevant_compositor_animation);
+    if outcome.requested_withdrawn_effect_sample {
+        note_rendering_trace_event("animation frame pump request");
     }
 }
 
-/// See [`animations_document_update_compositor_animations`], with the intersection observers of the document.
-///
-/// # Safety
-///
-/// As for [`animations_document_update_compositor_animations`].
-unsafe fn update_compositor_animations<'a>(
-    animations: *mut DocumentAnimations,
-    host: &'a FfiCompositorUpdateHost,
+#[unsafe(no_mangle)]
+pub extern "C" fn animations_document_update_compositor_animations(document: EntryNode<'_>, read: &BegunRead) {
+    let (mut main_thread, document) = document.enter();
+    update_compositor_animations(&mut main_thread, document, read);
+}
+
+/// Decides how the compositor handles each of the associated animations of `document`, which keep the ones it runs
+/// pending with `document_host`.
+fn select_compositor_animations<'a>(
+    main_thread: &'a mut MainThread<'_>,
+    document: NodeRef,
+    document_host: &'a DocumentHost,
+    read: &'a BegunRead,
     observations: CompositorObservations<'a>,
     roots: AnimationRoots<'_>,
-) -> FfiCompositorUpdateOutcome {
-    let call = |function: unsafe extern "C" fn(*mut c_void)| {
-        // SAFETY: The host answers synchronously.
-        unsafe { function(host.context) }
+) -> UpdateOutcome {
+    let ViewportAndPageFacts {
+        viewport_width,
+        viewport_height,
+        device_pixels_per_css_pixel,
+        ..
+    } = viewport_and_page_facts(document);
+    let device_pixels_per_css_pixel = device_pixels_per_css_pixel as f32;
+    let animations = animations_of(document);
+    let map_viewport = |main_thread: &MainThread<'_>| {
+        if document.cpp_flags().is_rendered() {
+            viewport_mapping(main_thread, document_host, read, device_pixels_per_css_pixel)
+        } else {
+            FfiViewportMapping::default()
+        }
     };
-    // SAFETY: Guaranteed by the caller.
-    let document_host = unsafe { &*host.document_host };
+    let viewport_mapping = map_viewport(main_thread);
+    document_host.begin_compositor_animation_update();
     let mut pass = Pass {
-        host,
-        // SAFETY: Guaranteed by the caller.
-        last_frame_timestamp: unsafe { &*animations }.last_frame_timestamp,
+        document,
         document_host,
-        // SAFETY: Guaranteed by the caller.
-        main_thread: RefCell::new(unsafe { main_thread(document_host) }),
-        // SAFETY: Guaranteed by the caller.
-        read: unsafe { &*host.read },
-        // SAFETY: Guaranteed by the caller.
+        viewport_size: CssPixelSize::new(
+            CssPixels::from_raw(viewport_width),
+            CssPixels::from_raw(viewport_height),
+        ),
+        viewport_mapping,
+        device_pixels_per_css_pixel,
+        // Force-dark resolves colors when the display list is recorded, on the main thread. A compositor-driven
+        // background color is sampled at play time instead, and would paint as authored. While force-dark applies,
+        // background-color animations stay on the main thread, where every tick re-records the darkened color.
+        force_dark_applies: force_dark_applies(document),
+        time_origin: time_origin(main_thread, document),
+        // SAFETY: The document is live, and the borrow ends here.
+        last_frame_timestamp: unsafe { &*animations }.last_frame_timestamp,
+        main_thread: RefCell::new(main_thread.with_host(document_host)),
+        read,
+        // SAFETY: As above.
         frames_kept_by_last_pass: std::mem::take(unsafe { &mut (*animations).forced_compositor_frames }),
         kept_frames: RefCell::default(),
         retained_content_before: FastMap::default(),
@@ -1439,7 +1489,7 @@ unsafe fn update_compositor_animations<'a>(
     };
     let mut candidates = Vec::new();
     let mut transform_targets = Vec::new();
-    // SAFETY: Guaranteed by the caller, and the borrow ends before any sample is asked for.
+    // SAFETY: The document is live, and the borrow ends before any sample is asked for.
     let alive_candidates = candidates_of(unsafe { &mut *animations }, Some(roots));
     for (animation, effect) in alive_candidates {
         let facts = EffectFacts::of(&effect);
@@ -1603,22 +1653,21 @@ unsafe fn update_compositor_animations<'a>(
         let Some(layout_node) = pass.layout_node(target) else {
             continue;
         };
-        let already_forced_effects_layer = pass.frame_is_stale(layout_node, FfiCompositorFrameKind::EffectsLayer);
+        let already_forced_effects_layer = pass.frame_is_stale(layout_node, CompositorAnimationFrameKind::Opacity);
         if !missing_visual_context_node && !already_forced_effects_layer {
             continue;
         }
-        if missing_visual_context_node && pass.request_frame(layout_node, FfiCompositorFrameKind::EffectsLayer) {
+        if missing_visual_context_node && pass.request_frame(layout_node, CompositorAnimationFrameKind::Opacity) {
             forced_opacity_effects_layer = true;
         }
-        pass.keep_frame(layout_node, FfiCompositorFrameKind::EffectsLayer);
+        pass.keep_frame(layout_node, CompositorAnimationFrameKind::Opacity);
     }
     if forced_opacity_effects_layer {
-        call(host.refresh_viewport_mapping);
+        pass.viewport_mapping = map_viewport(&pass.main_thread.borrow());
     }
 
-    let mut outcome = FfiCompositorUpdateOutcome::default();
-    let mut wakeup_delay = None;
-    // SAFETY: Guaranteed by the caller, and the borrow ends here.
+    let mut outcome = UpdateOutcome::default();
+    // SAFETY: The document is live, and the borrow ends here.
     let style_updates = unsafe { &*animations }.style_updates.clone();
     let mut only_translates_horizontally_cache: HashMap<AnimationEffectId, bool> = HashMap::new();
     for candidate in &mut candidates {
@@ -1637,7 +1686,7 @@ unsafe fn update_compositor_animations<'a>(
             &pass,
             candidate,
             &transform_targets,
-            &mut wakeup_delay,
+            &mut outcome.wakeup_delay,
             &mut only_translates_horizontally_cache,
         );
 
@@ -1670,12 +1719,8 @@ unsafe fn update_compositor_animations<'a>(
             style_updates.has_throttled.set(true);
         }
     }
-    if let Some(delay) = wakeup_delay {
-        outcome.has_wakeup_delay = true;
-        outcome.wakeup_delay = delay;
-    }
     let kept_frames = pass.finish();
-    // SAFETY: Guaranteed by the caller.
+    // SAFETY: The document is live.
     unsafe { (*animations).forced_compositor_frames = kept_frames };
     outcome
 }
@@ -1689,7 +1734,6 @@ fn update_candidate(
     wakeup_delay: &mut Option<f64>,
     only_translates_horizontally_cache: &mut HashMap<AnimationEffectId, bool>,
 ) -> bool {
-    let host = pass.host;
     let effect = &candidate.effect;
     let facts = &candidate.facts;
     let Some(target) = facts.target else {
@@ -1751,7 +1795,7 @@ fn update_candidate(
     let mut background_color_animation_was_built = false;
     if selected_for_background_color
         && let Some(layout_node) = pass.layout_node(target)
-        && !host.force_dark_applies
+        && !pass.force_dark_applies
         && background_color_can_be_compositor_animated(pass.document_host, pass.read, layout_node)
     {
         let build = pass.build(candidate, FfiVisualAnimationTargetKind::BackgroundColor);
@@ -1759,7 +1803,7 @@ fn update_candidate(
         if build.built || build.missing_visual_context_node {
             background_color_layout_node = Some(layout_node);
             if build.missing_visual_context_node {
-                pass.request_frame(layout_node, FfiCompositorFrameKind::BackgroundColor);
+                pass.request_frame(layout_node, CompositorAnimationFrameKind::BackgroundColor);
             }
         }
     }
@@ -1774,7 +1818,7 @@ fn update_candidate(
         if build.built || build.missing_visual_context_node {
             filter_layout_node = Some(layout_node);
             if build.missing_visual_context_node {
-                pass.request_frame(layout_node, FfiCompositorFrameKind::EffectsLayer);
+                pass.request_frame(layout_node, CompositorAnimationFrameKind::Opacity);
             }
         }
     }
@@ -1796,10 +1840,10 @@ fn update_candidate(
     }
     let background_color_was_handed_off = !selected_for_background_color || background_color_animation_was_built;
     if let Some(layout_node) = background_color_layout_node {
-        pass.keep_frame(layout_node, FfiCompositorFrameKind::BackgroundColor);
+        pass.keep_frame(layout_node, CompositorAnimationFrameKind::BackgroundColor);
     }
     if let Some(layout_node) = filter_layout_node {
-        pass.keep_frame(layout_node, FfiCompositorFrameKind::EffectsLayer);
+        pass.keep_frame(layout_node, CompositorAnimationFrameKind::Opacity);
     }
     let filter_was_handed_off = !selected_for_filter || filter_animation_was_built;
     let mut transform_was_handed_off = !selected_for_transform;
@@ -1831,15 +1875,13 @@ fn update_candidate(
             only_translates_horizontally,
             transform_targets,
         };
-        // SAFETY: The host lends its viewport mapping for the pass.
-        let viewport_mapping = unsafe { &*host.viewport_mapping };
         transform_affects_observation = pass
             .observations
             .borrow_mut()
             .transform_affects_intersection_observation(
                 &pass.main_thread,
-                viewport_mapping,
-                pass.element(target),
+                &pass.viewport_mapping,
+                target.element,
                 &query,
                 &mut requires_main_thread_observation_sampling,
             );
@@ -1978,4 +2020,14 @@ pub(super) unsafe fn service_compositor_animation_wakeup(
     }
     outcome.next_wakeup_delay = next_wakeup_delay;
     outcome
+}
+
+#[cfg(test)]
+mod ffi_test_stubs {
+    use super::*;
+
+    #[unsafe(no_mangle)]
+    extern "C" fn web_animation_force_dark_applies(_document: &NodeCell) -> bool {
+        unreachable!("the tests update no document's animations")
+    }
 }

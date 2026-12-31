@@ -20,7 +20,7 @@ use std::sync::Arc;
 /// The pseudo-element that names none, for the host.
 pub(crate) const NO_PSEUDO_ELEMENT: u8 = u8::MAX;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct AbstractElement {
     pub(crate) element: NodeRef,
     pub(crate) pseudo_element: Option<u8>,

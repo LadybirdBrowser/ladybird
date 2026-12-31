@@ -144,6 +144,12 @@ pub(crate) fn is_same_origin_with_top_level_origin(main_thread: &mut MainThread<
     document.document_core().origin.get().is_same_origin(top_level_origin)
 }
 
+/// The time origin of the relevant settings object of `document`.
+pub(crate) fn time_origin(main_thread: &mut MainThread<'_>, document: NodeRef) -> f64 {
+    let window = relevant_window_of(main_thread, document);
+    (hooks(main_thread).time_origin)(window.cell())
+}
+
 fn relevant_window_of(main_thread: &mut MainThread<'_>, node: NodeRef) -> EventTargetRef {
     relevant_window(main_thread, node.into()).expect("the relevant global object of the node is a Window")
 }

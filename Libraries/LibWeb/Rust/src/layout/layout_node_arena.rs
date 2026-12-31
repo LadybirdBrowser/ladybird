@@ -8358,8 +8358,7 @@ pub(crate) struct NodeAllocation {
     pub(crate) slot: NodeSlotId,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_node_needs_compositor_animation_frame(
+pub(crate) fn set_node_needs_compositor_animation_frame(
     host: &DocumentHost,
     id: NodeSlotId,
     kind: super::node_data::CompositorAnimationFrameKind,

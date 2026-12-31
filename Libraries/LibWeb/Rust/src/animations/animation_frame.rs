@@ -36,11 +36,20 @@ use crate::svg::animation::update_animation_references;
 
 unsafe extern "C" {
     fn web_animation_schedule_wakeup(document: &NodeCell, delay_ms: f64);
+    /// Has the document ask for a frame again and again, or stop asking for them.
+    fn web_animation_set_observes_compositor_animations(document: &NodeCell, observes: bool);
 }
 
 pub(super) fn schedule_wakeup(document: NodeRef, delay_ms: f64) {
     // SAFETY: The document is live.
     unsafe { web_animation_schedule_wakeup(document.cell(), delay_ms) };
+}
+
+/// Has `document` update its rendering now and then while the compositor runs an animation that changes what
+/// intersection observers see.
+pub(super) fn set_observes_compositor_animations(document: NodeRef, observes: bool) {
+    // SAFETY: The document is live.
+    unsafe { web_animation_set_observes_compositor_animations(document.cell(), observes) };
 }
 
 fn pump_animation_frame(document: NodeRef) {
@@ -177,6 +186,11 @@ mod ffi_test_stubs {
 
     #[unsafe(no_mangle)]
     extern "C" fn web_animation_schedule_wakeup(_document: &NodeCell, _delay_ms: f64) {
+        unreachable!("the tests update no document's animations")
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn web_animation_set_observes_compositor_animations(_document: &NodeCell, _observes: bool) {
         unreachable!("the tests update no document's animations")
     }
 }

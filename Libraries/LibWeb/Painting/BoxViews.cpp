@@ -200,13 +200,6 @@ Layout::RustFFI::FfiCaretPaint resolve_document_caret_paint(Layout::BegunRead co
     return caret_paint;
 }
 
-CSSPixelRect transform_reference_box(Layout::Node const& node)
-{
-    CSSPixelRect rect;
-    Layout::RustFFI::render_state_paintable_transform_reference_box(node.document_host(), committed_row_slot(node), &rect);
-    return rect;
-}
-
 Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const& document)
 {
     if (!document.has_committed_viewport_box())

@@ -13,7 +13,9 @@ use crate::dom::entry_node::EntryHost;
 use crate::painting::host::FfiCaretAt;
 use crate::painting::host::FfiVisualContextTreeInputs;
 use crate::painting::paint_passes::{PassEffect, run as run_paint_pass};
+use crate::painting::viewport_mapping::{FfiViewportMapping, viewport_mapping};
 use crate::painting::visual_context::SpatialNodeTransforms;
+use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!();
 
@@ -487,25 +489,32 @@ pub(crate) fn update_visual_viewport_transform(
         .set(true);
 }
 
-/// Starts an update pass of the compositor animations of `host`'s document, with none published.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_begin_compositor_animation_update(host: &crate::render_state::DocumentHost) {
-    host.begin_compositor_animation_update();
-}
-
-/// Ends the current update pass of the compositor animations of `host`'s document, and gives the visual context tree,
-/// prepared up to date, what its effects published where `publish_pending`, or none.
+/// See [`viewport_mapping`], which this leaves in `out`.
 ///
 /// # Safety
 ///
 /// `host` must be a live document host, on its document's thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_publish_compositor_animations(
+pub unsafe extern "C" fn render_state_viewport_mapping<'a>(
+    host: &'a crate::render_state::DocumentHost,
+    read: &crate::render_state::BegunRead,
+    device_pixels_per_css_pixel: f32,
+    out: &mut FfiViewportMapping<'a>,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread(host) };
+    *out = viewport_mapping(&main_thread, host, read, device_pixels_per_css_pixel);
+}
+
+/// Ends the current update pass of the compositor animations of `host`'s document, and gives the visual context tree,
+/// prepared up to date, what its effects published where `publish_pending`, or none.
+pub(crate) fn publish_compositor_animations(
+    _: &MainThread<'_>,
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
     publish_pending: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
+    // SAFETY: The main thread token proves that the call is made on the thread of `host`'s document.
     unsafe { prepare_paint_properties(host, read) };
     let mut animations = host.take_compositor_animations();
     if !publish_pending {
