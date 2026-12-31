@@ -2132,6 +2132,9 @@ pub struct RuntimeInfo {
     pub map_iterator_next: Option<CellId>,
     pub set_iterator_next: Option<CellId>,
     pub string_iterator_next: Option<CellId>,
+    /// The boxed @@iterator symbol and the function at that key on
+    /// %String.prototype%, protected by string_iteration_watchpoint_set.
+    pub string_iterator_method: Option<(u64, CellId)>,
     /// The watchpoint set of the realm of the compiled code that stays valid
     /// while its array iterators have no `return` method, if it was valid.
     /// Code that depends on it must list it in
@@ -2142,8 +2145,8 @@ pub struct RuntimeInfo {
     /// The watchpoint set of the realm of the compiled code that stays valid
     /// while strings are iterated with its builtin iterators, if they were
     /// (see `strings_are_iterated_with_builtin_iterators()` in the
-    /// runtime), and only if a `GetIterator` instruction of the snapshot got
-    /// String iterators. Code that depends on it must list it in
+    /// runtime), and only if the snapshot saw string iteration or calls of
+    /// the builtin. Code that depends on it must list it in
     /// `CompiledCode::embedded_cells`.
     pub string_iteration_watchpoint_set: Option<CellId>,
     /// Likewise while Maps, Sets and their iterators are iterated with its

@@ -464,6 +464,7 @@ pub fn runtime_info(
         map_iterator_next: None,
         set_iterator_next: None,
         string_iterator_next: None,
+        string_iterator_method: None,
         array_iterator_return_watchpoint_set: None,
         string_iterator_return_watchpoint_set: None,
         string_iteration_watchpoint_set: None,

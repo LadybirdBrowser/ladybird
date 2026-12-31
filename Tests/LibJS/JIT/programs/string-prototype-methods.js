@@ -790,3 +790,29 @@ for (let i = 0; i < 512; ++i) {
 if (lengthAfterStrings(customizedLength) !== 7 || lengthReads !== 1) throw new Error("observable length");
 if (lengthAfterStrings([0]) !== 2 || lengthAfterStrings(new String("😀")) !== 3) throw new Error("object length");
 if (lengthAfterStrings("xy") !== 3) throw new Error("string length after objects");
+
+function bySymbol(text, key) {
+    return text[key]();
+}
+for (let i = 0; i < 512; ++i) {
+    if (bySymbol("abc", Symbol.iterator).next().value !== "a") throw new Error("builtin string iterator");
+}
+const otherSymbol = Symbol("iterator");
+const savedStringIterator = String.prototype[Symbol.iterator];
+try {
+    String.prototype[otherSymbol] = () => 42;
+    if (bySymbol("abc", otherSymbol) !== 42) throw new Error("other symbol");
+    let getterCalls = 0;
+    const source = {
+        get [Symbol.iterator]() {
+            ++getterCalls;
+            return () => 123;
+        },
+    };
+    if (bySymbol(source, Symbol.iterator) !== 123 || getterCalls !== 1) throw new Error("other receiver");
+    String.prototype[Symbol.iterator] = () => 456;
+    if (bySymbol("abc", Symbol.iterator) !== 456) throw new Error("changed symbol method");
+} finally {
+    String.prototype[Symbol.iterator] = savedStringIterator;
+    delete String.prototype[otherSymbol];
+}
