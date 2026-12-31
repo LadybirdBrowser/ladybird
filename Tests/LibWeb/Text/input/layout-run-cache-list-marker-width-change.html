@@ -183,7 +183,7 @@
                 `,
             },
             {
-                name: "markers whose percentage text-indent resolves against the list item re-run after a list width change",
+                name: "markers of list items with a percentage text-indent and block children reuse their runs after a list width change",
                 mutate: () => {
                     indentedBlocks.style.width = "300px";
                 },
@@ -198,17 +198,11 @@
                           BlockContainer<OL>#inside REUSE IN-FLOW SUBTREE
                           BlockContainer<OL>#blocks REUSE IN-FLOW SUBTREE
                           BlockContainer<OL>#indentedInline REUSE IN-FLOW SUBTREE
-                          ListItemMarkerBox(anonymous) MEASURE max-content inline (cache=miss) FROM ITEMS
-                          ListItemMarkerBox(anonymous)/block RUN (cache=miss)
+                          ListItemMarkerBox(anonymous) MEASURE max-content inline (cache=hit)
+                          ListItemMarkerBox(anonymous)/block REUSE SUBTREE
                 `,
                 check: equal => {
-                    const [unindentedMarkerInlineSize] = JSON.parse(markerInlineSizes(blocks));
-                    const textIndentOfThe300pxListItem = 30;
-                    equal(
-                        markerInlineSizes(indentedBlocks),
-                        JSON.stringify([unindentedMarkerInlineSize + textIndentOfThe300pxListItem]),
-                        "indented marker inline size"
-                    );
+                    equal(markerInlineSizes(indentedBlocks), markerInlineSizes(blocks), "marker inline size");
                 },
             },
             {

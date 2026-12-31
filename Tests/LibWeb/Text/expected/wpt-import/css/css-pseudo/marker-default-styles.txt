@@ -1,0 +1,37 @@
+Harness status: OK
+
+Found 32 tests
+
+32 Pass
+Pass	Computed value of 'unicode-bidi' for outside symbol
+Pass	Computed value of 'font-variant-numeric' for outside symbol
+Pass	Computed value of 'text-transform' for outside symbol
+Pass	Computed value of 'text-indent' for outside symbol
+Pass	Computed value of 'unicode-bidi' for outside decimal
+Pass	Computed value of 'font-variant-numeric' for outside decimal
+Pass	Computed value of 'text-transform' for outside decimal
+Pass	Computed value of 'text-indent' for outside decimal
+Pass	Computed value of 'unicode-bidi' for outside string
+Pass	Computed value of 'font-variant-numeric' for outside string
+Pass	Computed value of 'text-transform' for outside string
+Pass	Computed value of 'text-indent' for outside string
+Pass	Computed value of 'unicode-bidi' for outside marker
+Pass	Computed value of 'font-variant-numeric' for outside marker
+Pass	Computed value of 'text-transform' for outside marker
+Pass	Computed value of 'text-indent' for outside marker
+Pass	Computed value of 'unicode-bidi' for inside symbol
+Pass	Computed value of 'font-variant-numeric' for inside symbol
+Pass	Computed value of 'text-transform' for inside symbol
+Pass	Computed value of 'text-indent' for inside symbol
+Pass	Computed value of 'unicode-bidi' for inside decimal
+Pass	Computed value of 'font-variant-numeric' for inside decimal
+Pass	Computed value of 'text-transform' for inside decimal
+Pass	Computed value of 'text-indent' for inside decimal
+Pass	Computed value of 'unicode-bidi' for inside string
+Pass	Computed value of 'font-variant-numeric' for inside string
+Pass	Computed value of 'text-transform' for inside string
+Pass	Computed value of 'text-indent' for inside string
+Pass	Computed value of 'unicode-bidi' for inside marker
+Pass	Computed value of 'font-variant-numeric' for inside marker
+Pass	Computed value of 'text-transform' for inside marker
+Pass	Computed value of 'text-indent' for inside marker

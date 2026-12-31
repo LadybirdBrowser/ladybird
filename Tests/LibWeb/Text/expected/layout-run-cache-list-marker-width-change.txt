@@ -5,6 +5,6 @@ PASS: RTL markers reuse their runs and move with the list's inline start (work +
 PASS: inside markers reuse their runs after a list width change (work)
 PASS: markers of list items with block children reuse their runs after a list width change (work)
 PASS: markers of list items with a percentage text-indent and inline content reuse their runs after a list width change (work)
-PASS: markers whose percentage text-indent resolves against the list item re-run after a list width change (work + checks)
+PASS: markers of list items with a percentage text-indent and block children reuse their runs after a list width change (work + checks)
 PASS: a counter change re-runs the markers (work + checks)
 PASS: a list-style-type change re-runs the marker (work)
