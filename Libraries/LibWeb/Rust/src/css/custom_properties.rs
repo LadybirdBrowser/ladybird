@@ -3967,6 +3967,16 @@ fn replace_attr_function(
             );
         }
     };
+    // https://drafts.csswg.org/css-values-5/#attr-notation
+    // Unless otherwise specified, the case-sensitivity/matching rules of <attr-name> are identical to attribute
+    // selectors (and thus might depend on the host language).
+    // https://html.spec.whatwg.org/multipage/semantics-other.html#case-sensitivity-of-selectors
+    // NB: An HTML element in an HTML document is asked for the lowercase name, so an attribute with an uppercase letter
+    //     in its name is never found.
+    let attribute_name = match context.attribute_names_are_ascii_case_insensitive {
+        true => attribute_name.into_iter().map(ascii_lowercase).collect(),
+        false => attribute_name,
+    };
     let syntax_was_omitted = matches!(syntax, AttrSyntax::Omitted);
     // https://drafts.csswg.org/css-values-5/#guarded
     // NB: An attr() of an attribute whose value is being substituted is a cycle whatever its type, also where its value
@@ -3977,16 +3987,9 @@ fn replace_attr_function(
     {
         return TokenResolution::Cyclic;
     }
-    let attribute_value = context.attributes.and_then(|attributes| {
-        attributes.get(&attribute_name).or_else(|| {
-            context.attribute_names_are_ascii_case_insensitive.then(|| {
-                attributes
-                    .iter()
-                    .find(|(name, _)| name.eq_ignore_ascii_case_utf16(&attribute_name))
-                    .map(|(_, value)| value)
-            })?
-        })
-    });
+    let attribute_value = context
+        .attributes
+        .and_then(|attributes| attributes.get(&attribute_name));
     let Some(attribute_value) = attribute_value else {
         return attr_fallback(
             store,
