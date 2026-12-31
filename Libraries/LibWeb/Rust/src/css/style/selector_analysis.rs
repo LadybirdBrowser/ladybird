@@ -95,19 +95,24 @@ pub(crate) fn never_matches(compound: &CompoundRef<'_>) -> bool {
 /// Whether a compound can match the featureless host of the tree its rule is in: one of its
 /// simple selectors names the host or the scoping root, and every other one may match the host.
 fn names_the_host(compound: &CompoundRef<'_>) -> bool {
-    let names = |simple: &SimpleSelector<'_>| {
-        mentions(simple, &|simple| match simple {
-            SimpleSelector::PseudoClass(pseudo_class) => {
-                matches!(
-                    pseudo_class.pseudo_class,
-                    PseudoClassType::Host | PseudoClassType::HostContext | PseudoClassType::Scope
-                )
-            }
-            SimpleSelector::Nesting(Nesting::Root | Nesting::Scope) => true,
-            _ => false,
-        })
-    };
-    compound.simple_selectors.iter().any(|simple| names(&simple))
+    compound
+        .simple_selectors
+        .iter()
+        .any(|simple| simple_names_the_host(&simple))
+}
+
+/// Whether `simple`, or a simple selector of a list it takes, names the host or the scoping root.
+pub(super) fn simple_names_the_host(simple: &SimpleSelector<'_>) -> bool {
+    mentions(simple, &|simple| match simple {
+        SimpleSelector::PseudoClass(pseudo_class) => {
+            matches!(
+                pseudo_class.pseudo_class,
+                PseudoClassType::Host | PseudoClassType::HostContext | PseudoClassType::Scope
+            )
+        }
+        SimpleSelector::Nesting(Nesting::Root | Nesting::Scope) => true,
+        _ => false,
+    })
 }
 
 /// Whether a selector can tell apart two elements that agree on the style sharing key: their tag,
