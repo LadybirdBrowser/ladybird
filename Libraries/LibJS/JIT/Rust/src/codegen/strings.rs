@@ -523,9 +523,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.emit_string_code_unit(string, index, output);
     }
 
-    /// Advance a String iterator over a Latin-1 character without calling
+    /// Advance a String iterator over a cached character without calling
     /// out of the loop. Leave the receiver and its position intact until
-    /// we know we can return the character from the VM table.
+    /// we know we can return the character.
     pub(super) fn emit_string_iterator_step(&mut self, node: NodeId, helper: u64) {
         let layout = self.runtime.layout;
         let fallback = self.masm.new_label();
@@ -561,8 +561,21 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(readable);
         let unit = iterator;
         self.emit_string_code_unit(string, position, unit);
-        self.masm.branch32_imm(Condition::AboveOrEqual, unit, 256, fallback);
+        let advance = self.masm.new_label();
+        if layout.fly_string_cache != 0 {
+            let latin1 = self.masm.new_label();
+            self.masm.branch32_imm(Condition::Below, unit, 256, latin1);
+            // NB: A lead surrogate may start a two-unit character.
+            self.masm.and32_imm(string, unit, 0xfc00);
+            self.masm.branch32_imm(Condition::Equal, string, 0xd800, fallback);
+            self.emit_cached_wide_character(node, unit, string, fallback, advance);
+            self.masm.bind(latin1);
+        } else {
+            self.masm.branch32_imm(Condition::AboveOrEqual, unit, 256, fallback);
+        }
+        self.load_single_character_string(unit, self.output(node));
 
+        self.masm.bind(advance);
         let iterator = string;
         self.emit_unbox_cell(iterator, receiver);
         self.masm.add32_imm(position, position, 1);
@@ -570,13 +583,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             &StoreAddress::without_cells(Address::new(iterator, layout.string_iterator_position as i32)),
             position,
         );
-        self.load_single_character_string(unit, self.output(node));
         self.masm.jump(done);
 
         self.masm.bind(fallback);
         self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
         self.masm.call_absolute(helper);
         self.masm.bind(done);
+    }
+
+    /// Look up the inline word for a non-Latin-1 code unit in the same
+    /// cache as short concatenations. Like AK's Utf16String::from_short_wide,
+    /// leave a padding byte between the tag and the aligned code unit.
+    fn emit_cached_wide_character(&mut self, node: NodeId, unit: Gpr, temp: Gpr, miss: Label, hit: Label) {
+        let tag = ak::SHORT_STRING_FLAG | ak::SHORT_UTF16_FLAG | (1 << ak::SHORT_STRING_LENGTH_SHIFT);
+        self.masm.shl32_imm(unit, unit, 16);
+        self.masm.or32_imm(unit, unit, tag as u32);
+        self.emit_cached_fly_string(node, [unit, temp, self.pinned.scratch], miss, hit);
     }
 
     /// `SingleCharacterString`: the VM's string of a Latin-1 code unit.
