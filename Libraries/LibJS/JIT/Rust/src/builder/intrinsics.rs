@@ -17,6 +17,8 @@ use super::inlining::InlineValue;
 use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
+use crate::bytecode::SlotKind;
+use crate::code::Dependency;
 use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::ir::BinaryOp;
@@ -34,6 +36,7 @@ use crate::snapshot::Forwarding;
 use crate::snapshot::HelperOperand;
 use crate::snapshot::HelperResult;
 use crate::snapshot::Intrinsic;
+use crate::snapshot::PrimitiveReceiver;
 use crate::snapshot::call_feedback_flags;
 use crate::snapshot::keyed_feedback_bits;
 use crate::snapshot::value_feedback;
@@ -79,6 +82,15 @@ impl StringCharacter {
             StringCharacter::At => Builtin::StringPrototypeAt,
         }
     }
+}
+
+/// A string and its index, with negative indices of at() made relative
+/// to the end. The bounds check still depends on the operation.
+pub(super) struct StringPosition {
+    string: NodeId,
+    address: NodeId,
+    length: NodeId,
+    index: NodeId,
 }
 
 /// How many values `try_build_array_push()` appends inline at most.
@@ -621,18 +633,109 @@ impl<'a> GraphBuilder<'a, '_> {
             .call_feedback(call_feedback)
             .and_then(|feedback| feedback.monomorphic_builtin(builtin))
             .is_some_and(|target| self.graph.constant_value(callee) == Some(self.boxed_object(target)));
+        let code_unit = if is_builtin && matches!(character, StringCharacter::At | StringCharacter::String) {
+            self.following_code_unit_read(dst)?
+        } else {
+            None
+        };
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         // An in-bounds charCodeAt or codePointAt on a string returns an int32 without running user code.
         // Keep that knowledge through character scans until this call site needs the fallback.
-        if is_builtin && matches!(character, StringCharacter::CodeUnit | StringCharacter::CodePoint) {
+        if code_unit.is_some()
+            || (is_builtin && matches!(character, StringCharacter::CodeUnit | StringCharacter::CodePoint))
+        {
             self.exit_instead_of_slow_path(&mut slow_paths);
         }
         if !is_builtin {
             self.branch_to_slow_path(&mut slow_paths, BranchCondition::Builtin(builtin), &[callee], true);
         }
         let index = self.string_character_index(&mut slow_paths, index);
-        let result = self.string_character(&mut slow_paths, string, index, Some(character));
-        self.finish(slow_paths, result, dst)
+        let position = self.string_position(&mut slow_paths, string, index, Some(character));
+        let method = if code_unit.is_some() {
+            StringCharacter::CodeUnit
+        } else {
+            character
+        };
+        let result = self.checked_string_character(&mut slow_paths, position, Some(method));
+        self.finish(slow_paths, result, code_unit.unwrap_or(dst))
+    }
+
+    /// A single code unit immediately read back with charCodeAt(0) or
+    /// codePointAt(0) needs no intermediate string, even for a surrogate.
+    /// Guard the lookup with the same prototype watchpoint as GetById.
+    /// All failures, including out-of-bounds indices, must exit at the
+    /// original character access before any user code can run.
+    pub(super) fn following_code_unit_read(&mut self, character: Operand) -> Result<Option<Operand>, CompileFailure> {
+        let index = self.function.instruction_index;
+        let Some(block) = self.function.cfg.block_for_pc(self.function.pc) else {
+            return Ok(None);
+        };
+        let end = self.function.cfg.blocks[block].instructions.end;
+        let [read, call, ..] = &self.function.instructions[index + 1..end] else {
+            return Ok(None);
+        };
+        let Instruction::GetById {
+            base,
+            dst: method,
+            cache,
+            ..
+        } = read.instruction
+        else {
+            return Ok(None);
+        };
+        let Instruction::Call {
+            call_feedback,
+            dst,
+            callee,
+            this_value,
+            arguments,
+            ..
+        } = call.instruction
+        else {
+            return Ok(None);
+        };
+        if base != character
+            || this_value != character
+            || method == character
+            || callee != method
+            || !self.instruction_has_run(read)
+            || !self.instruction_has_run(call)
+            || !self.may_speculate(ExitKind::SlowPath)
+        {
+            return Ok(None);
+        }
+        let Some(property) = self.snapshot[self.function.executable.property_caches]
+            .get(cache as usize)
+            .and_then(|entry| entry.primitive_method)
+        else {
+            return Ok(None);
+        };
+        let Some(feedback) = self.call_feedback(call_feedback) else {
+            return Ok(None);
+        };
+        if property.receiver != PrimitiveReceiver::String
+            || ![Builtin::StringPrototypeCharCodeAt, Builtin::StringPrototypeCodePointAt]
+                .iter()
+                .any(|&builtin| feedback.monomorphic_builtin(builtin) == Some(property.method))
+            || !self.consumed_by_read(character, index + 2, dst)
+            || !self.consumed_by_read(method, index + 2, dst)
+        {
+            return Ok(None);
+        }
+        match arguments {
+            [] => {}
+            [argument] if matches!(self.function.layout.slot_kind(*argument), SlotKind::Constant(_)) => {
+                let position = self.read(*argument)?;
+                if self.graph.constant_value(position) != Some(value::int32(0)) {
+                    return Ok(None);
+                }
+            }
+            _ => return Ok(None),
+        }
+        self.embed(property.watchpoint);
+        self.assume(Dependency::WatchpointSetValid(property.watchpoint));
+        self.function.skipped_instructions = 2;
+        Ok(Some(dst))
     }
 
     /// ToIntegerOrInfinity converts both null and undefined to zero.
@@ -772,15 +875,18 @@ impl<'a> GraphBuilder<'a, '_> {
     /// The string and its length are known. Check the index against
     /// that length before reading from flat storage or asking the helper
     /// to follow the pieces of a deferred string.
-    fn checked_string_character(
+    pub(super) fn checked_string_character(
         &mut self,
         slow_paths: &mut SlowPaths<'a>,
-        string: NodeId,
-        address: NodeId,
-        length: NodeId,
-        index: NodeId,
+        position: StringPosition,
         method: Option<StringCharacter>,
     ) -> NodeId {
+        let StringPosition {
+            string,
+            address,
+            length,
+            index,
+        } = position;
         let index = self.string_index(slow_paths, index, length, method);
         let (unit, intrinsic) = if method == Some(StringCharacter::CodePoint) {
             let point = self.emit(Op::LoadStringCodePoint, &[address, index, length], Some(Repr::Int32));
@@ -817,16 +923,15 @@ impl<'a> GraphBuilder<'a, '_> {
         }
     }
 
-    /// The result at `index`, a `Repr::Int32`, of the tagged `string`,
-    /// for a String method or a keyed read. A negative index counts from
-    /// the end only for String.prototype.at.
-    pub(super) fn string_character(
+    /// Prepare a string and int32 index for a character method or a
+    /// keyed read. Only String.prototype.at counts from the end.
+    pub(super) fn string_position(
         &mut self,
         slow_paths: &mut SlowPaths<'a>,
         string: NodeId,
         index: NodeId,
         method: Option<StringCharacter>,
-    ) -> NodeId {
+    ) -> StringPosition {
         let string = self.branch_to_slow_path(slow_paths, BranchCondition::String, &[string], true);
         let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
         let length = self.int32_string_length(slow_paths, address);
@@ -844,7 +949,12 @@ impl<'a> GraphBuilder<'a, '_> {
         } else {
             index
         };
-        self.checked_string_character(slow_paths, string, address, length, index, method)
+        StringPosition {
+            string,
+            address,
+            length,
+            index,
+        }
     }
 
     /// Reuse a Latin-1 string from the VM table or look up a wider character
@@ -2542,10 +2652,12 @@ impl<'a> GraphBuilder<'a, '_> {
                     }
                     return Some(self.checked_string_character(
                         slow_paths,
-                        inputs[0],
-                        address,
-                        length,
-                        index,
+                        StringPosition {
+                            string: inputs[0],
+                            address,
+                            length,
+                            index,
+                        },
                         Some(StringCharacter::String),
                     ));
                 }

@@ -241,3 +241,18 @@ jit.compile(takeCharacter);
 // CHECK-COUNT-0: CallIntrinsic StringIteratorPrototypeNext
 
 console.log(takeCharacter(letters), takeCharacter(""[Symbol.iterator]()));
+
+function unitOfCharacter(s, i) {
+    return s.charAt(i).charCodeAt(0) + s.at(i).codePointAt() + s[i].charCodeAt(0);
+}
+jit.prepare(unitOfCharacter);
+for (let i = 0; i < 10; ++i) unitOfCharacter("a雪", i % 2);
+jit.compile(unitOfCharacter);
+
+// CHECK-FUNCTION: unitOfCharacter
+// CHECK-PASS: graph building
+// CHECK: LoadStringCodeUnit
+// CHECK: LoadStringCodeUnit
+// CHECK: LoadStringCodeUnit
+// CHECK-COUNT-0: SingleCharacterString
+// CHECK-COUNT-0: CallIntrinsic StringFromWideCodeUnit
