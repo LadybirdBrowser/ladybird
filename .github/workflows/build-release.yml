@@ -267,6 +267,10 @@ jobs:
           use_caches: false
           pgo_profile: 'pgo/ladybird.profdata'
 
+      - name: Check Windows media dependencies
+        if: ${{ matrix.os_name == 'Windows' }}
+        run: python Meta/check-windows-imports.py Install/bin
+
       - name: Package
         if: ${{ matrix.archive }}
         working-directory: ${{ github.workspace }}/Build
