@@ -41,7 +41,6 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/PointerLock/PointerLock.h>
-#include <LibWeb/Selection/Selection.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>

@@ -23,7 +23,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/Position.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/HTMLFrameElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>

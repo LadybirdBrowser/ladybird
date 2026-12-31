@@ -10,7 +10,6 @@
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/Selection/Selection.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 // NB: The engine functions that the Rust bindings of the members of Document that read or change the state of the
@@ -18,19 +17,12 @@
 
 namespace Web::DOM {
 
-// The objects of a document that web_dom_document_object() reads.
-enum class DocumentObject : u8 {
-    FontComputer,
-    Selection,
-};
-
 extern "C" {
 
 // Called by Bindings/Rust/src/dom/document.rs.
 FlatPtr web_dom_document_cookie_string(Document*);
 void web_dom_document_receive_set_cookie_string(Document*, FlatPtr set_cookie_string);
-bool web_dom_document_set_design_mode(RustFFI::HookException*, Document*, FlatPtr value);
-void* web_dom_document_object(Document*, DocumentObject);
+GC::ForeignCell* web_dom_document_font_computer(Document*);
 HTML::WindowProxy* web_dom_document_default_view(Document*);
 
 // Called by Bindings/Rust/src/css/font_face_set.rs.
@@ -47,20 +39,9 @@ void web_dom_document_receive_set_cookie_string(Document* document, FlatPtr set_
     document->receive_set_cookie_string(Utf16String::from_raw(set_cookie_string));
 }
 
-bool web_dom_document_set_design_mode(RustFFI::HookException* exception, Document* document, FlatPtr value)
+GC::ForeignCell* web_dom_document_font_computer(Document* document)
 {
-    return completed_normally(*exception, document->set_design_mode(Utf16String::from_raw(value)));
-}
-
-void* web_dom_document_object(Document* document, DocumentObject which)
-{
-    switch (which) {
-    case DocumentObject::FontComputer:
-        return &document->font_computer();
-    case DocumentObject::Selection:
-        return document->get_selection().ptr();
-    }
-    VERIFY_NOT_REACHED();
+    return &document->font_computer();
 }
 
 void web_css_record_loading_fonts(Document const& document, size_t count)

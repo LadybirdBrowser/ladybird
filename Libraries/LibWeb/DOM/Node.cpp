@@ -88,7 +88,6 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/Scrolling.h>
 #include <LibWeb/SVG/TagNames.h>
-#include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>

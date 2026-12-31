@@ -10,15 +10,10 @@
 //!
 //! The state of a selection and the algorithms that change it are those of its core, see
 //! libweb_rust::selection::core, which the object embeds so that the editing algorithms reach it from the document.
-//! What needs layout or the editing code, such as modify() and the stringifier, stays behind hooks of the C++ code, in
-//! Selection/Selection.cpp, whose Selection::Selection is a thin shell of the object for the C++ callers.
-
-use core::ffi::c_void;
-use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Trace};
-use libweb_rust::dom::bindings::RangeCell;
+use libweb_rust::dom::bindings::{OnMainThreadByContract, RangeCell};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::selection::caret_navigation::SelectionAlteration;
 use libweb_rust::selection::core::{
@@ -29,10 +24,11 @@ use libweb_rust::selection::core::{
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, wrap_node};
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, allocate, cell_from_abi, cell_into_abi};
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, cell_from_abi, interface_object_ref};
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::abstract_range::cell_of_range;
+use crate::dom::document::CppDocument;
 use crate::dom::node_iterator::node_of_wrapper;
 use crate::dom::range::{Range, range_exception};
 use crate::dom::static_range::StaticRange;
@@ -454,87 +450,13 @@ fn node_to_js(cx: &BrandedCallContext<'_>, node: &NodeCell) -> CppInterface {
     unsafe { CppInterface::from_wrapper(wrap_node(cx, DomNode::from(node))) }
 }
 
-fn null_or(node: Option<BoundaryPoint<'_>>) -> *mut c_void {
-    node.map_or(core::ptr::null_mut(), |(node, _)| {
-        core::ptr::from_ref(node).cast_mut().cast()
-    })
-}
-
-fn selection_of(selection: &InterfaceCell) -> Ref<Selection> {
-    selection.object::<Selection>()
-}
-
-/// A new selection of the document, which C++ creates as it initializes the document.
+/// Gives the document, which C++ initializes, its selection.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_selection_create(document: &LentCppCell<cpp_class::Document>) -> *mut c_void {
+pub extern "C" fn web_dom_document_create_selection(document: &LentCppCell<cpp_class::Document>) {
     let vm = document.vm();
-    // SAFETY: A lent document is a live node, whose cell the reference is.
-    let document_node = unsafe { &*core::ptr::from_ref(document).cast::<NodeCell>() };
+    let document = CppDocument::from_lent(document);
     let selection = allocate(vm, |_| Selection {
-        core: SelectionCore::new(document_node),
+        core: SelectionCore::new(document.cell()),
     });
-    cell_into_abi(selection)
-}
-
-/// The DOM::Range of the selection, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_selection_range(selection: &InterfaceCell) -> *mut c_void {
-    selection
-        .implementation::<Selection>()
-        .core
-        .range()
-        .map_or(core::ptr::null_mut(), |range| range.as_ptr().cast())
-}
-
-/// The DOM::Document of the selection.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_selection_document(selection: &InterfaceCell) -> *mut c_void {
-    selection_core::document_cell(&selection.implementation::<Selection>().core).as_ptr()
-}
-
-/// The node of the anchor of what the user selected, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_selection_anchor_node(selection: &InterfaceCell) -> *mut c_void {
-    null_or(
-        selection
-            .implementation::<Selection>()
-            .anchor(SelectionPoints::Composed),
-    )
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_selection_anchor_offset(selection: &InterfaceCell) -> u32 {
-    selection
-        .implementation::<Selection>()
-        .anchor(SelectionPoints::Composed)
-        .map_or(0, |(_, offset)| offset)
-}
-
-/// The node of the focus of what the user selected, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_selection_focus_node(selection: &InterfaceCell) -> *mut c_void {
-    null_or(selection.implementation::<Selection>().focus(SelectionPoints::Composed))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_selection_focus_offset(selection: &InterfaceCell) -> u32 {
-    selection
-        .implementation::<Selection>()
-        .focus(SelectionPoints::Composed)
-        .map_or(0, |(_, offset)| offset)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_selection_is_collapsed(selection: &InterfaceCell) -> bool {
-    selection
-        .implementation::<Selection>()
-        .is_collapsed_steps(SelectionPoints::Composed)
-}
-
-/// collapse() with a node that `offset` is in.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_selection_collapse(selection: &InterfaceCell, node: &NodeCell, offset: u32) {
-    if selection_of(selection).collapse_steps(Some(node), offset).is_err() {
-        unreachable!("the offset is in the node");
-    }
+    selection_core::associate_with_document(on_main_thread(vm), document.cell(), interface_object_ref(selection));
 }

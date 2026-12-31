@@ -7,13 +7,16 @@
 //! Whether a node is editable or an editing host, the editing host of a node, and the flag kept on each node for
 //! contenteditable and designMode that answers them.
 
+use ak::Utf16View;
+
+use super::cssom_view::document_element;
+use super::document::{UpdateLayoutReason, update_layout};
 use super::entry_node::EntryNode;
 use super::hooks;
 use super::layout_invalidation::{
     LayoutTreeUpdateReason, mark_box_editing_facts, publish_dom_paint_facts, set_needs_layout_tree_update,
     set_needs_repaint_and_hit_test,
 };
-use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
@@ -28,8 +31,9 @@ use crate::css::state_invalidation::{
 use crate::css::style::element_facts::{ELEMENT_FACTS_CONSTRUCTION, record_element_facts};
 use crate::css::style::input_types::StateFact;
 use crate::html::document_accessibility;
-use crate::html::focus::is_inert;
+use crate::html::focus::{is_inert, run_focusing_steps_for};
 use crate::html::text_control::is_text_control;
+use crate::selection::core::get_selection;
 use crate::stage::MainThread;
 
 /// Whether `node` is in an editable subtree: it is editable or an editing host, or it is a document whose design mode
@@ -259,11 +263,33 @@ pub(crate) fn change_editability(
     });
 }
 
+/// https://html.spec.whatwg.org/multipage/interaction.html#making-entire-documents-editable:-the-designmode-idl-attribute
+pub(super) fn set_design_mode(main_thread: &mut MainThread<'_>, document: NodeRef, design_mode: Utf16View<'_>) {
+    // 1. Let value be the given value, converted to ASCII lowercase.
+
+    // 2. If value is "on" and this's design mode enabled is false, then:
+    if design_mode.eq_ignore_ascii_case("on") && !is_in_editable_subtree(main_thread, document) {
+        // 1. Set this's design mode enabled to true.
+        set_design_mode_enabled(main_thread, document, true);
+        // 2. Reset this's active range's start and end boundary points to be at the start of this.
+        if let Some(selection) = get_selection(document) {
+            let _ = selection.collapse(main_thread, Some(document), 0);
+            update_layout(main_thread, document, UpdateLayoutReason::DocumentSetDesignMode);
+        }
+        // 3. Run the focusing steps for this's document element, if non-null.
+        if let Some(document_element) = document_element(document) {
+            run_focusing_steps_for(main_thread, document_element);
+        }
+    }
+    // 3. If value is "off", then set this's design mode enabled to false.
+    else if design_mode.eq_ignore_ascii_case("off") {
+        set_design_mode_enabled(main_thread, document, false);
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/interaction.html#design-mode-enabled
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_set_design_mode_enabled(document: EntryNode<'_>, enabled: bool) {
-    let (mut main_thread, document) = document.enter();
-    if is_in_editable_subtree(&main_thread, document) == enabled {
+fn set_design_mode_enabled(main_thread: &mut MainThread<'_>, document: NodeRef, enabled: bool) {
+    if is_in_editable_subtree(main_thread, document) == enabled {
         return;
     }
 
@@ -272,7 +298,7 @@ pub extern "C" fn rust_dom_set_design_mode_enabled(document: EntryNode<'_>, enab
         document_accessibility::forget_records(document);
     }
 
-    change_editability(&mut main_thread, document, |main_thread| {
+    change_editability(main_thread, document, |main_thread| {
         document.read(main_thread).core().set_in_editable_subtree(enabled);
         set_needs_repaint_and_hit_test(main_thread, document);
     });
@@ -282,10 +308,4 @@ pub extern "C" fn rust_dom_set_design_mode_enabled(document: EntryNode<'_>, enab
 pub extern "C" fn rust_dom_is_editable_or_editing_host(node: EntryNode<'_>) -> bool {
     let (main_thread, node) = node.enter();
     may_be_editable_or_editing_host(&main_thread, node) && is_editable_or_editing_host(&main_thread, node)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_editing_host(node: EntryNode<'_>) -> *const NodeCell {
-    let (main_thread, node) = node.enter();
-    editing_host(&main_thread, node).map_or(core::ptr::null(), |host| host.cell() as *const NodeCell)
 }

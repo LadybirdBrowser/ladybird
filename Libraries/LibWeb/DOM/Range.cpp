@@ -18,7 +18,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/Selection/Selection.h>
 
 namespace Web::DOM {
 

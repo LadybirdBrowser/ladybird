@@ -229,7 +229,6 @@ set(SOURCES
     RequestIdleCallback/IdleDeadline.cpp
     ResizeObserver/ResizeObserver.cpp
     ResourceTiming/PerformanceResourceTiming.cpp
-    Selection/Selection.cpp
     ServiceWorker/Cache.cpp
     ServiceWorker/HandleFetch.cpp
     ServiceWorker/RustIntegration.cpp

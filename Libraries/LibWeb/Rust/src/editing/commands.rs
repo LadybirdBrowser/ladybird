@@ -9,7 +9,6 @@
 //! https://w3c.github.io/editing/docs/execCommand/#inline-formatting-commands
 //! https://w3c.github.io/editing/docs/execCommand/#state-override
 
-use crate::dom::entry_node::EntryNode;
 use core::ops::ControlFlow;
 
 use hashbrown::HashSet;
@@ -826,14 +825,6 @@ pub(crate) fn restore_recorded_overrides(
             restore_states_and_values(main_thread, document, &overrides);
         }
     }
-}
-
-/// Unsets the state override and the value override of the document for every command.
-/// https://w3c.github.io/editing/docs/execCommand/#state-override
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_reset_command_overrides(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
-    history::reset_overrides(document);
 }
 
 /// INTEROP: Chromium canonicalizes caret positions for editing into the nearest equivalent text position. An

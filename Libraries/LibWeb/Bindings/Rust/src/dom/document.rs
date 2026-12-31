@@ -48,6 +48,7 @@ use libweb_rust::html::browsing_context::BrowsingContextRef;
 use libweb_rust::html::environments::CrossOriginIsolationMode;
 use libweb_rust::html::navigable::{SourceSnapshotParams, snapshot_source_snapshot_params};
 use libweb_rust::html::navigable_container::about_blank;
+use libweb_rust::selection::core::selection_of_document;
 use libweb_rust::web_animations::TimelineRecordRef;
 use libwebcommon_rust::high_resolution_time::clocks::{coarsen_time, unsafe_shared_current_time};
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
@@ -77,7 +78,7 @@ use crate::bindings::dom_node::{
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::realm_of_node_document;
-use crate::bindings::interface::{Ref, cell_from_abi, settings_object_of_node_document};
+use crate::bindings::interface::{Ref, cell_from_abi, interface_cell, settings_object_of_node_document};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
@@ -1105,19 +1106,10 @@ pub(crate) fn create_attribute_ns(
     }
 }
 
-/// The objects of a document that web_dom_document_object() reads.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum DocumentObject {
-    FontComputer = 0,
-    Selection = 1,
-}
-
 unsafe extern "C" {
     fn web_dom_document_cookie_string(document: *mut c_void) -> usize;
     fn web_dom_document_receive_set_cookie_string(document: *mut c_void, set_cookie_string: usize);
-    fn web_dom_document_set_design_mode(exception: *mut HookException, document: *mut c_void, value: usize) -> bool;
-    fn web_dom_document_object(document: *mut c_void, which: DocumentObject) -> *mut c_void;
+    fn web_dom_document_font_computer(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_entry_document() -> *mut c_void;
     fn web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(
@@ -1299,19 +1291,6 @@ pub(crate) fn caret_range_from_point(
 
 fn document_ptr(this: &DomNode) -> *mut c_void {
     this.as_ptr()
-}
-
-/// Runs steps of LibWeb on the document that store what they throw in a hook exception slot, and throws what they
-/// stored in the current realm.
-#[inline(always)]
-fn run_document_steps(this: &DomNode, steps: impl FnOnce(*mut HookException) -> bool) -> WebIdlResult<()> {
-    let mut exception = HookException::new();
-    if steps(&raw mut exception) {
-        return Ok(());
-    }
-    // SAFETY: The node is a live document.
-    let vm = unsafe { vm_of_cell(document_ptr(this)) };
-    Err(hook_exception(vm, &mut exception))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-implementation
@@ -1500,11 +1479,9 @@ pub(crate) fn design_mode(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdl
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#designMode
-pub(crate) fn set_design_mode(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live document, and the string is lent for the call.
-    run_document_steps(this, |exception| unsafe {
-        web_dom_document_set_design_mode(exception, document_ptr(this), value.raw_identity())
-    })
+pub(crate) fn set_design_mode(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    dom_bindings::document_set_design_mode(cx, this.cell(), &value);
+    Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-document-visibilitystate
@@ -1547,7 +1524,7 @@ pub(crate) fn fonts(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<
 unsafe fn font_computer(document: *mut c_void) -> FontComputerRef {
     // SAFETY: LibWeb returns the cell of the FontComputer that the live document keeps.
     unsafe {
-        let font_computer = web_dom_document_object(document, DocumentObject::FontComputer);
+        let font_computer = web_dom_document_font_computer(document);
         FontComputerRef::from_non_null(NonNull::new_unchecked(font_computer.cast()))
     }
 }
@@ -2308,14 +2285,8 @@ pub(crate) fn exit_picture_in_picture(
 }
 
 /// https://w3c.github.io/selection-api/#dom-document-getselection
-pub(crate) fn get_selection(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<Selection>>> {
-    // SAFETY: The node is a live document.
-    let selection = unsafe { web_dom_document_object(document_ptr(this), DocumentObject::Selection) };
-    if selection.is_null() {
-        return Ok(None);
-    }
-    // SAFETY: LibWeb returns the cell of a live Selection.
-    Ok(Some(unsafe { cell_from_abi(selection) }))
+pub(crate) fn get_selection(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<Selection>>> {
+    Ok(selection_of_document(cx, this.cell()).map(|selection| interface_cell(&selection).object()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-document

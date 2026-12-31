@@ -13,7 +13,6 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Selection/Selection.h>
 
 namespace Web::Editing {
 

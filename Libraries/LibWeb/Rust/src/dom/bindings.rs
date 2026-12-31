@@ -226,6 +226,7 @@ pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::document::is_active;
+use crate::dom::editability;
 use crate::dom::node_core::DocumentLifecycleFlag;
 pub use crate::dom::trace::InterfaceObjectRef;
 use crate::html::accessibility_testing;
@@ -2775,6 +2776,12 @@ pub fn set_document_http_content_language(cx: impl OnMainThread, this: &NodeCell
 pub fn document_design_mode_enabled(cx: impl OnMainThread, this: &NodeCell) -> bool {
     let (main_thread, document) = main_thread_and_node(cx, this);
     document.read(&main_thread).core().is_in_editable_subtree()
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#designMode
+pub fn document_set_design_mode(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    editability::set_design_mode(&mut main_thread, document, value.as_units().into());
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#load-timing-info

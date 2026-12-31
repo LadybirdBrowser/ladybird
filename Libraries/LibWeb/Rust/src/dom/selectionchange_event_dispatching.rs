@@ -9,7 +9,6 @@
 use core::cell::Cell;
 
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, SELECTIONCHANGE, fire_an_event};
-use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
 use crate::dom::node_core::DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE;
 use crate::dom::node_ref::NodeRef;
@@ -69,10 +68,4 @@ fn fire_a_selectionchange_event(main_thread: &mut MainThread<'_>, target: NodeRe
 
     // AD-HOC: When the selection changes, inform the UI to update the primary pasteboard.
     hooks::update_primary_selection(main_thread, target.document());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_schedule_a_selectionchange_event(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    schedule_a_selectionchange_event(&mut main_thread, document);
 }
