@@ -48,6 +48,46 @@ pub(super) fn skip_valid_blocks(input: &[u16]) -> &[u16] {
     &input[offset - usize::from(pending)..]
 }
 
+/// Replace each unpaired surrogate in an input of at least two blocks.
+#[inline]
+#[target_feature(enable = "neon")]
+pub(super) fn repair(units: &[u16], dest: &mut [MaybeUninit<u16>]) {
+    let (blocks, _) = units.as_chunks::<16>();
+    let (output, _) = dest[..units.len()].as_chunks_mut::<16>();
+    let load = |block: &[u16; 16]| {
+        // SAFETY: Each block contains 32 bytes. Separate the high
+        //         and low bytes to use one mask for all 16 units.
+        let bytes = unsafe { vld2q_u8(block.as_ptr().cast()) };
+        let tags = vshrq_n_u8::<2>(bytes.1);
+        let high = vceqq_u8(tags, vdupq_n_u8(0x36));
+        let low = vceqq_u8(tags, vdupq_n_u8(0x37));
+        (bytes, high, low)
+    };
+    let mut previous_pairs = vdupq_n_u8(0);
+    let mut current = load(&blocks[0]);
+    for (next, output) in blocks[1..].iter().zip(output) {
+        let (bytes, high, low) = current;
+        current = load(next);
+        // Mark the leading unit of each pair, then its trailing unit.
+        // Both shifts can cross a block boundary.
+        let pairs = vandq_u8(high, vextq_u8::<1>(low, current.2));
+        let paired = vorrq_u8(pairs, vextq_u8::<15>(previous_pairs, pairs));
+        let unpaired = vbicq_u8(vorrq_u8(low, high), paired);
+        previous_pairs = pairs;
+
+        let lower = vbslq_u8(unpaired, vdupq_n_u8(0xfd), bytes.0);
+        let upper = vorrq_u8(unpaired, bytes.1);
+        // SAFETY: Each output block has room for 16 interleaved byte pairs.
+        unsafe { vst2q_u8(output.as_mut_ptr().cast(), uint8x16x2_t(lower, upper)) };
+    }
+
+    // Include a high surrogate just before the tail so a pair that
+    // crosses into the tail stays intact.
+    let end = (blocks.len() - 1) * 16;
+    let start = end - usize::from(crate::unicode_utils::is_utf16_high_surrogate(units[end - 1]));
+    super::scan::portable_repair(&units[start..], &mut dest[start..]);
+}
+
 #[inline]
 #[target_feature(enable = "neon")]
 pub(super) fn count_surrogate_pairs(input: &[u16]) -> usize {

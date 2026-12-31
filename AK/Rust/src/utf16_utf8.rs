@@ -669,6 +669,18 @@ mod tests {
     }
 
     #[test]
+    fn repair_surrogates_across_vector_and_tail_boundaries() {
+        let pattern = [0x61, 0xd800, 0xdbff, 0xdc00, 0xdfff, 0x800, 0xd800, 0xdfff, 0xdbff];
+        let input = pattern.repeat(16);
+        for offset in 0..pattern.len() {
+            for length in 63..=128 {
+                let units = &input[offset..offset + length];
+                check_repair(units, &String::from_utf16_lossy(units));
+            }
+        }
+    }
+
+    #[test]
     fn utf8_pairs_and_lone_surrogates_across_block_boundaries() {
         for position in 0..=99 {
             for sequence in [
