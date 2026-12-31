@@ -176,11 +176,21 @@ runs:
         else
           EXTENSION=tar.gz
         fi
+        case "${ARCH}-${LOWERCASE_OS}" in
+          aarch64-macos) SHA256=6690a33a06ef705a63dbc066210bc0f09b1c08a82952d3cde9fbebd0d484b46f ;;
+          x86_64-macos) SHA256=3d03bc02fed63998e0ee8d88eb86d90bdb8e32e7cadc77d2f9e792b9dff8433a ;;
+          x86_64-windows) SHA256=bb04533ff517f6c90df129f2a358b18ca45b7400a3676ba935bbd787908ff6b8 ;;
+          *)
+            echo "No digest is pinned for wasm-tools ${VERSION} on ${ARCH}-${LOWERCASE_OS}" >&2
+            exit 1
+            ;;
+        esac
         NAME="wasm-tools-${VERSION}-${ARCH}-${LOWERCASE_OS}"
         echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
         echo "name=${NAME}" >> "$GITHUB_OUTPUT"
         echo "filename=${NAME}.${EXTENSION}" >> "$GITHUB_OUTPUT"
         echo "extension=${EXTENSION}" >> "$GITHUB_OUTPUT"
+        echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
 
     - name: 'Restore wasm-tools'
       id: 'wasm-tools-cache'
@@ -188,7 +198,7 @@ runs:
       uses: actions/cache/restore@v6.1.0
       with:
         path: ${{ github.workspace }}/wasm-tools
-        key: ${{ steps.wasm-tools.outputs.name }}
+        key: ${{ steps.wasm-tools.outputs.name }}-${{ steps.wasm-tools.outputs.sha256 }}
 
     - name: 'Install wasm-tools'
       if: ${{ inputs.type == 'build' && inputs.os != 'Linux' && steps.wasm-tools-cache.outputs.cache-hit != 'true' }}
@@ -208,6 +218,8 @@ runs:
           sleep "${delays[attempt-1]}"
           attempt=$(( attempt + 1 ))
         done
+
+        echo "${{ steps.wasm-tools.outputs.sha256 }}  ${FILENAME}" | sha256sum -c -
 
         if [ "${{ steps.wasm-tools.outputs.extension }}" == 'zip' ]; then
           # The Windows runners have no unzip.
