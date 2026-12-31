@@ -12,7 +12,6 @@
 
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::{Span, Utf16FlyString, Utf16String};
@@ -33,6 +32,7 @@ use libweb_rust::incremental_document_parser::start_incremental_document_parser;
 use libwebcommon_rust::fetch::mime::extract_mime_type;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
+use super::incremental_document_parser::ParserHost;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::interface::wrap;
 use crate::bindings::promise::{
@@ -79,7 +79,12 @@ fn set_navigation_parser_is_pending(vm: &Vm, document: &CppDocument, pending: bo
     );
 }
 
-fn defer_parser_start<C: Trace + Clone + 'static>(vm: &Vm, document: &CppDocument, captures: C, steps: fn(&Vm, C)) {
+pub(super) fn defer_parser_start<C: Trace + Clone + 'static>(
+    vm: &Vm,
+    document: &CppDocument,
+    captures: C,
+    steps: fn(&Vm, C),
+) {
     let cell = pending_steps(vm, captures, steps);
     // SAFETY: The document and the cell are live.
     unsafe { web_dom_document_set_deferred_parser_start(document.as_ptr(), cell, run_pending_steps) };
@@ -122,14 +127,14 @@ pub(crate) struct ResponseLinkHeaders {
 }
 
 impl ResponseLinkHeaders {
-    fn of(response: &InfrastructureResponse) -> Self {
+    pub(super) fn of(response: &InfrastructureResponse) -> Self {
         Self {
             header_list: response.header_list.clone(),
             url: response.url().expect("the response of a navigation has a URL").clone(),
         }
     }
 
-    fn process(&self, vm: &Vm, document: &CppDocument) {
+    pub(super) fn process(&self, vm: &Vm, document: &CppDocument) {
         process_link_headers(
             vm,
             document,
@@ -196,16 +201,13 @@ fn load_html_document(vm: &Vm, document: &CppDocument, navigation_params: &CppNa
     else {
         set_navigation_parser_is_pending(vm, document, true);
         let container_document = navigable.and_then(|navigable| navigable.container_document());
-        // SAFETY: The response is a live response view.
-        unsafe {
-            start_incremental_document_parser(
-                on_main_thread(vm),
-                document.cell(),
-                NonNull::new(response.as_ptr()).expect("the response is live"),
-                container_document.as_ref().map(CppDocument::cell),
-                transport_layer_charset,
-            );
-        }
+        start_incremental_document_parser(
+            on_main_thread(vm),
+            document.cell(),
+            Box::new(ParserHost::new(document.clone(), response)),
+            container_document.as_ref().map(CppDocument::cell),
+            transport_layer_charset,
+        );
     }
 
     // 4. Return document.

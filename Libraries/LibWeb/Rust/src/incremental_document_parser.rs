@@ -7,16 +7,14 @@
 //! Parsing a document from the body of its response as the body arrives, https://html.spec.whatwg.org/multipage/document-lifecycle.html#read-html
 //!
 //! This decides the document's encoding, holds the bytes that arrive and converts them to characters for the HTML
-//! parser, and decides when the parser runs. It's a cell that Rust lays out and allocates, and that C++ names
-//! HTML::IncrementalDocumentParser.
+//! parser, and decides when the parser runs. It's a cell that Rust lays out and allocates. The bindings read the body.
 //!
 //! Running the parser can run script, which can deliver more of the body, ask to change the encoding, or abort the
 //! parser, all of which call back into this. So every field is a `Cell` or a `RefCell` that is only borrowed for as
-//! long as no call into C++ is made, and the functions here take `&self`.
+//! long as no call out of here is made, and the functions here take `&self`.
 
 use core::cell::Cell;
 use core::cell::RefCell;
-use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::time::Duration;
 use std::time::Instant;
@@ -34,6 +32,7 @@ use libweb_html_tokenizer::code_units::CodeUnits;
 use crate::dom::bindings;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
+use crate::dom::node_core::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED;
 use crate::dom::node_core::DocumentLoadingFlag;
 use crate::dom::node_ref::NodeRef;
 use crate::encoding_declaration_prescan::EncodingDeclarationPrescan;
@@ -53,36 +52,23 @@ use crate::main_thread_cell::MainThreadAllocator;
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
-/// A C++ Fetch::Infrastructure::ResponseView.
-type Response = NonNull<c_void>;
-
-#[expect(improper_ctypes, reason = "C++ holds the parser opaque, by pointer")]
-unsafe extern "C" {
-    /// Runs rust_html_incremental_document_parser_process_sniff_bytes() once the body's bytes for sniffing are there,
-    /// which can be before this returns.
-    fn web_html_incremental_document_parser_wait_for_sniff_bytes(
-        parser: &IncrementalDocumentParser,
-        document: &NodeCell,
-        response: Response,
-    );
-    fn web_html_incremental_document_parser_start_incremental_read(
-        parser: &IncrementalDocumentParser,
-        document: &NodeCell,
-        response: Response,
-    );
-    fn web_html_incremental_document_parser_queue_task_to_feed_parser(
-        parser: &IncrementalDocumentParser,
-        document: &NodeCell,
-    );
-    fn web_html_incremental_document_parser_register_deferred_start(
-        parser: &IncrementalDocumentParser,
-        document: &NodeCell,
-    );
-    /// The bytes of the body that are available for sniffing, which live as long as the response.
-    fn web_html_incremental_document_parser_sniff_bytes(response: Response, out_bytes: &mut ak::Span<'_, u8>);
-    fn web_html_incremental_document_parser_process_link_headers(document: &NodeCell, response: Response);
+/// What the bindings do for a parser: they read the body of the response that it parses, and run its steps later. They
+/// keep the parser alive until the steps have run.
+pub trait IncrementalDocumentParserHost: Trace + 'static {
+    /// Runs process_sniff_bytes() once the resource header of the body is there, which can be before this returns.
+    fn wait_for_sniff_bytes(&self, parser: &IncrementalDocumentParser);
+    /// The bytes of the resource header, if the body has not ended.
+    fn sniff_bytes(&self) -> Vec<u8>;
+    /// Runs process_body_chunk() for each chunk of the body, and then process_end_of_body() or process_body_error().
+    fn start_incremental_read(&self, parser: &IncrementalDocumentParser);
+    /// Processes the link headers of the response, whose body has not ended.
+    fn process_link_headers(&self);
+    /// Lets go of the response, as its body has ended.
+    fn forget_response(&self);
+    /// Queues a global task on the networking task source that runs run_task_to_feed_parser().
+    fn queue_task_to_feed_parser(&self, parser: &IncrementalDocumentParser);
+    /// Runs run_deferred_start() once scripts may run for the document, for which nothing waits yet.
+    fn register_deferred_start(&self, parser: &IncrementalDocumentParser);
 }
 
 // NB: A document that arrives faster than we can parse it would otherwise keep the event loop for as long as that
@@ -102,8 +88,7 @@ pub struct IncrementalDocumentParser {
     /// The container document of the navigable that the document is loaded into.
     container_document: Option<NodeRef>,
     transport_layer_charset: Option<String>,
-    /// The response whose body is parsed, until the body ends.
-    response: Cell<Option<Response>>,
+    host: Box<dyn IncrementalDocumentParserHost>,
     /// The HTML parser of the document, once there is one.
     parser: Cell<Option<NonNull<HtmlParser>>>,
 
@@ -140,14 +125,10 @@ unsafe impl Trace for IncrementalDocumentParser {
         if let Some(container_document) = &self.container_document {
             visitor.visit_slot(container_document);
         }
-        // SAFETY: The response and the parser are live cells, which this keeps alive.
-        unsafe {
-            if let Some(response) = self.response.get() {
-                visitor.visit_foreign_cell(response);
-            }
-            if let Some(parser) = self.parser.get() {
-                visitor.visit_foreign_cell(parser.cast());
-            }
+        self.host.trace(visitor);
+        if let Some(parser) = self.parser.get() {
+            // SAFETY: The parser is a live cell, which this keeps alive.
+            unsafe { visitor.visit_foreign_cell(parser.cast()) };
         }
     }
 }
@@ -175,7 +156,7 @@ impl IncrementalDocumentParser {
     fn create(
         main_thread: &mut MainThread<'_>,
         document: NodeRef,
-        response: Response,
+        host: Box<dyn IncrementalDocumentParserHost>,
         container_document: Option<NodeRef>,
         transport_layer_charset: Option<&str>,
     ) -> NonNull<Self> {
@@ -184,7 +165,7 @@ impl IncrementalDocumentParser {
             document,
             container_document,
             transport_layer_charset: transport_layer_charset.map(String::from),
-            response: Cell::new(Some(response)),
+            host,
             parser: Cell::new(None),
             decoder: RefCell::new(None),
             input_bytes: RefCell::new(Vec::new()),
@@ -210,15 +191,7 @@ impl IncrementalDocumentParser {
         //
         // FIXME: The spec allows starting the parse after 500 ms or 1024 bytes, whichever comes first.
         // We only honor the byte threshold.
-        // SAFETY: The document and the response are live.
-        unsafe {
-            web_html_incremental_document_parser_wait_for_sniff_bytes(self, self.document.cell(), self.response());
-        }
-    }
-
-    /// The response, which the caller knows hasn't ended.
-    fn response(&self) -> Response {
-        self.response.get().expect("the body of the response has not ended")
+        self.host.wait_for_sniff_bytes(self);
     }
 
     /// The HTML parser of the document, once there is one.
@@ -257,8 +230,9 @@ impl IncrementalDocumentParser {
     }
 
     fn register_deferred_start(&self) {
-        // SAFETY: The document is live.
-        unsafe { web_html_incremental_document_parser_register_deferred_start(self, self.document.cell()) }
+        if self.document.document_core().deferred_parser_start().get().is_none() {
+            self.host.register_deferred_start(self);
+        }
     }
 
     fn undecoded_input_length(&self) -> usize {
@@ -266,6 +240,17 @@ impl IncrementalDocumentParser {
     }
 
     /// Runs once the bytes for sniffing the encoding are available, or the body has ended before there are as many.
+    pub fn process_sniff_bytes(&self, cx: impl OnMainThread, sniff_bytes: &[u8]) {
+        // A failed response initializes the parser too.
+        if !self
+            .document
+            .document_core()
+            .has_open_flag(DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED)
+        {
+            self.initialize_parser(&mut MainThread::of(cx), sniff_bytes);
+        }
+    }
+
     fn initialize_parser(&self, main_thread: &mut MainThread<'_>, sniff_bytes: &[u8]) {
         // The parser exists while the prescan runs, so that aborting the document aborts it. Its encoding confidence
         // is set along with its encoding.
@@ -294,10 +279,7 @@ impl IncrementalDocumentParser {
             *self.prescan.borrow_mut() = Some(EncodingDeclarationPrescan::new(scripting_enabled));
         }
 
-        // SAFETY: The document and the response are live.
-        unsafe {
-            web_html_incremental_document_parser_start_incremental_read(self, self.document.cell(), self.response());
-        }
+        self.host.start_incremental_read(self);
     }
 
     fn continue_prescan(&self, input_complete: bool) {
@@ -394,7 +376,7 @@ impl IncrementalDocumentParser {
         self.append_decoded(code_units.as_slice());
     }
 
-    fn process_body_chunk(&self, bytes: &[u8]) {
+    pub fn process_body_chunk(&self, bytes: &[u8]) {
         if !self.should_continue() {
             self.discard_input_bytes();
             return;
@@ -422,8 +404,7 @@ impl IncrementalDocumentParser {
         // The first task that the networking task source places on the task queue while fetching runs must process
         // link headers given document, navigationParams's response, and "media", after the task has been processed by
         // the HTML parser.
-        // SAFETY: The document and the response are live.
-        unsafe { web_html_incremental_document_parser_process_link_headers(self.document.cell(), self.response()) };
+        self.host.process_link_headers();
     }
 
     fn queue_task_to_feed_parser(&self) {
@@ -435,8 +416,7 @@ impl IncrementalDocumentParser {
         self.times_yielded_to_event_loop
             .set(self.times_yielded_to_event_loop.get() + 1);
         self.has_queued_task_to_feed_parser.set(true);
-        // SAFETY: The document is live.
-        unsafe { web_html_incremental_document_parser_queue_task_to_feed_parser(self, self.document.cell()) };
+        self.host.queue_task_to_feed_parser(self);
     }
 
     /// Hands the parser the bytes withheld while its tokenizer could not consume them, for when it can again.
@@ -523,14 +503,14 @@ impl IncrementalDocumentParser {
         }
     }
 
-    fn process_end_of_body(&self) {
+    pub fn process_end_of_body(&self) {
         self.body_is_exhausted.set(true);
         self.feed_parser_the_end_of_the_body();
 
         // The body's stream lives in the realm of the document that started this navigation, and this parser stays
         // attached to the new document until its load event. So, drop the body as soon as it's exhausted, rather than
         // keeping the previous document alive until the new one has finished loading. Other browsers do this too.
-        self.response.set(None);
+        self.host.forget_response();
     }
 
     fn feed_parser_the_end_of_the_body(&self) {
@@ -684,17 +664,10 @@ impl IncrementalDocumentParser {
         self.decoded_byte_count.set(0);
     }
 
-    fn process_body_error(&self) {
+    pub fn process_body_error(&self) {
         // An errored stream drops the bytes nobody has read, so a parser that got none has only the resource header.
-        if self.should_continue()
-            && self.input_bytes.borrow().is_empty()
-            && self.source.borrow().is_empty()
-            && let Some(response) = self.response.get()
-        {
-            let mut sniff_bytes = ak::Span::default();
-            // SAFETY: The response is live.
-            unsafe { web_html_incremental_document_parser_sniff_bytes(response, &mut sniff_bytes) };
-            *self.input_bytes.borrow_mut() = sniff_bytes.as_slice().to_vec();
+        if self.should_continue() && self.input_bytes.borrow().is_empty() && self.source.borrow().is_empty() {
+            *self.input_bytes.borrow_mut() = self.host.sniff_bytes();
         }
 
         ak::dbgln!("FIXME: Load html page with an error if incremental read of body failed.");
@@ -735,18 +708,28 @@ impl IncrementalDocumentParser {
 
         parser.run(false);
     }
+
+    /// The task that the host queued to feed the parser.
+    pub fn run_task_to_feed_parser(&self) {
+        self.has_queued_task_to_feed_parser.set(false);
+        self.feed_parser();
+    }
+
+    /// Runs once scripts may run for the document.
+    pub fn run_deferred_start(&self) {
+        self.pump();
+
+        // The tokenizer can consume input again, so hand over any bytes withheld while it could not.
+        self.feed_parser();
+    }
 }
 
-/// Parses `document` from the body of `response` as the body arrives. `container_document` is the container document of
-/// the navigable that the document is loaded into.
-///
-/// # Safety
-///
-/// `response` must be a live C++ Fetch::Infrastructure::ResponseView that has a body.
-pub unsafe fn start_incremental_document_parser(
+/// Parses `document` from the body of its response, which `host` reads, as the body arrives. `container_document` is
+/// the container document of the navigable that the document is loaded into.
+pub fn start_incremental_document_parser(
     cx: impl OnMainThread,
     document: &NodeCell,
-    response: NonNull<c_void>,
+    host: Box<dyn IncrementalDocumentParserHost>,
     container_document: Option<&NodeCell>,
     transport_layer_charset: Option<&str>,
 ) {
@@ -755,55 +738,10 @@ pub unsafe fn start_incremental_document_parser(
     let parser = IncrementalDocumentParser::create(
         &mut main_thread,
         document,
-        response,
+        host,
         container_document,
         transport_layer_charset,
     );
     // SAFETY: The new parser is live, as the stack holds it.
     unsafe { parser.as_ref() }.start();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_incremental_document_parser_process_sniff_bytes(
-    parser: &IncrementalDocumentParser,
-    sniff_bytes: ak::Span<'_, u8>,
-) {
-    // SAFETY: This is called on the main thread.
-    let mut main_thread = unsafe { main_thread() };
-    parser.initialize_parser(&mut main_thread, sniff_bytes.as_slice());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_incremental_document_parser_process_body_chunk(
-    parser: &IncrementalDocumentParser,
-    bytes: ak::Span<'_, u8>,
-) {
-    parser.process_body_chunk(bytes.as_slice());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_incremental_document_parser_process_end_of_body(parser: &IncrementalDocumentParser) {
-    parser.process_end_of_body();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_incremental_document_parser_process_body_error(parser: &IncrementalDocumentParser) {
-    parser.process_body_error();
-}
-
-/// Runs the task that rust_html_incremental_document_parser_queue_task_to_feed_parser() queued.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_incremental_document_parser_run_task_to_feed_parser(parser: &IncrementalDocumentParser) {
-    parser.has_queued_task_to_feed_parser.set(false);
-    parser.feed_parser();
-}
-
-/// Runs the deferred start that web_html_incremental_document_parser_register_deferred_start() registered, once
-/// scripts may run for the document.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_incremental_document_parser_run_deferred_start(parser: &IncrementalDocumentParser) {
-    parser.pump();
-
-    // The tokenizer can consume input again, so hand over any bytes withheld while it could not.
-    parser.feed_parser();
 }

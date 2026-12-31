@@ -12,6 +12,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::world::with_call_context;
 use crate::file_api::blob::AnyBlob;
 use crate::streams::algorithms::FlushAlgorithm;
@@ -20,6 +21,13 @@ use crate::streams::transform_stream::TransformStream;
 
 unsafe extern "C" {
     fn web_fetch_body_length(body: *mut c_void, out_length: *mut u64) -> bool;
+    fn web_fetch_body_sniff_bytes(body: *mut c_void, out_bytes: &mut ak::Span<'_, u8>);
+    /// Runs `steps` with `cell` once the resource header of the body is available, which can be before this returns.
+    fn web_fetch_body_wait_for_sniff_bytes(
+        body: *mut c_void,
+        cell: *mut c_void,
+        steps: unsafe extern "C" fn(*mut c_void),
+    );
     fn web_fetch_body_stream(body: *mut c_void) -> *mut c_void;
     fn web_fetch_body_has_source(body: *mut c_void) -> bool;
     fn web_fetch_body_create_with_stream(body: *mut c_void, stream: *mut c_void) -> *mut c_void;
@@ -114,5 +122,21 @@ impl CppBody {
         let mut length = 0;
         // SAFETY: The body is live, and the length outlives the call.
         unsafe { web_fetch_body_length(self.as_ptr(), &raw mut length) }.then_some(length)
+    }
+
+    /// The bytes of the resource header, which must be available.
+    pub(crate) fn sniff_bytes(&self) -> Vec<u8> {
+        let mut bytes = ak::Span::default();
+        // SAFETY: The body is live, and keeps the bytes it lends for longer than it takes to copy them.
+        unsafe { web_fetch_body_sniff_bytes(self.as_ptr(), &mut bytes) };
+        bytes.as_slice().to_vec()
+    }
+
+    /// Runs the steps with the captures at once if the resource header is available, and otherwise from a networking
+    /// task.
+    pub(crate) fn wait_for_sniff_bytes<C: Trace + Clone + 'static>(&self, vm: &Vm, captures: C, steps: fn(&Vm, C)) {
+        let cell = pending_steps(vm, captures, steps);
+        // SAFETY: The body and the cell are live.
+        unsafe { web_fetch_body_wait_for_sniff_bytes(self.as_ptr(), cell, run_pending_steps) };
     }
 }

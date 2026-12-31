@@ -231,9 +231,6 @@ ffi_entry!(crate::html::the_end::MainThreadFfiEntry);
 ffi_entry!(crate::html::key_input::MainThreadFfiEntry);
 ffi_entry!(crate::html::media::MainThreadFfiEntry);
 ffi_entry!(crate::html::parser::MainThreadFfiEntry);
-#[cfg(not(test))]
-#[cfg(not(test))]
-ffi_entry!(crate::incremental_document_parser::MainThreadFfiEntry);
 ffi_entry!(crate::html::navigable::MainThreadFfiEntry);
 ffi_entry!(crate::html::select_rendering::MainThreadFfiEntry);
 ffi_entry!(crate::dom::qualified_name::MainThreadFfiEntry);
