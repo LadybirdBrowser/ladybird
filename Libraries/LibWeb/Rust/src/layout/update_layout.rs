@@ -41,6 +41,7 @@ use crate::css::style::style_update::update_style;
 use crate::css::style::transaction;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::StyleValueData;
+use crate::dom::cssom_view::report_clamped_scroll_offset;
 use crate::dom::document_highlights::update_highlights_after_layout_commit;
 use crate::dom::element_style::schedule_scroll_container_resnap;
 use crate::dom::list_item_renumbering::{
@@ -1132,10 +1133,8 @@ impl LayoutRoundAnswer {
             commit.notify_host(main_thread, document, document_host, read);
         }
         super::trace::name_layout_trace_owners(main_thread, read);
-        if let Some(geometry_host) = document_host.host_tables().geometry_host.get() {
-            for (slot, offset) in self.clamped_scroll_offsets.drain(..) {
-                geometry_host.set_scroll_offset(main_thread, read, slot, offset.into());
-            }
+        for (slot, offset) in self.clamped_scroll_offsets.drain(..) {
+            report_clamped_scroll_offset(main_thread, document_host, slot, offset);
         }
     }
 }

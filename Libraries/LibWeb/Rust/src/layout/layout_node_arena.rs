@@ -12,7 +12,7 @@ use super::tree_shape::{Chunk, PUBLISHED_ROWS_PER_CHUNK, ShapeWriter, ShapeWrite
 use crate::cow_column::{ColumnSnapshot, CowColumn, CowVec};
 use crate::cow_map::{CowMap, CowSet};
 use crate::css::computed_values::StyleGroupImageValues;
-use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
+use crate::css::css_pixels::CssPixelPoint;
 use crate::css::style::bridge::{REBUILD_LEVEL, RELAYOUT_LEVEL};
 use crate::css::style::element_map::ElementMap;
 use crate::css::style::fast_hash::{FastMap as HashMap, FastSet as HashSet};
@@ -8353,16 +8353,6 @@ pub(crate) fn set_node_needs_compositor_animation_frame(
         host,
         LayoutChange::SetNodeNeedsCompositorAnimationFrame { node: id, kind, value },
     );
-}
-
-/// What the row is scrolled to, as the document published it.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_row_scroll_offset(host: &DocumentHost, slot: NodeSlotId, out: &mut FfiCssPixelPoint) {
-    *out = {
-        read_arena(host, node_read(), slot, |arena, slot| {
-            arena.row_scroll_offset(slot).into()
-        })
-    };
 }
 
 /// Prepares `row` for leaving the layout tree. A detached box is read until its row is freed, so

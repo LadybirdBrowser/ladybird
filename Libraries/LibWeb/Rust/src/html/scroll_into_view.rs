@@ -11,7 +11,7 @@
 //! arithmetic saturates.
 
 use crate::css::css_enums::{direction, writing_mode};
-use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::cssom_view::{
     ScrollBox, document_and_host, element_bounding_client_rect, forced_read, layout_node, navigable_container_of,
@@ -442,15 +442,6 @@ fn layout_box<'a>(
     Some(ScrollBox { cx, document, slot })
 }
 
-/// What the box has scrolled to, or zero without a committed box.
-fn scroll_offset(scroll_box: ScrollBox<'_>) -> CssPixelPoint {
-    let mut offset = FfiCssPixelPoint::default();
-    if scroll_box.has_committed_box() {
-        crate::layout::render_state_row_scroll_offset(scroll_box.host(), scroll_box.slot, &mut offset);
-    }
-    offset.into()
-}
-
 /// The scroll offset `offset` of the box as it is presented: rounded to whole device pixels where the translations of
 /// the space it is painted in snap to them.
 fn presented_scroll_offset(scroll_box: ScrollBox<'_>, offset: CssPixelPoint, document: NodeRef) -> CssPixelPoint {
@@ -543,7 +534,7 @@ fn determine_the_scroll_into_view_position(
         }
         (scrolling_box_rect, add(current_scroll_position, visual_viewport_offset))
     } else if let Some(layout_node) = scrolling_box_layout_node.filter(|layout_node| layout_node.has_committed_box()) {
-        let current_scroll_position = presented_scroll_offset(layout_node, scroll_offset(layout_node), document);
+        let current_scroll_position = presented_scroll_offset(layout_node, layout_node.scroll_offset(), document);
         let padding_box = layout_node.page_padding_box_rect();
         let scrolling_box_rect = rect_to_viewport(
             main_thread,
@@ -709,7 +700,7 @@ impl ScrollATargetIntoView<'_, '_> {
             let snapped_position = layout_node
                 .select_snap_destination(position, &SnapSelectionStrategy::default())
                 .position;
-            let presented_scroll_offset = presented_scroll_offset(layout_node, scroll_offset(layout_node), document);
+            let presented_scroll_offset = presented_scroll_offset(layout_node, layout_node.scroll_offset(), document);
             let clamped_position = layout_node.clamp_scroll_offset(snapped_position);
             self.target_bounding_border_box = self.target_bounding_border_box.translated(
                 presented_scroll_offset.x - clamped_position.x,
@@ -734,7 +725,7 @@ impl ScrollATargetIntoView<'_, '_> {
                 self.steps.visual_viewport(document.cell()).0,
             )
         } else {
-            layout_node.map_or_else(CssPixelPoint::default, scroll_offset)
+            layout_node.map_or_else(CssPixelPoint::default, ScrollBox::scroll_offset)
         };
         if position != current_scroll_position {
             // -> If scrolling box is associated with an element

@@ -1162,7 +1162,7 @@ void RustFFI::web_dom_document_scroll_to_the_beginning(Node* document)
 {
     // FIXME: Actually implement this algorithm
     if (auto navigable = document->navigable())
-        navigable->store_scroll_offset({ .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::Viewport }, { 0, 0 }, Painting::CompositorScrollRequest::ProgrammaticJump);
+        navigable->store_scroll_offset({ .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::Viewport }, { 0, 0 }, HTML::CompositorScrollRequest::ProgrammaticJump);
 }
 
 void Document::update_rendering_for_readiness()
@@ -2559,6 +2559,12 @@ void web_dom_document_layout_state(Node* document, DocumentLayoutState* state)
 void web_dom_document_pending_work(Node* document, DocumentPendingWork* work)
 {
     *work = as<Document>(*document).pending_work();
+}
+
+void web_dom_document_report_scroll_offset(Node* document, AsyncScrollNodeStableID const* id, CSSPixelPoint offset)
+{
+    if (auto navigable = as<Document>(*document).navigable())
+        navigable->store_scroll_offset(*id, offset, HTML::CompositorScrollRequest::OffsetReport);
 }
 
 bool web_dom_document_layout_step(Node* document, DocumentLayoutStep step)

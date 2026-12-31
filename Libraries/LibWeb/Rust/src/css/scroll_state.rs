@@ -11,7 +11,7 @@ use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, OnceCell, UnsafeCell};
 use std::collections::HashMap;
 
-use libcompositing_rust::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
+use libcompositing_rust::css_pixels::CssPixelPoint;
 use libcompositing_rust::scrolling::{SnapAreaIdentity, SnappedAreas};
 use libgc_api::Trace;
 
@@ -30,12 +30,11 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::node_facts::{kind_and_style_make_scroll_container, kind_is_text};
-use crate::layout::render_state_row_scroll_offset;
-use crate::layout::shell_reads::layout_row_containing_block_if_live;
+use crate::layout::shell_reads::{layout_row_containing_block_if_live, row_scroll_offset};
 use crate::painting::ffi::{
-    FfiOptionalOverflowData, is_scroll_snap_container, layout_row_paintable_maximum_scroll_offset,
-    layout_row_paintable_minimum_scroll_offset, layout_row_paintable_wheel_scrollable_axes,
+    FfiOptionalOverflowData, is_scroll_snap_container, layout_row_paintable_wheel_scrollable_axes,
     render_state_has_paintable_row, render_state_paintable_scrollable_overflow, render_state_sticky_device_offset,
+    scroll_range,
 };
 use crate::painting::host::FfiSnapAreaIdentity;
 use crate::painting::paint_read::{PaintRead, PaintRow};
@@ -229,12 +228,8 @@ fn scrollable_edges(host: &DocumentHost, scrolling_box: NodeSlotId) -> u8 {
     // programmatically in it, so its scroll range alone does not say that.
     let user_scrollable_axes = layout_row_paintable_wheel_scrollable_axes(host, scrolling_box);
 
-    let mut offset = FfiCssPixelPoint::default();
-    render_state_row_scroll_offset(host, scrolling_box, &mut offset);
-    let mut minimum_offset = FfiCssPixelPoint::default();
-    layout_row_paintable_minimum_scroll_offset(host, scrolling_box, &mut minimum_offset);
-    let mut maximum_offset = FfiCssPixelPoint::default();
-    layout_row_paintable_maximum_scroll_offset(host, scrolling_box, &mut maximum_offset);
+    let offset = row_scroll_offset(host, scrolling_box);
+    let (minimum_offset, maximum_offset) = scroll_range(host, scrolling_box);
     let mut edges = 0;
     if user_scrollable_axes.vertical {
         if offset.y > minimum_offset.y {

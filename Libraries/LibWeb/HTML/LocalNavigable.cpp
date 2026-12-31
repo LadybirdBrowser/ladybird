@@ -804,17 +804,6 @@ void LocalNavigable::restore_pending_persisted_state_for_completed_document(GC::
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#restore-scroll-position-data
-static CSSPixelPoint viewport_scroll_offset_in_scroll_range(DOM::Document& document, CSSPixelPoint scroll_offset)
-{
-    if (!document.layout_is_up_to_date())
-        return scroll_offset;
-    Layout::ForcedReadScope read { document };
-    auto* layout_node = document.layout_node(read);
-    if (!layout_node)
-        return scroll_offset;
-    return Painting::clamp_scroll_offset(*layout_node, scroll_offset);
-}
-
 void LocalNavigable::restore_scroll_position_data(SessionHistoryEntry const& entry)
 {
     auto const& scroll_position_data = entry.scroll_position_data();
@@ -825,25 +814,30 @@ void LocalNavigable::restore_scroll_position_data(SessionHistoryEntry const& ent
         return;
 
     // FIXME: If the document has been scrolled by the user, return.
-    auto scroll_offset = viewport_scroll_offset_in_scroll_range(*document, *scroll_position_data.viewport_scroll_position);
+    auto scroll_offset = *scroll_position_data.viewport_scroll_position;
+    DOM::RustFFI::rust_dom_document_clamp_viewport_scroll_offset(document.ptr(), &scroll_offset);
     Web::AsyncScrollNodeStableID viewport_stable_node_id { .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::Viewport };
-    store_scroll_offset(viewport_stable_node_id, scroll_offset, Painting::CompositorScrollRequest::ProgrammaticJumpEvenIfUnmoved);
+    store_scroll_offset(viewport_stable_node_id, scroll_offset, CompositorScrollRequest::ProgrammaticJumpEvenIfUnmoved);
 }
 
 void LocalNavigable::clamp_viewport_scroll_offset()
 {
-    if (auto document = active_document())
-        store_scroll_offset({ .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::Viewport }, viewport_scroll_offset_in_scroll_range(*document, m_viewport_scroll_offset), Painting::CompositorScrollRequest::None);
+    auto document = active_document();
+    if (!document)
+        return;
+    auto scroll_offset = m_viewport_scroll_offset;
+    DOM::RustFFI::rust_dom_document_clamp_viewport_scroll_offset(document.ptr(), &scroll_offset);
+    store_scroll_offset({ .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::Viewport }, scroll_offset, CompositorScrollRequest::None);
 }
 
 // NB: This navigable stores the offset of its viewport itself, and tells its scrolls only of a store that moved it.
-bool LocalNavigable::store_scroll_offset(Web::AsyncScrollNodeStableID stable_node_id, CSSPixelPoint scroll_offset, Painting::CompositorScrollRequest compositor_scroll_request)
+bool LocalNavigable::store_scroll_offset(Web::AsyncScrollNodeStableID stable_node_id, CSSPixelPoint scroll_offset, CompositorScrollRequest compositor_scroll_request)
 {
     if (stable_node_id.kind != Web::AsyncScrollNodeKind::Viewport)
         return web_navigable_scrolling_store_scroll_offset(scrolling(), stable_node_id, scroll_offset, compositor_scroll_request);
     auto document = active_document();
     bool moved = document && stable_node_id.node_id == document->unique_id() && store_viewport_scroll_offset(*document, scroll_offset);
-    if (moved || compositor_scroll_request == Painting::CompositorScrollRequest::ProgrammaticJumpEvenIfUnmoved)
+    if (moved || compositor_scroll_request == CompositorScrollRequest::ProgrammaticJumpEvenIfUnmoved)
         web_navigable_scrolling_did_store_viewport_scroll_offset(scrolling(), stable_node_id, compositor_scroll_request, moved);
     return moved;
 }

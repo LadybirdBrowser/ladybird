@@ -31,7 +31,6 @@
 #include <LibWeb/Painting/ImagePaint.h>
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
-#include <LibWeb/Painting/Scrolling.h>
 #include <LibWebCommon/CSS/SystemColor.h>
 
 namespace Web::Painting {
@@ -121,22 +120,6 @@ Compositing::RustFFI::FfiVisualContextTreeInputs visual_context_tree_inputs(DOM:
 static Layout::RustFFI::DocumentHost* document_host(DOM::Document const& document)
 {
     return const_cast<DOM::Document&>(document).layout_node_arena().host();
-}
-
-void register_geometry_host(Layout::NodeArena& arena)
-{
-    Layout::RustFFI::FfiGeometryHostCallbacks callbacks {
-        .context = &arena,
-        .set_scroll_offset = [](void* context, Layout::BegunRead const* read, Compositing::RustFFI::NodeSlotId slot, CSSPixelPoint offset) {
-            auto* layout_node = static_cast<Layout::NodeArena*>(context)->node_if_live(*read, slot);
-            VERIFY(layout_node);
-            // NB: The compositor keeps the box in the same scroll range as it takes in the frame of this layout, from
-            //     wherever the user has scrolled it since. A jump to the offset this thread knows would take that
-            //     scroll back. But a later layout can widen the range again before any frame has this one's in it, and
-            //     the compositor then never clamps the box, so it reports where it keeps the box instead.
-            (void)set_scroll_offset(*layout_node, offset, CompositorScrollRequest::OffsetReport); },
-    };
-    Layout::RustFFI::document_host_set_geometry_host(arena.host(), callbacks);
 }
 
 Utf16String serialize_painting_dump(Layout::BegunRead const& read, DOM::Document const& document, DisplayListDumpOptions const& options)

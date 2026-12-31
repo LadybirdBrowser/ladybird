@@ -19,7 +19,7 @@ use crate::css::style::fast_hash::{FastMap as HashMap, FastSet as HashSet};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::weak_node::WeakNode;
-use crate::painting::host::{FfiGeometryHostCallbacks, FfiPaintPreparationHostCallbacks};
+use crate::painting::host::FfiPaintPreparationHostCallbacks;
 use std::cell::Cell;
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -38,8 +38,6 @@ pub(crate) struct HostTables {
     pub(super) document: Cell<Option<NodeRef>>,
     /// Makes the shell of an anonymous row the first time something asks for it.
     pub(super) shell_factory: Cell<Option<ShellFactory>>,
-    /// What the overflow pass tells the document once it has settled a box's scroll offset.
-    pub(crate) geometry_host: Cell<Option<FfiGeometryHostCallbacks>>,
     /// What preparing the paint and hit testing properties asks of the document, and tells it.
     pub(crate) paint_preparation_host: Cell<Option<FfiPaintPreparationHostCallbacks>>,
     /// The document, once a trace of its layout began, for naming the boxes the trace mentions.
@@ -110,7 +108,6 @@ impl HostTables {
     pub(super) fn clear_callbacks(&self) {
         self.document.set(None);
         self.shell_factory.set(None);
-        self.geometry_host.set(None);
         self.paint_preparation_host.set(None);
     }
 

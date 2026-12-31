@@ -1126,22 +1126,16 @@ impl NavigableScrolling {
             .is_some_and(|scrolling_box| self.set_scroll_offset(scrolling_box, offset, request))
     }
 
-    /// Scrolls the box to `offset`, clamped to its scroll range, as Painting::set_scroll_offset() does.
+    /// Scrolls the box to `offset`, clamped to its scroll range.
     fn set_scroll_offset(
         &self,
         scrolling_box: ScrollBox<'_>,
         offset: CssPixelPoint,
         request: CompositorScrollRequest,
     ) -> bool {
-        if !scrolling_box.has_scrollable_overflow() {
-            return false;
-        }
-        let facts = scrolling_box.facts();
-        let offset = scrolling_box.clamp_scroll_offset(offset);
-        let Some(id) = facts.stable_id else {
-            return false;
-        };
-        offset != facts.scroll_offset && self.store_scroll_offset(id, offset, request)
+        scrolling_box
+            .move_to(offset)
+            .is_some_and(|(id, offset)| self.store_scroll_offset(id, offset, request))
     }
 
     fn did_store_scroll_offset(&self, id: StableId, request: CompositorScrollRequest) {

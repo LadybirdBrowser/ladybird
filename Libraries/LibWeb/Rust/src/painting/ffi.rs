@@ -28,10 +28,9 @@ pub(crate) use main_thread_entries::scroll_target_for_text_position;
 pub(crate) use main_thread_entries::{
     MainThreadFfiEntry, all_point_hits, caret_at_point, event_dispatch_target_of_paintable,
     first_wheel_scrollable_box_along_axis_in_containing_block_chain, hit_caret_position, is_scroll_snap_container,
-    layout_row_paintable_maximum_scroll_offset, layout_row_paintable_minimum_scroll_offset,
     layout_row_paintable_wheel_scrollable_axes, layout_row_scroll_snapport_rect, main_visual_context_tree,
     render_state_box_ending_scroll_chain, render_state_first_wheel_scrollable_box_in_containing_block_chain,
-    render_state_sticky_device_offset, render_state_translations_snap_to_device_pixels, resizer_cursor,
+    render_state_sticky_device_offset, render_state_translations_snap_to_device_pixels, resizer_cursor, scroll_range,
     select_resnap_destination, select_snap_destination, take_recording_traces, topmost_point_hit,
     update_visual_viewport_transform,
 };
@@ -103,18 +102,6 @@ pub extern "C" fn render_state_has_paintable_row(host: &DocumentHost, slot: Node
     read_arena(host, node_read(), slot, |arena, slot| {
         arena.paintable_rows().paintable_row_is_populated(slot)
     })
-}
-
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread. The callbacks must remain valid until it is
-/// destroyed and must not mutate layout geometry.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn document_host_set_geometry_host(
-    host: &DocumentHost,
-    callbacks: crate::painting::host::FfiGeometryHostCallbacks,
-) {
-    host.host_tables().geometry_host.set(Some(callbacks));
 }
 
 /// Has the document of `host` tell paint preparation what it asks of the document through `callbacks`.

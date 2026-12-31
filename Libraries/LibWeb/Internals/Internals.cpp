@@ -82,7 +82,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
-#include <LibWeb/Painting/Scrolling.h>
 #include <LibWeb/PermissionsAPI/PermissionStore.h>
 #include <LibWeb/PermissionsAPI/Permissions.h>
 #include <LibWeb/Platform/ImageDecoder.h>
@@ -241,12 +240,8 @@ static JsonValue compositor_scroll_state(HTML::Window& window, GC::Ptr<DOM::Elem
     auto& document = window.associated_document();
     Web::AsyncScrollNodeStableID stretched_scroller { .node_id = document.unique_id(), .kind = Web::AsyncScrollNodeKind::Viewport };
     if (scroller) {
-        Layout::ForcedReadScope read { document };
         document.update_layout(DOM::UpdateLayoutReason::InternalsHitTest);
-        if (auto const* scrolling_box = scroller->layout_node(read)) {
-            if (auto scroller_stable_node_id = Painting::async_scroll_node_stable_id(*scrolling_box); scroller_stable_node_id.has_value())
-                stretched_scroller = *scroller_stable_node_id;
-        }
+        DOM::RustFFI::rust_dom_element_async_scroll_node_stable_id(scroller.ptr(), &stretched_scroller);
     }
 
     String scroll_state;

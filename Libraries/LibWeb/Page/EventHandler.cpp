@@ -335,7 +335,6 @@ EventHandler::KeyboardScrollSnapshot EventHandler::keyboard_scroll_snapshot() co
     auto document = m_navigable->active_document();
     if (!document || !document->is_fully_active() || !m_navigable->is_top_level_traversable())
         return {};
-    Layout::ForcedReadScope read { *document };
 
     KeyboardScrollSnapshot snapshot;
     snapshot.scroll_target = m_pointers ? web_page_pointers_scroll_target_of_keys(*m_pointers) : document->focused_area().ptr();
@@ -364,31 +363,11 @@ EventHandler::KeyboardScrollSnapshot EventHandler::keyboard_scroll_snapshot() co
         || is<HTML::HTMLMediaElement>(focused_area.ptr()))
         return snapshot;
 
-    Layout::Node* target = document->layout_node(read);
-    if (auto scroll_target = snapshot.scroll_target.ptr(); scroll_target && scroll_target->layout_node(read))
-        target = scroll_target->layout_node(read);
-    if (!target)
+    AsyncScrollNodeStableID scroll_node;
+    if (!DOM::RustFFI::rust_dom_document_scroll_node_of_keys(document.ptr(), snapshot.scroll_target.ptr().ptr(), &scroll_node))
         return snapshot;
-    Layout::Node* scrolling_box = target;
-    if (!target->is_viewport()) {
-        // The compositor starts a key scroll at the first box a wheel can scroll. If a box around the target keeps the
-        // scrolls of keys to itself, the keys are scrolled by here, where every box in the chain is seen.
-        for (auto delta : { Gfx::FloatPoint { 1, 0 }, Gfx::FloatPoint { 0, 1 } }) {
-            auto const* box_ending_scroll_chain = Painting::box_ending_scroll_chain(*target, delta.x(), delta.y());
-            if (!box_ending_scroll_chain || box_ending_scroll_chain->is_viewport())
-                continue;
-            auto wheel_scrollable_axes = Painting::wheel_scrollable_axes(*box_ending_scroll_chain);
-            if (!wheel_scrollable_axes.horizontal && !wheel_scrollable_axes.vertical)
-                return snapshot;
-        }
-        scrolling_box = Painting::first_wheel_scrollable_box_in_containing_block_chain(*target);
-        if (!scrolling_box)
-            scrolling_box = document->layout_node(read);
-        if (!scrolling_box)
-            return snapshot;
-    }
     snapshot.state = {
-        .target = Painting::async_scroll_node_stable_id(*scrolling_box),
+        .target = scroll_node,
         .page_scroll_distance = static_cast<float>(HTML::web_navigable_scrolling_viewport_page_step(*document) * document->page().client().device_pixels_per_css_pixel()),
         .arrow_scroll_distance = static_cast<float>(arrow_key_scroll_distance * document->page().client().device_pixels_per_css_pixel()),
     };

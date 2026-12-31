@@ -45,7 +45,6 @@ pub(crate) use layout_node_arena::main_thread_entries::{
     render_state_node_is_live, render_state_refresh_line_and_letter_styles,
     render_state_reinherit_display_contents_text,
 };
-pub(crate) use layout_node_arena::render_state_row_scroll_offset;
 pub(crate) use layout_node_arena::set_node_needs_compositor_animation_frame;
 mod layout_pass;
 pub(crate) mod line_box;
