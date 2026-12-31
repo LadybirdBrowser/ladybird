@@ -531,3 +531,18 @@ console.log(
         },
     })
 );
+
+function charactersAtPosition(string, position) {
+    return [
+        string.at(position),
+        string.charAt(position),
+        string.charCodeAt(position),
+        string.codePointAt(position),
+    ].join("/");
+}
+for (const index of [0, null, 2, undefined, -1, 1, 6, "1", { valueOf: () => 1 }]) {
+    const expected = charactersAtPosition("😀abc", Number(index ?? 0));
+    for (let i = 0; i < 128; ++i) {
+        if (charactersAtPosition("😀abc", index) !== expected) throw new Error("index conversion");
+    }
+}

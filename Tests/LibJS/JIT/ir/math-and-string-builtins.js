@@ -63,7 +63,9 @@ jit.compile(characters);
 // CHECK: AssumeValid
 // CHECK: BranchInt32Value ([[I:v[0-9]+]])
 // CHECK: [[INTEGER:v[0-9]+]] = RefineInt32Value ([[I]])
-// CHECK-NEXT: [[INDEX:v[0-9]+]]:int32 = UnboxInt32 ([[INTEGER]])
+// CHECK-NEXT: [[POSITION:v[0-9]+]]:int32 = UnboxInt32 ([[INTEGER]])
+// CHECK: BranchNullish ([[I]])
+// CHECK: [[INDEX:v[0-9]+]]:int32 = Phi ([[POSITION]], #i32:0)
 // CHECK-NEXT: BranchString ([[S:v[0-9]+]])
 // CHECK: [[STRING:v[0-9]+]] = RefineString ([[S]])
 // CHECK-NEXT: [[ADDRESS:v[0-9]+]]:pointer = StringAddress ([[STRING]])

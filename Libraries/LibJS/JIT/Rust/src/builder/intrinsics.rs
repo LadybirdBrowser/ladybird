@@ -630,12 +630,7 @@ impl<'a> GraphBuilder<'a, '_> {
         if !is_builtin {
             self.branch_to_slow_path(&mut slow_paths, BranchCondition::Builtin(builtin), &[callee], true);
         }
-        let index = match index {
-            Some(index) if self.graph.constant_value(index) != Some(crate::ir::value::UNDEFINED) => {
-                self.int32_or_slow_path(&mut slow_paths, index)
-            }
-            _ => self.int32_constant(0),
-        };
+        let index = self.string_character_index(&mut slow_paths, index);
         if matches!(character, StringCharacter::CodeUnit | StringCharacter::CodePoint) {
             let result = self.string_character_number(slow_paths, string, index, character);
             self.write(dst, result)?;
@@ -644,6 +639,37 @@ impl<'a> GraphBuilder<'a, '_> {
         let code_unit = self.string_code_unit(&mut slow_paths, string, index, Some(character));
         let result = self.character_string(&mut slow_paths, code_unit);
         self.finish(slow_paths, result, dst)
+    }
+
+    /// ToIntegerOrInfinity converts both null and undefined to zero.
+    /// Get the ordinary int32 index on the hot path and leave other
+    /// conversions, which may call user code, to the instruction.
+    fn string_character_index(&mut self, slow_paths: &mut SlowPaths<'a>, index: Option<NodeId>) -> NodeId {
+        let Some(index) = index else {
+            return self.int32_constant(0);
+        };
+        if let Some(integer) = self.int32_value_of(index) {
+            return integer;
+        }
+        match self.graph.constant_value(index) {
+            Some(value::UNDEFINED | value::NULL) => return self.int32_constant(0),
+            Some(_) => return self.int32_or_slow_path(slow_paths, index),
+            None => {}
+        }
+
+        let index = self.tagged(index);
+        let (integer, other) = self.branch_with_cold_side(BranchCondition::Int32Value, &[index], true);
+        self.block = integer;
+        let refined = self.refine(BranchCondition::Int32Value, true, &[index]);
+        let position = self.emit(Op::UnboxInt32, &[refined], Some(Repr::Int32));
+
+        self.block = other;
+        self.branch_to_slow_path(slow_paths, BranchCondition::Nullish, &[index], true);
+        let zero = self.int32_constant(0);
+        self.join_blocks(&[integer, self.block]);
+        let phi = self.add_phi(&[position, zero]);
+        self.graph.nodes[phi.index()].repr = Some(Repr::Int32);
+        phi
     }
 
     /// Builds `this_value.at(argument)`, a `Call` of
