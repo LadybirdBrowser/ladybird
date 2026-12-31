@@ -53,6 +53,7 @@ impl CSSFontFeatureValuesRule {
         if let Some(sheet) = self.parent_sheet()
             && let Some(font_computer) = font_computer_of_sheet(vm, sheet.native())
         {
+            font_computer.flush_deferred_style_change_event(vm);
             font_computer.forget_font_feature_values_of(vm, &families_with_font_values(self.native_rule()));
         }
     }

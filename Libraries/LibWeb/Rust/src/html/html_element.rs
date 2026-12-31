@@ -68,8 +68,11 @@ use crate::html::popover::hide_popover;
 use crate::html::popover::not_thrown;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Tells the UI that the input method state of the focused area of `document` changed.
     fn web_html_document_input_method_context_changed(document: RawNodeRef);
 }
@@ -150,7 +153,7 @@ fn attribute_units<'a>(main_thread: &'a MainThread<'_>, element: NodeRef, name: 
 
 /// Sets the attribute of `element` whose local name is `name`, an interned name, to `value`.
 pub(crate) fn set_attribute_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: BorrowedString<'_>,
     value: ak::Utf16String,
@@ -159,7 +162,7 @@ pub(crate) fn set_attribute_value(
 }
 
 /// Removes the attribute of `element` whose qualified name is `name`.
-pub(crate) fn remove_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: &ak::Utf16FlyString) {
+pub(crate) fn remove_attribute(main_thread: &mut MayRunScript<'_>, element: NodeRef, name: &ak::Utf16FlyString) {
     remove_an_attribute_by_name(main_thread, element, BorrowedString::of(name));
 }
 
@@ -252,7 +255,7 @@ pub(crate) fn document_dir(main_thread: &MainThread<'_>, document: NodeRef) -> &
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-dir
-pub(crate) fn set_document_dir(main_thread: &mut MainThread<'_>, document: NodeRef, value: ak::Utf16String) {
+pub(crate) fn set_document_dir(main_thread: &mut MayRunScript<'_>, document: NodeRef, value: ak::Utf16String) {
     if let Some(html) = the_html_element(document) {
         set_attribute_value(main_thread, html, const { BorrowedString::constant("dir") }, value);
     }
@@ -271,7 +274,7 @@ pub(crate) fn hidden(main_thread: &MainThread<'_>, this: NodeRef) -> Hidden {
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-hidden
-pub(crate) fn set_hidden(main_thread: &mut MainThread<'_>, this: NodeRef, given_value: HiddenValue) {
+pub(crate) fn set_hidden(main_thread: &mut MayRunScript<'_>, this: NodeRef, given_value: HiddenValue) {
     match given_value {
         HiddenValue::String(string) => {
             // 1. If the given value is a string that is an ASCII case-insensitive match for "until-found", then set the
@@ -593,7 +596,7 @@ pub(crate) fn boolean_member(
 
 /// The setter steps of `member` of `this`, an HTML element, given `value`.
 pub(crate) fn set_boolean_member(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     this: NodeRef,
     member: HTMLElementBooleanMember,
     value: bool,
@@ -643,7 +646,7 @@ pub(crate) fn string_member(
 
 /// The setter steps of `member` of `this`, an HTML element, given `value`.
 pub(crate) fn set_string_member(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     this: NodeRef,
     member: HTMLElementStringMember,
     value: ak::Utf16String,
@@ -701,7 +704,7 @@ pub struct InvalidContentEditableValue;
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-contenteditable
 pub(crate) fn set_content_editable(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     this: NodeRef,
     value: ak::Utf16String,
 ) -> Result<(), InvalidContentEditableValue> {
@@ -791,7 +794,7 @@ pub(crate) fn access_key_label(main_thread: &MainThread<'_>, this: NodeRef) -> a
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-click
-pub(crate) fn click(main_thread: &mut MainThread<'_>, this: NodeRef) {
+pub(crate) fn click(main_thread: &mut MayRunScript<'_>, this: NodeRef) {
     // 1. If this element is a form control that is disabled, then return.
     // NB: The form controls that can be disabled are the button, input, select and textarea elements and the
     //     form-associated custom elements. An element that a disabled fieldset contains but that is none of these
@@ -902,7 +905,7 @@ pub(crate) fn attached_internals(element: NodeRef) -> Option<NonNull<c_void>> {
 
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#html-attribute-change-steps
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     old_value: Option<Utf16StringUnits<'_>>,
@@ -989,7 +992,7 @@ pub(crate) fn input_method_context_changed(document: NodeRef) {
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
 fn content_editable_attribute_changed(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     value: Option<Utf16StringUnits<'_>>,
 ) {
@@ -1007,7 +1010,7 @@ fn content_editable_attribute_changed(
 }
 
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#html-insertion-steps
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
     // NB: Keep in sync with connecting_element_insertion_steps_do_nothing().
 
     // NB: html_or_svg_element::insertion_steps() performs steps 1 and 6.
@@ -1040,8 +1043,20 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
     // NB: The DOM insertion algorithm does this for all namespaces.
 }
 
+fn hide_popover_of_removed_element(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
+    not_thrown(hide_popover(
+        main_thread,
+        element,
+        FocusPreviousElement::No,
+        FireEvents::No,
+        ThrowExceptions::No,
+        IgnorePopoverAttribute::Yes,
+        None,
+    ));
+}
+
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#html-removing-steps
-pub(crate) fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: NodeRef, old_ancestor: NodeRef) {
+pub(crate) fn removing_steps(tree: &mut TreeChange<'_, '_>, removed_node: NodeRef, old_ancestor: NodeRef) {
     // NB: node::removing_steps() performs steps 1 and 2, which fix up focus for all namespaces.
 
     // 3. If removedNode is an element whose namespace is the HTML namespace, and this standard defines HTML element
@@ -1058,9 +1073,9 @@ pub(crate) fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: Nod
     if is_form_associated_element(removed_node) {
         // NB: An element without rare data has no form owner.
         if !removed_node.rare_data().is_null() || is_form_associated_custom_element(removed_node) {
-            form_owner::form_associated_element_was_removed(main_thread, removed_node);
+            form_owner::form_associated_element_was_removed(tree, removed_node);
         }
-        invalidate_style_after_form_control_left(main_thread, removed_node, old_ancestor);
+        invalidate_style_after_form_control_left(tree, removed_node, old_ancestor);
     }
 
     // 5. If removedNode is an Element with an ID, then reset the form owners with a form attribute given oldAncestor's
@@ -1074,24 +1089,16 @@ pub(crate) fn removing_steps(main_thread: &mut MainThread<'_>, removed_node: Nod
     // OPTIMIZATION: The hide popover algorithm immediately returns for a hidden popover, so avoid parsing the
     //               attribute unless removal can actually hide it.
     if popover::is_showing(removed_node) {
-        not_thrown(hide_popover(
-            main_thread,
-            removed_node,
-            FocusPreviousElement::No,
-            FireEvents::No,
-            ThrowExceptions::No,
-            IgnorePopoverAttribute::Yes,
-            None,
-        ));
+        tree.owe(hide_popover_of_removed_element, removed_node);
     }
 
     // AD-HOC: Update inertness
-    inertness::inertness_may_have_changed(main_thread, removed_node, InertnessUpdate::Removed);
+    inertness::inertness_may_have_changed(tree, removed_node, InertnessUpdate::Removed);
 }
 
 /// https://html.spec.whatwg.org/multipage/infrastructure.html#html-moving-steps
 pub(crate) fn moving_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     moved_node: NodeRef,
     old_ancestor: NodeRef,
     subtree_root: NodeRef,
@@ -1106,17 +1113,17 @@ pub(crate) fn moving_steps(
     //    - movedNode's form owner is not a shadow-including inclusive descendant of subtreeRoot,
     //    then reset the form owner of movedNode.
     if is_form_associated_element(moved_node) {
-        form_owner::form_associated_element_was_moved(main_thread, moved_node, subtree_root);
+        form_owner::form_associated_element_was_moved(tree, moved_node, subtree_root);
 
         // NB: A move can take the control out of a datalist or into one, which bars it from constraint validation, and
         //     its constraints move between forms and fieldsets like on a removal and an insertion.
-        invalidate_style_after_form_control_left(main_thread, moved_node, old_ancestor);
-        invalidate_after_validity_change(main_thread, moved_node);
+        invalidate_style_after_form_control_left(tree, moved_node, old_ancestor);
+        invalidate_after_validity_change(tree, moved_node);
     }
 
     // NB: A disabled fieldset, optgroup or select element disables elements under it, which a move can change.
     if moved_node.is_connected() {
-        record_disabled_state(main_thread, moved_node);
+        record_disabled_state(tree, moved_node);
     }
 
     // 3. If movedNode is an Element with an ID:
@@ -1126,7 +1133,7 @@ pub(crate) fn moving_steps(
     // NB: document::subtree_was_moved() does this.
 
     // AD-HOC: Update inertness
-    inertness::inertness_may_have_changed(main_thread, moved_node, InertnessUpdate::InsertedOrMoved);
+    inertness::inertness_may_have_changed(tree, moved_node, InertnessUpdate::InsertedOrMoved);
 }
 
 fn invalidate_style_after_form_control_left(main_thread: &mut MainThread<'_>, control: NodeRef, old_ancestor: NodeRef) {

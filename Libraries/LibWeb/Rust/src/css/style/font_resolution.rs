@@ -635,6 +635,8 @@ impl PublishedFontFaces {
 /// NB: The memo and the choices of the font plugin are behind locks of their own, and the table is immutable. One thread
 ///     at a time resolves all the same: the one running the rounds of a pass, or a thread of a pass holding the lock of
 ///     `PassFonts`.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 #[derive(Clone)]
 pub(super) struct FontResolverHost {
     font_faces: PublishedFontFaces,

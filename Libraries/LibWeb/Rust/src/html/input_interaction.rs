@@ -60,7 +60,7 @@ use crate::html::text_control::text_control_core;
 use crate::painting::paint_read::GeometryRead as _;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_geometry;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 fn has_uncommitted_changes(input: NodeRef) -> bool {
     text_control_core(&input).has(INPUT_HAS_UNCOMMITTED_CHANGES)
@@ -87,7 +87,7 @@ pub(crate) enum UserInputValue {
 ///
 /// Can run script, allocate and change the tree.
 pub(crate) fn user_interaction_did_change_input_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     how: UserInputValue,
 ) {
@@ -112,7 +112,7 @@ pub(crate) fn user_interaction_did_change_input_value(
 
 /// Fires the change event at `input`, an input element, for the change of its value or checkedness that the user made,
 /// where there is one that is not committed yet, or where the change event fires on each commit for its state.
-pub(crate) fn commit_pending_changes(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn commit_pending_changes(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     // The change event fires when the value is committed, if that makes sense for the control,
     // or else when the control loses focus
     if matches!(
@@ -140,7 +140,7 @@ pub(crate) fn commit_pending_changes(main_thread: &mut MainThread<'_>, input: No
 }
 
 /// Clears the value of `input`, an input element, for a click on the cancel button of a search field.
-fn clear_search_value(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn clear_search_value(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     if type_state(input) != INPUT_TYPE_STATE_SEARCH
         || !is_mutable(main_thread, input)
         || text_control_core(&input).value().is_empty()
@@ -155,7 +155,7 @@ fn clear_search_value(main_thread: &mut MainThread<'_>, input: NodeRef) {
 
 /// Clears the search field whose shadow tree holds `button`, where `button` is the cancel button of a search field,
 /// and answers whether it is one.
-pub(crate) fn clear_search_input_of_cancel_button(main_thread: &mut MainThread<'_>, button: NodeRef) -> bool {
+pub(crate) fn clear_search_input_of_cancel_button(main_thread: &mut MayRunScript<'_>, button: NodeRef) -> bool {
     let root = button.root();
     let Some(input) = root.is_shadow_root().then(|| root.host()).flatten() else {
         return false;
@@ -168,7 +168,7 @@ pub(crate) fn clear_search_input_of_cancel_button(main_thread: &mut MainThread<'
 }
 
 /// What the Enter key does in `input`, an input element.
-pub(crate) fn handle_return_key(main_thread: &mut MainThread<'_>, input: NodeRef, modifiers: u32) {
+pub(crate) fn handle_return_key(main_thread: &mut MayRunScript<'_>, input: NodeRef, modifiers: u32) {
     // NB: Enter commits the edit before implicit submission. A change listener can change the form owner.
     if has_uncommitted_changes(input) {
         commit_pending_changes(main_thread, input);
@@ -185,7 +185,7 @@ pub(crate) fn handle_return_key(main_thread: &mut MainThread<'_>, input: NodeRef
 // AD-HOC: Steps the value of the element for the user's interaction with its spin buttons or arrow keys, and fires the
 //         events that such a change of the value fires.
 pub(crate) fn step_for_user_interaction(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     is_down: bool,
     commit_change: bool,
@@ -208,7 +208,7 @@ pub(crate) fn step_for_user_interaction(
     }
 }
 
-fn commit_slider_change(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn commit_slider_change(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     if type_state(input) != INPUT_TYPE_STATE_RANGE || !has_uncommitted_changes(input) {
         return;
     }
@@ -216,7 +216,7 @@ fn commit_slider_change(main_thread: &mut MainThread<'_>, input: NodeRef) {
     commit_pending_changes(main_thread, input);
 }
 
-fn slider_value_did_change(main_thread: &mut MainThread<'_>, input: NodeRef, commit: bool) {
+fn slider_value_did_change(main_thread: &mut MayRunScript<'_>, input: NodeRef, commit: bool) {
     user_interaction_did_change_input_value(main_thread, input, UserInputValue::NotTyped);
     if commit {
         commit_slider_change(main_thread, input);
@@ -225,7 +225,12 @@ fn slider_value_did_change(main_thread: &mut MainThread<'_>, input: NodeRef, com
 
 /// Sets the value of `input`, an input element in the Range state, to `number`, as the user does by moving its thumb,
 /// and commits the change where `commit` says so.
-pub(super) fn set_slider_value_from_user(main_thread: &mut MainThread<'_>, input: NodeRef, number: f64, commit: bool) {
+pub(super) fn set_slider_value_from_user(
+    main_thread: &mut MayRunScript<'_>,
+    input: NodeRef,
+    number: f64,
+    commit: bool,
+) {
     if type_state(input) != INPUT_TYPE_STATE_RANGE || !is_mutable(main_thread, input) || !number.is_finite() {
         return;
     }
@@ -240,7 +245,7 @@ pub(super) fn set_slider_value_from_user(main_thread: &mut MainThread<'_>, input
 
 /// Steps the value of `input`, an input element in the Range state, for a press of an arrow or page key, down where
 /// `is_down` and up otherwise, `n` times, and answers whether the key steps it.
-pub(crate) fn step_for_range_key(main_thread: &mut MainThread<'_>, input: NodeRef, is_down: bool, n: i32) -> bool {
+pub(crate) fn step_for_range_key(main_thread: &mut MayRunScript<'_>, input: NodeRef, is_down: bool, n: i32) -> bool {
     if type_state(input) != INPUT_TYPE_STATE_RANGE
         || !is_mutable(main_thread, input)
         || allowed_value_step(main_thread, input).is_none()
@@ -261,7 +266,7 @@ pub(crate) fn step_for_range_key(main_thread: &mut MainThread<'_>, input: NodeRe
 /// How far `viewport_position` is along `track`, the track of a slider whose thumb is `thumb`, from the position of the
 /// thumb at the minimum to that at the maximum, or none if the thumb cannot travel.
 fn slider_fraction_at_position(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     track: NodeRef,
     thumb: NodeRef,
     viewport_position: CssPixelPoint,
@@ -306,7 +311,11 @@ fn slider_fraction_at_position(
 
 /// Sets the value of `input`, an input element, to the one at `viewport_position` of its slider, as the user does by
 /// dragging its thumb there, without committing the change.
-fn set_slider_value_from_position(main_thread: &mut MainThread<'_>, input: NodeRef, viewport_position: CssPixelPoint) {
+fn set_slider_value_from_position(
+    main_thread: &mut MayRunScript<'_>,
+    input: NodeRef,
+    viewport_position: CssPixelPoint,
+) {
     if type_state(input) != INPUT_TYPE_STATE_RANGE {
         return;
     }
@@ -333,7 +342,7 @@ fn set_slider_value_from_position(main_thread: &mut MainThread<'_>, input: NodeR
 
 /// Commits the change of the value of `input`, an input element, that the user made by dragging its thumb, where
 /// the value differs from `value_before_edit`, the value before the drag.
-fn finish_slider_drag(main_thread: &mut MainThread<'_>, input: NodeRef, value_before_edit: &ak::Utf16String) {
+fn finish_slider_drag(main_thread: &mut MayRunScript<'_>, input: NodeRef, value_before_edit: &ak::Utf16String) {
     if input_state::value(main_thread, input) == *value_before_edit {
         set_has_uncommitted_changes(input, false);
     }
@@ -342,7 +351,7 @@ fn finish_slider_drag(main_thread: &mut MainThread<'_>, input: NodeRef, value_be
 
 /// Fires the change event at `input`, an input element, where the user made a change of its value that it did not
 /// commit before it lost the focus.
-pub(crate) fn commit_changes_that_lost_focus(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn commit_changes_that_lost_focus(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     // NB: Removal discards pending changes, as does switching to a type to which change does not apply.
     if !input.is_connected()
         || input_state::facts(type_state(input)) & input_state::INPUT_FACT_CHANGE_EVENT_APPLIES == 0
@@ -357,7 +366,7 @@ pub(crate) fn commit_changes_that_lost_focus(main_thread: &mut MainThread<'_>, i
 
 /// Step 2.1 of the focus update steps for `input`, an input element that loses the focus.
 /// https://html.spec.whatwg.org/multipage/interaction.html#focus-update-steps
-pub(crate) fn focus_update_steps_commit_changes(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn focus_update_steps_commit_changes(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let facts = input_state::facts(type_state(input));
     if facts & input_state::INPUT_FACT_CHANGE_EVENT_APPLIES != 0
         && facts & input_state::INPUT_FACT_HAS_INPUT_ACTIVATION_BEHAVIOR == 0
@@ -403,20 +412,20 @@ pub fn slider_value(cx: impl OnMainThread, input: &NodeCell) -> ak::Utf16String 
 
 /// See [`set_slider_value_from_position`].
 pub fn drag_slider_to(cx: impl OnMainThread, input: &NodeCell, viewport_position: CssPixelPoint) {
-    let (mut main_thread, input) = bindings::main_thread_and_node(cx, input);
+    let (mut main_thread, input) = bindings::may_run_script_and_node(cx, input);
     set_slider_value_from_position(&mut main_thread, input, viewport_position);
 }
 
 /// See [`finish_slider_drag`].
 pub fn end_slider_drag(cx: impl OnMainThread, input: &NodeCell, value_before_edit: &ak::Utf16String) {
-    let (mut main_thread, input) = bindings::main_thread_and_node(cx, input);
+    let (mut main_thread, input) = bindings::may_run_script_and_node(cx, input);
     finish_slider_drag(&mut main_thread, input, value_before_edit);
 }
 
 /// What the user picking `picked_value`, the serialization of a color without its alpha, in the color picker of
 /// `input` does, where `closed` says that the user closed the picker with it.
 pub(crate) fn did_pick_color(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     picked_value: ak::Utf16String,
     closed: bool,
@@ -460,7 +469,7 @@ pub(crate) fn did_pick_color(
 /// What the user dismissing the color picker of `input`, whose value was `value_before_picker` as the picker opened,
 /// does.
 pub(crate) fn did_dismiss_color_picker(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     value_before_picker: ak::Utf16String,
 ) {

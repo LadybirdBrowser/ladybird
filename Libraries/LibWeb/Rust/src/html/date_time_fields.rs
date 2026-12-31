@@ -63,6 +63,7 @@ use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
 use crate::html::text_control::relevant_value_was_changed;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use ak::time::is_leap_year;
 
 const MAXIMUM_YEAR: i32 = 275760;
@@ -416,7 +417,7 @@ pub(crate) fn format_value(main_thread: &mut MainThread<'_>, input: NodeRef, mil
 }
 
 /// Builds the fields of `input` in its container again, for its type and its value.
-fn create(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn create(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let state = state(input).expect("an input with a container of date and time fields keeps them");
     let container = container(input).expect("an input building date and time fields has a container for them");
     remove_all_children(main_thread, container, false);
@@ -505,7 +506,7 @@ fn create(main_thread: &mut MainThread<'_>, input: NodeRef) {
 }
 
 /// Has the fields of `input` show its value, where it changed since they last showed it.
-pub(crate) fn update(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn update(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let Some(state) = state(input) else {
         return;
     };
@@ -601,7 +602,7 @@ pub(crate) fn update(main_thread: &mut MainThread<'_>, input: NodeRef) {
 }
 
 /// Has the elements of the fields of `input` show the numbers the fields hold, and which field is active.
-fn update_elements(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn update_elements(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let Some(state) = state(input) else {
         return;
     };
@@ -643,7 +644,7 @@ fn update_elements(main_thread: &mut MainThread<'_>, input: NodeRef) {
     }
 }
 
-fn set_active_field(main_thread: &mut MainThread<'_>, input: NodeRef, index: usize) {
+fn set_active_field(main_thread: &mut MayRunScript<'_>, input: NodeRef, index: usize) {
     let state = state(input).expect("an input with date and time fields keeps them");
     assert!(index < field_count(state));
     state.active_field.set(index);
@@ -652,7 +653,7 @@ fn set_active_field(main_thread: &mut MainThread<'_>, input: NodeRef, index: usi
 }
 
 // NB: Moving focus backwards into the input lands on its last field, so that the fields are reached in reverse.
-pub(crate) fn activate_last_field(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn activate_last_field(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     if let Some(state) = state(input) {
         let count = field_count(state);
         if count != 0 {
@@ -661,7 +662,7 @@ pub(crate) fn activate_last_field(main_thread: &mut MainThread<'_>, input: NodeR
     }
 }
 
-fn did_change(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn did_change(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let state = state(input).expect("an input with date and time fields keeps them");
     let mut new_value = ak::Utf16String::default();
 
@@ -722,7 +723,7 @@ fn did_change(main_thread: &mut MainThread<'_>, input: NodeRef) {
 /// events that a change the user commits fires.
 ///
 /// Runs script, which can change `input` again.
-fn commit_value(main_thread: &mut MainThread<'_>, input: NodeRef, new_value: ak::Utf16String) {
+fn commit_value(main_thread: &mut MayRunScript<'_>, input: NodeRef, new_value: ak::Utf16String) {
     let core = text_control_core(&input);
     if new_value == core.value() {
         return;
@@ -766,7 +767,7 @@ pub(crate) enum DateTimeFieldKey {
 /// Edits the fields of `input`, which has the focus, for a press of `key`, which types `code_point`, and answers
 /// whether the fields handled the key.
 pub(crate) fn handle_key(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     key: DateTimeFieldKey,
     has_command_modifier: bool,
@@ -783,7 +784,7 @@ pub(crate) fn handle_key(
     let state = state(input).expect("an input with date and time fields keeps them");
     let field_count = field_count(state);
     let active = state.active_field.get();
-    let move_to = |main_thread: &mut MainThread<'_>, index: usize| {
+    let move_to = |main_thread: &mut MayRunScript<'_>, index: usize| {
         set_active_field(main_thread, input, index);
         true
     };
@@ -951,7 +952,7 @@ fn field_count_of(input: NodeRef) -> usize {
 }
 
 /// Has `input` show its date and time fields in `container`, a new element of its shadow tree.
-pub(crate) fn create_in(main_thread: &mut MainThread<'_>, input: NodeRef, container: NodeRef) {
+pub(crate) fn create_in(main_thread: &mut MayRunScript<'_>, input: NodeRef, container: NodeRef) {
     let rarer = ensure_rare_extras(main_thread, input).ensure_rarer();
     let state = rarer.date_time_fields.0.get_or_init(Box::default);
     state.container.set(Some(container.pointer()));
@@ -967,7 +968,7 @@ pub(crate) fn forget(input: NodeRef) {
 }
 
 /// Builds the fields of `input` again where its step attribute changed whether they show seconds.
-pub(crate) fn update_for_step(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn update_for_step(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     if let Some(state) = state(input)
         && state.container.get().is_some()
         && want_seconds(main_thread, input) != state.show_seconds.get()
@@ -979,7 +980,12 @@ pub(crate) fn update_for_step(main_thread: &mut MainThread<'_>, input: NodeRef) 
 /// Has the date and time fields of `input` show that it received the focus, or lost it where `focused` is false. A
 /// focus that lands on the input starts at its first field, unless `keep_active_field` says that a click picked the
 /// field it lands on.
-pub(crate) fn focus_changed(main_thread: &mut MainThread<'_>, input: NodeRef, focused: bool, keep_active_field: bool) {
+pub(crate) fn focus_changed(
+    main_thread: &mut MayRunScript<'_>,
+    input: NodeRef,
+    focused: bool,
+    keep_active_field: bool,
+) {
     if !has_fields(input) {
         return;
     }
@@ -994,7 +1000,7 @@ pub(crate) fn focus_changed(main_thread: &mut MainThread<'_>, input: NodeRef, fo
 
 /// Activates the date and time field of `input` that `event`, a mousedown event at the container of its fields,
 /// pressed.
-pub(super) fn handle_mousedown(main_thread: &mut MainThread<'_>, input: NodeRef, event: EventRef) {
+pub(super) fn handle_mousedown(main_thread: &mut MayRunScript<'_>, input: NodeRef, event: EventRef) {
     let Some(target) = event.target_node() else {
         return;
     };
@@ -1033,7 +1039,7 @@ pub(super) fn handle_mousedown(main_thread: &mut MainThread<'_>, input: NodeRef,
 /// Runs the steps for the user closing the date picker of `input`, having picked `value`, if any.
 ///
 /// Runs script.
-pub(crate) fn date_picker_closed(main_thread: &mut MainThread<'_>, input: NodeRef, value: Option<ak::Utf16String>) {
+pub(crate) fn date_picker_closed(main_thread: &mut MayRunScript<'_>, input: NodeRef, value: Option<ak::Utf16String>) {
     set_is_open(input, false);
     let Some(value) = value else {
         return;

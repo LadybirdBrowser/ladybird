@@ -13,11 +13,11 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The insertion steps of a fieldset element, which tell its node document that it has one, as the invalidation of the
 /// validity pseudo-classes needs to know.
-pub(crate) fn insertion_steps(_main_thread: &mut MainThread<'_>, field_set: NodeRef) {
+pub(crate) fn insertion_steps(_main_thread: &mut MayRunScript<'_>, field_set: NodeRef) {
     if field_set.is_connected() {
         field_set.document_core().set_has_form_or_fieldset_element();
     }
@@ -27,7 +27,7 @@ pub(crate) fn insertion_steps(_main_thread: &mut MainThread<'_>, field_set: Node
 /// descendant form controls are disabled.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-fieldset-disabled
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     field_set: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -42,7 +42,7 @@ pub(crate) fn attribute_change_steps(
 /// child is the first, which the descendants of a disabled fieldset are not disabled in.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-fieldset-disabled
 pub(crate) fn children_changed_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     field_set: NodeRef,
     _: ChildrenChangeKind,
     removed_child: Option<NodeRef>,

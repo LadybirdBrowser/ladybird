@@ -23,7 +23,7 @@ use super::image_provider::SharedResourceRequestRef;
 use crate::bindings_hooks::bindings_hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
-use crate::stage::MainThread;
+use crate::stage::{MainThread, ScriptHook};
 
 pub use crate::css::style_value::StyleValueData;
 pub use crate::painting::host::FfiNaturalSize;
@@ -161,6 +161,8 @@ pub enum ImageElementFetchEnd {
 
 /// The shared resource requests of documents, see Bindings/Rust/src/html/shared_resource_request.rs. None of these runs
 /// script, unless noted.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct SharedResourceRequestHooks {
     /// The request of the document for the URL with the crossorigin state, a CORS_SETTING_*, which is made if the
     /// document has none.
@@ -170,7 +172,7 @@ pub struct SharedResourceRequestHooks {
     pub is_of_document: fn(document: &NodeCell, SharedResourceRequestRef) -> bool,
     /// Fetches the image of the request for the element, unless something has already, and tells the element with
     /// html::image_provider::image_fetch_ended() once the fetch ends, or right away if it has. That can run script.
-    pub fetch_image: fn(element: &NodeCell, SharedResourceRequestRef, fetch_id: u64),
+    pub fetch_image: ScriptHook<fn(element: &NodeCell, SharedResourceRequestRef, fetch_id: u64)>,
     /// Removes the callbacks for the fetch of the request that queue_continuation answered the id of.
     pub remove_fetch_callbacks: fn(SharedResourceRequestRef, id: u64),
     /// A new request that decodes the image that the embed element presents from the body of the response, or none if
@@ -223,34 +225,42 @@ pub type CreateImageClientSet = unsafe fn(
     image_data: &mut [Option<DecodedImageDataRef>],
 ) -> u64;
 
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct ImageHooks {
     /// Queues a continuation of an algorithm of the img element. Answers, for one that adds removable callbacks for the
     /// fetch of the image, the id that removes them from the shared resource request, and 0 otherwise.
     ///
     /// Adding the callbacks of a fetch that already failed runs FetchFailed right away, which fires an error event and
     /// so runs script. Queuing any other continuation runs no script.
-    pub queue_continuation: fn(img: &NodeCell, ImageContinuation, ImageContinuationState) -> u64,
+    pub queue_continuation: ScriptHook<fn(img: &NodeCell, ImageContinuation, ImageContinuationState) -> u64>,
     pub shared_resource_requests: SharedResourceRequestHooks,
     /// Runs lazy load resumption steps, and answers whether they resumed fetching the image. Can run script.
     ///
     /// # Safety
     ///
     /// The steps must be the live cell that set_lazy_load_resumption_steps() was given.
-    pub invoke_lazy_load_resumption_steps: unsafe fn(steps: NonNull<c_void>) -> bool,
-    /// Settles a decode() call that waited for the lazy load resumption steps of its img element: it waits for the
-    /// fetch if those resumed it, and otherwise rejects. Queues tasks, and runs no script.
+    pub invoke_lazy_load_resumption_steps: ScriptHook<unsafe fn(steps: NonNull<c_void>) -> bool>,
+    /// Has a decode() call that waited for the lazy load resumption steps of its img element wait for the fetch that they
+    /// resumed.
     ///
     /// # Safety
     ///
     /// The waiter must be a live cell that wait_for_lazy_load() was given.
-    pub settle_decode: unsafe fn(waiter: NonNull<c_void>, resumed: bool),
+    pub wait_for_resumed_fetch: ScriptHook<unsafe fn(waiter: NonNull<c_void>)>,
+    /// Queues the task that rejects a decode() call that waited for the lazy load resumption steps of its img element.
+    ///
+    /// # Safety
+    ///
+    /// The waiter must be a live cell that wait_for_lazy_load() was given.
+    pub reject_decode: unsafe fn(waiter: NonNull<c_void>),
     /// https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
     pub restart_the_animation: fn(DecodedImageDataRef),
-    /// The natural size of an SVG image. Can update the style of the image's document.
+    /// The natural size of an SVG image. Runs no script. Can update the style of the image's document, which no other
+    /// document can reach, and which runs no script.
     pub vector_image_natural_size: fn(DecodedImageDataRef) -> FfiNaturalSize,
     /// Has the document of an SVG image keep a rendering of the image for the key, and answers the document's
     /// DocumentHost, or null where the image has nothing to show.
-    pub render_vector_image: fn(DecodedImageDataRef, &FfiVectorImageKey) -> *const c_void,
+    pub render_vector_image: ScriptHook<fn(DecodedImageDataRef, &FfiVectorImageKey) -> *const c_void>,
     /// Has the document process the image request of the element whose current URL is `url` and whose image data is
     /// `image_data`. The box of the kind of pseudo-element `generated_for` that the element generated shows the image, or
     /// the box of the element itself where it is 0. Runs no script.

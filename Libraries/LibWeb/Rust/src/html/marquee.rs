@@ -41,6 +41,8 @@ use crate::html::microsyntaxes::parse_non_negative_integer;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 /// The state of a marquee element.
 #[derive(Trace)]
@@ -224,7 +226,7 @@ pub(crate) fn loop_count(main_thread: &MainThread<'_>, marquee: NodeRef) -> i32 
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-marquee-loop
-pub(crate) fn set_loop(main_thread: &mut MainThread<'_>, marquee: NodeRef, value: i32) {
+pub(crate) fn set_loop(main_thread: &mut MayRunScript<'_>, marquee: NodeRef, value: i32) {
     // On setting, if the new value is different than the element's marquee loop count and either greater than zero or
     // equal to −1, must set the element's loop content attribute (adding it if necessary) to the valid integer that
     // represents the new value. (Other values are ignored.)
@@ -312,7 +314,7 @@ const SHADOW_TREE_STYLE: &str = r#"
 
 /// Gives `marquee` its internal shadow tree, which it does not have yet: its style, then a container that fills its
 /// content box, holding the mover, which holds a slot for its children.
-fn create_shadow_tree(main_thread: &mut MainThread<'_>, marquee: NodeRef) {
+fn create_shadow_tree(main_thread: &mut MayRunScript<'_>, marquee: NodeRef) {
     let document = marquee.document();
     let shadow_root = create_user_agent_shadow_root(main_thread, marquee, false);
 
@@ -345,7 +347,7 @@ fn mover(marquee: NodeRef) -> NodeRef {
 }
 
 /// The insertion steps of marquee elements.
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
     // OPTIMIZATION: Only a connected element is rendered and runs its animation, so the internal shadow tree is made as
     //               the element connects, which runs these steps again.
     if inserted_node.shadow_root().is_none() && inserted_node.is_connected() {
@@ -355,14 +357,20 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 }
 
 /// The removing steps of marquee elements.
-pub(crate) fn removing_steps(_: &mut MainThread<'_>, removed_node: NodeRef, _: IsSubtreeRoot, _: NodeRef, _: NodeRef) {
+pub(crate) fn removing_steps(
+    _: &mut TreeChange<'_, '_>,
+    removed_node: NodeRef,
+    _: IsSubtreeRoot,
+    _: NodeRef,
+    _: NodeRef,
+) {
     marquee_core(&removed_node).moved_from.set(None);
     cancel_pending_frame(removed_node);
 }
 
 /// The attribute change steps of marquee elements.
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -396,7 +404,7 @@ pub(crate) fn attribute_change_steps(
 /// Takes the frame of generation `generation` of the animation of `marquee`, in the rendering update at time `now`, in
 /// milliseconds.
 /// https://html.spec.whatwg.org/multipage/rendering.html#the-marquee-element-2
-pub(crate) fn run_frame(main_thread: &mut MainThread<'_>, marquee: NodeRef, generation: u64, now: f64) {
+pub(crate) fn run_frame(main_thread: &mut MayRunScript<'_>, marquee: NodeRef, generation: u64, now: f64) {
     let core = marquee_core(&marquee);
     if generation != core.frame_generation.get() || !core.frame_pending.get() {
         return;
@@ -540,7 +548,7 @@ pub(crate) fn run_frame(main_thread: &mut MainThread<'_>, marquee: NodeRef, gene
 
 /// Takes the frames of the animations of the marquees in `document` that the rendering update at time `now`, in
 /// milliseconds, runs. A frame schedules the next one, for the rendering update after this one.
-pub(crate) fn run_marquee_frames(main_thread: &mut MainThread<'_>, document: NodeRef, now: f64) {
+pub(crate) fn run_marquee_frames(main_thread: &mut MayRunScript<'_>, document: NodeRef, now: f64) {
     let frames = pending_frames(document).map(RefCell::take).unwrap_or_default();
     for (marquee, generation) in frames {
         if let Some(marquee) = marquee.get() {

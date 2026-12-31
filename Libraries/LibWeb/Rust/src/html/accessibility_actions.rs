@@ -34,6 +34,7 @@ use crate::dom::node_ref::{NodeRef, RawNullableNodeRef};
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::editing::exec_command::is_mutable;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The element of `document` that an assistive technology shows its focus ring on, if any.
 pub(crate) fn focus_target(document: NodeRef) -> Option<NodeRef> {
@@ -69,7 +70,7 @@ pub(crate) fn set_focus_target(main_thread: &mut MainThread<'_>, document: NodeR
 /// The element that a press of `node` clicks, or null where the tree does not offer it. Runs no script.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_accessibility_element_to_press(node: EntryNode<'_>) -> RawNullableNodeRef {
-    let (mut main_thread, node) = node.enter();
+    let (mut main_thread, node) = node.enter_to_run_script();
     let element = if node.is_element() {
         Some(node)
     } else {
@@ -93,7 +94,7 @@ fn parent_element(node: NodeRef) -> Option<NodeRef> {
 /// Sets the value of the range input `node`, as the user does.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_accessibility_set_value(node: EntryNode<'_>, value: f64) -> bool {
-    let (mut main_thread, node) = node.enter();
+    let (mut main_thread, node) = node.enter_to_run_script();
     if node.class_id() != NodeClassId::HTMLInputElement || !is_fully_active(node.document()) {
         return false;
     }
@@ -130,7 +131,7 @@ fn can_edit_text_of(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
 
 /// Gives `element` the focus as the Tab key does, so that :focus-visible matches and the ring is drawn. Drops any
 /// browse-mode accessibility focus ring so it does not linger.
-fn focus(main_thread: &mut MainThread<'_>, element: NodeRef) {
+fn focus(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     set_focus_target(main_thread, element.document(), None);
     run_focusing_steps(
         main_thread,
@@ -145,7 +146,7 @@ fn focus(main_thread: &mut MainThread<'_>, element: NodeRef) {
 /// Focuses the text control `node`, and answers whether it has the focus in the same document and `can_act` still
 /// holds.
 fn focus_text_control(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     can_act: fn(&MainThread<'_>, NodeRef) -> bool,
 ) -> bool {
@@ -161,7 +162,7 @@ fn focus_text_control(
 /// Selects the text of the text control `node` from `start` to `end`.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_accessibility_select_text(node: EntryNode<'_>, start: u32, end: u32) -> bool {
-    let (mut main_thread, node) = node.enter();
+    let (mut main_thread, node) = node.enter_to_run_script();
     let main_thread = &mut main_thread;
     if !focus_text_control(main_thread, node, can_select_text_of)
         || start > end
@@ -191,7 +192,7 @@ pub extern "C" fn rust_accessibility_select_text(node: EntryNode<'_>, start: u32
 pub unsafe extern "C" fn rust_accessibility_replace_text(node: EntryNode<'_>, text: usize, replaces_all: bool) -> bool {
     // SAFETY: Guaranteed by the caller.
     let text = unsafe { Utf16String::from_raw_borrowed(text) };
-    let (mut main_thread, node) = node.enter();
+    let (mut main_thread, node) = node.enter_to_run_script();
     let main_thread = &mut main_thread;
     if !focus_text_control(main_thread, node, can_edit_text_of) {
         return false;
@@ -203,7 +204,7 @@ pub unsafe extern "C" fn rust_accessibility_replace_text(node: EntryNode<'_>, te
             let (start, end) = (core.selection_start(), core.selection_end());
             (start.min(end), start.max(end), core.selection_direction.get())
         };
-        let select = |main_thread: &mut MainThread<'_>, (start, end, direction): (u32, u32, u8)| {
+        let select = |main_thread: &mut MayRunScript<'_>, (start, end, direction): (u32, u32, u8)| {
             set_the_selection_range(
                 main_thread,
                 node,
@@ -235,8 +236,9 @@ pub unsafe extern "C" fn rust_accessibility_replace_text(node: EntryNode<'_>, te
 /// Browse-mode navigation shows a focus ring on an element without moving DOM focus. Scrolls `element` into view, and
 /// marks it as the page's AT focus target — which is painted as a browser overlay (see outline_data_for_paint).
 /// Keyboard activation and form state stay wherever the user last explicitly focused.
-fn show_focus_ring(main_thread: &mut MainThread<'_>, element: NodeRef) {
+fn show_focus_ring(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     scroll_element_into_view(
+        main_thread,
         element,
         ScrollIntoViewAlignment::Nearest,
         ScrollIntoViewAlignment::Nearest,
@@ -247,7 +249,7 @@ fn show_focus_ring(main_thread: &mut MainThread<'_>, element: NodeRef) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_accessibility_focus(node: EntryNode<'_>) -> bool {
-    let (mut main_thread, node) = node.enter();
+    let (mut main_thread, node) = node.enter_to_run_script();
     let main_thread = &mut main_thread;
     // This early return prevents VoiceOver from incorrectly identifying elements with focused text nodes as "selectable
     // groups", and then unexpectedly interrupting its reading to announce them as such, and then stopping while it
@@ -268,7 +270,7 @@ pub extern "C" fn rust_accessibility_focus(node: EntryNode<'_>) -> bool {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_accessibility_scroll_into_view(node: EntryNode<'_>) -> bool {
-    let (mut main_thread, node) = node.enter();
+    let (mut main_thread, node) = node.enter_to_run_script();
     let element = if node.is_element() {
         Some(node)
     } else {

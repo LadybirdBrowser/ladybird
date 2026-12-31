@@ -31,12 +31,12 @@ pub enum HeldTasks {
 
 /// Whether the style update of `document` that flies may start a CSS transition. The first one of a document only does
 /// from a starting style, as no element has a style to change from yet.
-fn style_update_may_start_transitions(document: NodeRef) -> bool {
+fn style_update_may_start_transitions(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     host_of(document)
         .engine_memo()
         .css_transitions_may_observe_style_changes
         .get()
-        && (document.document_core().has_completed_style_update() || has_starting_style_rules(document))
+        && (document.document_core().has_completed_style_update() || has_starting_style_rules(main_thread, document))
 }
 
 fn has_pending_event_timing_entries(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
@@ -117,7 +117,7 @@ pub extern "C" fn rust_html_tasks_rendering_update_holds(
         && !has_pending_event_timing_entries(main_thread, document)
         && !lanes_wait(document)
         && !timelines_hold_rendering_update_tasks(document, style_taken_in)
-        && (style_taken_in || !style_update_may_start_transitions(document))
+        && (style_taken_in || !style_update_may_start_transitions(main_thread, document))
         && !focus_fixup_rule_may_apply_in_update(document, style_taken_in)
     {
         return HeldTasks::None;

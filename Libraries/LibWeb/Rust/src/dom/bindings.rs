@@ -365,7 +365,9 @@ use crate::layout::tear_down_layout_tree;
 use crate::painting::rasterize::{RasterImage, rasterize_image};
 use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImageKey};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 pub use crate::stage::OnMainThread;
+pub use crate::stage::ScriptHook;
 use crate::svg::reflected_objects;
 pub use crate::svg::reflected_objects::KeptObject;
 pub use crate::svg::reflected_objects::SynchronizeSteps as SvgSynchronizeSteps;
@@ -424,7 +426,7 @@ pub fn event_target_of_node(node: &NodeCell) -> &EventTargetCell {
 ///
 /// Runs script.
 pub fn dispatch_event(cx: impl OnMainThread, event: &EventCell, target: &EventTargetCell) -> bool {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let event = EventRef::from_cell(event, &main_thread);
     super::dispatch::dispatch_event_at(&mut main_thread, event, event_target(cx, target)).not_canceled
 }
@@ -438,7 +440,7 @@ pub fn dispatch_event_with_legacy_output_did_listeners_throw_flag(
     event: &EventCell,
     target: &EventTargetCell,
 ) -> bool {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let event = EventRef::from_cell(event, &main_thread);
     let target = event_target(cx, target);
     let mut legacy_output_did_listeners_throw = false;
@@ -462,7 +464,7 @@ pub fn event_path_has_non_passive_listener(cx: impl OnMainThread, event: &EventC
 
 /// https://dom.spec.whatwg.org/#concept-event-dispatch
 pub fn dispatch_untrusted_event(cx: impl OnMainThread, event: &EventCell, target: &EventTargetCell) -> bool {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let event = EventRef::from_cell(event, &main_thread);
     super::dispatch::dispatch_untrusted_event(&mut main_thread, event, event_target(cx, target))
 }
@@ -471,7 +473,7 @@ pub fn dispatch_untrusted_event(cx: impl OnMainThread, event: &EventCell, target
 /// attributes initialized as the EVENT_INIT_* bits `init` say, and answers false if its canceled flag is set.
 /// https://dom.spec.whatwg.org/#concept-event-fire
 pub fn fire_an_event(cx: impl OnMainThread, target: &NodeCell, event_type: &Utf16FlyString, init: u8) -> bool {
-    let (mut main_thread, target) = main_thread_and_node(cx, target);
+    let (mut main_thread, target) = may_run_script_and_node(cx, target);
     super::dispatch::fire_an_event(&mut main_thread, target, event_type.raw_identity(), init)
 }
 
@@ -643,7 +645,7 @@ pub unsafe fn event_listener_to_append(
 /// https://dom.spec.whatwg.org/#add-an-event-listener
 #[inline(always)]
 pub fn append_event_listener(cx: impl OnMainThread, this: &EventTargetCell, listener: EventListenerRef) {
-    append_event_listener_to_list(&mut main_thread(cx), event_target(cx, this), listener);
+    append_event_listener_to_list(&mut may_run_script(cx), event_target(cx, this), listener);
 }
 
 /// Whether the event target's event listener list has a listener of the type.
@@ -659,7 +661,7 @@ pub fn has_event_listeners(cx: impl OnMainThread, this: &EventTargetCell) -> boo
 
 /// https://dom.spec.whatwg.org/#remove-an-event-listener
 pub fn remove_an_event_listener(cx: impl OnMainThread, this: &EventTargetCell, listener: EventListenerRef) {
-    remove_an_event_listener_from_list(&mut main_thread(cx), event_target(cx, this), listener);
+    remove_an_event_listener_from_list(&mut MainThread::of(cx), event_target(cx, this), listener);
 }
 
 /// The listener at `index` in the event listener list of the event target, which has more than `index` listeners.
@@ -683,7 +685,7 @@ pub unsafe fn remove_event_listener(
     callback: NonNull<c_void>,
     capture: bool,
 ) {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = MainThread::of(cx);
     let target = event_target(cx, this);
     remove_matching_event_listener(
         &mut main_thread,
@@ -725,14 +727,14 @@ unsafe impl OnMainThread for OnMainThreadByContract {}
 
 /// The main thread token of a call of the bindings.
 #[inline(always)]
-pub(crate) fn main_thread(cx: impl OnMainThread) -> MainThread<'static> {
-    MainThread::of(cx)
+pub(crate) fn may_run_script(cx: impl OnMainThread) -> MayRunScript<'static> {
+    MayRunScript::of(cx)
 }
 
 /// The event target, as the steps of a member of EventTarget hold it.
 #[inline(always)]
 pub(crate) fn event_target(cx: impl OnMainThread, this: &EventTargetCell) -> EventTargetRef {
-    EventTargetRef::from_cell(this, &main_thread(cx))
+    EventTargetRef::from_cell(this, &MainThread::of(cx))
 }
 
 /// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the main world, or none while it has
@@ -793,14 +795,20 @@ pub unsafe fn preserve_wrappable_main_world_wrapper(wrappable: NonNull<c_void>) 
 /// The node, as the steps of a member of an interface it implements hold it.
 #[inline(always)]
 pub(crate) fn node(cx: impl OnMainThread, node: &NodeCell) -> NodeRef {
-    NodeRef::from_cell(node, &main_thread(cx))
+    NodeRef::from_cell(node, &MainThread::of(cx))
 }
 
 /// The main thread token of a call of the bindings, and the node, as the steps of a member of an interface it
 /// implements hold it.
 #[inline(always)]
+pub(crate) fn may_run_script_and_node(cx: impl OnMainThread, cell: &NodeCell) -> (MayRunScript<'static>, NodeRef) {
+    (may_run_script(cx), node(cx, cell))
+}
+
+/// As [`may_run_script_and_node`], for a call that neither runs script nor updates style or layout.
+#[inline(always)]
 pub(crate) fn main_thread_and_node(cx: impl OnMainThread, cell: &NodeCell) -> (MainThread<'static>, NodeRef) {
-    (main_thread(cx), node(cx, cell))
+    (MainThread::of(cx), node(cx, cell))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
@@ -952,7 +960,7 @@ pub fn has_child_nodes(cx: impl OnMainThread, this: &NodeCell) -> bool {
 /// https://dom.spec.whatwg.org/#dom-node-isequalnode
 #[inline(always)]
 pub fn is_equal_node(cx: impl OnMainThread, this: &NodeCell, other_node: Option<&NodeCell>) -> bool {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     // The isEqualNode(otherNode) method steps are to return true if otherNode is non-null and this equals otherNode;
     // otherwise false.
     let Some(other_node) = other_node else {
@@ -1001,7 +1009,7 @@ pub fn move_before(cx: impl OnMainThread, this: &NodeCell, node: &NodeCell, chil
     }
 
     // 3. Move node into this before referenceChild.
-    with_rooted_nodes(&mut main_thread(cx), |main_thread, elements| {
+    with_rooted_nodes(&mut may_run_script(cx), |main_thread, elements| {
         move_node(main_thread, node, this, reference_child, elements)
     })
 }
@@ -1075,7 +1083,8 @@ pub fn encoding_parse_and_serialize_url(
 
 /// https://wicg.github.io/scroll-to-text-fragment/#document-policy-integration
 pub fn force_load_at_top(cx: impl OnMainThread, document: &NodeCell) -> bool {
-    the_end::force_load_at_top(node(cx, document))
+    let main_thread = &mut MayRunScript::of(cx);
+    the_end::force_load_at_top(main_thread, node(cx, document))
 }
 
 /// Sets the pending text directives of `document` to the result of parsing `fragment_directive`.
@@ -1102,19 +1111,19 @@ pub fn generate_text_fragment_url(
     range: &RangeCell,
     url: Url,
 ) -> Option<Url> {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     crate::html::text_directive::generate_text_fragment_url(&mut main_thread, document, range, url)
 }
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#try-to-scroll-to-the-fragment
 pub fn try_to_scroll_to_the_fragment(cx: impl OnMainThread, document: &NodeCell, allow_text_directive_scroll: bool) {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     fragment_scrolling::try_to_scroll_to_the_fragment(&mut main_thread, document, allow_text_directive_scroll);
 }
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#scroll-to-the-fragment-identifier
 pub fn scroll_to_the_fragment(cx: impl OnMainThread, document: &NodeCell, allow_text_directive_scroll: bool) {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     fragment_scrolling::scroll_to_the_fragment(&mut main_thread, document, allow_text_directive_scroll);
 }
 
@@ -1187,20 +1196,20 @@ pub fn constraint_validation_validity_flags(cx: impl OnMainThread, this: &NodeCe
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-validationmessage
 pub fn constraint_validation_validation_message(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     constraint_validation::validation_message(&mut main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-checkvalidity
 pub fn constraint_validation_check_validity(cx: impl OnMainThread, this: &NodeCell) -> bool {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     // The checkValidity() method, when invoked, must run the check validity steps on this element.
     constraint_validation::check_validity_steps(&mut main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-reportvalidity
 pub fn constraint_validation_report_validity(cx: impl OnMainThread, this: &NodeCell) -> bool {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     // The reportValidity() method, when invoked, must run the report validity steps on this element.
     constraint_validation::report_validity_steps(&mut main_thread, element)
 }
@@ -1209,7 +1218,7 @@ pub fn html_all_collection_has_name(cx: impl OnMainThread, collection: &Collecti
     if name.is_empty() {
         return false;
     }
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = MainThread::of(cx);
     for index in 0..collection::length(&mut main_thread, collection) {
         let element = collection::item(&mut main_thread, collection, index).expect("the index is less than the length");
         if all_collection::matches_name(&main_thread, element, name.as_units()) {
@@ -1224,7 +1233,7 @@ pub fn html_all_collection_supported_property_names(
     cx: impl OnMainThread,
     collection: &Collection,
 ) -> Vec<Utf16FlyString> {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = MainThread::of(cx);
     all_collection::supported_property_names(&mut main_thread, collection)
 }
 
@@ -1259,7 +1268,7 @@ pub fn make_html_document(cx: impl OnMainThread, document: &NodeCell) {
 
 /// Removes the children of the node without queuing mutation records.
 pub fn remove_all_children(cx: impl OnMainThread, node: &NodeCell) {
-    let (mut main_thread, node) = main_thread_and_node(cx, node);
+    let (mut main_thread, node) = may_run_script_and_node(cx, node);
     super::remove::remove_all_children(&mut main_thread, node, true);
 }
 
@@ -1331,7 +1340,7 @@ pub fn input_value_as_number(cx: impl OnMainThread, this: &NodeCell) -> f64 {
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasnumber
 pub fn input_set_value_as_number(cx: impl OnMainThread, this: &NodeCell, value: f64) -> Result<(), InputException> {
-    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    let (mut main_thread, input) = may_run_script_and_node(cx, this);
     input::set_value_as_number(&mut main_thread, input, value)
 }
 
@@ -1351,7 +1360,7 @@ pub fn input_set_value_as_date(
     this: &NodeCell,
     value: Option<f64>,
 ) -> Result<(), InputException> {
-    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    let (mut main_thread, input) = may_run_script_and_node(cx, this);
     input::set_value_as_date(&mut main_thread, input, value)
 }
 
@@ -1363,7 +1372,7 @@ pub fn input_step_up_or_down(
     is_down: bool,
     n: i32,
 ) -> Result<(), InputException> {
-    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    let (mut main_thread, input) = may_run_script_and_node(cx, this);
     input::step_up_or_down(&mut main_thread, input, is_down, n, false).map(|_| ())
 }
 
@@ -1414,7 +1423,7 @@ pub fn input_set_indeterminate(cx: impl OnMainThread, this: &NodeCell, indetermi
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-type
 pub fn input_set_type(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
-    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    let (mut main_thread, input) = may_run_script_and_node(cx, this);
     // The type IDL attribute must reflect the respective content attribute of the same name, limited to only known
     // values.
     let local_name = ak::fly_string!("type");
@@ -1438,26 +1447,26 @@ pub fn input_files(cx: impl OnMainThread, this: &NodeCell) -> Option<InterfaceOb
 /// Sets the files attribute of the input element `this` to `files`, a FileList, if any.
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-files
 pub fn input_set_files(cx: impl OnMainThread, this: &NodeCell, files: Option<InterfaceObjectRef>) {
-    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    let (mut main_thread, input) = may_run_script_and_node(cx, this);
     file_input::set_files(&mut main_thread, input, files);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-width
 pub fn input_width(cx: impl OnMainThread, this: &NodeCell) -> u32 {
-    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    let (mut main_thread, input) = may_run_script_and_node(cx, this);
     image_button::width(&mut main_thread, input)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-height
 pub fn input_height(cx: impl OnMainThread, this: &NodeCell) -> u32 {
-    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    let (mut main_thread, input) = may_run_script_and_node(cx, this);
     image_button::height(&mut main_thread, input)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-width
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-height
 pub fn input_set_dimension(cx: impl OnMainThread, this: &NodeCell, is_height: bool, value: u32) {
-    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    let (mut main_thread, input) = may_run_script_and_node(cx, this);
     // On setting, they must act as if they reflected the respective content attributes of the same name.
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
     let value = if value > 2147483647 { 0 } else { value };
@@ -1478,13 +1487,13 @@ pub fn input_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
 pub fn input_set_value(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) -> Result<(), InputException> {
-    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    let (mut main_thread, input) = may_run_script_and_node(cx, this);
     input_state::set_value_binding(&mut main_thread, input, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-select
 pub fn text_control_select(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, text_control) = main_thread_and_node(cx, this);
+    let (mut main_thread, text_control) = may_run_script_and_node(cx, this);
     text_control::select(&mut main_thread, text_control);
 }
 
@@ -1500,7 +1509,7 @@ pub fn text_control_set_selection_start(
     this: &NodeCell,
     value: Option<u32>,
 ) -> Result<(), InputException> {
-    let (mut main_thread, text_control) = main_thread_and_node(cx, this);
+    let (mut main_thread, text_control) = may_run_script_and_node(cx, this);
     text_control::set_selection_start_binding(&mut main_thread, text_control, value)
 }
 
@@ -1516,7 +1525,7 @@ pub fn text_control_set_selection_end(
     this: &NodeCell,
     value: Option<u32>,
 ) -> Result<(), InputException> {
-    let (mut main_thread, text_control) = main_thread_and_node(cx, this);
+    let (mut main_thread, text_control) = may_run_script_and_node(cx, this);
     text_control::set_selection_end_binding(&mut main_thread, text_control, value)
 }
 
@@ -1532,7 +1541,7 @@ pub fn text_control_set_selection_direction(
     this: &NodeCell,
     direction: Option<&ak::Utf16String>,
 ) -> Result<(), InputException> {
-    let (mut main_thread, text_control) = main_thread_and_node(cx, this);
+    let (mut main_thread, text_control) = may_run_script_and_node(cx, this);
     text_control::set_selection_direction_binding(&mut main_thread, text_control, direction)
 }
 
@@ -1544,7 +1553,7 @@ pub fn text_control_set_range_text(
     replacement: &ak::Utf16String,
     range: Option<(u32, u32, SelectionMode)>,
 ) -> Result<(), InputException> {
-    let (mut main_thread, text_control) = main_thread_and_node(cx, this);
+    let (mut main_thread, text_control) = may_run_script_and_node(cx, this);
     text_control::set_range_text_binding(&mut main_thread, text_control, replacement, range)
 }
 
@@ -1556,7 +1565,7 @@ pub fn text_control_set_selection_range(
     end: u32,
     direction: Option<&ak::Utf16String>,
 ) -> Result<(), InputException> {
-    let (mut main_thread, text_control) = main_thread_and_node(cx, this);
+    let (mut main_thread, text_control) = may_run_script_and_node(cx, this);
     text_control::set_selection_range(&mut main_thread, text_control, Some(start), Some(end), direction)
 }
 
@@ -1568,7 +1577,7 @@ pub fn text_area_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16Strin
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
 pub fn text_area_set_value(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
-    let (mut main_thread, text_area) = main_thread_and_node(cx, this);
+    let (mut main_thread, text_area) = may_run_script_and_node(cx, this);
     html_text_area_element::set_value(&mut main_thread, text_area, value);
 }
 
@@ -1580,7 +1589,7 @@ pub fn text_area_default_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Ut
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
 pub fn text_area_set_default_value(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
-    let (mut main_thread, text_area) = main_thread_and_node(cx, this);
+    let (mut main_thread, text_area) = may_run_script_and_node(cx, this);
     let value = BorrowedString::of(value);
     // SAFETY: The list lives on the stack of rooted node lists for the call.
     unsafe {
@@ -1620,7 +1629,7 @@ pub fn form_associated_element_form_action(cx: impl OnMainThread, this: &NodeCel
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction
 pub fn set_form_associated_element_form_action(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     form::set_form_action(&mut main_thread, element, value);
 }
 
@@ -1666,7 +1675,7 @@ pub fn set_attr_associated_element(
     attribute: ReflectedElementAttribute,
     value: Option<&NodeCell>,
 ) {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let (element, value) = (node(cx, this), value.map(|value| node(cx, value)));
     attr_associated::set_the_attr_associated_element(&mut main_thread, element, target, attribute, value);
 }
@@ -1681,7 +1690,7 @@ pub fn set_attr_associated_elements(
     attribute: ReflectedElementsAttribute,
     value: Option<&mut dyn Iterator<Item = &NodeCell>>,
 ) {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let element = node(cx, this);
     let mut value = value.map(|value| value.map(|value| node(cx, value)));
     attr_associated::set_the_attr_associated_elements(
@@ -1746,7 +1755,7 @@ pub fn set_accessibility_focus_target(cx: impl OnMainThread, element: &NodeCell)
 
 /// What a test asks of the accessibility tree of `this`, a document or a node of one.
 pub fn accessibility_report(cx: impl OnMainThread, this: &NodeCell, report: AccessibilityReport) -> ak::Utf16String {
-    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let (mut main_thread, node) = may_run_script_and_node(cx, this);
     let main_thread = &mut main_thread;
     let report = match report {
         AccessibilityReport::Tree => return accessibility_testing::dump_tree(main_thread, node),
@@ -1768,14 +1777,14 @@ pub fn accessibility_report(cx: impl OnMainThread, this: &NodeCell, report: Acce
 /// The name of the role of the element `this`, if it has one.
 /// https://w3c.github.io/core-aam/#roleMappingComputedRole
 pub fn computed_role(cx: impl OnMainThread, this: &NodeCell) -> Option<&'static str> {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     aria_role::role_or_default(&mut main_thread, element).map(aria_role::role_name)
 }
 
 /// The accessible name of `this`.
 /// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
 pub fn accessible_name(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
-    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let (mut main_thread, node) = may_run_script_and_node(cx, this);
     accessible_name::accessible_name(&mut main_thread, node).0
 }
 
@@ -1800,7 +1809,7 @@ pub fn button_member(cx: impl OnMainThread, this: &NodeCell, member: ButtonMembe
 /// Sets the member `member` of `this`, a button element, to `value`.
 #[inline(always)]
 pub fn set_button_member(cx: impl OnMainThread, this: &NodeCell, member: ButtonMember, value: ak::Utf16String) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     button::set_member(&mut main_thread, element, member, value);
 }
 
@@ -1814,7 +1823,7 @@ pub fn dialog_element_closed_by(cx: impl OnMainThread, this: &NodeCell) -> ak::U
 /// Sets the closedBy IDL attribute of `this`, a dialog element, to `value`.
 #[inline(always)]
 pub fn set_dialog_element_closed_by(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     dialog::set_closed_by(&mut main_thread, element, value);
 }
 
@@ -1835,28 +1844,28 @@ pub fn set_dialog_element_return_value(cx: impl OnMainThread, this: &NodeCell, v
 /// Runs the show() method steps for `this`, a dialog element.
 #[inline(always)]
 pub fn dialog_element_show(cx: impl OnMainThread, this: &NodeCell) -> Result<(), DialogException> {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     dialog::show(&mut main_thread, element)
 }
 
 /// Runs the showModal() method steps for `this`, a dialog element.
 #[inline(always)]
 pub fn dialog_element_show_modal(cx: impl OnMainThread, this: &NodeCell) -> Result<(), DialogException> {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     dialog::show_modal(&mut main_thread, element)
 }
 
 /// Runs the close() method steps for `this`, a dialog element, with `return_value`.
 #[inline(always)]
 pub fn dialog_element_close(cx: impl OnMainThread, this: &NodeCell, return_value: Option<ak::Utf16String>) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     dialog::close(&mut main_thread, element, return_value);
 }
 
 /// Runs the requestClose() method steps for `this`, a dialog element, with `return_value`.
 #[inline(always)]
 pub fn dialog_element_request_close(cx: impl OnMainThread, this: &NodeCell, return_value: Option<ak::Utf16String>) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     dialog::request_close(&mut main_thread, element, return_value);
 }
 
@@ -1875,7 +1884,7 @@ pub fn set_html_element_boolean_member(
     member: HTMLElementBooleanMember,
     value: bool,
 ) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     html_element::set_boolean_member(&mut main_thread, element, member, value);
 }
 
@@ -1898,7 +1907,7 @@ pub fn set_html_element_string_member(
     member: HTMLElementStringMember,
     value: ak::Utf16String,
 ) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     html_element::set_string_member(&mut main_thread, element, member, value);
 }
 
@@ -1916,7 +1925,7 @@ pub fn set_html_element_content_editable(
     this: &NodeCell,
     value: ak::Utf16String,
 ) -> Result<(), InvalidContentEditableValue> {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     html_element::set_content_editable(&mut main_thread, element, value)
 }
 
@@ -1937,7 +1946,7 @@ pub fn html_element_access_key_label(cx: impl OnMainThread, this: &NodeCell) -> 
 /// Runs the click() method steps for `this`, an HTML element.
 #[inline(always)]
 pub fn html_element_click(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     html_element::click(&mut main_thread, element);
 }
 
@@ -1951,7 +1960,7 @@ pub fn document_dir(cx: impl OnMainThread, this: &NodeCell) -> &'static str {
 /// Sets the dir IDL attribute of `this`, a document, to `value`.
 #[inline(always)]
 pub fn set_document_dir(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
-    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let (mut main_thread, document) = may_run_script_and_node(cx, this);
     html_element::set_document_dir(&mut main_thread, document, value);
 }
 
@@ -1965,7 +1974,7 @@ pub fn html_element_hidden(cx: impl OnMainThread, this: &NodeCell) -> Hidden {
 /// Sets the hidden IDL attribute of `this`, an HTML element, to `value`.
 #[inline(always)]
 pub fn set_html_element_hidden(cx: impl OnMainThread, this: &NodeCell, value: HiddenValue) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     html_element::set_hidden(&mut main_thread, element, value);
 }
 
@@ -1979,14 +1988,14 @@ pub fn html_element_popover(cx: impl OnMainThread, this: &NodeCell) -> Option<&'
 /// Sets the popover IDL attribute of `this`, an HTML element, to `value`.
 #[inline(always)]
 pub fn set_html_element_popover(cx: impl OnMainThread, this: &NodeCell, value: Option<ak::Utf16String>) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     popover::set_popover(&mut main_thread, element, value);
 }
 
 /// Runs the set the inner text steps for `this`, an HTML element, with `value`, as the innerText setter does.
 #[inline(always)]
 pub fn html_element_set_inner_text(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     inner_text::set_the_inner_text_steps(&mut main_thread, element, value.as_units());
 }
 
@@ -1997,7 +2006,7 @@ pub fn html_element_set_outer_text(
     this: &NodeCell,
     value: &ak::Utf16String,
 ) -> Result<(), OuterTextException> {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     inner_text::set_outer_text(&mut main_thread, element, value.as_units())
 }
 
@@ -2008,7 +2017,7 @@ pub fn html_element_show_popover(
     this: &NodeCell,
     source: Option<&NodeCell>,
 ) -> Result<(), PopoverException> {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let (element, source) = (node(cx, this), source.map(|source| node(cx, source)));
     popover::show_popover_method(&mut main_thread, element, source)
 }
@@ -2016,7 +2025,7 @@ pub fn html_element_show_popover(
 /// Runs the hidePopover() method steps for `this`, an HTML element.
 #[inline(always)]
 pub fn html_element_hide_popover(cx: impl OnMainThread, this: &NodeCell) -> Result<(), PopoverException> {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     popover::hide_popover_method(&mut main_thread, element)
 }
 
@@ -2029,7 +2038,7 @@ pub fn html_element_toggle_popover(
     force: Option<bool>,
     source: Option<&NodeCell>,
 ) -> Result<bool, PopoverException> {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let (element, source) = (node(cx, this), source.map(|source| node(cx, source)));
     popover::toggle_popover(&mut main_thread, element, force, source)
 }
@@ -2044,7 +2053,7 @@ pub fn option_member(cx: impl OnMainThread, this: &NodeCell, member: OptionMembe
 /// Sets the member `member` of `this`, an option element, to `value`.
 #[inline(always)]
 pub fn set_option_member(cx: impl OnMainThread, this: &NodeCell, member: OptionMember, value: ak::Utf16String) {
-    let (mut main_thread, option) = main_thread_and_node(cx, this);
+    let (mut main_thread, option) = may_run_script_and_node(cx, this);
     option::set_member(&mut main_thread, option, member, value);
 }
 
@@ -2059,7 +2068,7 @@ pub fn option_selected(cx: impl OnMainThread, this: &NodeCell) -> bool {
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
 #[inline(always)]
 pub fn set_option_selected(cx: impl OnMainThread, this: &NodeCell, selected: bool) {
-    let (mut main_thread, option) = main_thread_and_node(cx, this);
+    let (mut main_thread, option) = may_run_script_and_node(cx, this);
     option::set_selected(&mut main_thread, option, selected);
 }
 
@@ -2096,7 +2105,7 @@ pub fn select_selected_index(cx: impl OnMainThread, this: &NodeCell) -> i32 {
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedindex
 #[inline(always)]
 pub fn set_select_selected_index(cx: impl OnMainThread, this: &NodeCell, index: i32) {
-    let (mut main_thread, select) = main_thread_and_node(cx, this);
+    let (mut main_thread, select) = may_run_script_and_node(cx, this);
     select::set_selected_index(&mut main_thread, select, index);
 }
 
@@ -2110,7 +2119,7 @@ pub fn select_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-value
 #[inline(always)]
 pub fn set_select_value(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
-    let (mut main_thread, select) = main_thread_and_node(cx, this);
+    let (mut main_thread, select) = may_run_script_and_node(cx, this);
     select::set_value(&mut main_thread, select, value);
 }
 
@@ -2138,7 +2147,7 @@ pub fn select_size(cx: impl OnMainThread, this: &NodeCell) -> u32 {
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-size
 #[inline(always)]
 pub fn set_select_size(cx: impl OnMainThread, this: &NodeCell, size: u32) {
-    let (mut main_thread, select) = main_thread_and_node(cx, this);
+    let (mut main_thread, select) = may_run_script_and_node(cx, this);
     select::set_size(&mut main_thread, select, size);
 }
 
@@ -2153,7 +2162,7 @@ pub fn collection_root(collection: &Collection) -> &NodeCell {
 /// https://dom.spec.whatwg.org/#dom-nodelist-length
 #[inline(always)]
 pub fn collection_length(cx: impl OnMainThread, collection: &Collection) -> u32 {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = MainThread::of(cx);
     collection::length(&mut main_thread, collection)
 }
 
@@ -2164,7 +2173,7 @@ pub fn collection_index_of(
     node: &NodeCell,
     indices: Range<u32>,
 ) -> Option<u32> {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = MainThread::of(cx);
     let node = NodeRef::from_cell(node, &main_thread);
     collection::index_of(&mut main_thread, collection, node, indices)
 }
@@ -2177,7 +2186,7 @@ pub fn collection_item(cx: impl OnMainThread, collection: &Collection, index: u3
     if index == COLLECTION_LENGTH_UNKNOWN {
         return None;
     }
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = MainThread::of(cx);
     let node = collection::item(&mut main_thread, collection, index)?;
     Some(node)
 }
@@ -2192,7 +2201,7 @@ pub unsafe fn collection_named_item<'a>(
     collection: &'a Collection,
     key: &ak::Utf16String,
 ) -> Option<&'a NodeCell> {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = MainThread::of(cx);
     let node = collection::named_item(&mut main_thread, collection, key)?;
     // SAFETY: The collection keeps the nodes it represents alive for as long as the caller holds the collection.
     Some(unsafe { &*core::ptr::from_ref(node.cell()) })
@@ -2200,19 +2209,19 @@ pub unsafe fn collection_named_item<'a>(
 
 /// https://dom.spec.whatwg.org/#ref-for-dfn-supported-property-names
 pub fn collection_supported_property_names(cx: impl OnMainThread, collection: &Collection) -> Vec<ak::Utf16FlyString> {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = MainThread::of(cx);
     collection::supported_property_names(&mut main_thread, collection)
 }
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-radionodelist-value
 pub fn radio_node_list_value(cx: impl OnMainThread, list: &Collection) -> ak::Utf16String {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = MainThread::of(cx);
     radio_node_list::value(&mut main_thread, list)
 }
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-radionodelist-value
 pub fn set_radio_node_list_value(cx: impl OnMainThread, list: &Collection, value: &ak::Utf16String) {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = MainThread::of(cx);
     radio_node_list::set_value(&mut main_thread, list, value.as_units());
 }
 
@@ -2246,7 +2255,7 @@ pub unsafe fn set_script_element_force_async(cx: impl OnMainThread, this: &NodeC
 ///
 /// The node must be a script element, and `script` a live HTML::Script.
 pub unsafe fn mark_script_element_as_ready(cx: impl OnMainThread, this: &NodeCell, script: Option<NonNull<c_void>>) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     script::mark_as_ready_given_script(&mut main_thread, element, script);
 }
 
@@ -2266,7 +2275,7 @@ pub unsafe fn set_script_element_script_text(cx: impl OnMainThread, this: &NodeC
 /// https://dom.spec.whatwg.org/#string-replace-all
 #[inline(always)]
 pub fn string_replace_all(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
-    let (mut main_thread, parent) = main_thread_and_node(cx, this);
+    let (mut main_thread, parent) = may_run_script_and_node(cx, this);
     // SAFETY: `cx` proves the call runs on the main thread.
     unsafe {
         with_rooted_node_list(|list| {
@@ -2290,7 +2299,7 @@ pub fn document_cancel_parser_completion_for_open(_cx: impl OnMainThread, this: 
 }
 
 pub fn document_abort_pending_navigation_parser_for_open(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let (mut main_thread, document) = may_run_script_and_node(cx, this);
     crate::dom::document::abort_pending_navigation_parser_for_open(&mut main_thread, document);
 }
 
@@ -2345,7 +2354,7 @@ pub fn document_reset_load_completion_for_open(cx: impl OnMainThread, this: &Nod
 }
 
 pub fn document_set_ready_to_run_scripts_unless_parser_start_is_held(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let (mut main_thread, document) = may_run_script_and_node(cx, this);
     crate::dom::document::set_ready_to_run_scripts_unless_parser_start_is_held(&mut main_thread, document);
 }
 
@@ -2402,8 +2411,9 @@ impl DocumentParser {
 
     /// Runs the parser until it has processed its input, or with `stop_at_insertion_point`, until the insertion point.
     /// NB: Can run script.
-    pub fn run(self, stop_at_insertion_point: bool) {
-        self.parser().run(stop_at_insertion_point);
+    pub fn run(self, cx: impl OnMainThread, stop_at_insertion_point: bool) {
+        let main_thread = &mut MayRunScript::of(cx);
+        self.parser().run(main_thread, stop_at_insertion_point);
     }
 
     pub fn is_aborted(self) -> bool {
@@ -2420,14 +2430,16 @@ impl DocumentParser {
 
     /// Records the input the parser was created with as the source of its document, and runs the parser on it.
     /// NB: Can run script.
-    pub fn run_and_record_source(self) {
-        self.parser().run_and_record_source();
+    pub fn run_and_record_source(self, cx: impl OnMainThread) {
+        let main_thread = &mut MayRunScript::of(cx);
+        self.parser().run_and_record_source(main_thread);
     }
 
-    pub fn run_and_record_inserted_source(self, source: &ak::Utf16String) {
+    pub fn run_and_record_inserted_source(self, cx: impl OnMainThread, source: &ak::Utf16String) {
+        let main_thread = &mut MayRunScript::of(cx);
         let parser = self.parser();
         parser::set_document_source(parser.document(), source);
-        parser.run_until_completion(false);
+        parser.run_until_completion(main_thread, false);
     }
 
     /// The cell of the parser.
@@ -2448,13 +2460,18 @@ impl DocumentParser {
 
     /// https://html.spec.whatwg.org/multipage/parsing.html#the-end
     /// NB: Can run script.
-    pub fn run_the_end(self) {
-        the_end::run_the_end(self.parser().document().cell(), self.parser());
+    pub fn run_the_end(self, cx: impl OnMainThread) {
+        the_end::run_the_end(
+            &mut MayRunScript::of(cx),
+            self.parser().document().cell(),
+            self.parser(),
+        );
     }
 
     /// https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
-    pub fn abort(self) {
-        self.parser().abort(false);
+    pub fn abort(self, cx: impl OnMainThread) {
+        let main_thread = &mut MayRunScript::of(cx);
+        self.parser().abort(main_thread, false);
     }
 }
 
@@ -2517,8 +2534,8 @@ pub fn document_create_parser_with_uncertain_encoding(
 
 /// Runs "the end" for `this`, a document that no HTML parser parses.
 /// https://html.spec.whatwg.org/multipage/parsing.html#the-end
-pub fn document_run_the_end_without_an_html_parser(_cx: impl OnMainThread, this: &NodeCell) {
-    the_end::run_the_end_without_an_html_parser(this);
+pub fn document_run_the_end_without_an_html_parser(cx: impl OnMainThread, this: &NodeCell) {
+    the_end::run_the_end_without_an_html_parser(&mut MayRunScript::of(cx), this);
 }
 
 #[inline(always)]
@@ -2534,17 +2551,17 @@ pub fn document_set_loading_flag(cx: impl OnMainThread, this: &NodeCell, flag: D
 /// https://html.spec.whatwg.org/multipage/dom.html#update-the-current-document-readiness
 #[inline(always)]
 pub fn document_update_the_current_document_readiness(
-    _cx: impl OnMainThread,
+    cx: impl OnMainThread,
     this: &NodeCell,
     readiness: DocumentReadyState,
 ) {
-    the_end::update_the_current_document_readiness(this, readiness);
+    the_end::update_the_current_document_readiness(&mut MayRunScript::of(cx), this, readiness);
 }
 
 /// Discards the scripts that the parser of `this`, a document, left to execute, as document.open() replaces the parser.
 #[inline(always)]
 pub fn document_discard_pending_scripts_for_open(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let (mut main_thread, document) = may_run_script_and_node(cx, this);
     script::discard_pending_parser_scripts(&mut main_thread, document);
 }
 
@@ -2703,7 +2720,7 @@ pub fn document_url(cx: impl OnMainThread, this: &NodeCell) -> Rc<Url> {
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#set-the-url
 pub fn set_the_url(cx: impl OnMainThread, this: &NodeCell, url: Url) {
-    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let (mut main_thread, document) = may_run_script_and_node(cx, this);
     document_steps::set_the_url(&mut main_thread, document, url);
 }
 
@@ -2714,7 +2731,7 @@ pub fn document_origin(cx: impl OnMainThread, this: &NodeCell) -> Rc<Origin> {
 
 /// https://dom.spec.whatwg.org/#concept-document-origin
 pub fn set_document_origin(cx: impl OnMainThread, this: &NodeCell, origin: Rc<Origin>) {
-    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let (mut main_thread, document) = may_run_script_and_node(cx, this);
     document_steps::set_document_origin(&mut main_thread, document, origin);
 }
 
@@ -2824,7 +2841,7 @@ pub fn document_design_mode_enabled(cx: impl OnMainThread, this: &NodeCell) -> b
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#designMode
 pub fn document_set_design_mode(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
-    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let (mut main_thread, document) = may_run_script_and_node(cx, this);
     editability::set_design_mode(&mut main_thread, document, value.as_units().into());
 }
 
@@ -2888,7 +2905,7 @@ pub fn set_value_of_indexed_property_of_options(
     index: u32,
     option: Option<&NodeCell>,
 ) -> Result<(), OptionsException> {
-    let (mut main_thread, select) = main_thread_and_node(cx, select);
+    let (mut main_thread, select) = may_run_script_and_node(cx, select);
     let option = option.map(|option| NodeRef::from_cell(option, &main_thread));
     options_collection::set_value_of_indexed_property(&mut main_thread, select, index, option)
 }
@@ -2897,21 +2914,21 @@ pub fn set_value_of_indexed_property_of_options(
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-length
 #[inline(always)]
 pub fn set_select_length(cx: impl OnMainThread, this: &NodeCell, value: u32) -> Result<(), OptionsException> {
-    let (mut main_thread, select) = main_thread_and_node(cx, this);
+    let (mut main_thread, select) = may_run_script_and_node(cx, this);
     options_collection::set_length(&mut main_thread, select, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-showpicker
 #[inline(always)]
 pub fn input_show_picker(cx: impl OnMainThread, this: &NodeCell) -> Result<(), ShowPickerException> {
-    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    let (mut main_thread, input) = may_run_script_and_node(cx, this);
     input_activation::show_picker(&mut main_thread, input)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-select-showpicker
 #[inline(always)]
 pub fn select_show_picker(cx: impl OnMainThread, this: &NodeCell) -> Result<(), ShowPickerException> {
-    let (mut main_thread, select) = main_thread_and_node(cx, this);
+    let (mut main_thread, select) = may_run_script_and_node(cx, this);
     select_rendering::show_picker(&mut main_thread, select)
 }
 
@@ -2950,7 +2967,7 @@ pub fn select_options_add(
     before: OptionsAddBefore<'_>,
     of_select: bool,
 ) -> Result<(), OptionsException> {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let reference = |cell| self::node(cx, cell);
     let (select, element) = (reference(this), reference(element));
     let before = match before {
@@ -2968,7 +2985,7 @@ pub fn select_options_add(
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-remove
 #[inline(always)]
 pub fn select_options_remove(cx: impl OnMainThread, this: &NodeCell, index: i32) {
-    let (mut main_thread, select) = main_thread_and_node(cx, this);
+    let (mut main_thread, select) = may_run_script_and_node(cx, this);
     options_collection::remove_an_option(&mut main_thread, select, index);
 }
 
@@ -3084,7 +3101,7 @@ pub fn set_table_child(
     child: TableChild,
     value: Option<&NodeCell>,
 ) -> Result<(), TableException> {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let (table_element, value) = (node(cx, this), value.map(|value| node(cx, value)));
     match child {
         TableChild::Caption => table::set_caption(&mut main_thread, table_element, value),
@@ -3102,7 +3119,7 @@ pub fn create_table_child(
     this: &NodeCell,
     child: TableChild,
 ) -> Result<NodeRef, TableException> {
-    let (mut main_thread, table_element) = main_thread_and_node(cx, this);
+    let (mut main_thread, table_element) = may_run_script_and_node(cx, this);
     let child = match child {
         TableChild::Caption => table::create_caption(&mut main_thread, table_element),
         TableChild::THead => table::create_t_head(&mut main_thread, table_element),
@@ -3116,7 +3133,7 @@ pub fn create_table_child(
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deletetfoot
 #[inline(always)]
 pub fn delete_table_child(cx: impl OnMainThread, this: &NodeCell, child: TableChild) {
-    let (mut main_thread, table_element) = main_thread_and_node(cx, this);
+    let (mut main_thread, table_element) = may_run_script_and_node(cx, this);
     match child {
         TableChild::Caption => table::delete_caption(&mut main_thread, table_element),
         TableChild::THead => table::delete_t_head(&mut main_thread, table_element),
@@ -3127,7 +3144,7 @@ pub fn delete_table_child(cx: impl OnMainThread, this: &NodeCell, child: TableCh
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createtbody
 #[inline(always)]
 pub fn create_t_body(cx: impl OnMainThread, this: &NodeCell) -> Result<NodeRef, TableException> {
-    let (mut main_thread, table_element) = main_thread_and_node(cx, this);
+    let (mut main_thread, table_element) = may_run_script_and_node(cx, this);
     let tbody = table::create_t_body(&mut main_thread, table_element)?;
     Ok(tbody)
 }
@@ -3148,7 +3165,7 @@ pub fn insert_row(
     rows_of: RowsOf,
     index: i32,
 ) -> Result<NodeRef, TableException> {
-    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let (mut main_thread, node) = may_run_script_and_node(cx, this);
     let row = match rows_of {
         RowsOf::Table => table::insert_row_into_table(&mut main_thread, node, index),
         RowsOf::Section => table::insert_row_into_section(&mut main_thread, node, index),
@@ -3160,7 +3177,7 @@ pub fn insert_row(
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tbody-deleterow
 #[inline(always)]
 pub fn delete_row(cx: impl OnMainThread, this: &NodeCell, rows_of: RowsOf, index: i32) -> Result<(), TableException> {
-    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let (mut main_thread, node) = may_run_script_and_node(cx, this);
     match rows_of {
         RowsOf::Table => table::delete_row_from_table(&mut main_thread, node, index),
         RowsOf::Section => table::delete_row_from_section(&mut main_thread, node, index),
@@ -3170,7 +3187,7 @@ pub fn delete_row(cx: impl OnMainThread, this: &NodeCell, rows_of: RowsOf, index
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-insertcell
 #[inline(always)]
 pub fn insert_cell(cx: impl OnMainThread, this: &NodeCell, index: i32) -> Result<NodeRef, TableException> {
-    let (mut main_thread, row) = main_thread_and_node(cx, this);
+    let (mut main_thread, row) = may_run_script_and_node(cx, this);
     let cell = table::insert_cell(&mut main_thread, row, index)?;
     Ok(cell)
 }
@@ -3178,7 +3195,7 @@ pub fn insert_cell(cx: impl OnMainThread, this: &NodeCell, index: i32) -> Result
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-deletecell
 #[inline(always)]
 pub fn delete_cell(cx: impl OnMainThread, this: &NodeCell, index: i32) -> Result<(), TableException> {
-    let (mut main_thread, row) = main_thread_and_node(cx, this);
+    let (mut main_thread, row) = may_run_script_and_node(cx, this);
     table::delete_cell(&mut main_thread, row, index)
 }
 
@@ -3233,11 +3250,12 @@ pub unsafe fn slot_element_assigned_nodes(
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-slot-assign
 #[inline(always)]
 pub fn slot_element_assign(cx: impl OnMainThread, this: &NodeCell, nodes: &[&NodeCell]) {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let (slot, nodes) = (
         node(cx, this),
         nodes.iter().map(|&node| self::node(cx, node)).collect::<Vec<_>>(),
     );
+    crate::css::style::sheet_input::flush_deferred_style_change_event(&mut main_thread, slot.document());
     slots::assign(&mut main_thread, slot, &nodes);
 }
 
@@ -3263,7 +3281,7 @@ pub fn title_element_text(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16St
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text
 #[inline(always)]
 pub fn set_title_element_text(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     let value = BorrowedString::of(value);
     title::set_text(&mut main_thread, element, value);
 }
@@ -3284,7 +3302,7 @@ pub fn output_element_default_value(cx: impl OnMainThread, this: &NodeCell) -> a
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-defaultvalue
 #[inline(always)]
 pub fn set_output_element_default_value(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     output::set_default_value(&mut main_thread, element, value);
 }
 
@@ -3298,7 +3316,7 @@ pub fn output_element_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-value
 #[inline(always)]
 pub fn set_output_element_value(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     output::set_value(&mut main_thread, element, value);
 }
 
@@ -3323,7 +3341,7 @@ pub fn set_meter_member(
     value: f64,
     serialize: impl FnOnce(f64) -> ak::Utf16String,
 ) {
-    let (mut main_thread, meter) = main_thread_and_node(cx, this);
+    let (mut main_thread, meter) = may_run_script_and_node(cx, this);
     gauges::set_meter_member(&mut main_thread, meter, member, value, serialize);
 }
 
@@ -3343,7 +3361,7 @@ pub fn set_progress_member(
     value: f64,
     serialize: impl FnOnce(f64) -> ak::Utf16String,
 ) {
-    let (mut main_thread, progress) = main_thread_and_node(cx, this);
+    let (mut main_thread, progress) = may_run_script_and_node(cx, this);
     gauges::set_progress_member(&mut main_thread, progress, member, value, serialize);
 }
 
@@ -3356,7 +3374,7 @@ pub fn marquee_loop(cx: impl OnMainThread, this: &NodeCell) -> i32 {
 
 /// Sets the loop IDL attribute of `this`, a marquee element, to `value`.
 pub fn set_marquee_loop(cx: impl OnMainThread, this: &NodeCell, value: i32) {
-    let (mut main_thread, marquee) = main_thread_and_node(cx, this);
+    let (mut main_thread, marquee) = may_run_script_and_node(cx, this);
     marquee::set_loop(&mut main_thread, marquee, value);
 }
 
@@ -3418,7 +3436,7 @@ pub fn element_extract_an_origin(cx: impl OnMainThread, this: &NodeCell) -> Opti
 /// Sets the member `member` of `this`, an element that creates hyperlinks, to `value`.
 #[inline(always)]
 pub fn set_hyperlink_member(cx: impl OnMainThread, this: &NodeCell, member: HyperlinkMember, value: ak::Utf16String) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     let setter = match member {
         HyperlinkMember::Href => return hyperlink::set_href(&mut main_thread, element, value),
         HyperlinkMember::Origin => unreachable!("origin is read only"),
@@ -3616,7 +3634,7 @@ pub fn anchor_element_text(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16S
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text
 #[inline(always)]
 pub fn set_anchor_element_text(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     hyperlink::set_text(&mut main_thread, element, value);
 }
 
@@ -3714,7 +3732,7 @@ pub(crate) fn html_uppercased_qualified_name(element: NodeRef) -> ak::Utf16FlySt
 
 /// https://w3c.github.io/event-timing/#generate-a-css-selector
 pub fn generate_a_css_selector(cx: impl OnMainThread, target: &EventTargetCell) -> ak::Utf16String {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let target_ref = event_target(cx, target);
 
     // 1. If target is a Node, run the following steps:
@@ -3729,7 +3747,7 @@ pub fn generate_a_css_selector(cx: impl OnMainThread, target: &EventTargetCell) 
 
     // 2. If target is an Element, run the following steps:
     if node.node_type() == NodeType::ELEMENT_NODE {
-        let attribute = |main_thread: &mut MainThread<'_>, name: &[u8]| {
+        let attribute = |main_thread: &mut MayRunScript<'_>, name: &[u8]| {
             let index = get_an_attribute_by_name(
                 main_thread,
                 node,
@@ -3773,7 +3791,7 @@ pub fn node_name(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
 
 /// See [`parser::create_document_for_fragment_parsing`].
 pub fn create_document_for_fragment_parsing(cx: impl OnMainThread, associated_document: &NodeCell) -> NodeRef {
-    let (mut main_thread, associated_document) = main_thread_and_node(cx, associated_document);
+    let (mut main_thread, associated_document) = may_run_script_and_node(cx, associated_document);
     parser::create_document_for_fragment_parsing(&mut main_thread, associated_document)
 }
 
@@ -3797,7 +3815,7 @@ pub fn set_parser_cannot_change_the_mode(cx: impl OnMainThread, document: &NodeC
 
 /// See [`parser::context_element_of_contextual_fragment`].
 pub fn context_element_of_contextual_fragment(cx: impl OnMainThread, node: &NodeCell) -> NodeRef {
-    let (mut main_thread, node) = main_thread_and_node(cx, node);
+    let (mut main_thread, node) = may_run_script_and_node(cx, node);
     parser::context_element_of_contextual_fragment(&mut main_thread, node)
 }
 
@@ -3811,7 +3829,7 @@ pub fn parse_html_fragment(
     allow_fast_path: bool,
     configuration: Option<Box<SanitizerConfiguration>>,
 ) -> NodeRef {
-    let (mut main_thread, target_node) = main_thread_and_node(cx, target);
+    let (mut main_thread, target_node) = may_run_script_and_node(cx, target);
 
     parser::parse_html_fragment(
         &mut main_thread,
@@ -3831,7 +3849,7 @@ pub fn parse_xml_fragment(
     target: &NodeCell,
     input: &ak::Utf16String,
 ) -> Result<NodeRef, String> {
-    let (mut main_thread, target) = main_thread_and_node(cx, target);
+    let (mut main_thread, target) = may_run_script_and_node(cx, target);
     xml_parser::parse_xml_fragment(&mut main_thread, target, input.as_units().into())
 }
 
@@ -3843,13 +3861,13 @@ pub fn parse_html_from_a_string(
     html: &ak::Utf16String,
     configuration: Option<Box<SanitizerConfiguration>>,
 ) {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     parser::parse_html_from_a_string(&mut main_thread, document, html, configuration);
 }
 
 /// See fragment_fast_path::try_replace_all_with_parsed_html().
 pub fn replace_all_with_fast_parsed_html(cx: impl OnMainThread, element: &NodeCell, markup: &ak::Utf16String) -> bool {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    let (mut main_thread, element) = may_run_script_and_node(cx, element);
     fragment_fast_path::try_replace_all_with_parsed_html(&mut main_thread, element, markup.as_units().into())
 }
 
@@ -3863,7 +3881,7 @@ pub fn html_fragment_serialization(
     shadow_roots: &[&NodeCell],
     outer: bool,
 ) -> ak::Utf16String {
-    let (mut main_thread, node) = main_thread_and_node(cx, node);
+    let (mut main_thread, node) = may_run_script_and_node(cx, node);
     let shadow_roots: Vec<NodeRef> = shadow_roots
         .iter()
         .map(|&shadow_root| self::node(cx, shadow_root))
@@ -3886,7 +3904,7 @@ pub fn fragment_xml_serialization(
     require_well_formed: bool,
     children_only: bool,
 ) -> Result<ak::Utf16String, XmlSerializationException> {
-    let (mut main_thread, node) = main_thread_and_node(cx, node);
+    let (mut main_thread, node) = may_run_script_and_node(cx, node);
     super::xml_serialization::fragment_xml_serialization(&mut main_thread, node, require_well_formed, children_only)
 }
 
@@ -3896,7 +3914,7 @@ pub fn xml_serializer_serialize_to_string(
     cx: impl OnMainThread,
     root: &NodeCell,
 ) -> Result<ak::Utf16String, XmlSerializationException> {
-    let (mut main_thread, root) = main_thread_and_node(cx, root);
+    let (mut main_thread, root) = may_run_script_and_node(cx, root);
     xml_serialization_serialize_to_string(&mut main_thread, root)
 }
 
@@ -3927,7 +3945,7 @@ pub unsafe fn set_text_content(
     value: Option<&ak::Utf16String>,
     exception: &mut HookException,
 ) -> bool {
-    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let (mut main_thread, node) = may_run_script_and_node(cx, this);
     let empty = ak::Utf16String::default();
     // SAFETY: The value lives for the call.
     let value = unsafe { string_or_empty(value.map_or(0, ak::Utf16String::raw_identity), &empty) };
@@ -3958,7 +3976,7 @@ pub unsafe fn set_node_value(
     value: Option<&ak::Utf16String>,
     exception: &mut HookException,
 ) -> bool {
-    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let (mut main_thread, node) = may_run_script_and_node(cx, this);
     let empty = ak::Utf16String::default();
     // SAFETY: The value lives for the call.
     let value = unsafe { string_or_empty(value.map_or(0, ak::Utf16String::raw_identity), &empty) };
@@ -3968,7 +3986,7 @@ pub unsafe fn set_node_value(
 /// https://dom.spec.whatwg.org/#dom-node-normalize
 #[inline(always)]
 pub fn normalize(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let (mut main_thread, node) = may_run_script_and_node(cx, this);
     // NB: The list holds the descendant exclusive Text nodes as the steps remove them.
     // SAFETY: `cx` proves the call runs on the main thread.
     unsafe { with_rooted_node_list(|nodes| normalize_node(&mut main_thread, node, nodes)) }
@@ -4053,7 +4071,7 @@ pub fn character_data_data(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16S
 /// https://dom.spec.whatwg.org/#concept-node-length
 #[inline(always)]
 pub fn character_data_length_in_code_units(cx: impl OnMainThread, this: &NodeCell) -> usize {
-    let main_thread = main_thread(cx);
+    let main_thread = MainThread::of(cx);
     node(cx, this).read(&main_thread).length()
 }
 
@@ -4069,7 +4087,7 @@ pub fn replace_data(
     data: &ak::Utf16String,
     shares_data: bool,
 ) -> bool {
-    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let (mut main_thread, node) = may_run_script_and_node(cx, this);
     let data_string = shares_data.then(|| BorrowedString::of(data));
     character_data_replace_data(&mut main_thread, node, offset, count, data.as_units(), data_string)
 }
@@ -4103,7 +4121,7 @@ pub fn split_text(cx: impl OnMainThread, this: &NodeCell, offset: usize) -> Resu
         return Err(SplitTextError::OffsetIsGreaterThanLength);
     }
 
-    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let (mut main_thread, node) = may_run_script_and_node(cx, this);
     // NB: split_text_after_checking_offset() runs steps 3 to 9.
     let new_node = split_text_after_checking_offset(&mut main_thread, node, offset)
         .ok_or(SplitTextError::ReplacementOffsetOutOfRange)?;
@@ -4131,7 +4149,7 @@ pub fn set_attr_value(
     exception: &mut HookException,
 ) -> bool {
     // The value setter steps are to set an existing attribute value with this and the given value.
-    let (mut main_thread, attr) = main_thread_and_node(cx, this);
+    let (mut main_thread, attr) = may_run_script_and_node(cx, this);
     set_an_existing_attribute_value(&mut main_thread, exception, attr, value)
 }
 
@@ -4143,7 +4161,7 @@ pub fn is_in_html_document(cx: impl OnMainThread, this: &NodeCell) -> bool {
 
 /// https://dom.spec.whatwg.org/#concept-node-insert
 pub fn insert(cx: impl OnMainThread, node: &NodeCell, parent: &NodeCell, child: Option<&NodeCell>) {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let reference = |cell| self::node(cx, cell);
     let (node, parent, child) = (reference(node), reference(parent), child.map(reference));
     with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {
@@ -4161,7 +4179,7 @@ pub fn pre_insert(
     node: &NodeCell,
     child: Option<&NodeCell>,
 ) -> PreInsertValidity {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let reference = |cell| self::node(cx, cell);
     let (parent, node, child) = (reference(parent), reference(node), child.map(reference));
     // NB: The validity checks run no script, so the nodes are the same before and after them.
@@ -4175,7 +4193,7 @@ pub fn pre_insert(
 /// Answers which DOMException to throw, if it throws one.
 #[inline(always)]
 pub fn replace_child(cx: impl OnMainThread, parent: &NodeCell, node: &NodeCell, child: &NodeCell) -> PreInsertValidity {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let reference = |cell| self::node(cx, cell);
     let (parent, node, child) = (reference(parent), reference(node), reference(child));
     replace(&mut main_thread, child, node, parent)
@@ -4186,7 +4204,7 @@ pub fn replace_child(cx: impl OnMainThread, parent: &NodeCell, node: &NodeCell, 
 /// Answers false where it throws a "NotFoundError" DOMException.
 #[inline(always)]
 pub fn pre_remove(cx: impl OnMainThread, parent: &NodeCell, child: &NodeCell) -> bool {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let reference = |cell| self::node(cx, cell);
     let (parent, child) = (reference(parent), reference(child));
     remove_pre_remove(&mut main_thread, child, parent)
@@ -4195,7 +4213,7 @@ pub fn pre_remove(cx: impl OnMainThread, parent: &NodeCell, child: &NodeCell) ->
 /// https://dom.spec.whatwg.org/#dom-childnode-remove
 #[inline(always)]
 pub fn remove_from_parent(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let (mut main_thread, node) = may_run_script_and_node(cx, this);
     // 1. If this’s parent is null, then return.
     if node.parent().is_none() {
         return;
@@ -4226,7 +4244,7 @@ pub unsafe fn clone_node(
     subtree: bool,
     exception: &mut HookException,
 ) -> Result<NodeRef, CloneNodeError> {
-    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let (mut main_thread, node) = may_run_script_and_node(cx, this);
 
     // 1. If this is a shadow root, then throw a "NotSupportedError" DOMException.
     if node.class_id().is_a(NodeClassId::ShadowRoot) {
@@ -4265,7 +4283,7 @@ pub unsafe fn insert_nodes_or_strings(
     method: NodesOrStringsMethod,
     nodes: &[NodeOrString],
 ) -> PreInsertValidity {
-    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let (mut main_thread, node) = may_run_script_and_node(cx, this);
     // SAFETY: Guaranteed by the caller.
     unsafe {
         with_rooted_node_list(|list| node_mixins_insert_nodes_or_strings(&mut main_thread, node, method, nodes, list))
@@ -4284,7 +4302,7 @@ pub fn insert_adjacent_element(
 ) -> Result<bool, PreInsertValidity> {
     // The insertAdjacentElement(where, element) method steps are to return the result of running insert adjacent, give
     // this, where, and element.
-    let (mut main_thread, this) = main_thread_and_node(cx, this);
+    let (mut main_thread, this) = may_run_script_and_node(cx, this);
     let element = node(cx, element);
     node_mixins_insert_adjacent(&mut main_thread, this, &BorrowedString::of(where_), element)
         .map(|inserted| inserted.is_some())
@@ -4300,7 +4318,7 @@ pub fn insert_adjacent_text(
     where_: &ak::Utf16String,
     data: &ak::Utf16String,
 ) -> Result<(), PreInsertValidity> {
-    let (mut main_thread, this) = main_thread_and_node(cx, this);
+    let (mut main_thread, this) = may_run_script_and_node(cx, this);
     node_mixins_insert_adjacent_text(
         &mut main_thread,
         this,
@@ -4436,13 +4454,13 @@ pub fn set_canvas_context(
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-width
 pub fn image_width(cx: impl OnMainThread, this: &NodeCell) -> u32 {
-    let (mut main_thread, img) = main_thread_and_node(cx, this);
+    let (mut main_thread, img) = may_run_script_and_node(cx, this);
     crate::html::image::width(&mut main_thread, img)
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-height
 pub fn image_height(cx: impl OnMainThread, this: &NodeCell) -> u32 {
-    let (mut main_thread, img) = main_thread_and_node(cx, this);
+    let (mut main_thread, img) = may_run_script_and_node(cx, this);
     crate::html::image::height(&mut main_thread, img)
 }
 
@@ -4472,7 +4490,7 @@ pub fn image_current_src(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16Str
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-focus
 pub fn focus(cx: impl OnMainThread, this: &NodeCell, prevent_scroll: bool, focus_visible: Option<bool>) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     let scroll_into_view = if prevent_scroll {
         html_focus::ScrollIntoViewOnFocus::No
     } else {
@@ -4488,7 +4506,7 @@ pub fn focus(cx: impl OnMainThread, this: &NodeCell, prevent_scroll: bool, focus
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-blur
 pub fn blur(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     // 1. The user agent should run the unfocusing steps given this.
     //    User agents may instead selectively or uniformly do nothing, for usability reasons.
     html_focus::run_unfocusing_steps(&mut main_thread, element);
@@ -4497,7 +4515,7 @@ pub fn blur(cx: impl OnMainThread, this: &NodeCell) {
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
 pub fn set_tab_index(cx: impl OnMainThread, this: &NodeCell, value: i32) {
     // NB: The tabIndex IDL attribute reflects the tabindex content attribute.
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     let value = ak::Utf16String::from_ascii(value.to_string().as_bytes());
     html_element::set_attribute_value(
         &mut main_thread,
@@ -4661,7 +4679,7 @@ pub fn attribute_names_and_values(
 /// https://dom.spec.whatwg.org/#dom-element-removeattribute
 #[inline(always)]
 pub fn remove_attribute(cx: impl OnMainThread, this: &NodeCell, qualified_name: &ak::Utf16String) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     // The removeAttribute(qualifiedName) method steps are to remove an attribute given qualifiedName and this, and then
     // return undefined.
     remove_an_attribute_by_name(&mut main_thread, element, BorrowedString::of(qualified_name));
@@ -4675,7 +4693,7 @@ pub fn remove_attribute_ns(
     namespace: Option<&ak::Utf16String>,
     local_name: &ak::Utf16String,
 ) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     // The removeAttributeNS(namespace, localName) method steps are to remove an attribute given namespace, localName,
     // and this, and then return undefined.
     let namespace = namespace.map(|namespace| fly_string_of(BorrowedString::of(namespace)));
@@ -4696,7 +4714,7 @@ pub fn toggle_attribute(
     qualified_name: &ak::Utf16String,
     force: Option<bool>,
 ) -> bool {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     attributes_toggle_attribute(&mut main_thread, element, BorrowedString::of(qualified_name), force)
 }
 
@@ -4722,7 +4740,7 @@ pub fn set_attribute(
     qualified_name: &ak::Utf16String,
     verified_value: ak::Utf16String,
 ) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     attributes_set_attribute(
         &mut main_thread,
         element,
@@ -4757,7 +4775,7 @@ pub fn set_attribute_ns<E>(
 
     // 1. Let (namespace, prefix, localName) be the result of validating and extracting namespace and qualifiedName
     //    given "attribute".
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     // SAFETY: The interned strings live for the call.
     let extracted = unsafe {
         validate_and_extract(
@@ -4893,7 +4911,7 @@ pub fn set_reflected_attribute(
     attribute: ReflectedAttribute,
     value: ak::Utf16String,
 ) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     // If a reflected IDL attribute has the type DOMString, then its setter steps are to run this's set the content
     // attribute with the given value.
     set_an_attribute_value(&mut main_thread, element, attribute.local_name(), value, None, None);
@@ -4904,7 +4922,7 @@ pub fn set_reflected_attribute(
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
 #[inline(always)]
 pub fn remove_reflected_attribute(cx: impl OnMainThread, this: &NodeCell, attribute: ReflectedAttribute) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     remove_an_attribute_by_namespace_and_local_name(&mut main_thread, element, None, attribute.local_name());
 }
 
@@ -4935,7 +4953,7 @@ pub unsafe fn set_attribute_map(cx: impl OnMainThread, this: &NodeCell, map: Non
 /// https://dom.spec.whatwg.org/#dom-element-getattributenode
 #[inline(always)]
 pub fn get_attribute_node(cx: impl OnMainThread, this: &NodeCell, qualified_name: &ak::Utf16String) -> Option<NodeRef> {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     // The getAttributeNode(qualifiedName) method steps are to return the result of getting an attribute given
     // qualifiedName and this.
     let index = get_an_attribute_by_name(&mut main_thread, element, BorrowedString::of(qualified_name));
@@ -4951,7 +4969,7 @@ pub fn get_attribute_node_ns(
     namespace: Option<&ak::Utf16String>,
     local_name: &ak::Utf16String,
 ) -> Option<NodeRef> {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     // The getAttributeNodeNS(namespace, localName) method steps are to return the result of getting an attribute given
     // namespace, localName, and this.
     let index = find_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace, local_name);
@@ -4972,7 +4990,7 @@ pub fn set_attribute_node(
     attr: &NodeCell,
     exception: &mut HookException,
 ) -> Result<Option<NodeRef>, SetAnAttributeResult> {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let reference = |cell| self::node(cx, cell);
     let (element, attr) = (reference(this), reference(attr));
     // The setAttributeNode(attr) and setAttributeNodeNS(attr) methods steps are to return the result of setting an
@@ -5023,7 +5041,7 @@ pub fn remove_attribute_node_by_name(
     element: &NodeCell,
     qualified_name: &ak::Utf16String,
 ) -> Option<NodeRef> {
-    let (mut main_thread, element_ref) = main_thread_and_node(cx, element);
+    let (mut main_thread, element_ref) = may_run_script_and_node(cx, element);
     let index = get_an_attribute_by_name(&mut main_thread, element_ref, BorrowedString::of(qualified_name));
     let attr = get_or_remove_attribute_node(&mut main_thread, element_ref, index, GetOrRemove::Remove)?;
     Some(attr)
@@ -5039,7 +5057,7 @@ pub fn remove_attribute_node_by_namespace_and_local_name(
     namespace: Option<&ak::Utf16String>,
     local_name: &ak::Utf16String,
 ) -> Option<NodeRef> {
-    let (mut main_thread, element_ref) = main_thread_and_node(cx, element);
+    let (mut main_thread, element_ref) = may_run_script_and_node(cx, element);
     let index = find_attribute_by_namespace_and_local_name(&mut main_thread, element_ref, namespace, local_name);
     let attr = get_or_remove_attribute_node(&mut main_thread, element_ref, index, GetOrRemove::Remove)?;
     Some(attr)
@@ -5050,7 +5068,7 @@ pub fn remove_attribute_node_by_namespace_and_local_name(
 /// Answers false where it throws a "NotFoundError" DOMException.
 #[inline(always)]
 pub fn remove_attribute_node(cx: impl OnMainThread, this: &NodeCell, attr: &NodeCell) -> bool {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let reference = |cell| self::node(cx, cell);
     let (element, attr) = (reference(this), reference(attr));
     let core = attr.attr_core().expect("the node is an Attr node");
@@ -5092,7 +5110,7 @@ pub fn query_selector(
     this: &NodeCell,
     selectors: &ak::Utf16String,
 ) -> Result<Option<NodeRef>, InvalidSelectors> {
-    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let (mut main_thread, node) = may_run_script_and_node(cx, this);
     // The querySelector(selectors) method steps are to return the first result of running scope-match a selectors
     // string selectors against this, if the result is not an empty list; otherwise null.
     let element = selector_query::query_selector(&mut main_thread, node, selectors)?;
@@ -5107,7 +5125,7 @@ pub fn with_query_selector_all<R>(
     selectors: &ak::Utf16String,
     steps: impl FnOnce(&RootedNodes<'_>) -> R,
 ) -> Result<R, InvalidSelectors> {
-    let (mut main_thread, node) = main_thread_and_node(cx, this);
+    let (mut main_thread, node) = may_run_script_and_node(cx, this);
     // The querySelectorAll(selectors) method steps are to return the static result of running scope-match a selectors
     // string selectors against this.
     selector_query::with_query_selector_all(&mut main_thread, node, selectors, steps)
@@ -5115,7 +5133,7 @@ pub fn with_query_selector_all<R>(
 
 /// https://dom.spec.whatwg.org/#dom-element-matches
 pub fn matches(cx: impl OnMainThread, this: &NodeCell, selectors: &ak::Utf16String) -> Result<bool, InvalidSelectors> {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     selector_query::matches(&mut main_thread, element, selectors)
 }
 
@@ -5202,7 +5220,7 @@ pub fn picture_in_picture_element_of_document(cx: impl OnMainThread, this: &Node
 
 /// Sets the Picture-in-Picture element of `this`, a document, to the video element, or to none.
 pub fn set_picture_in_picture_element(cx: impl OnMainThread, this: &NodeCell, element: Option<&NodeCell>) {
-    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let (mut main_thread, document) = may_run_script_and_node(cx, this);
     let element = element.map(|element| NodeRef::from_cell(element, &main_thread));
     crate::html::media_presentation::set_picture_in_picture_element(&mut main_thread, document, element);
 }
@@ -5262,13 +5280,13 @@ pub fn determine_the_creation_sandboxing_flags(
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active
 pub fn make_active(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     document_activation::make_active(&mut main_thread, document);
 }
 
 /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-finish-loading
 pub fn completely_finish_loading(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     document_activation::completely_finish_loading(&mut main_thread, document);
 }
 
@@ -5322,7 +5340,7 @@ pub fn document_descendant_navigables(cx: impl OnMainThread, document: &NodeCell
 
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#printing-steps
 pub fn document_run_the_printing_steps(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     run_the_printing_steps(&mut main_thread, document);
 }
 
@@ -5529,7 +5547,7 @@ pub fn create_attribute_ns(
 
     // 1. Let (namespace, prefix, localName) be the result of validating and extracting namespace and qualifiedName
     //    given "attribute".
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = MainThread::of(cx);
     // SAFETY: The interned strings live for the call.
     let extracted = unsafe {
         validate_and_extract(
@@ -5556,14 +5574,14 @@ pub fn create_attribute_ns(
 #[inline(always)]
 pub fn with_custom_element_reactions<R>(cx: impl OnMainThread, original_steps: impl FnOnce() -> R) -> R {
     // 1. Push a new element queue onto this object's relevant agent's custom element reactions stack.
-    let queue = custom_element_reactions::push_element_queue(&mut main_thread(cx));
+    let queue = custom_element_reactions::push_element_queue(&mut may_run_script(cx));
 
     // 2. Run the originally-specified steps for this construct, catching any exceptions.
     let value_or_exception = original_steps();
 
     // 3. Let queue be the result of popping from this object's relevant agent's custom element reactions stack.
     // 4. Invoke custom element reactions in queue.
-    custom_element_reactions::pop_element_queue_and_invoke_reactions(&mut main_thread(cx), queue);
+    custom_element_reactions::pop_element_queue_and_invoke_reactions(&mut may_run_script(cx), queue);
 
     // 5. If an exception was thrown by the original steps, rethrow exception.
     // 6. If a value value was returned from the original steps, return value.
@@ -5595,7 +5613,7 @@ pub fn choose_a_navigable(
     no_opener: bool,
     hints: &WebViewHints,
 ) -> (Option<NavigableRef>, WindowType) {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     navigable.choose_a_navigable(&mut main_thread, name, no_opener, ActivateTab::Yes, hints)
 }
 
@@ -5608,7 +5626,7 @@ pub fn navigate(
     source_document: &NodeCell,
     params: &NavigateParams,
 ) -> Result<(), SecurityError> {
-    let (mut main_thread, source_document) = main_thread_and_node(cx, source_document);
+    let (mut main_thread, source_document) = may_run_script_and_node(cx, source_document);
     html_navigable::navigate(&mut main_thread, navigable, url, Some(source_document), params)
 }
 
@@ -5619,13 +5637,13 @@ pub fn set_the_ongoing_navigation(
     navigable: LocalNavigableRef,
     new_value: Option<OngoingNavigation>,
 ) {
-    navigable.set_the_ongoing_navigation(&mut main_thread(cx), new_value);
+    navigable.set_the_ongoing_navigation(&mut may_run_script(cx), new_value);
 }
 
 /// Runs script.
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled
 pub fn check_if_unloading_is_canceled_without_a_prompt(cx: impl OnMainThread, navigable: LocalNavigableRef) -> bool {
-    navigable.check_if_unloading_is_canceled_without_a_prompt(&mut main_thread(cx))
+    navigable.check_if_unloading_is_canceled_without_a_prompt(&mut may_run_script(cx))
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#will-lazy-load-element-steps
@@ -5642,7 +5660,7 @@ pub fn stop_lazy_loading(cx: impl OnMainThread, iframe: &NodeCell) {
 /// Runs script.
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-event-steps
 pub fn run_iframe_load_event_steps(cx: impl OnMainThread, iframe: &NodeCell) {
-    let (mut main_thread, iframe) = main_thread_and_node(cx, iframe);
+    let (mut main_thread, iframe) = may_run_script_and_node(cx, iframe);
     iframe::run_iframe_load_event_steps(&mut main_thread, iframe);
 }
 
@@ -5652,8 +5670,8 @@ pub fn document_cross_process_id(cx: impl OnMainThread, document: &NodeCell) -> 
 
 /// Runs "the end" for `document`, which the user agent acts as if it had stopped parsing. Can run script.
 /// https://html.spec.whatwg.org/multipage/parsing.html#the-end
-pub fn run_the_end_without_an_html_parser(_cx: impl OnMainThread, document: &NodeCell) {
-    the_end::run_the_end_without_an_html_parser(document);
+pub fn run_the_end_without_an_html_parser(cx: impl OnMainThread, document: &NodeCell) {
+    the_end::run_the_end_without_an_html_parser(&mut MayRunScript::of(cx), document);
 }
 
 /// Runs the focusing steps for `new_focus_target`, without a focus trigger or options.
@@ -5663,7 +5681,7 @@ pub fn run_focusing_steps(
     new_focus_target: Option<&NodeCell>,
     fallback_target: Option<&NodeCell>,
 ) {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let new_focus_target = new_focus_target.map(|target| NodeRef::from_cell(target, &main_thread));
     let fallback_target = fallback_target.map(|target| NodeRef::from_cell(target, &main_thread));
     html_focus::run_focusing_steps(
@@ -5800,7 +5818,7 @@ pub fn finish_html_element_constructor(
 
 /// See [`element_factory::create_body_element`].
 pub fn create_body_element(cx: impl OnMainThread, node: &NodeCell, registry_node: Option<&NodeCell>) -> NodeRef {
-    let (mut main_thread, node) = main_thread_and_node(cx, node);
+    let (mut main_thread, node) = may_run_script_and_node(cx, node);
     element_factory::create_body_element(
         &mut main_thread,
         node.document(),
@@ -5897,7 +5915,7 @@ pub fn create_element(
     local_name: &ak::Utf16String,
     options: &ElementCreationOptions<'_>,
 ) -> Result<NodeRef, CreateElementError> {
-    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let (mut main_thread, document) = may_run_script_and_node(cx, this);
     let options = options.to_dictionary();
     document_steps::create_element(&mut main_thread, document, BorrowedString::of(local_name), options)
 }
@@ -5915,7 +5933,7 @@ pub fn create_element_ns(
     // NB: The parts of a qualified name are interned strings.
     let namespace = namespace.map(|namespace| fly_string_of(BorrowedString::of(namespace)));
     let qualified_name = fly_string_of(BorrowedString::of(qualified_name));
-    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let (mut main_thread, document) = may_run_script_and_node(cx, this);
     let options = options.to_dictionary();
     document_steps::internal_create_element_ns(&mut main_thread, document, namespace.as_ref(), &qualified_name, options)
 }
@@ -5934,7 +5952,7 @@ pub unsafe fn import_node(
     self_only: bool,
     exception: &mut HookException,
 ) -> Result<NodeRef, ImportNodeError> {
-    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let (mut main_thread, document) = may_run_script_and_node(cx, this);
     let node = self::node(cx, node);
     let options = document_steps::ImportNodeOptions {
         custom_element_registry,
@@ -5974,7 +5992,7 @@ pub struct CueNode {
 /// A new DocumentFragment of `document` that holds the DOM nodes of `nodes`, which are in tree order.
 /// https://w3c.github.io/webvtt/#dom-construction-rules
 pub fn create_cue_fragment(cx: impl OnMainThread, document: &NodeCell, nodes: Vec<CueNode>) -> NodeRef {
-    let (mut main_thread, document_node) = main_thread_and_node(cx, document);
+    let (mut main_thread, document_node) = may_run_script_and_node(cx, document);
 
     with_rooted_nodes(&mut main_thread, |main_thread, tree| {
         tree.push(node_objects_create_document_fragment(main_thread, document_node));
@@ -6045,7 +6063,7 @@ pub enum AdoptNodeError {
 /// https://dom.spec.whatwg.org/#dom-document-adoptnode
 #[inline(always)]
 pub fn adopt_node(cx: impl OnMainThread, this: &NodeCell, node: &NodeCell) -> Result<(), AdoptNodeError> {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let reference = |cell| self::node(cx, cell);
     let (document, node) = (reference(this), reference(node));
 
@@ -6092,7 +6110,7 @@ pub fn shadow_root(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
 }
 
 pub fn ensure_input_shadow_tree(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     if element.class_id() == NodeClassId::HTMLInputElement {
         crate::html::input_shadow_tree::create_shadow_tree_if_needed(&mut main_thread, element);
     }
@@ -6100,7 +6118,7 @@ pub fn ensure_input_shadow_tree(cx: impl OnMainThread, this: &NodeCell) {
 
 /// https://w3c.github.io/webdriver/#dfn-clear-algorithm
 pub fn run_clear_algorithm(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     crate::html::form_controls::run_clear_algorithm(&mut main_thread, element);
 }
 
@@ -6206,7 +6224,7 @@ pub fn document_fragment_host(cx: impl OnMainThread, this: &NodeCell) -> Option<
 /// https://dom.spec.whatwg.org/#concept-node-replace-all
 #[inline(always)]
 pub fn replace_all(cx: impl OnMainThread, parent: &NodeCell, node: Option<&NodeCell>) {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let reference = |cell| self::node(cx, cell);
     let (parent, node) = (reference(parent), node.map(reference));
     // SAFETY: `cx` proves the call runs on the main thread.
@@ -6221,7 +6239,7 @@ pub fn form_element_action(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16S
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-action
 pub fn set_form_element_action(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
-    let (mut main_thread, form) = main_thread_and_node(cx, this);
+    let (mut main_thread, form) = may_run_script_and_node(cx, this);
     form::set_action(&mut main_thread, form, value);
 }
 
@@ -6231,7 +6249,7 @@ pub fn track_element_text_track(cx: impl OnMainThread, this: &NodeCell) -> Inter
 }
 
 pub fn track_element_fire_load_or_error_event(cx: impl OnMainThread, this: &NodeCell, loaded: bool) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     html_track_element::fire_load_or_error_event(&mut main_thread, element, loaded);
 }
 
@@ -6368,7 +6386,7 @@ pub fn has_id_or_name(cx: impl OnMainThread, element: &NodeCell, name: &ak::Utf1
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-submit
 pub fn form_element_submit(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, form) = main_thread_and_node(cx, this);
+    let (mut main_thread, form) = may_run_script_and_node(cx, this);
     form::submit(&mut main_thread, form);
 }
 
@@ -6378,26 +6396,26 @@ pub fn form_element_request_submit(
     this: &NodeCell,
     submitter: Option<&NodeCell>,
 ) -> Result<(), RequestSubmitError> {
-    let (mut main_thread, form) = main_thread_and_node(cx, this);
+    let (mut main_thread, form) = may_run_script_and_node(cx, this);
     let submitter = submitter.map(|submitter| node(cx, submitter));
     form::request_submit(&mut main_thread, form, submitter)
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-reset
 pub fn form_element_reset(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, form) = main_thread_and_node(cx, this);
+    let (mut main_thread, form) = may_run_script_and_node(cx, this);
     form::reset(&mut main_thread, form);
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-checkvalidity
 pub fn form_element_check_validity(cx: impl OnMainThread, this: &NodeCell) -> bool {
-    let (mut main_thread, form) = main_thread_and_node(cx, this);
+    let (mut main_thread, form) = may_run_script_and_node(cx, this);
     form::check_validity(&mut main_thread, form)
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-reportvalidity
 pub fn form_element_report_validity(cx: impl OnMainThread, this: &NodeCell) -> bool {
-    let (mut main_thread, form) = main_thread_and_node(cx, this);
+    let (mut main_thread, form) = may_run_script_and_node(cx, this);
     form::report_validity(&mut main_thread, form)
 }
 
@@ -6408,7 +6426,7 @@ pub fn form_data_entry_list(
     form: &NodeCell,
     submitter: Option<&NodeCell>,
 ) -> Result<Box<dyn EntryList>, FormDataError> {
-    let (mut main_thread, form) = main_thread_and_node(cx, form);
+    let (mut main_thread, form) = may_run_script_and_node(cx, form);
     let submitter = submitter.map(|submitter| node(cx, submitter));
     form_submission::form_data_entry_list(&mut main_thread, form, submitter)
 }
@@ -6426,7 +6444,7 @@ pub fn document_title(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String
 /// one.
 #[inline(always)]
 pub fn set_document_title(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) -> PreInsertValidity {
-    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let (mut main_thread, document) = may_run_script_and_node(cx, this);
     let value = BorrowedString::of(value);
     match crate::html::title::set_document_title(&mut main_thread, document, value) {
         Ok(()) => PreInsertValidity::Valid,
@@ -6448,7 +6466,7 @@ pub fn set_document_body(
     this: &NodeCell,
     new_body: Option<&NodeCell>,
 ) -> Result<(), SetBodyError> {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let reference = |cell| self::node(cx, cell);
     let (document, new_body) = (reference(this), new_body.map(reference));
     crate::html::body::set_document_body(&mut main_thread, document, new_body)
@@ -6471,7 +6489,7 @@ pub fn set_document_body_color(
     color: DocumentBodyColor,
     value: ak::Utf16String,
 ) {
-    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let (mut main_thread, document) = may_run_script_and_node(cx, this);
     crate::html::body::set_document_body_color(&mut main_thread, document, color, value);
 }
 
@@ -6616,12 +6634,12 @@ pub fn set_media_src_object(
     kind: MediaProviderKind,
     object: Option<InterfaceObjectRef>,
 ) -> MediaException {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     crate::html::media::set_src_object(&mut main_thread, element, kind, object)
 }
 
 pub fn set_media_ready_state(cx: impl OnMainThread, this: &NodeCell, ready_state: u8) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     crate::html::media::set_ready_state(&mut main_thread, element, ready_state);
 }
 
@@ -6631,7 +6649,7 @@ pub fn set_media_paused(cx: impl OnMainThread, this: &NodeCell, paused: bool) {
 }
 
 pub fn set_media_seeking(cx: impl OnMainThread, this: &NodeCell, seeking: bool) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     crate::html::media::set_seeking(&mut main_thread, element, seeking);
 }
 
@@ -6676,7 +6694,7 @@ pub fn capture_video_frame_and_media_time(
 
 /// Has the element show the video track of its playback manager with `track_identifier`.
 pub fn attach_selected_video_track_sink(cx: impl OnMainThread, element: &NodeCell, track_identifier: u64) {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    let (mut main_thread, element) = may_run_script_and_node(cx, element);
     media_presentation::attach_selected_video_track_sink(&mut main_thread, element, track_identifier);
 }
 
@@ -6702,7 +6720,7 @@ pub fn update_media_screen_wake_lock(cx: impl OnMainThread, element: &NodeCell) 
 
 /// Has the controls that play the media of `element` follow a change of its audio tracks.
 pub fn media_audio_tracks_changed(cx: impl OnMainThread, element: &NodeCell) {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    let (mut main_thread, element) = may_run_script_and_node(cx, element);
     crate::html::media_controls::volume_state_changed(&mut main_thread, element);
 }
 
@@ -6765,7 +6783,7 @@ pub fn media_plays_a_media_stream(cx: impl OnMainThread, this: &NodeCell) -> boo
 
 /// Shows or hides the statistics of `this`, a video element.
 pub fn set_shows_media_statistics(cx: impl OnMainThread, this: &NodeCell, shows: bool) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     crate::html::media_controls::set_showing_statistics(&mut main_thread, element, shows);
 }
 
@@ -6790,7 +6808,7 @@ pub fn unregister_video_sink(cx: impl OnMainThread, this: &NodeCell) {
 
 /// https://wicg.github.io/video-rvfc/#run-the-video-frame-request-callbacks
 pub fn run_the_video_frame_request_callbacks(cx: impl OnMainThread, this: &NodeCell, now: f64) {
-    let (mut main_thread, video) = main_thread_and_node(cx, this);
+    let (mut main_thread, video) = may_run_script_and_node(cx, this);
     crate::html::html_video_element::run_the_video_frame_request_callbacks(&mut main_thread, video, now);
 }
 
@@ -6817,7 +6835,7 @@ pub fn update_video_representation(cx: impl OnMainThread, this: &NodeCell) {
 
 /// Sets the natural size of the video of `this`, a media element, where it is a video element.
 pub fn set_intrinsic_video_dimensions(cx: impl OnMainThread, this: &NodeCell, dimensions: Option<(u32, u32)>) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     if element.class_id() == NodeClassId::HTMLVideoElement {
         crate::html::html_video_element::set_intrinsic_video_dimensions(&mut main_thread, element, dimensions);
     }
@@ -6844,7 +6862,7 @@ pub fn set_video_picture_in_picture_window(cx: impl OnMainThread, this: &NodeCel
 
 /// Has no element show the frames of `this`, a video element, in place of its own anymore.
 pub fn clear_visual_clones(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, video) = main_thread_and_node(cx, this);
+    let (mut main_thread, video) = may_run_script_and_node(cx, this);
     crate::html::html_video_element::clear_visual_clones(&mut main_thread, video);
 }
 
@@ -6889,18 +6907,18 @@ pub fn running_video_frame_request_callback(
 
 /// Runs the steps for a change of the enabled audio tracks or the selected video track of `this`, a media element.
 pub fn stop_suspending_media_download_after_a_track_change(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     crate::html::media_data::stop_suspending_the_download_after_a_track_change(&mut main_thread, element);
 }
 
 pub fn on_media_stream_active_change(cx: impl OnMainThread, this: &NodeCell, active: bool) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     crate::html::media_data::on_media_stream_active_change(&mut main_thread, element, active);
 }
 
 /// https://w3c.github.io/media-source/#buffer-monitoring
 pub fn update_media_ready_state(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     crate::html::media_data::update_ready_state(&mut main_thread, element);
 }
 
@@ -6911,7 +6929,7 @@ pub fn set_media_duration(
     duration: f64,
     playback_position_before_the_change: f64,
 ) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     crate::html::media::set_duration(
         &mut main_thread,
         element,
@@ -6922,7 +6940,7 @@ pub fn set_media_duration(
 
 /// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
 pub fn update_media_stream_ready_state(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     crate::html::media_data::update_media_stream_ready_state(&mut main_thread, element);
 }
 
@@ -6979,7 +6997,7 @@ pub enum MediaSteps {
 /// Runs the steps `steps` of `this`, a media element, with the number `value`, where they take one.
 pub fn media_steps(cx: impl OnMainThread, this: &NodeCell, steps: MediaSteps, value: f64) -> MediaException {
     use crate::html::media;
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     match steps {
         MediaSteps::InternalPlaySteps => media::play_element(&mut main_thread, element),
         MediaSteps::InternalPauseSteps => media::pause_element(&mut main_thread, element),
@@ -7020,7 +7038,7 @@ pub fn media_resource_fetch_failed(cx: impl OnMainThread, this: &NodeCell, messa
 
 /// Queues the steps for where the fetch of the media resource of `this`, a media element, was interrupted.
 pub fn queue_media_interrupted_fetch_steps(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     crate::html::media_data::queue_interrupted_fetch_steps(&mut main_thread, element);
 }
 
@@ -7033,7 +7051,7 @@ pub fn update_media(
     response_is_cors_cross_origin: bool,
     media_data: &[u8],
 ) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     crate::html::media_data::update_media(
         &mut main_thread,
         element,
@@ -7046,7 +7064,7 @@ pub fn update_media(
 /// The steps of processEndOfMedia for `this`, a media element.
 /// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
 pub fn process_end_of_remote_media(cx: impl OnMainThread, this: &NodeCell, first_byte: u64, response_is_partial: bool) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     crate::html::media_data::process_end_of_remote_media(&mut main_thread, element, first_byte, response_is_partial);
 }
 
@@ -7064,6 +7082,6 @@ pub fn queue_media_source_failure_steps(
 
 /// Runs the steps for where the metadata of the MediaSource attached to `this`, a media element, is known.
 pub fn media_source_metadata_available(cx: impl OnMainThread, this: &NodeCell) {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    let (mut main_thread, element) = may_run_script_and_node(cx, this);
     crate::html::media_data::metadata_parsed(&mut main_thread, element, false);
 }

@@ -13,13 +13,14 @@ use super::dom_inputs::published_host;
 use super::engine_calls::{EngineWrite, queue, stage_element_declaration_delta};
 use super::sheet_input::flush_deferred_style_change_event;
 use crate::css::declaration_block::{DeclarationBlockBuilder, DeclaredProperty};
-use crate::css::style::arrivals::request_frame_for_first_recorded_input;
+use crate::css::style::arrivals::request_frame_for_first_non_replayable_input;
 use crate::dom::element::as_element;
 use crate::dom::element_steps::presentational_hints;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::body::has_link_color_hints;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::svg::svg_element::with_presentation_attribute_style;
 
 /// The hints of `element`, each shorthand expanded to the longhands it decides.
@@ -63,13 +64,12 @@ pub(crate) fn publish_presentational_hints(main_thread: &mut MainThread<'_>, ele
 }
 
 /// Has the style of `element` follow its hints, which changed.
-fn record_presentational_hints_changed(element: NodeRef) {
+fn record_presentational_hints_changed(_main_thread: &mut MainThread<'_>, element: NodeRef) {
     let Some((host, node)) = published_host(&element) else {
         return;
     };
     let document = element.document();
-    flush_deferred_style_change_event(document);
-    request_frame_for_first_recorded_input(host, document, true);
+    request_frame_for_first_non_replayable_input(host, document);
     let delta = FfiElementDeclarationDelta {
         node: node.raw(),
         old_block: 1,
@@ -82,13 +82,14 @@ fn record_presentational_hints_changed(element: NodeRef) {
 /// the table a cell is under, the source element an image takes its dimensions from, the body's link colors for a link,
 /// or an input entering or leaving the Image Button state.
 pub(crate) fn republish_presentational_hints(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    record_presentational_hints_changed(element);
+    record_presentational_hints_changed(main_thread, element);
     publish_presentational_hints(main_thread, element);
 }
 
 /// Notes that an attribute of `element` that maps to a hint changed.
-pub(crate) fn presentational_hint_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    record_presentational_hints_changed(element);
+pub(crate) fn presentational_hint_attribute_changed(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
+    flush_deferred_style_change_event(main_thread, element.document());
+    record_presentational_hints_changed(main_thread, element);
     // NB: The presentation attributes of an SVG element are published for all of its changes at once.
     if !element.class_id().is_a(NodeClassId::SVGElement) {
         publish_presentational_hints(main_thread, element);

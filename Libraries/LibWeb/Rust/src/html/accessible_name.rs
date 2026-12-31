@@ -53,6 +53,7 @@ use crate::layout::script_entries::{generated_content_accessible_text, rendered_
 use crate::painting::style_queries;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use libwebcommon_rust::infra::character_types;
 use libwebcommon_rust::infra::strings::{split_on_ascii_whitespace, strip_and_collapse_ascii_whitespace};
 
@@ -151,7 +152,7 @@ impl TextSources {
 }
 
 struct Computation<'a, 'b> {
-    main_thread: &'a mut MainThread<'b>,
+    main_thread: &'a mut MayRunScript<'b>,
     sources: &'a mut TextSources,
     visited_nodes: HashSet<NodePointer>,
     role_lookup: RoleLookup,
@@ -908,13 +909,13 @@ fn to_flat_string(text: &[u16]) -> ak::Utf16String {
 
 /// The accessible name of `node`, and whether its title supplied it.
 /// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
-pub(crate) fn accessible_name(main_thread: &mut MainThread<'_>, node: NodeRef) -> (ak::Utf16String, bool) {
+pub(crate) fn accessible_name(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> (ak::Utf16String, bool) {
     accessible_name_with_sources(main_thread, node, &mut TextSources::default())
 }
 
 /// The accessible name of `node`, and whether its title supplied it. Notes in `sources` what the name depends on.
 pub(crate) fn accessible_name_with_sources(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     sources: &mut TextSources,
 ) -> (ak::Utf16String, bool) {
@@ -922,14 +923,14 @@ pub(crate) fn accessible_name_with_sources(
 }
 
 /// Whether `element` has a name from its author: One that its content does not give it.
-pub(crate) fn has_name_from_author(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+pub(crate) fn has_name_from_author(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> bool {
     !compute_accessible_name(main_thread, element, true, &mut TextSources::default())
         .0
         .is_empty()
 }
 
 fn compute_accessible_name(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     only_names_from_author: bool,
     sources: &mut TextSources,
@@ -953,7 +954,7 @@ fn compute_accessible_name(
 /// description depends on.
 /// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_description
 pub(crate) fn accessible_description(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     name_used_title: bool,
     sources: &mut TextSources,

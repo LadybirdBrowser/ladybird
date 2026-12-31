@@ -53,7 +53,7 @@ use crate::html::text_control::INPUT_PARSER_IS_APPENDING_ATTRIBUTES;
 use crate::html::text_control::text_control_core;
 use crate::html::the_end::run_the_end_without_an_html_parser;
 use crate::namespace;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use libweb_html_tokenizer::parser::QuirksMode;
 
 /// The interned string with the code units of `input` in `start..start + length`, which are lowercase ASCII letters,
@@ -215,7 +215,7 @@ const MAX_KNOWN_ATTRIBUTE_NAMES: usize = 16;
 /// registry `registry`. The top-level nodes are collected in `top_level_nodes` or appended to the
 /// detached `initial_parent` that `top_level_nodes` already holds.
 fn build(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     fragment: &ScannedFragment,
     input: Utf16View<'_>,
     document: NodeRef,
@@ -387,7 +387,9 @@ fn build(
                 }
                 match parent {
                     None => top_level_nodes.push(element),
-                    Some(parent) => append_new_child_for_parser(parent, element),
+                    Some(parent) => {
+                        main_thread.change_tree(|tree| append_new_child_for_parser(tree, parent, element));
+                    }
                 }
                 parent = Some(element);
                 close_count += usize::from(is_void);
@@ -450,7 +452,7 @@ fn can_parse_in_context(context: NodeRef) -> bool {
 /// Parses `input`, a restricted subset of in-body markup, in `context`, and pushes the top-level nodes to
 /// `top_level_nodes`, which must be empty. Gives false, having made no nodes, for other markup.
 fn try_parse_into_detached_nodes(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     context: NodeRef,
     input: Utf16View<'_>,
     top_level_nodes: &mut RootedNodes<'_>,
@@ -478,7 +480,7 @@ fn try_parse_into_detached_nodes(
 
 /// The DocumentFragment with the nodes of `input`, parsed in `context`, if the fast path takes it.
 pub(crate) fn try_parse_html_fragment(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     context: NodeRef,
     input: Utf16View<'_>,
 ) -> Option<NodeRef> {
@@ -498,7 +500,7 @@ pub(crate) fn try_parse_html_fragment(
 ///               their insertion steps once and skips removing them from a fragment no one can observe. This returns
 ///               false, having changed nothing, for markup that the fast parser does not support.
 pub(crate) fn try_replace_all_with_parsed_html(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     markup: Utf16View<'_>,
 ) -> bool {
@@ -525,7 +527,7 @@ fn without_leading_whitespace(input: Utf16View<'_>) -> Utf16View<'_> {
 
 /// Parses `document` from `input`, whose content must be in the subset of in-body markup that the fragment fast path
 /// takes, without a parser, then runs "the end". Gives false, having changed nothing, for other markup.
-pub(crate) fn try_parse_document(main_thread: &mut MainThread<'_>, document: NodeRef, input: Utf16View<'_>) -> bool {
+pub(crate) fn try_parse_document(main_thread: &mut MayRunScript<'_>, document: NodeRef, input: Utf16View<'_>) -> bool {
     // OPTIMIZATION: Markup without a doctype whose content is in the fragment fast path's subset of in-body markup,
     //               such as a template given to DOMParser, gets the same document as from the tree builder: the
     //               document is in quirks mode, leading whitespace is dropped, and an html element holds an empty head
@@ -558,7 +560,7 @@ pub(crate) fn try_parse_document(main_thread: &mut MainThread<'_>, document: Nod
     set_document_encoding(document, "UTF-8");
     set_document_mode(main_thread, document, QuirksMode::Yes);
 
-    let insert_html_element = |main_thread: &mut MainThread<'_>, parent: NodeRef, local_name: &str| {
+    let insert_html_element = |main_thread: &mut MayRunScript<'_>, parent: NodeRef, local_name: &str| {
         let local_name = ak::Utf16FlyString::from_utf8(local_name);
         let element = create_element_in_html_namespace(main_thread, document, &local_name);
         insert_node_for_parser(main_thread, parent, element, None);
@@ -579,6 +581,6 @@ pub(crate) fn try_parse_document(main_thread: &mut MainThread<'_>, document: Nod
         insert(main_thread, body, &[body], html, None, false);
     });
 
-    run_the_end_without_an_html_parser(document.cell());
+    run_the_end_without_an_html_parser(main_thread, document.cell());
     true
 }

@@ -104,11 +104,11 @@ fn start_parser<C: Trace + Clone + 'static>(vm: &Vm, document: &CppDocument, cap
     }
 }
 
-fn run_parser_and_record_source(_: &Vm, parser: CppCell) {
+fn run_parser_and_record_source(vm: &Vm, parser: CppCell) {
     // SAFETY: The cell is the parser, which the caller keeps alive.
     let parser = unsafe { DocumentParser::from_raw(parser.as_ptr()) };
     if !parser.is_aborted() {
-        parser.run_and_record_source();
+        parser.run_and_record_source(on_main_thread(vm));
     }
 }
 
@@ -429,7 +429,7 @@ impl ProcessBody for LoadTextDocumentSteps {
             parser.insert_input_at_insertion_point(&Utf16String::from_utf8(
                 "<meta name=\"color-scheme\" content=\"light dark\"><pre>\n",
             ));
-            parser.run(false);
+            parser.run(on_main_thread(vm), false);
 
             // AD-HOC: The spec acts as if the tokenizer had emitted a bare "pre" start tag. We give the pre element a
             //         style that wraps long lines, so a line of text never runs off the side of the page. The
@@ -440,7 +440,7 @@ impl ProcessBody for LoadTextDocumentSteps {
             parser.switch_the_tokenizer_to_the_plaintext_state();
             parser.insert_input_at_insertion_point(&decoded);
             parser.insert_eof();
-            parser.run_and_record_inserted_source(&decoded);
+            parser.run_and_record_inserted_source(on_main_thread(vm), &decoded);
 
             set_document_encoding(on_main_thread(vm), document.cell(), encoding);
             link_headers.process(vm, &document);

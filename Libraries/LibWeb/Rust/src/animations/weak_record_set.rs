@@ -19,6 +19,8 @@ use hashbrown::HashTable;
 /// allocation, so the address of a record identifies it for as long as the set has an entry for it.
 ///
 /// The entries are kept in insertion order, except that removing one moves the last entry into its place.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub(crate) struct WeakRecordSet<T> {
     entries: Vec<Weak<T>>,
     /// The index of each entry in `entries`, by the hash of its record's address.

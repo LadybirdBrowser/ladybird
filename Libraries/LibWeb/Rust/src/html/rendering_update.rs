@@ -42,53 +42,59 @@ use crate::layout::layout_changes::{
     render_state_record_last_remembered_sizes, render_state_record_last_successful_position_options,
 };
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::ScriptHook;
+use crate::stage::script_calls;
 
 /// What the bindings do in a rendering update for a document.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct RenderingUpdateHooks {
     /// Gather active resize observations at the depth for the document. Runs no script.
     /// https://drafts.csswg.org/resize-observer-1/#gather-active-observations-h
-    pub gather_active_observations_at_depth: fn(document: &NodeCell, depth: usize, rendering_update_serial: u64),
+    pub gather_active_observations_at_depth:
+        ScriptHook<fn(document: &NodeCell, depth: usize, rendering_update_serial: u64)>,
     /// Broadcast active resize observations given the document, if it has any, and answers the depth of the shallowest
     /// target.
     /// https://drafts.csswg.org/resize-observer-1/#broadcast-active-resize-observations
-    pub broadcast_active_observations: fn(document: &NodeCell) -> Option<usize>,
+    pub broadcast_active_observations: ScriptHook<fn(document: &NodeCell) -> Option<usize>>,
     /// Whether the map of animation frame callbacks of the document's window has any.
     pub has_animation_frame_callbacks: fn(document: &NodeCell) -> bool,
     pub has_resize_observers: fn(document: &NodeCell) -> bool,
     /// Whether the document has an active view transition.
     pub has_active_view_transition: fn(document: &NodeCell) -> bool,
     /// https://drafts.csswg.org/css-view-transitions-1/#perform-pending-transition-operations
-    pub perform_pending_transition_operations: fn(document: &NodeCell),
+    pub perform_pending_transition_operations: ScriptHook<fn(document: &NodeCell)>,
     /// Run the update intersection observations steps for the document, in the rendering update with the serial number.
     /// https://www.w3.org/TR/intersection-observer/#run-the-update-intersection-observations-steps
     pub run_the_update_intersection_observations_steps:
-        fn(document: &NodeCell, time: f64, rendering_update_serial: u64),
+        ScriptHook<fn(document: &NodeCell, time: f64, rendering_update_serial: u64)>,
     /// Decides for each media element of the pages of the active ones of the documents whether its video sink ticks, now
     /// that the documents are laid out.
-    pub sync_video_sink_ticking: fn(laid_out_documents: &[NodeRef]),
+    pub sync_video_sink_ticking: ScriptHook<fn(laid_out_documents: &[NodeRef])>,
     /// Mark paint timing for the document, unless its initial paint is deferred.
     /// https://w3c.github.io/paint-timing/#mark-paint-timing
-    pub mark_paint_timing: fn(document: &NodeCell),
+    pub mark_paint_timing: ScriptHook<fn(document: &NodeCell)>,
     /// Whether dispatching the pending Event Timing entries of the document would deliver anything to script.
     pub has_pending_event_timing_entries: fn(document: &NodeCell) -> bool,
     /// https://w3c.github.io/event-timing/#dispatch-pending-event-timing-entries
-    pub dispatch_pending_event_timing_entries: fn(document: &NodeCell),
+    pub dispatch_pending_event_timing_entries: ScriptHook<fn(document: &NodeCell)>,
     /// Has the canvas elements of the page of the document present what was drawn into them.
-    pub prepare_canvas_contexts_for_compositing: fn(document: &NodeCell),
+    pub prepare_canvas_contexts_for_compositing: ScriptHook<fn(document: &NodeCell)>,
     /// Removes the CSS image resources of the document whose last user left before this update, and that the update gave
     /// no new user.
-    pub remove_unused_image_resources: fn(document: &NodeCell),
+    pub remove_unused_image_resources: ScriptHook<fn(document: &NodeCell)>,
     /// https://drafts.csswg.org/css-font-loading/#fontfaceset-pending-on-the-environment
-    pub set_fonts_are_pending_on_the_environment: fn(document: &NodeCell, is_pending: bool),
+    pub set_fonts_are_pending_on_the_environment: ScriptHook<fn(document: &NodeCell, is_pending: bool)>,
     /// https://drafts.csswg.org/cssom-view/#evaluate-media-queries-and-report-changes
-    pub evaluate_media_queries_and_report_changes: fn(document: &NodeCell),
+    pub evaluate_media_queries_and_report_changes: ScriptHook<fn(document: &NodeCell)>,
     /// Run the video frame request callbacks of each video element of the document.
     /// https://wicg.github.io/video-rvfc/#run-the-video-frame-request-callbacks
-    pub run_the_video_frame_request_callbacks: fn(document: &NodeCell, now: f64),
+    pub run_the_video_frame_request_callbacks: ScriptHook<fn(document: &NodeCell, now: f64)>,
     /// Lets go of the frames that the video elements of the document held for these callbacks.
-    pub release_video_frames_held_for_callbacks: fn(document: &NodeCell),
+    pub release_video_frames_held_for_callbacks: ScriptHook<fn(document: &NodeCell)>,
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#run-the-animation-frame-callbacks
-    pub run_the_animation_frame_callbacks: fn(document: &NodeCell, now: f64),
+    pub run_the_animation_frame_callbacks: ScriptHook<fn(document: &NodeCell, now: f64)>,
 }
 
 /// Most of the hooks can run script.
@@ -120,7 +126,7 @@ pub extern "C" fn rust_html_update_style_and_layout_for_rendering(
     update_serial: u64,
     skips_rows_enrolled_since_last_record: bool,
 ) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     let main_thread = &mut main_thread;
 
     // 1. Let resizeObserverDepth be 0.
@@ -157,7 +163,9 @@ pub extern "C" fn rust_html_update_style_and_layout_for_rendering(
 
         // AD-HOC: A user scroll gesture that ended while layout was out of date could not select the snap
         //         position it ends at, so it does now.
-        (scroll_hooks::hooks().snap_user_scroll_gestures_that_awaited_layout)(document.cell());
+        (scroll_hooks::hooks()
+            .snap_user_scroll_gestures_that_awaited_layout
+            .get(main_thread))(document.cell());
 
         // https://github.com/whatwg/html/pull/11613
         // AD-HOC: If didRunSnapshotPostLayoutStateSteps is false:
@@ -197,11 +205,9 @@ pub extern "C" fn rust_html_update_style_and_layout_for_rendering(
         }
 
         // 5. Gather active resize observations at depth resizeObserverDepth for doc.
-        (rendering_update_hooks(main_thread).gather_active_observations_at_depth)(
-            document.cell(),
-            resize_observer_depth,
-            update_serial,
-        );
+        (rendering_update_hooks(main_thread)
+            .gather_active_observations_at_depth
+            .get(main_thread))(document.cell(), resize_observer_depth, update_serial);
 
         // https://drafts.csswg.org/css-sizing-4/#last-remembered
         // At the time that ResizeObserver events are determined and delivered, elements with auto in
@@ -212,7 +218,10 @@ pub extern "C" fn rust_html_update_style_and_layout_for_rendering(
 
         // 6. If doc has active resize observations:
         // 1. Set resizeObserverDepth to the result of broadcasting active resize observations given doc.
-        if let Some(depth) = (rendering_update_hooks(main_thread).broadcast_active_observations)(document.cell()) {
+        if let Some(depth) = (rendering_update_hooks(main_thread)
+            .broadcast_active_observations
+            .get(main_thread))(document.cell())
+        {
             resize_observer_depth = depth;
 
             // 2. Continue.
@@ -261,7 +270,7 @@ pub enum TakenLayout {
     AsItFlew,
 }
 
-unsafe extern "C" {
+script_calls! {
     /// Runs the scrolls of the navigable of the document that wait for a rendering update.
     fn web_html_run_scrolls_for_rendering_update(document: RawNodeRef);
     /// Runs the scrolls that a pointer held at an edge, or a press of the middle button, goes on with.
@@ -289,7 +298,7 @@ pub extern "C" fn rust_html_update_the_rendering_before_style_and_layout(
     docs: ak::Span<'_, &LentNode>,
     frame_timestamp: f64,
 ) {
-    let (mut main_thread, _) = last_document.enter();
+    let (mut main_thread, _) = last_document.enter_to_run_script();
     let main_thread = &mut main_thread;
     let hooks = rendering_update_hooks(main_thread);
     // NB: The caller roots the documents.
@@ -318,7 +327,7 @@ pub extern "C" fn rust_html_update_the_rendering_before_style_and_layout(
     // 9. For each doc of docs, run the scroll steps for doc. [CSSOMVIEW]
     for &document in &docs {
         // SAFETY: The document is live.
-        unsafe { web_html_run_scrolls_for_rendering_update(document) };
+        unsafe { web_html_run_scrolls_for_rendering_update(main_thread, document) };
         // AD-HOC: A text control that script edited reveals its cursor now, once for all of the edits. See the note
         //         at reveal_cursor_if_pending() in html/text_control.rs.
         if let Some(text_control) = focused_area(document).filter(is_text_control) {
@@ -327,13 +336,13 @@ pub extern "C" fn rust_html_update_the_rendering_before_style_and_layout(
         // AD-HOC: Process auto-scroll ticks before dispatching scroll events. This is tied to the rendering update to
         //         ensure exactly one auto-scroll tick per frame.
         // SAFETY: The document is live.
-        unsafe { web_page_run_auto_scrolls(document, frame_timestamp) };
+        unsafe { web_page_run_auto_scrolls(main_thread, document, frame_timestamp) };
         run_the_scroll_steps(main_thread, document);
     }
 
     // 10. For each doc of docs, evaluate media queries and report changes for doc. [CSSOMVIEW]
     for document in &docs {
-        (hooks.evaluate_media_queries_and_report_changes)(document.cell());
+        (hooks.evaluate_media_queries_and_report_changes.get(main_thread))(document.cell());
     }
 
     // 11. For each doc of docs, update animations and send events for doc, passing in relative high resolution time given frameTimestamp and doc's relevant global object as the timestamp [WEBANIMATIONS]
@@ -345,7 +354,7 @@ pub extern "C" fn rust_html_update_the_rendering_before_style_and_layout(
     // AD-HOC: The documents of SVG images aren't in docs, but their animations run as the rendering updates. Running
     //         animations keep asking for frames, so only the documents that asked since the last update need it.
     // SAFETY: The call is made on the main thread.
-    unsafe { web_html_update_animations_of_decoded_svg_documents(frame_timestamp) };
+    unsafe { web_html_update_animations_of_decoded_svg_documents(main_thread, frame_timestamp) };
 
     // AD-HOC: Marquee elements move their contents in each rendering update, as animations do.
     for &document in &docs {
@@ -368,19 +377,19 @@ pub extern "C" fn rust_html_update_the_rendering_before_style_and_layout(
     // frame request callbacks passing now as the timestamp.
     for &document in &docs {
         let now = relative_frame_timestamp(document, frame_timestamp);
-        (hooks.run_the_video_frame_request_callbacks)(document.cell(), now);
+        (hooks.run_the_video_frame_request_callbacks.get(main_thread))(document.cell(), now);
     }
 
     // 14. For each doc of docs, run the animation frame callbacks for doc, passing in the relative high resolution time given frameTimestamp and doc's relevant global object as the timestamp.
     for &document in &docs {
         let now = relative_frame_timestamp(document, frame_timestamp);
-        (hooks.run_the_animation_frame_callbacks)(document.cell(), now);
+        (hooks.run_the_animation_frame_callbacks.get(main_thread))(document.cell(), now);
     }
 
     // AD-HOC: Captures in this update's video frame and animation frame callbacks draw the frame that the video frame
     //         callbacks' metadata described. Later captures draw whatever frame is presented then.
     for document in &docs {
-        (hooks.release_video_frames_held_for_callbacks)(document.cell());
+        (hooks.release_video_frames_held_for_callbacks.get(main_thread))(document.cell());
     }
 }
 
@@ -388,22 +397,20 @@ pub extern "C" fn rust_html_update_the_rendering_before_style_and_layout(
 /// renders at `frame_timestamp`.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_observe_intersections(document: EntryNode<'_>, frame_timestamp: f64, update_serial: u64) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     observe_intersections(&mut main_thread, document, frame_timestamp, update_serial);
 }
 
 fn observe_intersections(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     frame_timestamp: f64,
     update_serial: u64,
 ) {
     let now = relative_frame_timestamp(document, frame_timestamp);
-    (rendering_update_hooks(main_thread).run_the_update_intersection_observations_steps)(
-        document.cell(),
-        now,
-        update_serial,
-    );
+    (rendering_update_hooks(main_thread)
+        .run_the_update_intersection_observations_steps
+        .get(main_thread))(document.cell(), now, update_serial);
 }
 
 /// Tells the FontFaceSet of `document` whether it is pending on the environment, as the rendering update ends. Can run
@@ -413,12 +420,12 @@ pub extern "C" fn rust_html_update_whether_fonts_are_pending_on_the_environment(
     document: EntryNode<'_>,
     taken_layout: TakenLayout,
 ) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     update_whether_fonts_are_pending_on_the_environment(&mut main_thread, document, taken_layout);
 }
 
 fn update_whether_fonts_are_pending_on_the_environment(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     taken_layout: TakenLayout,
 ) {
@@ -432,7 +439,9 @@ fn update_whether_fonts_are_pending_on_the_environment(
         let is_pending = core.readiness() == DocumentReadyState::Loading
             || core.number_of_pending_style_sheet_requests().get() > 0
             || (taken_layout == TakenLayout::UpToDate && !layout_is_up_to_date(document));
-        (rendering_update_hooks(main_thread).set_fonts_are_pending_on_the_environment)(document.cell(), is_pending);
+        (rendering_update_hooks(main_thread)
+            .set_fonts_are_pending_on_the_environment
+            .get(main_thread))(document.cell(), is_pending);
     });
 }
 
@@ -448,7 +457,7 @@ pub extern "C" fn rust_html_update_the_rendering_after_style_and_layout(
     taken_layout: TakenLayout,
     observed_intersections_in_flight: bool,
 ) {
-    let (mut main_thread, _) = last_document.enter();
+    let (mut main_thread, _) = last_document.enter_to_run_script();
     let main_thread = &mut main_thread;
     let hooks = rendering_update_hooks(main_thread);
     let rendered = rendered.as_slice();
@@ -506,7 +515,7 @@ pub extern "C" fn rust_html_update_the_rendering_after_style_and_layout(
             }
             continue;
         }
-        (hooks.perform_pending_transition_operations)(document.cell());
+        (hooks.perform_pending_transition_operations.get(main_thread))(document.cell());
     }
 
     // 19. For each doc of docs, run the update intersection observations steps for doc, passing in the relative high resolution time given now and doc's relevant global object as the timestamp. [INTERSECTIONOBSERVER]
@@ -529,7 +538,7 @@ pub extern "C" fn rust_html_update_the_rendering_after_style_and_layout(
         // AD-HOC: The hover and the cursor follow a style the update applied to what the pointer is over.
         if taken_layout == TakenLayout::UpToDate {
             // SAFETY: The document is live.
-            unsafe { web_page_update_hover_after_rendering_update(document) };
+            unsafe { web_page_update_hover_after_rendering_update(main_thread, document) };
         }
     }
 
@@ -537,7 +546,7 @@ pub extern "C" fn rust_html_update_the_rendering_after_style_and_layout(
     //         layout is settled, so it is decided here rather than at the points that invalidate it. A page's media
     //         elements live in any of its documents, so this waits until step 19 has laid out every one of them: a task
     //         that ran beside a later document's frame in flight may have left an earlier document's layout stale.
-    (hooks.sync_video_sink_ticking)(&docs);
+    (hooks.sync_video_sink_ticking.get(main_thread))(&docs);
 
     // FIXME: 20. For each doc of docs, record rendering time for doc given unsafeStyleAndLayoutStartTime.
 
@@ -546,7 +555,7 @@ pub extern "C" fn rust_html_update_the_rendering_after_style_and_layout(
         // AD-HOC: Script that ran earlier in this rendering update may have detached document from its navigable, as
         //         in step 16. Nothing is rendered for it anymore.
         if is_active(document) {
-            (hooks.mark_paint_timing)(document.cell());
+            (hooks.mark_paint_timing.get(main_thread))(document.cell());
         }
     }
 
@@ -555,20 +564,20 @@ pub extern "C" fn rust_html_update_the_rendering_after_style_and_layout(
     // Document.
     for &document in &docs {
         if is_fully_active(document) {
-            (hooks.dispatch_pending_event_timing_entries)(document.cell());
+            (hooks.dispatch_pending_event_timing_entries.get(main_thread))(document.cell());
         }
     }
 
     // AD-HOC: Flush dirty canvas contexts in documents' pages after callbacks
     // have had a chance to update them, and before painting snapshots the frame.
     for &document in &docs {
-        (hooks.prepare_canvas_contexts_for_compositing)(document.cell());
+        (hooks.prepare_canvas_contexts_for_compositing.get(main_thread))(document.cell());
     }
 
     // 22. For each doc of docs, update the rendering or user interface of doc and its node navigable to reflect the current state.
     for &document in docs.iter().rev() {
         // SAFETY: The document is live.
-        unsafe { web_html_paint_in_rendering_update(document, taken_layout == TakenLayout::UpToDate) };
+        unsafe { web_html_paint_in_rendering_update(main_thread, document, taken_layout == TakenLayout::UpToDate) };
     }
 
     // AD-HOC: Any scroll or layout of a document between a navigable container and its local root moves the rect the
@@ -586,7 +595,7 @@ pub extern "C" fn rust_html_update_the_rendering_after_style_and_layout(
     // AD-HOC: The CSS image resources whose last user left before this update, and that the update gave no new user,
     //         go now. See CssImageResources::note_unused() in Bindings/Rust/src/css/image_resources.rs.
     for &document in &docs {
-        (hooks.remove_unused_image_resources)(document.cell());
+        (hooks.remove_unused_image_resources.get(main_thread))(document.cell());
     }
 
     // NB: Where the update's layout flew, this runs once the docs no longer read as that layout left them: a FontFaceSet

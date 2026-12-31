@@ -282,7 +282,7 @@ pub extern "C" fn rust_devtools_serialize_dom_tree(node: EntryNode<'_>) -> usize
 /// each nested navigable in this process, every parent before its children.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_devtools_inspect_dom_tree(document: EntryNode<'_>) -> usize {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     update_layout(&mut main_thread, document, UpdateLayoutReason::InspectDOMTree);
     for navigable in descendant_navigables(document) {
         let nested_document = rooted_navigable(&navigable)

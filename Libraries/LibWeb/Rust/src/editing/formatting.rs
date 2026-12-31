@@ -53,6 +53,7 @@ use crate::editing::commands::{
 };
 use crate::editing::history;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// A value of a command: a string, or null.
 pub(crate) type Value<'a> = Option<&'a ak::Utf16String>;
@@ -128,7 +129,7 @@ pub(crate) fn is_before_in_tree_order(main_thread: &MainThread<'_>, a: NodeRef, 
 
 /// Sets the start or the end of `range` to `point`, as setStart() or setEnd() does, which must not throw.
 pub(crate) fn set_range_boundary(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     range: NonNull<RangeCell>,
     point: BoundaryPoint,
     start_or_end: StartOrEnd,
@@ -170,9 +171,9 @@ fn is_contained(main_thread: &MainThread<'_>, node: NodeRef, start: BoundaryPoin
 
 /// Calls `callback` for each node contained in the range from `start` to `end`, in tree order, until it breaks.
 pub(crate) fn for_each_contained_node(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     (start, end): (BoundaryPoint, BoundaryPoint),
-    mut callback: impl FnMut(&mut MainThread<'_>, NodeRef) -> ControlFlow<()>,
+    mut callback: impl FnMut(&mut MayRunScript<'_>, NodeRef) -> ControlFlow<()>,
 ) {
     let mut past_end = Some(end.0);
     while let Some(current) = past_end
@@ -196,10 +197,10 @@ pub(crate) fn for_each_contained_node(
 /// Pushes to `list` each node contained in the range from `start` to `end`, in tree order, for which `filter` holds,
 /// which is given the list as it is so far.
 fn push_contained_nodes(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     range: (BoundaryPoint, BoundaryPoint),
     list: &mut RootedNodes<'_>,
-    mut filter: impl FnMut(&mut MainThread<'_>, &RootedNodes<'_>, NodeRef) -> bool,
+    mut filter: impl FnMut(&mut MayRunScript<'_>, &RootedNodes<'_>, NodeRef) -> bool,
 ) {
     for_each_contained_node(main_thread, range, |main_thread, node| {
         if filter(main_thread, list, node) {
@@ -279,7 +280,7 @@ pub(crate) fn values_are_equivalent(
 
 /// https://w3c.github.io/editing/docs/execCommand/#loosely-equivalent-values
 pub(crate) fn values_are_loosely_equivalent(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     command: Command,
     a: Value<'_>,
     b: Value<'_>,
@@ -308,7 +309,7 @@ pub(crate) fn values_are_loosely_equivalent(
 
     // NB: Compare the resolved value of "font-size" with the font sizes of font elements with each size attribute.
     // NB: The font elements are taken to sit where context does, so they share its font family.
-    let resolved_value_index = |main_thread: &mut MainThread<'_>, quantity: &ak::Utf16String| -> Option<usize> {
+    let resolved_value_index = |main_thread: &mut MayRunScript<'_>, quantity: &ak::Utf16String| -> Option<usize> {
         let units = quantity.to_utf16();
         if !units.ends_with(&[u16::from(b'p'), u16::from(b'x')]) {
             return None;
@@ -322,7 +323,7 @@ pub(crate) fn values_are_loosely_equivalent(
 
 /// Whether the effective command value of `command` is loosely equivalent to `new_value` on `node`.
 fn effective_value_is_loosely_equivalent(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     command: Command,
     new_value: Value<'_>,
@@ -333,7 +334,7 @@ fn effective_value_is_loosely_equivalent(
 
 /// Whether `node` is an Element whose specified command value for `command` is neither null nor equivalent to `value`.
 fn has_other_specified_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     command: Command,
     value: Value<'_>,
@@ -348,7 +349,11 @@ fn has_other_specified_value(
 
 /// The inclusive ancestor of `node`, or of its parent where it is not an Element, whose specified command value for
 /// `command` is not null, or the first ancestor of it that is not an Element, if any.
-fn ancestor_with_specified_value(main_thread: &mut MainThread<'_>, node: NodeRef, command: Command) -> Option<NodeRef> {
+fn ancestor_with_specified_value(
+    main_thread: &mut MayRunScript<'_>,
+    node: NodeRef,
+    command: Command,
+) -> Option<NodeRef> {
     // 1. Let ancestor equal node.
     let mut ancestor = Some(node);
 
@@ -371,7 +376,7 @@ fn ancestor_with_specified_value(main_thread: &mut MainThread<'_>, node: NodeRef
 ///
 /// The values are those of each node of `node_list`, for each command of RECORDED_COMMANDS in turn.
 pub(crate) fn record_the_values_of_nodes(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node_list: &[NodeRef],
 ) -> Vec<Option<ak::Utf16String>> {
     // 1. Let values be a list of (node, command, specified command value) triples, initially empty.
@@ -405,7 +410,7 @@ pub(crate) fn record_the_values_of_nodes(
 ///
 /// `values` are those that record_the_values_of_nodes() recorded for `node_list`, which the caller roots.
 pub(crate) fn restore_the_values_of_nodes(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node_list: &[NodeRef],
     values: &[Option<ak::Utf16String>],
 ) {
@@ -444,7 +449,7 @@ pub(crate) fn restore_the_values_of_nodes(
 }
 
 /// Copies all attributes of the element `from` to the element `to`, in order.
-pub(crate) fn copy_attributes(main_thread: &mut MainThread<'_>, from: NodeRef, to: NodeRef) {
+pub(crate) fn copy_attributes(main_thread: &mut MayRunScript<'_>, from: NodeRef, to: NodeRef) {
     synchronize_attribute(main_thread, from, || true);
     let mut index = 0;
     while let Some((name, value)) = from
@@ -466,7 +471,7 @@ pub(crate) fn copy_attributes(main_thread: &mut MainThread<'_>, from: NodeRef, t
 
 /// https://w3c.github.io/editing/docs/execCommand/#set-the-tag-name
 pub(crate) fn set_the_tag_name(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     new_name: &ak::Utf16FlyString,
 ) -> NodeRef {
@@ -514,10 +519,10 @@ pub(crate) fn set_the_tag_name(
 ///
 /// The caller roots the nodes of `node_list`, which is not empty.
 pub(crate) fn wrap(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node_list: &[NodeRef],
-    mut sibling_criteria: impl FnMut(&mut MainThread<'_>, NodeRef) -> bool,
-    new_parent_instructions: impl FnOnce(&mut MainThread<'_>) -> Option<NodeRef>,
+    mut sibling_criteria: impl FnMut(&mut MayRunScript<'_>, NodeRef) -> bool,
+    new_parent_instructions: impl FnOnce(&mut MayRunScript<'_>) -> Option<NodeRef>,
     preserve_preceding_line_break: bool,
 ) -> Option<NodeRef> {
     // 1. If every member of node list is invisible, and none is a br, return null and abort these steps.
@@ -582,10 +587,10 @@ pub(crate) fn wrap(
 
 /// The steps of wrap() from step 6 on, for the node list `list`.
 fn wrap_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     list: &RootedNodes<'_>,
-    sibling_criteria: &mut impl FnMut(&mut MainThread<'_>, NodeRef) -> bool,
-    new_parent_instructions: impl FnOnce(&mut MainThread<'_>) -> Option<NodeRef>,
+    sibling_criteria: &mut impl FnMut(&mut MayRunScript<'_>, NodeRef) -> bool,
+    new_parent_instructions: impl FnOnce(&mut MayRunScript<'_>) -> Option<NodeRef>,
     preserve_preceding_line_break: bool,
 ) -> Option<NodeRef> {
     let first_member = list.get(0);
@@ -762,7 +767,7 @@ fn wrap_steps(
 }
 
 /// Deletes `keyword` from the value that the style attribute of `element` sets "text-decoration-line" to.
-fn delete_text_decoration_keyword(main_thread: &mut MainThread<'_>, element: NodeRef, keyword: u16) {
+fn delete_text_decoration_keyword(main_thread: &mut MayRunScript<'_>, element: NodeRef, keyword: u16) {
     // AD-HOC: The style attribute stores expanded longhands, so the line keywords live in the
     //         `text-decoration-line` longhand rather than in a shorthand value list.
     let Some(block) = inline_style_declarations(main_thread, element) else {
@@ -805,7 +810,7 @@ fn delete_text_decoration_keyword(main_thread: &mut MainThread<'_>, element: Nod
 ///
 /// The nodes of the list it returns are pushed to `result`.
 pub(crate) fn clear_the_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     command: Command,
     element: NodeRef,
     result: &mut RootedNodes<'_>,
@@ -897,7 +902,7 @@ pub(crate) fn clear_the_value(
 /// Forces the value of each child of `node` that is not an Element whose specified command value for `command` is
 /// neither null nor equivalent to `new_value`, with `command` and `new_value`.
 fn force_the_value_of_children(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     command: Command,
     new_value: Value<'_>,
@@ -919,7 +924,12 @@ fn force_the_value_of_children(
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#force-the-value
-pub(crate) fn force_the_value(main_thread: &mut MainThread<'_>, node: NodeRef, command: Command, new_value: Value<'_>) {
+pub(crate) fn force_the_value(
+    main_thread: &mut MayRunScript<'_>,
+    node: NodeRef,
+    command: Command,
+    new_value: Value<'_>,
+) {
     // 1. Let command be the current command.
 
     // 2. If node's parent is null, abort this algorithm.
@@ -996,7 +1006,7 @@ pub(crate) fn force_the_value(main_thread: &mut MainThread<'_>, node: NodeRef, c
     // 9. Let new parent be null.
     let mut new_parent: Option<NodeRef> = None;
     let document = node.document();
-    let create = |main_thread: &mut MainThread<'_>, name: &str| create_html_element(main_thread, document, name);
+    let create = |main_thread: &mut MayRunScript<'_>, name: &str| create_html_element(main_thread, document, name);
 
     // 10. If the CSS styling flag is false:
     let css_styling_flag = css_styling_flag(document);
@@ -1182,7 +1192,7 @@ pub(crate) fn force_the_value(main_thread: &mut MainThread<'_>, node: NodeRef, c
 
 /// https://w3c.github.io/editing/docs/execCommand/#push-down-values
 pub(crate) fn push_down_values(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     command: Command,
     node: NodeRef,
     new_value: Value<'_>,
@@ -1308,7 +1318,7 @@ pub(crate) fn push_down_values(
 
 /// https://w3c.github.io/editing/docs/execCommand/#reorder-modifiable-descendants
 pub(crate) fn reorder_modifiable_descendants(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     command: Command,
     new_value: Value<'_>,
@@ -1383,7 +1393,7 @@ pub(crate) fn reorder_modifiable_descendants(
 
 /// Pushes to `list` each node effectively contained in the active range `range` that `filter` matches, in tree order.
 pub(crate) fn push_nodes_effectively_contained(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     range: Option<NonNull<RangeCell>>,
     filter: EffectivelyContainedFilter,
     list: &mut RootedNodes<'_>,
@@ -1401,7 +1411,7 @@ pub(crate) fn push_nodes_effectively_contained(
 /// Splits the editable Text node that the active range `range` starts in where it starts, moving the start of the
 /// range to the start of the second part, and then the editable Text node that it ends in where it ends, as "set the
 /// selection's value" and the removeFormat command do.
-pub(crate) fn split_text_at_the_boundary_points_of(main_thread: &mut MainThread<'_>, range: NonNull<RangeCell>) {
+pub(crate) fn split_text_at_the_boundary_points_of(main_thread: &mut MayRunScript<'_>, range: NonNull<RangeCell>) {
     let (start, _) = boundary_points_of(main_thread, range);
     if is_editable(main_thread, start.0)
         && is_text(start.0)
@@ -1420,7 +1430,7 @@ pub(crate) fn split_text_at_the_boundary_points_of(main_thread: &mut MainThread<
 
 /// https://w3c.github.io/editing/docs/execCommand/#set-the-selection's-value
 pub(crate) fn set_the_selections_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     command: Command,
     new_value: Value<'_>,
@@ -1527,7 +1537,11 @@ fn is_allowed_child_of_some_ancestor_in_same_editing_host(main_thread: &MainThre
 }
 
 /// Records the values of the one-node list consisting of `node`, runs `steps`, and restores the values.
-fn preserving_values_of_node(main_thread: &mut MainThread<'_>, node: NodeRef, steps: impl FnOnce(&mut MainThread<'_>)) {
+fn preserving_values_of_node(
+    main_thread: &mut MayRunScript<'_>,
+    node: NodeRef,
+    steps: impl FnOnce(&mut MayRunScript<'_>),
+) {
     with_rooted_nodes(main_thread, |main_thread, one_node_list| {
         one_node_list.push(node);
         let values = record_the_values_of_nodes(main_thread, one_node_list.as_slice());
@@ -1537,13 +1551,13 @@ fn preserving_values_of_node(main_thread: &mut MainThread<'_>, node: NodeRef, st
 }
 
 /// Splits the parent of the one-node list consisting of `node`.
-fn split_the_parent_of_node(main_thread: &mut MainThread<'_>, node: NodeRef) {
+fn split_the_parent_of_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
     let active_range = active_range(main_thread, node.document());
     split_the_parent_of_nodes(main_thread, active_range, &[node]);
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#fix-disallowed-ancestors
-pub(crate) fn fix_disallowed_ancestors_of_node(main_thread: &mut MainThread<'_>, mut node: NodeRef) {
+pub(crate) fn fix_disallowed_ancestors_of_node(main_thread: &mut MayRunScript<'_>, mut node: NodeRef) {
     // 1. If node is not editable, abort these steps.
     if !is_editable(main_thread, node) {
         return;
@@ -1623,7 +1637,7 @@ pub(crate) fn fix_disallowed_ancestors_of_node(main_thread: &mut MainThread<'_>,
 
 /// Whether some effective command value of `element` that "record the values of nodes" records differs from that of
 /// its parent, so that it gives its children formatting that its parent does not.
-pub(crate) fn element_changes_formatting(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+pub(crate) fn element_changes_formatting(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> bool {
     let parent = element.parent().expect("element has a parent");
     RECORDED_COMMANDS.into_iter().any(|command| {
         let element_value = effective_command_value(main_thread, element, command);
@@ -1641,7 +1655,7 @@ pub(crate) fn element_changes_formatting(main_thread: &mut MainThread<'_>, eleme
 /// https://w3c.github.io/editing/docs/execCommand/#indent
 ///
 /// The caller roots the nodes of `node_list`.
-pub(crate) fn indent(main_thread: &mut MainThread<'_>, node_list: &[NodeRef]) {
+pub(crate) fn indent(main_thread: &mut MayRunScript<'_>, node_list: &[NodeRef]) {
     // 1. If node list is empty, do nothing and abort these steps.
     let Some(&first_node) = node_list.first() else {
         return;
@@ -1696,7 +1710,7 @@ pub(crate) fn indent(main_thread: &mut MainThread<'_>, node_list: &[NodeRef]) {
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#outdent
-pub(crate) fn outdent(main_thread: &mut MainThread<'_>, node: NodeRef) {
+pub(crate) fn outdent(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
     // 1. If node is not editable, abort these steps.
     if !is_editable(main_thread, node) {
         return;
@@ -1889,7 +1903,7 @@ fn alignment_keyword(alignment: JustifyAlignment) -> &'static str {
 
 /// The boundary points of the result of block-extending the active range of `document`.
 fn block_extend_the_active_range(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
 ) -> (BoundaryPoint, BoundaryPoint) {
     let range = active_range(main_thread, document).expect("there is an active range");
@@ -1898,7 +1912,11 @@ fn block_extend_the_active_range(
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#justify-the-selection
-pub(crate) fn justify_the_selection(main_thread: &mut MainThread<'_>, document: NodeRef, alignment: JustifyAlignment) {
+pub(crate) fn justify_the_selection(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    alignment: JustifyAlignment,
+) {
     let align = ak::fly_string!("align");
 
     with_rooted_nodes(main_thread, |main_thread, element_list| {
@@ -2058,7 +2076,7 @@ fn is_ul(node: NodeRef) -> bool {
 /// indentation element, and is a list, a child of one or an allowed child of "li", and of which the last node pushed is
 /// not an ancestor.
 fn push_list_candidates(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     new_range: (BoundaryPoint, BoundaryPoint),
     node_list: &mut RootedNodes<'_>,
 ) {
@@ -2073,7 +2091,7 @@ fn push_list_candidates(
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#selection's-list-state
-pub(crate) fn selections_list_state(main_thread: &mut MainThread<'_>, document: NodeRef) -> SelectionsListState {
+pub(crate) fn selections_list_state(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> SelectionsListState {
     // 1. If the active range is null, return "none".
     if active_range(main_thread, document).is_none() {
         return SelectionsListState::None;
@@ -2155,7 +2173,7 @@ pub(crate) fn selections_list_state(main_thread: &mut MainThread<'_>, document: 
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#toggle-lists
-pub(crate) fn toggle_lists(main_thread: &mut MainThread<'_>, document: NodeRef, tag_name: &ak::Utf16FlyString) {
+pub(crate) fn toggle_lists(main_thread: &mut MayRunScript<'_>, document: NodeRef, tag_name: &ak::Utf16FlyString) {
     let tag_name_is_ol = tag_name.raw_identity() == ak::fly_string_raw!("ol");
     assert!(tag_name_is_ol || tag_name.raw_identity() == ak::fly_string_raw!("ul"));
 
@@ -2172,7 +2190,7 @@ pub(crate) fn toggle_lists(main_thread: &mut MainThread<'_>, document: NodeRef, 
     };
     let is_html_element_named_tag_name = |node: NodeRef| is_html_element_named_units(node, tag_name.as_units());
     let create_tag_name =
-        |main_thread: &mut MainThread<'_>| create_element_in_html_namespace(main_thread, document, tag_name);
+        |main_thread: &mut MayRunScript<'_>| create_element_in_html_namespace(main_thread, document, tag_name);
 
     // 3. Let items be a list of all lis that are inclusive ancestors of the active range's start and/or end node.
     // 4. For each item in items, normalize sublists of item.
@@ -2458,7 +2476,7 @@ pub(crate) fn toggle_lists(main_thread: &mut MainThread<'_>, document: NodeRef, 
 }
 
 /// The first two steps of the indent and the outdent commands, and the third and fourth step of toggling lists.
-fn normalize_sublists_of_the_lis_around_the_active_range(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn normalize_sublists_of_the_lis_around_the_active_range(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     with_rooted_nodes(main_thread, |main_thread, items| {
         // 1. Let items be a list of all lis that are inclusive ancestors of the active range's start and/or end node.
         let range = active_range(main_thread, document).expect("there is an active range");
@@ -2480,7 +2498,7 @@ fn normalize_sublists_of_the_lis_around_the_active_range(main_thread: &mut MainT
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-indent-command
-pub(crate) fn indent_command_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+pub(crate) fn indent_command_action(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     // 1. Let items be a list of all lis that are inclusive ancestors of the active range's start and/or end node.
     // 2. For each item in items, normalize sublists of item.
     normalize_sublists_of_the_lis_around_the_active_range(main_thread, document);
@@ -2552,7 +2570,7 @@ pub(crate) fn indent_command_action(main_thread: &mut MainThread<'_>, document: 
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-outdent-command
-pub(crate) fn outdent_command_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+pub(crate) fn outdent_command_action(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     // 1. Let items be a list of all lis that are inclusive ancestors of the active range's start and/or end node.
     // 2. For each item in items, normalize sublists of item.
     normalize_sublists_of_the_lis_around_the_active_range(main_thread, document);
@@ -2633,9 +2651,9 @@ pub(crate) fn outdent_command_action(main_thread: &mut MainThread<'_>, document:
 /// and has no children, until it breaks, or returns false where the active range is null, as the justify commands and
 /// the formatBlock command do.
 pub(crate) fn for_each_visible_editable_leaf_in_the_block_extended_active_range(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
-    mut callback: impl FnMut(&mut MainThread<'_>, NodeRef) -> ControlFlow<()>,
+    mut callback: impl FnMut(&mut MayRunScript<'_>, NodeRef) -> ControlFlow<()>,
 ) -> bool {
     let Some(range) = active_range(main_thread, document) else {
         return false;
@@ -2653,7 +2671,7 @@ pub(crate) fn for_each_visible_editable_leaf_in_the_block_extended_active_range(
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
 pub(crate) fn justify_command_action(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     alignment: JustifyAlignment,
 ) -> bool {
@@ -2666,7 +2684,7 @@ pub(crate) fn justify_command_action(
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
 pub(crate) fn justify_indeterminate(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     alignment: JustifyAlignment,
 ) -> bool {
@@ -2692,7 +2710,11 @@ pub(crate) fn justify_indeterminate(
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-pub(crate) fn justify_state(main_thread: &mut MainThread<'_>, document: NodeRef, alignment: JustifyAlignment) -> bool {
+pub(crate) fn justify_state(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    alignment: JustifyAlignment,
+) -> bool {
     // NOTE: This definition is taken from the "justifyCenter" spec and was made generic.
 
     // Return false if the active range is null. Otherwise, block-extend the active range.
@@ -2711,7 +2733,7 @@ pub(crate) fn justify_state(main_thread: &mut MainThread<'_>, document: NodeRef,
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-justifycenter-command
-pub(crate) fn justify_value(main_thread: &mut MainThread<'_>, document: NodeRef) -> &'static str {
+pub(crate) fn justify_value(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> &'static str {
     // NOTE: This definition is taken from the "justifyCenter" spec and was made generic.
 
     // Return the empty string if the active range is null. Otherwise, block-extend the active range, and return the

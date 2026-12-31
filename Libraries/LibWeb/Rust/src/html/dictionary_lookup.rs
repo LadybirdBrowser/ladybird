@@ -60,7 +60,7 @@ pub extern "C" fn rust_html_dictionary_text(
     shown_in: &mut RawNullableNodeRef,
 ) -> FfiDictionaryText {
     *shown_in = None.into();
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     let text = match range {
         Some(range) => {
             let ((start, start_offset), (end, end_offset)) = range_boundary_points(&main_thread, range);

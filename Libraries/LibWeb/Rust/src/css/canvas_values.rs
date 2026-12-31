@@ -56,7 +56,7 @@ use crate::css::table_group_builder::{angle_degrees, length_px_unrounded};
 use crate::css::value_codes::{VALUE_TYPE_COLOR, VALUE_TYPE_LENGTH};
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings;
-use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::{main_thread_and_node, may_run_script_and_node};
 use crate::dom::cssom_view::viewport_rect;
 use crate::dom::document::{UpdateLayoutReason, update_layout};
 use crate::dom::node::NodeCell;
@@ -162,7 +162,7 @@ impl CanvasColorStyle {
 
     /// The style of the canvas element, brought up to date.
     pub fn of_element(cx: impl OnMainThread, canvas: &NodeCell) -> Self {
-        let (mut main_thread, canvas) = main_thread_and_node(cx, canvas);
+        let (mut main_thread, canvas) = may_run_script_and_node(cx, canvas);
         let canvas = AbstractElement::of_element(canvas);
         update_style_for_element(&mut main_thread, canvas, FfiStyleUpdateMode::OnlyIfNeeded);
         canvas.installed_style(&main_thread).map_or(Self::NONE, |style| {
@@ -427,7 +427,7 @@ impl CanvasFontEnvironment {
     /// What `font` inherits from the canvas element, whose style, which the lengths of the font resolve against, this
     /// brings up to date.
     pub fn of_element(cx: impl OnMainThread, canvas: &NodeCell, font: &CanvasParsedFont) -> Self {
-        let (mut main_thread, canvas) = main_thread_and_node(cx, canvas);
+        let (mut main_thread, canvas) = may_run_script_and_node(cx, canvas);
         // NB: Container query length units are relative to the size of a container, which layout decides.
         if collect_external_value_dependencies(font.value.data()).container_relative_length_unit_mask != 0 {
             update_layout(&mut main_thread, canvas.document(), UpdateLayoutReason::CanvasFont);
@@ -827,7 +827,7 @@ pub fn resolve_font(
 //     its media queries match waits for the next style update. An @font-face rule inside an @media rule can come or go
 //     there, so the font environment generation of a canvas element is current only after that update.
 pub fn update_style_for_font(cx: impl OnMainThread, canvas: &NodeCell) {
-    let (mut main_thread, canvas) = main_thread_and_node(cx, canvas);
+    let (mut main_thread, canvas) = may_run_script_and_node(cx, canvas);
     if canvas.document_core().needs_media_rule_evaluation() {
         update_style_for_element(
             &mut main_thread,

@@ -18,7 +18,8 @@
 //! element it was matching, see synchronize_style_attribute(). The elements before that one matched without reading
 //! that element's style attribute, so their answers stand.
 
-use crate::dom::bindings::{OnMainThreadByContract, main_thread_and_node};
+use crate::dom::bindings::OnMainThreadByContract;
+use crate::dom::bindings::main_thread_and_node;
 use crate::dom::child_index::ChildIndexAmong;
 use crate::dom::child_index::child_index;
 use crate::dom::child_index::child_index_from_end;

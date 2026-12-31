@@ -121,7 +121,7 @@ impl ScrollTimeline {
     pub(crate) fn source(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         // NB: The host finds the scroll container element an anonymous source names from its target, and the source of a
         //     view timeline from its subject.
-        let source = self.timeline.record().source_element();
+        let source = self.timeline.record().source_element(cx);
         Ok(source.map(|source| element_wrapper(cx, source)))
     }
 

@@ -65,6 +65,8 @@ pub struct FfiDisplayListDumpOptions {
 ///
 /// NB: The callbacks are typed as safe functions because the table only comes from the host through an export
 ///     whose safety contract keeps them callable, and the private fields let nothing else call them.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiPaintingDumpCallbacks {
@@ -188,6 +190,8 @@ fn viewport_row(host: &DocumentHost, read: &BegunRead) -> NodeSlotId {
 ///
 /// NB: The callbacks are typed as safe functions because the table only comes from the host through an export whose
 ///     safety contract keeps them callable, and the private fields let nothing else call them.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiVisualContextNodeOwnerCallbacks {

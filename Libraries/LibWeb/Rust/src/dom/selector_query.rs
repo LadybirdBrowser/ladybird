@@ -46,6 +46,7 @@ use crate::css::selector_parser::StyleNestingParent;
 use crate::css::selector_parser::parse_selector_list;
 use crate::css::style::fast_hash::FastMap;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// A selectors string parsed for use by querySelector(), querySelectorAll(), matches() and closest().
 /// Documents cache these per selector string, so one SelectorQuery may be reused by many queries.
@@ -117,7 +118,7 @@ impl SelectorQuery {
         }
     }
 
-    fn matches(&self, main_thread: &mut MainThread<'_>, element: NodeRef, scope: NodeRef) -> bool {
+    fn matches(&self, main_thread: &mut MayRunScript<'_>, element: NodeRef, scope: NodeRef) -> bool {
         self.matches_every_element || self.scoped_to(element.document(), scope).matches(main_thread, element)
     }
 
@@ -134,7 +135,7 @@ impl SelectorQuery {
     /// Calls `found` with each element under `root` that matches the query, in tree order, until it breaks.
     fn for_each_match(
         &self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         root: NodeRef,
         found: &mut impl FnMut(NodeRef) -> ControlFlow<()>,
     ) {
@@ -447,7 +448,7 @@ fn has_child_element(root: NodeRef) -> bool {
 /// The first result of running scope-match a selectors string `selectors` against `root`, if any.
 /// https://dom.spec.whatwg.org/#scope-match-a-selectors-string
 pub(crate) fn query_selector(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     root: NodeRef,
     selectors: &Utf16String,
 ) -> Result<Option<NodeRef>, InvalidSelectors> {
@@ -487,7 +488,7 @@ pub(crate) fn query_selector(
 /// Runs `steps` with the result of running scope-match a selectors string `selectors` against `root`.
 /// https://dom.spec.whatwg.org/#scope-match-a-selectors-string
 pub(crate) fn with_query_selector_all<R>(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     root: NodeRef,
     selectors: &Utf16String,
     steps: impl FnOnce(&RootedNodes<'_>) -> R,
@@ -528,7 +529,7 @@ pub(crate) fn with_query_selector_all<R>(
 
 /// https://dom.spec.whatwg.org/#dom-element-matches
 pub(crate) fn matches(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     this: NodeRef,
     selectors: &Utf16String,
 ) -> Result<bool, InvalidSelectors> {
@@ -560,6 +561,6 @@ pub(crate) fn closest(
 }
 
 /// Whether `element` matches `selector` with its node document as the scoping root.
-pub(crate) fn matches_selector(main_thread: &mut MainThread<'_>, element: NodeRef, selector: SelectorRef) -> bool {
+pub(crate) fn matches_selector(main_thread: &mut MayRunScript<'_>, element: NodeRef, selector: SelectorRef) -> bool {
     SelectorQuery::new(Box::new([selector])).matches(main_thread, element, element.document())
 }

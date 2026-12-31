@@ -40,6 +40,8 @@ use crate::html::presentational_hints::in_quirks_mode;
 use crate::layout::node_style::schedule_accumulated_visual_context_update;
 use crate::render_state::BegunRead;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 use crate::svg::animation::matrix_value;
 use crate::svg::attribute_parser::parse_svg_transform_matrix;
 use crate::svg::geometry::republish_attribute_facts;
@@ -312,7 +314,7 @@ fn update_presentation_attribute_style(
 
 /// The part of the attribute change steps that runs before the style engine hears of the change.
 pub(crate) fn attribute_change_steps_before_base(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     value_changed: bool,
@@ -455,7 +457,7 @@ fn layout_reads_attribute(class: NodeClassId, name: usize) -> bool {
     }
 }
 
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     html_or_svg_element::insertion_steps(main_thread, element);
     use_element::svg_element_inserted(main_thread, element);
     if is_paint_resource_element(element) {
@@ -467,15 +469,15 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, element: NodeRef
 }
 
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     element: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     _old_ancestor: NodeRef,
     old_root: NodeRef,
 ) {
-    note_paint_resource_description_may_have_changed(main_thread, element);
+    note_paint_resource_description_may_have_changed(tree, element);
 
-    if !use_element::svg_element_removed_from_tree(main_thread, element, old_root) {
+    if !use_element::svg_element_removed_from_tree(tree, element, old_root) {
         return;
     }
 
@@ -483,7 +485,7 @@ pub(crate) fn removing_steps(
     if let Some(elements) = state(&element).resource_box_referencing_elements.get() {
         for referencing_element in elements.take().iter().filter_map(WeakNode::get) {
             set_needs_layout_tree_update(
-                main_thread,
+                tree,
                 referencing_element,
                 LayoutTreeUpdateReason::SVGResourceElementRemoved,
             );
@@ -492,18 +494,18 @@ pub(crate) fn removing_steps(
 
     // NB: A reference to a gradient or a filter builds no resource box, and resolves as the display list is recorded.
     if element.element_core().and_then(|core| core.id()).is_some() {
-        request_document_repaint(main_thread, element.document(), DisplayListInvalidation::PaintCommands);
+        request_document_repaint(tree, element.document(), DisplayListInvalidation::PaintCommands);
     }
 }
 
 pub(crate) fn moving_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     element: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     old_ancestor: NodeRef,
 ) {
     if describes_paint_resource(element) || describes_paint_resource(old_ancestor) {
-        note_svg_paint_resources_changed(main_thread, element.document());
+        note_svg_paint_resources_changed(tree, element.document());
     }
 }
 
@@ -518,7 +520,7 @@ pub(crate) fn children_changed_steps(
     note_paint_resource_description_may_have_changed(main_thread, element);
 }
 
-pub(crate) fn adopting_steps(_main_thread: &mut MainThread<'_>, element: NodeRef, _old_document: NodeRef) {
+pub(crate) fn adopting_steps(_: &mut TreeChange<'_, '_>, element: NodeRef, _old_document: NodeRef) {
     // NB: How a presentation attribute parses depends on the mode of the node document.
     state(&element).presentation_attribute_style.replace(None);
 }

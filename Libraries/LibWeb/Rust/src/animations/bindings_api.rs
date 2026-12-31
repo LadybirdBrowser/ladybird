@@ -7,6 +7,7 @@
 //! What libweb_bindings_rust, which implements the interfaces of Web Animations, uses of the records of animation
 //! effects and of the parsing their attributes do.
 
+use crate::dom::bindings::main_thread_and_node;
 use std::ffi::c_void;
 use std::num::NonZeroU64;
 use std::ptr::NonNull;
@@ -34,18 +35,19 @@ use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::effect_descriptions::easing_from_computed_timing_function;
 use crate::css::style::sheet_input::host_of;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
-use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::may_run_script_and_node;
 use crate::dom::cssom_view::forced_read;
 use crate::dom::document::observe_intersections_in_layout_in_flight_of;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
 use libcompositing_rust::easing::Easing;
 use libgc_api::Visitor;
 
 /// Updates the compositor animations of the document as a frame of it does.
 pub fn update_compositor_animations(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     let read = host_of(document).begun_read_of_script_call(forced_read());
     super::compositor_update::update_compositor_animations(&mut main_thread, document, read);
 }
@@ -347,15 +349,20 @@ impl KeyframeSetRef {
 
 /// Sets the host's `DOM::Element` that `effect` targets, or none, and where `update`, notes what its keyframes read of
 /// the element and invalidates the style the effect produces.
-pub(crate) fn set_effect_target_element(effect: &EffectHandle, element: Option<NonNull<c_void>>, update: bool) {
+pub(crate) fn set_effect_target_element(
+    main_thread: &mut MayRunScript<'_>,
+    effect: &EffectHandle,
+    element: Option<NonNull<c_void>>,
+    update: bool,
+) {
     // NB: The record associates the associated animation with the new target rather than the old.
-    perform_host_effects(procedures::set_effect_target(effect, element));
+    perform_host_effects(main_thread, procedures::set_effect_target(effect, element));
     if !update {
         return;
     }
 
     if let Some(target) = element {
-        note_attr_names_read_by_keyframes(effect, target);
+        note_attr_names_read_by_keyframes(main_thread, effect, target);
     }
     invalidate_effect(effect);
     // FIXME: We don't remove the animated style from the old target element as part of normal animated style update and
@@ -363,7 +370,11 @@ pub(crate) fn set_effect_target_element(effect: &EffectHandle, element: Option<N
 }
 
 /// Notes what the `attr()`s of the keyframes `effect` runs can read of `target`, the element it targets.
-fn note_attr_names_read_by_keyframes(effect: &AnimationEffectCell, target: NonNull<c_void>) {
+fn note_attr_names_read_by_keyframes(
+    main_thread: &mut MainThread<'_>,
+    effect: &AnimationEffectCell,
+    target: NonNull<c_void>,
+) {
     // NB: Keyframes attached to named timeline ranges that the timeline does not place yet are noted too, as a timeline
     //     can place them without the keyframes being set again.
     let Some(keyframe_set) = effect.borrow().keyframes_as_if_all_placed() else {
@@ -384,7 +395,7 @@ fn note_attr_names_read_by_keyframes(effect: &AnimationEffectCell, target: NonNu
     //     now. Only a script's keyframes get here with a new name, between reads: the keyframes of a CSS
     //     animation were noted as their rule was published.
     if crate::css::style::host_atoms::attr_names_read_generation(host) != before {
-        crate::css::style::sheet_input::flush_style_engine(element.document());
+        crate::css::style::sheet_input::flush_style_engine(main_thread, element.document());
     }
 }
 
@@ -432,12 +443,14 @@ impl EffectRecordRef {
 
     /// Sets the host's `DOM::Element` that the effect targets, or none, and where `update`, notes what its keyframes
     /// read of the element and invalidates the style the effect produces.
-    pub fn set_target_element(&self, element: Option<NonNull<c_void>>, update: bool) {
-        set_effect_target_element(&self.0, element, update);
+    pub fn set_target_element(&self, cx: impl OnMainThread, element: Option<NonNull<c_void>>, update: bool) {
+        let main_thread = &mut MayRunScript::of(cx);
+        set_effect_target_element(main_thread, &self.0, element, update);
     }
 
     /// Sets the keyframes the effect runs, invalidating the style it produces where they change.
-    pub fn set_keyframe_set(&self, keyframe_set: KeyframeSetRef) {
+    pub fn set_keyframe_set(&self, cx: impl OnMainThread, keyframe_set: KeyframeSetRef) {
+        let main_thread = &mut MainThread::of(cx);
         if self
             .0
             .borrow()
@@ -448,7 +461,7 @@ impl EffectRecordRef {
         }
         self.0.borrow_mut().set_keyframes(Some(keyframe_set.0));
         if let Some(target) = self.target_element() {
-            note_attr_names_read_by_keyframes(&self.0, target);
+            note_attr_names_read_by_keyframes(main_thread, &self.0, target);
         }
         self.invalidate();
     }
@@ -769,23 +782,28 @@ impl TimelineRecordRef {
     /// https://drafts.csswg.org/web-animations-1/#dom-animationtimeline-currenttime
     /// As script observes it.
     #[must_use]
-    pub fn current_time_for_observation(&self) -> Option<TimeValue> {
+    pub fn current_time_for_observation(&self, cx: impl OnMainThread) -> Option<TimeValue> {
+        let main_thread = &mut MayRunScript::of(cx);
         // SAFETY: The document of a timeline that is observed is live.
-        observe_intersections_in_layout_in_flight_of(unsafe { NodeRef::from_cell_unchecked(self.0.document().cast()) });
+        observe_intersections_in_layout_in_flight_of(main_thread, unsafe {
+            NodeRef::from_cell_unchecked(self.0.document().cast())
+        });
         super::timeline_host::current_time_for_observation(&self.0)
     }
 
     /// https://drafts.csswg.org/scroll-animations-1/#dom-scrolltimeline-source
     /// The host's `DOM::Element` that is the source of a scroll timeline as script observes it, or none.
     #[must_use]
-    pub fn source_element(&self) -> Option<NonNull<c_void>> {
-        super::timeline_host::scroll_timeline_source(&self.0)
+    pub fn source_element(&self, cx: impl OnMainThread) -> Option<NonNull<c_void>> {
+        let main_thread = &mut MayRunScript::of(cx);
+        super::timeline_host::scroll_timeline_source(main_thread, &self.0)
     }
 
     /// Sets the current time of the Internals interface's timeline to `time`, in milliseconds, or where
     /// `for_observation`, the time a read of it observes.
-    pub fn set_internal_time(&self, time: Option<f64>, for_observation: bool) {
-        super::timeline_host::set_internal_time(&self.0, time, for_observation);
+    pub fn set_internal_time(&self, cx: impl OnMainThread, time: Option<f64>, for_observation: bool) {
+        let main_thread = &mut MayRunScript::of(cx);
+        super::timeline_host::set_internal_time(main_thread, &self.0, time, for_observation);
     }
 
     /// The timeline, as the host names it.
@@ -962,8 +980,9 @@ pub enum AnimationProcedure {
 
 impl AnimationRecordRef {
     /// Runs `procedure` on the animation, and then performs what it asked for.
-    pub fn run(&self, procedure: AnimationProcedure) -> Result<(), AnimationException> {
-        run_procedure_on(self.handle(), |procedures| match procedure {
+    pub fn run(&self, cx: impl OnMainThread, procedure: AnimationProcedure) -> Result<(), AnimationException> {
+        let main_thread = &mut MayRunScript::of(cx);
+        run_procedure_on(main_thread, self.handle(), |procedures| match procedure {
             AnimationProcedure::Cancel => {
                 procedures.cancel(invalidate(true));
                 Ok(())
@@ -1176,8 +1195,11 @@ impl AnimationRecordRef {
     }
 
     /// Runs the finish notification steps of the animation, from the task the host queued.
-    pub fn run_finish_notification_steps(&self) {
-        run_procedure(self.handle(), |procedures| procedures.finish_notification_steps());
+    pub fn run_finish_notification_steps(&self, cx: impl OnMainThread) {
+        let main_thread = &mut MayRunScript::of(cx);
+        run_procedure(main_thread, self.handle(), |procedures| {
+            procedures.finish_notification_steps();
+        });
     }
 
     /// Calls `visit` with each GC cell of the host the record names, which the object of the animation keeps alive.
@@ -1242,31 +1264,41 @@ impl AnimationRecordRef {
     }
 
     /// https://www.w3.org/TR/web-animations-1/#animation-set-the-associated-effect-of-an-animation
-    pub fn set_effect(&self, effect: Option<&EffectRecordRef>) {
+    pub fn set_effect(&self, cx: impl OnMainThread, effect: Option<&EffectRecordRef>) {
+        let main_thread = &mut MayRunScript::of(cx);
         let effect = effect.map(|effect| effect.0.clone());
-        run_procedure(self.handle(), |procedures| {
+        run_procedure(main_thread, self.handle(), |procedures| {
             procedures.set_the_associated_effect(effect.as_ref(), invalidate(true));
         });
     }
 
     /// https://www.w3.org/TR/web-animations-1/#animation-set-the-timeline-of-an-animation
-    pub fn set_timeline(&self, timeline: Option<&TimelineRecordRef>) {
+    pub fn set_timeline(&self, cx: impl OnMainThread, timeline: Option<&TimelineRecordRef>) {
+        let main_thread = &mut MayRunScript::of(cx);
         let timeline = timeline.map(|timeline| timeline.0.clone());
-        run_procedure(self.handle(), |procedures| procedures.set_timeline(timeline));
+        run_procedure(main_thread, self.handle(), |procedures| {
+            procedures.set_timeline(timeline);
+        });
     }
 
     /// https://www.w3.org/TR/web-animations-1/#set-the-start-time
     /// To the validated `start_time`.
-    pub fn set_start_time(&self, start_time: Option<TimeValue>) {
-        run_procedure(self.handle(), |procedures| {
+    pub fn set_start_time(&self, cx: impl OnMainThread, start_time: Option<TimeValue>) {
+        let main_thread = &mut MayRunScript::of(cx);
+        run_procedure(main_thread, self.handle(), |procedures| {
             procedures.set_start_time_for_bindings(start_time);
         });
     }
 
     /// https://www.w3.org/TR/web-animations-1/#animation-set-the-current-time
     /// To the validated `seek_time`.
-    pub fn set_current_time(&self, seek_time: Option<TimeValue>) -> Result<(), AnimationException> {
-        run_procedure_on(self.handle(), |procedures| {
+    pub fn set_current_time(
+        &self,
+        cx: impl OnMainThread,
+        seek_time: Option<TimeValue>,
+    ) -> Result<(), AnimationException> {
+        let main_thread = &mut MayRunScript::of(cx);
+        run_procedure_on(main_thread, self.handle(), |procedures| {
             procedures.set_current_time_for_bindings(seek_time)
         })
         .map_err(AnimationException::from)
@@ -1274,8 +1306,9 @@ impl AnimationRecordRef {
 
     /// https://www.w3.org/TR/web-animations-1/#play-an-animation
     /// With the auto-rewind flag set to true.
-    pub fn play_an_animation(&self) -> Result<(), AnimationException> {
-        run_procedure_on(self.handle(), |procedures| {
+    pub fn play_an_animation(&self, cx: impl OnMainThread) -> Result<(), AnimationException> {
+        let main_thread = &mut MayRunScript::of(cx);
+        run_procedure_on(main_thread, self.handle(), |procedures| {
             procedures.play_an_animation(super::procedures::AutoRewind::Yes, invalidate(true))
         })
         .map_err(AnimationException::from)
@@ -1284,8 +1317,14 @@ impl AnimationRecordRef {
     /// https://www.w3.org/TR/web-animations-1/#update-an-animations-finished-state
     /// With the did seek flag false and the synchronously notify flag true, where `observed_current_time`, if resolved,
     /// is the unconstrained current time.
-    pub fn update_finished_state(&self, should_invalidate: bool, observed_current_time: Option<TimeValue>) {
-        run_procedure(self.handle(), |procedures| {
+    pub fn update_finished_state(
+        &self,
+        cx: impl OnMainThread,
+        should_invalidate: bool,
+        observed_current_time: Option<TimeValue>,
+    ) {
+        let main_thread = &mut MayRunScript::of(cx);
+        run_procedure(main_thread, self.handle(), |procedures| {
             procedures.update_finished_state(
                 super::procedures::DidSeek::No,
                 super::procedures::SynchronouslyNotify::Yes,
@@ -1320,7 +1359,8 @@ impl AnimationRecordRef {
     }
 
     /// Sets the start edge of the attachment range, or the end edge where `is_end`, taking in what that changes.
-    pub fn set_range_edge(&self, is_end: bool, edge: AttachmentRangeEdgeValue) {
+    pub fn set_range_edge(&self, cx: impl OnMainThread, is_end: bool, edge: AttachmentRangeEdgeValue) {
+        let main_thread = &mut MayRunScript::of(cx);
         let mut range = self.cell().borrow().range();
         range[usize::from(is_end)] = super::animation::AttachmentRangeEdge {
             name: edge.name,
@@ -1333,7 +1373,9 @@ impl AnimationRecordRef {
         if !self.cell().borrow_mut().set_range(range) {
             return;
         }
-        run_procedure(self.handle(), |procedures| procedures.attachment_range_changed());
+        run_procedure(main_thread, self.handle(), |procedures| {
+            procedures.attachment_range_changed();
+        });
     }
 
     /// Notes that script overrode what `flag` names of the CSS animation.

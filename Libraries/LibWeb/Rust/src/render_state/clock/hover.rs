@@ -158,6 +158,8 @@ pub(crate) fn resolve_predefined_cursor(cursor: u8, shows_text: bool, writing_mo
 
 /// The cursor of a page, which the host hands a hover with its plan: what the page asks its client to show, and the
 /// calls that reach it from any thread. The cursor is retained for as long as a plan holds it.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct FfiPageCursor {
@@ -673,6 +675,7 @@ fn monotonic_milliseconds() -> f64 {
         nanoseconds: i64,
     }
     unsafe extern "C" {
+        // None of these runs script, or updates style or layout.
         safe fn clock_gettime(clock: i32, time: &mut Timespec) -> i32;
     }
     #[cfg(target_os = "macos")]

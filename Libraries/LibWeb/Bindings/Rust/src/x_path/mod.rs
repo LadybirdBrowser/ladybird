@@ -82,7 +82,7 @@ mod evaluation {
     ) -> WebIdlResult<Ref<XPathResult>> {
         // SAFETY: The binding holds the context node, which keeps the tree the nodes of the outcome are in alive, and
         //         the bindings run on the main thread.
-        let outcome = unsafe { expression.evaluate(context_node, result_type) }.map_err(|error| {
+        let outcome = unsafe { expression.evaluate(cx, context_node, result_type) }.map_err(|error| {
             let message = Utf16String::from_utf8(error.message());
             match error {
                 EvaluateError::ContextNodeNotSupported | EvaluateError::InvalidResultType => {

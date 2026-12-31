@@ -61,7 +61,7 @@ impl AnimationTimeline {
         // NB: Script observes the current time as the timeline is sampled for observation.
         Ok(self
             .record
-            .current_time_for_observation()
+            .current_time_for_observation(cx)
             .map(|time| time_value_as_css_numberish(cx.vm(), time)))
     }
 

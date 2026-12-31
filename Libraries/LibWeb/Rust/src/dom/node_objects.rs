@@ -71,6 +71,8 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 /// What C++ registers for the nodes, whose objects Rust defines: the vtable pointers it would write into them, and the
 /// callbacks through which it visits, finalizes and destroys the payload of a document.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 #[repr(C)]
 pub struct NodeObjectHooks {
     /// The vtable pointer of every node that is neither an element nor a document.

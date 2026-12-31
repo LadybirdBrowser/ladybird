@@ -26,6 +26,8 @@ use crate::html::event_loop::task::{TaskSource, queue_a_global_task, queue_an_el
 use crate::html::input_shadow_tree;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 /// Whether a task that tells the inputs that use `data_list` as their suggestions source element is queued.
 #[inline(always)]
@@ -90,13 +92,13 @@ pub(crate) fn notify_data_list_ancestor(main_thread: &mut MainThread<'_>, node: 
 }
 
 /// The insertion steps of datalist elements.
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, data_list: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, data_list: NodeRef) {
     notify_inputs_using_this_as_suggestions_source(main_thread, data_list);
 }
 
 /// The children changed steps of datalist elements.
 pub(crate) fn children_changed_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     data_list: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,
@@ -107,7 +109,7 @@ pub(crate) fn children_changed_steps(
 
 /// The removing steps of datalist elements.
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     _data_list: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     _old_ancestor: NodeRef,
@@ -115,12 +117,12 @@ pub(crate) fn removing_steps(
 ) {
     // NB: An input whose suggestions source element was this datalist, in a tree it has left, shows the suggestions of
     //     whatever element its list attribute now names.
-    queue_notification_of_inputs_with_a_list(main_thread, old_root);
+    queue_notification_of_inputs_with_a_list(tree, old_root);
 }
 
 /// The attribute change steps of datalist elements.
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     data_list: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -143,7 +145,7 @@ fn queue_notification_of_inputs_with_a_list(main_thread: &mut MainThread<'_>, ro
 
 /// Tells each input element in the subtree of `root` whose list attribute `matches` that its suggestions source element
 /// changed.
-fn notify_inputs(main_thread: &mut MainThread<'_>, root: NodeRef, matches: impl Fn(&StringField) -> bool) {
+fn notify_inputs(main_thread: &mut MayRunScript<'_>, root: NodeRef, matches: impl Fn(&StringField) -> bool) {
     let mut current = Some(root);
     while let Some(node) = current {
         current = node.next_in_subtree(root);

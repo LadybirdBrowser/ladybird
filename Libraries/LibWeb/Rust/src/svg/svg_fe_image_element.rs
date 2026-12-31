@@ -23,10 +23,12 @@ use crate::html::image_provider::{fetch_image, shared_resource_request_for_url};
 use crate::painting::paint_changes::render_state_visual_context_request_full_rebuild;
 use crate::painting::visual_context::dirty::VisualContextUpdateScope;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 use crate::svg::use_element::{ensure_svg_fe_image_state, svg_fe_image_state};
 
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     fe_image: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -41,15 +43,21 @@ pub(crate) fn attribute_change_steps(
     }
 }
 
-pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, fe_image: NodeRef, old_document: NodeRef) {
+pub(crate) fn adopting_steps(tree: &mut TreeChange<'_, '_>, fe_image: NodeRef, old_document: NodeRef) {
     // NB: See process_href().
     if is_temporary_document_for_fragment_parsing(old_document) {
-        let href = href_or_xlink_href_value(as_element(main_thread, fe_image)).map(|value| value.to_utf16_string());
-        process_href(main_thread, fe_image, href);
+        tree.owe(
+            |main_thread, fe_image| {
+                let href =
+                    href_or_xlink_href_value(as_element(main_thread, fe_image)).map(|value| value.to_utf16_string());
+                process_href(main_thread, fe_image, href);
+            },
+            fe_image,
+        );
     }
 }
 
-fn process_href(main_thread: &mut MainThread<'_>, fe_image: NodeRef, href: Option<ak::Utf16String>) {
+fn process_href(main_thread: &mut MayRunScript<'_>, fe_image: NodeRef, href: Option<ak::Utf16String>) {
     // AD-HOC: An element in a temporary document for fragment parsing does not fetch anything, so that markup parsed
     //         into such a document, for example by the Sanitizer API, causes no network requests for elements that
     //         are never inserted anywhere. The URL is processed once the element is adopted into another document.

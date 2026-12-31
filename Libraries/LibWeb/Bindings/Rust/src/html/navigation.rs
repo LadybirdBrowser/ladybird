@@ -282,6 +282,17 @@ pub(crate) fn navigation_of_node(vm: &Vm, node: &NodeCell) -> Ref<Navigation> {
     navigation_of_window(vm, &window)
 }
 
+/// Sets the focus changed during ongoing navigation flag of the navigation API of the relevant global object of the node.
+pub(crate) fn set_focus_changed_during_ongoing_navigation_of_node(node: &NodeCell, value: bool) {
+    // NB: Each navigation starts by setting it to false, so there is nothing to set before there is a Navigation. This
+    //     runs as the tree changes, so it creates none.
+    let window = window_from_global_object(realm_of_node_document(node).global_object())
+        .expect("the relevant global object of the node is a Window");
+    if let Some(navigation) = window.state().navigation_if_created() {
+        navigation.set_focus_changed_during_ongoing_navigation(value);
+    }
+}
+
 /// Whether the document can have its URL rewritten to the URL,
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#can-have-its-url-rewritten
 pub(crate) fn can_have_its_url_rewritten(document: &CppDocument, target_url: &Url) -> bool {

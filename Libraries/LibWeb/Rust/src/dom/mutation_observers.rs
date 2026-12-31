@@ -113,6 +113,8 @@ pub struct InterestedObserver<'a> {
 
 /// What the Rust bindings, which keep the state of the observers and of the agent, do for mutation observers. None
 /// of the functions runs script or changes the tree.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct MutationObserverHooks {
     /// Steps 5 and 6 of queuing a mutation record, for the interested observers, of which there is one at least.
     /// https://dom.spec.whatwg.org/#queue-a-mutation-record
@@ -393,7 +395,6 @@ fn append_registered_observer(main_thread: &mut MainThread<'_>, node: NodeRef, i
     node.rare_data().ensure(main_thread).registered_observer_list.push(init);
     node.core().set_has_registered_observers(true);
     note_observed_types(node, options);
-    node.document_core().count_registered_observer_append();
 }
 
 /// Has the document of `node` note the record types a registered observer with the options `options` asks for.
@@ -849,6 +850,7 @@ mod tests {
     use super::super::test_tree;
     use super::*;
     use crate::stage::MainThread;
+    use crate::stage::MayRunScript;
 
     fn element(main_thread: &MainThread<'_>) -> NodeRef {
         let core = ElementCore::for_test(QualifiedNameField::for_test("div", None));
@@ -857,13 +859,13 @@ mod tests {
 
     #[test]
     fn a_tree_mutation_record_may_reach_only_observers_of_ancestors_that_ask_for_it() {
-        let mut main_thread = MainThread::for_test();
+        let mut main_thread = MayRunScript::for_test();
         let document = NodeRef::from(test_tree::node(&main_thread, NodeType::DOCUMENT_NODE));
         let [root, child, other] = core::array::from_fn(|_| element(&main_thread));
         for node in [document, root, child, other] {
             test_tree::set_document(node.read(&main_thread), document.read(&main_thread));
         }
-        insert_child(&mut main_thread, root, child, None);
+        main_thread.change_tree(|tree| insert_child(tree, root, child, None));
 
         let heard = |node| record_may_reach_an_observer(node, MutationRecordType::ChildList);
         assert!(!heard(child));

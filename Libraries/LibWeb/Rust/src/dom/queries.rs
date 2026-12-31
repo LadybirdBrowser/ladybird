@@ -23,6 +23,7 @@ use super::strings::units_equal_ascii;
 use crate::dom::entry_node::EntryNode;
 use crate::editing::algorithms::is_text;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use ak::Utf16StringUnits;
 use smallvec::SmallVec;
 
@@ -791,7 +792,7 @@ pub(super) fn lookup_prefix(node: NodeRef, namespace: BorrowedString) -> Located
 
 /// Whether `a` equals `b`.
 /// https://dom.spec.whatwg.org/#concept-node-equals
-pub(super) fn equals(main_thread: &mut MainThread<'_>, a: NodeRef, b: NodeRef) -> bool {
+pub(super) fn equals(main_thread: &mut MayRunScript<'_>, a: NodeRef, b: NodeRef) -> bool {
     if a == b {
         return true;
     }

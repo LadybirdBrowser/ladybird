@@ -124,6 +124,13 @@ impl FontFaceSet {
         Some(window_from_global_object(self.environment.global_object())?.associated_document())
     }
 
+    /// Settles a style change that a geometry read put off, before script changes the fonts.
+    fn flush_deferred_style_change_event(&self, vm: &Vm) {
+        if let Some(document) = self.document() {
+            document.font_computer().flush_deferred_style_change_event(vm);
+        }
+    }
+
     fn ready_promise(&self) -> StoredPromise {
         self.ready_promise.get().expect("a FontFaceSet has a [[ReadyPromise]]")
     }
@@ -182,6 +189,8 @@ impl FontFaceSet {
                 "Cannot add a CSS-connected FontFace to a FontFaceSet",
             ));
         }
+
+        self.flush_deferred_style_change_event(cx.vm());
 
         // NB: This method implements steps 3 and 4.
         self.add_css_connected_font(cx.vm(), font);
@@ -347,6 +356,7 @@ impl FontFaceSet {
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfaceset-delete
     pub(crate) fn delete(&self, cx: &BrandedCallContext<'_>, font: Ref<FontFace>) -> WebIdlResult<bool> {
+        self.flush_deferred_style_change_event(cx.vm());
         Ok(self.remove_font_face(cx.vm(), font, AllowCSSConnected::No))
     }
 
@@ -398,6 +408,7 @@ impl FontFaceSet {
     // https://drafts.csswg.org/css-font-loading/#dom-fontfaceset-clear
     pub(crate) fn clear(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         let vm = cx.vm();
+        self.flush_deferred_style_change_event(vm);
 
         // 1. Remove all non-CSS-connected items from the FontFaceSet's set entries,
         //    its [[LoadedFonts]] list, and its [[FailedFonts]] list.

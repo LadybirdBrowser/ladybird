@@ -59,6 +59,7 @@ fn hand_to_clock(job: impl FnOnce(&mut RenderClock) + Send + 'static) {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_dedicated_worker_thread_link_ref(link: *mut c_void);
     fn web_dedicated_worker_thread_link_unref(link: *mut c_void);
     fn web_dedicated_worker_thread_link_heard_of_display_tick(link: *mut c_void, ticked: bool);

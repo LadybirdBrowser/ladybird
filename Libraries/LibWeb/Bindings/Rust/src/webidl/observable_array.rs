@@ -28,6 +28,10 @@ pub(crate) trait ObservableArrayType {
     /// Convert once for the set algorithm. The array itself stores the original JavaScript value.
     fn convert_to_idl_value(vm: &Vm, array: Gc<HostArray>, value: Value) -> ThrowCompletionOr<Self::Element>;
 
+    /// Runs before script changes the array, ahead of the algorithms. The algorithms themselves run no script, as the array
+    /// can also be emptied while a tree is being changed.
+    fn script_will_change(array: Gc<HostArray>);
+
     /// The set an indexed value algorithm, given the value and the index.
     fn set_an_indexed_value(vm: &Vm, array: Gc<HostArray>, value: &Self::Element, index: u32) -> ThrowCompletionOr<()>;
 
@@ -153,6 +157,7 @@ unsafe extern "C" fn define_own_property<T: ObservableArrayType>(
                 .map(|precomputed| property_descriptor_lent_to_hook(precomputed)),
         )
     };
+    T::script_will_change(array);
     let result = define_own_property_steps::<T>(
         vm,
         array,
@@ -270,6 +275,7 @@ unsafe extern "C" fn set<T: ObservableArrayType>(
             set_cache_metadata_lent_to_hook(cache_metadata),
         )
     };
+    T::script_will_change(array);
     let phase = lookup_phase_lent_to_hook(phase);
 
     // 2. If P is "length", then return the result of setting the length given handler and V.
@@ -293,6 +299,7 @@ unsafe extern "C" fn delete_property<T: ObservableArrayType>(
 ) -> JSCompletion {
     // SAFETY: The runtime lends the hook a live array of its class and a key.
     let ((array, vm), property_key) = unsafe { (array_and_vm(array), property_key_lent_to_hook(&property_key)) };
+    T::script_will_change(array);
     completion_into_abi(delete_property_steps::<T>(vm, array, property_key))
 }
 
@@ -356,6 +363,9 @@ pub(crate) fn set_the_length<T: ObservableArrayType>(
     if f64::from(uint32_length) != number_length {
         return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&"array"]);
     }
+
+    // NB: The conversions above can run script, so what the caller did before them does not cover what they did.
+    T::script_will_change(array);
 
     // 4. Let oldLen be handler.[[BackingList]]'s size.
     let old_length = array.indexed_array_like_size();

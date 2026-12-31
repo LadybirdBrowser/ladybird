@@ -25,6 +25,8 @@ use std::rc::Rc;
 /// What a connection calls: the functions that take a pointer with the `Web::Compositor::CompositorConnectionClient`
 /// that it was made for, and the others for the documents of the thread. An event goes as the bytes that C++ decodes it
 /// from.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FfiCompositorConnectionHost {
@@ -52,12 +54,16 @@ pub struct FfiCompositorConnectionHost {
     pub overlay_scrollbar_visibility_changed:
         extern "C" fn(node_id: i64, node_kind: u8, pseudo_element_type: u8, vertical: bool, hidden: bool),
     /// Paints the contexts, and hands over their frames before it returns.
+    /// NB: This updates the rendering of the contexts first, whose steps can run script. The event loop calls it for a
+    ///     message of the connection, where no code holds a token.
     pub paint_contexts_for_screenshot: extern "C" fn(context_ids: Span<'_, u64>),
     pub did_lose_webgl_context: extern "C" fn(canvas_id: u64),
     pub placeholder_canvas_committed: extern "C" fn(canvas_id: u64, size: IntSize, origin_clean: bool),
 }
 
 /// What C++ has an answer handed to, once at most. It is destroyed without one if the connection goes away first.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 #[repr(C)]
 pub struct FfiAnswerReceiver {
     pub receiver: *mut c_void,

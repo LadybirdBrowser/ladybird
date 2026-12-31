@@ -20,6 +20,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::weak_node::{NodeTimer, Repeats};
 use crate::html::event_loop::task::run_in_scope_of_document;
+use crate::stage::MayRunScript;
 
 const OBSERVATION_INTERVAL_MS: i64 = 100;
 
@@ -47,10 +48,15 @@ impl CompositorAnimationTimers {
 
     fn observation(&self, document: NodeRef) -> &NodeTimer {
         self.observation.get_or_init(|| {
-            NodeTimer::new(document, OBSERVATION_INTERVAL_MS, Repeats::No, |_, document| {
-                pump_animation_frame(document);
-                timers_of(document).observation(document).timer.start();
-            })
+            NodeTimer::new(
+                document,
+                OBSERVATION_INTERVAL_MS,
+                Repeats::No,
+                |_main_thread, document| {
+                    pump_animation_frame(document);
+                    timers_of(document).observation(document).timer.start();
+                },
+            )
         })
     }
 }
@@ -61,7 +67,7 @@ fn timers_of(document: NodeRef) -> Rc<CompositorAnimationTimers> {
 }
 
 /// Has an animation of `document` that reaches an instant the main thread must see in `delay_ms` be seen then.
-pub(super) fn schedule_wakeup(document: NodeRef, delay_ms: f64) {
+pub(super) fn schedule_wakeup(_main_thread: &mut MayRunScript<'_>, document: NodeRef, delay_ms: f64) {
     #[expect(clippy::cast_possible_truncation, reason = "the delay is clamped")]
     let delay_ms = delay_ms.clamp(1.0, f64::from(i32::MAX)).ceil() as i64;
     let delay = Duration::from_milliseconds(delay_ms);
@@ -73,13 +79,13 @@ pub(super) fn schedule_wakeup(document: NodeRef, delay_ms: f64) {
 
     timers.wakeup_deadline.set(Some(deadline));
     let wakeup = timers.wakeup.get_or_init(|| {
-        NodeTimer::new(document, delay_ms, Repeats::No, |_, document| {
+        NodeTimer::new(document, delay_ms, Repeats::No, |main_thread, document| {
             // Canceling a finite effect can leave this deadline armed. The single wake-up is harmless: it finds
             // nothing due and leaves the timer idle unless another effect supplies a deadline.
             timers_of(document).wakeup_deadline.set(None);
             // NB: The time origin of an SVG image document is that of its window while it is the window's document.
-            run_in_scope_of_document(document, || {
-                service_wakeup(document, current_high_resolution_time(document));
+            run_in_scope_of_document(main_thread, document, |main_thread| {
+                service_wakeup(main_thread, document, current_high_resolution_time(document));
             });
         })
     });
@@ -106,9 +112,10 @@ pub(crate) fn stop_compositor_animation_timers(document: NodeRef) {
 
 /// Arms the timers of `document` for a time that no test runs for.
 pub fn arm_compositor_animation_timers_for_testing(cx: impl OnMainThread, document: &NodeCell) {
+    let main_thread = &mut MayRunScript::of(cx);
     let document = node(cx, document);
     stop_compositor_animation_timers(document);
-    schedule_wakeup(document, f64::from(i32::MAX));
+    schedule_wakeup(main_thread, document, f64::from(i32::MAX));
     let timers = timers_of(document);
     let never = Duration::from_milliseconds(i32::MAX.into());
     timers.observation(document).timer.start_with_interval(never);
@@ -116,9 +123,10 @@ pub fn arm_compositor_animation_timers_for_testing(cx: impl OnMainThread, docume
 
 /// Wakes the animations of `document` as its timer does, at `frame_time_ms`.
 pub fn fire_compositor_animation_wakeup_for_testing(cx: impl OnMainThread, document: &NodeCell, frame_time_ms: f64) {
+    let main_thread = &mut MayRunScript::of(cx);
     let document = node(cx, document);
     timers_of(document).stop_wakeup();
-    service_wakeup(document, frame_time_ms);
+    service_wakeup(main_thread, document, frame_time_ms);
 }
 
 /// Whether the wakeup timer of `document` is armed, and whether its observation timer is.

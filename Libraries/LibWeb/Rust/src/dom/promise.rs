@@ -13,6 +13,7 @@ use libgc_api::{ForeignCellRoot, Trace};
 
 use super::trace::WrappableMember;
 use crate::bindings_hooks::bindings_hooks;
+use crate::stage::ScriptHook;
 
 /// A live promise, held on the stack, which keeps it alive.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -35,9 +36,9 @@ impl PromiseRef {
 
 pub struct PromiseHooks {
     /// Resolves the promise with undefined. Can run script.
-    pub resolve: fn(PromiseRef),
+    pub resolve: ScriptHook<fn(PromiseRef)>,
     /// Rejects each of the promises with one DOMException with the name and the message. Can run script.
-    pub reject: fn(&[PromiseRef], name: &str, message: &str),
+    pub reject: ScriptHook<fn(&[PromiseRef], name: &str, message: &str)>,
 }
 
 pub(crate) fn hooks() -> &'static PromiseHooks {

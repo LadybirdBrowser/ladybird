@@ -48,6 +48,7 @@ use crate::html::radio_button_group;
 use crate::painting::host::FfiFormControlPaintFacts;
 use crate::painting::paint_changes::set_form_control_paint_facts;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The value of the attribute `name` of `element`, limited to only non-negative numbers, or -1.
 pub(crate) fn non_negative_attribute(element: Element<'_>, name: usize) -> i64 {
@@ -72,7 +73,7 @@ pub(crate) fn is_resettable(element: NodeRef) -> bool {
 
 /// Invokes the reset algorithm of `element`, a resettable element, which its class defines.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
-pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn reset_algorithm(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     let class = element.class_id();
     if let Some(reset_algorithm) = element_steps::reset_algorithm(class) {
         reset_algorithm(main_thread, element);
@@ -88,7 +89,7 @@ pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, element: NodeRef
 
 /// Step 2 of resetting `form`, once the reset event it fired was not canceled.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset
-pub(crate) fn reset_resettable_elements(main_thread: &mut MainThread<'_>, form: NodeRef) {
+pub(crate) fn reset_resettable_elements(main_thread: &mut MayRunScript<'_>, form: NodeRef) {
     // 2. If reset is true, then invoke the reset algorithm of each resettable element whose form owner is form.
     // NB: Whether an element is resettable depends on its class and on whether it is a form-associated custom element,
     //     which no reset algorithm changes, so the elements are picked out before any of them runs. A reset algorithm
@@ -116,7 +117,7 @@ pub(crate) fn reset_resettable_elements(main_thread: &mut MainThread<'_>, form: 
 /// inserted yet, for the parser, which only takes the Text and Checkbox states of an input element.
 ///
 /// The element must be new, not connected and without style.
-pub(crate) fn run_reset_algorithm_of_new_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn run_reset_algorithm_of_new_element(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     if element.class_id() == NodeClassId::HTMLInputElement {
         input_state::reset_algorithm_of_new_input(main_thread, element);
         return;
@@ -125,7 +126,7 @@ pub(crate) fn run_reset_algorithm_of_new_element(main_thread: &mut MainThread<'_
 }
 
 /// https://w3c.github.io/webdriver/#dfn-clear-algorithm
-pub(crate) fn run_clear_algorithm(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn run_clear_algorithm(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     if let Some(clear_algorithm) = element_steps::clear_algorithm(element.class_id()) {
         clear_algorithm(main_thread, element);
         return;
@@ -138,7 +139,7 @@ pub(crate) fn run_clear_algorithm(main_thread: &mut MainThread<'_>, element: Nod
 /// The attribute change steps of `element`, a form-associated element, for a change to its attribute without a namespace
 /// whose local name is `local_name`, which had a value before where `had_value` is set.
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     local_name: Utf16StringUnits<'_>,
     had_value: bool,

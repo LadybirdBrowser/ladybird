@@ -22,6 +22,7 @@ use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::pre_insert::append;
 use crate::dom::pseudo_element::set_associated_shadow_host_pseudo_element;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
+use crate::dom::shadow_root::needs_user_agent_shadow_root;
 use crate::dom::shadow_root::remove_shadow_root;
 use libgc_api::Trace;
 
@@ -105,6 +106,7 @@ use crate::html::text_control::set_the_selection_range;
 use crate::html::text_control::text_control_core;
 use crate::html::text_control::text_node;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The parts of the shadow tree of an input of another type than a text input, and the buttons of a text input, which the
 /// element keeps in its InputExtras.
@@ -180,13 +182,13 @@ fn has_date_picker(input: NodeRef) -> bool {
     facts(type_state(input)) & INPUT_FACT_HAS_DATE_PICKER != 0
 }
 
-fn create_element(main_thread: &mut MainThread<'_>, input: NodeRef, name: CreatedElementName) -> NodeRef {
+fn create_element(main_thread: &mut MayRunScript<'_>, input: NodeRef, name: CreatedElementName) -> NodeRef {
     element_factory::create_html_element(main_thread, input.document(), name)
 }
 
 /// A new element named `name`, with the attributes `attributes`.
 fn create_element_with(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     name: CreatedElementName,
     attributes: &[(BorrowedString<'static>, &str)],
@@ -199,7 +201,7 @@ fn create_element_with(
 }
 
 /// A new div element with the style attribute `style`.
-fn styled_div(main_thread: &mut MainThread<'_>, input: NodeRef, style: &str) -> NodeRef {
+fn styled_div(main_thread: &mut MayRunScript<'_>, input: NodeRef, style: &str) -> NodeRef {
     create_element_with(
         main_thread,
         input,
@@ -213,7 +215,7 @@ fn associate(main_thread: &mut MainThread<'_>, element: NodeRef, pseudo_element:
 }
 
 /// Gives `element` the style attribute `style`, where it has another. An absent attribute is an empty one.
-pub(crate) fn set_style(main_thread: &mut MainThread<'_>, element: NodeRef, style: &str) {
+pub(crate) fn set_style(main_thread: &mut MayRunScript<'_>, element: NodeRef, style: &str) {
     let current = attribute(as_element(main_thread, element), ak::fly_string_raw!("style"));
     if current.map_or(style.is_empty(), |current| units_equal_ascii(current.units(), style)) {
         return;
@@ -229,7 +231,7 @@ pub(crate) fn set_style(main_thread: &mut MainThread<'_>, element: NodeRef, styl
 /// An svg element with the style `style` and the view box `view_box`, holding a path that `fill` fills, with the style
 /// `path_style` where given, and that `d` draws, appended to `parent`.
 fn append_icon(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     parent: NodeRef,
     (style, view_box): (&str, &str),
@@ -283,7 +285,7 @@ const PLACEHOLDER_STYLE_WHEN_VISIBLE: &str = "display: block; width: 100%; min-h
 const HIDDEN_TEXT_INPUT_DECORATION_STYLE: &str = "display: none;";
 
 /// Has the text of `input` follow the text-overflow of the input or not, after its focus changed or it scrolled.
-pub(crate) fn update_text_overflow(main_thread: &mut MainThread<'_>, input: NodeRef, is_focused: bool) {
+pub(crate) fn update_text_overflow(main_thread: &mut MayRunScript<'_>, input: NodeRef, is_focused: bool) {
     let Some(inner_text) = part(&text_input_parts(&input).inner_text_element) else {
         return;
     };
@@ -294,7 +296,7 @@ pub(crate) fn update_text_overflow(main_thread: &mut MainThread<'_>, input: Node
 }
 
 /// Notes that `element` scrolled away from where it starts, or back there.
-pub(crate) fn element_started_or_stopped_being_scrolled(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn element_started_or_stopped_being_scrolled(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     let Some(input) = containing_shadow_root(element)
         .and_then(NodeRef::host)
         .filter(|host| host.class_id() == NodeClassId::HTMLInputElement)
@@ -308,8 +310,8 @@ pub(crate) fn element_started_or_stopped_being_scrolled(main_thread: &mut MainTh
 }
 
 /// Makes the shadow tree of `input` where it has none.
-pub(crate) fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, input: NodeRef) {
-    if input.shadow_root().is_some() {
+pub(crate) fn create_shadow_tree_if_needed(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
+    if !needs_user_agent_shadow_root(main_thread, input) {
         return;
     }
     match type_state(input) {
@@ -337,12 +339,12 @@ enum PlaceholderUpdate {
 }
 
 /// Has the shadow tree of `input` show its value and its attributes.
-pub(crate) fn update_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn update_shadow_tree(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     update_shadow_tree_with_placeholder_policy(main_thread, input, PlaceholderUpdate::Immediate);
 }
 
 fn update_shadow_tree_with_placeholder_policy(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     placeholder_update: PlaceholderUpdate,
 ) {
@@ -361,7 +363,7 @@ fn update_shadow_tree_with_placeholder_policy(
 /// Drops what the shadow tree of `input`, which the type change steps just removed, kept here, and makes the new one
 /// where `should_materialize_shadow_tree` says so.
 pub(crate) fn type_changed(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     old_state: u8,
     should_materialize_shadow_tree: bool,
@@ -389,7 +391,7 @@ pub(crate) fn type_changed(
 
 /// Write the value before updating the selection, whose offsets refer to this text. The decorations are
 /// updated later with the rest of the shadow tree.
-fn set_value_text(main_thread: &mut MainThread<'_>, input: NodeRef, value: &ak::Utf16String) {
+fn set_value_text(main_thread: &mut MayRunScript<'_>, input: NodeRef, value: &ak::Utf16String) {
     let mut text = text_node(&input);
     if text.is_none() && !value.is_empty() {
         ensure_text_node(main_thread, input);
@@ -402,7 +404,7 @@ fn set_value_text(main_thread: &mut MainThread<'_>, input: NodeRef, value: &ak::
 
 /// Has `input`, whose value a script just set, show it: its text node, its selection and its shadow tree.
 /// `value_changed` says whether the value changed.
-pub(crate) fn show_value_set_by_script(main_thread: &mut MainThread<'_>, input: NodeRef, value_changed: bool) {
+pub(crate) fn show_value_set_by_script(main_thread: &mut MayRunScript<'_>, input: NodeRef, value_changed: bool) {
     let value = text_control_core(&input).value();
     // NB: What the user typed can differ from the value that came of it, and does not outlive a value that a script
     //     sets, even one that is the same as before.
@@ -438,7 +440,7 @@ pub(crate) fn show_value_set_by_script(main_thread: &mut MainThread<'_>, input: 
 
 /// Has `input`, whose value the reset or clear algorithm just set, show it. `value_changed` says whether the value
 /// changed.
-pub(crate) fn show_reset_value(main_thread: &mut MainThread<'_>, input: NodeRef, value_changed: bool) {
+pub(crate) fn show_reset_value(main_thread: &mut MayRunScript<'_>, input: NodeRef, value_changed: bool) {
     let value = text_control_core(&input).value();
     set_value_text(main_thread, input, &value);
 
@@ -478,11 +480,11 @@ fn placeholder(main_thread: &MainThread<'_>, input: NodeRef) -> ak::Utf16String 
 }
 
 /// Shows or hides the decorations of the text input of `input`, which follow its relevant value.
-pub(crate) fn update_text_input_decorations(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn update_text_input_decorations(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     update_text_decorations(main_thread, input, PlaceholderUpdate::Immediate);
 }
 
-fn update_text_decorations(main_thread: &mut MainThread<'_>, input: NodeRef, placeholder_update: PlaceholderUpdate) {
+fn update_text_decorations(main_thread: &mut MayRunScript<'_>, input: NodeRef, placeholder_update: PlaceholderUpdate) {
     // Whether the placeholder shows is decided by the control's value, which no attribute carries,
     // so `:placeholder-shown` moves with it and the style engine has to be told.
     record_current_state(main_thread, input, StateFact::PlaceholderShown);
@@ -528,13 +530,13 @@ pub(crate) fn placeholder_element(input: NodeRef) -> Option<NodeRef> {
     (Some(placeholder.root()) == input.shadow_root()).then_some(placeholder)
 }
 
-pub(crate) fn prepare_placeholder_for_style(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn prepare_placeholder_for_style(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     if let Some(placeholder) = placeholder_element(input) {
         update_placeholder_style(main_thread, input, placeholder);
     }
 }
 
-fn update_placeholder_style(main_thread: &mut MainThread<'_>, input: NodeRef, placeholder_element: NodeRef) {
+fn update_placeholder_style(main_thread: &mut MayRunScript<'_>, input: NodeRef, placeholder_element: NodeRef) {
     if shows_placeholder(main_thread, input) {
         set_style(main_thread, placeholder_element, PLACEHOLDER_STYLE_WHEN_VISIBLE);
     } else {
@@ -562,7 +564,7 @@ fn button_label(main_thread: &mut MainThread<'_>, input: NodeRef) -> ak::Utf16St
     }
 }
 
-fn update_button_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn update_button_input_shadow_tree(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     if let Some(text_node) = text_node(&input) {
         let label = button_label(main_thread, input);
         set_text_node_data(main_thread, text_node, &label);
@@ -571,7 +573,7 @@ fn update_button_input_shadow_tree(main_thread: &mut MainThread<'_>, input: Node
 }
 
 fn update_text_input_shadow_tree(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     placeholder_update: PlaceholderUpdate,
 ) {
@@ -612,7 +614,7 @@ pub(crate) fn handle_maxlength_attribute(main_thread: &mut MainThread<'_>, input
 }
 
 /// Has `input` show its placeholder attribute, which changed.
-pub(crate) fn placeholder_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn placeholder_attribute_changed(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     if let Some(placeholder_text_node) = part(&text_input_parts(&input).placeholder_text_node) {
         let placeholder = placeholder(main_thread, input);
         set_text_node_data(main_thread, placeholder_text_node, &placeholder);
@@ -629,7 +631,7 @@ pub(crate) fn placeholder_attribute_changed(main_thread: &mut MainThread<'_>, in
 //               as the style update installs a style of the input that is not display:none and not in a display:none
 //               subtree, and its elements arrive in the next pass of that same style update, before layout reads them.
 //               An input that is display:none, such as the hidden edit field of a list row, never makes one.
-pub(crate) fn ensure_text_node(main_thread: &mut MainThread<'_>, input: NodeRef) -> Option<NodeRef> {
+pub(crate) fn ensure_text_node(main_thread: &mut MayRunScript<'_>, input: NodeRef) -> Option<NodeRef> {
     if let Some(text_node) = text_node(&input) {
         return Some(text_node);
     }
@@ -645,7 +647,7 @@ pub(crate) fn ensure_text_node(main_thread: &mut MainThread<'_>, input: NodeRef)
     Some(text)
 }
 
-fn create_button_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn create_button_input_shadow_tree(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let shadow_root = create_user_agent_shadow_root(main_thread, input, false);
     let text_container = create_element_with(
         main_thread,
@@ -663,7 +665,7 @@ fn create_button_input_shadow_tree(main_thread: &mut MainThread<'_>, input: Node
     append(main_thread, shadow_root, text_container);
 }
 
-fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn create_text_input_shadow_tree(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let shadow_root = create_user_agent_shadow_root(main_thread, input, false);
     let parts = text_input_parts(&input);
     let type_state = type_state(input);
@@ -849,7 +851,7 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
 
 // OPTIMIZATION: Most text inputs have no placeholder attribute, so the element that shows the placeholder and its text
 //               node are made only once the attribute is there. They are kept, hidden, when the attribute goes away.
-fn create_placeholder_element_if_needed(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn create_placeholder_element_if_needed(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let parts = text_input_parts(&input);
     if parts.placeholder_element.get().is_some()
         || !has_attribute(as_element(main_thread, input), ak::fly_string_raw!("placeholder"))
@@ -893,7 +895,7 @@ fn create_placeholder_element_if_needed(main_thread: &mut MainThread<'_>, input:
     append(main_thread, placeholder_element, placeholder_text_node);
 }
 
-fn create_color_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn create_color_input_shadow_tree(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let shadow_root = create_user_agent_shadow_root(main_thread, input, false);
 
     let color = sanitize_value(main_thread, input, text_control_core(&input).value());
@@ -912,7 +914,7 @@ fn create_color_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeR
     associate(main_thread, color_well, PseudoElementType::ColorSwatch);
 }
 
-fn update_color_well_element(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn update_color_well_element(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     if let Some(color_well) = shadow_parts(input).and_then(|parts| part(&parts.color_well_element)) {
         let value = text_control_core(&input).value();
         set_inline_style_property(main_thread, color_well, property_id::BACKGROUND_COLOR, Some(&value));
@@ -922,7 +924,7 @@ fn update_color_well_element(main_thread: &mut MainThread<'_>, input: NodeRef) {
 const SLIDER_THUMB_CONTAINER_STYLE: &str =
     "display: grid; grid-template-rows: minmax(0, 1fr); inline-size: 100%; block-size: 100%; align-items: inherit;";
 
-fn create_range_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn create_range_input_shadow_tree(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let shadow_root = create_user_agent_shadow_root(main_thread, input, false);
 
     // NB: Center the track inside an internal flex container so author styles on
@@ -965,7 +967,7 @@ fn create_range_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeR
 /// The width of the thumb of a range input in the UA style sheet.
 const THUMB_WIDTH: f64 = 16.0;
 
-fn update_slider_shadow_tree_elements(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn update_slider_shadow_tree_elements(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let type_state = type_state(input);
     let sanitized_value = sanitize_value(main_thread, input, text_control_core(&input).value());
     let value = input::convert_string_to_number(type_state, &sanitized_value.to_utf16()).unwrap_or(0.0);
@@ -1051,7 +1053,7 @@ pub(crate) fn suggestions_source_element(main_thread: &MainThread<'_>, input: No
 
 // NB: A native slider marks the values its suggestions source element suggests with ticks below its track, at the
 //     positions the center of its thumb takes for them.
-pub(crate) fn update_slider_ticks(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn update_slider_ticks(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let Some(parts) = shadow_parts(input) else {
         return;
     };
@@ -1137,7 +1139,7 @@ pub(crate) fn update_slider_ticks(main_thread: &mut MainThread<'_>, input: NodeR
 }
 
 /// Has `input` show the suggestions of its suggestions source element, which changed.
-pub(crate) fn suggestions_source_element_did_change(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn suggestions_source_element_did_change(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     if type_state(input) == INPUT_TYPE_STATE_RANGE {
         update_slider_ticks(main_thread, input);
     } else {
@@ -1145,7 +1147,7 @@ pub(crate) fn suggestions_source_element_did_change(main_thread: &mut MainThread
     }
 }
 
-fn refresh_data_list_suggestions(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn refresh_data_list_suggestions(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     if !is_open(input) || facts(type_state(input)) & INPUT_FACT_DATA_LIST_SUGGESTIONS == 0 {
         return;
     }
@@ -1184,7 +1186,7 @@ pub(super) fn image_button_shows_alternative_text(input: Element<'_>) -> bool {
     image_button_renders_as_alt_text(input.node().into()) && !image_button_alternative_text(input).is_empty()
 }
 
-fn create_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn create_image_button_alt_text_shadow_tree(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     assert!(input.shadow_root().is_none());
     let shadow_root = create_user_agent_shadow_root(main_thread, input, false);
 
@@ -1198,7 +1200,7 @@ fn create_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, in
     append(main_thread, shadow_root, wrapper);
 }
 
-fn remove_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn remove_image_button_alt_text_shadow_tree(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let Some(parts) = shadow_parts(input) else {
         return;
     };
@@ -1209,7 +1211,7 @@ fn remove_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, in
     set_part(&parts.image_button_alt_text_node, None);
 }
 
-pub(crate) fn update_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn update_image_button_alt_text_shadow_tree(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     // Whether an image button renders as its alternative text decides which box it asks for.
     record_element_facts(main_thread, input, ELEMENT_FACTS_BOX_KIND);
 
@@ -1227,7 +1229,10 @@ pub(crate) fn update_image_button_alt_text_shadow_tree(main_thread: &mut MainThr
     }
 
     let Some(text) = shadow_parts(input).and_then(|parts| part(&parts.image_button_alt_text_node)) else {
-        create_image_button_alt_text_shadow_tree(main_thread, input);
+        // NB: Where a style update made the tree, it did so from the text that the input has now.
+        if needs_user_agent_shadow_root(main_thread, input) {
+            create_image_button_alt_text_shadow_tree(main_thread, input);
+        }
         return;
     };
     set_text_node_data(main_thread, text, &alternative_text);
@@ -1244,7 +1249,7 @@ fn show_the_picker_on_click(main_thread: &mut MainThread<'_>, input: NodeRef, bu
     );
 }
 
-fn create_file_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn create_file_input_shadow_tree(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let shadow_root = create_user_agent_shadow_root(main_thread, input, false);
 
     let parts = ensure_shadow_parts(main_thread, input);
@@ -1295,13 +1300,13 @@ fn file_name_for_label(name: ak::Utf16String) -> ak::Utf16String {
 }
 
 /// String replace all with `string` within `parent`.
-pub(super) fn replace_all_text(main_thread: &mut MainThread<'_>, parent: NodeRef, string: &ak::Utf16String) {
+pub(super) fn replace_all_text(main_thread: &mut MayRunScript<'_>, parent: NodeRef, string: &ak::Utf16String) {
     let string = BorrowedString::of(string);
     // SAFETY: The list lives for the call.
     unsafe { with_rooted_node_list(|list| string_replace_all(main_thread, parent, string, list)) };
 }
 
-pub(crate) fn update_file_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn update_file_input_shadow_tree(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let Some(parts) = shadow_parts(input) else {
         return;
     };
@@ -1345,7 +1350,7 @@ fn computed_appearance_is(main_thread: &MainThread<'_>, input: NodeRef, appearan
 }
 
 /// Has the shadow tree of `input` follow its computed properties, which changed.
-pub(crate) fn computed_properties_changed(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn computed_properties_changed(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     if installed_style_needs_shadow_tree(main_thread, input) {
         create_shadow_tree_if_needed(main_thread, input);
     }

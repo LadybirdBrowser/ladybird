@@ -11,10 +11,10 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::html::hyperlink;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     anchor: NodeRef,
     name: &QualifiedNameImpl,
     old_value: Option<BorrowedString>,

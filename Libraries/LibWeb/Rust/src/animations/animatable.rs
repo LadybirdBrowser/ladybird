@@ -22,6 +22,7 @@ use crate::dom::links::change_associated_animation_count;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 pub(super) fn associate_with_animation(
     main_thread: &mut MainThread<'_>,
@@ -84,7 +85,11 @@ pub(crate) fn move_animations_to_document(element: NodeRef, old_document: NodeRe
 /// Transitions and Animations cascade origins, then terminate running animations with this owning element.
 /// Cancels the CSS animations and transitions of `element` and its pseudo-elements, or of the owner at `slot` alone,
 /// where that is a pseudo-element that is no longer rendered, while its element is.
-pub(crate) fn cancel_css_animations_and_transitions(element: NodeRef, slot: Option<AnimationOwnerSlot>) {
+pub(crate) fn cancel_css_animations_and_transitions(
+    main_thread: &mut MayRunScript<'_>,
+    element: NodeRef,
+    slot: Option<AnimationOwnerSlot>,
+) {
     let Some(mut animations) = element.element_animations_pointer() else {
         return;
     };
@@ -98,7 +103,7 @@ pub(crate) fn cancel_css_animations_and_transitions(element: NodeRef, slot: Opti
             roots.keep_alive(animation);
         }
         for animation in &taken {
-            cancel_animation(animation, Invalidate::No);
+            cancel_animation(main_thread, animation, Invalidate::No);
         }
     });
 }
@@ -108,7 +113,7 @@ pub(crate) fn cancel_css_animations_and_transitions(element: NodeRef, slot: Opti
 /// property.
 /// Plays or pauses each CSS animation that `element` and its pseudo-elements own as its `animation-play-state` last
 /// computed, the element's first and then each pseudo-element's in the order of the host's `PseudoElement`.
-pub(crate) fn play_or_pause_css_animations(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn play_or_pause_css_animations(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     let mut previous_slot = None;
     AnimationRoots::scope(|roots| {
         // NB: What the host performs can change the lists, which are read anew for each owner and no borrow of which
@@ -130,8 +135,8 @@ pub(crate) fn play_or_pause_css_animations(main_thread: &mut MainThread<'_>, ele
                         unreachable!("a CSS-defined animation has the play state animation-play-state computed for it")
                     }
                 };
-                with_temporary_execution_context(main_thread, element, |_| {
-                    run_procedure_on(animation, |procedures| {
+                with_temporary_execution_context(main_thread, element, |main_thread| {
+                    run_procedure_on(main_thread, animation, |procedures| {
                         if plays {
                             procedures.play_from_css()
                         } else {

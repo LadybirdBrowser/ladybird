@@ -1,6 +1,8 @@
 disallowed-methods = [
     { path = "std::slice::from_raw_parts", reason = "a null pointer is undefined behavior even for an empty slice, and an empty AK container lends one: use ak::slice_from_raw_parts" },
     { path = "std::slice::from_raw_parts_mut", reason = "a null pointer is undefined behavior even for an empty slice, and an empty AK container lends one: use ak::slice_from_raw_parts_mut" },
+    { path = "libmediaclient_rust::remote_playback_manager::RemotePlaybackManager::play", reason = "its steps can run script: call it with the MayRunScript token" },
+    { path = "libmediaclient_rust::remote_playback_manager::RemotePlaybackManager::seek", reason = "its steps can run script: call it with the MayRunScript token" },
     { path = "f32::acos", reason = "the C library of each platform computes this differently: use ak::math::acos" },
     { path = "f32::asin", reason = "the C library of each platform computes this differently: use ak::math::asin" },
     { path = "f32::atan", reason = "the C library of each platform computes this differently: use ak::math::atan" },

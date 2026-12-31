@@ -31,6 +31,7 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The bit of the class state of a label element that is set while its activation behavior clicks its labeled control.
 const LABEL_CLICK_IN_PROGRESS: u8 = 1 << 0;
@@ -155,7 +156,7 @@ pub(crate) fn is_interactive_descendant_event_target(
 /// The activation behavior of label elements.
 /// https://html.spec.whatwg.org/multipage/forms.html#the-label-element:activation-behaviour
 pub(crate) fn activation_behavior(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     label: NodeRef,
     event: EventRef,
     event_target: ActivationEventTarget,

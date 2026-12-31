@@ -33,6 +33,7 @@ pub enum RenderingPendingReason {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_dom_document_set_rendering_pending(document: RawNodeRef, reason: RenderingPendingReason, count: usize);
 }
 

@@ -58,6 +58,8 @@ use crate::html::the_end::release_service_worker_jobs;
 use crate::html::the_end::run_the_end_without_an_html_parser;
 use crate::html::the_end::update_the_current_document_readiness;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::script_calls;
 
 const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
 
@@ -68,7 +70,7 @@ pub enum XmlScriptingSupport {
     Enabled,
 }
 
-unsafe extern "C" {
+script_calls! {
     /// Spins the event loop until `document` has no style sheet that is blocking scripts and the "ready to be
     /// parser-executed" flag of `script`, a script element, is set. NB: Can run script.
     fn web_xml_parser_spin_the_event_loop_until_script_is_ready(document: &NodeCell, script: &NodeCell);
@@ -213,7 +215,7 @@ impl<'a> XmlDocumentBuilder<'a> {
             .map(|declaration| declaration.namespace.clone())
     }
 
-    fn set_doctype(&mut self, main_thread: &mut MainThread<'_>, rows: &Rows<'a>, row: usize) {
+    fn set_doctype(&mut self, main_thread: &mut MayRunScript<'_>, rows: &Rows<'a>, row: usize) {
         let mut child = self.document.first_child();
         while let Some(node) = child {
             if node.node_type() == NodeType::DOCUMENT_TYPE_NODE {
@@ -239,7 +241,7 @@ impl<'a> XmlDocumentBuilder<'a> {
     }
 
     /// Appends `node` to `parent`, which the parser inserts it into.
-    fn append(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef) {
+    fn append(main_thread: &mut MayRunScript<'_>, parent: NodeRef, node: NodeRef) {
         with_parser_changing_children(main_thread, parent, |main_thread| {
             let validity = pre_insert(main_thread, node, parent, None, &[node]);
             assert!(validity == PreInsertValidity::Valid, "the parser appends a valid child");
@@ -248,7 +250,7 @@ impl<'a> XmlDocumentBuilder<'a> {
 
     fn element_start(
         &mut self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         open_elements: &mut RootedNodes<'_>,
         rows: &Rows<'a>,
         row: usize,
@@ -333,7 +335,9 @@ impl<'a> XmlDocumentBuilder<'a> {
         let _registry_root =
             definition_registry.map(|registry| unsafe { libgc_api::ForeignCellRoot::new(registry.cell()) });
         let queue = will_execute_script.then(|| {
-            (microtask_hooks(main_thread).perform_a_checkpoint_if_no_script_runs)();
+            (microtask_hooks(main_thread)
+                .perform_a_checkpoint_if_no_script_runs
+                .get(main_thread))();
             push_element_queue(main_thread)
         });
 
@@ -392,7 +396,7 @@ impl<'a> XmlDocumentBuilder<'a> {
 
     fn insert_element(
         &mut self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         open_elements: &mut RootedNodes<'_>,
         rows: &Rows<'a>,
         element: NodeRef,
@@ -435,7 +439,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         open_elements.push(element);
     }
 
-    fn element_end(&mut self, main_thread: &mut MainThread<'_>, open_elements: &mut RootedNodes<'_>) {
+    fn element_end(&mut self, main_thread: &mut MayRunScript<'_>, open_elements: &mut RootedNodes<'_>) {
         if self.has_error {
             return;
         }
@@ -457,13 +461,13 @@ impl<'a> XmlDocumentBuilder<'a> {
             .has_loading_flag(DocumentLoadingFlag::ActiveParserWasAborted)
     }
 
-    fn element_popped(&self, main_thread: &mut MainThread<'_>, element: NodeRef) {
+    fn element_popped(&self, main_thread: &mut MayRunScript<'_>, element: NodeRef) {
         // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
         // When a media element is popped off the stack of open elements of an HTML parser or XML parser, the user agent
         // must honor user preferences for automatic text track selection, populate the list of pending text tracks, and
         // set the element's blocked-on-parser flag to false.
         if element.class_id().is_a(NodeClassId::HTMLMediaElement) {
-            (media_data::ops().popped_off_parser_stack)(element.cell());
+            (media_data::ops().popped_off_parser_stack.get(main_thread))(element.cell());
         }
 
         // When an XML parser with XML scripting support enabled creates a script element, [...]
@@ -473,7 +477,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         }
 
         // the user agent must perform a microtask checkpoint,
-        (microtask_hooks(main_thread).perform_a_checkpoint)();
+        (microtask_hooks(main_thread).perform_a_checkpoint.get(main_thread))();
         if self.was_aborted() {
             return;
         }
@@ -503,6 +507,7 @@ impl<'a> XmlDocumentBuilder<'a> {
             // SAFETY: The nodes are live.
             unsafe {
                 web_xml_parser_spin_the_event_loop_until_script_is_ready(
+                    main_thread,
                     self.document.cell(),
                     pending_parsing_blocking_script.cell(),
                 );
@@ -523,7 +528,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         script::set_pending_parsing_blocking_script(main_thread, self.document, None);
     }
 
-    fn text(&mut self, main_thread: &mut MainThread<'_>, open_elements: &RootedNodes<'_>, data: &str) {
+    fn text(&mut self, main_thread: &mut MayRunScript<'_>, open_elements: &RootedNodes<'_>, data: &str) {
         if self.has_error {
             return;
         }
@@ -548,11 +553,11 @@ impl<'a> XmlDocumentBuilder<'a> {
         });
     }
 
-    fn append_node(&mut self, main_thread: &mut MainThread<'_>, open_elements: &RootedNodes<'_>, node: NodeRef) {
+    fn append_node(&mut self, main_thread: &mut MayRunScript<'_>, open_elements: &RootedNodes<'_>, node: NodeRef) {
         Self::append(main_thread, insertion_target(self.current_node(open_elements)), node);
     }
 
-    fn pop_open_elements(&self, open_elements: &mut RootedNodes<'_>) {
+    fn pop_open_elements(&self, main_thread: &mut MayRunScript<'_>, open_elements: &mut RootedNodes<'_>) {
         // When an XML parser reaches the end of its input, it must stop parsing, following the same rules as the HTML
         // parser.
         // NB: Stopping parsing pops every element off the stack of open elements, which includes the ones that a fatal
@@ -565,17 +570,17 @@ impl<'a> XmlDocumentBuilder<'a> {
             // agent must honor user preferences for automatic text track selection, populate the list of pending text
             // tracks, and set the element's blocked-on-parser flag to false.
             if element.class_id().is_a(NodeClassId::HTMLMediaElement) {
-                (media_data::ops().popped_off_parser_stack)(element.cell());
+                (media_data::ops().popped_off_parser_stack.get(main_thread))(element.cell());
             }
         }
     }
 }
 
-pub(super) fn abort_parser(document: &NodeCell) {
-    the_end::abort(document);
-    update_the_current_document_readiness(document, DocumentReadyState::Interactive);
-    update_the_current_document_readiness(document, DocumentReadyState::Complete);
-    release_service_worker_jobs(document);
+pub(super) fn abort_parser(main_thread: &mut MayRunScript<'_>, document: &NodeCell) {
+    the_end::abort(main_thread, document);
+    update_the_current_document_readiness(main_thread, document, DocumentReadyState::Interactive);
+    update_the_current_document_readiness(main_thread, document, DocumentReadyState::Complete);
+    release_service_worker_jobs(main_thread, document);
 }
 
 /// Resolves the name of an HTML character entity as libxml_rust asks for it.
@@ -606,7 +611,7 @@ enum XmlParseFailure {
 
 /// Parses `source`, which is UTF-8, into `document` with an XML parser.
 fn parse_xml_document(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     source: &[u8],
     scripting_support: XmlScriptingSupport,
@@ -710,14 +715,14 @@ fn parse_xml_document(
                 }
                 row += 1;
             }
-            builder.pop_open_elements(open_elements);
+            builder.pop_open_elements(main_thread, open_elements);
         });
     }
 
     if builder.was_aborted() {
         return Ok(());
     }
-    run_the_end_without_an_html_parser(document.cell());
+    run_the_end_without_an_html_parser(main_thread, document.cell());
 
     if let Some(error) = parsed.errors.first() {
         return Err(XmlParseFailure::ParseError(format!(
@@ -734,13 +739,13 @@ fn parse_xml_document(
 /// Parses `source`, which is UTF-8, into `document` with an XML parser, and records it as the source of the document.
 /// On failure, returns a description of the error.
 pub(crate) fn parse_document(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     source: &[u8],
     scripting_support: XmlScriptingSupport,
     preserve_comments: bool,
 ) -> Result<(), String> {
-    update_the_current_document_readiness(document.cell(), DocumentReadyState::Loading);
+    update_the_current_document_readiness(main_thread, document.cell(), DocumentReadyState::Loading);
     let (recorded_source, _) = UTF_8.decode_with_bom_removal(source);
     set_document_source(document, &ak::Utf16String::from_utf8(&recorded_source));
 
@@ -779,7 +784,7 @@ fn push_units(feed: &mut String, units: ak::Utf16StringUnits<'_>) -> Result<(), 
 /// NB: `target` is an Element or a DocumentFragment. On failure, returns the message of the "SyntaxError" DOMException
 ///     to throw.
 pub(crate) fn parse_xml_fragment(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     target: NodeRef,
     input: ak::Utf16View<'_>,
 ) -> Result<NodeRef, String> {

@@ -301,6 +301,7 @@ fn quotes_data(value: Option<&StyleValueData>) -> QuotesData<'_> {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn unicode_quotation_mark(
         language: *const u16,
         length: usize,

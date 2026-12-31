@@ -71,7 +71,10 @@ pub(crate) fn load_font<T: WaitsForFont>(
             // NB: The data comes back outside any task, so an SVG image's document isn't the one its shared window
             //     is associated with anymore. Restore it, so the font load updates and repaints that document.
             let decoded_svg_document = document.as_ref().filter(|document| document.is_decoded_svg());
-            run_in_decoded_svg_document(decoded_svg_document.map(CppDocument::as_cell), || {
+            run_in_decoded_svg_document(vm, decoded_svg_document.map(CppDocument::as_cell), || {
+                if let Some(document) = &document {
+                    document.font_computer().flush_deferred_style_change_event(vm);
+                }
                 let typeface = font_data.and_then(|font_data| font_data.typeface(0, None));
                 T::did_load_font(waiting, vm, typeface);
             });
@@ -281,6 +284,7 @@ impl ProcessResponseConsumeBody for ProcessFontResponse {
         // 1. If stream is null, return.
         // 2. Load a font from stream according to its type.
         let loader = self.0;
+        loader.font_computer.flush_deferred_style_change_event(vm);
         let Some(data) = stream.byte_sequence() else {
             FontLoader::current_source_did_fail(loader, vm);
             return;

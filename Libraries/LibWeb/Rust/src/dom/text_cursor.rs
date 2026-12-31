@@ -35,6 +35,7 @@ use crate::painting::viewport_mapping::ResolvedViewportMapping;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// A boundary point, and which visual line a cursor there is on where the line wraps at it.
 #[derive(Clone, Copy)]
@@ -161,7 +162,7 @@ pub extern "C" fn rust_dom_document_caret_paint(document: EntryNode<'_>, _: &Beg
 /// isn't ready.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_caret_rect(document: EntryNode<'_>, out: &mut FfiCssPixelRect) -> bool {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     let Some(position) = cursor_position(&main_thread, document) else {
         return false;
     };
@@ -212,7 +213,7 @@ pub extern "C" fn rust_dom_document_window_focus_changed(
     has_focus: bool,
     is_active_document_of_local_root: bool,
 ) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     if has_focus && is_active_document_of_local_root {
         document.document_core().reset_cursor_blink_cycle();
     }
@@ -226,7 +227,7 @@ pub extern "C" fn rust_dom_document_window_focus_changed(
 /// Brings layout up to date, and scrolls the nearest box that scrolls the text of `text` so that the caret at `offset`
 /// is in view.
 pub(crate) fn scroll_text_offset_into_view(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text: NodeRef,
     offset: u32,
     downstream: bool,
@@ -254,12 +255,12 @@ pub(crate) fn scroll_text_offset_into_view(
     };
     let read = forced_read();
     if let Some(container) = async_scroll_node_stable_id(main_thread, document, host, read, container) {
-        (scroll_hooks::hooks().jump_to_scroll_offset)(document.cell(), container, scroll_offset);
+        (scroll_hooks::hooks().jump_to_scroll_offset.get(main_thread))(document.cell(), container, scroll_offset);
     }
 }
 
 /// Scrolls the focus of the selection of `document` into view, where it is in text.
-pub(crate) fn scroll_selection_focus_into_view(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn scroll_selection_focus_into_view(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let Some(selection) = get_selection(document) else {
         return;
     };

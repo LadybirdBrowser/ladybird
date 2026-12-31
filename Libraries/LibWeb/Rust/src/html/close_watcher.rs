@@ -42,7 +42,8 @@ use crate::html::navigable_container::node_navigable;
 use crate::html::popover;
 use crate::html::window::WindowCore;
 use crate::html::window_hooks;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::{MainThread, ScriptHook};
 
 /// The id of a close watcher, unique among those its manager ever established.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,9 +213,9 @@ fn associated_document_is_fully_active(window: EventTargetRef) -> bool {
 pub struct CloseWatcherScriptOps {
     /// Fires an event named cancel at `object`, a CloseWatcher object, with the cancelable attribute initialized to
     /// `cancelable`, and answers the result.
-    pub fire_cancel_event: fn(object: InterfaceObjectRef, cancelable: bool) -> bool,
+    pub fire_cancel_event: ScriptHook<fn(object: InterfaceObjectRef, cancelable: bool) -> bool>,
     /// Fires an event named close at `object`, a CloseWatcher object.
-    pub fire_close_event: fn(object: InterfaceObjectRef),
+    pub fire_close_event: ScriptHook<fn(object: InterfaceObjectRef)>,
 }
 
 fn script_ops() -> &'static CloseWatcherScriptOps {
@@ -224,7 +225,7 @@ fn script_ops() -> &'static CloseWatcherScriptOps {
 /// Runs the cancel action of a close watcher that does `action`, given `can_prevent_close`.
 ///
 /// Can run script, allocate and change the tree.
-fn run_cancel_action(main_thread: &mut MainThread<'_>, action: HeldAction, can_prevent_close: bool) -> bool {
+fn run_cancel_action(main_thread: &mut MayRunScript<'_>, action: HeldAction, can_prevent_close: bool) -> bool {
     match action {
         // - cancelAction being to return true.
         HeldAction::Popover(_) => true,
@@ -236,14 +237,14 @@ fn run_cancel_action(main_thread: &mut MainThread<'_>, action: HeldAction, can_p
         }
         // - cancelAction given canPreventClose being to return the result of firing an event named cancel at this, with
         //   the cancelable attribute initialized to canPreventClose.
-        HeldAction::Script(object) => (script_ops().fire_cancel_event)(object, can_prevent_close),
+        HeldAction::Script(object) => (script_ops().fire_cancel_event.get(main_thread))(object, can_prevent_close),
     }
 }
 
 /// Runs the close action of a close watcher that does `action`.
 ///
 /// Can run script, allocate and change the tree.
-fn run_close_action(main_thread: &mut MainThread<'_>, action: HeldAction) {
+fn run_close_action(main_thread: &mut MayRunScript<'_>, action: HeldAction) {
     match action {
         // - closeAction being to hide a popover given element, true, true, false, and null.
         HeldAction::Popover(element) => popover::close_watcher_close_action(main_thread, element),
@@ -251,7 +252,7 @@ fn run_close_action(main_thread: &mut MainThread<'_>, action: HeldAction) {
         //   request close source element.
         HeldAction::Dialog(dialog) => dialog::close_watcher_close_action(main_thread, dialog),
         // - closeAction being to fire an event named close at this.
-        HeldAction::Script(object) => (script_ops().fire_close_event)(object),
+        HeldAction::Script(object) => (script_ops().fire_close_event.get(main_thread))(object),
     }
 }
 
@@ -319,7 +320,7 @@ fn establish_a_close_watcher(
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-request-close
 fn request_to_close(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     window: EventTargetRef,
     id: CloseWatcherId,
     require_history_action_activation: bool,
@@ -393,7 +394,7 @@ fn request_to_close(
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-close
-fn close(main_thread: &mut MainThread<'_>, window: EventTargetRef, id: CloseWatcherId, action: HeldAction) {
+fn close(main_thread: &mut MayRunScript<'_>, window: EventTargetRef, id: CloseWatcherId, action: HeldAction) {
     // 1. If closeWatcher is not active, then return.
     if !manager_of(main_thread, window).is_active(id) {
         return;
@@ -483,7 +484,7 @@ pub(crate) fn establish_for_element(main_thread: &mut MainThread<'_>, kind: Elem
 ///
 /// Can run script, allocate and change the tree.
 pub(crate) fn request_to_close_for_element(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     kind: ElementCloseWatcher,
     element: NodeRef,
 ) {
@@ -513,9 +514,9 @@ pub enum CloseWatcherException {
 }
 
 /// The main thread token, and `window`, which must be a Window, as this module holds it.
-fn main_thread_and_window(cx: impl OnMainThread, window: &EventTargetCell) -> (MainThread<'_>, EventTargetRef) {
+fn main_thread_and_window(cx: impl OnMainThread, window: &EventTargetCell) -> (MayRunScript<'_>, EventTargetRef) {
     assert!(event_target_is_window(cx, window), "a close watcher is one of a Window");
-    let main_thread = MainThread::of(cx);
+    let main_thread = MayRunScript::of(cx);
     let window = EventTargetRef::from_cell(window, &main_thread);
     (main_thread, window)
 }
@@ -586,7 +587,7 @@ pub fn destroy_for_script(cx: impl OnMainThread, window: &EventTargetCell, id: C
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#process-close-watchers
-pub(crate) fn process_close_watchers(main_thread: &mut MainThread<'_>, window: EventTargetRef) -> bool {
+pub(crate) fn process_close_watchers(main_thread: &mut MayRunScript<'_>, window: EventTargetRef) -> bool {
     let manager = manager_of(main_thread, window);
 
     // 1. Let processedACloseWatcher be false.

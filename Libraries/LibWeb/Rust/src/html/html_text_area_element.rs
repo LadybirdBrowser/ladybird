@@ -87,6 +87,7 @@ use crate::layout::query::inline_cursor::InlineCursor;
 use crate::render_state::ScriptForcedRead;
 use crate::selection::core::remove_all_ranges_of;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 #[derive(Trace)]
 #[repr(C)]
@@ -180,6 +181,11 @@ fn take_value_before_first_user_edit(text_area: NodeRef) -> Option<ak::Utf16Stri
     Some(text_area_core(&text_area).replace_value_before_first_user_edit(ak::Utf16String::default()))
 }
 
+/// Drops the user edit of `text_area` that no change event has committed yet, if any.
+pub(crate) fn discard_user_edit(text_area: NodeRef) {
+    take_value_before_first_user_edit(text_area);
+}
+
 /// Notes that a user edit changed the value of `text_area` from `previous_value`, so that it has a pending change.
 pub(crate) fn record_user_edit(text_area: NodeRef, previous_value: &ak::Utf16String) {
     // NB: set_range_text() already updated the raw value, so callers supply the pre-edit value.
@@ -193,7 +199,7 @@ pub(crate) fn record_user_edit(text_area: NodeRef, previous_value: &ak::Utf16Str
 }
 
 /// What a textarea element does with the user edit that no change event has committed yet as it loses focus.
-fn commit_user_edit(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+fn commit_user_edit(main_thread: &mut MayRunScript<'_>, text_area: NodeRef) {
     // NB: Consume the pending edit before dispatch, including removal, so reentrant focus changes cannot commit it again.
     let Some(value_before_first_user_edit) = take_value_before_first_user_edit(text_area) else {
         return;
@@ -215,7 +221,7 @@ fn commit_user_edit(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
 }
 
 /// https://w3c.github.io/webdriver/#dfn-clear-algorithm
-pub(crate) fn clear_algorithm(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+pub(crate) fn clear_algorithm(main_thread: &mut MayRunScript<'_>, text_area: NodeRef) {
     let core = text_control_core(&text_area);
 
     // The clear algorithm for textarea elements is to set the dirty value flag back to false,
@@ -272,12 +278,12 @@ pub(crate) struct FormValueEntry {
     clippy::unnecessary_wraps,
     reason = "the element steps table takes the optional value"
 )]
-pub(crate) fn form_value(main_thread: &mut MainThread<'_>, text_area: NodeRef) -> Option<ak::Utf16String> {
+pub(crate) fn form_value(main_thread: &mut MayRunScript<'_>, text_area: NodeRef) -> Option<ak::Utf16String> {
     Some(value(main_thread, text_area))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-value
-fn value(main_thread: &mut MainThread<'_>, text_area: NodeRef) -> ak::Utf16String {
+fn value(main_thread: &mut MayRunScript<'_>, text_area: NodeRef) -> ak::Utf16String {
     // The element's value is defined to be the element's API value with the textarea wrapping transformation applied.
     // The textarea wrapping transformation is the following algorithm, as applied to a string:
 
@@ -405,7 +411,7 @@ pub(crate) fn set_raw_value_to_edited_data(
 /// Answers whether the API value changed.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
 fn replace_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_area: NodeRef,
     value: ak::Utf16String,
     carriage_returns: CarriageReturns,
@@ -431,7 +437,7 @@ fn replace_value(
 /// Replaces `count` code units of the API value of `text_area` from `offset` on with `replacement`, and sets the value
 /// to the outcome, as [`replace_value`] does. Answers whether the API value changed.
 pub(crate) fn replace_range_of_api_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_area: NodeRef,
     offset: usize,
     count: usize,
@@ -452,7 +458,7 @@ pub(crate) fn replace_range_of_api_value(
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
-pub(crate) fn set_value(main_thread: &mut MainThread<'_>, text_area: NodeRef, value: ak::Utf16String) {
+pub(crate) fn set_value(main_thread: &mut MayRunScript<'_>, text_area: NodeRef, value: ak::Utf16String) {
     set_value_was_last_changed_by_user_edit(main_thread, text_area, false);
     if !replace_value(main_thread, text_area, value, CarriageReturns::Possible) {
         return;
@@ -488,7 +494,7 @@ pub(crate) fn default_value(main_thread: &MainThread<'_>, text_area: NodeRef) ->
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
 pub(crate) fn set_default_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_area: NodeRef,
     value: BorrowedString,
     list: &mut RootedNodes<'_>,
@@ -504,7 +510,7 @@ pub(crate) fn text_length(text_area: NodeRef) -> u32 {
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-form-reset-control
-pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+pub(crate) fn reset_algorithm(main_thread: &mut MayRunScript<'_>, text_area: NodeRef) {
     let core = text_control_core(&text_area);
 
     // The reset algorithm for textarea elements is to set the user validity to false, the dirty value flag back to
@@ -529,7 +535,7 @@ pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, text_area: NodeR
     reason = "the element steps table takes cloning steps that can fail"
 )]
 pub(crate) fn cloning_steps(
-    _: &mut MainThread<'_>,
+    _: &mut MayRunScript<'_>,
     _: &mut Cloning<'_>,
     node: NodeRef,
     copy: NodeRef,
@@ -552,7 +558,7 @@ pub(crate) fn cloning_steps(
     Ok(())
 }
 
-pub(crate) fn focus_change_steps(main_thread: &mut MainThread<'_>, text_area: NodeRef, has_focus: bool) {
+pub(crate) fn focus_change_steps(main_thread: &mut MayRunScript<'_>, text_area: NodeRef, has_focus: bool) {
     if has_focus {
         let document = text_area.document();
         let given_by_user = matches!(last_focus_trigger(document), FocusTrigger::Click | FocusTrigger::Key);
@@ -611,7 +617,7 @@ fn part(member: &NodeMember) -> Option<NodeRef> {
     unsafe { NodeRef::from_member(member) }
 }
 
-fn create_styled_div(main_thread: &mut MainThread<'_>, text_area: NodeRef, style: &str) -> NodeRef {
+fn create_styled_div(main_thread: &mut MayRunScript<'_>, text_area: NodeRef, style: &str) -> NodeRef {
     let div = element_factory::create_html_element(main_thread, text_area.document(), CreatedElementName::Div);
     set_attribute_value(
         main_thread,
@@ -623,7 +629,7 @@ fn create_styled_div(main_thread: &mut MainThread<'_>, text_area: NodeRef, style
 }
 
 /// Shows the API value of `text_area` in its text node, and shows or hides its placeholder to go with it.
-fn show_value(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+fn show_value(main_thread: &mut MayRunScript<'_>, text_area: NodeRef) {
     if let Some(text_node) = text_node(&text_area) {
         set_text_node_data(main_thread, text_node, &api_value(text_area));
         update_placeholder_visibility(main_thread, text_area);
@@ -631,7 +637,7 @@ fn show_value(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
 }
 
 /// The insertion steps of textarea elements.
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, text_area: NodeRef) {
     create_shadow_tree_if_needed(main_thread, text_area);
 
     // Whether the placeholder shows is decided by the control's value, which the element keeps in the shadow tree
@@ -639,7 +645,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, text_area: NodeR
     record_current_state(main_thread, text_area, StateFact::PlaceholderShown);
 }
 
-fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+fn create_shadow_tree_if_needed(main_thread: &mut MayRunScript<'_>, text_area: NodeRef) {
     if text_area.shadow_root().is_some() {
         return;
     }
@@ -679,7 +685,7 @@ fn placeholder(text_area: Element<'_>) -> ak::Utf16String {
 
 // OPTIMIZATION: Most textareas have no placeholder attribute, so the element that shows the placeholder and its text
 //               node are made only once the attribute is there. They are kept, hidden, when the attribute goes away.
-fn create_placeholder_element_if_needed(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+fn create_placeholder_element_if_needed(main_thread: &mut MayRunScript<'_>, text_area: NodeRef) {
     let core = text_area_core(&text_area);
     if core.placeholder_element.get().is_some() {
         return;
@@ -717,7 +723,7 @@ fn handle_maxlength_attribute(main_thread: &mut MainThread<'_>, text_area: NodeR
 }
 
 /// Shows the placeholder of `text_area` where it has one and its value is empty, and hides it otherwise.
-pub(crate) fn update_placeholder_visibility(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+pub(crate) fn update_placeholder_visibility(main_thread: &mut MayRunScript<'_>, text_area: NodeRef) {
     let Some(placeholder_element) = part(&text_area_core(&text_area).placeholder_element) else {
         return;
     };
@@ -751,7 +757,7 @@ pub(crate) fn update_placeholder_visibility(main_thread: &mut MainThread<'_>, te
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:children-changed-steps
 pub(crate) fn children_changed_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_area: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,
@@ -773,7 +779,7 @@ pub(crate) fn children_changed_steps(
 
 /// The attribute change steps of textarea elements.
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_area: NodeRef,
     name: &QualifiedNameImpl,
     _: Option<BorrowedString>,

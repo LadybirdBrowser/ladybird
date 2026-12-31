@@ -36,6 +36,8 @@ use crate::html::html_element::the_html_element;
 use crate::html::script::strip_leading_and_trailing_ascii_whitespace;
 use crate::html::source_set::media_matches_the_environment;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use libwebcommon_rust::referrer_policy::{DEFAULT_REFERRER_POLICY, ReferrerPolicy};
 
@@ -298,7 +300,7 @@ fn content_language_candidate(input: Utf16StringUnits<'_>) -> Option<ak::Utf16St
 }
 
 /// The insertion steps of a meta element.
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
     update_metadata(main_thread, inserted_node, None);
 
     // https://html.spec.whatwg.org/multipage/semantics.html#pragma-directives
@@ -407,18 +409,18 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 
 /// The removing steps of a meta element.
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     removed_node: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     _old_ancestor: NodeRef,
     _old_root: NodeRef,
 ) {
-    update_metadata(main_thread, removed_node, None);
+    update_metadata(tree, removed_node, None);
 }
 
 /// The attribute change steps of a meta element.
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     old_value: Option<BorrowedString>,

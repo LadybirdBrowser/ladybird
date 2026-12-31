@@ -66,6 +66,7 @@ use crate::html::session_history_entry::SessionHistoryEntryField;
 use crate::html::the_end::EndStateField;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
+use crate::stage::TreeChange;
 
 super::trace::member_fields!(NodeMember, DocumentMember, ElementMember, ShadowRootMember);
 super::trace::fields_without_cells!(TreeScopeField, StyleNodeField, CppNodeFlags, NodeType);
@@ -226,6 +227,7 @@ impl<T: Copy> OptionalField<T> {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_bindings_policy_container_unref(policy_container: NonNull<c_void>);
 }
 
@@ -983,9 +985,6 @@ pub struct DocumentCore {
     /// The script element that the document's currentScript returns, which C++ sets as it runs the element's script.
     /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-currentscript
     current_script: ElementMember,
-    /// How many registered observers were appended to the registered observer lists of nodes whose node document is
-    /// the document, wrapping, in what was padding before the live ranges, see mutation_observers.rs.
-    registered_observer_appends: Cell<u32>,
     /// The live ranges whose start node's node document is the document, see range.rs.
     /// https://dom.spec.whatwg.org/#concept-live-range
     #[gc(untraced = "the document holds its live ranges weakly")]
@@ -1281,12 +1280,8 @@ pub struct DocumentCore {
 /// The number of attribute types whose changes DocumentCore counts for the collections.
 pub const COLLECTION_ATTRIBUTE_TYPE_COUNT: usize = 6;
 
-// NB: The style flags and the count of registered observers appended take what was padding, so the core keeps its size.
+// NB: The style flags take what was padding, so the core keeps its size.
 const _: () = assert!(core::mem::offset_of!(DocumentCore, window) == 4);
-const _: () = assert!(
-    core::mem::offset_of!(DocumentCore, registered_observer_appends) == 12
-        && core::mem::offset_of!(DocumentCore, live_ranges) == 16
-);
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
 const _: () = assert!(size_of::<DocumentCore>() == 872);
@@ -1309,7 +1304,6 @@ impl DocumentCore {
             editing_flags: Cell::new(0),
             window: WindowMember(EventTargetMember::null()),
             current_script: ElementMember::new(None),
-            registered_observer_appends: Cell::new(0),
             live_ranges: WeakCoreListField::empty(),
             node_iterators: WeakCoreListField::empty(),
             node_tree_version: Cell::new(0),
@@ -2119,21 +2113,6 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn set_has_command_overrides(&self, has_command_overrides: bool) {
         self.set_editing_flag(DOCUMENT_EDITING_HAS_COMMAND_OVERRIDES, has_command_overrides);
-    }
-
-    /// How many registered observers were appended to the registered observer lists of nodes whose node document is
-    /// the document, wrapping.
-    #[inline(always)]
-    pub(super) fn registered_observer_appends(&self) -> u32 {
-        self.registered_observer_appends.get()
-    }
-
-    /// Counts a registered observer appended to the registered observer list of a node whose node document is the
-    /// document.
-    #[inline(always)]
-    pub(super) fn count_registered_observer_append(&self) {
-        self.registered_observer_appends
-            .set(self.registered_observer_appends.get().wrapping_add(1));
     }
 
     pub(crate) fn style_sheet_set_generation(&self) -> u64 {
@@ -2965,32 +2944,32 @@ impl NodeCore {
     }
 
     #[inline(always)]
-    pub(super) fn set_parent(&self, node: Option<NodePointer>) {
+    pub(super) fn set_parent(&self, _: &TreeChange<'_, '_>, node: Option<NodePointer>) {
         self.parent.set(node);
     }
 
     #[inline(always)]
-    pub(super) fn set_first_child(&self, node: Option<NodePointer>) {
+    pub(super) fn set_first_child(&self, _: &TreeChange<'_, '_>, node: Option<NodePointer>) {
         self.first_child.set(node);
     }
 
     #[inline(always)]
-    pub(super) fn set_last_child(&self, node: Option<NodePointer>) {
+    pub(super) fn set_last_child(&self, _: &TreeChange<'_, '_>, node: Option<NodePointer>) {
         self.last_child.set(node);
     }
 
     #[inline(always)]
-    pub(super) fn set_next_sibling(&self, node: Option<NodePointer>) {
+    pub(super) fn set_next_sibling(&self, _: &TreeChange<'_, '_>, node: Option<NodePointer>) {
         self.next_sibling.set(node);
     }
 
     #[inline(always)]
-    pub(super) fn set_previous_sibling(&self, node: Option<NodePointer>) {
+    pub(super) fn set_previous_sibling(&self, _: &TreeChange<'_, '_>, node: Option<NodePointer>) {
         self.previous_sibling.set(node);
     }
 
     #[inline(always)]
-    pub(super) fn set_root(&self, node: NodePointer) {
+    pub(super) fn set_root(&self, _: &TreeChange<'_, '_>, node: NodePointer) {
         self.root.set(Some(node));
     }
 
@@ -3099,7 +3078,7 @@ impl DocumentCore {
 impl NodeCore {
     /// Sets the node document of the node, as adopting it does.
     #[inline(always)]
-    pub(super) fn set_document(&self, document: NodePointer) {
+    pub(super) fn set_document(&self, _: &TreeChange<'_, '_>, document: NodePointer) {
         // A layout node belongs to its document's layout node arena, so the node let go of any before it moves.
         assert!(!self.cpp_flags.has_layout_box() && !self.cpp_flags.is_rendered());
 

@@ -7,6 +7,7 @@
 //! AnimationEffect, https://www.w3.org/TR/web-animations-1/#the-animationeffect-interface
 
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::OnMainThread;
 
 use ak::Utf16String;
 pub(crate) use libcompositing_rust::animation_timing::{FillMode, PlaybackDirection};
@@ -115,9 +116,9 @@ impl AnimationEffect {
         animation_relevant_realm(&self.record.associated_animation()?)
     }
 
-    pub(crate) fn update_style_if_needed(&self) {
+    pub(crate) fn update_style_if_needed(&self, cx: impl OnMainThread) {
         if let Some(animation) = self.record.associated_animation() {
-            animation.update_style_of_owning_element();
+            animation.update_style_of_owning_element(cx);
         }
     }
 
@@ -126,8 +127,8 @@ impl AnimationEffect {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animationeffect-gettiming
-    pub(crate) fn get_timing(&self, _cx: &BrandedCallContext<'_>) -> WebIdlResult<EffectTiming> {
-        self.update_style_if_needed();
+    pub(crate) fn get_timing(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<EffectTiming> {
+        self.update_style_if_needed(cx);
 
         // Returns the specified timing properties for this animation effect.
         let specified = self.record.specified_timing();
@@ -154,12 +155,12 @@ impl AnimationEffect {
     // https://drafts.csswg.org/web-animations-2/#dom-animationeffect-getcomputedtiming
     pub(crate) fn get_computed_timing(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<ComputedEffectTiming> {
         let vm = cx.vm();
-        self.update_style_if_needed();
+        self.update_style_if_needed(cx);
 
         // NB: The local time is the current time of the associated animation as script observes it.
         let local_time = self
             .associated_animation()
-            .and_then(|animation| current_time_for_observation(&animation));
+            .and_then(|animation| current_time_for_observation(cx, &animation));
 
         // Returns the calculated timing properties for this animation effect.
 
@@ -219,7 +220,7 @@ impl AnimationEffect {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animationeffect-updatetiming
-    pub(crate) fn update_timing(&self, _cx: &BrandedCallContext<'_>, timing: OptionalEffectTiming) -> WebIdlResult<()> {
+    pub(crate) fn update_timing(&self, cx: &BrandedCallContext<'_>, timing: OptionalEffectTiming) -> WebIdlResult<()> {
         // NB: An infinite iteration count has no meaning for an animation whose timeline is progress-based.
         //     https://github.com/w3c/csswg-drafts/issues/11343
         if timing.iterations.is_some_and(f64::is_infinite)
@@ -231,12 +232,16 @@ impl AnimationEffect {
                 "The iteration count of an animation with a progress-based timeline cannot be infinite",
             ));
         }
-        self.update_the_timing_properties(timing)
+        self.update_the_timing_properties(cx, timing)
     }
 
     // https://www.w3.org/TR/web-animations-1/#update-the-timing-properties-of-an-animation-effect
     // https://drafts.csswg.org/web-animations-2/#updating-animationeffect-timing
-    pub(crate) fn update_the_timing_properties(&self, timing: OptionalEffectTiming) -> WebIdlResult<()> {
+    pub(crate) fn update_the_timing_properties(
+        &self,
+        cx: impl OnMainThread,
+        timing: OptionalEffectTiming,
+    ) -> WebIdlResult<()> {
         // 1. If the iterationStart member of input exists and is less than zero, throw a TypeError and abort this
         //    procedure.
         if timing
@@ -333,7 +338,7 @@ impl AnimationEffect {
 
         // AD-HOC: Notify the associated animation that the effect timing has changed.
         if let Some(animation) = self.associated_animation() {
-            effect_timing_changed(&animation);
+            effect_timing_changed(cx, &animation);
         }
 
         Ok(())

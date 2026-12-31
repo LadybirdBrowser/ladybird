@@ -69,6 +69,7 @@ use crate::painting::viewport_mapping::{ResolvedViewportMapping, ViewportSpace};
 use crate::render_state::DocumentHost;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use ak::Utf16StringUnits;
 use core::ffi::c_void;
 use core::ops::ControlFlow;
@@ -171,7 +172,7 @@ struct TableModel {
 
 /// One build of the accessibility tree of a document.
 struct Build<'a, 'b> {
-    main_thread: &'a mut MainThread<'b>,
+    main_thread: &'a mut MayRunScript<'b>,
     document: NodeRef,
     /// The mapping of the viewport of the document as of its latest layout, once made.
     viewport_mapping: Option<ResolvedViewportMapping>,
@@ -379,7 +380,7 @@ enum TextGeometryTarget<'a> {
 }
 
 impl<'a, 'b> Build<'a, 'b> {
-    fn new(main_thread: &'a mut MainThread<'b>, document: NodeRef) -> Self {
+    fn new(main_thread: &'a mut MayRunScript<'b>, document: NodeRef) -> Self {
         Self {
             main_thread,
             document,
@@ -2174,7 +2175,7 @@ impl Build<'_, '_> {
 
 /// The name and description that the accessibility tree reports for `element`. Notes in `sources` what they depend on.
 pub(crate) fn accessible_text(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     sources: &mut TextSources,
 ) -> AccessibleText {
@@ -2223,7 +2224,7 @@ pub(crate) fn accessible_text(
 }
 
 /// Whether the tree has a node for `element`. Brings layout up to date.
-pub(super) fn includes_element(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+pub(super) fn includes_element(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> bool {
     let document = element.document();
     update_layout(main_thread, document, UpdateLayoutReason::InspectAccessibilityTree);
     let mut build = Build::new(main_thread, document);
@@ -2263,7 +2264,7 @@ pub(super) fn includes_element(main_thread: &mut MainThread<'_>, element: NodeRe
 }
 
 /// The accessibility tree of `document` as JSON.
-pub(crate) fn tree_as_json(main_thread: &mut MainThread<'_>, document: NodeRef) -> ak::Utf16String {
+pub(crate) fn tree_as_json(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> ak::Utf16String {
     let json = with_rooted_nodes(main_thread, |main_thread, nodes| {
         with_rooted_nodes(main_thread, |main_thread, stack| {
             let mut build = Build::new(main_thread, document);
@@ -2284,7 +2285,7 @@ pub(crate) enum KeptDataUse {
 
 /// Hands `receive` the data of each node of the accessibility tree of `document`, see Build::tree_as_node_data().
 fn build_node_data(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     kept_data_use: KeptDataUse,
     receive: &mut dyn FnMut(NodeData, u64, Option<u64>),
@@ -2302,7 +2303,7 @@ fn build_node_data(
 
 /// The data of each node of the accessibility tree of `document`, each before its subtree, and its children in order.
 pub(crate) fn node_data_of_tree(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     kept_data_use: KeptDataUse,
 ) -> Vec<NodeData> {
@@ -2320,7 +2321,7 @@ pub(crate) struct TreeChange {
 /// Builds the accessibility tree of `document`, and hands `receive` every node whose data changed since the last build
 /// that `tracker` noted, in tree order: the whole tree when asked to, and for the first build it notes.
 pub(crate) fn build_tree_change(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     tracker: &mut ChangeTracker,
     whole_tree: bool,
@@ -2346,7 +2347,7 @@ pub(crate) fn build_tree_change(
 /// The accessibility tree of `document` as JSON, as the raw word of a reference to a string that passes to the caller.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_accessibility_tree_as_json(document: EntryNode<'_>) -> usize {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     tree_as_json(&mut main_thread, document).into_raw()
 }
 
@@ -2362,7 +2363,7 @@ pub unsafe extern "C" fn rust_accessibility_tree_build_node_data(
     list: *mut c_void,
     append: unsafe extern "C" fn(list: *mut c_void, node: &AccessibilityNodeFields<'_>),
 ) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     // SAFETY: Guaranteed by the caller.
     let mut list = unsafe { NodeDataList::new(list, append) };
     build_node_data(
@@ -2389,7 +2390,7 @@ pub unsafe extern "C" fn rust_accessibility_tree_build_change(
     append: unsafe extern "C" fn(list: *mut c_void, node: &AccessibilityNodeFields<'_>),
     append_removed_ids: unsafe extern "C" fn(list: *mut c_void, ids: ak::Span<'_, i64>),
 ) -> bool {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     // SAFETY: Guaranteed by the caller.
     let mut nodes = unsafe { NodeDataList::new(list, append) };
     let tracker = &document.document_core().accessibility().ensure().change_tracker;

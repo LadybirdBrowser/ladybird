@@ -21,6 +21,8 @@ use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{BorrowedString, units_equal};
 use crate::dom::weak_node::WeakNode;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 use crate::svg::geometry::republish_attribute_facts;
 use crate::svg::paint_servers::referenced_id;
 use crate::svg::svg_svg_element::is_active_view_of;
@@ -114,27 +116,27 @@ fn update_pattern_membership(main_thread: &mut MainThread<'_>, pattern: NodeRef)
     }
 }
 
-pub(crate) fn pattern_insertion_steps(main_thread: &mut MainThread<'_>, pattern: NodeRef) {
+pub(crate) fn pattern_insertion_steps(main_thread: &mut MayRunScript<'_>, pattern: NodeRef) {
     update_pattern_membership(main_thread, pattern);
 }
 
 pub(crate) fn pattern_removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     pattern: NodeRef,
     _: IsSubtreeRoot,
     _old_ancestor: NodeRef,
     _old_root: NodeRef,
 ) {
-    update_pattern_membership(main_thread, pattern);
+    update_pattern_membership(tree, pattern);
 }
 
 pub(crate) fn pattern_moving_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     pattern: NodeRef,
     _: IsSubtreeRoot,
     _old_ancestor: NodeRef,
 ) {
-    update_pattern_membership(main_thread, pattern);
+    update_pattern_membership(tree, pattern);
 }
 
 fn id_of(main_thread: &MainThread<'_>, element: NodeRef) -> Option<Utf16FlyString> {
@@ -142,7 +144,7 @@ fn id_of(main_thread: &MainThread<'_>, element: NodeRef) -> Option<Utf16FlyStrin
 }
 
 pub(crate) fn pattern_attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     pattern: NodeRef,
     _name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -205,7 +207,7 @@ fn republish_patterns_of_chain(
 }
 
 pub(crate) fn view_attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     view: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,

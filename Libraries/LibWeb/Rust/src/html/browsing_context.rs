@@ -26,6 +26,7 @@ use crate::dom::prefix::OpaqueCxx;
 use crate::dom::trace::WrappableMember;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// The navigable of the [[Window]] of the HTML::WindowProxy, or null.
     fn web_html_window_proxy_navigable(window_proxy: NonNull<c_void>) -> RawNullableNavigableRef;
 }

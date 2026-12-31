@@ -9,6 +9,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::ScriptHook;
 
 use ak::Utf16String;
 use libjs_rust::api::{
@@ -153,14 +154,14 @@ pub extern "C" fn web_webidl_reject_promise_with_dom_exception(
 
 /// How libweb_rust settles promises.
 pub(crate) const HOOKS: PromiseHooks = PromiseHooks {
-    resolve: |promise| {
+    resolve: ScriptHook::new(|promise| {
         resolve_promise(
             Vm::of_this_thread(),
             StoredPromise::from(promise).raw(),
             Value::UNDEFINED,
         );
-    },
-    reject: reject_promises,
+    }),
+    reject: ScriptHook::new(reject_promises),
 };
 
 /// Rejects each of the promises with one DOMException: https://webidl.spec.whatwg.org/#reject

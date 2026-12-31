@@ -8,6 +8,7 @@
 //! the steps of the specification.
 
 use core::ffi::c_void;
+use libweb_rust::dom::bindings::ScriptHook;
 
 use libjs_rust::api::Vm;
 use libweb_rust::dom::bindings as dom_bindings;
@@ -48,35 +49,37 @@ pub(crate) const HOOKS: DocumentLifecycleHooks = DocumentLifecycleHooks {
         let vm = Vm::of_this_thread();
         translation::did_completely_load_document(vm, &document_of(vm, document));
     },
-    leave_media_session: |document| {
+    leave_media_session: ScriptHook::new(|document| {
         let vm = Vm::of_this_thread();
         active_media_session::document_became_inactive(vm, &document_of(vm, document));
-    },
-    stop_activity: |document| {
+    }),
+    stop_activity: ScriptHook::new(|document| {
         let vm = Vm::of_this_thread();
         let document = document_of(vm, document);
         notifications::abandon_notifications_of(vm, &document);
         find_in_page::forget_document(&document);
-    },
-    make_disappear_all_web_sockets: |document| {
+    }),
+    make_disappear_all_web_sockets: ScriptHook::new(|document| {
         WebSocket::make_disappear_all(Vm::of_this_thread(), realm_of_node_document(document))
-    },
-    forcibly_close_all_event_sources: |document| {
+    }),
+    forcibly_close_all_event_sources: ScriptHook::new(|document| {
         EventSource::forcibly_close_all(Vm::of_this_thread(), realm_of_node_document(document));
-    },
+    }),
     clear_map_of_active_timers: |document| {
         timers::clear_map_of_active_timers(Vm::of_this_thread(), &settings_object_of_node_document(document));
     },
-    close_connections: |document| {
+    close_connections: ScriptHook::new(|document| {
         let vm = Vm::of_this_thread();
         let settings_object = settings_object_of_node_document(document);
         indexed_db::remote::close_all_connections(vm, settings_object.realm());
         web_rtc::agent::close_peer_connections(vm, &settings_object);
-    },
+    }),
     clear_objects_with_pending_activity: |document| {
         clear_objects_with_pending_activity(Vm::of_this_thread(), realm_of_node_document(document));
     },
-    run_unloading_cleanup_steps_of_other_specifications,
+    run_unloading_cleanup_steps_of_other_specifications: ScriptHook::new(
+        run_unloading_cleanup_steps_of_other_specifications,
+    ),
     disentangle_ports: |document| {
         let vm = Vm::of_this_thread();
         if let Some(window) = window_of(&document_of(vm, document)) {
@@ -87,16 +90,16 @@ pub(crate) const HOOKS: DocumentLifecycleHooks = DocumentLifecycleHooks {
         let vm = Vm::of_this_thread();
         resize_observer::document_resize_observers::document_was_destroyed(vm, &document_of(vm, document));
     },
-    run_view_transition_page_visibility_change_steps: |document| {
+    run_view_transition_page_visibility_change_steps: ScriptHook::new(|document| {
         let vm = Vm::of_this_thread();
         document_of(vm, document).view_transition_page_visibility_change_steps(vm);
-    },
-    run_page_visibility_change_steps_for_timers: |document| {
+    }),
+    run_page_visibility_change_steps_for_timers: ScriptHook::new(|document| {
         let vm = Vm::of_this_thread();
         if let Some(window) = window_of(&document_of(vm, document)) {
             timers::document_visibility_state_changed(vm, &window);
         }
-    },
+    }),
 };
 
 /// The Window of the document, unless that is now the Window of another document.

@@ -32,7 +32,7 @@ use super::object;
 use super::presentational_hints::{attribute, has_attribute};
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::element_facts::{ELEMENT_FACTS_BOX_KIND, record_element_facts};
-use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::may_run_script_and_node;
 use crate::dom::dispatch::{LOAD, fire_an_event};
 use crate::dom::document::{UpdateLayoutReason, is_fully_active, update_layout};
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
@@ -46,6 +46,8 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
 use crate::painting::host::FfiNaturalSize;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 use crate::stage::{MainThread, OnMainThread};
 
 /// The response to the fetch of the setup steps of an embed element.
@@ -149,7 +151,7 @@ pub(crate) fn finalize(embed: NodeRef) {
     embed_core(&embed).image.unregister_client(embed);
 }
 
-pub(crate) fn document_activity_changed(main_thread: &mut MainThread<'_>, embed: NodeRef, became_active: bool) {
+pub(crate) fn document_activity_changed(main_thread: &mut MayRunScript<'_>, embed: NodeRef, became_active: bool) {
     if became_active {
         queue_setup_steps(main_thread, embed);
     } else {
@@ -157,26 +159,26 @@ pub(crate) fn document_activity_changed(main_thread: &mut MainThread<'_>, embed:
     }
 }
 
-pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, embed: NodeRef, old_document: NodeRef) {
-    document_followers::adopting_steps(main_thread, embed, old_document);
+pub(crate) fn adopting_steps(tree: &mut TreeChange<'_, '_>, embed: NodeRef, old_document: NodeRef) {
+    document_followers::adopting_steps(tree, embed, old_document);
 }
 
-pub(crate) fn post_connection_steps(main_thread: &mut MainThread<'_>, embed: NodeRef) {
+pub(crate) fn post_connection_steps(main_thread: &mut MayRunScript<'_>, embed: NodeRef) {
     queue_setup_steps(main_thread, embed);
 }
 
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     embed: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     _old_ancestor: NodeRef,
     _old_root: NodeRef,
 ) {
-    stop_loading(main_thread, embed);
+    tree.owe(stop_loading_of_removed_element, embed);
 }
 
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     embed: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -201,8 +203,17 @@ fn abort_fetch(main_thread: &mut MainThread<'_>, embed: NodeRef) {
     core.fetch_controller.clear();
 }
 
+fn stop_loading_of_removed_element(main_thread: &mut MayRunScript<'_>, embed: NodeRef) {
+    // NB: Script can have inserted the element again, whose setup is then on its way.
+    if embed.is_connected() {
+        destroy_the_child_navigable(main_thread, embed);
+    } else {
+        stop_loading(main_thread, embed);
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#display-no-plugin
-fn stop_loading(main_thread: &mut MainThread<'_>, embed: NodeRef) {
+fn stop_loading(main_thread: &mut MayRunScript<'_>, embed: NodeRef) {
     // Whenever an embed element that was potentially active stops being potentially active, any plugin that had been
     // instantiated for that element must be unloaded.
     // NB: This displays no plugin for the element, and stops whatever it was loading or showing: Its fetch, its image,
@@ -289,7 +300,7 @@ fn queue_setup_steps(main_thread: &mut MainThread<'_>, embed: NodeRef) {
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#concept-embed-active
-fn is_potentially_active(main_thread: &mut MainThread<'_>, embed: NodeRef) -> bool {
+fn is_potentially_active(main_thread: &mut MayRunScript<'_>, embed: NodeRef) -> bool {
     // An embed element is said to be potentially active when the following conditions are all met simultaneously:
     // - The element is in a document or was in a document the last time the event loop reached step 1.
     // AD-HOC: "In a document" is a legacy term, and the spec's use of it hasn't been updated for shadow trees:
@@ -331,7 +342,7 @@ fn is_potentially_active(main_thread: &mut MainThread<'_>, embed: NodeRef) -> bo
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-embed-element-setup-steps
-fn run_setup_steps(main_thread: &mut MainThread<'_>, embed: NodeRef, generation: u64) {
+fn run_setup_steps(main_thread: &mut MayRunScript<'_>, embed: NodeRef, generation: u64) {
     // NB: Step 1 is done by the task that runs these steps. And since the steps are queued whenever the element may
     //     have become potentially active, they check here that it is, and unload what it shows if it isn't.
     if !is_potentially_active(main_thread, embed) {
@@ -398,7 +409,7 @@ pub(super) fn fetch_stopped(main_thread: &mut MainThread<'_>, embed: NodeRef, ge
 ///
 /// The response must be a live Fetch::Infrastructure::ResponseView.
 pub unsafe fn process_response(cx: impl OnMainThread, embed: &NodeCell, generation: u64, response: &EmbedResponse) {
-    let (mut main_thread, embed) = main_thread_and_node(cx, embed);
+    let (mut main_thread, embed) = may_run_script_and_node(cx, embed);
     let main_thread = &mut main_thread;
     let core = embed_core(&embed);
 
@@ -486,7 +497,7 @@ pub unsafe fn process_response(cx: impl OnMainThread, embed: &NodeCell, generati
     update_representation(main_thread, embed);
 }
 
-fn handle_network_error(main_thread: &mut MainThread<'_>, embed: NodeRef) {
+fn handle_network_error(main_thread: &mut MayRunScript<'_>, embed: NodeRef) {
     // AD-HOC: The spec leaves whatever a previous src loaded in place. Instead, display no plugin, as nothing loaded.
     stop_loading(main_thread, embed);
     fire_an_event(main_thread, embed, LOAD, 0);
@@ -509,7 +520,7 @@ fn determine_the_type_of_content(
         .or_else(|| response.content_type.clone())
 }
 
-fn show_image(main_thread: &mut MainThread<'_>, embed: NodeRef, response: &EmbedResponse, generation: u64) {
+fn show_image(main_thread: &mut MayRunScript<'_>, embed: NodeRef, response: &EmbedResponse, generation: u64) {
     let create_request = image_hooks::hooks(main_thread)
         .shared_resource_requests
         .create_from_embed_response;
@@ -527,7 +538,7 @@ fn show_image(main_thread: &mut MainThread<'_>, embed: NodeRef, response: &Embed
 }
 
 pub(crate) fn image_fetch_ended(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     embed: NodeRef,
     generation: u64,
     fetch_end: ImageElementFetchEnd,

@@ -21,7 +21,8 @@ use libgc_api::Trace;
 use libmediaclient_rust::media_statistics::{MediaStatisticsRow, MediaStatisticsSection};
 
 use crate::css::property_metadata::property_id;
-use crate::dom::bindings::{OnMainThread, main_thread_and_node};
+use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::{OnMainThread, may_run_script_and_node};
 use crate::dom::cssom_view::bounding_client_rect_of;
 use crate::dom::dispatch::{ListenerSteps, hooks as event_hooks, listen_for_events};
 use crate::dom::element::{set_class, set_inline_style_property};
@@ -53,8 +54,10 @@ use crate::html::window_hooks::request_animation_frame;
 use crate::page;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Copies `text`, the statistics of `element`, to the clipboard. They are not the page's to read back, so the copy
     /// is not attributed to it.
     fn web_html_media_element_copy_statistics(element: RawNodeRef, text: ak::Span<'_, u8>);
@@ -199,7 +202,7 @@ fn shows_statistics(host: NodeRef) -> bool {
 }
 
 /// Creates, updates or removes the controls of `host`, as it now needs.
-pub(super) fn update(main_thread: &mut MainThread<'_>, host: NodeRef) {
+pub(super) fn update(main_thread: &mut MayRunScript<'_>, host: NodeRef) {
     // The controls also show the Picture-in-Picture placeholder and the statistics overlay, so they exist while any of
     // them is shown.
     if !should_expose_user_interface(main_thread, host)
@@ -216,13 +219,13 @@ pub(super) fn update(main_thread: &mut MainThread<'_>, host: NodeRef) {
 }
 
 /// Makes the controls of `host`, if it has some, anew, as they are for another media element from now on.
-pub(super) fn media_element_changed(main_thread: &mut MainThread<'_>, host: NodeRef) {
+pub(super) fn media_element_changed(main_thread: &mut MayRunScript<'_>, host: NodeRef) {
     if remove_controls(main_thread, host) {
         update(main_thread, host);
     }
 }
 
-fn remove_controls(main_thread: &mut MainThread<'_>, host: NodeRef) -> bool {
+fn remove_controls(main_thread: &mut MayRunScript<'_>, host: NodeRef) -> bool {
     let Some(controls) = controls_of(host) else {
         return false;
     };
@@ -235,7 +238,7 @@ fn remove_controls(main_thread: &mut MainThread<'_>, host: NodeRef) -> bool {
     true
 }
 
-fn create_controls(main_thread: &mut MainThread<'_>, host: NodeRef) {
+fn create_controls(main_thread: &mut MayRunScript<'_>, host: NodeRef) {
     let is_video = host.class_id() == NodeClassId::HTMLVideoElement;
     let shadow_root = create_user_agent_shadow_root(main_thread, host, false);
 
@@ -277,7 +280,7 @@ fn create_controls(main_thread: &mut MainThread<'_>, host: NodeRef) {
 
 /// Has the controls that play the media of `media_element` follow an event of the type `event_type`, the raw word of an
 /// interned string, that is fired at it.
-pub(super) fn follow_media_event(main_thread: &mut MainThread<'_>, media_element: NodeRef, event_type: usize) {
+pub(super) fn follow_media_event(main_thread: &mut MayRunScript<'_>, media_element: NodeRef, event_type: usize) {
     for_each_controls_of_media(media_element, |controls| match event_type {
         ak::fly_string_raw!("play") | ak::fly_string_raw!("pause") => {
             controls.update_play_pause_icon(main_thread);
@@ -322,19 +325,19 @@ pub(super) fn follow_media_event(main_thread: &mut MainThread<'_>, media_element
 }
 
 // No event announces a change of the seekable ranges alone.
-pub(super) fn seekable_ranges_changed(main_thread: &mut MainThread<'_>, media_element: NodeRef) {
+pub(super) fn seekable_ranges_changed(main_thread: &mut MayRunScript<'_>, media_element: NodeRef) {
     for_each_controls_of_media(media_element, |controls| controls.update_timeline(main_thread));
 }
 
 /// Follows a change of what the volume controls of `media_element` show that no event of the element announces: its
 /// audio tracks, or its muted content attribute while the muted state is "default".
-pub(crate) fn volume_state_changed(main_thread: &mut MainThread<'_>, media_element: NodeRef) {
+pub(crate) fn volume_state_changed(main_thread: &mut MayRunScript<'_>, media_element: NodeRef) {
     for_each_controls_of_media(media_element, |controls| {
         controls.update_volume_and_mute_indicator(main_thread);
     });
 }
 
-pub(crate) fn fullscreen_flag_changed(main_thread: &mut MainThread<'_>, host: NodeRef) {
+pub(crate) fn fullscreen_flag_changed(main_thread: &mut MayRunScript<'_>, host: NodeRef) {
     if let Some(controls) = controls_of(host) {
         controls.update_fullscreen_icon(main_thread);
     }
@@ -347,7 +350,7 @@ pub(super) fn update_debug_info_reports(main_thread: &mut MainThread<'_>, media_
     media::report_playback_debug_info(main_thread, media_element, reports);
 }
 
-pub(super) fn debug_info_reported(main_thread: &mut MainThread<'_>, media_element: NodeRef) {
+pub(super) fn debug_info_reported(main_thread: &mut MayRunScript<'_>, media_element: NodeRef) {
     let mut is_shown = false;
     for_each_controls_of_media(media_element, |controls| {
         is_shown |= shows_statistics(controls.host);
@@ -370,19 +373,19 @@ fn digital_time(time: i64, minute_digits: usize) -> String {
 }
 
 /// Where `viewport_x` is along `element`, from 0 to 1.
-fn progress_along_element(main_thread: &mut MainThread<'_>, element: NodeRef, viewport_x: f64) -> Option<f64> {
+fn progress_along_element(main_thread: &mut MayRunScript<'_>, element: NodeRef, viewport_x: f64) -> Option<f64> {
     let rect = bounding_client_rect_of(main_thread, element);
     let (left, width) = (rect.x.to_double(), rect.width.to_double());
     (width > 0.0).then(|| ((viewport_x - left) / width).clamp(0.0, 1.0))
 }
 
-fn set_length_percentage(main_thread: &mut MainThread<'_>, element: NodeRef, property: u16, fraction: f64) {
+fn set_length_percentage(main_thread: &mut MayRunScript<'_>, element: NodeRef, property: u16, fraction: f64) {
     let value = Utf16String::from_utf8(&format!("{}%", format_f64(fraction * 100.0)));
     set_inline_style_property(main_thread, element, property, Some(&value));
 }
 
 /// A new div element with the class `class`, as the last child of `parent`.
-fn append_div(main_thread: &mut MainThread<'_>, parent: NodeRef, class: &str) -> NodeRef {
+fn append_div(main_thread: &mut MayRunScript<'_>, parent: NodeRef, class: &str) -> NodeRef {
     let element = create_html_element(main_thread, parent.document(), CreatedElementName::Div);
     set_class(main_thread, element, &Utf16FlyString::from_utf8(class), true);
     append(main_thread, parent, element);
@@ -401,7 +404,7 @@ impl Controls {
         self.host != self.media_element
     }
 
-    fn update_visibility(&self, main_thread: &mut MainThread<'_>) {
+    fn update_visibility(&self, main_thread: &mut MayRunScript<'_>) {
         let hidden = !should_expose_user_interface(main_thread, self.host);
         let container = self.state.parts.container();
         set_class(
@@ -481,7 +484,7 @@ impl Controls {
     }
 
     /// Handles a press of the key numbered `key`. Answers whether it does something.
-    fn handle_keydown(&self, main_thread: &mut MainThread<'_>, key: u32) -> bool {
+    fn handle_keydown(&self, main_thread: &mut MayRunScript<'_>, key: u32) -> bool {
         const ARROW_TIME_STEP: f64 = 5.0;
         const ARROW_VOLUME_STEP: f64 = 0.1;
 
@@ -547,7 +550,7 @@ impl Controls {
 
     fn start_slider_drag(
         &self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         pressed_node: NodeRef,
         viewport_x: f64,
     ) -> Option<NodeRef> {
@@ -572,7 +575,7 @@ impl Controls {
         Some(self.slider_element(slider))
     }
 
-    fn continue_slider_drag(&self, main_thread: &mut MainThread<'_>, viewport_x: f64) {
+    fn continue_slider_drag(&self, main_thread: &mut MayRunScript<'_>, viewport_x: f64) {
         match self.state.dragged_slider.get() {
             Some(Slider::Timeline) if self.state.scrubbing_timeline.get() != Scrubbing::No => {
                 self.scrub_timeline_to(main_thread, viewport_x);
@@ -586,7 +589,7 @@ impl Controls {
         }
     }
 
-    fn end_slider_drag(&self, main_thread: &mut MainThread<'_>) {
+    fn end_slider_drag(&self, main_thread: &mut MayRunScript<'_>) {
         if self.state.dragged_slider.take().is_none() {
             return;
         }
@@ -608,7 +611,7 @@ impl Controls {
         self.show(main_thread);
     }
 
-    fn toggle_playback(&self, main_thread: &mut MainThread<'_>) {
+    fn toggle_playback(&self, main_thread: &mut MayRunScript<'_>) {
         if self.state.scrubbing_timeline.get() != Scrubbing::No {
             return;
         }
@@ -620,14 +623,14 @@ impl Controls {
         self.show(main_thread);
     }
 
-    fn set_current_time(&self, main_thread: &mut MainThread<'_>, time: f64) {
+    fn set_current_time(&self, main_thread: &mut MayRunScript<'_>, time: f64) {
         media::seek_from_media_controls(main_thread, self.media_element, time);
         self.update_timeline(main_thread);
         self.update_timestamp(main_thread);
         self.show(main_thread);
     }
 
-    fn scrub_timeline_to(&self, main_thread: &mut MainThread<'_>, viewport_x: f64) {
+    fn scrub_timeline_to(&self, main_thread: &mut MayRunScript<'_>, viewport_x: f64) {
         let Some(range) = self.timeline_range(main_thread) else {
             return;
         };
@@ -644,7 +647,7 @@ impl Controls {
         self.set_timestamp(main_thread, time.round_ties_even() as i64);
     }
 
-    fn submit_pending_scrub_seek(&self, main_thread: &mut MainThread<'_>) {
+    fn submit_pending_scrub_seek(&self, main_thread: &mut MayRunScript<'_>) {
         const PREEMPTION_TIMEOUT_MS: i64 = 500;
 
         let Some(time) = self.state.pending_scrub_seek_time.take() else {
@@ -664,18 +667,18 @@ impl Controls {
         self.set_current_time(main_thread, time);
     }
 
-    fn set_volume(&self, main_thread: &mut MainThread<'_>, volume: f64) {
+    fn set_volume(&self, main_thread: &mut MayRunScript<'_>, volume: f64) {
         set_volume(main_thread, self.media_element, volume.clamp(0.0, 1.0));
         set_muted(main_thread, self.media_element, false);
         self.show(main_thread);
     }
 
-    fn toggle_mute(&self, main_thread: &mut MainThread<'_>) {
+    fn toggle_mute(&self, main_thread: &mut MayRunScript<'_>) {
         let muted = media_core(&self.media_element).has(MEDIA_MUTED);
         set_muted(main_thread, self.media_element, !muted);
     }
 
-    fn update_play_pause_icon(&self, main_thread: &mut MainThread<'_>) {
+    fn update_play_pause_icon(&self, main_thread: &mut MayRunScript<'_>) {
         let playing = match self.state.scrubbing_timeline.get() {
             Scrubbing::No => !media_core(&self.media_element).paused(),
             scrubbing => scrubbing == Scrubbing::WhilePlaying,
@@ -694,7 +697,7 @@ impl Controls {
         (start.is_finite() && end.is_finite() && range.span() > 0.0).then_some(range)
     }
 
-    fn update_timeline(&self, main_thread: &mut MainThread<'_>) {
+    fn update_timeline(&self, main_thread: &mut MayRunScript<'_>) {
         if !self.timeline_is_shown(main_thread) {
             return;
         }
@@ -740,7 +743,7 @@ impl Controls {
         self.state.buffered_ranges.replace(buffered_ranges);
     }
 
-    fn set_timeline_progress(&self, main_thread: &mut MainThread<'_>, progress: f64) {
+    fn set_timeline_progress(&self, main_thread: &mut MayRunScript<'_>, progress: f64) {
         if self.state.last_timeline_progress.replace(progress) != progress {
             set_length_percentage(
                 main_thread,
@@ -788,7 +791,7 @@ impl Controls {
             .replace(is_requested.then(|| WeakNode::new(document)));
     }
 
-    fn update_timestamp(&self, main_thread: &mut MainThread<'_>) {
+    fn update_timestamp(&self, main_thread: &mut MayRunScript<'_>) {
         if !self.timeline_is_shown(main_thread) {
             return;
         }
@@ -799,7 +802,7 @@ impl Controls {
         self.set_timestamp(main_thread, time);
     }
 
-    fn set_timestamp(&self, main_thread: &mut MainThread<'_>, time: i64) {
+    fn set_timestamp(&self, main_thread: &mut MayRunScript<'_>, time: i64) {
         // A NaN duration displays as zero.
         let duration = media_core(&self.media_element).duration.get();
         let duration = (!duration.is_infinite()).then(|| duration.round_ties_even() as i64);
@@ -831,7 +834,7 @@ impl Controls {
         replace_all_text(main_thread, timestamp_element, &Utf16String::from_utf8(&timestamp));
     }
 
-    fn update_volume_and_mute_indicator(&self, main_thread: &mut MainThread<'_>) {
+    fn update_volume_and_mute_indicator(&self, main_thread: &mut MayRunScript<'_>) {
         let parts = &self.state.parts;
         let core = media_core(&self.media_element);
         let volume = core.volume.get();
@@ -856,7 +859,7 @@ impl Controls {
         set_class(main_thread, parts.volume_area(), &ak::fly_string!("hidden"), !has_audio);
     }
 
-    fn update_fullscreen_icon(&self, main_thread: &mut MainThread<'_>) {
+    fn update_fullscreen_icon(&self, main_thread: &mut MayRunScript<'_>) {
         if let Some(icon) = self.state.parts.fullscreen_icon() {
             set_class(
                 main_thread,
@@ -867,7 +870,7 @@ impl Controls {
         }
     }
 
-    fn update_placeholder_visibility(&self, main_thread: &mut MainThread<'_>) {
+    fn update_placeholder_visibility(&self, main_thread: &mut MayRunScript<'_>) {
         if let Some(placeholder) = self.state.parts.placeholder_circle() {
             let display: &[u8] = if self.should_show_placeholder(main_thread) {
                 b"flex"
@@ -886,7 +889,7 @@ impl Controls {
                 != VideoRepresentation::VideoFrame
     }
 
-    fn show(&self, main_thread: &mut MainThread<'_>) {
+    fn show(&self, main_thread: &mut MayRunScript<'_>) {
         const HOVER_TIMEOUT_MS: i64 = 1000;
 
         self.set_control_bar_visibility(main_thread, true);
@@ -903,7 +906,7 @@ impl Controls {
             .restart();
     }
 
-    fn hide(&self, main_thread: &mut MainThread<'_>) {
+    fn hide(&self, main_thread: &mut MayRunScript<'_>) {
         if self.state.dragged_slider.get().is_some()
             || self.state.hovering_controls.get()
             || self.state.picture_in_picture_window_controls_in_use.get()
@@ -918,7 +921,7 @@ impl Controls {
         self.set_control_bar_visibility(main_thread, false);
     }
 
-    fn set_control_bar_visibility(&self, main_thread: &mut MainThread<'_>, shown: bool) {
+    fn set_control_bar_visibility(&self, main_thread: &mut MayRunScript<'_>, shown: bool) {
         if self.state.control_bar_is_shown.replace(shown) == shown {
             return;
         }
@@ -946,7 +949,7 @@ impl Controls {
         }
     }
 
-    fn update_statistics_visibility(&self, main_thread: &mut MainThread<'_>) {
+    fn update_statistics_visibility(&self, main_thread: &mut MayRunScript<'_>) {
         let shown = shows_statistics(self.host);
         set_class(
             main_thread,
@@ -983,7 +986,7 @@ impl Controls {
                 .any(|(node, _)| self.is_in_statistics(node))
     }
 
-    fn refresh_statistics(&self, main_thread: &mut MainThread<'_>) {
+    fn refresh_statistics(&self, main_thread: &mut MayRunScript<'_>) {
         let Some(content) = self.state.parts.statistics_content() else {
             return;
         };
@@ -1018,11 +1021,11 @@ impl Controls {
             return;
         }
 
-        fn append_text(main_thread: &mut MainThread<'_>, parent: NodeRef, class: &str, text: &str) {
+        fn append_text(main_thread: &mut MayRunScript<'_>, parent: NodeRef, class: &str, text: &str) {
             let element = append_div(main_thread, parent, class);
             replace_all_text(main_thread, element, &Utf16String::from_utf8(text));
         }
-        fn append_rows(main_thread: &mut MainThread<'_>, parent: NodeRef, rows: &[MediaStatisticsRow]) {
+        fn append_rows(main_thread: &mut MayRunScript<'_>, parent: NodeRef, rows: &[MediaStatisticsRow]) {
             for row in rows {
                 let element = append_div(main_thread, parent, "statistics-row");
                 append_text(main_thread, element, "statistics-label", &row.label);
@@ -1045,7 +1048,7 @@ impl Controls {
 }
 
 /// Handles an event of the user at a control of `host`, or at `host` itself.
-fn handle_event(main_thread: &mut MainThread<'_>, host: NodeRef, event: EventRef) {
+fn handle_event(main_thread: &mut MayRunScript<'_>, host: NodeRef, event: EventRef) {
     let Some(controls) = controls_of(host) else {
         return;
     };
@@ -1071,7 +1074,7 @@ fn handle_event(main_thread: &mut MainThread<'_>, host: NodeRef, event: EventRef
             } else if Some(target) == parts.exit_picture_in_picture_button() {
                 // The placeholder of a video playing in Picture-in-Picture brings it back to the page.
                 if is_picture_in_picture_element(host) {
-                    (page::hooks().exit_picture_in_picture)(host.document().cell());
+                    (page::hooks().exit_picture_in_picture.get(main_thread))(host.document().cell());
                 }
             } else if Some(target) == parts.statistics_copy_button() {
                 let text = media_statistics::as_text(&controls.state.statistics.borrow());
@@ -1099,7 +1102,7 @@ fn handle_event(main_thread: &mut MainThread<'_>, host: NodeRef, event: EventRef
     event.set_the_canceled_flag();
 }
 
-pub(crate) fn set_showing_statistics(main_thread: &mut MainThread<'_>, host: NodeRef, shows: bool) {
+pub(crate) fn set_showing_statistics(main_thread: &mut MayRunScript<'_>, host: NodeRef, shows: bool) {
     if shows_statistics(host) != shows {
         media_core(&host).set(MEDIA_SHOWS_STATISTICS, shows);
         update(main_thread, host);
@@ -1109,7 +1112,7 @@ pub(crate) fn set_showing_statistics(main_thread: &mut MainThread<'_>, host: Nod
 /// Notes whether the user uses the browser's controls over the Picture-in-Picture window that shows `document`.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_set_picture_in_picture_window_controls_in_use(document: EntryNode<'_>, in_use: bool) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     // NB: The document of the window holds one player.
     let player_controls = document
         .descendants()
@@ -1222,7 +1225,7 @@ pub struct DraggedSlider {
 
 /// Starts to drag the slider of media controls that `pressed_node` is in, if it is in one, to `viewport_x`.
 pub fn start_slider_drag(cx: impl OnMainThread, pressed_node: &NodeCell, viewport_x: f64) -> Option<DraggedSlider> {
-    let (mut main_thread, node) = main_thread_and_node(cx, pressed_node);
+    let (mut main_thread, node) = may_run_script_and_node(cx, pressed_node);
     let host = media_element_with_controls_around(node)?;
     let slider = controls_of(host)?.start_slider_drag(&mut main_thread, node, viewport_x)?;
     Some(DraggedSlider {
@@ -1233,7 +1236,7 @@ pub fn start_slider_drag(cx: impl OnMainThread, pressed_node: &NodeCell, viewpor
 
 /// Goes on with the drag of a slider of the media controls of `host`, if one is dragged, to `viewport_x`.
 pub fn continue_slider_drag(cx: impl OnMainThread, host: &NodeCell, viewport_x: f64) {
-    let (mut main_thread, host) = main_thread_and_node(cx, host);
+    let (mut main_thread, host) = may_run_script_and_node(cx, host);
     if let Some(controls) = controls_of(host) {
         controls.continue_slider_drag(&mut main_thread, viewport_x);
     }
@@ -1241,7 +1244,7 @@ pub fn continue_slider_drag(cx: impl OnMainThread, host: &NodeCell, viewport_x: 
 
 /// Ends the drag of a slider of the media controls of `host`, if one is dragged, which leaves the slider where it is.
 pub fn end_slider_drag(cx: impl OnMainThread, host: &NodeCell) {
-    let (mut main_thread, host) = main_thread_and_node(cx, host);
+    let (mut main_thread, host) = may_run_script_and_node(cx, host);
     if let Some(controls) = controls_of(host) {
         controls.end_slider_drag(&mut main_thread);
     }

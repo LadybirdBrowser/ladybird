@@ -13,6 +13,7 @@
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::ScriptHook;
 
 use libjs_rust::api::{
     AgentRecord, EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc, JobCallback, Object,
@@ -24,6 +25,7 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::realm_data::{host_realm_may_see_frames_of_realm, realm_data};
+use crate::bindings::world::on_main_thread;
 use crate::dom::mutation_observer::notify_mutation_observers;
 use crate::html::async_wait_hooks::install_async_wait_hooks;
 use crate::html::diagnostic_hooks::install_diagnostic_hooks;
@@ -176,10 +178,12 @@ pub(crate) fn did_reject_promise_without_handler(vm: &Vm) {
 }
 
 /// Runs the steps in the decoded SVG document if there is one, as a task with that document does.
-pub(crate) fn run_in_decoded_svg_document(decoded_svg_document: Option<&CppCell>, steps: impl FnOnce()) {
+pub(crate) fn run_in_decoded_svg_document(vm: &Vm, decoded_svg_document: Option<&CppCell>, steps: impl FnOnce()) {
     match decoded_svg_document {
         // SAFETY: The document is live.
-        Some(document) => unsafe { libweb_rust::run_in_decoded_svg_document(document.non_null(), steps) },
+        Some(document) => unsafe {
+            libweb_rust::run_in_decoded_svg_document(on_main_thread(vm), document.non_null(), steps);
+        },
         None => steps(),
     }
 }
@@ -234,10 +238,10 @@ pub(crate) fn queue_microtask(vm: &Vm, global_realm: Gc<Realm>, callback: Callba
 fn run_microtask(vm: &Vm, microtask: Microtask) {
     match microtask {
         Microtask::PromiseJob(job) => {
-            run_in_decoded_svg_document(job.decoded_svg_document.as_ref(), || run_promise_job(vm, &job));
+            run_in_decoded_svg_document(vm, job.decoded_svg_document.as_ref(), || run_promise_job(vm, &job));
         }
         Microtask::Callback(microtask) => {
-            run_in_decoded_svg_document(microtask.decoded_svg_document.as_ref(), || {
+            run_in_decoded_svg_document(vm, microtask.decoded_svg_document.as_ref(), || {
                 microtask.callback.invoke_and_report(vm, (), ());
             });
         }
@@ -668,14 +672,14 @@ pub extern "C" fn web_html_queue_a_microtask(
 }
 
 pub(crate) const HOOKS: MicrotaskHooks = MicrotaskHooks {
-    perform_a_checkpoint: || perform_a_microtask_checkpoint(Vm::of_this_thread()),
-    perform_a_checkpoint_if_no_script_runs: || {
+    perform_a_checkpoint: ScriptHook::new(|| perform_a_microtask_checkpoint(Vm::of_this_thread())),
+    perform_a_checkpoint_if_no_script_runs: ScriptHook::new(|| {
         let vm = Vm::of_this_thread();
         if vm.execution_context_stack_size() == 0 {
             perform_a_microtask_checkpoint(vm);
         }
-    },
-    perform_a_checkpoint_outside_of_script: || {
+    }),
+    perform_a_checkpoint_outside_of_script: ScriptHook::new(|| {
         let vm = Vm::of_this_thread();
         // OPTIMIZATION: Mostly, there is nothing to run.
         if agent_data(vm)
@@ -691,7 +695,7 @@ pub(crate) const HOOKS: MicrotaskHooks = MicrotaskHooks {
         vm.clear_execution_context_stack();
         perform_a_microtask_checkpoint(vm);
         vm.restore_execution_context_stack();
-    },
+    }),
     defer_checkpoints: || with_checkpoint_state(|state| enter(&state.microtask_checkpoint_deferrals)),
     resume_checkpoints: || with_checkpoint_state(|state| leave(&state.microtask_checkpoint_deferrals)),
     forbid_script: || with_checkpoint_state(|state| enter(&state.script_forbidden_depth)),

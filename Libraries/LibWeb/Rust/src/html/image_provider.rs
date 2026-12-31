@@ -42,6 +42,7 @@ use crate::painting::host::FfiNaturalSize;
 use crate::painting::image_content::ImageContent;
 use crate::painting::paint_changes::queue_shown_image_paint_facts;
 use crate::render_state::{BegunRead, DocumentHost};
+use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
 use crate::svg::svg_svg_element::active_view_box;
 use crate::svg::{svg_fe_image_element, svg_image_element};
@@ -213,17 +214,20 @@ pub(crate) fn shared_resource_request_for_url(
 /// Fetches the image of `request` for `element`, which keeps it alive, unless something has already. Once the fetch
 /// ends, or right away if it has, image_fetch_ended() tells the element with `fetch_id`.
 pub(crate) fn fetch_image(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     request: SharedResourceRequestRef,
     fetch_id: u64,
 ) {
-    (image_hooks::hooks(main_thread).shared_resource_requests.fetch_image)(element.cell(), request, fetch_id);
+    (image_hooks::hooks(main_thread)
+        .shared_resource_requests
+        .fetch_image
+        .get(main_thread))(element.cell(), request, fetch_id);
 }
 
 /// Runs the steps of `element` for the end of the fetch `fetch_id` of an image, see fetch_image().
 pub fn image_fetch_ended(cx: impl OnMainThread, element: &NodeCell, fetch_id: u64, fetch_end: ImageElementFetchEnd) {
-    let (mut main_thread, element) = bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = bindings::may_run_script_and_node(cx, element);
     let main_thread = &mut main_thread;
     match element.class_id() {
         NodeClassId::HTMLInputElement => image_button::image_fetch_ended(main_thread, element, fetch_end),

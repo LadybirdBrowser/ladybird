@@ -27,7 +27,7 @@ use crate::html::custom_element_registry::is_a_global_custom_element_registry;
 use crate::html::custom_element_registry::is_value;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::template::template_contents;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 const MATHML_NAMESPACE: &str = "http://www.w3.org/1998/Math/MathML";
 const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
@@ -127,7 +127,7 @@ enum Remaining {
 
 /// The state of the HTML fragment serialization algorithm.
 struct Serializer<'a, 'm> {
-    main_thread: &'a mut MainThread<'m>,
+    main_thread: &'a mut MayRunScript<'m>,
     /// serializableShadowRoots.
     serializable_shadow_roots: bool,
     /// shadowRoots.
@@ -475,7 +475,7 @@ impl Serializer<'_, '_> {
 /// The HTML fragment serialization of `node`, given false and no shadow roots, as the fragment serializing algorithm
 /// steps take it for a node of an HTML document.
 /// https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-serialisation-algorithm
-pub(crate) fn html_fragment_serialization(main_thread: &mut MainThread<'_>, node: NodeRef) -> Vec<u16> {
+pub(crate) fn html_fragment_serialization(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> Vec<u16> {
     let mut markup = Vec::new();
     let mut serializer = Serializer {
         main_thread,
@@ -493,7 +493,7 @@ pub(crate) fn html_fragment_serialization(main_thread: &mut MainThread<'_>, node
 /// serialization of the element `node` itself, which outerHTML returns.
 /// https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-serialisation-algorithm
 pub(crate) fn html_fragment_serialization_given(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     serializable_shadow_roots: bool,
     shadow_roots: &[RawNodeRef],

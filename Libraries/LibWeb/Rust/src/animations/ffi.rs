@@ -50,6 +50,7 @@ use crate::css::transition::{
 use crate::dom::element_tree_positions::compare_elements_in_tree_order_for_composite_order;
 use crate::dom::node_ref::NodeRef;
 use crate::render_state::{ArenaChange, DocumentHost};
+use crate::stage::MayRunScript;
 use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
 use smallvec::SmallVec;
 use std::cmp::Ordering;
@@ -73,8 +74,12 @@ fn pseudo_element_serialization(pseudo_element: Option<u8>) -> RetainedUtf16FlyS
 
 /// Runs `procedure`, which does not throw, on `animation` and then performs what it asked for, in order, holding no
 /// borrow of any record.
-pub(crate) fn run_procedure(animation: &AnimationHandle, procedure: impl FnOnce(&mut Procedures<'_>)) {
-    run_procedure_on(animation, |procedures| {
+pub(crate) fn run_procedure(
+    main_thread: &mut MayRunScript<'_>,
+    animation: &AnimationHandle,
+    procedure: impl FnOnce(&mut Procedures<'_>),
+) {
+    run_procedure_on(main_thread, animation, |procedures| {
         procedure(procedures);
         Ok(())
     })
@@ -83,11 +88,12 @@ pub(crate) fn run_procedure(animation: &AnimationHandle, procedure: impl FnOnce(
 
 /// Runs `procedure` on `animation` and then performs what it asked for, in order, holding no borrow of any record.
 pub(crate) fn run_procedure_on(
+    main_thread: &mut MayRunScript<'_>,
     animation: &AnimationHandle,
     procedure: impl FnOnce(&mut Procedures<'_>) -> Result<(), AnimationError>,
 ) -> Result<(), AnimationError> {
     let ((), effects) = procedures::run(animation, procedure)?;
-    perform_host_effects(effects);
+    perform_host_effects(main_thread, effects);
     Ok(())
 }
 
@@ -160,7 +166,11 @@ pub struct TransitionDescription {
 }
 
 /// https://www.w3.org/TR/web-animations-1/#remove-replaced-animations
-pub(super) fn remove_replaced_animations(document: NodeRef, roots: AnimationRoots<'_>) {
+pub(super) fn remove_replaced_animations(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    roots: AnimationRoots<'_>,
+) {
     // SAFETY: The document is live, and the borrow ends here.
     let timelines = unsafe { &*animations_of(document) }.timelines.clone();
     let effects = procedures::remove_replaced_animations(
@@ -172,7 +182,7 @@ pub(super) fn remove_replaced_animations(document: NodeRef, roots: AnimationRoot
     for (animation, _) in effects.iter() {
         roots.keep_alive(animation);
     }
-    perform_host_effects(effects);
+    perform_host_effects(main_thread, effects);
 }
 
 /// Applies the timing, attachment range, easing, composite operation and play state the style computation computed in
@@ -182,6 +192,7 @@ pub(super) fn remove_replaced_animations(document: NodeRef, roots: AnimationRoot
 /// # Safety
 /// The values `definition` names must be null or live style values.
 unsafe fn apply_css_animation_properties(
+    main_thread: &mut MayRunScript<'_>,
     animation: &AnimationHandle,
     definition: &crate::css::style_compute::FfiComputedAnimation,
 ) {
@@ -224,7 +235,9 @@ unsafe fn apply_css_animation_properties(
         )
     };
     if animation.borrow_mut().set_range([start, end]) {
-        run_procedure(animation, |procedures| procedures.attachment_range_changed());
+        run_procedure(main_thread, animation, |procedures| {
+            procedures.attachment_range_changed();
+        });
     }
 
     let effect = animation
@@ -281,7 +294,7 @@ unsafe fn apply_css_animation_properties(
 
     // NB: The style changed the timing of the associated effect, and its composite operation, which invalidates the
     //     style it produces.
-    run_procedure(animation, |procedures| {
+    run_procedure(main_thread, animation, |procedures| {
         procedures.update_finished_state(DidSeek::No, SynchronouslyNotify::No, Invalidate::Yes, None);
     });
 
@@ -293,10 +306,10 @@ unsafe fn apply_css_animation_properties(
         // NB: Neither procedure throws for a CSS animation, which has an associated effect.
         let result = match definition.play_state {
             CSS_ANIMATION_PLAY_STATE_RUNNING if play_state != AnimationPlayState::Running => {
-                run_procedure_on(animation, |procedures| procedures.play_from_css())
+                run_procedure_on(main_thread, animation, |procedures| procedures.play_from_css())
             }
             CSS_ANIMATION_PLAY_STATE_PAUSED if play_state != AnimationPlayState::Paused => {
-                run_procedure_on(animation, |procedures| procedures.pause_from_css())
+                run_procedure_on(main_thread, animation, |procedures| procedures.pause_from_css())
             }
             _ => Ok(()),
         };
@@ -344,6 +357,7 @@ unsafe fn set_effect_keyframes(effect: &EffectHandle, keyframes: *const c_void) 
 /// # Safety
 /// The definition must name a live CSS string, and the call must be made on the main thread.
 unsafe fn named_timeline_of(
+    main_thread: &mut MayRunScript<'_>,
     definition: &crate::css::style_compute::FfiComputedAnimation,
     owner: OwningElement,
     application: &CssAnimationApplication<'_>,
@@ -354,6 +368,7 @@ unsafe fn named_timeline_of(
     // SAFETY: Guaranteed by the caller.
     unsafe {
         super::named_timelines::target_timeline(
+            main_thread,
             owner,
             &name,
             application.timeline_declarations_generation,
@@ -412,6 +427,7 @@ pub(crate) unsafe fn retained_view_inset(inset: &crate::css::style_compute::FfiV
 /// # Safety
 /// The values `definition` names must be null or live.
 unsafe fn should_update_timeline(
+    main_thread: &mut MayRunScript<'_>,
     animation: &AnimationHandle,
     definition: &crate::css::style_compute::FfiComputedAnimation,
     owner: OwningElement,
@@ -430,7 +446,9 @@ unsafe fn should_update_timeline(
             return !same(Some(default_document_timeline(element_node_document(owner.element))));
         }
         // SAFETY: Guaranteed by the caller.
-        FfiAnimationTimelineKind::Named => return !same(unsafe { named_timeline_of(definition, owner, application) }),
+        FfiAnimationTimelineKind::Named => {
+            return !same(unsafe { named_timeline_of(main_thread, definition, owner, application) });
+        }
         FfiAnimationTimelineKind::View | FfiAnimationTimelineKind::Scroll => {}
     }
     let Some(old_timeline) = old_timeline else {
@@ -486,6 +504,7 @@ unsafe fn should_update_timeline(
 /// # Safety
 /// The values `definition` names must be null or live.
 unsafe fn materialize_timeline(
+    main_thread: &mut MayRunScript<'_>,
     definition: &crate::css::style_compute::FfiComputedAnimation,
     owner: OwningElement,
     application: &CssAnimationApplication<'_>,
@@ -525,7 +544,7 @@ unsafe fn materialize_timeline(
             ),
         )),
         // SAFETY: Guaranteed by the caller.
-        FfiAnimationTimelineKind::Named => unsafe { named_timeline_of(definition, owner, application) },
+        FfiAnimationTimelineKind::Named => unsafe { named_timeline_of(main_thread, definition, owner, application) },
     }
 }
 
@@ -537,6 +556,7 @@ pub(crate) const SCROLLER_NEAREST: u8 = 1;
 /// # Safety
 /// The values `definition` names must be null or live style values.
 unsafe fn apply_css_animation_definition(
+    main_thread: &mut MayRunScript<'_>,
     animation: &AnimationHandle,
     definition: &crate::css::style_compute::FfiComputedAnimation,
     owner: OwningElement,
@@ -573,8 +593,8 @@ unsafe fn apply_css_animation_definition(
             .insert(animation);
     }
     // SAFETY: The definition lives for the call.
-    let update_timeline =
-        !script_set_timeline && unsafe { should_update_timeline(animation, definition, owner, application) };
+    let update_timeline = !script_set_timeline
+        && unsafe { should_update_timeline(main_thread, animation, definition, owner, application) };
 
     // NB: Style feedback can recompute an animation's owning element. Reapplying unchanged properties would invalidate
     //     the effect and turn that feedback into an endless cycle.
@@ -585,13 +605,13 @@ unsafe fn apply_css_animation_definition(
     in_execution_context(animation, || {
         if update_timeline {
             // SAFETY: The definition lives for the call.
-            let timeline = unsafe { materialize_timeline(definition, owner, application) };
-            run_procedure(animation, |procedures| {
+            let timeline = unsafe { materialize_timeline(main_thread, definition, owner, application) };
+            run_procedure(main_thread, animation, |procedures| {
                 procedures.set_timeline(timeline);
             });
         }
         // SAFETY: Guaranteed by the caller.
-        unsafe { apply_css_animation_properties(animation, definition) };
+        unsafe { apply_css_animation_properties(main_thread, animation, definition) };
     });
 }
 
@@ -605,7 +625,9 @@ unsafe fn apply_css_animation_definition(
 /// # Safety
 /// `animations` must be the lists of the element of `owner`, which live for the call and to which nothing holds a
 /// reference, and the values and keyframe sets of `definitions` must be live.
+#[expect(clippy::too_many_arguments, reason = "the token joins the arguments")]
 pub(crate) unsafe fn apply_css_animation_definitions(
+    main_thread: &mut MayRunScript<'_>,
     owner: OwningElement,
     animations: *mut ElementAnimations,
     slot: AnimationOwnerSlot,
@@ -644,7 +666,7 @@ pub(crate) unsafe fn apply_css_animation_definitions(
                     invalidate_associated_effect(&animation);
                 }
                 // SAFETY: Guaranteed by the caller.
-                unsafe { apply_css_animation_definition(&animation, definition, owner, application) };
+                unsafe { apply_css_animation_definition(main_thread, &animation, definition, owner, application) };
             }
             if set_css_animation_name_index(&animation, name_index) {
                 let target = animation
@@ -683,11 +705,11 @@ pub(crate) unsafe fn apply_css_animation_definitions(
             let effect = EffectHandle::new();
             // SAFETY: Guaranteed by the caller.
             unsafe { set_effect_keyframes(&effect, definition.keyframe_set) };
-            run_procedure(&animation, |procedures| {
+            run_procedure(main_thread, &animation, |procedures| {
                 procedures.set_the_associated_effect(Some(&effect), Invalidate::Yes);
             });
             // SAFETY: Guaranteed by the caller.
-            unsafe { apply_css_animation_definition(&animation, definition, owner, application) };
+            unsafe { apply_css_animation_definition(main_thread, &animation, definition, owner, application) };
             set_css_animation_name_index(&animation, name_index);
             // NB: The effect targets the owning pseudo-element, if any, before it is associated with its target.
             effect.borrow_mut().set_pseudo_element(
@@ -696,7 +718,7 @@ pub(crate) unsafe fn apply_css_animation_definitions(
             );
             // NB: The keyframes of a CSS animation read the attributes their rule read, which the style engine noted
             //     as the rule was published.
-            perform_host_effects(procedures::set_effect_target(&effect, Some(owner.element)));
+            perform_host_effects(main_thread, procedures::set_effect_target(&effect, Some(owner.element)));
             invalidate_associated_effect(&animation);
             animation
         };
@@ -711,7 +733,7 @@ pub(crate) unsafe fn apply_css_animation_definitions(
         .zip(&existing_animation_was_claimed)
         .filter(|(_, claimed)| !**claimed)
     {
-        cancel_animation(animation, Invalidate::No);
+        cancel_animation(main_thread, animation, Invalidate::No);
     }
 
     // NB: The animations were created in reverse definition order, so flip it back.
@@ -722,7 +744,7 @@ pub(crate) unsafe fn apply_css_animation_definitions(
 
 /// Has the CSS animations of `document` whose effects skipped per-frame animation ticks take their current phase and
 /// iteration as those they last dispatched events for, once its timelines are updated to now.
-pub(crate) fn prepare_to_observe_css_animation_events(document: NodeRef) {
+pub(crate) fn prepare_to_observe_css_animation_events(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let animations = animations_of(document);
     // SAFETY: The document is live, and the borrow ends before the host performs anything.
     let document = unsafe { &mut *animations };
@@ -752,7 +774,7 @@ pub(crate) fn prepare_to_observe_css_animation_events(document: NodeRef) {
         for (animation, _) in &effects_to_synchronize {
             roots.keep_alive(animation);
         }
-        super::timeline_host::update_timelines_to_now(animations, roots);
+        super::timeline_host::update_timelines_to_now(main_thread, animations, roots);
     });
 
     // OPTIMIZATION: Events which occurred while there were no listeners were intentionally not sampled. Establish
@@ -775,6 +797,7 @@ pub(crate) fn prepare_to_observe_css_animation_events(document: NodeRef) {
 /// timelines its elements declare, whose declarations are at `declarations_generation`, changed since they last did,
 /// and sets it as the animation's timeline where it changed, answering whether that changed the timeline of any.
 pub(super) fn update_named_timelines(
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     declarations_generation: u64,
     roots: AnimationRoots<'_>,
@@ -794,7 +817,7 @@ pub(super) fn update_named_timelines(
     }
     let mut any_timeline_changed = false;
     for animation in &following {
-        if update_named_timeline(animation, declarations_generation, roots) {
+        if update_named_timeline(main_thread, animation, declarations_generation, roots) {
             any_timeline_changed = true;
         }
     }
@@ -803,7 +826,12 @@ pub(super) fn update_named_timelines(
 
 /// Looks the named timeline the CSS animation `animation` follows up again from its owning element, and sets it as the
 /// animation's timeline, answering whether that changed its timeline.
-fn update_named_timeline(animation: &AnimationHandle, declarations_generation: u64, roots: AnimationRoots<'_>) -> bool {
+fn update_named_timeline(
+    main_thread: &mut MayRunScript<'_>,
+    animation: &AnimationHandle,
+    declarations_generation: u64,
+    roots: AnimationRoots<'_>,
+) -> bool {
     let (named_timeline, owner) = {
         let record = animation.borrow();
         let state = record.css_animation();
@@ -818,8 +846,9 @@ fn update_named_timeline(animation: &AnimationHandle, declarations_generation: u
         (state.named_timeline.clone(), owner)
     };
     // SAFETY: The caller runs on the main thread, and the animation keeps its owning element alive.
-    let timeline =
-        unsafe { super::named_timelines::target_timeline(owner, &named_timeline, declarations_generation, roots) };
+    let timeline = unsafe {
+        super::named_timelines::target_timeline(main_thread, owner, &named_timeline, declarations_generation, roots)
+    };
     let current = animation.borrow().timeline().cloned();
     let unchanged = match (&current, &timeline) {
         (Some(current), Some(timeline)) => current.ptr_eq(timeline),
@@ -830,7 +859,7 @@ fn update_named_timeline(animation: &AnimationHandle, declarations_generation: u
         return false;
     }
     in_execution_context(animation, || {
-        run_procedure(animation, |procedures| procedures.set_timeline(timeline));
+        run_procedure(main_thread, animation, |procedures| procedures.set_timeline(timeline));
     });
     true
 }
@@ -892,7 +921,11 @@ pub(crate) struct TransitionStart {
 ///
 /// # Safety
 /// `start` must name live host objects, style values and raw fly strings.
-unsafe fn start_a_provisional_transition(start: TransitionStart, timeline: Option<TimelineHandle>) -> AnimationHandle {
+unsafe fn start_a_provisional_transition(
+    main_thread: &mut MayRunScript<'_>,
+    start: TransitionStart,
+    timeline: Option<TimelineHandle>,
+) -> AnimationHandle {
     let description = &start.transition;
     // SAFETY: Guaranteed by the caller.
     let state = unsafe {
@@ -928,7 +961,10 @@ unsafe fn start_a_provisional_transition(start: TransitionStart, timeline: Optio
     //     transition twice. The record keeps the effect the transition is started with. The values of a transition are
     //     computed values, which read no attributes.
     let effect = EffectHandle::new();
-    perform_host_effects(procedures::set_effect_target(&effect, Some(start.owner.element)));
+    perform_host_effects(
+        main_thread,
+        procedures::set_effect_target(&effect, Some(start.owner.element)),
+    );
     // SAFETY: Guaranteed by the caller.
     unsafe {
         let mut effect = effect.borrow_mut();
@@ -959,7 +995,7 @@ unsafe fn start_a_provisional_transition(start: TransitionStart, timeline: Optio
         timing_function: CompactEasing::of(easing),
         timing_function_serialization: RetainedUtf16FlyString::from_utf16(&serialization.to_utf16()),
     };
-    run_procedure(&transition, |procedures| {
+    run_procedure(main_thread, &transition, |procedures| {
         procedures.set_timeline(timeline);
         procedures.start_a_provisional_transition(&effect, timing);
     });
@@ -967,8 +1003,8 @@ unsafe fn start_a_provisional_transition(start: TransitionStart, timeline: Optio
 }
 
 /// Discards the CSS transition `animation`, which was started provisionally, setting its timeline to none.
-fn discard_provisional_transition(animation: &AnimationHandle) {
-    run_procedure(animation, |procedures| {
+fn discard_provisional_transition(main_thread: &mut MayRunScript<'_>, animation: &AnimationHandle) {
+    run_procedure(main_thread, animation, |procedures| {
         procedures.set_timeline(None);
     });
     procedures::run(animation, |procedures| {
@@ -980,15 +1016,19 @@ fn discard_provisional_transition(animation: &AnimationHandle) {
 
 /// Cancels `animation`, which the style of its owning element no longer has, invalidating the style of its target as
 /// `invalidate` asks.
-pub(super) fn cancel_animation(animation: &AnimationHandle, invalidate: Invalidate) {
-    let cancel = || {
-        run_procedure(animation, |procedures| procedures.cancel(invalidate));
+pub(super) fn cancel_animation(
+    main_thread: &mut MayRunScript<'_>,
+    animation: &AnimationHandle,
+    invalidate: Invalidate,
+) {
+    let cancel = |main_thread: &mut MayRunScript<'_>| {
+        run_procedure(main_thread, animation, |procedures| procedures.cancel(invalidate));
     };
     // NB: Canceling an animation that is not idle settles its promises and creates its cancel event.
     if animation.borrow().play_state() == AnimationPlayState::Idle {
-        cancel();
+        cancel(main_thread);
     } else {
-        in_execution_context(animation, cancel);
+        in_execution_context(animation, || cancel(main_thread));
     }
     animation.borrow_mut().note_dropped_by_style();
 }
@@ -1023,6 +1063,7 @@ pub(crate) struct TransitionStepOutcome {
 /// # Safety
 /// `document` must be live, and no reference to it may be held across the call.
 unsafe fn decide_provisional_transition(
+    main_thread: &mut MayRunScript<'_>,
     document: *mut DocumentAnimations,
     index: usize,
     action: FfiTransitionActionKind,
@@ -1041,7 +1082,7 @@ unsafe fn decide_provisional_transition(
     let Some(discarded) = discarded else {
         return false;
     };
-    discard_provisional_transition(&discarded);
+    discard_provisional_transition(main_thread, &discarded);
     true
 }
 
@@ -1058,6 +1099,7 @@ unsafe fn decide_provisional_transition(
 /// `document` must be live for the call, `step` must name live lists and hosts, and nothing may hold a reference to
 /// either.
 pub(crate) unsafe fn run_transition_step(
+    main_thread: &mut MayRunScript<'_>,
     document: *mut DocumentAnimations,
     step: &TransitionStep<'_>,
     roots: AnimationRoots<'_>,
@@ -1115,7 +1157,7 @@ pub(crate) unsafe fn run_transition_step(
             };
             decided.push(index);
             // SAFETY: Guaranteed by the caller.
-            discarded_proposals |= unsafe { decide_provisional_transition(document, index, action.kind) };
+            discarded_proposals |= unsafe { decide_provisional_transition(main_thread, document, index, action.kind) };
             if action.kind != FfiTransitionActionKind::None && action.kind != FfiTransitionActionKind::Start {
                 // SAFETY: Guaranteed by the caller.
                 let state = unsafe { &*document }.provisional_transitions.state(index);
@@ -1153,7 +1195,7 @@ pub(crate) unsafe fn run_transition_step(
                 .get_or_insert_with(|| default_document_timeline(element_node_document(target.element)))
                 .clone();
             // SAFETY: The action names live style values and raw fly strings, and the step live host objects.
-            let transition = unsafe { start_a_provisional_transition(start, Some(timeline)) };
+            let transition = unsafe { start_a_provisional_transition(main_thread, start, Some(timeline)) };
             started.push(transition.clone());
             // SAFETY: Guaranteed by the caller.
             unsafe { &mut *document }
@@ -1168,8 +1210,9 @@ pub(crate) unsafe fn run_transition_step(
         for index in indices {
             if !decided.contains(&index) {
                 // SAFETY: Guaranteed by the caller.
-                discarded_proposals |=
-                    unsafe { decide_provisional_transition(document, index, FfiTransitionActionKind::None) };
+                discarded_proposals |= unsafe {
+                    decide_provisional_transition(main_thread, document, index, FfiTransitionActionKind::None)
+                };
             }
         }
     };
@@ -1247,7 +1290,10 @@ pub(crate) unsafe fn run_transition_step(
 ///
 /// # Safety
 /// `document` must be live for the call, and nothing may hold a reference to it.
-pub(crate) unsafe fn commit_provisional_transitions(document: *mut DocumentAnimations) {
+pub(crate) unsafe fn commit_provisional_transitions(
+    main_thread: &mut MayRunScript<'_>,
+    document: *mut DocumentAnimations,
+) {
     // NB: The states stay with the document until every action is taken, which keeps what they name alive.
     let mut index = 0;
     // SAFETY: Guaranteed by the caller, for each read below; no borrow outlives the read.
@@ -1278,13 +1324,13 @@ pub(crate) unsafe fn commit_provisional_transitions(document: *mut DocumentAnima
                 animations.remove_transition(slot, property);
             }
         };
-        let cancel_committed_transition = || {
+        let cancel_committed_transition = |main_thread: &mut MayRunScript<'_>| {
             let committed = committed
                 .as_ref()
                 .expect("a cancelled transition is one the target held");
-            cancel_animation(committed, Invalidate::Yes);
+            cancel_animation(main_thread, committed, Invalidate::Yes);
         };
-        let commit_proposed_transition = || {
+        let commit_proposed_transition = |main_thread: &mut MayRunScript<'_>| {
             let proposed = proposed.clone().expect("a started transition was proposed");
             // SAFETY: The state keeps the element that owns the lists alive. Associating the transition with its
             //         target reaches the lists again, after this borrow ends.
@@ -1293,25 +1339,25 @@ pub(crate) unsafe fn commit_provisional_transitions(document: *mut DocumentAnima
                 proposed,
                 TransitionOrigin::StyleChange,
             );
-            perform_host_effects(effects);
+            perform_host_effects(main_thread, effects);
             note_rendering_trace_event("transition started");
         };
         match action {
             FfiTransitionActionKind::None => continue,
             FfiTransitionActionKind::Remove => remove_committed_transition(),
             FfiTransitionActionKind::Cancel => {
-                cancel_committed_transition();
+                cancel_committed_transition(main_thread);
                 remove_committed_transition();
             }
-            FfiTransitionActionKind::Start => commit_proposed_transition(),
+            FfiTransitionActionKind::Start => commit_proposed_transition(main_thread),
             FfiTransitionActionKind::RemoveAndStart => {
                 remove_committed_transition();
-                commit_proposed_transition();
+                commit_proposed_transition(main_thread);
             }
             FfiTransitionActionKind::CancelRemoveAndStart => {
-                cancel_committed_transition();
+                cancel_committed_transition(main_thread);
                 remove_committed_transition();
-                commit_proposed_transition();
+                commit_proposed_transition(main_thread);
             }
         }
         note_rendering_trace_event("transition action committed");
@@ -1330,7 +1376,9 @@ pub(crate) unsafe fn commit_provisional_transitions(document: *mut DocumentAnima
 /// # Safety
 /// `animations` must be the lists of `element`, which live for the call and to which nothing holds a reference, and
 /// `lane_transitions` must name live style values.
+#[expect(clippy::too_many_arguments, reason = "the token joins the arguments")]
 pub(crate) unsafe fn adopt_lane_transitions(
+    main_thread: &mut MayRunScript<'_>,
     animations: *mut ElementAnimations,
     element: NonNull<c_void>,
     host_seen: &HostTransitionsSeen,
@@ -1355,10 +1403,11 @@ pub(crate) unsafe fn adopt_lane_transitions(
             )
             .cloned()
     };
-    let run = |transition: &AnimationHandle,
+    let run = |main_thread: &mut MayRunScript<'_>,
+               transition: &AnimationHandle,
                procedure: &mut dyn FnMut(&mut Procedures<'_>) -> Result<(), AnimationError>| {
         if let Ok(((), effects)) = procedures::run(transition, |procedures| procedure(procedures)) {
-            perform_host_effects(effects);
+            perform_host_effects(main_thread, effects);
         }
     };
     let is_running = |transition: &AnimationHandle| {
@@ -1367,8 +1416,8 @@ pub(crate) unsafe fn adopt_lane_transitions(
     };
     // NB: The start time of a transition is a time of the document timeline, which validating it as script sets it
     //     would only read as milliseconds.
-    let set_start_time = |transition: &AnimationHandle, start_time: f64| {
-        run(transition, &mut |procedures| {
+    let set_start_time = |main_thread: &mut MayRunScript<'_>, transition: &AnimationHandle, start_time: f64| {
+        run(main_thread, transition, &mut |procedures| {
             procedures.set_start_time_for_bindings(Some(TimeValue::milliseconds(start_time)));
             Ok(())
         });
@@ -1394,7 +1443,7 @@ pub(crate) unsafe fn adopt_lane_transitions(
         }
     }
     for transition in &ended {
-        run(transition, &mut |procedures| {
+        run(main_thread, transition, &mut |procedures| {
             procedures.cancel(Invalidate::Yes);
             Ok(())
         });
@@ -1417,7 +1466,7 @@ pub(crate) unsafe fn adopt_lane_transitions(
             && (timing.playback.has_pending_play_task || timing.playback.has_pending_pause_task)
             && timing.play_state != AnimationPlayState::Paused
         {
-            set_start_time(&transition, lane_transition.start_time);
+            set_start_time(main_thread, &transition, lane_transition.start_time);
         }
     }
     for lane_transition in lane_transitions
@@ -1438,7 +1487,9 @@ pub(crate) unsafe fn adopt_lane_transitions(
             // NB: A completed transition of the property gives way to the one the lane started. One the lane saw end,
             //     which the host's timeline has yet to reach, ends now.
             if is_running(&current) {
-                run(&current, &mut |procedures| procedures.finish_an_animation());
+                run(main_thread, &current, &mut |procedures| {
+                    procedures.finish_an_animation()
+                });
             }
             lists().remove_transition(slot, property);
         }
@@ -1465,7 +1516,7 @@ pub(crate) unsafe fn adopt_lane_transitions(
             computed_value_zoom: effective_zoom,
         };
         // SAFETY: Guaranteed by the caller.
-        let transition = unsafe { start_a_provisional_transition(start, timeline.clone()) };
+        let transition = unsafe { start_a_provisional_transition(main_thread, start, timeline.clone()) };
         roots.keep_alive(&transition);
         let effects = transitions::commit_provisional_transition(
             Some((lists(), slot)),
@@ -1473,8 +1524,8 @@ pub(crate) unsafe fn adopt_lane_transitions(
             TransitionOrigin::Lane,
         );
         // NB: Associating the transition with its target reaches the lists again.
-        perform_host_effects(effects);
-        set_start_time(&transition, lane_transition.start_time);
+        perform_host_effects(main_thread, effects);
+        set_start_time(main_thread, &transition, lane_transition.start_time);
     }
 }
 
@@ -1506,6 +1557,7 @@ pub(crate) fn element_tree_order() -> impl FnMut(NonNull<c_void>, NonNull<c_void
 /// # Safety
 /// `animations` must be what a live document knows of animations, which the host may reach as it performs.
 pub(super) unsafe fn queue_animation_events(
+    main_thread: &mut MayRunScript<'_>,
     animations: *mut DocumentAnimations,
     provisional: bool,
     roots: AnimationRoots<'_>,
@@ -1593,7 +1645,7 @@ pub(super) unsafe fn queue_animation_events(
             queued_count += events.as_slice().len();
         }
         if animation.borrow().disassociation_from_target_pending {
-            run_procedure(animation, |procedures| {
+            run_procedure(main_thread, animation, |procedures| {
                 procedures.disassociate_from_target_if_inert();
             });
         }

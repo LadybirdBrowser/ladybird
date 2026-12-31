@@ -18,11 +18,13 @@ use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
 use crate::html::html_canvas_element::ShownCanvas;
 use crate::html::html_track_element::TrackElementAttribute;
 use crate::html::reflected_token_lists::TokenListAttribute;
-use crate::stage::MainThread;
+use crate::stage::MainThreadToken;
+use crate::stage::ScriptHook;
 
 /// What is called with the declarations of a CSSStyleProperties.
 pub type DeclarationBlockCallback<'a> = &'a mut dyn FnMut(&DeclarationBlock);
 
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct NodeObjectHooks {
     /// Preserves the wrapper of the node in the main world, so that the node keeps the realm it was created in.
     /// https://dom.spec.whatwg.org/#create-a-node
@@ -41,7 +43,7 @@ pub struct NodeObjectHooks {
     pub css_style_properties_declarations: fn(properties: InterfaceObjectRef) -> SharedDeclarationBlock,
     pub with_css_style_properties_block: fn(properties: InterfaceObjectRef, DeclarationBlockCallback<'_>),
     /// Sets the property to the text, or removes it if the text is empty.
-    pub set_css_style_property: fn(properties: InterfaceObjectRef, property: u16, value: &ak::Utf16String),
+    pub set_css_style_property: ScriptHook<fn(properties: InterfaceObjectRef, property: u16, value: &ak::Utf16String)>,
     /// https://drafts.csswg.org/cssom/#cssstyledeclaration-updating-flag
     pub css_style_properties_is_updating: fn(properties: InterfaceObjectRef) -> bool,
     /// A new StylePropertyMap of the declarations of the CSSStyleProperties.
@@ -77,10 +79,10 @@ pub(crate) fn hooks() -> &'static NodeObjectHooks {
 }
 
 /// Runs `steps` with a temporary execution context of the relevant realm of the node document of `node`.
-pub(crate) fn with_temporary_execution_context<'m, F: FnOnce(&mut MainThread<'m>)>(
-    main_thread: &mut MainThread<'m>,
+pub(crate) fn with_temporary_execution_context<'host, T: MainThreadToken<'host>>(
+    main_thread: &mut T,
     node: NodeRef,
-    steps: F,
+    steps: impl FnOnce(&mut T),
 ) {
     let mut steps = Some(steps);
     (hooks().with_temporary_execution_context)(node.cell(), &mut || {

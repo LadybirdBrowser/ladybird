@@ -11,7 +11,8 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 
-use crate::dom::bindings::{OnMainThread, main_thread_and_node};
+use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::{OnMainThread, may_run_script_and_node};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::{units_equal, units_slice};
@@ -22,6 +23,7 @@ use crate::html::key_input::{InputEventsTarget, active_input_events_target, ends
 use crate::html::text_control;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 const CONTEXT_SIZE: usize = 512;
 
@@ -95,7 +97,7 @@ pub fn typed_word(cx: impl OnMainThread, typed_into: &NodeCell, typed_code_point
     })
 }
 
-fn select(main_thread: &mut MainThread<'_>, target: InputEventsTarget, text: NodeRef, start: usize, end: usize) {
+fn select(main_thread: &mut MayRunScript<'_>, target: InputEventsTarget, text: NodeRef, start: usize, end: usize) {
     let offset = |offset| u32::try_from(offset).expect("an offset in a text fits");
     target.set_selection_anchor(main_thread, text, offset(start), false);
     target.set_selection_focus(main_thread, text, offset(end), false);
@@ -112,7 +114,7 @@ pub fn replace_typed_word(
     shift: i64,
     insert: impl FnOnce() -> bool,
 ) -> Option<usize> {
-    let (mut main_thread, text) = main_thread_and_node(cx, text);
+    let (mut main_thread, text) = may_run_script_and_node(cx, text);
     let main_thread = &mut main_thread;
 
     // The user may have typed on meanwhile, but a replacement never takes a selection or the focus from them.
@@ -163,7 +165,7 @@ pub fn replace_typed_word(
 
 /// Selects the word from `start` to `end` of `text`, if it is still `word`, for a replacement of it. Runs script.
 pub fn select_word(cx: impl OnMainThread, text: &NodeCell, start: usize, end: usize, word: &Utf16String) -> bool {
-    let (mut main_thread, text) = main_thread_and_node(cx, text);
+    let (mut main_thread, text) = may_run_script_and_node(cx, text);
     let data = text.read(&main_thread).data().units();
     if end > data.len() || !units_equal(units_slice(data, start, end), word.as_units()) {
         return false;

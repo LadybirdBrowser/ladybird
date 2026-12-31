@@ -71,6 +71,7 @@ use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
 use crate::html::text_control::text_node;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The number of type attribute states of an input element, see INPUT_TYPE_STATE_*.
 pub const INPUT_TYPE_STATE_COUNT: usize = 22;
@@ -402,7 +403,7 @@ fn strip_newlines(value: ak::Utf16String) -> ak::Utf16String {
 
 /// Sets the relevant value of `input` to `raw_value`, as the steps that edit it do.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
-pub(crate) fn set_relevant_value(main_thread: &mut MainThread<'_>, input: NodeRef, raw_value: ak::Utf16String) {
+pub(crate) fn set_relevant_value(main_thread: &mut MayRunScript<'_>, input: NodeRef, raw_value: ak::Utf16String) {
     // AD-HOC: A single-line text control can not hold line breaks, so strip them from the raw text buffer as well.
     //         Otherwise, offsets into the relevant value would count line breaks that the value does not have.
     let value = strip_newlines(raw_value);
@@ -447,7 +448,7 @@ enum ValueSetter {
 /// Sets the value of `input` to `value`, as the setter of its value IDL attribute does.
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
 pub(crate) fn set_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     value: ak::Utf16String,
 ) -> Result<(), InputException> {
@@ -456,7 +457,7 @@ pub(crate) fn set_value(
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
 fn set_value_impl(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     value: ak::Utf16String,
     setter: ValueSetter,
@@ -534,7 +535,7 @@ fn set_value_impl(
 /// The setter of the value IDL attribute of `input`.
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
 pub(crate) fn set_value_binding(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     value: ak::Utf16String,
 ) -> Result<(), InputException> {
@@ -575,7 +576,7 @@ fn set_checkedness_of_new_input(main_thread: &mut MainThread<'_>, input: NodeRef
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-form-reset-control
-pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn reset_algorithm(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     reset_algorithm_of(main_thread, input, ResetInput::Any);
 }
 
@@ -601,7 +602,7 @@ enum ResetInput {
 ///       fields, none of which the element has. Telling the style engine whether the placeholder shows, which only
 ///       hears of a connected element, and updating the shadow tree, which in these states only updates the
 ///       decorations and the date and time fields.
-pub(crate) fn reset_algorithm_of_new_input(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn reset_algorithm_of_new_input(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     // OPTIMIZATION: Without either attribute a new Text or Checkbox input already has its reset value, checkedness
     //               and flags. Neither state changes the empty string on sanitization.
     if !as_element(main_thread, input)
@@ -614,7 +615,7 @@ pub(crate) fn reset_algorithm_of_new_input(main_thread: &mut MainThread<'_>, inp
 }
 
 #[inline(always)]
-fn reset_algorithm_of(main_thread: &mut MainThread<'_>, input: NodeRef, reset_input: ResetInput) {
+fn reset_algorithm_of(main_thread: &mut MayRunScript<'_>, input: NodeRef, reset_input: ResetInput) {
     let core = text_control_core(&input);
     // NB: Where this is set, the C++ steps of the reset do nothing but what is done here, see
     //     reset_algorithm_of_new_input().
@@ -672,7 +673,7 @@ fn reset_algorithm_of(main_thread: &mut MainThread<'_>, input: NodeRef, reset_in
 }
 
 /// https://w3c.github.io/webdriver/#dfn-clear-algorithm
-pub(crate) fn clear_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn clear_algorithm(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let core = text_control_core(&input);
 
     // The clear algorithm for input elements is to set the dirty value flag and dirty checkedness flag back to false,
@@ -710,7 +711,7 @@ pub(crate) fn clear_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) 
     reason = "the element steps table takes cloning steps that can fail"
 )]
 pub(crate) fn cloning_steps(
-    _: &mut MainThread<'_>,
+    _: &mut MayRunScript<'_>,
     _: &mut Cloning<'_>,
     node: NodeRef,
     copy: NodeRef,
@@ -740,7 +741,7 @@ pub(crate) fn cloning_steps(
     clippy::unnecessary_wraps,
     reason = "the element steps table takes form values that can be null"
 )]
-pub(crate) fn form_value(main_thread: &mut MainThread<'_>, input: NodeRef) -> Option<ak::Utf16String> {
+pub(crate) fn form_value(main_thread: &mut MayRunScript<'_>, input: NodeRef) -> Option<ak::Utf16String> {
     Some(value(main_thread, input))
 }
 

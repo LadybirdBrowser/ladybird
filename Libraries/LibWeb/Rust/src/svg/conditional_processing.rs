@@ -21,6 +21,7 @@ use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// The preferred languages of the user, each as the bytes that LibWeb lends for the call.
     fn web_html_preferred_languages(
         context: *mut c_void,

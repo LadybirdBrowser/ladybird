@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body tabindex="0"></body>
+<script>
+    async function run(moveFocus) {
+        const parent = document.createElement("div");
+        const iframe = document.createElement("iframe");
+        const focused = document.createElement("input");
+        const other = document.createElement("input");
+        iframe.src = "../../data/blank.html";
+        parent.append(iframe, focused);
+        document.body.append(parent, other);
+        await new Promise(resolve => (iframe.onload = resolve));
+
+        let signal = null;
+        const inner = iframe.contentWindow.navigation;
+        inner.addEventListener("navigate", event => {
+            signal = event.signal;
+            event.intercept({ handler: () => new Promise(() => {}) });
+        });
+        inner.navigate("#pending");
+        AbortSignal.any([signal]).addEventListener("abort", () => {
+            if (moveFocus) {
+                other.focus();
+                other.blur();
+            }
+        });
+
+        const intercept = event =>
+            event.intercept({
+                handler: async () => {
+                    focused.focus();
+                    parent.remove();
+                },
+            });
+        navigation.addEventListener("navigate", intercept, { once: true });
+        await navigation.navigate(`#${moveFocus}`).finished;
+        println(`Script moves the focus: ${moveFocus}, navigation resets it: ${document.body.matches(":focus")}`);
+        other.remove();
+        document.body.blur();
+    }
+
+    asyncTest(async done => {
+        await run(false);
+        await run(true);
+        done();
+    });
+</script>

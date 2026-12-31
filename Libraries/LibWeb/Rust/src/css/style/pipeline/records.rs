@@ -2081,6 +2081,8 @@ impl RecordCells {
 ///
 /// An element whose animations the host composes over the record it holds hands its children the
 /// composition: they inherit the animated values.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 #[derive(Clone, Copy)]
 pub(super) struct Records<'a> {
     state: &'a RetainedState,

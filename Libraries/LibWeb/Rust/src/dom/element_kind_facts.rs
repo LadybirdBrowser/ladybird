@@ -27,6 +27,8 @@ pub(crate) struct Facts {
 }
 
 /// The facts of a class of elements.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 #[derive(Clone, Copy)]
 struct ClassFacts {
     /// The facts every element of the class has.

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<div id="container"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const container = document.getElementById("container");
+        const iframe = document.createElement("iframe");
+        iframe.addEventListener("load", () => {
+            const navigation = iframe.contentWindow.navigation;
+            let signal = null;
+            navigation.addEventListener("navigate", event => {
+                signal = event.signal;
+                event.intercept({ handler: () => new Promise(() => {}) });
+            });
+            navigation.navigate("#pending");
+
+            const early = new MutationObserver(() => {});
+            early.observe(container, { childList: true });
+            const late = new MutationObserver(() => {});
+            AbortSignal.any([signal]).addEventListener("abort", () => {
+                println(`records as abort fires: ${early.takeRecords().length}`);
+                late.observe(container, { childList: true });
+            });
+
+            iframe.remove();
+            println(`records for early observer: ${early.takeRecords().length}`);
+            println(`records for late observer: ${late.takeRecords().length}`);
+            done();
+        });
+        iframe.src = "../../data/blank.html";
+        container.append(iframe);
+    });
+</script>

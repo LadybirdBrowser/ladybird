@@ -68,6 +68,7 @@ use crate::layout::render_state_refresh_line_and_letter_styles;
 use crate::painting::recording_slot::FlightLicense;
 use crate::render_state::BegunRead;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use smallvec::SmallVec;
 use std::time::Instant;
 
@@ -106,7 +107,7 @@ fn microseconds_since(started_at: Instant) -> u64 {
     started_at.elapsed().as_micros() as u64
 }
 
-fn measure_update(main_thread: &mut MainThread<'_>, document: NodeRef, update: impl FnOnce(&mut MainThread<'_>)) {
+fn measure_update(main_thread: &mut MayRunScript<'_>, document: NodeRef, update: impl FnOnce(&mut MayRunScript<'_>)) {
     let started_at = Instant::now();
     let measured = |statistics: StyleUpdateStatistics| {
         statistics.submission_microseconds + statistics.bridge_microseconds + statistics.apply_microseconds
@@ -125,9 +126,9 @@ fn measure_update(main_thread: &mut MainThread<'_>, document: NodeRef, update: i
 /// Runs `steps` as one style update of `document`: its style computation, the style record views it reads, and the
 /// strings the engine lets go of meanwhile, whose release waits for the update to end.
 fn in_style_update<R>(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
-    steps: impl FnOnce(&mut MainThread<'_>) -> R,
+    steps: impl FnOnce(&mut MayRunScript<'_>) -> R,
 ) -> R {
     let host = host_of(document);
     let style_computer = &host.engine_memo().style_computer;
@@ -142,9 +143,9 @@ fn in_style_update<R>(
 }
 
 fn in_stabilization_epoch<R>(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
-    steps: impl FnOnce(&mut MainThread<'_>) -> R,
+    steps: impl FnOnce(&mut MayRunScript<'_>) -> R,
 ) -> R {
     begin_style_stabilization_epoch(main_thread, document);
     let result = steps(main_thread);
@@ -191,7 +192,7 @@ fn embedding_container(document: NodeRef) -> Option<NodeRef> {
         .filter(|container| container.document() != document)
 }
 
-fn lay_out_container(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn lay_out_container(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     // NOTE: If our parent document needs a relayout, we must do that *first*. This is required as it may cause the
     // viewport to change which will can affect media query evaluation and the value of the `vw` unit.
     // OPTIMIZATION: A settled embedding chain has no relayout to do, and finding that out by laying it out publishes
@@ -272,7 +273,7 @@ pub extern "C" fn rust_css_document_has_style_work(document: EntryNode<'_>, read
 
 /// Brings up to date and records what a style update of `document` runs against, once its container is laid out, and
 /// answers whether there may be a transaction to take.
-fn begin_inputs(main_thread: &mut MainThread<'_>, document: NodeRef, read: &BegunRead) -> bool {
+fn begin_inputs(main_thread: &mut MayRunScript<'_>, document: NodeRef, read: &BegunRead) -> bool {
     let core = document.document_core();
     let host = host_of(document);
     let submission_started_at = Instant::now();
@@ -295,7 +296,7 @@ fn begin_inputs(main_thread: &mut MainThread<'_>, document: NodeRef, read: &Begu
     // whether there is a transaction to take. Rendering opportunities update style even for quiescent documents, and
     // animation ticks do not themselves change selector or cascade inputs. Apply an animation-only update first, then
     // take a transaction only if the resulting inherited-style feedback requires one.
-    record_non_author_sheets(document);
+    record_non_author_sheets(main_thread, document);
     if document.cpp_flags().has(CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING)
         && host.non_author_sheets().has_text_selectors.get()
     {
@@ -306,7 +307,7 @@ fn begin_inputs(main_thread: &mut MainThread<'_>, document: NodeRef, read: &Begu
     });
     // Settle the counter-style registry of each tree scope that may have moved before the engine answers any row: a
     // record naming a counter style names the registry it was computed against, and a shadow tree can define its own.
-    settle_counter_style_scopes(document, read);
+    settle_counter_style_scopes(main_thread, document, read);
     if core.has_completed_style_update() && !transaction::has_pending(document, read) {
         if !needs_animated_style_update(document) {
             return false;
@@ -317,7 +318,7 @@ fn begin_inputs(main_thread: &mut MainThread<'_>, document: NodeRef, read: &Begu
     true
 }
 
-fn evaluate_media_rules_if_needed(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn evaluate_media_rules_if_needed(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     if document.document_core().needs_media_rule_evaluation() {
         evaluate_media_rules(main_thread, document);
     }
@@ -383,7 +384,7 @@ fn self_check_flown_update(document: NodeRef, read: &BegunRead) {
 
 /// The first transaction taken is the one that flew beside the event loop where `drains_flown_transaction`.
 fn take_transactions(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     read: &BegunRead,
     drains_flown_transaction: bool,
@@ -399,7 +400,7 @@ fn take_transactions(
     // NB: A control that makes its internal shadow tree as its style is installed, such as an input that got a box,
     //     joins a shadow root in the middle of the update. Its scope settles here, so that the update leaves a settled
     //     document behind it.
-    settle_counter_style_scopes(document, read);
+    settle_counter_style_scopes(main_thread, document, read);
     settle_animations_after_assigned_slot_changes(main_thread, document, read, drains_flown_transaction);
     if applied.had_reactions {
         document.document_core().set_has_completed_style_update();
@@ -434,7 +435,7 @@ enum StyleUpdateKind {
 }
 
 /// Runs one style update, which may stop at its limit of passes with what they fed back still pending.
-fn update_style_once(main_thread: &mut MainThread<'_>, document: NodeRef, read: &BegunRead, kind: StyleUpdateKind) {
+fn update_style_once(main_thread: &mut MayRunScript<'_>, document: NodeRef, read: &BegunRead, kind: StyleUpdateKind) {
     measure_update(main_thread, document, |main_thread| {
         lay_out_container(main_thread, document);
         let core = document.document_core();
@@ -485,7 +486,7 @@ fn update_style_once(main_thread: &mut MainThread<'_>, document: NodeRef, read: 
     });
 }
 
-pub(crate) fn update_style(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn update_style(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     layout_step(
         main_thread,
         document,
@@ -521,13 +522,13 @@ pub(crate) fn update_style(main_thread: &mut MainThread<'_>, document: NodeRef) 
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_css_update_style(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     update_style(&mut main_thread, document);
 }
 
 /// Joins the style update of `document` that flew beside the event loop, if any, and drains its reactions against the
 /// inputs it was sealed with: what was written beside it is the next transaction's.
-pub(crate) fn drain_flown_style_update(main_thread: &mut MainThread<'_>, document: NodeRef, read: &BegunRead) {
+pub(crate) fn drain_flown_style_update(main_thread: &mut MayRunScript<'_>, document: NodeRef, read: &BegunRead) {
     let core = document.document_core();
     if !core.has_flown_style_update() {
         return;
@@ -555,14 +556,14 @@ pub(crate) fn drain_flown_style_update(main_thread: &mut MainThread<'_>, documen
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_css_drain_flown_style_update(document: EntryNode<'_>, read: &BegunRead) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     drain_flown_style_update(&mut main_thread, document, read);
 }
 
 /// Records what a style update of `document` records before it runs, and lets the update fly beside the event loop. The
 /// next style update takes its reactions in, once it has landed. Answers whether the update flies.
 pub(crate) fn let_style_update_fly(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     license: &FlightLicense,
 ) -> bool {
@@ -574,7 +575,7 @@ pub(crate) fn let_style_update_fly(
 }
 
 fn try_to_let_style_update_fly(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     read: &BegunRead,
     license: &FlightLicense,
@@ -604,7 +605,7 @@ fn try_to_let_style_update_fly(
 }
 
 fn seal_and_let_fly(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     read: &BegunRead,
     root: NodeRef,
@@ -663,7 +664,7 @@ pub(crate) fn container_query_style_awaits_layout(main_thread: &mut MainThread<'
 
 /// Answers whether `target` has a style then.
 pub(crate) fn update_style_for_element(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     target: AbstractElement,
     mode: FfiStyleUpdateMode,
 ) -> bool {
@@ -684,7 +685,10 @@ pub(crate) fn update_style_for_element(
     );
     let has_style = update_style_for_read(main_thread, document, read, target, mode);
     // A face that the read wanted may be there by now.
-    if (font_computer_hooks(main_thread).request_wanted_pending_faces)() {
+    if (font_computer_hooks(main_thread)
+        .request_wanted_pending_faces
+        .get(main_thread))()
+    {
         return update_style_for_read(main_thread, document, read, target, mode);
     }
     has_style
@@ -692,7 +696,7 @@ pub(crate) fn update_style_for_element(
 
 /// As [`update_style_for_element`] for a read of the style of `element` that a style update may have left stale, as it
 /// does below display: none.
-pub(crate) fn update_style_even_if_hidden(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn update_style_even_if_hidden(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     let target = AbstractElement::of_element(element);
     update_style_for_element(main_thread, target, FfiStyleUpdateMode::OnlyIfNeeded);
     if target
@@ -705,7 +709,7 @@ pub(crate) fn update_style_even_if_hidden(main_thread: &mut MainThread<'_>, elem
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_css_update_style_even_if_hidden(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
+    let (mut main_thread, element) = element.enter_to_run_script();
     update_style_even_if_hidden(&mut main_thread, element);
 }
 
@@ -790,7 +794,7 @@ fn read_style_beside_pending_work(
 }
 
 fn update_style_for_read(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     read: &BegunRead,
     target: AbstractElement,
@@ -881,7 +885,7 @@ fn update_style_for_read(
 }
 
 /// Answers whether the layout of the document that holds the container of `document` was stale.
-fn update_embedding_document(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+fn update_embedding_document(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     // OPTIMIZATION: An embedding chain with no style or layout work anywhere has nothing to bring up to date, and a
     //               style and layout update of a settled document still publishes its whole environment to find that
     //               out. A page that focuses elements in a frame asks this once per focus.
@@ -913,7 +917,7 @@ fn update_embedding_document(main_thread: &mut MainThread<'_>, document: NodeRef
 }
 
 /// Answers whether any ran. A reentrant layout read leaves what is pending untouched.
-fn run_style_updates_of_read(main_thread: &mut MainThread<'_>, document: NodeRef, read: &BegunRead) -> bool {
+fn run_style_updates_of_read(main_thread: &mut MayRunScript<'_>, document: NodeRef, read: &BegunRead) -> bool {
     update_viewport_rect(document);
 
     let core = document.document_core();
@@ -958,7 +962,7 @@ enum ChainReadUpdates {
 /// Answers a read of the style of `target` once the style updates it waits for have run, from the chain of elements it
 /// inherits through in the flat tree, re-cascading from the rootmost stale one on the path back down to it.
 fn read_style(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     read: &BegunRead,
     target: AbstractElement,
@@ -994,7 +998,7 @@ fn read_style(
         return true;
     }
 
-    let read_inheritance_chain = |main_thread: &mut MainThread<'_>| {
+    let read_inheritance_chain = |main_thread: &mut MayRunScript<'_>| {
         let style_computer = &host_of(document).engine_memo().style_computer;
         style_computer.begin_inheritance_chain_read();
         let first = first_element_of_inheritance_chain(main_thread, target);

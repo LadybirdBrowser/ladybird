@@ -43,10 +43,12 @@ use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{BorrowedString, FlyStringField};
 use crate::dom::trace::WrappableMember;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Queues a microtask that calls rust_html_process_the_backup_element_queue(), and that keeps `element` alive until
     /// then.
     fn web_dom_element_queue_a_microtask_to_process_the_backup_element_queue(element: NonNull<NodeCell>);
@@ -221,7 +223,7 @@ pub(crate) fn push_element_queue(main_thread: &mut MainThread<'_>) -> ElementQue
 
 /// Pops the element queue, restoring the enclosing queue before invoking any reactions.
 #[inline(always)]
-pub(crate) fn pop_element_queue_and_invoke_reactions(main_thread: &mut MainThread<'_>, queue: ElementQueue) {
+pub(crate) fn pop_element_queue_and_invoke_reactions(main_thread: &mut MayRunScript<'_>, queue: ElementQueue) {
     let ElementQueue { start, had_outer_queue } = queue;
     CUSTOM_ELEMENT_REACTIONS_STACK.has_element_queue.set(had_outer_queue);
 
@@ -233,7 +235,7 @@ pub(crate) fn pop_element_queue_and_invoke_reactions(main_thread: &mut MainThrea
 
 /// See [`pop_element_queue_and_invoke_reactions`], where the popped queue, whose elements start at `start`, is not empty.
 #[inline(never)]
-fn invoke_reactions_in_popped_element_queue(main_thread: &mut MainThread<'_>, start: usize) {
+fn invoke_reactions_in_popped_element_queue(main_thread: &mut MayRunScript<'_>, start: usize) {
     // NB: The list keeps its storage for the next queues, unless it grew large and the stack is empty again.
     let shrink = |elements: &mut RootedNodes<'_>| {
         elements.truncate(start);
@@ -319,7 +321,7 @@ fn enqueue_an_element_on_the_appropriate_element_queue(main_thread: &mut MainThr
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_process_the_backup_element_queue() {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+    let mut main_thread = unsafe { may_run_script() };
     let reactions_stack = &CUSTOM_ELEMENT_REACTIONS_STACK;
 
     // 1. Invoke custom element reactions in reactionsStack's backup element queue.
@@ -583,7 +585,7 @@ pub(crate) fn enqueue_a_form_disabled_callback_reaction(
 /// `dequeue` dequeues from queue: it gives none once queue is empty, and none for an element that was collected since it
 /// was added. Runs script.
 fn invoke_custom_element_reactions(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     dequeue: &mut dyn FnMut(&mut MainThread<'_>) -> Option<Option<NodeRef>>,
 ) {
     // 1. While queue is not empty:
@@ -613,7 +615,7 @@ fn invoke_custom_element_reactions(
                         .expect("an upgrade reaction has a definition");
                     // SAFETY: The reaction holds a live definition.
                     let definition = unsafe { CustomElementDefinition::from_cell(definition) };
-                    (hooks().upgrade_an_element_and_report)(element.cell(), definition);
+                    (hooks().upgrade_an_element_and_report.get(main_thread))(element.cell(), definition);
                 }
 
                 // -> callback reaction
@@ -621,7 +623,7 @@ fn invoke_custom_element_reactions(
                 //      value set to element.
                 CustomElementReaction::Callback { callback, arguments } => {
                     let callback = callback_of(callback).expect("a callback reaction has a callback");
-                    (hooks().invoke_callback_reaction)(element.cell(), callback, arguments);
+                    (hooks().invoke_callback_reaction.get(main_thread))(element.cell(), callback, arguments);
                 }
 
                 // -> callback reaction with connectedMoveCallback fallback steps
@@ -631,12 +633,20 @@ fn invoke_custom_element_reactions(
                 } => {
                     //      If disconnectedCallback is not null, then call disconnectedCallback with no arguments.
                     if let Some(callback) = callback_of(disconnected_callback) {
-                        (hooks().invoke_callback_reaction)(element.cell(), callback, &CallbackReactionArguments::None);
+                        (hooks().invoke_callback_reaction.get(main_thread))(
+                            element.cell(),
+                            callback,
+                            &CallbackReactionArguments::None,
+                        );
                     }
 
                     //      If connectedCallback is not null, then call connectedCallback with no arguments.
                     if let Some(callback) = callback_of(connected_callback) {
-                        (hooks().invoke_callback_reaction)(element.cell(), callback, &CallbackReactionArguments::None);
+                        (hooks().invoke_callback_reaction.get(main_thread))(
+                            element.cell(),
+                            callback,
+                            &CallbackReactionArguments::None,
+                        );
                     }
                 }
             }

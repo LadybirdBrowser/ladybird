@@ -28,7 +28,7 @@ use super::engine_calls::{mint_style_nodes, style_engine_has_recorded_input, wit
 use super::host_atoms;
 use super::input_types::StateFact;
 use super::pipeline::projection::StructuralFlags;
-use super::sheet_input::{flush_deferred_style_change_event, host_of};
+use super::sheet_input::{host_of, join_deferred_style_change_event_to_next_update};
 use super::style_computer::record_published_style_to_recompute;
 use super::{element_parts, language_inputs};
 use crate::css::selector::PseudoElementType;
@@ -50,6 +50,7 @@ use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Has the page of `document` render a frame that updates it.
     fn web_css_request_frame(document: &NodeCell);
 }
@@ -59,24 +60,26 @@ fn request_frame(document: NodeRef) {
     unsafe { web_css_request_frame(document.cell()) };
 }
 
-/// Asks for a frame where `document`, the document of `host`, records its first input since its last style update,
-/// having flushed the transaction a geometry read deferred first where `flush_deferred_geometry_transaction`.
+/// Asks for a frame where `document`, the document of `host`, records its first input since its last style update.
 ///
 /// Recording input gives the next rendering update style work to do, but touches no layout tree and no paintable, so
 /// nothing else asks the page for a frame. On a quiet document a change made from a timer would otherwise sit unflushed
 /// indefinitely, and a transition it should start would not run until something unrelated woke the rendering loop. Only
 /// the first input needs the poke: the frame it schedules flushes everything recorded before it runs.
-pub(crate) fn request_frame_for_first_recorded_input(
-    host: &DocumentHost,
-    document: NodeRef,
-    flush_deferred_geometry_transaction: bool,
-) {
-    if flush_deferred_geometry_transaction {
-        flush_deferred_style_change_event(document);
-    }
+pub(crate) fn request_frame_for_first_recorded_input(host: &DocumentHost, document: NodeRef) {
     if !style_engine_has_recorded_input(host) {
         request_frame(document);
     }
+}
+
+/// As [`request_frame_for_first_recorded_input`], for input that the transaction a geometry read deferred cannot be told
+/// apart from once it is recorded.
+/// NB: Recording input does not run that transaction, as this can be in the middle of a change to a tree, and its style
+///     update can run script. Code about to make a change runs flush_deferred_style_change_event() first. Where none did,
+///     the next style update takes the transaction in together with this input.
+pub(crate) fn request_frame_for_first_non_replayable_input(host: &DocumentHost, document: NodeRef) {
+    join_deferred_style_change_event_to_next_update(document);
+    request_frame_for_first_recorded_input(host, document);
 }
 
 /// As [`request_frame_for_first_recorded_input`], once `document` staged its first input since its last style update.
@@ -219,10 +222,9 @@ impl Arrivals {
     }
 
     /// Nodes that connected without taking an identity yet count as recorded input: they arrive when the input is next
-    /// submitted, where the transaction a geometry read deferred must not be waiting: it is flushed here, where the
-    /// insertion would have recorded the arrival.
+    /// submitted, where the transaction a geometry read deferred must not be waiting.
     fn note_pending(&self, host: &DocumentHost, document: NodeRef) {
-        request_frame_for_first_recorded_input(host, document, true);
+        request_frame_for_first_non_replayable_input(host, document);
         self.pending.set(self.pending.get() + 1);
         self.publish(document);
     }
@@ -230,7 +232,7 @@ impl Arrivals {
     /// Children that wait to arrive in a display:none subtree may have to arrive now. Nothing is recorded until the
     /// input is next submitted, so this can be noted while a style update applies its reactions.
     fn note_waiting_arrivals_may_arrive(&self, host: &DocumentHost, document: NodeRef) {
-        request_frame_for_first_recorded_input(host, document, false);
+        request_frame_for_first_recorded_input(host, document);
         self.pending.set(self.pending.get() + 1);
         self.publish(document);
     }
@@ -270,7 +272,7 @@ impl Arrivals {
 /// Queues `change`, an input that the DOM of `document` alone does not give again, for the style engine behind `host`, and
 /// asks for a frame that takes it in.
 pub(crate) fn queue_change_of_document(host: &DocumentHost, document: NodeRef, change: StyleChange) {
-    request_frame_for_first_recorded_input(host, document, true);
+    request_frame_for_first_non_replayable_input(host, document);
     host.queue_change(ArenaChange::Style(change));
 }
 

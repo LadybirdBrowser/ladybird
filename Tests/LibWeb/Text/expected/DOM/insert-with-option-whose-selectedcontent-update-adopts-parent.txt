@@ -1,0 +1,3 @@
+Script ran: true
+The node was inserted: true
+Node and its parent have the same document: true

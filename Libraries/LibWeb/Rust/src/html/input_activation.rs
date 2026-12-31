@@ -55,6 +55,7 @@ use crate::html::text_control::text_control_core;
 use crate::html::window_hooks;
 use crate::page::{self, InputPicker};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use ak::Utf16StringUnits;
 use core::ffi::c_void;
 use libwebcommon_rust::infra::strings::split_on_commas;
@@ -79,7 +80,7 @@ pub(crate) fn has_activation_behavior(main_thread: &MainThread<'_>, input: NodeR
 /// The activation behavior of input elements, after which what the legacy-pre-activation behavior saved is forgotten,
 /// as its legacy-canceled-activation behavior does not run.
 pub(crate) fn activation_behavior(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     event: EventRef,
     event_target: ActivationEventTarget,
@@ -90,7 +91,7 @@ pub(crate) fn activation_behavior(
 
 /// https://html.spec.whatwg.org/multipage/input.html#the-input-element:activation-behaviour
 fn run_activation_behavior(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     event: EventRef,
     event_target: ActivationEventTarget,
@@ -122,7 +123,7 @@ fn run_activation_behavior(
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#input-activation-behavior
-fn run_input_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRef, event: EventRef) {
+fn run_input_activation_behavior(main_thread: &mut MayRunScript<'_>, input: NodeRef, event: EventRef) {
     match type_state(input) {
         INPUT_TYPE_STATE_CHECKBOX | INPUT_TYPE_STATE_RADIO_BUTTON => {
             // 1. If the element is not connected, then return.
@@ -228,7 +229,7 @@ fn run_input_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRe
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
-pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     // To show the picker, if applicable for an input element element:
 
     // 1. If element's relevant global object does not have transient activation, then return.
@@ -271,7 +272,7 @@ pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, in
         // 5. Otherwise, update the file selection for element.
         // NB: The page runs the steps after the prompt once it closes, see HTML::did_select_files().
         set_is_open(input, true);
-        if !(page::hooks().show_picker)(input.cell(), InputPicker::File) {
+        if !(page::hooks().show_picker.get(main_thread))(input.cell(), InputPicker::File) {
             set_is_open(input, false);
         }
     }
@@ -284,10 +285,10 @@ pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, in
     //    (If this closes a file selection picker, then per the above that will lead to firing either input and change
     //    events, or a cancel event.)
     else if type_state(input) == INPUT_TYPE_STATE_COLOR {
-        let shows = (page::hooks().show_picker)(input.cell(), InputPicker::Color);
+        let shows = (page::hooks().show_picker.get(main_thread))(input.cell(), InputPicker::Color);
         set_is_open(input, shows);
     } else if facts & INPUT_FACT_HAS_DATE_PICKER != 0 {
-        let shows = (page::hooks().show_picker)(input.cell(), InputPicker::Date);
+        let shows = (page::hooks().show_picker.get(main_thread))(input.cell(), InputPicker::Date);
         set_is_open(input, shows);
     } else {
         focus(
@@ -301,7 +302,7 @@ pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, in
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-showpicker
-pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, input: NodeRef) -> Result<(), ShowPickerException> {
+pub(crate) fn show_picker(main_thread: &mut MayRunScript<'_>, input: NodeRef) -> Result<(), ShowPickerException> {
     // The showPicker() method steps are:
 
     // 1. If this is not mutable, then throw an "InvalidStateError" DOMException.

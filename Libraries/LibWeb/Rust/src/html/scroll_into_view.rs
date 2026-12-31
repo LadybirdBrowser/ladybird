@@ -33,6 +33,7 @@ use crate::painting::space::PageRect;
 use crate::painting::style_queries::is_fixed_position;
 use crate::painting::viewport_mapping::ViewportSpace;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use libcompositing_rust::scrolling::scroll_snap_selection::SnapSelectionStrategy;
 
 /// A rectangle as raw CSSPixels values.
@@ -110,12 +111,13 @@ pub trait ScrollIntoViewSteps {
 
 /// Scrolls `element` into view as scrollIntoView() does with the behavior "auto", `block` and `inline`.
 pub(crate) fn scroll_element_into_view(
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     block: ScrollIntoViewAlignment,
     inline: ScrollIntoViewAlignment,
     scroll_mode: ScrollIntoViewMode,
 ) {
-    (scroll_hooks::hooks().scroll_into_view)(
+    (scroll_hooks::hooks().scroll_into_view.get(main_thread))(
         ScrollIntoViewTarget::Element(element.cell()),
         block,
         inline,

@@ -46,6 +46,7 @@ use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use libwebcommon_rust::infra::strings::split_on_ascii_whitespace;
 
 /// An ARIA role.
@@ -340,12 +341,12 @@ impl RoleLookup {
 
 /// The role of `element`, as C++'s ARIA::ARIAMixin::role_or_default() works it out.
 /// https://w3c.github.io/core-aam/#roleMappingComputedRole
-pub(crate) fn role_or_default(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<AriaRole> {
+pub(crate) fn role_or_default(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> Option<AriaRole> {
     look_up_role(main_thread, element, &mut RoleLookup::new(NameCheck::ComputedName))
 }
 
 pub(crate) fn look_up_role(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     lookup: &mut RoleLookup,
 ) -> Option<AriaRole> {
@@ -361,7 +362,7 @@ pub(crate) fn look_up_role(
 /// The role that the role attribute of `element` gives it.
 /// https://www.w3.org/TR/wai-aria-1.2/#introroles
 fn role_from_role_attribute_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     lookup: &mut RoleLookup,
 ) -> Option<AriaRole> {
@@ -370,7 +371,7 @@ fn role_from_role_attribute_value(
     role_from_role_value(main_thread, element, role.as_units(), RoleSource::RoleAttribute, lookup)
 }
 
-fn has_accessible_name(main_thread: &mut MainThread<'_>, element: NodeRef, name_check: NameCheck) -> bool {
+fn has_accessible_name(main_thread: &mut MayRunScript<'_>, element: NodeRef, name_check: NameCheck) -> bool {
     match name_check {
         NameCheck::ComputedName => !accessible_name(main_thread, element).0.is_empty(),
         NameCheck::NamingAttributes => has_naming_attribute(main_thread, element),
@@ -554,7 +555,7 @@ pub(crate) fn to_ak_number(units: Utf16StringUnits<'_>) -> Option<i32> {
     i32::try_from(crate::html::microsyntaxes::integer_digits_value(number)?).ok()
 }
 
-fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef, lookup: &mut RoleLookup) -> Option<AriaRole> {
+fn default_role(main_thread: &mut MayRunScript<'_>, element: NodeRef, lookup: &mut RoleLookup) -> Option<AriaRole> {
     use AriaRole as Role;
 
     // NB: A class whose elements' default role hangs on nothing but their class has no default_role() of its own.
@@ -753,7 +754,7 @@ fn is_not_blank(units: Utf16StringUnits<'_>) -> bool {
 
 // https://w3c.github.io/svg-aam/#include_elements
 fn svg_should_include_in_accessibility_tree(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     lookup: &mut RoleLookup,
 ) -> bool {
@@ -785,7 +786,7 @@ fn svg_should_include_in_accessibility_tree(
 }
 
 /// The default ARIA role of `element`, an SVG element.
-fn svg_default_role(main_thread: &mut MainThread<'_>, element: NodeRef, lookup: &mut RoleLookup) -> AriaRole {
+fn svg_default_role(main_thread: &mut MayRunScript<'_>, element: NodeRef, lookup: &mut RoleLookup) -> AriaRole {
     use AriaRole as Role;
 
     // https://w3c.github.io/svg-aam/#mapping_role_table
@@ -815,9 +816,9 @@ fn svg_default_role(main_thread: &mut MainThread<'_>, element: NodeRef, lookup: 
     Role::generic
 }
 
-/// The default ARIA role of `element`, where it has one. Runs no script.
+/// The default ARIA role of `element`, where it has one. Can update style and layout.
 fn element_default_role(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     lookup: &mut RoleLookup,
 ) -> Option<AriaRole> {
@@ -1003,7 +1004,7 @@ enum RoleSource {
 
 /// https://www.w3.org/TR/wai-aria-1.2/#introroles
 fn role_from_role_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     role_string: Utf16StringUnits<'_>,
     source: RoleSource,

@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<select>
+    <button><selectedcontent></selectedcontent><selectedcontent></selectedcontent></button>
+    <option selected>X</option>
+</select>
+<script>
+    test(() => {
+        const button = document.querySelector("button");
+        const contents = [...button.children];
+        println(`before: ${contents.map(content => content.textContent)}`);
+        button.replaceChildren();
+        println(`after: ${contents.map(content => content.textContent)}`);
+    });
+</script>

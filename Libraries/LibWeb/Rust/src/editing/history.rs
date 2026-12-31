@@ -71,6 +71,7 @@ use crate::html::text_control::{self, SelectionMode, SelectionSource};
 use crate::selection::caret_navigation::deep_equivalent_for_editing;
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 // INTEROP: Blink caps its undo stack at 1000 steps; the oldest step is dropped beyond that.
 const MAXIMUM_UNDO_STACK_DEPTH: usize = 1000;
@@ -351,7 +352,7 @@ fn text_control_owner_of(node: NodeRef) -> Option<NodeRef> {
 impl EditStepOnStack {
     /// Undoes or redoes the mutation, answering whether it was actually performed; a step declines when scripts have
     /// since rearranged the DOM in a way that makes its replay meaningless.
-    fn replay(self, main_thread: &mut MainThread<'_>, action: HistoryAction) -> bool {
+    fn replay(self, main_thread: &mut MayRunScript<'_>, action: HistoryAction) -> bool {
         let undo = action == HistoryAction::Undo;
         match self {
             EditStep::InsertNode { node, .. } if undo => replay_removal(main_thread, node),
@@ -426,7 +427,7 @@ impl EditStepOnStack {
 }
 
 /// Replays a removal of `node` from its parent.
-fn replay_removal(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+fn replay_removal(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     let Some(parent) = node.parent() else {
         return false;
     };
@@ -439,7 +440,7 @@ fn replay_removal(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
 
 /// Replays an insertion of `node` into `parent` before `reference_child`.
 fn replay_insertion(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     parent: NodeRef,
     reference_child: Option<NodeRef>,
@@ -451,13 +452,12 @@ fn replay_insertion(
     {
         return false;
     }
-    insert_node(main_thread, node, parent, reference_child);
-    true
+    insert_node(main_thread, node, parent, reference_child)
 }
 
 /// Replays a replacement of `from` by `to` at `offset` in the data of `node`.
 fn replay_replace_data(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     offset: usize,
     from: &ak::Utf16String,
@@ -513,7 +513,7 @@ fn replay_replace_data(
 
 /// Sets the attribute `local_name` of `element` in no namespace to `value`, or removes it where `value` is none.
 fn set_or_remove_attribute(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     local_name: &ak::Utf16FlyString,
     value: Option<ak::Utf16String>,
@@ -536,9 +536,12 @@ fn set_or_remove_attribute(
     }
 }
 
-/// Inserts `node`, which is no DocumentFragment, into `parent` before `child`, as Node::insert_before() does.
-fn insert_node(main_thread: &mut MainThread<'_>, node: NodeRef, parent: NodeRef, child: Option<NodeRef>) {
-    insert(main_thread, node, &[node], parent, child, false);
+/// Inserts `node`, which is no DocumentFragment, into `parent` before `child`, as Node::insert_before() does. Answers
+/// whether it joined, which script can keep it from as it leaves its old parent.
+fn insert_node(main_thread: &mut MayRunScript<'_>, node: NodeRef, parent: NodeRef, child: Option<NodeRef>) -> bool {
+    !insert(main_thread, node, &[node], parent, child, false)
+        .inserted_of(&[node])
+        .is_empty()
 }
 
 /// One user-level editing action: the ordered list of reversible edit steps it performed, and the selections to restore
@@ -798,7 +801,7 @@ fn ensure_history(document: &NodeRef) -> &EditingHistory {
 }
 
 /// The selection that an undo step stores for `editing_host`.
-fn capture_selection(main_thread: &mut MainThread<'_>, editing_host: NodeRef) -> SelectionSnapshot {
+fn capture_selection(main_thread: &mut MayRunScript<'_>, editing_host: NodeRef) -> SelectionSnapshot {
     let mut snapshot = SelectionSnapshot::empty();
 
     // Text controls have their own selection instead of a document selection.
@@ -843,7 +846,7 @@ impl EditingHistory {
     /// Brackets one user editing action: begin_recording() creates the step and captures the starting selection, the
     /// proxy functions add edit steps to it while the action runs, and end_recording() captures the ending selection
     /// and merges or pushes the step. A step that recorded no edit steps leaves no trace.
-    fn begin_recording(&self, main_thread: &mut MainThread<'_>, editing_host: NodeRef, category: UndoStepCategory) {
+    fn begin_recording(&self, main_thread: &mut MayRunScript<'_>, editing_host: NodeRef, category: UndoStepCategory) {
         {
             let mut state = self.state.borrow_mut();
             // NB: Editing commands cannot nest: execCommand() refuses to run recursively, and history application
@@ -873,7 +876,7 @@ impl EditingHistory {
 
     /// Ends the recording begin_recording() started. It is idempotent, so callers may invoke it from a scope guard as
     /// well as before dispatching their input event.
-    fn end_recording(&self, main_thread: &mut MainThread<'_>) {
+    fn end_recording(&self, main_thread: &mut MayRunScript<'_>) {
         let editing_host = {
             let mut state = self.state.borrow_mut();
             let Some(step) = state.undo_step_being_recorded.as_ref() else {
@@ -960,7 +963,7 @@ impl EditingHistory {
 
     /// Called whenever the document selection changes; ends typing coalescence unless the change came from an editing
     /// command or from history application itself.
-    fn selection_changed(&self, main_thread: &mut MainThread<'_>) {
+    fn selection_changed(&self, main_thread: &mut MayRunScript<'_>) {
         // Selection changes performed by the recorded command itself or by history application do not end coalescence;
         // everything else (caret movement, clicks, script) does.
         let deletion_being_recorded = {
@@ -1008,7 +1011,7 @@ impl EditingHistory {
     }
 
     /// Undoes or redoes the next step, answering whether there was one to apply.
-    fn apply(&self, main_thread: &mut MainThread<'_>, document: NodeRef, action: HistoryAction) -> bool {
+    fn apply(&self, main_thread: &mut MayRunScript<'_>, document: NodeRef, action: HistoryAction) -> bool {
         let edit_step_count = {
             let mut state = self.state.borrow_mut();
             if state.applying_history_step
@@ -1089,7 +1092,12 @@ impl EditingHistory {
     // produced. When an edit step refuses to replay, the edit steps already replayed are rolled back (they are
     // reversible, and their preconditions were just reestablished), and the step reports that it performed nothing so
     // the caller drops it. Undo replays the edit steps last to first, and redo first to last.
-    fn replay_step_being_applied(&self, main_thread: &mut MainThread<'_>, count: usize, action: HistoryAction) -> bool {
+    fn replay_step_being_applied(
+        &self,
+        main_thread: &mut MayRunScript<'_>,
+        count: usize,
+        action: HistoryAction,
+    ) -> bool {
         let undo = action == HistoryAction::Undo;
         let index_at = |position: usize| if undo { count - 1 - position } else { position };
         let rollback = if undo { HistoryAction::Redo } else { HistoryAction::Undo };
@@ -1146,7 +1154,7 @@ impl EditingHistory {
 }
 
 /// Restores the selection `snapshot` holds, where it is still meaningful.
-fn restore_selection(main_thread: &mut MainThread<'_>, document: NodeRef, snapshot: &SelectionSnapshot) {
+fn restore_selection(main_thread: &mut MayRunScript<'_>, document: NodeRef, snapshot: &SelectionSnapshot) {
     // Text controls have their own selection instead of a document selection.
     if let Some(control) = snapshot.text_control.get() {
         if !control.is_connected() || control.document() != document {
@@ -1231,7 +1239,7 @@ fn recording_history(document: &NodeRef) -> Option<&EditingHistory> {
 
 /// Inserts `node` into `parent` before `child`, as Node::insert_before() does.
 pub(crate) fn insert_node_before(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     parent: NodeRef,
     child: Option<NodeRef>,
@@ -1282,7 +1290,9 @@ pub(crate) fn insert_node_before(
         return;
     }
 
-    insert_node(main_thread, node, parent, child);
+    if !insert_node(main_thread, node, parent, child) {
+        return;
+    }
     if let Some(history) = history {
         history.record(EditStep::InsertNode {
             node: HeldNode::new(Some(node)),
@@ -1293,7 +1303,7 @@ pub(crate) fn insert_node_before(
 }
 
 /// Removes `node` from its parent, if it has one, as Node::remove() does.
-pub(crate) fn remove_node(main_thread: &mut MainThread<'_>, node: NodeRef) {
+pub(crate) fn remove_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
     let document = node.document();
     let history = recording_history(&document);
     let _proxy_scope = ProxyMutationScope::new(&document);
@@ -1314,7 +1324,7 @@ pub(crate) fn remove_node(main_thread: &mut MainThread<'_>, node: NodeRef) {
 /// Replaces `count` code units at `offset` of the data of the CharacterData node `node` with `data`, as replaceData()
 /// does. Answers false where it throws an "IndexSizeError" DOMException.
 pub(crate) fn replace_data(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     offset: usize,
     count: usize,
@@ -1353,7 +1363,7 @@ pub(crate) fn replace_data(
 
 /// Inserts `data` at `offset` into the data of the CharacterData node `node`, which must be at most its length, see
 /// replace_data().
-pub(crate) fn insert_data(main_thread: &mut MainThread<'_>, node: NodeRef, offset: usize, data: &[u16]) {
+pub(crate) fn insert_data(main_thread: &mut MayRunScript<'_>, node: NodeRef, offset: usize, data: &[u16]) {
     assert!(replace_data(
         main_thread,
         node,
@@ -1365,7 +1375,7 @@ pub(crate) fn insert_data(main_thread: &mut MainThread<'_>, node: NodeRef, offse
 
 /// Deletes `count` code units at `offset` from the data of the CharacterData node `node`, which must be at most its
 /// length, see replace_data().
-pub(crate) fn delete_data(main_thread: &mut MainThread<'_>, node: NodeRef, offset: usize, count: usize) {
+pub(crate) fn delete_data(main_thread: &mut MayRunScript<'_>, node: NodeRef, offset: usize, count: usize) {
     assert!(replace_data(
         main_thread,
         node,
@@ -1385,7 +1395,7 @@ pub(crate) fn string_of_units(units: Utf16StringUnits<'_>) -> ak::Utf16String {
 
 /// Splits the Text node `node` at `offset`, as splitText() does, and answers the new node, or none where it throws an
 /// "IndexSizeError" DOMException.
-pub(crate) fn split_text(main_thread: &mut MainThread<'_>, node: NodeRef, offset: usize) -> Option<NodeRef> {
+pub(crate) fn split_text(main_thread: &mut MayRunScript<'_>, node: NodeRef, offset: usize) -> Option<NodeRef> {
     if offset > node.read(main_thread).data().units().len() {
         return None;
     }
@@ -1405,7 +1415,7 @@ pub(crate) fn split_text(main_thread: &mut MainThread<'_>, node: NodeRef, offset
 
 /// Sets the attribute `local_name` of `element` in no namespace to `value`.
 pub(crate) fn set_attribute_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     local_name: &ak::Utf16FlyString,
     value: ak::Utf16String,
@@ -1426,7 +1436,7 @@ pub(crate) fn set_attribute_value(
 }
 
 /// Removes the attribute `name` of `element`, if it has one.
-pub(crate) fn remove_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: &ak::Utf16FlyString) {
+pub(crate) fn remove_attribute(main_thread: &mut MayRunScript<'_>, element: NodeRef, name: &ak::Utf16FlyString) {
     let Some(old_value) = attribute_value(main_thread, element, name) else {
         return;
     };
@@ -1446,7 +1456,11 @@ pub(crate) fn remove_attribute(main_thread: &mut MainThread<'_>, element: NodeRe
 
 /// Removes the attribute `name` of `element`, a clone that is not in the tree yet, as staging content: the eventual
 /// insertion of the completed clone records its state whole.
-pub(crate) fn remove_staging_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: &ak::Utf16FlyString) {
+pub(crate) fn remove_staging_attribute(
+    main_thread: &mut MayRunScript<'_>,
+    element: NodeRef,
+    name: &ak::Utf16FlyString,
+) {
     let document = element.document();
     let _proxy_scope = ProxyMutationScope::new(&document);
     set_or_remove_attribute(main_thread, element, name, None);
@@ -1455,7 +1469,7 @@ pub(crate) fn remove_staging_attribute(main_thread: &mut MainThread<'_>, element
 /// Sets the attribute `local_name` of `element` in no namespace to `value`, where `element` is detached staging content
 /// whose eventual insertion records it whole.
 pub(crate) fn set_staging_attribute_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     local_name: &ak::Utf16FlyString,
     value: ak::Utf16String,
@@ -1469,7 +1483,7 @@ pub(crate) fn set_staging_attribute_value(
 /// does, where `node` is detached staging content whose eventual insertion records it whole. The offset must be at most
 /// the length of the data.
 pub(crate) fn replace_staging_data(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     offset: usize,
     count: usize,
@@ -1490,7 +1504,7 @@ pub(crate) fn replace_staging_data(
 /// Inserts `node` into `parent` before `child`, as Node::insert_before() does, where `parent` is detached staging content
 /// whose eventual insertion records it whole.
 pub(crate) fn insert_staging_node_before(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     parent: NodeRef,
     child: Option<NodeRef>,
@@ -1505,7 +1519,7 @@ pub(crate) fn insert_staging_node_before(
 
 /// Removes `node` from its parent, as Node::remove() does, where the parent is detached staging content whose eventual
 /// insertion records it whole.
-pub(crate) fn remove_staging_node(main_thread: &mut MainThread<'_>, node: NodeRef) {
+pub(crate) fn remove_staging_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
     let document = node.document();
     let _proxy_scope = ProxyMutationScope::new(&document);
     if node.parent().is_some() {
@@ -1516,7 +1530,7 @@ pub(crate) fn remove_staging_node(main_thread: &mut MainThread<'_>, node: NodeRe
 /// Sets the property numbered `property` of the inline style of `element` to `value`, as setProperty() does, where
 /// `element` is detached staging content whose eventual insertion records it whole.
 pub(crate) fn set_staging_inline_style_property(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     property: u16,
     value: &ak::Utf16String,
@@ -1528,7 +1542,7 @@ pub(crate) fn set_staging_inline_style_property(
 
 /// A shallow clone of `node`, as detached staging content. Its construction is no unrecorded edit: the eventual
 /// insertion of the completed clone still goes through the proxy, and is therefore fully reversible.
-pub(crate) fn clone_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> NodeRef {
+pub(crate) fn clone_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> NodeRef {
     let document = node.document();
     let _proxy_scope = ProxyMutationScope::new(&document);
     with_rooted_nodes(main_thread, |main_thread, copies| {
@@ -1543,7 +1557,7 @@ pub(crate) fn clone_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> Nod
 /// AD-HOC: Equivalent of inserting `node` into `range` that performs its mutations through reversible edit steps.
 ///         Answers false where it throws.
 ///         https://dom.spec.whatwg.org/#concept-range-insert
-pub(crate) fn insert_node_into_range(main_thread: &mut MainThread<'_>, range: &RangeCell, node: NodeRef) -> bool {
+pub(crate) fn insert_node_into_range(main_thread: &mut MayRunScript<'_>, range: &RangeCell, node: NodeRef) -> bool {
     let ((start_node, start_offset), _) = crate::dom::range::range_boundary_points(main_thread, range);
     let start_container = NodeRef::from(start_node);
     let is_text = start_container.class_id().is_a(NodeClassId::Text);
@@ -1751,7 +1765,7 @@ pub(crate) fn notify_dom_mutation(document: NodeRef) {
 }
 
 /// Tells the history of `document`, if it has one, that its selection changed.
-pub(crate) fn selection_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn selection_changed(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     if let Some(history) = history_of(&document) {
         history.selection_changed(main_thread);
     }
@@ -1760,7 +1774,7 @@ pub(crate) fn selection_changed(main_thread: &mut MainThread<'_>, document: Node
 /// Starts recording a user editing action at `editing_host` onto the editing history of `document`, the document whose
 /// execCommand() runs, which the editing host need not be in.
 pub(crate) fn begin_recording(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     editing_host: NodeRef,
     category: UndoStepCategory,
@@ -1769,7 +1783,7 @@ pub(crate) fn begin_recording(
 }
 
 /// Ends the recording of the user editing action of `document`, if one is being recorded.
-pub(crate) fn end_recording(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn end_recording(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     if let Some(history) = history_of(&document) {
         history.end_recording(main_thread);
     }
@@ -1782,7 +1796,11 @@ pub(crate) fn has_step(document: NodeRef, action: HistoryAction) -> bool {
 
 /// Undoes or redoes the most recent step of the editing history of `document`, as the undo and the redo commands do,
 /// and answers whether there was one.
-pub(crate) fn apply_history_action(main_thread: &mut MainThread<'_>, document: NodeRef, action: HistoryAction) -> bool {
+pub(crate) fn apply_history_action(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    action: HistoryAction,
+) -> bool {
     history_of(&document).is_some_and(|history| history.apply(main_thread, document, action))
 }
 
@@ -1794,13 +1812,13 @@ pub(crate) fn apply_history_action(main_thread: &mut MainThread<'_>, document: N
 //          execCommand("undo") takes the command path instead, which never fires beforeinput.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_editing_perform_history_action(document: EntryNode<'_>, action: HistoryAction) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     perform_history_action(&mut main_thread, document, action);
 }
 
 /// Undoes or redoes the next step of the editing history of `document`, as the user does, firing the beforeinput event
 /// that lets the page cancel it. Runs script.
-pub(crate) fn perform_history_action(main_thread: &mut MainThread<'_>, document: NodeRef, action: HistoryAction) {
+pub(crate) fn perform_history_action(main_thread: &mut MayRunScript<'_>, document: NodeRef, action: HistoryAction) {
     let Some(history) = history_of(&document) else {
         return;
     };
@@ -1834,7 +1852,7 @@ pub(crate) fn forget_steps_for(main_thread: &mut MainThread<'_>, editing_host: N
 /// so the user can undo it. Where `closes_after_next_merge` is set, the next action that merges into the undo step
 /// closes it.
 pub(crate) fn replace_text_control_range(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_control: NodeRef,
     replacement: &ak::Utf16String,
     start: u32,

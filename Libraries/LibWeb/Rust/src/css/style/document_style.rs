@@ -48,6 +48,8 @@ use crate::painting::record::paint::background_resolution::canvas_background_col
 use crate::painting::style_queries::system_color;
 use crate::render_state::BegunRead;
 use crate::stage::MainThread;
+use crate::stage::MainThreadToken;
+use crate::stage::MayRunScript;
 use ak::Utf16FlyString;
 use libgfx_rust::Color;
 use smallvec::SmallVec;
@@ -56,7 +58,10 @@ use std::ffi::c_void;
 use std::sync::Arc;
 
 /// Runs `steps`, which must run no script.
-pub(super) fn without_script<R>(main_thread: &mut MainThread<'_>, steps: impl FnOnce(&mut MainThread<'_>) -> R) -> R {
+pub(super) fn without_script<R>(
+    main_thread: &mut MayRunScript<'_>,
+    steps: impl FnOnce(&mut MayRunScript<'_>) -> R,
+) -> R {
     let hooks = microtask_hooks(main_thread);
     (hooks.forbid_script)();
     let result = steps(main_thread);
@@ -445,9 +450,9 @@ pub(crate) fn mark_style_attribute_dirty(main_thread: &mut MainThread<'_>, eleme
 }
 
 /// Notes that the presentation attributes of the SVG element `element` changed what they declare.
-pub(crate) fn presentation_attribute_style_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn presentation_attribute_style_changed(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     let document = element.document();
-    flush_deferred_style_change_event(document);
+    flush_deferred_style_change_event(main_thread, document);
     if element.is_connected() {
         insert_element(
             main_thread,
@@ -458,14 +463,14 @@ pub(crate) fn presentation_attribute_style_changed(main_thread: &mut MainThread<
 }
 
 /// Visits the live elements among `ids` that are still connected in `document`.
-pub(super) fn visit_connected_elements(
-    main_thread: &mut MainThread<'_>,
+pub(super) fn visit_connected_elements<'host, T: MainThreadToken<'host>>(
+    main_thread: &mut T,
     document: NodeRef,
     ids: FastSet<i64>,
-    visit: &mut dyn FnMut(&mut MainThread<'_>, NodeRef),
+    visit: &mut dyn FnMut(&mut T, NodeRef),
 ) {
     for id in ids {
-        if let Some(element) = node_from_unique_id(main_thread, id)
+        if let Some(element) = node_from_unique_id(main_thread.main_thread(), id)
             && element.is_connected()
             && element.document() == document
         {
@@ -482,17 +487,17 @@ fn style_attribute_is_known_unread(document: NodeRef) -> bool {
     host_atoms::attribute_is_known_unread(host, name)
 }
 
-fn flush_dirty_svg_presentation_attribute_styles(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn flush_dirty_svg_presentation_attribute_styles(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let elements = style_of(&document)
         .elements_with_dirty_svg_presentation_attribute_style
         .take();
     visit_connected_elements(main_thread, document, elements, &mut |main_thread, element| {
-        flush_deferred_style_change_event(document);
+        flush_deferred_style_change_event(main_thread, document);
         publish_presentational_hints(main_thread, element);
     });
 }
 
-pub(crate) fn synchronize_dirty_style_attributes(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn synchronize_dirty_style_attributes(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     flush_dirty_svg_presentation_attribute_styles(main_thread, document);
     // OPTIMIZATION: A style update synchronizes the style attribute of an element whose declarations script changed only
     //               for the selectors and attr()s of the style engine. Where none reads the attribute, it is
@@ -602,14 +607,14 @@ pub(crate) fn begin_style_stabilization_epoch(main_thread: &mut MainThread<'_>, 
     note_rendering_trace_event("style stabilization epoch");
 }
 
-pub(crate) fn end_style_stabilization_epoch(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn end_style_stabilization_epoch(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let style = style_of(&document);
     let depth = style.style_stabilization_epoch_depth.get();
     assert!(depth > 0);
     if depth == 1 {
         // Transition actions are committed while the epoch is still active so cancellation events join the provisional
         // event queue and are published by the same observation barrier below.
-        commit_transition_stabilization_epoch(document, host_of(document));
+        commit_transition_stabilization_epoch(main_thread, document, host_of(document));
     }
     style.style_stabilization_epoch_depth.set(depth - 1);
     if depth == 1 {

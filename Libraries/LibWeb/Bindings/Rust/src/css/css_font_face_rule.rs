@@ -13,10 +13,12 @@ use super::css_rule::impl_rule_wrappable;
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::on_main_thread;
 use crate::css::font_computer::{font_computer_of_sheet, synchronize_fonts_after_rule_change};
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::fonts::FontFaceRuleDescriptors;
+use libweb_rust::sheet_input::flush_deferred_style_change_events;
 use libweb_rust::{NativeRule, NativeStyleSheet, at_rule_id};
 use std::rc::Rc;
 
@@ -139,6 +141,7 @@ pub(crate) fn handle_descriptor_change(
     src_changed: bool,
     affects_font_matching: bool,
 ) {
+    flush_deferred_style_change_events(on_main_thread(vm), sheet);
     let id = sheet.font_face_rule_id(rule.cssom_identity());
     let connected = font_computer_of_sheet(vm, sheet)
         .and_then(|font_computer| Some((font_computer, font_computer.connected_font_face(id)?)));

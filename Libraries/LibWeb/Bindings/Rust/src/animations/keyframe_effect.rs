@@ -9,6 +9,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::{NonNull, null_mut};
+use libweb_rust::dom::bindings::OnMainThread;
 
 use ak::Utf16String;
 use libjs_rust::api::{
@@ -1028,15 +1029,17 @@ impl KeyframeEffect {
 
     /// Sets the target element of the effect to the host's `DOM::Element`, or to none, invalidating what that changes
     /// where `update`.
-    pub(crate) fn set_target_element(&self, element: *mut c_void, update: bool) {
-        self.effect.record().set_target_element(NonNull::new(element), update);
+    pub(crate) fn set_target_element(&self, cx: impl OnMainThread, element: *mut c_void, update: bool) {
+        self.effect
+            .record()
+            .set_target_element(cx, NonNull::new(element), update);
     }
 
-    fn set_target_pseudo_element(&self, pseudo_element: Option<&ParsedPseudoElement>) {
+    fn set_target_pseudo_element(&self, cx: impl OnMainThread, pseudo_element: Option<&ParsedPseudoElement>) {
         self.effect.record().set_pseudo_element(pseudo_element);
         // NB: The target is styled for the pseudo-elements its animations target, so it hears of the animation again.
         let element = self.effect.record().target_element();
-        self.set_target_element(element.map_or(null_mut(), NonNull::as_ptr), true);
+        self.set_target_element(cx, element.map_or(null_mut(), NonNull::as_ptr), true);
         // FIXME: We don't remove the animated style from the old target element as part of normal animated style update
         //        and it will remain "stuck" until its style is fully invalidated for some other reason.
     }
@@ -1052,13 +1055,18 @@ impl KeyframeEffect {
     }
 
     /// Sets the keyframes of the effect to the processed keyframes.
-    pub(crate) fn set_processed_keyframes(&self, keyframes: Vec<ProcessedKeyframe>) {
-        self.set_processed_keyframes_copied_from(keyframes, None);
+    pub(crate) fn set_processed_keyframes(&self, cx: impl OnMainThread, keyframes: Vec<ProcessedKeyframe>) {
+        self.set_processed_keyframes_copied_from(cx, keyframes, None);
     }
 
     /// Sets the keyframes of the effect to the processed keyframes, which resolve what they reference against the
     /// style sheet of those of `source` where they are a copy of its keyframes.
-    fn set_processed_keyframes_copied_from(&self, keyframes: Vec<ProcessedKeyframe>, source: Option<&EffectRecordRef>) {
+    fn set_processed_keyframes_copied_from(
+        &self,
+        cx: impl OnMainThread,
+        keyframes: Vec<ProcessedKeyframe>,
+        source: Option<&EffectRecordRef>,
+    ) {
         let inputs = keyframes
             .iter()
             .map(|keyframe| KeyframeSetInput {
@@ -1077,7 +1085,7 @@ impl KeyframeEffect {
         // NB: Keyframes script sets replace those of CSS for good.
         self.effect.record().note_keyframes_set_by_script();
         *self.keyframes.borrow_mut() = keyframes;
-        self.effect.record().set_keyframe_set(keyframe_set);
+        self.effect.record().set_keyframe_set(cx, keyframe_set);
     }
 
     /// The bytes the effect holds, as Animation's memory report counts them.
@@ -1113,7 +1121,7 @@ impl KeyframeEffect {
         let effect = Self::create(vm);
 
         // 2. Set the target element of effect to target.
-        effect.set_target_element(target, true);
+        effect.set_target_element(cx, target, true);
 
         // 3. Set the target pseudo-selector to the result corresponding to the first matching condition below:
 
@@ -1173,7 +1181,7 @@ impl KeyframeEffect {
         //    If that procedure causes an exception to be thrown, propagate the exception and abort this procedure.
         effect
             .effect
-            .update_the_timing_properties(to_optional_effect_timing(timing_input))?;
+            .update_the_timing_properties(cx, to_optional_effect_timing(timing_input))?;
 
         // 6. If options is a KeyframeEffectOptions object, assign the composite property of effect to the corresponding
         //    value from options.
@@ -1191,9 +1199,9 @@ impl KeyframeEffect {
         match keyframes {
             KeyframesArgument::Unprocessed(keyframes) => {
                 let keyframes = keyframes.map(world::Object::raw);
-                effect.set_processed_keyframes(process_a_keyframes_argument(vm, keyframes)?);
+                effect.set_processed_keyframes(cx, process_a_keyframes_argument(vm, keyframes)?);
             }
-            KeyframesArgument::Processed(keyframes) => effect.set_processed_keyframes(keyframes),
+            KeyframesArgument::Processed(keyframes) => effect.set_processed_keyframes(cx, keyframes),
         }
 
         Ok(effect)
@@ -1212,7 +1220,7 @@ impl KeyframeEffect {
             .record()
             .target_element()
             .map_or(null_mut(), NonNull::as_ptr);
-        effect.set_target_element(target, false);
+        effect.set_target_element(cx, target, false);
         effect.effect.record().copy_pseudo_element_from(source.effect.record());
 
         //   - keyframes,
@@ -1226,9 +1234,9 @@ impl KeyframeEffect {
                 .into_iter()
                 .map(ProcessedKeyframe::from)
                 .collect();
-            effect.set_processed_keyframes_copied_from(keyframes, Some(source.effect.record()));
+            effect.set_processed_keyframes_copied_from(cx, keyframes, Some(source.effect.record()));
         } else {
-            effect.set_processed_keyframes(source.keyframes.borrow().clone());
+            effect.set_processed_keyframes(cx, source.keyframes.borrow().clone());
         }
 
         //   - composite operation, and
@@ -1292,9 +1300,9 @@ impl KeyframeEffect {
             None => (element, pseudo_element),
         };
         if element != self.effect.record().target_element() {
-            self.set_target_element(element.map_or(null_mut(), NonNull::as_ptr), true);
+            self.set_target_element(cx, element.map_or(null_mut(), NonNull::as_ptr), true);
         }
-        self.set_target_pseudo_element(pseudo_element);
+        self.set_target_pseudo_element(cx, pseudo_element);
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-keyframeeffect-target
@@ -1333,28 +1341,25 @@ impl KeyframeEffect {
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-keyframeeffect-composite
-    pub(crate) fn composite(&self, _cx: &BrandedCallContext<'_>) -> WebIdlResult<CompositeOperation> {
-        self.effect.update_style_if_needed();
+    pub(crate) fn composite(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CompositeOperation> {
+        self.effect.update_style_if_needed(cx);
         Ok(self.effect.record().composite())
     }
 
-    pub(crate) fn set_composite(&self, _cx: &BrandedCallContext<'_>, value: CompositeOperation) -> WebIdlResult<()> {
+    pub(crate) fn set_composite(&self, _: &BrandedCallContext<'_>, value: CompositeOperation) -> WebIdlResult<()> {
         self.set_composite_operation(value);
         Ok(())
     }
 
     // https://drafts.csswg.org/web-animations-2/#dom-keyframeeffect-iterationcomposite
-    pub(crate) fn iteration_composite(
-        &self,
-        _cx: &BrandedCallContext<'_>,
-    ) -> WebIdlResult<IterationCompositeOperation> {
-        self.effect.update_style_if_needed();
+    pub(crate) fn iteration_composite(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<IterationCompositeOperation> {
+        self.effect.update_style_if_needed(cx);
         Ok(self.effect.record().iteration_composite())
     }
 
     pub(crate) fn set_iteration_composite(
         &self,
-        _cx: &BrandedCallContext<'_>,
+        _: &BrandedCallContext<'_>,
         value: IterationCompositeOperation,
     ) -> WebIdlResult<()> {
         self.set_iteration_composite_operation(value);
@@ -1369,7 +1374,7 @@ impl KeyframeEffect {
         let vm = cx.vm();
         let realm = cx.realm();
 
-        self.effect.update_style_if_needed();
+        self.effect.update_style_if_needed(&*cx);
 
         // NB: The keyframes of a CSS animation or transition are those its style sheet or style change declares, as
         //     they compute over the style of the target.
@@ -1497,7 +1502,7 @@ impl KeyframeEffect {
         keyframes: Option<world::Object<'w>>,
     ) -> WebIdlResult<()> {
         let keyframes = process_a_keyframes_argument(cx.vm(), keyframes.map(world::Object::raw))?;
-        self.set_processed_keyframes(keyframes);
+        self.set_processed_keyframes(&*cx, keyframes);
         Ok(())
     }
 }

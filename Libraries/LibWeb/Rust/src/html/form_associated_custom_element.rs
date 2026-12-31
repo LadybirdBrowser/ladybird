@@ -7,13 +7,13 @@
 //! The submission value and the state of form-associated custom elements,
 //! https://html.spec.whatwg.org/multipage/custom-elements.html#form-associated-custom-element
 
+use crate::dom::bindings::main_thread_and_node;
 use core::cell::OnceCell;
 use core::cell::RefCell;
 
 use ak::Utf16String;
 use libgc_api::Trace;
 
-use crate::dom::bindings::main_thread_and_node;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::ensure_rare_extras;

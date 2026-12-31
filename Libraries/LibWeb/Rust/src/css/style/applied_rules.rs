@@ -48,6 +48,7 @@ use crate::dom::selector_query::matches_selector;
 use crate::html::presentational_hints::attribute;
 use crate::html::style_element::{associated_sheet, is_style_element_class};
 use crate::render_state::DocumentHost;
+use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
 
 /// Where a style sheet comes from.
@@ -505,7 +506,7 @@ impl RuleCollector {
     /// and a panel can afford to match each selector again.
     fn append_style_rule(
         &mut self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         element: NodeRef,
         source: &RuleSource,
         inherited_node_id: Option<i64>,
@@ -557,7 +558,7 @@ impl RuleCollector {
 
     fn append_rules_for_element(
         &mut self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         element: NodeRef,
         inline_declarations: Option<&DeclarationBlock>,
         inherited_node_id: Option<i64>,
@@ -606,7 +607,7 @@ pub fn applied_rules(
     pseudo_element: Option<u8>,
     options: AppliedRulesOptions,
 ) -> Vec<AppliedRule> {
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
     // Asking for the rules that match is an observation boundary. A read of the style of a detached document can arrive
     // while mutation facts are still staged, which the committed arrangement does not know.
     let (_, read) = begin_layout_read(element.document());

@@ -38,6 +38,7 @@ use libweb_rust::NativeStyleSheetFlag;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::scope_sheets;
+use libweb_rust::sheet_input::flush_deferred_style_change_event_of;
 
 /// The type of the observable arrays of adoptedStyleSheets, ObservableArray<CSSStyleSheet>, whose host data is the
 /// document or the shadow root they belong to.
@@ -112,6 +113,12 @@ fn attach(array: Gc<HostArray>, style_sheet: Ref<CSSStyleSheet>, index: u32, ski
 
 impl ObservableArrayType for AdoptedStyleSheets {
     type Element = Ref<CSSStyleSheet>;
+
+    fn script_will_change(array: Gc<HostArray>) {
+        // SAFETY: The array keeps its document or shadow root alive, and script changes the array on the main thread.
+        let (node, cx) = unsafe { (document_or_shadow_root_cell(array), OnMainThreadByContract::new()) };
+        flush_deferred_style_change_event_of(cx, node);
+    }
 
     fn convert_to_idl_value(vm: &Vm, array: Gc<HostArray>, value: Value) -> ThrowCompletionOr<Self::Element> {
         let Some(style_sheet) = css_style_sheet_from_value(value) else {

@@ -13,6 +13,8 @@ use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 /// Has the form controls in `node` refresh their disabled state, where it is a fieldset element whose disabled attribute
 /// is specified, for which the first legend element child decides which of its descendants it disables.
@@ -45,13 +47,13 @@ pub(crate) fn form(legend: NodeRef) -> Option<NodeRef> {
 }
 
 /// The insertion steps of a legend element.
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
     refresh_disabled_state_of_form_controls_under_disabled_field_set(main_thread, inserted_node.parent());
 }
 
 /// The moving steps of a legend element.
 pub(crate) fn moving_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     moved_node: NodeRef,
     is_subtree_root: IsSubtreeRoot,
     old_parent: NodeRef,
@@ -59,9 +61,9 @@ pub(crate) fn moving_steps(
     if is_subtree_root != IsSubtreeRoot::Yes {
         return;
     }
-    refresh_disabled_state_of_form_controls_under_disabled_field_set(main_thread, Some(old_parent));
+    refresh_disabled_state_of_form_controls_under_disabled_field_set(tree, Some(old_parent));
     let parent = moved_node.parent();
     if parent != Some(old_parent) {
-        refresh_disabled_state_of_form_controls_under_disabled_field_set(main_thread, parent);
+        refresh_disabled_state_of_form_controls_under_disabled_field_set(tree, parent);
     }
 }

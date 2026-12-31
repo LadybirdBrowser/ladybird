@@ -20,46 +20,47 @@ use super::node_objects::ParserAllocations;
 use super::node_objects::create_text_with_links;
 use super::node_ref::NodeRef;
 use super::tree_version;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 /// Inserts `node`, the root of a tree of its own, into `parent`'s children before `child`, or appends it if `child` is
 /// null, and makes `parent`'s root the root of every node of `node`'s subtree. Begins a new generation of `parent`'s
 /// child list where an element joins it before another child.
 ///
 /// NB: The links are written in place and nothing is called that could run script or allocate, so the read handles the
-///     main thread token lends cannot live across it, which the token's mutable borrow says.
+///     token lends cannot live across it, which the token's mutable borrow says.
 #[inline(always)]
-pub(crate) fn insert_child(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef, child: Option<NodeRef>) {
-    insert_child_with_subtree_roots(main_thread, parent, node, child, SubtreeRoots::All);
+pub(crate) fn insert_child(tree: &mut TreeChange<'_, '_>, parent: NodeRef, node: NodeRef, child: Option<NodeRef>) {
+    insert_child_with_subtree_roots(tree, parent, node, child, SubtreeRoots::All);
 }
 
 /// Inserts `node` into `parent`'s children before `child`, as insert_child() does, but makes `parent`'s root the root
 /// of the nodes of `node`'s subtree that `roots` says.
 #[inline(always)]
 pub(crate) fn insert_child_with_subtree_roots(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     parent: NodeRef,
     node: NodeRef,
     child: Option<NodeRef>,
     roots: SubtreeRoots,
 ) {
-    link_child(main_thread, parent, node, child, roots);
-    tree_version::child_list_changed(main_thread, parent, node.is_element());
+    link_child(tree, parent, node, child, roots);
+    tree_version::child_list_changed(tree, parent, node.is_element());
     account_for_linked_child(parent, node);
 }
 
 /// Removes `node` from `parent`'s children, and makes `node` the root of every node of its subtree. Begins a new
 /// generation of `parent`'s child list where an element leaves it from before another child.
 #[inline(always)]
-pub(crate) fn remove_child(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef) {
-    remove_child_with_subtree_roots(main_thread, parent, node, SubtreeRoots::All);
+pub(crate) fn remove_child(tree: &mut TreeChange<'_, '_>, parent: NodeRef, node: NodeRef) {
+    remove_child_with_subtree_roots(tree, parent, node, SubtreeRoots::All);
 }
 
 /// Removes `node` from `parent`'s children, as remove_child() does, but makes `node` the root of the nodes of its
 /// subtree that `roots` says.
 #[inline(always)]
 pub(crate) fn remove_child_with_subtree_roots(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     parent: NodeRef,
     node: NodeRef,
     roots: SubtreeRoots,
@@ -68,8 +69,8 @@ pub(crate) fn remove_child_with_subtree_roots(
     if count != 0 {
         change_associated_animation_count(parent, -(count as i32));
     }
-    unlink_child(main_thread, parent, node, roots);
-    tree_version::child_list_changed(main_thread, parent, node.is_element());
+    unlink_child(tree, parent, node, roots);
+    tree_version::child_list_changed(tree, parent, node.is_element());
 }
 
 /// Which nodes of a subtree that joins or leaves a parent's children take the root of the tree they are then in, as the
@@ -87,10 +88,10 @@ pub(crate) enum SubtreeRoots {
 /// it is now in, where it still names `old_root`, the root it had before. A node of a shadow tree of the subtree names
 /// its shadow root, which it keeps, as does a node that already names its new root.
 #[inline(always)]
-pub(crate) fn settle_root(node: NodeRef, old_root: NodePointer, root: NodePointer) {
+pub(crate) fn settle_root(tree: &mut TreeChange<'_, '_>, node: NodeRef, old_root: NodePointer, root: NodePointer) {
     let node_core = node.core();
     if node_core.root() == old_root {
-        node_core.set_root(root);
+        node_core.set_root(tree, root);
     }
 }
 
@@ -126,25 +127,25 @@ pub(crate) fn change_associated_animation_count(node: NodeRef, delta: i32) {
 /// Writes the links of `node`, which has no parent, as the last child of `parent`, but for its parent link.
 /// https://dom.spec.whatwg.org/#concept-node-append
 #[inline(always)]
-fn link_last_child(parent: NodeRef, node: NodeRef) {
+fn link_last_child(tree: &mut TreeChange<'_, '_>, parent: NodeRef, node: NodeRef) {
     let last_child = parent.core().last_child();
-    update_last_child(parent, node);
-    node.core().set_previous_sibling(last_child);
+    update_last_child(tree, parent, node);
+    node.core().set_previous_sibling(tree, last_child);
 }
 
 /// Link the parent and any previous sibling to the new last child.
 #[inline(always)]
-fn update_last_child(parent: NodeRef, node: NodeRef) {
+fn update_last_child(tree: &mut TreeChange<'_, '_>, parent: NodeRef, node: NodeRef) {
     match parent.last_child() {
-        Some(last_child) => last_child.core().set_next_sibling(Some(node.pointer())),
-        None => parent.core().set_first_child(Some(node.pointer())),
+        Some(last_child) => last_child.core().set_next_sibling(tree, Some(node.pointer())),
+        None => parent.core().set_first_child(tree, Some(node.pointer())),
     }
-    parent.core().set_last_child(Some(node.pointer()));
+    parent.core().set_last_child(tree, Some(node.pointer()));
 }
 
 #[inline]
 fn link_child(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     parent: NodeRef,
     node: NodeRef,
     child: Option<NodeRef>,
@@ -153,51 +154,51 @@ fn link_child(
     assert!(node.parent().is_none(), "an inserted node has no parent");
     let node_core = node.core();
     match child {
-        None => link_last_child(parent, node),
+        None => link_last_child(tree, parent, node),
         Some(child) => {
             assert!(
                 child.parent() == Some(parent),
                 "the child to insert before is a child of the parent"
             );
             let previous_sibling = child.core().previous_sibling();
-            node_core.set_previous_sibling(previous_sibling);
-            node_core.set_next_sibling(Some(child.pointer()));
+            node_core.set_previous_sibling(tree, previous_sibling);
+            node_core.set_next_sibling(tree, Some(child.pointer()));
             match child.previous_sibling() {
-                Some(previous_sibling) => previous_sibling.core().set_next_sibling(Some(node.pointer())),
-                None => parent.core().set_first_child(Some(node.pointer())),
+                Some(previous_sibling) => previous_sibling.core().set_next_sibling(tree, Some(node.pointer())),
+                None => parent.core().set_first_child(tree, Some(node.pointer())),
             }
-            child.core().set_previous_sibling(Some(node.pointer()));
+            child.core().set_previous_sibling(tree, Some(node.pointer()));
         }
     }
-    node_core.set_parent(Some(parent.pointer()));
-    node_core.set_root(parent.core().root());
+    node_core.set_parent(tree, Some(parent.pointer()));
+    node_core.set_root(tree, parent.core().root());
     if roots == SubtreeRoots::All {
-        set_descendant_roots(node, |_| {});
+        set_descendant_roots(tree, node, |_| {});
     }
-    child_index::child_linked(main_thread, parent, node, child);
+    child_index::child_linked(tree, parent, node, child);
 }
 
 #[inline]
-fn unlink_child(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef, roots: SubtreeRoots) {
+fn unlink_child(tree: &mut TreeChange<'_, '_>, parent: NodeRef, node: NodeRef, roots: SubtreeRoots) {
     assert!(node.parent() == Some(parent), "a removed node is a child of the parent");
-    child_index::child_about_to_unlink(main_thread, parent, node);
+    child_index::child_about_to_unlink(tree, parent, node);
     let node_core = node.core();
     let previous_sibling = node_core.previous_sibling();
     let next_sibling = node_core.next_sibling();
     match node.next_sibling() {
-        Some(next_sibling) => next_sibling.core().set_previous_sibling(previous_sibling),
-        None => parent.core().set_last_child(previous_sibling),
+        Some(next_sibling) => next_sibling.core().set_previous_sibling(tree, previous_sibling),
+        None => parent.core().set_last_child(tree, previous_sibling),
     }
     match node.previous_sibling() {
-        Some(previous_sibling) => previous_sibling.core().set_next_sibling(next_sibling),
-        None => parent.core().set_first_child(next_sibling),
+        Some(previous_sibling) => previous_sibling.core().set_next_sibling(tree, next_sibling),
+        None => parent.core().set_first_child(tree, next_sibling),
     }
-    node_core.set_next_sibling(None);
-    node_core.set_previous_sibling(None);
-    node_core.set_parent(None);
-    node_core.set_root(node.pointer());
+    node_core.set_next_sibling(tree, None);
+    node_core.set_previous_sibling(tree, None);
+    node_core.set_parent(tree, None);
+    node_core.set_root(tree, node.pointer());
     if roots == SubtreeRoots::All {
-        set_descendant_roots(node, |_| {});
+        set_descendant_roots(tree, node, |_| {});
     }
 }
 
@@ -205,10 +206,10 @@ fn unlink_child(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef
 /// ancestors. It must leave the tree in place and cannot run script or read a later descendant's root.
 /// https://dom.spec.whatwg.org/#concept-tree-root
 #[inline]
-pub(super) fn set_descendant_roots(node: NodeRef, mut visit: impl FnMut(NodeRef)) {
+pub(super) fn set_descendant_roots(tree: &mut TreeChange<'_, '_>, node: NodeRef, mut visit: impl FnMut(NodeRef)) {
     let root = node.core().root();
     for descendant in node.descendants() {
-        descendant.core().set_root(root);
+        descendant.core().set_root(tree, root);
         visit(descendant);
     }
 }
@@ -229,14 +230,14 @@ pub(super) fn set_descendant_roots(node: NodeRef, mut visit: impl FnMut(NodeRef)
 /// The parent must be an element that the fragment parser made and has not inserted yet, and the node one that it made,
 /// without a parent, children or associated animations.
 #[inline(always)]
-pub(crate) fn append_new_child_for_parser(parent: NodeRef, node: NodeRef) {
+pub(crate) fn append_new_child_for_parser(tree: &mut TreeChange<'_, '_>, parent: NodeRef, node: NodeRef) {
     debug_assert!(parent.is_element() && !parent.is_connected());
     debug_assert!(node.parent().is_none() && node.first_child().is_none());
     debug_assert!(node.associated_animation_count_in_subtree().get() == 0);
-    link_last_child(parent, node);
+    link_last_child(tree, parent, node);
     let node_core = node.core();
-    node_core.set_parent(Some(parent.pointer()));
-    node_core.set_root(parent.core().root());
+    node_core.set_parent(tree, Some(parent.pointer()));
+    node_core.set_root(tree, parent.core().root());
 }
 
 /// Closes an element the fragment parser made and returns the enclosing element, if any.
@@ -260,7 +261,7 @@ pub(crate) fn finish_element_for_parser(element: NodeRef) -> Option<NodeRef> {
 /// Makes a Text node whose data is `data`, with the node document of `parent`, and appends it to the children of
 /// `parent`, for the fragment parser, see append_new_child_for_parser().
 pub(crate) fn append_new_text_for_parser(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     allocator: &ParserAllocations<'_>,
     parent: NodeRef,
     data: ak::Utf16String,
@@ -270,14 +271,14 @@ pub(crate) fn append_new_text_for_parser(
     let text = create_text_with_links(main_thread, parent, data, Some(allocator), |core| {
         core.initialize_as_last_child(parent);
     });
-    update_last_child(parent, text);
+    main_thread.change_tree(|tree| update_last_child(tree, parent, text));
 }
 
 /// Appends `node`, the root of a tree of its own, to `parent`'s children, for a test tree, whose read handles stay
 /// across the write.
 #[cfg(test)]
 pub(crate) fn append_child_for_test(parent: NodeRef, node: NodeRef) {
-    link_child(&mut MainThread::for_test(), parent, node, None, SubtreeRoots::All);
+    MayRunScript::for_test().change_tree(|tree| link_child(tree, parent, node, None, SubtreeRoots::All));
 }
 
 #[cfg(test)]
@@ -287,8 +288,16 @@ mod tests {
     use super::*;
 
     fn nodes<const N: usize>(node_type: NodeType) -> [NodeRef; N] {
-        let main_thread = MainThread::for_test();
+        let main_thread = MayRunScript::for_test();
         core::array::from_fn(|_| NodeRef::from(node(&main_thread, node_type)))
+    }
+
+    fn insert(main_thread: &mut MayRunScript<'_>, parent: NodeRef, node: NodeRef, child: Option<NodeRef>) {
+        main_thread.change_tree(|tree| insert_child(tree, parent, node, child));
+    }
+
+    fn remove(main_thread: &mut MayRunScript<'_>, parent: NodeRef, node: NodeRef) {
+        main_thread.change_tree(|tree| remove_child(tree, parent, node));
     }
 
     fn children(parent: NodeRef) -> Vec<NodeRef> {
@@ -304,12 +313,12 @@ mod tests {
 
     #[test]
     fn insertion_links_a_node_among_its_siblings() {
-        let mut main_thread = MainThread::for_test();
+        let mut main_thread = MayRunScript::for_test();
         let [parent, a, b, c, d] = nodes(NodeType::ELEMENT_NODE);
-        insert_child(&mut main_thread, parent, b, None);
-        insert_child(&mut main_thread, parent, a, Some(b));
-        insert_child(&mut main_thread, parent, d, None);
-        insert_child(&mut main_thread, parent, c, Some(d));
+        insert(&mut main_thread, parent, b, None);
+        insert(&mut main_thread, parent, a, Some(b));
+        insert(&mut main_thread, parent, d, None);
+        insert(&mut main_thread, parent, c, Some(d));
         assert_eq!(children(parent), [a, b, c, d]);
         assert_eq!(children_backwards(parent), [a, b, c, d]);
         for child in [a, b, c, d] {
@@ -320,38 +329,38 @@ mod tests {
 
     #[test]
     fn removal_unlinks_a_node_from_its_siblings() {
-        let mut main_thread = MainThread::for_test();
+        let mut main_thread = MayRunScript::for_test();
         let [parent, a, b, c] = nodes(NodeType::ELEMENT_NODE);
         for child in [a, b, c] {
-            insert_child(&mut main_thread, parent, child, None);
+            insert(&mut main_thread, parent, child, None);
         }
-        remove_child(&mut main_thread, parent, b);
+        remove(&mut main_thread, parent, b);
         assert_eq!(children(parent), [a, c]);
         assert_eq!(children_backwards(parent), [a, c]);
         assert_eq!((b.parent(), b.previous_sibling(), b.next_sibling()), (None, None, None));
         assert_eq!(b.root(), b);
 
-        remove_child(&mut main_thread, parent, a);
-        remove_child(&mut main_thread, parent, c);
+        remove(&mut main_thread, parent, a);
+        remove(&mut main_thread, parent, c);
         assert_eq!(children(parent), []);
         assert_eq!((parent.first_child(), parent.last_child()), (None, None));
     }
 
     #[test]
     fn a_subtree_takes_the_root_of_the_tree_it_joins_and_heads_its_own_when_it_leaves() {
-        let mut main_thread = MainThread::for_test();
+        let mut main_thread = MayRunScript::for_test();
         let [root, outer, inner, deepest, sibling] = nodes(NodeType::ELEMENT_NODE);
-        insert_child(&mut main_thread, inner, deepest, None);
-        insert_child(&mut main_thread, outer, inner, None);
-        insert_child(&mut main_thread, outer, sibling, None);
+        insert(&mut main_thread, inner, deepest, None);
+        insert(&mut main_thread, outer, inner, None);
+        insert(&mut main_thread, outer, sibling, None);
         assert_eq!(deepest.root(), outer);
 
-        insert_child(&mut main_thread, root, outer, None);
+        insert(&mut main_thread, root, outer, None);
         for node in [outer, inner, deepest, sibling] {
             assert_eq!(node.root(), root);
         }
 
-        remove_child(&mut main_thread, outer, inner);
+        remove(&mut main_thread, outer, inner);
         assert_eq!([inner.root(), deepest.root()], [inner, inner]);
         assert_eq!([outer.root(), sibling.root()], [root, root]);
     }
@@ -359,9 +368,9 @@ mod tests {
     #[test]
     #[should_panic(expected = "an inserted node has no parent")]
     fn a_node_with_a_parent_cannot_be_inserted() {
-        let mut main_thread = MainThread::for_test();
+        let mut main_thread = MayRunScript::for_test();
         let [first_parent, second_parent, child] = nodes(NodeType::ELEMENT_NODE);
-        insert_child(&mut main_thread, first_parent, child, None);
-        insert_child(&mut main_thread, second_parent, child, None);
+        insert(&mut main_thread, first_parent, child, None);
+        insert(&mut main_thread, second_parent, child, None);
     }
 }

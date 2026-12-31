@@ -17,6 +17,7 @@ use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImage, Vector
 use crate::painting::vector_image_records::VectorImageRecords;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::svg::svg_svg_element::active_view_box;
 use libgfx_rust::{AffineTransform, FloatRect, FloatSize, IntSize};
 use std::sync::Arc;
@@ -135,7 +136,7 @@ impl VectorImageRenderRequest {
     /// none where the image has nothing to show.
     pub(crate) fn render(
         &self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         document: NodeRef,
         host: &DocumentHost,
         read: &BegunRead,
@@ -151,7 +152,7 @@ impl VectorImageRenderRequest {
 /// Has the document of an SVG image render the image for `dest_rect`, outside of a recording and at one device pixel per
 /// CSS pixel. Answers the records and the size they cover, or none where the image has nothing to show.
 pub(crate) fn render_vector_image(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     image_data: DecodedImageDataRef,
     dest_rect: FloatRect,
     color_scheme: u8,
@@ -175,11 +176,11 @@ pub(crate) fn render_vector_image(
 /// Has the document of an SVG image render the image for the key, and answers its records, which that document keeps, or
 /// none where the image has nothing to show.
 fn records_rendered_for(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     image_data: DecodedImageDataRef,
     key: &FfiVectorImageKey,
 ) -> Option<Arc<VectorImageRecords>> {
-    let image_host = (image_hooks::hooks(main_thread).render_vector_image)(image_data, key);
+    let image_host = (image_hooks::hooks(main_thread).render_vector_image.get(main_thread))(image_data, key);
     // SAFETY: The host is that of the image's document, which outlives the recording that draws the image, or null.
     let image_host = unsafe { image_host.cast::<DocumentHost>().as_ref() }?;
     image_host.vector_image(&VectorImageKey::of(key))

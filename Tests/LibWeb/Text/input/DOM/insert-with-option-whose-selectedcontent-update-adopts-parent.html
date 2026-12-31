@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<select id="select">
+    <button><selectedcontent></selectedcontent></button>
+    <optgroup id="group"><option selected></option></optgroup>
+    <option><iframe></iframe></option>
+</select>
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => addEventListener("load", resolve, { once: true }));
+        const select = document.getElementById("select");
+        const group = document.getElementById("group");
+        const newParent = document.createElement("div");
+        const otherDocument = document.implementation.createHTMLDocument();
+        let ran = false;
+        select.addEventListener("load", () => {
+            ran = true;
+            otherDocument.adoptNode(newParent);
+        }, { capture: true, once: true });
+        newParent.appendChild(group);
+        println(`Script ran: ${ran}`);
+        println(`The node was inserted: ${group.parentNode === newParent}`);
+        println(`Node and its parent have the same document: ${!group.parentNode || group.ownerDocument === group.parentNode.ownerDocument}`);
+    });
+</script>

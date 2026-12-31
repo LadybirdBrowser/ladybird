@@ -70,8 +70,16 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
+use crate::stage::MainThreadToken;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
+use crate::stage::script_calls;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
+}
+
+script_calls! {
     /// Tells that the scripts of the parser of `document`, whose script-inserted scripts wait for them, are done or will
     /// not finish.
     fn web_html_document_parser_scripts_are_done(document: NonNull<NodeCell>);
@@ -435,7 +443,7 @@ fn script_waits_for_parsing(scripts: &DocumentScripts) -> bool {
 
 /// Executes the scripts of the list of scripts that will execute in order as soon as possible whose result is ready,
 /// from the start of the list.
-fn execute_ready_scripts_in_order(main_thread: &mut MainThread<'_>, scripts: &NodeListField) {
+fn execute_ready_scripts_in_order(main_thread: &mut MayRunScript<'_>, scripts: &NodeListField) {
     // 2. While scripts is not empty, and scripts[0]'s result is not "uninitialized":
     while !scripts.is_empty() && script_core(main_thread, scripts.get(0)).result() != ScriptResult::Uninitialized {
         // 1. Execute the script element scripts[0].
@@ -450,21 +458,21 @@ fn execute_ready_scripts_in_order(main_thread: &mut MainThread<'_>, scripts: &No
     }
 }
 
-fn tell_parser_scripts_are_done(document: NodeRef, scripts: &DocumentScripts) {
+fn tell_parser_scripts_are_done(main_thread: &mut MayRunScript<'_>, document: NodeRef, scripts: &DocumentScripts) {
     if scripts.parser_scripts_are_done.replace(true) || !scripts.script_inserted_scripts_wait_for_parsing.get() {
         return;
     }
     // SAFETY: The document is live.
-    unsafe { web_html_document_parser_scripts_are_done(document.cell().into()) };
+    unsafe { web_html_document_parser_scripts_are_done(main_thread, document.cell().into()) };
 }
 
 /// Marks the scripts of the parser of `document` as done, and executes the script-inserted scripts that waited for
 /// them, in the order their results became ready.
-pub(crate) fn execute_scripts_waiting_for_parsing(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn execute_scripts_waiting_for_parsing(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let Some(scripts) = document_scripts(document) else {
         return;
     };
-    tell_parser_scripts_are_done(document, scripts);
+    tell_parser_scripts_are_done(main_thread, document, scripts);
     let waiting = &scripts.scripts_waiting_for_parsing;
     while !waiting.is_empty() {
         let element = waiting.get(0);
@@ -482,11 +490,11 @@ pub(crate) fn execute_scripts_waiting_for_parsing(main_thread: &mut MainThread<'
 
 /// Drops the script-inserted scripts of `document` that wait for the scripts of its parser, which will not finish, so
 /// that the document can complete.
-pub(crate) fn discard_scripts_waiting_for_parsing(document: NodeRef) {
+pub(crate) fn discard_scripts_waiting_for_parsing(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let Some(scripts) = document_scripts(document) else {
         return;
     };
-    tell_parser_scripts_are_done(document, scripts);
+    tell_parser_scripts_are_done(main_thread, document, scripts);
     let waiting = &scripts.scripts_waiting_for_parsing;
     while !waiting.is_empty() {
         let element = waiting.get(0);
@@ -541,7 +549,7 @@ pub(crate) fn ignore_destructive_writes_counter(document: NodeRef) -> u32 {
     document_scripts(document).map_or(0, |scripts| scripts.ignore_destructive_writes_counter.get())
 }
 
-pub(crate) fn discard_pending_parser_scripts(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn discard_pending_parser_scripts(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let Some(scripts) = document_scripts(document) else {
         return;
     };
@@ -554,7 +562,7 @@ pub(crate) fn discard_pending_parser_scripts(main_thread: &mut MainThread<'_>, d
     }
     scripts.pending_parsing_blocking_script.set(None);
     when_parsing_has_finished.free();
-    discard_scripts_waiting_for_parsing(document);
+    discard_scripts_waiting_for_parsing(main_thread, document);
 }
 
 /// Whether `document` has a style sheet that is blocking scripts.
@@ -685,15 +693,15 @@ pub(crate) fn set_script_text_from_parser(main_thread: &mut MainThread<'_>, elem
 
 /// Runs `steps`, which change the children of `parent`, telling `parent` that the parser changes them where it is a
 /// script element, whose children changed steps then know the change is not one that script made.
-pub(crate) fn with_parser_changing_children<R>(
-    main_thread: &mut MainThread<'_>,
+pub(crate) fn with_parser_changing_children<'host, T: MainThreadToken<'host>, R>(
+    main_thread: &mut T,
     parent: NodeRef,
-    steps: impl FnOnce(&mut MainThread<'_>) -> R,
+    steps: impl FnOnce(&mut T) -> R,
 ) -> R {
     if !is_script_element_class(parent.class_id()) {
         return steps(main_thread);
     }
-    let core = script_core(main_thread, parent);
+    let core = script_core(main_thread.main_thread(), parent);
     let was_changing_children = core.has(SCRIPT_PARSER_IS_CHANGING_CHILDREN);
     core.set(SCRIPT_PARSER_IS_CHANGING_CHILDREN, true);
     let result = steps(main_thread);
@@ -946,7 +954,7 @@ fn encoding_of_charset_attribute(main_thread: &MainThread<'_>, element: NodeRef)
 /// Steps 23 to 32, and the steps of step 33 from step 5 on, of preparing the script element `element`, whose core is
 /// `core`. Returns false where the URL of the script is failure.
 /// https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
-fn fetch_external_script(main_thread: &mut MainThread<'_>, element: NodeRef, core: &ScriptCore) -> bool {
+fn fetch_external_script(main_thread: &mut MayRunScript<'_>, element: NodeRef, core: &ScriptCore) -> bool {
     let document = element.document();
 
     // 23. If el has a charset attribute, then let encoding be the result of getting an encoding from the value of the
@@ -1002,7 +1010,12 @@ fn fetch_external_script(main_thread: &mut MainThread<'_>, element: NodeRef, cor
         ScriptType::Classic => {
             // Fetch a classic script given url, settings object, options, classic script CORS setting, encoding, and
             // onComplete.
-            (script_hooks(main_thread).fetch_a_classic_script)(element.cell(), &url, options, &encoding);
+            (script_hooks(main_thread).fetch_a_classic_script.get(main_thread))(
+                element.cell(),
+                &url,
+                options,
+                &encoding,
+            );
         }
         // -> "module"
         ScriptType::Module => {
@@ -1010,7 +1023,9 @@ fn fetch_external_script(main_thread: &mut MainThread<'_>, element: NodeRef, cor
             // resolving a module integrity metadata with url and settings object.
             // Fetch an external module script graph given url, settings object, options, and onComplete.
             // NB: The hook does both.
-            (script_hooks(main_thread).fetch_an_external_module_script_graph)(element.cell(), url, options);
+            (script_hooks(main_thread)
+                .fetch_an_external_module_script_graph
+                .get(main_thread))(element.cell(), url, options);
         }
         ScriptType::Null | ScriptType::ImportMap => unreachable!("only classic and module scripts are fetched"),
     }
@@ -1019,7 +1034,7 @@ fn fetch_external_script(main_thread: &mut MainThread<'_>, element: NodeRef, cor
 
 /// The "module" case of step 34 of preparing the script element `element`, whose core is `core`.
 /// https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
-fn fetch_inline_module_script(main_thread: &mut MainThread<'_>, element: NodeRef, core: &ScriptCore) {
+fn fetch_inline_module_script(main_thread: &mut MayRunScript<'_>, element: NodeRef, core: &ScriptCore) {
     let mut options = script_element_fetch_options(main_thread, element, core);
 
     // 34. If el does not have a src content attribute:
@@ -1044,16 +1059,13 @@ fn fetch_inline_module_script(main_thread: &mut MainThread<'_>, element: NodeRef
     //    1. Queue an element task on the networking task source given el to perform the following steps:
     //       1. Mark as ready el given result.
     let source_text = core.script_text.borrow().clone();
-    (script_hooks(main_thread).fetch_an_inline_module_script_graph)(
-        element.cell(),
-        source_text,
-        InlineScriptPosition::of(core),
-        options,
-    );
+    (script_hooks(main_thread)
+        .fetch_an_inline_module_script_graph
+        .get(main_thread))(element.cell(), source_text, InlineScriptPosition::of(core), options);
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#mark-as-ready
-fn mark_as_ready(main_thread: &mut MainThread<'_>, element: NodeRef, result: ScriptResult) {
+fn mark_as_ready(main_thread: &mut MayRunScript<'_>, element: NodeRef, result: ScriptResult) {
     let core = script_core(main_thread, element);
     let preparation_time_document = core.preparation_time_document();
     let scripts = || {
@@ -1113,7 +1125,7 @@ fn mark_as_ready(main_thread: &mut MainThread<'_>, element: NodeRef, result: Scr
 /// Marks the script element `element` as ready given `script`, which is a live HTML::Script if there is one.
 /// https://html.spec.whatwg.org/multipage/scripting.html#mark-as-ready
 pub(crate) fn mark_as_ready_given_script(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     script: Option<NonNull<c_void>>,
 ) {
@@ -1288,7 +1300,7 @@ fn determine_the_type(main_thread: &mut MainThread<'_>, element: NodeRef) -> Opt
 
 /// https://w3c.github.io/trusted-types/dist/spec/#slot-value-verification
 /// https://html.spec.whatwg.org/multipage/scripting.html#prepare-a-script
-pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn prepare_script(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     let core = script_core(main_thread, element);
 
     // 1. If el's already started is true, then return.
@@ -1578,7 +1590,7 @@ pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef)
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#execute-the-script-element
-pub(crate) fn execute_script(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn execute_script(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     let core = script_core(main_thread, element);
 
     // 1. Let document be el's node document.
@@ -1624,7 +1636,7 @@ pub(crate) fn execute_script(main_thread: &mut MainThread<'_>, element: NodeRef)
 
             // 3. Run the classic script given by el's result.
             // SAFETY: The element keeps the script alive.
-            unsafe { (script_hooks(main_thread).run_a_classic_script)(script) };
+            unsafe { (script_hooks(main_thread).run_a_classic_script.get(main_thread))(script) };
 
             // 4. Set document's currentScript attribute to oldCurrentScript.
             document.document_core().set_current_script(old_current_script);
@@ -1636,13 +1648,13 @@ pub(crate) fn execute_script(main_thread: &mut MainThread<'_>, element: NodeRef)
 
             // 2. Run the module script given by el's result.
             // SAFETY: The element keeps the script alive.
-            unsafe { (script_hooks(main_thread).run_a_module_script)(script) };
+            unsafe { (script_hooks(main_thread).run_a_module_script.get(main_thread))(script) };
         }
         // -> "importmap"
         (ScriptType::ImportMap, ScriptResult::ImportMapParseResult(result)) => {
             // 1. Register an import map given el's relevant global object and el's result.
             // SAFETY: The hook made the result, which the element keeps alive.
-            unsafe { (script_hooks(main_thread).register_an_import_map)(element.cell(), result) };
+            unsafe { (script_hooks(main_thread).register_an_import_map.get(main_thread))(element.cell(), result) };
         }
         _ => unreachable!("the result of a script element is one of its type"),
     }
@@ -1673,7 +1685,7 @@ fn queue_error_event_task(main_thread: &mut MainThread<'_>, element: NodeRef) {
 
 /// The attribute change steps of an HTML script element.
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -1703,7 +1715,7 @@ pub(crate) fn attribute_change_steps(
 
 /// The attribute change steps of an SVG script element.
 pub(crate) fn svg_attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -1729,7 +1741,7 @@ pub(crate) fn svg_attribute_change_steps(
 
 /// The script HTML element post-connection steps, given `inserted_node`, a script element.
 /// https://html.spec.whatwg.org/multipage/scripting.html#script-processing-model:html-element-post-connection-steps
-pub(crate) fn post_connection_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+pub(crate) fn post_connection_steps(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
     // 1. If insertedNode is parser-inserted, then return.
     if script_core(main_thread, inserted_node).parser_document().is_some() {
         return;
@@ -1742,7 +1754,7 @@ pub(crate) fn post_connection_steps(main_thread: &mut MainThread<'_>, inserted_n
 /// The children changed steps of a script element.
 /// https://html.spec.whatwg.org/multipage/scripting.html#script-processing-model:children-changed-steps
 pub(crate) fn children_changed_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     kind: ChildrenChangeKind,
     _removed_child: Option<NodeRef>,
@@ -1780,8 +1792,8 @@ pub(crate) fn children_changed_steps(
 }
 
 /// The adopting steps of a script element.
-pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, element: NodeRef, _old_document: NodeRef) {
-    let core = script_core(main_thread, element);
+pub(crate) fn adopting_steps(tree: &mut TreeChange<'_, '_>, element: NodeRef, _old_document: NodeRef) {
+    let core = script_core(tree, element);
     if core.document_load_event_delayer.borrow().is_some() {
         core.begin_delaying_document_load_event(element.document());
     }
@@ -1794,7 +1806,7 @@ pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, element: NodeRef,
     reason = "the element steps table takes cloning steps that can fail"
 )]
 pub(crate) fn cloning_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     _cloning: &mut Cloning<'_>,
     node: NodeRef,
     copy: NodeRef,

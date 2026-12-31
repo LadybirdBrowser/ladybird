@@ -8,6 +8,8 @@
 //! https://dom.spec.whatwg.org/#concept-node-replace
 //! https://dom.spec.whatwg.org/#concept-node-replace-all
 
+use std::borrow::Cow;
+
 use super::adopt::adopt;
 use super::insert::insert;
 use super::insert::insert_as_children_of_unobservable_fragment;
@@ -20,17 +22,17 @@ use super::pre_insert::ChildrenToExclude;
 use super::pre_insert::PreInsertValidity;
 use super::pre_insert::ensure_pre_insert_validity_of;
 use super::remove::DescendantRemoval;
-use super::remove::remove;
 use super::remove::remove_all_children_with_steps;
+use super::remove::remove_from;
 use super::rooted_nodes::RootedNodes;
 use crate::dom::entry_node::EntryNode;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// https://dom.spec.whatwg.org/#concept-node-replace
 ///
 /// Answers which DOMException to throw where step 1 throws one.
 pub(crate) fn replace(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     child: NodeRef,
     node: NodeRef,
     parent: NodeRef,
@@ -69,30 +71,28 @@ pub(crate) fn replace(
         previous_sibling = child.previous_sibling();
 
         // 1. Set removedNodes to « child ».
-        removed_nodes = &child_list;
-
         // 2. Remove child with suppressObservers set to true.
-        remove(main_thread, child, true);
+        if remove_from(main_thread, child, parent, true) {
+            removed_nodes = &child_list;
+        }
     }
 
     // 8. Let nodes be node’s children if node is a DocumentFragment node; otherwise « node ».
     with_nodes_to_insert(main_thread, node, None, |main_thread, nodes| {
         // AD-HOC: Nothing is inserted where script that the steps above ran put node or child into a tree again. What
         //         else that script can have changed, insert() checks.
-        let inserted = if node.parent().is_none() && child.parent().is_none() {
+        let mut added_nodes = Cow::Borrowed(&[][..]);
+        if node.parent().is_none() && child.parent().is_none() {
             // 9. Insert node into parent before referenceChild with suppressObservers set to true.
-            insert(main_thread, node, nodes, parent, reference_child, true)
-        } else {
-            Some(Vec::new())
-        };
-        let nodes = inserted.as_deref().unwrap_or(nodes);
+            added_nodes = insert(main_thread, node, nodes, parent, reference_child, true).inserted_of(nodes);
+        }
 
         // 10. Queue a tree mutation record for parent with nodes, removedNodes, previousSibling, and referenceChild.
-        if !nodes.is_empty() || !removed_nodes.is_empty() {
+        if !added_nodes.is_empty() || !removed_nodes.is_empty() {
             queue_a_tree_mutation_record(
                 main_thread,
                 parent,
-                nodes,
+                &added_nodes,
                 removed_nodes,
                 previous_sibling,
                 reference_child,
@@ -111,7 +111,7 @@ pub(crate) fn replace(
 /// AD-HOC: With a null `node`, inserts `nodes_without_fragment`, which have no parent and are no DocumentFragment, as
 ///         if `node` were a DocumentFragment that holds them and that no one can observe, without making one.
 pub(super) fn replace_all(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: Option<NodeRef>,
     parent: NodeRef,
     nodes_without_fragment: &[NodeRef],
@@ -132,19 +132,19 @@ pub(super) fn replace_all(
     // 6. If node is non-null, then insert node into parent before null with suppressObservers set to true.
     // 7. If either addedNodes or removedNodes is not empty, then queue a tree mutation record for parent with
     //    addedNodes, removedNodes, null, and null.
-    let queue_record = |main_thread: &mut MainThread<'_>, added_nodes: &[NodeRef]| {
+    let queue_record = |main_thread: &mut MayRunScript<'_>, added_nodes: &[NodeRef]| {
         if !added_nodes.is_empty() || !removed_nodes.is_empty() {
             queue_a_tree_mutation_record(main_thread, parent, added_nodes, removed_nodes, None, None);
         }
     };
     if let Some(node) = node {
         with_nodes_to_insert(main_thread, node, None, |main_thread, nodes| {
-            let inserted = insert(main_thread, node, nodes, parent, None, true);
-            queue_record(main_thread, inserted.as_deref().unwrap_or(nodes));
+            let left_out = insert(main_thread, node, nodes, parent, None, true);
+            queue_record(main_thread, &left_out.inserted_of(nodes));
         });
     } else {
-        let inserted = insert_as_children_of_unobservable_fragment(main_thread, nodes_without_fragment, parent);
-        queue_record(main_thread, inserted.as_deref().unwrap_or(nodes_without_fragment));
+        let left_out = insert_as_children_of_unobservable_fragment(main_thread, nodes_without_fragment, parent);
+        queue_record(main_thread, &left_out.inserted_of(nodes_without_fragment));
     }
 }
 
@@ -152,7 +152,7 @@ pub(super) fn replace_all(
 /// as the call starts.
 /// https://dom.spec.whatwg.org/#concept-node-replace-all
 pub(crate) fn replace_all_collecting(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: Option<NodeRef>,
     parent: NodeRef,
     list: &mut RootedNodes<'_>,
@@ -183,7 +183,7 @@ pub(crate) fn replace_all_collecting(
 /// Replaces all of `parent`'s children with `nodes`, which have no parent and are no DocumentFragment, as if they were
 /// the children of a DocumentFragment no one can observe, see replace_all(). Leaves the removed nodes in `nodes` too.
 pub(crate) fn replace_all_with_nodes(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     parent: NodeRef,
     nodes: &mut RootedNodes<'_>,
     descendants: DescendantRemoval,
@@ -198,7 +198,7 @@ pub(crate) fn replace_all_with_nodes(
 /// one.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_replace(parent: EntryNode<'_>, node: &NodeCell, child: &NodeCell) -> PreInsertValidity {
-    let (mut main_thread, parent) = parent.enter();
+    let (mut main_thread, parent) = parent.enter_to_run_script();
     let node = NodeRef::from_cell(node, &main_thread);
     let child = NodeRef::from_cell(child, &main_thread);
     replace(&mut main_thread, child, node, parent)

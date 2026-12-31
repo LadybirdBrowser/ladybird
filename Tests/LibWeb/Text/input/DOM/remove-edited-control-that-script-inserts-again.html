@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body></body>
+<script>
+    asyncTest(async done => {
+        for (const name of ["input", "textarea"]) {
+            const parent = document.createElement("div");
+            const iframe = document.createElement("iframe");
+            const control = document.createElement(name);
+            iframe.src = "../../data/blank.html";
+            parent.append(iframe, control);
+            document.body.append(parent);
+            await new Promise(resolve => (iframe.onload = resolve));
+
+            const navigation = iframe.contentWindow.navigation;
+            let signal = null;
+            navigation.addEventListener("navigate", event => {
+                signal = event.signal;
+                event.intercept({ handler: () => new Promise(() => {}) });
+            });
+            navigation.navigate("#pending");
+            AbortSignal.any([signal]).addEventListener("abort", () => document.body.append(control));
+
+            let changes = 0;
+            control.onchange = () => ++changes;
+            control.focus();
+            internals.sendText(control, "edit");
+            parent.remove();
+            println(`${name}: "${control.value}", connected ${control.isConnected}, change events ${changes}`);
+            control.remove();
+        }
+        done();
+    });
+</script>

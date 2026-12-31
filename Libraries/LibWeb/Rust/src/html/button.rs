@@ -45,6 +45,7 @@ use crate::html::form_owner::submit_button_state_changed;
 use crate::html::popover;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The type attribute state of `button`, a button element.
 fn type_state(button: NodeRef) -> u8 {
@@ -82,7 +83,7 @@ fn parse_type_attribute(value: Option<Utf16StringUnits<'_>>) -> u8 {
 
 /// The attribute change steps of button elements.
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     button: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -143,7 +144,7 @@ pub(crate) fn attribute_change_steps(
 /// The value of `button`, a button element, if it has one, which is also its optional value, and otherwise none, for
 /// which its value is the empty string and its optional value null.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element:concept-fe-value
-pub(crate) fn optional_value(main_thread: &mut MainThread<'_>, button: NodeRef) -> Option<ak::Utf16String> {
+pub(crate) fn optional_value(main_thread: &mut MayRunScript<'_>, button: NodeRef) -> Option<ak::Utf16String> {
     // The element's value is the value of the element's value attribute, if there is one; otherwise the empty string.
     // The element's optional value is the value of the element's value attribute, if there is one; otherwise null.
     attribute(as_element(main_thread, button), ak::fly_string_raw!("value")).map(|value| value.to_utf16_string())
@@ -201,7 +202,7 @@ pub(crate) fn member(main_thread: &MainThread<'_>, button: NodeRef, member: Butt
 /// The setter steps of `member` of `button`, a button element, given `value`.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#xattr-reflectsetter
 pub(crate) fn set_member(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     button: NodeRef,
     member: ButtonMember,
     value: ak::Utf16String,
@@ -295,7 +296,7 @@ fn determine_if_a_command_is_valid_for_a_target(command: &ak::Utf16String, targe
 /// The activation behavior of button elements.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element:activation-behaviour
 pub(crate) fn activation_behavior(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     event: EventRef,
     event_target: ActivationEventTarget,
@@ -561,7 +562,7 @@ pub(crate) fn popover_target_element(main_thread: &MainThread<'_>, node: NodeRef
 
 /// https://html.spec.whatwg.org/multipage/popover.html#popover-target-attribute-activation-behavior
 pub(crate) fn popover_target_attribute_activation_behavior(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     event_target: NodeRef,
 ) {

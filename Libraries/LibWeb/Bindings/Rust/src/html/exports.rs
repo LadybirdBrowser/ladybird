@@ -12,6 +12,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::ScriptHook;
 
 use ak::Utf16String;
 use libgfx_rust::image_frame::ImageFrameHandle;
@@ -241,7 +242,7 @@ pub extern "C" fn web_rust_create_agent_vm() {
         page: page::HOOKS,
         pointers: pointers::key_input::HOOKS,
         promises: webidl::promise::HOOKS,
-        run_linked_resource_steps: html_link_element::run_linked_resource_steps,
+        run_linked_resource_steps: ScriptHook::new(html_link_element::run_linked_resource_steps),
         rendering_update: rendering_update::HOOKS,
         resource_documents: resource_document::HOOKS,
         scripts: html_script_element::HOOKS,

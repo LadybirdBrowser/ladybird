@@ -21,14 +21,17 @@ use super::selector_query;
 use super::tree::shadow_including_inclusive_descendants;
 use super::weak_node::{NodeTimer, Repeats};
 use crate::css::style::non_author_sheets::user_style_changed;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::dom::entry_node::EntryNode;
 use crate::editing::formatting::has_attribute;
 use crate::fast_hash::FastSet;
 use crate::html::event_loop::task::{TaskSource, queue_a_global_task};
 use crate::html::html_element::remove_attribute;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::script_calls;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_content_blocker_has_cosmetic_rules() -> bool;
     /// Whether the page of `document` blocks content on the site of its top-level document.
     fn web_content_blocker_is_enabled_for_document(document: RawNodeRef) -> bool;
@@ -52,7 +55,10 @@ unsafe extern "C" {
         context: *mut c_void,
         append: extern "C" fn(*mut c_void, ak::Span<'_, u8>, ak::Span<'_, u8>, bool, bool, bool),
     );
-    /// Has the documents of the page of `document` make their user style sheets again.
+}
+
+script_calls! {
+    /// Has the documents of the page of `document` make their user style sheets again, which updates their style first.
     fn web_page_user_style_changed(document: RawNodeRef);
 }
 
@@ -196,10 +202,10 @@ fn style_sheet_lacks_rules_for(element: NodeRef) -> bool {
 }
 
 /// Takes in that `element` was inserted, or that its ID or its classes changed.
-pub(super) fn element_was_named(element: NodeRef) {
+pub(super) fn element_was_named(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     if element.is_connected() && has_cosmetic_rules() && style_sheet_lacks_rules_for(element) {
         // SAFETY: The document is live.
-        unsafe { web_page_user_style_changed(element.document()) };
+        unsafe { web_page_user_style_changed(main_thread, element.document()) };
     }
 }
 
@@ -294,7 +300,7 @@ fn has_class(element: NodeRef, class: &Utf16FlyString) -> bool {
 
 /// Removes what the rules of `document` name.
 /// NB: Can run script.
-pub(crate) fn apply_removals(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn apply_removals(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let core = document.document_core();
     let Some(style) = core.style().get() else {
         return;
@@ -366,12 +372,13 @@ pub(crate) fn apply_removals(main_thread: &mut MainThread<'_>, document: NodeRef
 /// blocker or where they apply.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_user_style_changed(document: EntryNode<'_>, rules_changed: bool) {
-    let (_, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
+    flush_deferred_style_change_event(&mut main_thread, document);
     forget_style_sheet(document);
     if rules_changed {
         refresh_removals(document);
     }
-    user_style_changed(document);
+    user_style_changed(&mut main_thread, document);
 }
 
 #[cfg(test)]

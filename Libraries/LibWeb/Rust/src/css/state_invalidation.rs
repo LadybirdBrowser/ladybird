@@ -24,6 +24,7 @@ use crate::css::style::input_types::STYLE_REACTION_RECOMPUTE_STYLE;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::language_inputs::invalidate_style_after_directionality_change;
 use crate::css::style::presentational_hints::presentational_hint_attribute_changed;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION;
 use crate::dom::element_steps::attribute_is_presentational_hint;
@@ -43,6 +44,7 @@ use crate::html::input::InputRangeState;
 use crate::html::input_state::{INPUT_FACT_CHECKED_APPLIES, INPUT_FACT_READONLY_APPLIES, facts, type_state};
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -419,7 +421,7 @@ fn defer_validity_states(main_thread: &mut MainThread<'_>, element: NodeRef) {
         return;
     }
     let memo = host.engine_memo();
-    request_frame_for_first_recorded_input(host, element.document(), false);
+    request_frame_for_first_recorded_input(host, element.document());
     memo.nodes_with_deferred_validity_states.borrow_mut().insert(node);
 }
 
@@ -481,7 +483,7 @@ pub(crate) fn invalidate_after_focused_element_keyboard_input_change(main_thread
 
 /// Has the style of `element` follow the attribute named `name`, whose value changed.
 pub(crate) fn invalidate_style_after_attribute_change(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: usize,
     had_old_value: bool,
@@ -502,6 +504,7 @@ pub(crate) fn invalidate_style_after_attribute_change(
             // other facts: the element's record is driven again there, like any derived recompute. A
             // shadow host's element-backed pseudo-elements read its attributes too, and are driven
             // again with it.
+            flush_deferred_style_change_event(main_thread, element.document());
             record_style_to_recompute(element);
             for shadow_element in element.shadow_root().into_iter().flat_map(NodeRef::descendants) {
                 if associated_shadow_host_pseudo_element(shadow_element).is_some() {

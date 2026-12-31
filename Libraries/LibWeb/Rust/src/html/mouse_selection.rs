@@ -20,7 +20,8 @@ use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixel
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::css::style::tree::StyleNodeID;
-use crate::dom::bindings::{OnMainThread, main_thread_and_node};
+use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::{OnMainThread, may_run_script_and_node};
 use crate::dom::box_description::{describe_box, describe_node};
 use crate::dom::cssom_view::{
     ClientRect, document_element, forced_read, page_scales, range_get_bounding_client_rect, range_get_client_rects,
@@ -72,6 +73,7 @@ use crate::selection::user_selection::{
     MouseSelectionGranularity, extend_by_granularity, is_unselectable_overlay, line_bounds_in_text, set_user_selection,
 };
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// How a selection follows the mouse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -301,7 +303,7 @@ pub(super) struct Hit {
 }
 
 pub(super) struct MouseSelector<'a, 'm> {
-    pub(super) main_thread: &'a mut MainThread<'m>,
+    pub(super) main_thread: &'a mut MayRunScript<'m>,
     state: &'a MouseSelection,
     document: NodeRef,
     /// What the press was on, if a listener of its events put something else under the pointer.
@@ -310,7 +312,7 @@ pub(super) struct MouseSelector<'a, 'm> {
 }
 
 impl<'a, 'm> MouseSelector<'a, 'm> {
-    pub(super) fn new(main_thread: &'a mut MainThread<'m>, state: &'a MouseSelection, document: NodeRef) -> Self {
+    pub(super) fn new(main_thread: &'a mut MayRunScript<'m>, state: &'a MouseSelection, document: NodeRef) -> Self {
         Self {
             main_thread,
             state,
@@ -2044,7 +2046,7 @@ fn chrome_metrics(zoom_level: f64) -> FfiChromeMetrics {
 
 /// See [`MouseSelector::hit_test_at_time`].
 pub(super) fn hit_test(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     point: CssPixelPoint,
     visual_animation_sample_time_ns: Option<i64>,
@@ -2054,14 +2056,14 @@ pub(super) fn hit_test(
 }
 
 /// Focuses what a press at `point` in the visual viewport of `document` lands on, as a press of the mouse does.
-pub(super) fn focus_for_press(main_thread: &mut MainThread<'_>, document: NodeRef, point: CssPixelPoint) {
+pub(super) fn focus_for_press(main_thread: &mut MayRunScript<'_>, document: NodeRef, point: CssPixelPoint) {
     MouseSelector::new(main_thread, &MouseSelection::idle(), document).focus_for_press(point);
 }
 
 /// What a press at `point` in the visual viewport of `document` is on, for [`MouseSelectionStep::Press`] to use after the
 /// events of the press were dispatched.
 pub fn pressed_position(cx: impl OnMainThread, document: &NodeCell, point: CssPixelPoint) -> Option<PressedPosition> {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     MouseSelector::new(&mut main_thread, &MouseSelection::idle(), document).pressed_position(point)
 }
 
@@ -2074,7 +2076,7 @@ pub fn mouse_selection_step(
     step: MouseSelectionStep,
     input: &MouseSelectionInput<'_>,
 ) -> MouseSelectionOutcome {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     let mut selector = MouseSelector::new(&mut main_thread, state, document);
     let answer = match step {
         MouseSelectionStep::Press => selector.press(input),
@@ -2117,7 +2119,7 @@ pub unsafe fn document_caret_position_from_point<'a>(
     y: f64,
     shadow_roots: &[&NodeCell],
 ) -> Option<(&'a NodeCell, u32, Option<ClientRect>)> {
-    let (mut main_thread, document_ref) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document_ref) = crate::dom::bindings::may_run_script_and_node(cx, document);
     let state = MouseSelection::idle();
     let mut selector = MouseSelector::new(&mut main_thread, &state, document_ref);
     let (node, offset, client_rect) = selector.caret_position_for_script(x, y, shadow_roots)?;
@@ -2138,7 +2140,7 @@ pub unsafe fn document_caret_range_from_point(
     x: f64,
     y: f64,
 ) -> Option<(&NodeCell, u32)> {
-    let (mut main_thread, document_ref) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document_ref) = crate::dom::bindings::may_run_script_and_node(cx, document);
     let state = MouseSelection::idle();
     let mut selector = MouseSelector::new(&mut main_thread, &state, document_ref);
     let (node, offset, _) = selector.caret_position_for_script(x, y, &[])?;
@@ -2161,7 +2163,7 @@ pub unsafe fn element_from_point(
     x: f64,
     y: f64,
 ) -> Option<&NodeCell> {
-    let (mut main_thread, context) = crate::dom::bindings::main_thread_and_node(cx, context);
+    let (mut main_thread, context) = crate::dom::bindings::may_run_script_and_node(cx, context);
     let state = MouseSelection::idle();
     let document = context.document();
     let mut selector = MouseSelector::new(&mut main_thread, &state, document);
@@ -2201,7 +2203,7 @@ pub fn point_is_in_viewport_outside_other_shadow_trees(
     y: f64,
     is_allowed_shadow_root: impl Fn(&NodeCell) -> bool,
 ) -> bool {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = crate::dom::bindings::may_run_script_and_node(cx, document);
     let state = MouseSelection::idle();
     let mut selector = MouseSelector::new(&mut main_thread, &state, document);
 
@@ -2239,7 +2241,7 @@ pub fn elements_from_point(
     y: f64,
     mut append: impl FnMut(&NodeCell),
 ) {
-    let (mut main_thread, context) = crate::dom::bindings::main_thread_and_node(cx, context);
+    let (mut main_thread, context) = crate::dom::bindings::may_run_script_and_node(cx, context);
     let state = MouseSelection::idle();
     let document = context.document();
     let mut selector = MouseSelector::new(&mut main_thread, &state, document);

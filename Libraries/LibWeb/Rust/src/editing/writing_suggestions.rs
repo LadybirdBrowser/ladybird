@@ -46,6 +46,7 @@ use crate::html::input_state;
 use crate::html::presentational_hints::attribute;
 use crate::layout::layout_changes;
 use crate::page;
+use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
 
 /// How much text on each side of the caret goes with a request, in UTF-16 code units.
@@ -216,7 +217,7 @@ fn text_before<'a>(main_thread: &'a MainThread<'_>, text: NodeRef, offset: usize
 }
 
 /// Replaces the suggestion that shows, and has the layout of the text nodes it leaves and enters updated.
-fn set_showing(main_thread: &mut MainThread<'_>, document: NodeRef, showing: Option<Showing>) {
+fn set_showing(main_thread: &mut MayRunScript<'_>, document: NodeRef, showing: Option<Showing>) {
     let suggestions = ensure_suggestions(&document);
     with_rooted_nodes(main_thread, |main_thread, old| {
         let (new_text, offset, remainder) = {
@@ -264,7 +265,7 @@ fn publish_showing(
     layout_changes::set_writing_suggestion(host, text, offset, &remainder.to_utf16());
 }
 
-fn dismiss(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn dismiss(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let Some(suggestions) = suggestions_of(&document) else {
         return;
     };
@@ -337,7 +338,7 @@ fn is_drawable_at(main_thread: &MainThread<'_>, text: NodeRef) -> bool {
 }
 
 /// Drops the suggestion that's showing, and returns what it would add if the caret is still where it shows.
-fn accept(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<Utf16String> {
+fn accept(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> Option<Utf16String> {
     let suggestions = suggestions_of(&document)?;
     let (_, _, remainder) = showing_of(suggestions)?;
     let remainder = caret_is_at_showing_suggestion(main_thread, document).then_some(remainder);
@@ -345,13 +346,13 @@ fn accept(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<Utf16St
     remainder
 }
 
-pub(crate) fn did_focus(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn did_focus(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     dismiss(main_thread, document);
 }
 
 // Typing what the suggestion proposes keeps the rest of it showing right away, so it doesn't flicker while a new one
 // is on its way. Any other edit drops it. Either way, the text at the caret gets a new prediction.
-pub(crate) fn did_user_edit(main_thread: &mut MainThread<'_>, document: NodeRef, services: u8) -> u8 {
+pub(crate) fn did_user_edit(main_thread: &mut MayRunScript<'_>, document: NodeRef, services: u8) -> u8 {
     if !writing_suggestions_available(services) {
         return 0;
     }
@@ -427,7 +428,7 @@ fn schedule_selection_check(suggestions: &WritingSuggestions) -> u8 {
     )
 }
 
-pub(crate) fn run_selection_check(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn run_selection_check(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let Some(suggestions) = suggestions_of(&document) else {
         return;
     };
@@ -506,7 +507,7 @@ pub struct Suggestion {
     pub text: Utf16String,
 }
 
-fn did_receive(main_thread: &mut MainThread<'_>, document: NodeRef, request_id: u64, suggestion: Option<Suggestion>) {
+fn did_receive(main_thread: &mut MayRunScript<'_>, document: NodeRef, request_id: u64, suggestion: Option<Suggestion>) {
     let Some(suggestions) = suggestions_of(&document) else {
         return;
     };
@@ -588,20 +589,20 @@ pub fn did_receive_writing_suggestion(
     request_id: u64,
     suggestion: Option<Suggestion>,
 ) {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = crate::dom::bindings::may_run_script_and_node(cx, document);
     did_receive(&mut main_thread, document, request_id, suggestion);
     update_follows_caret(document);
 }
 
 /// Drops the writing suggestion that shows in `document`, if any.
-pub(crate) fn dismiss_suggestion(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn dismiss_suggestion(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     dismiss(main_thread, document);
     update_follows_caret(document);
 }
 
 /// Drops the writing suggestion that shows in `document`, and gives what it would add where the caret is still where it
 /// shows.
-pub(crate) fn accept_suggestion(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<Utf16String> {
+pub(crate) fn accept_suggestion(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> Option<Utf16String> {
     let accepted = accept(main_thread, document);
     update_follows_caret(document);
     accepted

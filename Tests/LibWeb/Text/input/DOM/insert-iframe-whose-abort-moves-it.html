@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<div id="old"></div>
+<div id="parent"><span id="child"></span></div>
+<div id="other"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const [old, parent, child, other] = ["old", "parent", "child", "other"].map(id => document.getElementById(id));
+        const iframe = document.createElement("iframe");
+        iframe.addEventListener(
+            "load",
+            () => {
+                const navigation = iframe.contentWindow.navigation;
+                let signal = null;
+                navigation.addEventListener("navigate", event => {
+                    signal = event.signal;
+                    event.intercept({ handler: () => new Promise(() => {}) });
+                });
+                navigation.navigate("#pending");
+                AbortSignal.any([signal]).addEventListener("abort", () => other.append(iframe));
+
+                const range = document.createRange();
+                range.setStart(parent, 0);
+                range.setEnd(parent, 1);
+                const observer = new MutationObserver(() => {});
+                observer.observe(parent, { childList: true });
+
+                const second = document.createElement("b");
+                const fragment = document.createDocumentFragment();
+                parent.insertBefore(iframe, child);
+                println(`iframe is in: ${iframe.parentNode.id}`);
+                println(`children: ${parent.childNodes.length}, range end: ${range.endOffset}`);
+                println(`records: ${observer.takeRecords().length}`);
+
+                fragment.append(document.createElement("i"), second);
+                parent.insertBefore(fragment, child);
+                println(`children: ${parent.childNodes.length}, range end: ${range.endOffset}`);
+                println(`records: ${observer.takeRecords().map(record => record.addedNodes.length)}`);
+                done();
+            },
+            { once: true }
+        );
+        iframe.src = "../../data/blank.html";
+        old.append(iframe);
+    });
+</script>

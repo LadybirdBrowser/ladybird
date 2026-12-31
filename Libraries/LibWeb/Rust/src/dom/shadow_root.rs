@@ -13,7 +13,7 @@
 use ak::Utf16StringUnits;
 
 use super::attributes::HTML_NAMESPACE;
-use super::bindings::main_thread_and_node;
+use super::bindings::may_run_script_and_node;
 use super::document_shadow_roots;
 use super::document_shadow_roots::ShadowRootList;
 use super::element_steps::run_removing_steps;
@@ -51,6 +51,7 @@ use crate::css::state_invalidation::subtree_holds_focus_within_source;
 use crate::css::style::arrival_walk::record_shadow_root_connected;
 use crate::css::style::departure_walk::record_shadow_tree_disconnecting;
 use crate::css::style::scope_sheets;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::css::style::style_nodes;
 use crate::css::style::tree::TreeScopeID;
 use crate::html::custom_element_registry::CustomElementDefinition;
@@ -61,7 +62,9 @@ use crate::html::custom_element_registry::look_up_a_custom_element_definition;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::focus::focused_area;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::stage::OnMainThread;
+use crate::stage::TreeChange;
 
 pub(crate) fn is_valid_custom_element_name(name: &FlyStringField) -> bool {
     is_valid_custom_element_name_units(name.units())
@@ -202,7 +205,7 @@ pub(crate) fn core_of(shadow_root: &NodeRef) -> &ShadowRootCore {
 ///
 /// Can run script, as removing the children of a declarative shadow root does.
 pub(crate) fn attach_a_shadow_root(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     options: &AttachShadowRootOptions,
 ) -> Result<(), AttachShadowRootError> {
@@ -343,7 +346,7 @@ pub fn attach_shadow(
     this: &NodeCell,
     init: &ShadowRootInit,
 ) -> Result<NodeRef, AttachShadowRootError> {
-    let (mut main_thread, this) = main_thread_and_node(cx, this);
+    let (mut main_thread, this) = may_run_script_and_node(cx, this);
 
     // 1. Let registry be this’s node document’s custom element registry.
     // 2. If init["customElementRegistry"] exists, then set registry to it.
@@ -377,10 +380,20 @@ pub fn attach_shadow(
     Ok(this.shadow_root().expect("a shadow root was attached"))
 }
 
+/// Whether `host` has no shadow root yet, and takes one now. A style update that was put off can make the shadow root of
+/// `host` itself, so it runs before the question rather than as the shadow root is made.
+pub(crate) fn needs_user_agent_shadow_root(main_thread: &mut MayRunScript<'_>, host: NodeRef) -> bool {
+    if host.shadow_root().is_some() {
+        return false;
+    }
+    flush_deferred_style_change_event(main_thread, host.document());
+    host.shadow_root().is_none()
+}
+
 /// Makes a closed shadow root, which is user agent internal, the shadow root of `host`, an element without one, with
 /// manual slot assignment where `manual_slot_assignment` says so, and returns it.
 pub(crate) fn create_user_agent_shadow_root(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     host: NodeRef,
     manual_slot_assignment: bool,
 ) -> NodeRef {
@@ -393,16 +406,32 @@ pub(crate) fn create_user_agent_shadow_root(
     shadow_root
 }
 
+/// Makes the shadow root of `host`, an element that is being created, as [`create_user_agent_shadow_root`] does.
+pub(crate) fn create_user_agent_shadow_root_of_new_element(main_thread: &mut MainThread<'_>, host: NodeRef) {
+    assert!(
+        !host.is_connected() && host.parent().is_none(),
+        "no tree holds a new element"
+    );
+    let shadow_root = create_detached_user_agent_shadow_root(main_thread, host);
+    host.element_core()
+        .expect("only an element has a shadow root")
+        .set_shadow_root_of_new_element(shadow_root.pointer());
+    shadow_root
+        .document_fragment_core()
+        .expect("a shadow root is a DocumentFragment")
+        .set_host(Some(host.pointer()));
+}
+
 /// Makes a closed shadow root without children, which is user agent internal, whose host is `host`, but which is not the
 /// shadow root of `host`, and returns it.
-pub(super) fn create_view_transition_tree_root(main_thread: &mut MainThread<'_>, host: NodeRef) -> NodeRef {
+pub(super) fn create_detached_user_agent_shadow_root(main_thread: &mut MainThread<'_>, host: NodeRef) -> NodeRef {
     let shadow_root = node_objects::create_shadow_root(main_thread, host.document(), host, true);
     core_of(&shadow_root).add_flags(SHADOW_ROOT_IS_USER_AGENT_INTERNAL);
     shadow_root
 }
 
 /// Removes the shadow root of `host`, an element, if it has one, which is internal to the user agent.
-pub(crate) fn remove_shadow_root(main_thread: &mut MainThread<'_>, host: NodeRef) {
+pub(crate) fn remove_shadow_root(main_thread: &mut MayRunScript<'_>, host: NodeRef) {
     if let Some(shadow_root) = host.shadow_root() {
         selection_leaves_dropped_shadow_tree(main_thread, shadow_root);
     }
@@ -454,7 +483,7 @@ pub(super) fn finalize(shadow_root: NodeRef) {
 
 /// Unlinks the old shadow root of `element` from it, which leaves it disconnected, and links `shadow_root`, which has
 /// no children, as connected as `element` is. The counts of associated animations follow.
-fn link_shadow_root(element: NodeRef, shadow_root: Option<NodeRef>) {
+fn link_shadow_root(tree: &mut TreeChange<'_, '_>, element: NodeRef, shadow_root: Option<NodeRef>) {
     let core = element.element_core().expect("only an element has a shadow root");
     if let Some(old_shadow_root) = element.shadow_root() {
         let count = old_shadow_root.associated_animation_count_in_subtree().get();
@@ -467,7 +496,7 @@ fn link_shadow_root(element: NodeRef, shadow_root: Option<NodeRef>) {
             .set_host(None);
         old_shadow_root.core().set_is_connected(false);
     }
-    core.set_shadow_root(shadow_root.map(NodeRef::pointer));
+    core.set_shadow_root(tree, shadow_root.map(NodeRef::pointer));
     if let Some(shadow_root) = shadow_root {
         // NB: Children shouldn't be set on shadow roots until the shadow root is attached to a host so that they
         //     correctly inherit connectedness.
@@ -485,32 +514,30 @@ fn link_shadow_root(element: NodeRef, shadow_root: Option<NodeRef>) {
 }
 
 /// Sets the shadow root of `element` to `shadow_root`, a shadow root with no children, or to null.
-fn set_shadow_root(main_thread: &mut MainThread<'_>, element: NodeRef, shadow_root: Option<NodeRef>) {
+fn set_shadow_root(main_thread: &mut MayRunScript<'_>, element: NodeRef, shadow_root: Option<NodeRef>) {
+    flush_deferred_style_change_event(main_thread, element.document());
+    // NB: The style update can have changed the shadow root of an element that shows its state in one.
     let old_shadow_root = element.shadow_root();
     if old_shadow_root == shadow_root {
         return;
     }
-    let old_connected_shadow_root = old_shadow_root.filter(|_| element.is_connected());
-    if let Some(old_shadow_root) = old_connected_shadow_root {
-        detach_remaining_layout_nodes(main_thread, old_shadow_root);
-        record_shadow_tree_disconnecting(main_thread, old_shadow_root);
-    }
+    main_thread.change_tree(|tree| {
+        let old_connected_shadow_root = old_shadow_root.filter(|_| element.is_connected());
+        if let Some(old_shadow_root) = old_connected_shadow_root {
+            detach_remaining_layout_nodes(tree, old_shadow_root);
+            record_shadow_tree_disconnecting(tree, old_shadow_root);
+        }
 
-    link_shadow_root(element, shadow_root);
+        link_shadow_root(tree, element, shadow_root);
 
-    // NB: We don't need to run the removed steps if the children have already been disconnected (or were never
-    //     connected in the first place)
-    if let Some(old_shadow_root) = old_connected_shadow_root {
-        for_each_shadow_including_descendant(old_shadow_root, &mut |descendant| {
-            run_removing_steps(
-                main_thread,
-                descendant,
-                IsSubtreeRoot::No,
-                old_shadow_root,
-                old_shadow_root,
-            );
-        });
-    }
+        // NB: We don't need to run the removed steps if the children have already been disconnected (or were never
+        //     connected in the first place)
+        if let Some(old_shadow_root) = old_connected_shadow_root {
+            for_each_shadow_including_descendant(old_shadow_root, &mut |descendant| {
+                run_removing_steps(tree, descendant, IsSubtreeRoot::No, old_shadow_root, old_shadow_root);
+            });
+        }
+    });
     // A root attached to a connected host takes its StyleNodeID now rather than when a child first needs it, so that a
     // root that stays empty is named too.
     if let Some(shadow_root) = shadow_root {

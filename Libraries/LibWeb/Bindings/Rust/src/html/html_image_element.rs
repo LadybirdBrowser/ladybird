@@ -9,6 +9,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::ScriptHook;
 
 use ak::{Generation, Utf16FlyString, Utf16String};
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
@@ -76,13 +77,14 @@ unsafe extern "C" {
 
 /// What the algorithms of img elements ask of the bindings.
 pub(crate) const HOOKS: ImageHooks = ImageHooks {
-    queue_continuation,
+    queue_continuation: ScriptHook::new(queue_continuation),
     shared_resource_requests: shared_resource_request::HOOKS,
-    invoke_lazy_load_resumption_steps,
-    settle_decode,
+    invoke_lazy_load_resumption_steps: ScriptHook::new(invoke_lazy_load_resumption_steps),
+    wait_for_resumed_fetch: ScriptHook::new(wait_for_resumed_fetch),
+    reject_decode,
     restart_the_animation: decoded_image_data::restart_the_animation,
     vector_image_natural_size: decoded_image_data::vector_image_natural_size,
-    render_vector_image: decoded_image_data::render_vector_image,
+    render_vector_image: ScriptHook::new(decoded_image_data::render_vector_image),
     process_an_image_that_finished_loading: paint_timing::process_an_image_that_finished_loading,
     issue_speculative_fetch: speculative_html_parser::issue_speculative_fetch_for,
     register_client: decoded_image_data::register_element,
@@ -201,7 +203,15 @@ impl DecodeWaiter {
         let decoded = settle_once_decoded(true);
         let failed = settle_once_decoded(false);
         // SAFETY: The img element and the cells are live, and the decode keeps the cells alive until it runs the steps.
-        if unsafe { image.decode_for_element(self.image().as_ptr(), decoded, failed, run_pending_steps) } {
+        if unsafe {
+            image.decode_for_element(
+                on_main_thread(vm),
+                self.image().as_ptr(),
+                decoded,
+                failed,
+                run_pending_steps,
+            )
+        } {
             return;
         }
         if image.is_available() {
@@ -383,21 +393,27 @@ fn wait_for_fetch(vm: &Vm, waiter: DecodeWaiter) {
     );
 }
 
-/// Settles a decode() call that waited for the lazy load resumption steps of its img element: if those resumed the
-/// fetch, the call waits for it, and otherwise it rejects.
+/// Has a decode() call that waited for the lazy load resumption steps of its img element wait for the fetch that they
+/// resumed.
 ///
 /// # Safety
 ///
 /// `waiter` must be a live cell that wait_for_lazy_load() was given.
-unsafe fn settle_decode(waiter: NonNull<c_void>, resumed: bool) {
-    let vm = Vm::of_this_thread();
+unsafe fn wait_for_resumed_fetch(waiter: NonNull<c_void>) {
     // SAFETY: Guaranteed by the caller.
     let waiter = unsafe { Gc::<EmbedderCell<DecodeWaiter>>::from_non_null(waiter.cast()) };
-    let waiter = DecodeWaiter::clone(&waiter);
-    if !resumed {
-        return waiter.queue_reject_task(vm, DecodeError::CurrentRequestChanged);
-    }
-    wait_for_fetch(vm, waiter);
+    wait_for_fetch(Vm::of_this_thread(), DecodeWaiter::clone(&waiter));
+}
+
+/// Queues the task that rejects a decode() call that waited for the lazy load resumption steps of its img element.
+///
+/// # Safety
+///
+/// `waiter` must be a live cell that wait_for_lazy_load() was given.
+unsafe fn reject_decode(waiter: NonNull<c_void>) {
+    // SAFETY: Guaranteed by the caller.
+    let waiter = unsafe { Gc::<EmbedderCell<DecodeWaiter>>::from_non_null(waiter.cast()) };
+    waiter.queue_reject_task(Vm::of_this_thread(), DecodeError::CurrentRequestChanged);
 }
 
 /// What an algorithm of an img element continues with at an ImageContinuation.
@@ -577,7 +593,9 @@ fn queue_environment_image_task(vm: &Vm, captures: ImageContinuationCaptures) {
     if let Some(bitmap_image) = replacement.as_ref().and_then(DecodedImageDataRef::bitmap_image) {
         let steps = pending_steps(vm, captures.clone(), queue_image_element_task);
         // SAFETY: The img element and the cell are live, and the decode keeps the cell alive until it runs the steps.
-        if unsafe { bitmap_image.decode_for_element(image.as_ptr(), steps, steps, run_pending_steps) } {
+        if unsafe {
+            bitmap_image.decode_for_element(on_main_thread(vm), image.as_ptr(), steps, steps, run_pending_steps)
+        } {
             return;
         }
     }

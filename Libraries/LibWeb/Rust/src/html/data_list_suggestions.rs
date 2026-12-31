@@ -37,8 +37,10 @@ use crate::html::text_control::reveal_cursor_after_edit;
 use crate::html::text_control_editing::will_fire_user_edit_input_event;
 use crate::page::{self, SelectPickerItem, SelectPickerItemKind};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// The case folding of the string whose raw word is `string`, whose reference passes to C++, as a raw word whose
     /// reference passes to the caller.
     fn web_html_to_casefold(string: usize) -> usize;
@@ -114,7 +116,7 @@ fn email_address_at_caret(
 }
 
 /// The suggestions for what the user typed into `input`, the ones whose value starts with it first.
-fn matching_suggestions(main_thread: &mut MainThread<'_>, input: NodeRef) -> Vec<(ak::Utf16String, ak::Utf16String)> {
+fn matching_suggestions(main_thread: &mut MayRunScript<'_>, input: NodeRef) -> Vec<(ak::Utf16String, ak::Utf16String)> {
     if !input.is_connected()
         || !is_fully_active(input.document())
         || focused_area(input.document()) != Some(input)
@@ -189,7 +191,7 @@ fn request_drop_down_box(input: NodeRef, suggestions: &[Suggestion], highlighted
 
 /// Shows the suggestions that match the value of `input`, or closes its drop-down box if there are none. Answers
 /// whether it shows any.
-pub(crate) fn show_data_list_suggestions(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {
+pub(crate) fn show_data_list_suggestions(main_thread: &mut MayRunScript<'_>, input: NodeRef) -> bool {
     if !supports_data_list_suggestions(main_thread, input) {
         return false;
     }
@@ -239,7 +241,7 @@ fn did_close(input: NodeRef) {
 }
 
 /// Highlights the next suggestion of `input`, or the previous one if `down` is false, and answers whether it did.
-pub(crate) fn move_highlight(main_thread: &mut MainThread<'_>, input: NodeRef, down: bool) -> bool {
+pub(crate) fn move_highlight(main_thread: &mut MayRunScript<'_>, input: NodeRef, down: bool) -> bool {
     if !is_open(input) {
         return down && show_data_list_suggestions(main_thread, input);
     }
@@ -268,7 +270,7 @@ pub(crate) fn move_highlight(main_thread: &mut MainThread<'_>, input: NodeRef, d
 }
 
 /// Chooses the highlighted suggestion of `input`, and answers whether that used up the key press that asked for it.
-pub(crate) fn accept_highlighted_suggestion(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {
+pub(crate) fn accept_highlighted_suggestion(main_thread: &mut MayRunScript<'_>, input: NodeRef) -> bool {
     if !is_open(input) || !supports_data_list_suggestions(main_thread, input) {
         return false;
     }
@@ -289,7 +291,7 @@ pub(crate) fn accept_highlighted_suggestion(main_thread: &mut MainThread<'_>, in
     true
 }
 
-fn is_available(main_thread: &mut MainThread<'_>, input: NodeRef, choice: &ak::Utf16String) -> bool {
+fn is_available(main_thread: &mut MayRunScript<'_>, input: NodeRef, choice: &ak::Utf16String) -> bool {
     supports_data_list_suggestions(main_thread, input)
         && !is_composing(input.document())
         && matching_suggestions(main_thread, input)
@@ -299,7 +301,7 @@ fn is_available(main_thread: &mut MainThread<'_>, input: NodeRef, choice: &ak::U
 
 /// Replaces the value of `input` with `choice`, a suggestion that the user chose, or only the email address that the
 /// caret is in if `input` accepts multiple ones.
-fn did_choose(main_thread: &mut MainThread<'_>, input: NodeRef, choice: &ak::Utf16String) {
+fn did_choose(main_thread: &mut MayRunScript<'_>, input: NodeRef, choice: &ak::Utf16String) {
     if !is_available(main_thread, input, choice) {
         return;
     }
@@ -372,7 +374,7 @@ fn did_choose(main_thread: &mut MainThread<'_>, input: NodeRef, choice: &ak::Utf
 }
 
 /// Runs the steps for the user closing the drop-down box of `input`, having chosen the suggestion `chosen_id`, if any.
-pub(crate) fn data_list_suggestions_closed(main_thread: &mut MainThread<'_>, input: NodeRef, chosen_id: Option<u32>) {
+pub(crate) fn data_list_suggestions_closed(main_thread: &mut MayRunScript<'_>, input: NodeRef, chosen_id: Option<u32>) {
     let choice = input_extras(input).and_then(|extras| {
         let suggestions = extras.shown_suggestions.suggestions.borrow();
         let chosen = suggestions.iter().find(|suggestion| Some(suggestion.id) == chosen_id)?;

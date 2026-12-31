@@ -27,6 +27,7 @@ use crate::dom::element::as_element;
 use crate::dom::entry_node::EntryNode;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Tells each client among the `count` slots at `slots` that is not null that its image data changed. Rereads each
     /// slot as it gets to it, as a client told before may unregister one after it.
     fn web_html_decoded_image_data_notify_clients(slots: *const Cell<*mut c_void>, count: usize);

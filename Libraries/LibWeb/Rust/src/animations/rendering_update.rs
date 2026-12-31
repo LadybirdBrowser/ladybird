@@ -28,6 +28,7 @@ use crate::dom::entry_node::EntryNode;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// Samples the effects whose animated style the next animated style update of `document` samples, in the composite order
 /// of their animations, or, where `force_throttled`, those of every animation associated with it that is not idle,
@@ -35,7 +36,7 @@ use crate::stage::MainThread;
 /// asked for unless `force_throttled`. `has_throttled` is whether an earlier update left a throttled effect unsampled.
 /// Answers whether one is left unsampled now, or nothing where there were no effects to sample.
 pub(super) fn sample_effects(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     force_throttled: bool,
     has_throttled: bool,
@@ -105,7 +106,7 @@ pub(super) fn sample_effects(
             if is_only_animation_of_target(animation) {
                 continue;
             }
-            run_procedure(animation, |procedures| {
+            run_procedure(main_thread, animation, |procedures| {
                 procedures.leave_target_if_inert();
             });
         }
@@ -349,22 +350,26 @@ pub extern "C" fn animations_document_run_pending_css_play_tasks(
     document: EntryNode<'_>,
     ends_rendering_update: EndsRenderingUpdate,
 ) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     run_pending_css_play_tasks(&mut main_thread, document, ends_rendering_update);
 }
 
 pub(crate) fn run_pending_css_play_tasks(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     ends_rendering_update: EndsRenderingUpdate,
 ) {
     // NB: A play task resolves the animation's ready promise.
-    with_temporary_execution_context(main_thread, document, |_| {
-        run_pending_css_play_tasks_of(document, ends_rendering_update);
+    with_temporary_execution_context(main_thread, document, |main_thread| {
+        run_pending_css_play_tasks_of(main_thread, document, ends_rendering_update);
     });
 }
 
-fn run_pending_css_play_tasks_of(document: NodeRef, ends_rendering_update: EndsRenderingUpdate) {
+fn run_pending_css_play_tasks_of(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    ends_rendering_update: EndsRenderingUpdate,
+) {
     let animations = animations_of(document);
     // SAFETY: The document is live, and the borrow ends here.
     let timelines = unsafe { &*animations }.timelines.clone();
@@ -396,7 +401,7 @@ fn run_pending_css_play_tasks_of(document: NodeRef, ends_rendering_update: EndsR
             roots.keep_alive(animation);
         }
         for animation in &pending {
-            run_procedure(animation, |procedures| {
+            run_procedure(main_thread, animation, |procedures| {
                 procedures.run_pending_play_task_if_ready();
             });
         }

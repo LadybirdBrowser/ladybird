@@ -37,7 +37,7 @@ use super::pseudo_element::stand_for_pseudo_element;
 use super::queries::containing_shadow_root;
 use super::rare_extras::{ensure_rare_extras, rare_extras};
 use super::remove::remove_all_children;
-use super::shadow_root::create_view_transition_tree_root;
+use super::shadow_root::create_detached_user_agent_shadow_root;
 use crate::animations::animation::AnimationHandle;
 use crate::animations::timeline::TimelineKind;
 use crate::animations::timeline_host::document_animations;
@@ -46,10 +46,12 @@ use crate::css::selector::{PseudoElementType, view_transition_type_state_name};
 use crate::css::style::dom_inputs::{record_element_custom_states_changed, record_element_state_changed};
 use crate::css::style::engine_calls::with_engine;
 use crate::css::style::input_types::StateFact;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::css::style::{arrival_walk, departure_walk};
 use crate::painting::replaced_paint_facts::ImagePaintFacts;
 pub use crate::painting::view_transition_image::{ViewTransitionCapture, ViewTransitionImage};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// A view transition pseudo-element.
 /// https://drafts.csswg.org/css-view-transitions-1/#view-transition-pseudo-elements
@@ -292,12 +294,13 @@ pub fn set_up_view_transition_tree(
     document: &NodeCell,
     groups: &[ViewTransitionGroupEntry<'_>],
 ) {
-    let (mut main_thread, document) = super::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = super::bindings::may_run_script_and_node(cx, document);
+    flush_deferred_style_change_event(&mut main_thread, document);
     debug_assert!(view_transition_tree_root(document).is_none());
     let Some(host) = document_element(document) else {
         return;
     };
-    let root = create_view_transition_tree_root(&mut main_thread, host);
+    let root = create_detached_user_agent_shadow_root(&mut main_thread, host);
     root.document_fragment_core()
         .expect("a shadow root is a DocumentFragment")
         .set_host(Some(host.pointer()));
@@ -342,7 +345,7 @@ pub fn set_up_view_transition_tree(
 /// Appends a new element standing for `pseudo_element` of `originating_element`, with the view transition name `name`
 /// and the natural size `natural_size` and the captured image `image` of its replaced content, to `parent`, and returns it.
 fn append_element(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     parent: NodeRef,
     originating_element: NodeRef,
     pseudo_element: ViewTransitionPseudoElement,
@@ -378,7 +381,8 @@ fn append_element(
 
 /// Removes the view transition tree of `document`, if it has one.
 pub fn clear_view_transition_tree(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = super::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = super::bindings::may_run_script_and_node(cx, document);
+    flush_deferred_style_change_event(&mut main_thread, document);
     let Some(root) = view_transition_tree_root(document) else {
         return;
     };

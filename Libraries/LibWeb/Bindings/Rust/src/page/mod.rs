@@ -23,6 +23,7 @@ pub(crate) mod text_services;
 pub(crate) mod translation;
 
 use libjs_rust::api::Vm;
+use libweb_rust::dom::bindings::ScriptHook;
 use libweb_rust::page::PageHooks;
 
 use crate::dom::document::document_of;
@@ -31,20 +32,20 @@ use crate::picture_in_picture::picture_in_picture_controller;
 /// What the page does for the algorithms of libweb_rust.
 pub(crate) const HOOKS: PageHooks = PageHooks {
     is_webdriver_active: |document| document_of(Vm::of_this_thread(), document).page().is_webdriver_active(),
-    show_picker: pickers::show_picker,
+    show_picker: ScriptHook::new(pickers::show_picker),
     close_input_picker: pickers::close_input_picker,
     request_select_dropdown: pickers::request_select_dropdown,
     close_select_dropdown: pickers::close_select_dropdown,
-    request_fullscreen: fullscreen::request_fullscreen_without_promise,
-    run_remaining_exit_fullscreen_steps: fullscreen::run_remaining_exit_fullscreen_steps,
-    exit_picture_in_picture: picture_in_picture_controller::exit_picture_in_picture_without_promise,
+    request_fullscreen: ScriptHook::new(fullscreen::request_fullscreen_without_promise),
+    run_remaining_exit_fullscreen_steps: ScriptHook::new(fullscreen::run_remaining_exit_fullscreen_steps),
+    exit_picture_in_picture: ScriptHook::new(picture_in_picture_controller::exit_picture_in_picture_without_promise),
     video_size_did_change: picture_in_picture_controller::video_size_did_change,
     did_drop_highlighted_find_in_page_matches: |document| {
         find_in_page::did_drop_highlighted_matches(&document_of(Vm::of_this_thread(), document));
     },
-    clear_active_find_in_page_match: |document| {
+    clear_active_find_in_page_match: ScriptHook::new(|document| {
         find_in_page::clear_active_match(&document_of(Vm::of_this_thread(), document));
-    },
+    }),
     queue_editing_tasks: |document, tasks| {
         let vm = Vm::of_this_thread();
         text_services::queue_editing_tasks(vm, &document_of(vm, document), tasks);
@@ -52,7 +53,7 @@ pub(crate) const HOOKS: PageHooks = PageHooks {
     request_spell_check: text_services::request_spell_check,
     is_accepted_spelling_word: text_services::is_accepted_spelling_word,
     request_writing_suggestion: text_services::request_writing_suggestion,
-    replace_word_after_typing: text_services::replace_word_after_typing,
+    replace_word_after_typing: ScriptHook::new(text_services::replace_word_after_typing),
     schedule_translation_rescan: translation::schedule_translation_rescan,
     editing_services: |document| text_services::editing_services(&document_of(Vm::of_this_thread(), document)),
 };

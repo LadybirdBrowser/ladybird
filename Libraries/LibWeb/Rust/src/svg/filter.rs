@@ -51,6 +51,8 @@ use crate::svg::svg_fe_image_element;
 use liburl_rust::url::ExcludeFragment;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
+    // NB: Drawing a vector image lays out its document, which runs no script, and whose tree does not change meanwhile.
     /// A frame of the C++ HTML::DecodedImageData `image_data` of `width` by `height` pixels, as `element` draws it,
     /// allocated with `new` for the caller to adopt, or null if it has none.
     fn web_html_decoded_image_data_frame(

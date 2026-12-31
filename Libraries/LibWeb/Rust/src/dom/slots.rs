@@ -81,6 +81,8 @@ use crate::html::document_accessibility;
 use crate::html::inertness;
 use crate::render_state::BegunRead;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 /// A list of nodes that the cell which embeds it holds strongly, laid out as C++ reads it: the nodes as GC::Member<Node>s
 /// in a buffer Rust allocates, as many as the size, with room for the capacity. Only Rust writes it, and traces every
@@ -530,7 +532,7 @@ pub(crate) fn note_style_update_flew_past_assigned_slot_changes(document: NodeRe
 }
 
 pub(crate) fn settle_animations_after_assigned_slot_changes(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     read: &BegunRead,
     flew_past: bool,
@@ -1126,7 +1128,7 @@ fn add_slots_of_subtree(main_thread: &mut MainThread<'_>, shadow_root: NodeRef, 
 /// https://dom.spec.whatwg.org/#move
 #[inline(always)]
 pub(super) fn assign_slots_after_linking(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     parent: NodeRef,
     node: NodeRef,
     roots: SubtreeRoots,
@@ -1139,9 +1141,9 @@ pub(super) fn assign_slots_after_linking(
     if roots == SubtreeRoots::RootOnly {
         if root.is_shadow_root() {
             may_have_slot = is_slot(node);
-            links::set_descendant_roots(node, |descendant| may_have_slot |= is_slot(descendant));
+            links::set_descendant_roots(tree, node, |descendant| may_have_slot |= is_slot(descendant));
         } else {
-            links::set_descendant_roots(node, |_| {});
+            links::set_descendant_roots(tree, node, |_| {});
         }
     }
 
@@ -1151,26 +1153,26 @@ pub(super) fn assign_slots_after_linking(
         && !core_of(&shadow_root).is_manual()
         && is_slottable(node)
     {
-        assign_a_slot(main_thread, node);
+        assign_a_slot(tree, node);
     }
 
     // 5. If parent's root is a shadow root, and parent is a slot whose assigned nodes is the empty list, then run
     //    signal a slot change for parent.
     let parent_root = parent.root();
-    if parent_root.is_shadow_root() && is_slot(parent) && assigned_nodes_are_empty(main_thread, parent, parent_root) {
+    if parent_root.is_shadow_root() && is_slot(parent) && assigned_nodes_are_empty(tree, parent, parent_root) {
         signal_a_slot_change(parent);
     }
 
     // 6. Run assign slottables for a tree with node's root.
     if root.is_shadow_root() {
         // AD-HOC: The slots of the subtree join the slots of the shadow tree.
-        let subtree_has_slot = may_have_slot && add_slots_of_subtree(main_thread, root, node);
+        let subtree_has_slot = may_have_slot && add_slots_of_subtree(tree, root, node);
         // OPTIMIZATION: Inserting into a named shadow tree only changes slot assignments when the subtree holds a slot.
         if !subtree_has_slot && !core_of(&root).is_manual() {
             return;
         }
     }
-    assign_slottables_for_a_tree(main_thread, root);
+    assign_slottables_for_a_tree(tree, root);
 }
 
 /// Steps 8 to 10 of removing a node, and steps 14 to 16 of moving a node, for `node`, which has just left the children
@@ -1255,7 +1257,7 @@ pub(super) enum IsSlotName {
 /// https://dom.spec.whatwg.org/#slotable-name
 #[inline(never)]
 pub(super) fn run_name_attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     is_slot_name: IsSlotName,
     old_value: Option<usize>,
@@ -1278,6 +1280,7 @@ pub(super) fn run_name_attribute_change_steps(
         _ => {}
     }
 
+    crate::css::style::sheet_input::flush_deferred_style_change_event(main_thread, element.document());
     if is_slot_name == IsSlotName::Yes {
         // 4. If value is null or the empty string, then set element's name to the empty string.
         // 5. Otherwise, set element's name to value.

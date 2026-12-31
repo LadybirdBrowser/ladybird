@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<select>
+    <button><selectedcontent></selectedcontent></button>
+    <option><iframe onload="window.duringRemoval?.()"></iframe></option>
+    <div id="removed"><option id="moved" selected></option><b id="after"></b></div>
+</select>
+<div id="bystander"><div id="child"></div></div>
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => addEventListener("load", resolve, { once: true }));
+        const option = document.getElementById("moved");
+        const after = document.getElementById("after");
+        const removed = document.getElementById("removed");
+        const child = document.getElementById("child");
+        const bystander = document.getElementById("bystander");
+        document.body.offsetHeight;
+        window.duringRemoval = () => {
+            window.duringRemoval = null;
+            println(`Script sees a removed subtree that is connected: ${[removed, option, after].some(node => node.isConnected)}`);
+            bystander.prepend(option);
+        };
+        removed.remove();
+        println(`Script ran: ${window.duringRemoval === null}`);
+        for (const node of [option, child, removed, after])
+            println(`${node.id}: in the document: ${document.contains(node)}, isConnected: ${node.isConnected}`);
+    });
+</script>

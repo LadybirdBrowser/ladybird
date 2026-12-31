@@ -31,7 +31,7 @@ use super::navigation_hooks;
 use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::weak_node::{NodeTimer, Repeats};
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#shared-declarative-refresh-steps
 pub(crate) fn shared_declarative_refresh_steps(document: NodeRef, input: Utf16StringUnits<'_>, meta: Option<NodeRef>) {
@@ -223,7 +223,7 @@ pub(crate) fn shared_declarative_refresh_steps(document: NodeRef, input: Utf16St
     }
 }
 
-fn refresh_came_due(main_thread: &mut MainThread<'_>, document: NodeRef, url_record: Url, meta_is_given: bool) {
+fn refresh_came_due(main_thread: &mut MayRunScript<'_>, document: NodeRef, url_record: Url, meta_is_given: bool) {
     // AD-HOC: Navigate from a task, so that the refresh comes after the tasks that "completely finish loading"
     //         queued, such as the one that fires the load event at the container, as the refresh is due only
     //         after the document has completely loaded.
@@ -250,7 +250,7 @@ fn refresh_came_due(main_thread: &mut MainThread<'_>, document: NodeRef, url_rec
             if url_record == *document.document_core().url.get()
                 && !query(main_thread, document, Query::WasFetchedByPost)
             {
-                (navigation_hooks::hooks(main_thread).reload)(navigable);
+                (navigation_hooks::hooks(main_thread).reload.get(main_thread))(navigable);
                 return;
             }
 

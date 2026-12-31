@@ -46,6 +46,7 @@ impl UnicodeIntlText {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Whether the bidirectional character type of the code point is L.
     pub(crate) safe fn unicode_code_point_is_strongly_left_to_right(code_point: u32) -> bool;
     /// Whether the bidirectional character type of the code point is AL or R.

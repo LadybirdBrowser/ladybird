@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<style>
+    #target {
+        color: rgb(0, 0, 0);
+    }
+    #target.red {
+        color: rgb(255, 0, 0);
+    }
+    #target.blue {
+        color: rgb(0, 0, 255);
+        transition: color 100s;
+    }
+</style>
+<div id="target">text</div>
+<table id="table">
+    <tr>
+        <td>cell</td>
+    </tr>
+</table>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const target = document.getElementById("target");
+        const fontData = await (await fetch("../../../Assets/HashSans.woff")).arrayBuffer();
+
+        async function run(name, change) {
+            target.className = "";
+            getComputedStyle(target).color;
+            target.className = "red";
+            target.offsetWidth;
+            await change();
+            target.className = "blue";
+            const from = target.getAnimations().map(animation => animation.effect.getKeyframes()[0].color);
+            println(`${name}: ${from}`);
+        }
+
+        await run("nothing", () => {});
+        await run("adopted style sheets", () => (document.adoptedStyleSheets = [new CSSStyleSheet()]));
+        await run("adopted style sheets of a shadow root", () => {
+            const shadowRoot = document.createElement("div").attachShadow({ mode: "open" });
+            target.after(shadowRoot.host);
+            shadowRoot.innerHTML = "<slot></slot>";
+            target.offsetWidth;
+            target.className = "";
+            target.offsetWidth;
+            target.className = "red";
+            target.offsetWidth;
+            shadowRoot.adoptedStyleSheets = [new CSSStyleSheet()];
+        });
+        document.adoptedStyleSheets = [new CSSStyleSheet()];
+        await run("length of adopted style sheets", () => {
+            let conversions = 0;
+            target.className = "";
+            document.adoptedStyleSheets.length = {
+                valueOf() {
+                    if (++conversions === 2) {
+                        target.className = "red";
+                        target.offsetWidth;
+                    }
+                    return 0;
+                },
+            };
+        });
+        await run("table border", () => table.setAttribute("border", "1"));
+        await run("table cellpadding", () => table.setAttribute("cellpadding", "3"));
+        await run("font from data", () => {
+            const face = new FontFace("Loaded", fontData);
+            document.fonts.add(face);
+            return face.loaded;
+        });
+    });
+</script>

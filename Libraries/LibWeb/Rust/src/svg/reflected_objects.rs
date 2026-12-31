@@ -80,6 +80,7 @@ pub enum KeptObject {
 }
 
 /// An object that a reflecting IDL attribute of an element returned, and the key it is kept under.
+/// Only a ScriptHook can run script, or update style or layout.
 struct ReflectedObject {
     key: ReflectedObjectKey,
     synchronize: Option<SynchronizeSteps>,

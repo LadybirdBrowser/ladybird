@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="host"><div id="removed">text</div></div>
+<iframe id="frame"></iframe>
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => addEventListener("load", resolve, { once: true }));
+        const shadowRoot = document.getElementById("host").attachShadow({ mode: "open" });
+        shadowRoot.innerHTML = `<div dir="auto"><slot></slot><textarea dir="auto">a b</textarea></div>`;
+        document.body.offsetWidth;
+        shadowRoot.querySelector("textarea").setAttribute("wrap", "hard");
+
+        const removed = document.getElementById("removed");
+        const child = removed.appendChild(document.createElement("div"));
+        removed.remove();
+
+        const otherDocument = document.getElementById("frame").contentDocument;
+        otherDocument.body.innerHTML = "<div></div>".repeat(30);
+        const others = [...otherDocument.body.children];
+        otherDocument.body.offsetWidth;
+        otherDocument.body.append(removed);
+        child.style.padding = "9px";
+        println(`Height of the child: ${child.offsetHeight}`);
+        println(`Other elements that took its style: ${others.filter(element => element.offsetHeight !== 0).length}`);
+    });
+</script>

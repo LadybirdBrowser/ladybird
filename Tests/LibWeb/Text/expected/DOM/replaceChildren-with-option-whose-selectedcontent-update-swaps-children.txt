@@ -1,0 +1,5 @@
+Children of the parent as script runs: 20
+Script ran: true
+Swapped-in children that are connected: 0
+Swapped-in children with a parent: 0
+Swapped-in children with a box: 0

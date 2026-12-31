@@ -173,7 +173,7 @@ pub(crate) fn determine_anchor_visibility(
 /// Determines the above for a screenshot of `document`, which can be captured before its first rendering update.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_determine_anchor_visibility_for_screenshot(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     if host_if_made(document).is_none() {
         return;
     }

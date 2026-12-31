@@ -40,6 +40,7 @@ use crate::html::microsyntaxes::{is_valid_floating_point_number, parse_non_negat
 use crate::selection::caret_navigation::canonical_location_for_editing;
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The overridden state or value of a command, as "record current overrides" and "record current states and values"
 /// record it.
@@ -82,7 +83,7 @@ fn active_range_ref<'a>(main_thread: &mut MainThread<'_>, document: NodeRef) -> 
 
 /// The first formattable node effectively contained in the active range of `document`, or none if there is none.
 pub(crate) fn first_formattable_node_effectively_contained(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
 ) -> Option<NodeRef> {
     let range = active_range_ref(main_thread, document)?;
@@ -96,7 +97,7 @@ pub(crate) fn first_formattable_node_effectively_contained(
 
 /// Whether the effective command value of `node` for `command` is one of the inline command activated values of
 /// `command`.
-fn has_inline_activated_value(main_thread: &mut MainThread<'_>, node: NodeRef, command: Command) -> bool {
+fn has_inline_activated_value(main_thread: &mut MayRunScript<'_>, node: NodeRef, command: Command) -> bool {
     effective_command_value(main_thread, node, command)
         .is_some_and(|value| is_one_of(value.as_units(), command.inline_activated_values()))
 }
@@ -104,7 +105,7 @@ fn has_inline_activated_value(main_thread: &mut MainThread<'_>, node: NodeRef, c
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandstate()
 ///
 /// For an inline formatting command, whose state its inline command activated values define.
-pub(crate) fn query_command_state(main_thread: &mut MainThread<'_>, document: NodeRef, command: Command) -> bool {
+pub(crate) fn query_command_state(main_thread: &mut MayRunScript<'_>, document: NodeRef, command: Command) -> bool {
     // 2. If the state override for command is set, return it.
     if let Some(state_override) = history::state_override(document, command) {
         return state_override;
@@ -139,7 +140,7 @@ pub(crate) fn query_command_state(main_thread: &mut MainThread<'_>, document: No
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandindeterm()
 ///
 /// For an inline formatting command.
-pub(crate) fn query_command_indeterm(main_thread: &mut MainThread<'_>, document: NodeRef, command: Command) -> bool {
+pub(crate) fn query_command_indeterm(main_thread: &mut MayRunScript<'_>, document: NodeRef, command: Command) -> bool {
     let range = active_range_ref(main_thread, document);
     match command {
         // https://w3c.github.io/editing/docs/execCommand/#the-backcolor-command
@@ -185,7 +186,7 @@ pub(crate) fn query_command_indeterm(main_thread: &mut MainThread<'_>, document:
 ///
 /// For an inline formatting command. Those without a value have the empty string as their value.
 pub(crate) fn query_command_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     command: Command,
 ) -> ak::Utf16String {
@@ -222,7 +223,7 @@ pub(crate) fn query_command_value(
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-fontsize-command
-fn font_size_value(main_thread: &mut MainThread<'_>, document: NodeRef) -> ak::Utf16String {
+fn font_size_value(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> ak::Utf16String {
     // 1. If the active range is null, return the empty string.
     let Some(range) = active_range_ref(main_thread, document) else {
         return ak::Utf16String::default();
@@ -261,7 +262,7 @@ fn color_value(main_thread: &mut MainThread<'_>, value: &ak::Utf16String) -> Opt
 /// The action of a command whose action toggles the selection's value between `activated_value` and `other_value`, as
 /// the bold, italic, strikethrough and underline commands do.
 fn toggle_the_selections_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     command: Command,
     activated_value: &str,
@@ -284,7 +285,7 @@ fn toggle_the_selections_value(
 /// The action of the subscript or the superscript command.
 /// https://w3c.github.io/editing/docs/execCommand/#the-subscript-command
 /// https://w3c.github.io/editing/docs/execCommand/#the-superscript-command
-fn subscript_or_superscript_action(main_thread: &mut MainThread<'_>, document: NodeRef, command: Command) -> bool {
+fn subscript_or_superscript_action(main_thread: &mut MayRunScript<'_>, document: NodeRef, command: Command) -> bool {
     // NB: This definition is taken from the "subscript" spec, and is the same for "superscript".
 
     // 1. Call queryCommandState("subscript"), and let state be the result.
@@ -308,7 +309,7 @@ fn subscript_or_superscript_action(main_thread: &mut MainThread<'_>, document: N
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-createlink-command
-fn create_link_action(main_thread: &mut MainThread<'_>, document: NodeRef, value: &ak::Utf16String) -> bool {
+fn create_link_action(main_thread: &mut MayRunScript<'_>, document: NodeRef, value: &ak::Utf16String) -> bool {
     // 1. If value is the empty string, return false.
     if value.is_empty() {
         return false;
@@ -357,7 +358,7 @@ fn create_link_action(main_thread: &mut MainThread<'_>, document: NodeRef, value
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-fontsize-command
-fn font_size_action(main_thread: &mut MainThread<'_>, document: NodeRef, value: &ak::Utf16String) -> bool {
+fn font_size_action(main_thread: &mut MayRunScript<'_>, document: NodeRef, value: &ak::Utf16String) -> bool {
     // 1. Strip leading and trailing whitespace from value.
     let units = value.to_utf16();
     let is_whitespace = |unit: &u16| matches!(*unit, 0x09 | 0x0a | 0x0b | 0x0c | 0x0d | 0x20);
@@ -447,7 +448,7 @@ fn font_size_action(main_thread: &mut MainThread<'_>, document: NodeRef, value: 
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-unlink-command
-fn unlink_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+fn unlink_action(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     let is_hyperlink = |main_thread: &MainThread<'_>, node: NodeRef| {
         is_anchor(node)
             && crate::html::presentational_hints::attribute(as_element(main_thread, node), ak::fly_string_raw!("href"))
@@ -490,7 +491,7 @@ fn unlink_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
 ///
 /// NB: No inline formatting command preserves overrides.
 pub(crate) fn take_the_action_for_command(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     command: Command,
     value: &ak::Utf16String,
@@ -571,7 +572,7 @@ pub(crate) fn record_current_overrides(document: NodeRef) -> Vec<RecordedOverrid
 
 /// https://w3c.github.io/editing/docs/execCommand/#record-current-states-and-values
 pub(crate) fn record_current_states_and_values(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
 ) -> Vec<RecordedOverride> {
     // 1. Let overrides be a list of (string, string or boolean) ordered pairs, initially empty.
@@ -621,7 +622,7 @@ pub(crate) fn record_current_states_and_values(
 
 /// https://w3c.github.io/editing/docs/execCommand/#restore-states-and-values
 pub(crate) fn restore_states_and_values(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     overrides: &[RecordedOverride],
 ) {
@@ -802,7 +803,7 @@ pub(crate) enum RestoreOverrides {
 /// Restores the overrides `overrides` that "record current overrides" recorded, as `restore` says.
 /// https://w3c.github.io/editing/docs/execCommand/#restore-states-and-values
 pub(crate) fn restore_recorded_overrides(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     restore: RestoreOverrides,
     mut overrides: Vec<RecordedOverride>,
@@ -831,7 +832,7 @@ pub(crate) fn restore_recorded_overrides(
 ///          element-level caret descends into adjacent editable leaf content, preferring the end of what comes before
 ///          it and then the start of what comes after it. Commands use the canonical point both between editing phases
 ///          and when recording their final selection in the editing history.
-pub(crate) fn canonicalize_collapsed_selection_for_editing(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn canonicalize_collapsed_selection_for_editing(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let Some((start, end)) = active_range_points(main_thread, document) else {
         return;
     };
@@ -855,7 +856,7 @@ pub(crate) fn canonicalize_collapsed_selection_for_editing(main_thread: &mut Mai
 }
 
 /// Collapses the selection of `document` after `node`, at its parent and one plus its index.
-pub(crate) fn collapse_selection_after(main_thread: &mut MainThread<'_>, document: NodeRef, node: NodeRef) {
+pub(crate) fn collapse_selection_after(main_thread: &mut MayRunScript<'_>, document: NodeRef, node: NodeRef) {
     if let Some(parent) = node.parent() {
         let index = index_of(main_thread, node);
         selection_core::collapse_selection(main_thread, document, (parent, index + 1));
@@ -863,7 +864,7 @@ pub(crate) fn collapse_selection_after(main_thread: &mut MainThread<'_>, documen
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-inserthorizontalrule-command
-pub(crate) fn insert_horizontal_rule_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+pub(crate) fn insert_horizontal_rule_action(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     // 1. Let start node, start offset, end node, and end offset be the active range's start and end nodes and offsets.
     let Some(range) = active_range(main_thread, document) else {
         return false;
@@ -955,7 +956,7 @@ pub(crate) fn insert_horizontal_rule_action(main_thread: &mut MainThread<'_>, do
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-insertimage-command
 pub(crate) fn insert_image_action(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     value: &ak::Utf16String,
 ) -> bool {
@@ -1067,7 +1068,7 @@ pub(crate) fn insert_image_action(
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-removeformat-command
-pub(crate) fn remove_format_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+pub(crate) fn remove_format_action(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     with_rooted_nodes(main_thread, |main_thread, elements_to_remove| {
         // 1. Let elements to remove be a list of every removeFormat candidate effectively contained in the active
         //    range.

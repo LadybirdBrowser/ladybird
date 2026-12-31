@@ -29,6 +29,8 @@ use crate::dom::entry_node::{EntryNode, LentNode};
 use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::script_calls;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -44,7 +46,11 @@ pub enum UnloadingCheckResult {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_html_page_shows_unload_prompt(page: NonNull<c_void>) -> bool;
+}
+
+script_calls! {
     /// Calls `on_complete`, a GC::Function. Can run script.
     fn web_html_finish_unloading_check(
         on_complete: NonNull<c_void>,
@@ -90,14 +96,18 @@ impl UnloadingCheck {
         let timeout = Timer::create_single_shot(
             CoreEventLoop::current(),
             Duration::from_milliseconds(TIMEOUT_MS),
-            move || kept_check.get().time_out(),
+            // SAFETY: The event loop runs the callback of a timer.
+            move || unsafe { kept_check.get().time_out() },
         );
         timeout.start();
         check.timeout.set(Some(timeout));
         check
     }
 
-    fn time_out(&self) {
+    /// # Safety
+    ///
+    /// Only the event loop can call this.
+    unsafe fn time_out(&self) {
         // SAFETY: The root keeps the page alive.
         if unsafe { web_html_page_shows_unload_prompt(self.page.cell()) } {
             if let Some(timeout) = self.timeout.take() {
@@ -107,10 +117,11 @@ impl UnloadingCheck {
             return;
         }
         ak::dbgln!("FIXME: check_if_unloading_is_canceled timed out");
-        self.finish(UnloadingCheckResult::Continue);
+        // SAFETY: Guaranteed by the caller.
+        self.finish(&mut unsafe { may_run_script() }, UnloadingCheckResult::Continue);
     }
 
-    fn fire_beforeunload(&self, main_thread: &mut MainThread<'_>, document: NodeRef, unload_prompt_shown: bool) {
+    fn fire_beforeunload(&self, main_thread: &mut MayRunScript<'_>, document: NodeRef, unload_prompt_shown: bool) {
         // 1. Let (unloadPromptShownForThisDocument, unloadPromptCanceledByThisDocument) be the result of running the
         //    steps to fire beforeunload given document and unloadPromptShown.
         let result = steps_to_fire_beforeunload(main_thread, document, unload_prompt_shown, &self.check_id);
@@ -126,22 +137,29 @@ impl UnloadingCheck {
         }
     }
 
-    fn did_complete_task(&self) {
+    fn did_complete_task(&self, main_thread: &mut MayRunScript<'_>) {
         // 4. Increment completedTasks.
         self.remaining_tasks.set(self.remaining_tasks.get() - 1);
 
         // 8. Wait for completedTasks to be totalTasks.
         // 9. Return finalStatus.
         if self.remaining_tasks.get() == 0 {
-            self.finish(self.final_status.get());
+            self.finish(main_thread, self.final_status.get());
         }
     }
 
-    fn finish(&self, result: UnloadingCheckResult) {
+    fn finish(&self, main_thread: &mut MayRunScript<'_>, result: UnloadingCheckResult) {
         if let Some(on_complete) = self.on_complete.take() {
             let _timeout = self.timeout.take();
             // SAFETY: The root keeps the function alive.
-            unsafe { web_html_finish_unloading_check(on_complete.cell(), result, self.unload_prompt_shown.get()) };
+            unsafe {
+                web_html_finish_unloading_check(
+                    main_thread,
+                    on_complete.cell(),
+                    result,
+                    self.unload_prompt_shown.get(),
+                );
+            };
         }
     }
 }
@@ -171,19 +189,17 @@ fn check_traversal(
 
             // 2. If finalStatus is "canceled-by-beforeunload", then abort these steps.
             if check.final_status.get() == UnloadingCheckResult::CanceledByBeforeUnload {
-                check.finish(check.final_status.get());
+                check.finish(main_thread, check.final_status.get());
                 return;
             }
 
             // 3. Let navigation be traversable's active window's navigation API.
             // 4. Let navigateEventResult be the result of firing a traverse navigate event at navigation given
             //    targetEntry and userInvolvementForNavigateEvent.
-            let navigate_event_result = (navigation_hooks::hooks(main_thread).fire_a_traverse_navigate_event)(
-                document.cell(),
-                target_entry,
-                user_involvement,
-                check.check_id,
-            );
+            let navigate_event_result =
+                (navigation_hooks::hooks(main_thread)
+                    .fire_a_traverse_navigate_event
+                    .get(main_thread))(document.cell(), target_entry, user_involvement, check.check_id);
 
             // 5. If navigateEventResult is false, then set finalStatus to "canceled-by-navigate".
             if !navigate_event_result {
@@ -191,7 +207,7 @@ fn check_traversal(
             }
 
             // 6. Set eventsFired to true.
-            check.finish(check.final_status.get());
+            check.finish(main_thread, check.final_status.get());
         },
     );
 }
@@ -242,7 +258,7 @@ pub unsafe extern "C" fn rust_html_check_if_unloading_is_canceled(
     on_complete: NonNull<c_void>,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+    let mut main_thread = unsafe { may_run_script() };
     // SAFETY: Guaranteed by the caller.
     let check = unsafe { UnloadingCheck::start(page, *check_id, unload_prompt_shown, on_complete) };
     let documents = documents.as_slice();
@@ -251,7 +267,7 @@ pub unsafe extern "C" fn rust_html_check_if_unloading_is_canceled(
     // 6. Let completedTasks be 0.
     check.remaining_tasks.set(documents.len());
     if documents.is_empty() {
-        check.finish(check.final_status.get());
+        check.finish(&mut main_thread, check.final_status.get());
         return;
     }
 
@@ -275,7 +291,7 @@ pub unsafe extern "C" fn rust_html_check_if_unloading_is_canceled(
                 if !has_been_destroyed && is_fully_active(document) {
                     check.fire_beforeunload(main_thread, document, check.unload_prompt_shown.get());
                 }
-                check.did_complete_task();
+                check.did_complete_task(main_thread);
             },
         );
     }

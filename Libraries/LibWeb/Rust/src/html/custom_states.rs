@@ -8,11 +8,11 @@
 //! CustomStateSet reads and writes through the functions here.
 //! https://html.spec.whatwg.org/multipage/custom-elements.html#customstateset
 
+use crate::dom::bindings::main_thread_and_node;
 use core::cell::RefCell;
 
 use ak::Utf16FlyString;
 
-use crate::dom::bindings::main_thread_and_node;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::ensure_rare_extras;

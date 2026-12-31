@@ -24,11 +24,22 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libimagedecoderclient_rust::client::DecodeFailure;
 
 use super::decoded_image::{DecodedImageDataRef, DecodedImageKind, ImageClients};
+use crate::dom::bindings::OnMainThread;
 use crate::html::animated_image::AnimatedImage;
 use crate::image_decoder;
 use crate::painting::drawn_image::EncodedImageHandle;
+use crate::stage::MayRunScript;
+use crate::stage::script_calls;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
+    /// Whether something other than the frame holds the pixels of the Gfx::DecodedImageFrame.
+    fn web_html_bitmap_image_frame_pixels_are_held_elsewhere(frame: *const c_void) -> bool;
+    /// (Re)starts the one timer of the images, which calls rust_bitmap_images_timer_fired() after the delay.
+    fn web_html_bitmap_images_start_timer(delay_in_milliseconds: i64);
+}
+
+script_calls! {
     /// Has the compositor of the element's page decode the encoded image, at 1/`reduction_denominator` of its natural
     /// size unless a display list draws it, and then runs `steps` with `decoded` or, if the image cannot be decoded,
     /// with `failed`, cells that it keeps alive until then.
@@ -40,10 +51,6 @@ unsafe extern "C" {
         failed: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),
     );
-    /// Whether something other than the frame holds the pixels of the Gfx::DecodedImageFrame.
-    fn web_html_bitmap_image_frame_pixels_are_held_elsewhere(frame: *const c_void) -> bool;
-    /// (Re)starts the one timer of the images, which calls rust_bitmap_images_timer_fired() after the delay.
-    fn web_html_bitmap_images_start_timer(delay_in_milliseconds: i64);
 }
 
 // NB: A page can hold on to many more images than it shows, e.g. a map that keeps the image of every tile it has
@@ -431,17 +438,20 @@ impl BitmapImage {
     /// thread.
     pub unsafe fn decode_for_element(
         &self,
+        cx: impl OnMainThread,
         element: *mut c_void,
         decoded: *mut c_void,
         failed: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),
     ) -> bool {
+        let main_thread = &mut MayRunScript::of(cx);
         let Some(still_image) = self.still_image() else {
             return false;
         };
         // SAFETY: Guaranteed by the caller, and the image is live for the call.
         unsafe {
             web_html_still_image_decode(
+                main_thread,
                 element,
                 still_image.as_raw(),
                 self.reduction_denominator.get(),

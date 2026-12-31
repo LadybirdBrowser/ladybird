@@ -27,7 +27,6 @@ use crate::css::style_value::{
     ScrollbarColorPayload, ShadowPayload, StyleValueBox, TransformationPayload, UrlPayload,
 };
 use crate::css::style_value_arc::StyleValueArc;
-use crate::dom::bindings::main_thread_and_node;
 use crate::dom::child_index::{ChildIndexAmong, child_index, child_index_from_end};
 use crate::dom::cssom_view::forced_read;
 use crate::dom::node::NodeCell;
@@ -2281,10 +2280,10 @@ impl<'a> ElementFacts<'a> {
 
     /// The facts of an element for a script call that needs the value now.
     pub(crate) fn of_script_call(cx: impl OnMainThread, element: &NodeCell) -> ElementFacts<'static> {
-        let (main_thread, element) = main_thread_and_node(cx, element);
+        let element = crate::dom::bindings::node(cx, element);
         let host = host_of(element.document());
         ElementFacts::new(
-            main_thread,
+            MainThread::of(cx),
             host,
             host.begun_read_of_script_call(forced_read()),
             element,

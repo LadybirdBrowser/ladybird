@@ -37,7 +37,7 @@ use crate::painting::viewport_mapping::{
     LiveViewportMapping, ResolvedViewportMapping, resolved_viewport_mapping_sampled_at,
 };
 use crate::render_state::DocumentHost;
-use crate::stage::{MainThread, OnMainThread};
+use crate::stage::{MainThread, OnMainThread, ScriptHook};
 
 /// What the geometry of an observer's root and targets is computed from.
 #[derive(Clone, Copy)]
@@ -365,7 +365,7 @@ impl ObserverGeometry {
         view: &ObserverView<'_>,
         visual_animation_sample_time_ns: i64,
     ) -> Option<Self> {
-        let mut main_thread = crate::dom::bindings::main_thread(cx);
+        let mut main_thread = crate::dom::bindings::may_run_script(cx);
         let observer = Observer::of(view, &main_thread);
         let root_node = intersection_root_node(&mut main_thread, facts, &observer)?;
         // NB: The root and the targets may each be in another document than this one, and their boxes are reads of
@@ -812,13 +812,15 @@ impl<'l> CompositorObservations<'l> {
 type AnyNodeObservedWith = fn(document: &NodeCell, predicate: &dyn Fn(&NodeCell) -> bool) -> bool;
 
 /// What the bindings do with the IntersectionObserver objects that a document creates for itself. Runs no script.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct IntersectionObserverHooks {
     /// Start intersection-observing a lazy loading element.
-    pub observe_a_lazy_loading_element: fn(document: &NodeCell, element: &NodeCell),
+    pub observe_a_lazy_loading_element: ScriptHook<fn(document: &NodeCell, element: &NodeCell)>,
     /// Stop intersection-observing a lazy loading element. The document must have observed one.
     pub unobserve_a_lazy_loading_element: fn(document: &NodeCell, element: &NodeCell),
     /// Has the document observe whether the video is in or near the viewport.
-    pub observe_a_video: fn(document: &NodeCell, video: &NodeCell),
+    pub observe_a_video: ScriptHook<fn(document: &NodeCell, video: &NodeCell)>,
     pub unobserve_a_video: fn(document: &NodeCell, video: &NodeCell),
     /// Whether the video is in or near the viewport, or none if no rendering update has observed it yet.
     pub video_is_near_the_viewport: fn(document: &NodeCell, video: &NodeCell) -> Option<bool>,

@@ -34,6 +34,7 @@ use crate::html::focus::{is_inert, run_focusing_steps_for};
 use crate::html::text_control::is_text_control;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// Whether `node` is in an editable subtree: it is editable or an editing host, or it is a document whose design mode
 /// is enabled.
@@ -242,9 +243,9 @@ fn recompute_editable_subtree_flags_and_repaint(main_thread: &mut MainThread<'_>
 
 /// Runs `change`, and brings what follows from the editability of the nodes from `root` down up to date.
 pub(crate) fn change_editability(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     root: NodeRef,
-    change: impl FnOnce(&mut MainThread<'_>),
+    change: impl FnOnce(&mut MayRunScript<'_>),
 ) {
     with_rooted_nodes(main_thread, |main_thread, elements| {
         let mut previous_read_write_states = Vec::new();
@@ -263,7 +264,7 @@ pub(crate) fn change_editability(
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#making-entire-documents-editable:-the-designmode-idl-attribute
-pub(super) fn set_design_mode(main_thread: &mut MainThread<'_>, document: NodeRef, design_mode: Utf16View<'_>) {
+pub(super) fn set_design_mode(main_thread: &mut MayRunScript<'_>, document: NodeRef, design_mode: Utf16View<'_>) {
     // 1. Let value be the given value, converted to ASCII lowercase.
 
     // 2. If value is "on" and this's design mode enabled is false, then:
@@ -287,7 +288,7 @@ pub(super) fn set_design_mode(main_thread: &mut MainThread<'_>, document: NodeRe
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#design-mode-enabled
-fn set_design_mode_enabled(main_thread: &mut MainThread<'_>, document: NodeRef, enabled: bool) {
+fn set_design_mode_enabled(main_thread: &mut MayRunScript<'_>, document: NodeRef, enabled: bool) {
     if is_in_editable_subtree(main_thread, document) == enabled {
         return;
     }

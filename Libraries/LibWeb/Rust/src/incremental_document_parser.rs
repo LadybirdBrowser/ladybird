@@ -49,6 +49,7 @@ use crate::html::parser::set_document_source;
 use crate::main_thread_cell::CellHeader;
 use crate::main_thread_cell::MainThreadAllocator;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::stage::OnMainThread;
 
 /// What the bindings do for a parser: they read the body of the response that it parses, and run its steps later. They
@@ -371,7 +372,8 @@ impl IncrementalDocumentParser {
         self.append_decoded(code_units.as_slice());
     }
 
-    pub fn process_body_chunk(&self, bytes: &[u8]) {
+    pub fn process_body_chunk(&self, cx: impl OnMainThread, bytes: &[u8]) {
+        let main_thread = &mut MayRunScript::of(cx);
         if !self.should_continue() {
             self.discard_input_bytes();
             return;
@@ -385,7 +387,7 @@ impl IncrementalDocumentParser {
 
         self.continue_prescan(false);
         if !self.has_queued_task_to_feed_parser.get() {
-            self.feed_parser();
+            self.feed_parser(main_thread);
         }
         self.process_link_headers_after_first_task();
     }
@@ -415,7 +417,7 @@ impl IncrementalDocumentParser {
     }
 
     /// Hands the parser the bytes withheld while its tokenizer could not consume them, for when it can again.
-    pub(crate) fn feed_parser(&self) {
+    pub(crate) fn feed_parser(&self, main_thread: &mut MayRunScript<'_>) {
         if self.decoder.borrow().is_none() {
             return;
         }
@@ -481,7 +483,7 @@ impl IncrementalDocumentParser {
                 }
             }
 
-            self.decode_and_process(length_to_decode.min(MAXIMUM_BYTES_TO_PROCESS_AT_ONCE));
+            self.decode_and_process(main_thread, length_to_decode.min(MAXIMUM_BYTES_TO_PROCESS_AT_ONCE));
 
             if self.undecoded_input_length() > 0 && Instant::now() >= deadline {
                 self.queue_task_to_feed_parser();
@@ -494,13 +496,17 @@ impl IncrementalDocumentParser {
         }
 
         if self.body_is_exhausted.get() {
-            self.finish_body();
+            self.finish_body(main_thread);
         }
     }
 
-    pub fn process_end_of_body(&self) {
+    pub fn process_end_of_body(&self, cx: impl OnMainThread) {
+        self.end_body(&mut MayRunScript::of(cx));
+    }
+
+    fn end_body(&self, main_thread: &mut MayRunScript<'_>) {
         self.body_is_exhausted.set(true);
-        self.feed_parser_the_end_of_the_body();
+        self.feed_parser_the_end_of_the_body(main_thread);
 
         // The body's stream lives in the realm of the document that started this navigation, and this parser stays
         // attached to the new document until its load event. So, drop the body as soon as it's exhausted, rather than
@@ -508,7 +514,7 @@ impl IncrementalDocumentParser {
         self.host.forget_response();
     }
 
-    fn feed_parser_the_end_of_the_body(&self) {
+    fn feed_parser_the_end_of_the_body(&self, main_thread: &mut MayRunScript<'_>) {
         if let Some(parser) = self.parser() {
             parser.did_exhaust_streaming_body();
         }
@@ -523,12 +529,12 @@ impl IncrementalDocumentParser {
         // Bytes held back for a still-possible encoding declaration are fed first; the implied EOF character waits for
         // them in finish_body().
         if !self.has_queued_task_to_feed_parser.get() {
-            self.feed_parser();
+            self.feed_parser(main_thread);
         }
         self.process_link_headers_after_first_task();
     }
 
-    fn finish_body(&self) {
+    fn finish_body(&self, main_thread: &mut MayRunScript<'_>) {
         if self.processed_implied_eof.get() || !self.should_continue() {
             return;
         }
@@ -550,7 +556,7 @@ impl IncrementalDocumentParser {
         set_document_source(self.document, &self.source.borrow().as_slice().into());
         self.processed_implied_eof.set(true);
         self.html_parser().close_input_stream();
-        self.pump();
+        self.pump(main_thread);
 
         if !self.should_continue() {
             self.release_encoding_change_buffers();
@@ -600,7 +606,7 @@ impl IncrementalDocumentParser {
         true
     }
 
-    fn decode_and_process(&self, length: usize) {
+    fn decode_and_process(&self, main_thread: &mut MayRunScript<'_>, length: usize) {
         {
             let input_bytes = self.input_bytes.borrow();
             let start = self.decoded_byte_count.get();
@@ -622,7 +628,7 @@ impl IncrementalDocumentParser {
             self.decoded_byte_count.set(start + length);
         }
 
-        self.pump();
+        self.pump(main_thread);
     }
 
     /// Changes the encoding of the input on the fly to the encoding named `new_encoding` for the HTML parser, if it
@@ -659,17 +665,18 @@ impl IncrementalDocumentParser {
         self.decoded_byte_count.set(0);
     }
 
-    pub fn process_body_error(&self) {
+    pub fn process_body_error(&self, cx: impl OnMainThread) {
+        let main_thread = &mut MayRunScript::of(cx);
         // An errored stream drops the bytes nobody has read, so a parser that got none has only the resource header.
         if self.should_continue() && self.input_bytes.borrow().is_empty() && self.source.borrow().is_empty() {
             *self.input_bytes.borrow_mut() = self.host.sniff_bytes();
         }
 
         ak::dbgln!("FIXME: Load html page with an error if incremental read of body failed.");
-        self.process_end_of_body();
+        self.end_body(main_thread);
     }
 
-    fn pump(&self) {
+    fn pump(&self, main_thread: &mut MayRunScript<'_>) {
         if !self.should_continue() {
             return;
         }
@@ -689,11 +696,11 @@ impl IncrementalDocumentParser {
         // The parser goes on once the script that blocks it has run. Until then, look for resources to fetch in the input
         // that has just arrived.
         if parser.is_paused() {
-            parser.continue_the_speculative_html_parser();
+            parser.continue_the_speculative_html_parser(main_thread);
         }
 
         if parser.is_input_stream_closed() {
-            parser.run_until_completion(false);
+            parser.run_until_completion(main_thread, false);
             return;
         }
 
@@ -701,21 +708,23 @@ impl IncrementalDocumentParser {
             return;
         }
 
-        parser.run(false);
+        parser.run(main_thread, false);
     }
 
     /// The task that the host queued to feed the parser.
-    pub fn run_task_to_feed_parser(&self) {
+    pub fn run_task_to_feed_parser(&self, cx: impl OnMainThread) {
+        let main_thread = &mut MayRunScript::of(cx);
         self.has_queued_task_to_feed_parser.set(false);
-        self.feed_parser();
+        self.feed_parser(main_thread);
     }
 
     /// Runs once scripts may run for the document.
-    pub fn run_deferred_start(&self) {
-        self.pump();
+    pub fn run_deferred_start(&self, cx: impl OnMainThread) {
+        let main_thread = &mut MayRunScript::of(cx);
+        self.pump(main_thread);
 
         // The tokenizer can consume input again, so hand over any bytes withheld while it could not.
-        self.feed_parser();
+        self.feed_parser(main_thread);
     }
 }
 

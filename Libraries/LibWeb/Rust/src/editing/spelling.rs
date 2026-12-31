@@ -56,6 +56,7 @@ use crate::html::html_element;
 use crate::html::input_state;
 use crate::html::text_control;
 use crate::page;
+use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
 
 const TYPING_WINDOW_SIZE: usize = 1024;
@@ -413,7 +414,7 @@ fn owns(document: NodeRef, text: NodeRef) -> bool {
     text.is_connected() && text.document() == document
 }
 
-fn paragraph_containing(main_thread: &mut MainThread<'_>, text: NodeRef, offset: usize) -> Vec<ParagraphPiece> {
+fn paragraph_containing(main_thread: &mut MayRunScript<'_>, text: NodeRef, offset: usize) -> Vec<ParagraphPiece> {
     let Some(editable) = checkable_editable_for(main_thread, text) else {
         return Vec::new();
     };
@@ -466,7 +467,7 @@ fn paragraph_containing(main_thread: &mut MainThread<'_>, text: NodeRef, offset:
 }
 
 /// The first text node of each of an editable's paragraphs, in order, pushed to `paragraphs`.
-fn paragraphs_of(main_thread: &mut MainThread<'_>, editable: NodeRef, paragraphs: &mut RootedNodes<'_>) {
+fn paragraphs_of(main_thread: &mut MayRunScript<'_>, editable: NodeRef, paragraphs: &mut RootedNodes<'_>) {
     if text_control::is_text_control(&editable) {
         if let Some(text) = text_control::text_node(&editable) {
             paragraphs.push(text);
@@ -571,7 +572,7 @@ fn ensure_spelling(document: &NodeRef) -> &Spelling {
 }
 
 fn send_window_around(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     text: NodeRef,
     offset: usize,
@@ -642,7 +643,7 @@ fn schedule_typing_check(document: NodeRef) -> u8 {
     schedule_task(&mut controller.typing_check_scheduled, EDITING_TASK_SPELL_TYPING_CHECK)
 }
 
-pub(crate) fn run_typing_check(main_thread: &mut MainThread<'_>, document: NodeRef) -> u8 {
+pub(crate) fn run_typing_check(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> u8 {
     let Some(spelling) = spelling_of(&document) else {
         return 0;
     };
@@ -696,7 +697,7 @@ pub(crate) fn did_change_selection(document: NodeRef) -> u8 {
     )
 }
 
-pub(crate) fn run_exempt_word_check(main_thread: &mut MainThread<'_>, document: NodeRef) -> u8 {
+pub(crate) fn run_exempt_word_check(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> u8 {
     let Some(spelling) = spelling_of(&document) else {
         return 0;
     };
@@ -737,7 +738,7 @@ pub(crate) fn run_exempt_word_check(main_thread: &mut MainThread<'_>, document: 
 /// Answers the misspellings `errors` of the request `request_id` of the spellchecker of `document`, given what
 /// `services` says of the services it uses, and answers the tasks it wants queued.
 fn did_check_spelling(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     request_id: u64,
     errors: &[SpellingError],
@@ -775,7 +776,7 @@ fn did_check_spelling(
 
 // Checking existing text goes one chunk at a time: The next chunk goes out once the previous one's answer is in.
 // A chunk takes as many paragraphs as fit, so a document of many short paragraphs doesn't take a round trip for each.
-fn send_next_existing_text_chunk(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn send_next_existing_text_chunk(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let spelling = ensure_spelling(&document);
     {
         let controller = spelling.controller.borrow();
@@ -948,7 +949,7 @@ fn apply(main_thread: &mut MainThread<'_>, document: NodeRef, request: &Request,
 }
 
 // Checking existing text: When a checkable editable gains focus, its whole text is checked, one chunk at a time.
-pub(crate) fn did_focus(main_thread: &mut MainThread<'_>, document: NodeRef, node: Option<NodeRef>, services: u8) {
+pub(crate) fn did_focus(main_thread: &mut MayRunScript<'_>, document: NodeRef, node: Option<NodeRef>, services: u8) {
     let spelling = ensure_spelling(&document);
 
     // Focus moving ends the typing that came before. The word the user was typing is no longer being typed, so it gets
@@ -1146,7 +1147,7 @@ pub fn did_receive_spelling_errors(
     request_id: u64,
     errors: &[SpellingError],
 ) -> u8 {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = crate::dom::bindings::may_run_script_and_node(cx, document);
     let tasks = did_check_spelling(&mut main_thread, document, request_id, errors);
     crate::editing::document_editing::update_follows_caret(document);
     tasks

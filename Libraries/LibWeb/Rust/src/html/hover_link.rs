@@ -56,11 +56,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 type ShowHoveredLink = unsafe extern "C" fn(connection: *mut c_void, page_id: u64, url: *const c_void);
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Asks the PageClient to show the advisory information `text`, the raw word of a lent string.
     fn web_page_client_did_enter_tooltip_area(page_client: *mut c_void, text: usize);
     fn web_page_client_did_leave_tooltip_area(page_client: *mut c_void);
 }
 
+/// Only a ScriptHook can run script, or update style or layout.
 struct HoverLinkClient {
     connection: *mut c_void,
     page_id: u64,

@@ -45,13 +45,13 @@ impl InternalAnimationTimeline {
         &self.timeline
     }
 
-    pub(crate) fn set_time(&self, _: &BrandedCallContext<'_>, time: Option<f64>) -> WebIdlResult<()> {
-        self.timeline.record().set_internal_time(time, false);
+    pub(crate) fn set_time(&self, cx: &BrandedCallContext<'_>, time: Option<f64>) -> WebIdlResult<()> {
+        self.timeline.record().set_internal_time(cx, time, false);
         Ok(())
     }
 
-    pub(crate) fn set_time_for_observation(&self, _: &BrandedCallContext<'_>, time: f64) -> WebIdlResult<()> {
-        self.timeline.record().set_internal_time(Some(time), true);
+    pub(crate) fn set_time_for_observation(&self, cx: &BrandedCallContext<'_>, time: f64) -> WebIdlResult<()> {
+        self.timeline.record().set_internal_time(cx, Some(time), true);
         Ok(())
     }
 }

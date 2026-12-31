@@ -157,6 +157,7 @@ mod language_tests {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn unicode_layout_grapheme_segmenter_create(text: *const u16, length_in_code_units: usize) -> *mut c_void;
     fn unicode_layout_line_segmenter_create(
         text: *const u16,

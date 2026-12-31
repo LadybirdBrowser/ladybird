@@ -25,7 +25,9 @@ use super::tree::StyleNodeID;
 use crate::animations::rendering_trace::note_rendering_trace_event;
 use crate::css::custom_property_registration::invalidate_registered_initial_values_for_viewport_change;
 use crate::css::parser::query_parser::SteadyViewport;
-use crate::dom::bindings::{OnMainThread, main_thread_and_node};
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
+use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::{OnMainThread, may_run_script_and_node};
 use crate::dom::cssom_view::{forced_read, viewport_rect};
 use crate::dom::element_core::{
     ELEMENT_STYLE_DEPENDS_ON_VIEWPORT_METRICS, ELEMENT_STYLE_USES_CUSTOM_FUNCTION, ELEMENT_STYLE_USES_IF_CSS_FUNCTION,
@@ -37,6 +39,7 @@ use crate::dom::node_directory::node_from_unique_id;
 use crate::dom::node_ref::NodeRef;
 use crate::render_state::{ArenaChange, BegunRead};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use libcompositing_rust::css_pixels::FfiCssPixelSize;
 use std::cell::Cell;
 
@@ -85,7 +88,12 @@ pub(super) fn supported_color_schemes_changed(document: NodeRef) {
 }
 
 /// Has the engine settle `reaction` for the element of `document` that `style_node` names.
-fn record_style_reaction(document: NodeRef, style_node: Option<StyleNodeID>, reaction: u8) {
+fn record_style_reaction(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    style_node: Option<StyleNodeID>,
+    reaction: u8,
+) {
     let (Some(node), Some(host)) = (style_node, document.document_core().style_engine_host()) else {
         return;
     };
@@ -94,16 +102,18 @@ fn record_style_reaction(document: NodeRef, style_node: Option<StyleNodeID>, rea
         reaction,
         inherited_style_groups: 0,
     };
+    flush_deferred_style_change_event(main_thread, document);
     queue_change_of_document(host, document, change);
 }
 
 /// Computes the style of `element` again, for something of its own that its style is computed from and that the engine
 /// does not know of.
-pub(crate) fn recompute_style_of_element(element: NodeRef) {
+pub(crate) fn recompute_style_of_element(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     let document = element.document();
     document.document_core().bump_style_environment_version();
     note_rendering_trace_event("style environment changed");
     record_style_reaction(
+        main_thread,
         document,
         element.style_node_id(),
         STYLE_REACTION_PUBLISHED_STYLE | STYLE_REACTION_RECOMPUTE_STYLE,
@@ -138,7 +148,7 @@ pub(crate) fn note_element_whose_style_may_read_viewport(
 /// Notes that the viewport of `document`, whose size was `previous_size`, was given a size, which may be the same.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_css_viewport_size_was_set(document: EntryNode<'_>, previous_size: &FfiCssPixelSize) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     let viewport = viewport_rect(document);
     let mut moved_axes = StyleEnvironment::default();
     if viewport.width != previous_size.width {
@@ -167,7 +177,7 @@ pub extern "C" fn rust_css_viewport_size_was_set(document: EntryNode<'_>, previo
     }
 }
 
-fn restyle_readers_of_viewport(main_thread: &mut MainThread<'_>, document: NodeRef, moved_axes: StyleEnvironment) {
+fn restyle_readers_of_viewport(main_thread: &mut MayRunScript<'_>, document: NodeRef, moved_axes: StyleEnvironment) {
     invalidate_registered_initial_values_for_viewport_change(document);
     invalidate_counter_styles_that_read_the_viewport(document);
 
@@ -199,6 +209,7 @@ fn restyle_readers_of_viewport(main_thread: &mut MainThread<'_>, document: NodeR
             .is_some_and(|node| node.is_element() && node.is_connected() && node.document() == document)
         {
             record_style_reaction(
+                main_thread,
                 document,
                 Some(style_node),
                 STYLE_REACTION_PUBLISHED_STYLE | STYLE_REACTION_VIEWPORT_MOVED,
@@ -215,8 +226,9 @@ fn restyle_readers_of_viewport(main_thread: &mut MainThread<'_>, document: NodeR
         });
         ids.clone()
     };
-    visit_connected_elements(main_thread, document, ids, &mut |_, element| {
+    visit_connected_elements(main_thread, document, ids, &mut |main_thread, element| {
         record_style_reaction(
+            main_thread,
             document,
             element.style_node_id(),
             STYLE_REACTION_PUBLISHED_STYLE | STYLE_REACTION_RECOMPUTE_STYLE,
@@ -250,13 +262,13 @@ pub fn begin_evaluation_of_media_query_lists(cx: impl OnMainThread, document: &N
 }
 
 pub fn evaluate_media_rules_if_needed(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     if document.document_core().needs_media_rule_evaluation() {
         evaluate_media_rules(&mut main_thread, document);
     }
 }
 
-pub(super) fn evaluate_media_rules(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(super) fn evaluate_media_rules(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     document.document_core().set_needs_media_rule_evaluation(false);
     style_of(&document)
         .steady_viewport_for_media_rules

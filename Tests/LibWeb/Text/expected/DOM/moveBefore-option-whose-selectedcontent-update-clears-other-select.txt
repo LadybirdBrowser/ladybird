@@ -1,0 +1,3 @@
+Script ran: true
+Selected: 0
+Records for an observer that script registered: 1

@@ -28,7 +28,7 @@ use crate::html::presentational_hints::{attribute, in_quirks_mode};
 use crate::layout::layout_changes::set_math_attribute_facts;
 use crate::layout::math_formatting_context::{MathAttributeFacts, MathLength, math_boolean, math_length_unit};
 use crate::render_state::DocumentHost;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -97,7 +97,7 @@ fn math_form_attribute(element: Element<'_>) -> u8 {
 }
 
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,

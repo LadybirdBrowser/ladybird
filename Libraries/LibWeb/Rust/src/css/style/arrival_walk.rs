@@ -36,7 +36,9 @@ use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::prefetch;
 use crate::css::element_states;
 use crate::css::ffi_support::{FfiUtf16View, ascii_lowercase};
-use crate::css::style::arrivals::request_frame_for_first_recorded_input;
+use crate::css::style::arrivals::{
+    request_frame_for_first_non_replayable_input, request_frame_for_first_recorded_input,
+};
 use crate::dom::element;
 use crate::dom::element_core::{
     ELEMENT_EXTRA_IN_TOP_LAYER, ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER, ELEMENT_INITIAL_STYLE_FEATURES_PENDING,
@@ -70,6 +72,7 @@ use crate::html::{
 use crate::mathml;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::svg::{geometry, use_element};
 
 const BESIDE_ROW_REPLACED_CONTENT: u8 = 1 << 0;
@@ -685,7 +688,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         }
 
         if self.rows_in_block == 0 {
-            request_frame_for_first_recorded_input(self.host, self.document, true);
+            request_frame_for_first_non_replayable_input(self.host, self.document);
         }
         self.arrivals.publish(
             element
@@ -758,7 +761,7 @@ pub(crate) fn record_hover(host: &DocumentHost, document: NodeRef, target: Optio
     if !super::hover_lane::request_hover(host, target) {
         return;
     }
-    request_frame_for_first_recorded_input(host, document, false);
+    request_frame_for_first_recorded_input(host, document);
 }
 
 /// Script may change the control's value several times before anything needs to
@@ -770,7 +773,7 @@ pub(crate) fn defer_placeholder_style(input: NodeRef) -> bool {
     };
     let memo = host.engine_memo();
     if !memo.initial_features.pending_placeholder_styles.get() {
-        request_frame_for_first_recorded_input(host, input.document(), false);
+        request_frame_for_first_recorded_input(host, input.document());
         memo.initial_features.pending_placeholder_styles.set(true);
     }
     memo.initial_features
@@ -781,7 +784,7 @@ pub(crate) fn defer_placeholder_style(input: NodeRef) -> bool {
 pub(crate) fn defer_list_box_update(main_thread: &MainThread<'_>, element: NodeRef) {
     if let Some(host) = identified_host(&element) {
         let memo = host.engine_memo();
-        request_frame_for_first_recorded_input(host, element.document(), true);
+        request_frame_for_first_non_replayable_input(host, element.document());
         memo.initial_features.pending_list_box_updates.set(true);
         note_element_awaiting_preparation(main_thread, host, element);
     }
@@ -830,7 +833,7 @@ fn record_element_arrivals(
     if elements.is_empty() {
         return;
     }
-    request_frame_for_first_recorded_input(host, document, true);
+    request_frame_for_first_non_replayable_input(host, document);
     dom_inputs::stage_element_arrivals(host, main_thread, elements);
 }
 
@@ -853,7 +856,7 @@ pub(crate) fn record_element_assigned_slot_changed(
     if old_assigned_slot == assigned_slot {
         return;
     }
-    request_frame_for_first_recorded_input(host, element.document(), true);
+    request_frame_for_first_non_replayable_input(host, element.document());
     let element = element.read(main_thread).as_element().expect("the node is an element");
     dom_inputs::stage_element_relinked(host, element, assigned_slot, old_assigned_slot, None);
 }
@@ -1276,7 +1279,7 @@ pub(crate) fn note_awaiting_preparation_for_style_computation(main_thread: &Main
 
 /// Prepares each element of the document of `host` that waits for it for its style computation, which makes its
 /// rendering-only descendants. Preparing one may have others wait.
-pub(super) fn prepare_elements_for_style_computation(main_thread: &mut MainThread<'_>, host: &DocumentHost) {
+pub(super) fn prepare_elements_for_style_computation(main_thread: &mut MayRunScript<'_>, host: &DocumentHost) {
     let memo = host.engine_memo();
     without_script(main_thread, |main_thread| {
         loop {

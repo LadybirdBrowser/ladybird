@@ -23,7 +23,7 @@ use core::marker::PhantomData;
 use core::mem::ManuallyDrop;
 
 use super::node_ref::NodeRef;
-use crate::stage::MainThread;
+use crate::stage::MainThreadToken;
 
 /// The storage of a list of nodes that C++ roots, which DOM::RootedNodeList embeds. Rust alone writes it. C++ only reads
 /// the nodes as it hands them to the heap as roots, and has Rust free the storage as it destroys the list.
@@ -97,6 +97,13 @@ impl<'a> RootedNodes<'a> {
             core,
             _marker: PhantomData,
         }
+    }
+
+    /// This list, for as long as it is borrowed.
+    #[inline(always)]
+    pub(crate) fn reborrow(&mut self) -> RootedNodes<'_> {
+        // SAFETY: The list of the core lives for longer, and this is borrowed for as long as the answer lives.
+        unsafe { RootedNodes::from_core(self.core) }
     }
 
     #[inline(always)]
@@ -225,14 +232,46 @@ pub struct RustRootedNodeList {
 }
 
 /// The stack of the lists that Rust code makes in frames of its own, see RustRootedNodeList.
+#[cfg(not(test))]
 #[repr(transparent)]
 struct RustRootedNodeListStack(Cell<*const RustRootedNodeList>);
 
 // SAFETY: Only the main thread, which alone has nodes, reads or writes the stack.
+#[cfg(not(test))]
 unsafe impl Sync for RustRootedNodeListStack {}
 
+#[cfg(not(test))]
 static RUST_ROOTED_NODE_LISTS: RustRootedNodeListStack =
     RustRootedNodeListStack(Cell::new(&raw const ELEMENTS_OF_ELEMENT_QUEUES.0));
+
+#[cfg(not(test))]
+#[inline(always)]
+fn rust_rooted_node_lists() -> *const RustRootedNodeList {
+    RUST_ROOTED_NODE_LISTS.0.get()
+}
+
+#[cfg(not(test))]
+#[inline(always)]
+fn set_rust_rooted_node_lists(list: *const RustRootedNodeList) {
+    RUST_ROOTED_NODE_LISTS.0.set(list);
+}
+
+// NB: Unit tests run on many threads at once, each of which is the main thread of its test.
+#[cfg(test)]
+std::thread_local! {
+    static RUST_ROOTED_NODE_LISTS: Cell<*const RustRootedNodeList> =
+        const { Cell::new(&raw const ELEMENTS_OF_ELEMENT_QUEUES.0) };
+}
+
+#[cfg(test)]
+fn rust_rooted_node_lists() -> *const RustRootedNodeList {
+    RUST_ROOTED_NODE_LISTS.get()
+}
+
+#[cfg(test)]
+fn set_rust_rooted_node_lists(list: *const RustRootedNodeList) {
+    RUST_ROOTED_NODE_LISTS.set(list);
+}
 
 /// A list of nodes that lives as long as the process, at the bottom of the stack.
 struct LastingRootedNodeList(RustRootedNodeList);
@@ -249,7 +288,7 @@ static ELEMENTS_OF_ELEMENT_QUEUES: LastingRootedNodeList = LastingRootedNodeList
 /// The elements of the element queues of the custom element reactions stack, see html/custom_element_reactions.rs,
 /// which alone uses the list, and never through two of these at once.
 #[inline(always)]
-pub(crate) fn elements_of_element_queues(_main_thread: &MainThread<'_>) -> RootedNodes<'static> {
+pub(crate) fn elements_of_element_queues(_main_thread: &crate::stage::MainThread<'_>) -> RootedNodes<'static> {
     // SAFETY: The list lives as long as the process, in the stack that the heap gathers its roots from.
     unsafe { RootedNodes::from_core(&ELEMENTS_OF_ELEMENT_QUEUES.0.core) }
 }
@@ -265,13 +304,13 @@ pub(crate) fn elements_of_element_queues(_main_thread: &MainThread<'_>) -> Roote
 pub(crate) unsafe fn with_rooted_node_list<R>(steps: impl FnOnce(&mut RootedNodes<'_>) -> R) -> R {
     let list = RustRootedNodeList {
         core: RootedNodeListCore::empty(),
-        next: RUST_ROOTED_NODE_LISTS.0.get(),
+        next: rust_rooted_node_lists(),
     };
     // NB: The list stays in place until it leaves the stack below, as nothing moves it.
-    RUST_ROOTED_NODE_LISTS.0.set(&raw const list);
+    set_rust_rooted_node_lists(&raw const list);
     // SAFETY: The list lives for the call, and only `steps` use it, but the heap as it gathers its roots.
     let result = steps(&mut unsafe { RootedNodes::from_core(&list.core) });
-    RUST_ROOTED_NODE_LISTS.0.set(list.next);
+    set_rust_rooted_node_lists(list.next);
     list.core.destroy();
     result
 }
@@ -279,9 +318,9 @@ pub(crate) unsafe fn with_rooted_node_list<R>(steps: impl FnOnce(&mut RootedNode
 /// Runs `steps` with the main thread and an empty list of nodes, which roots the nodes pushed to it for as long as
 /// `steps` run, and answers what they answer, as [`with_rooted_node_list`] does.
 #[inline(always)]
-pub(crate) fn with_rooted_nodes<R>(
-    main_thread: &mut MainThread<'_>,
-    steps: impl FnOnce(&mut MainThread<'_>, &mut RootedNodes<'_>) -> R,
+pub(crate) fn with_rooted_nodes<'host, T: MainThreadToken<'host>, R>(
+    main_thread: &mut T,
+    steps: impl FnOnce(&mut T, &mut RootedNodes<'_>) -> R,
 ) -> R {
     // SAFETY: The main thread is the one that holds `main_thread`.
     unsafe { with_rooted_node_list(|list| steps(main_thread, list)) }
@@ -295,7 +334,7 @@ pub(crate) fn with_rooted_nodes<R>(
 /// The call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_rust_rooted_node_lists() -> *const RustRootedNodeList {
-    RUST_ROOTED_NODE_LISTS.0.get()
+    rust_rooted_node_lists()
 }
 
 /// Frees the storage of `core`, for DOM::RootedNodeList as it is destroyed.

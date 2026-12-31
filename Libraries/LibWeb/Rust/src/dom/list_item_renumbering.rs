@@ -35,6 +35,7 @@ use super::slots::assigned_node;
 use super::slots::assigned_node_count;
 use super::slots::is_slot;
 use super::slots::uses_document_style_sheets;
+use crate::css::computed_value_types::ComputedStyleValueHandle;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::selector::PseudoElementType;
 use crate::css::style::scope_sheets::list_style_type_depends_on_counter_value;
@@ -191,8 +192,8 @@ fn is_list_item(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
 
 // NB: The items a list holds are those below it in the flat tree, which layout builds lists from: those in the shadow
 //     tree of a host, and those assigned to a slot that has assigned nodes, in place of its own children.
-fn any_flat_tree_child_element(parent: NodeRef, matches: impl Fn(NodeRef) -> bool) -> bool {
-    let matches = |node: NodeRef| node.is_element() && matches(node);
+fn any_flat_tree_child_element(parent: NodeRef, mut matches: impl FnMut(NodeRef) -> bool) -> bool {
+    let mut matches = |node: NodeRef| node.is_element() && matches(node);
     if is_slot(parent) && assigned_node_count(parent) != 0 {
         return (0..assigned_node_count(parent)).any(|index| matches(assigned_node(parent, index)));
     }
@@ -234,26 +235,24 @@ pub(super) fn schedule_for_removal(main_thread: &mut MainThread<'_>, node: NodeR
     true
 }
 
-fn marker_string_depends_on_counter_value(element: NodeRef, style: ComputedValuesView<'_>, read: &BegunRead) -> bool {
-    if style.list_style_image_is_set() {
-        return false;
-    }
+fn marker_string_depends_on_counter_value(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    list_style_type: &ComputedStyleValueHandle,
+    read: &BegunRead,
+) -> bool {
     let scope = style_scope_of(element);
     let scope = if scope.is_shadow_root() && uses_document_style_sheets(scope) {
         element.document()
     } else {
         scope
     };
-    let list_style_type = style
-        .inherited_list()
-        .list_style_type
-        .data()
-        .expect("list-style-type has a value");
-    list_style_type_depends_on_counter_value(scope, read, list_style_type)
+    let list_style_type = list_style_type.data().expect("list-style-type has a value");
+    list_style_type_depends_on_counter_value(main_thread, scope, read, list_style_type)
 }
 
 fn subtree_renders_list_item_counters(
-    main_thread: &MainThread<'_>,
+    main_thread: &mut MainThread<'_>,
     ancestor: NodeRef,
     read: &BegunRead,
     items_renumber_with_walked_owner: bool,
@@ -280,10 +279,13 @@ fn subtree_renders_list_item_counters(
         {
             return true;
         }
-        if items_renumber_with_walked_owner
+        let list_style_type = (items_renumber_with_walked_owner
             && style.display().is_list_item()
             && marker_style.is_none_or(ComputedValuesView::content_keyword_is_normal)
-            && marker_string_depends_on_counter_value(element, style, read)
+            && !style.list_style_image_is_set())
+        .then(|| style.inherited_list().list_style_type.clone());
+        if let Some(list_style_type) = list_style_type
+            && marker_string_depends_on_counter_value(main_thread, element, &list_style_type, read)
         {
             return true;
         }
@@ -297,7 +299,7 @@ fn subtree_renders_list_item_counters(
 }
 
 fn list_item_renumber_affects_rendered_content(
-    main_thread: &MainThread<'_>,
+    main_thread: &mut MainThread<'_>,
     list_owner: NodeRef,
     read: &BegunRead,
 ) -> bool {

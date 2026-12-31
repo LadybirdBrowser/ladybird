@@ -27,6 +27,7 @@ use libgc_api::Trace;
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::input_types::StateFact;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::collection::CollectionAttributeType;
 use crate::dom::collection::collection_state_changed;
@@ -55,6 +56,8 @@ use crate::html::presentational_hints::has_attribute;
 use crate::html::select;
 use crate::html::select_rendering;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 /// The state of an option element, which C++ reads in place, see HTML/HTMLOptionElementInlines.h.
@@ -337,7 +340,7 @@ pub(crate) fn next_in_subtree_skipping_children(node: NodeRef, root: NodeRef) ->
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-text
-pub(crate) fn set_text(main_thread: &mut MainThread<'_>, option: NodeRef, value: &ak::Utf16String) {
+pub(crate) fn set_text(main_thread: &mut MayRunScript<'_>, option: NodeRef, value: &ak::Utf16String) {
     // The text setter steps are to string replace all with the given value within this.
     let value = BorrowedString::of(value);
     // SAFETY: The list lives for the call.
@@ -399,7 +402,7 @@ pub(crate) fn value_equals(main_thread: &MainThread<'_>, option: NodeRef, value:
     clippy::unnecessary_wraps,
     reason = "the element steps table takes the optional value"
 )]
-pub(crate) fn form_value(main_thread: &mut MainThread<'_>, option: NodeRef) -> Option<ak::Utf16String> {
+pub(crate) fn form_value(main_thread: &mut MayRunScript<'_>, option: NodeRef) -> Option<ak::Utf16String> {
     Some(value(main_thread, option))
 }
 
@@ -472,7 +475,7 @@ pub(crate) fn form(option: NodeRef) -> Option<NodeRef> {
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
-pub(crate) fn set_selected(main_thread: &mut MainThread<'_>, option: NodeRef, selected: bool) {
+pub(crate) fn set_selected(main_thread: &mut MayRunScript<'_>, option: NodeRef, selected: bool) {
     // On setting, it must set the element's selectedness to the new value, set its dirtiness to true, and then cause
     // the element to ask for a reset.
     set_selectedness(main_thread, option, selected);
@@ -481,7 +484,7 @@ pub(crate) fn set_selected(main_thread: &mut MainThread<'_>, option: NodeRef, se
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#ask-for-a-reset
-fn ask_for_a_reset(main_thread: &mut MainThread<'_>, option: NodeRef) {
+fn ask_for_a_reset(main_thread: &mut MayRunScript<'_>, option: NodeRef) {
     // If an option element in the list of options asks for a reset, then run that select element's selectedness
     // setting algorithm.
     if let Some(select) = first_ancestor_of_class(option, NodeClassId::HTMLSelectElement) {
@@ -512,7 +515,7 @@ pub(crate) fn member(main_thread: &MainThread<'_>, option: NodeRef, member: Opti
 /// The setter steps of `member` of `option`, given `value`.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#xattr-reflectsetter
 pub(crate) fn set_member(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     option: NodeRef,
     member: OptionMember,
     value: ak::Utf16String,
@@ -528,7 +531,7 @@ pub(crate) fn set_member(
 }
 
 /// Has the rendering of the select elements of `option` show its new label, where they render it.
-pub(crate) fn update_selection_label(main_thread: &mut MainThread<'_>, option: NodeRef) {
+pub(crate) fn update_selection_label(main_thread: &mut MayRunScript<'_>, option: NodeRef) {
     data_list::notify_data_list_ancestor(main_thread, option);
     // NB: The rendering holds the row of the option in the list box or the label sizer of its select element, and the
     //     button of the select element that is its first select ancestor where the option is selected. All of those
@@ -545,7 +548,7 @@ pub(crate) fn update_selection_label(main_thread: &mut MainThread<'_>, option: N
 
 /// The attribute change steps of option elements.
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     option: NodeRef,
     name: &QualifiedNameImpl,
     old_value: Option<BorrowedString>,
@@ -603,6 +606,7 @@ pub(crate) fn attribute_change_steps(
         }
         b"disabled" | b"hidden" => {
             // NB: The list box of the select element shows which of its options are disabled or hidden.
+            flush_deferred_style_change_event(main_thread, option.document());
             if let Some(select) = cached_nearest_ancestor_select(option) {
                 select::options_changed(main_thread, select);
             }
@@ -614,7 +618,7 @@ pub(crate) fn attribute_change_steps(
 
 /// The insertion steps of option elements.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-option-element:html-element-insertion-steps
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_option: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_option: NodeRef) {
     // NB: An inserted option that is selected is the one selected last.
     if selectedness(inserted_option) {
         set_selectedness(main_thread, inserted_option, true);
@@ -622,13 +626,23 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_option:
 
     // The option HTML element insertion steps, given insertedOption, are to run update an option's nearest ancestor
     // select given insertedOption.
-    update_an_options_nearest_ancestor_select(main_thread, inserted_option);
+    let change = update_an_options_nearest_ancestor_select(main_thread, inserted_option);
+    if change.rows_need_move {
+        select_rendering::option_select_changed(main_thread, inserted_option);
+    }
+    for select in [change.old_select, change.new_select].into_iter().flatten() {
+        select::update_selectedness(main_thread, select);
+    }
+}
+
+fn update_selectedness_of_select(main_thread: &mut MayRunScript<'_>, select: NodeRef) {
+    select::update_selectedness(main_thread, select);
 }
 
 /// The removing steps of option elements.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-option-element:html-element-removing-steps
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     removed_node: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     _old_ancestor: NodeRef,
@@ -636,13 +650,13 @@ pub(crate) fn removing_steps(
 ) {
     // The option HTML element removing steps, given removedNode, isSubtreeRoot, and oldAncestor are to run update an
     // option's nearest ancestor select given removedNode.
-    update_an_options_nearest_ancestor_select(main_thread, removed_node);
+    update_an_options_nearest_ancestor_select(tree, removed_node).owe(tree, removed_node);
 }
 
 /// The moving steps of option elements.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-option-element:html-element-moving-steps
 pub(crate) fn moving_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     moved_node: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     _old_ancestor: NodeRef,
@@ -650,17 +664,17 @@ pub(crate) fn moving_steps(
     // The option HTML element moving steps, given movedNode, isSubtreeRoot, and oldAncestor are to run update an
     // option's nearest ancestor select given movedNode.
     let old_select = cached_nearest_ancestor_select(moved_node);
-    update_an_options_nearest_ancestor_select(main_thread, moved_node);
+    update_an_options_nearest_ancestor_select(tree, moved_node).owe(tree, moved_node);
 
     // NB: The option can have another place among the options of the select it stays in.
     if let Some(select) = cached_nearest_ancestor_select(moved_node).filter(|&select| old_select == Some(select)) {
-        select_rendering::options_did_change(main_thread, select);
+        select_rendering::options_did_change(tree, select);
     }
 }
 
 /// The children changed steps of option elements.
 pub(crate) fn children_changed_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     option: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,
@@ -669,8 +683,32 @@ pub(crate) fn children_changed_steps(
     update_selection_label(main_thread, option);
 }
 
+/// What is left to do once the cached nearest ancestor select element of an option has changed, in this order.
+#[derive(Default)]
+struct SelectChange {
+    /// Whether to move the rows of the option to the rendering of its new select element.
+    rows_need_move: bool,
+    /// The select elements to run the selectedness setting algorithm for.
+    old_select: Option<NodeRef>,
+    new_select: Option<NodeRef>,
+}
+
+impl SelectChange {
+    fn owe(self, tree: &mut TreeChange<'_, '_>, option: NodeRef) {
+        if self.rows_need_move {
+            tree.owe(select_rendering::option_select_changed, option);
+        }
+        for select in [self.old_select, self.new_select].into_iter().flatten() {
+            tree.owe(update_selectedness_of_select, select);
+        }
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/form-elements.html#update-an-option's-nearest-ancestor-select
-fn update_an_options_nearest_ancestor_select(main_thread: &mut MainThread<'_>, option: NodeRef) {
+///
+/// Answers the steps left to the caller, which can run script.
+#[must_use]
+fn update_an_options_nearest_ancestor_select(main_thread: &mut MainThread<'_>, option: NodeRef) -> SelectChange {
     // 1. Let oldSelect be option's cached nearest ancestor select element.
     let old_select = cached_nearest_ancestor_select(option);
 
@@ -679,7 +717,7 @@ fn update_an_options_nearest_ancestor_select(main_thread: &mut MainThread<'_>, o
 
     // 3. If oldSelect is not newSelect:
     if old_select == new_select {
-        return;
+        return SelectChange::default();
     }
 
     // OPTIMIZATION: Do step 4 first and move this option between the selects' counts of selected options, so that
@@ -699,40 +737,47 @@ fn update_an_options_nearest_ancestor_select(main_thread: &mut MainThread<'_>, o
     // NB: This moves the option's rows from the rendering of oldSelect to that of newSelect, where either renders it:
     //     an option without a label has no row in a label sizer, and only a select element in a list box has a list
     //     box.
+    let mut rows_need_move = false;
     if option.shadow_root().is_some()
         || option_core(&option).label_sizer_text.get().is_some()
         || new_select
             .is_some_and(|select| select.shadow_root().is_some() && !display_label_is_empty(main_thread, option))
     {
-        select_rendering::option_select_changed(main_thread, option);
+        rows_need_move = true;
     }
     for select in [old_select, new_select].into_iter().flatten() {
         select::options_changed(main_thread, select);
     }
 
     // 1. If oldSelect is not null, then run the selectedness setting algorithm given oldSelect.
-    if let Some(old_select) = old_select {
-        select::update_selectedness(main_thread, old_select);
-    }
-
     // 2. If newSelect is not null, then run the selectedness setting algorithm given newSelect.
-    let Some(new_select) = new_select else {
-        return;
-    };
-    if !select::can_skip_selectedness_update_for_inserted_option(main_thread, new_select, option) {
-        select::update_selectedness(main_thread, new_select);
-    } else if select::is_required(main_thread, new_select)
-        && select::display_size(main_thread, new_select) == 1
-        && is_first_listed_option(option, new_select)
-    {
-        // AD-HOC: Skipping the algorithm skips the validity update it ends with. But an option that isn't selected
-        //         changes which option is the placeholder label option when it comes first in the list of options,
-        //         and so whether a required select is suffering from being missing.
-        invalidate_after_validity_change(main_thread, new_select);
-    }
+    // NB: The caller does.
+    let new_select = new_select.filter(|&new_select| {
+        // NB: The algorithm given oldSelect can run script, which can change what the one given newSelect finds.
+        if old_select.is_some()
+            || !select::can_skip_selectedness_update_for_inserted_option(main_thread, new_select, option)
+        {
+            return true;
+        }
+        if select::is_required(main_thread, new_select)
+            && select::display_size(main_thread, new_select) == 1
+            && is_first_listed_option(option, new_select)
+        {
+            // AD-HOC: Skipping the algorithm skips the validity update it ends with. But an option that isn't selected
+            //         changes which option is the placeholder label option when it comes first in the list of options,
+            //         and so whether a required select is suffering from being missing.
+            invalidate_after_validity_change(main_thread, new_select);
+        }
+        false
+    });
 
     // 4. Set option's cached nearest ancestor select element to newSelect.
     // NB: Done in step 3.
+    SelectChange {
+        rows_need_move,
+        old_select,
+        new_select,
+    }
 }
 
 /// Whether `option` comes before every other option in the list of options of `select`.

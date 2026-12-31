@@ -56,8 +56,10 @@ use crate::selection::caret_navigation::{
 };
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn unicode_backward_deletion_offset(grapheme_cluster: *const u16, length: usize) -> usize;
 }
 
@@ -77,7 +79,7 @@ struct ResolvedWhiteSpace {
 }
 
 impl ResolvedWhiteSpace {
-    fn of(main_thread: &mut MainThread<'_>, node: NodeRef) -> Self {
+    fn of(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> Self {
         Self {
             collapse: resolved_keyword(main_thread, node, property_id::WHITE_SPACE_COLLAPSE),
             wrap_mode: resolved_keyword(main_thread, node, property_id::TEXT_WRAP_MODE),
@@ -124,7 +126,7 @@ pub(crate) fn active_range_points(
 }
 
 /// Calls collapseToStart() on the selection if direction is "forward", and collapseToEnd() otherwise.
-fn collapse_in_direction(main_thread: &mut MainThread<'_>, document: NodeRef, direction: DeletionDirection) {
+fn collapse_in_direction(main_thread: &mut MayRunScript<'_>, document: NodeRef, direction: DeletionDirection) {
     selection_core::collapse_selection_to(main_thread, document, direction == DeletionDirection::Forward);
 }
 
@@ -134,7 +136,7 @@ fn collapse_in_direction(main_thread: &mut MainThread<'_>, document: NodeRef, di
 ///          child boundary of container, removes the line break and pushes the children of container in the line to
 ///          `line`.
 fn isolate_first_line_of_inline_run(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     container: NodeRef,
     first: NodeRef,
     line: &mut RootedNodes<'_>,
@@ -220,7 +222,7 @@ fn sets_white_space_in_style_attribute(main_thread: &mut MainThread<'_>, node: N
 
 /// Find the element that establishes the white-space style of node: its furthest inclusive ancestor element with the
 /// same white-space style, without crossing an element whose style attribute sets white-space.
-fn element_establishing_white_space(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
+fn element_establishing_white_space(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> Option<NodeRef> {
     let white_space = ResolvedWhiteSpace::of(main_thread, node);
     let mut establishing_node = if node.is_element() { Some(node) } else { node.parent() };
     while let Some(current) = establishing_node
@@ -236,9 +238,9 @@ fn element_establishing_white_space(main_thread: &mut MainThread<'_>, node: Node
 /// Whether a style rule of a style sheet of the document sets the white-space style of `element`.
 ///
 /// NB: This looks at the rules that match element, and not at the cascade, so it also finds rules that are overridden.
-fn author_style_sheet_sets_white_space(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+fn author_style_sheet_sets_white_space(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> bool {
     fn rule_list_sets_white_space(
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         element: NodeRef,
         rules: &NativeRuleList,
         sheet_rules: &NativeRuleList,
@@ -277,7 +279,7 @@ fn author_style_sheet_sets_white_space(main_thread: &mut MainThread<'_>, element
 /// INTEROP: Browsers do not keep white-space styles that come from the default style of elements such as pre, and do not
 ///          add white-space styles to content that is joined into such an element. They do keep white-space styles that
 ///          the style attribute or author style sheets set on such elements.
-pub(crate) fn white_space_is_from_default_style(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn white_space_is_from_default_style(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     let Some(element) = element_establishing_white_space(main_thread, node) else {
         return false;
     };
@@ -289,7 +291,7 @@ pub(crate) fn white_space_is_from_default_style(main_thread: &mut MainThread<'_>
 /// Record the white-space style of nodes, which are about to be joined into another block, into `recorded_nodes` and
 /// `recorded`.
 fn record_white_space_of_nodes(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     nodes: &mut RootedNodes<'_>,
     recorded_nodes: &mut RootedNodes<'_>,
     recorded: &mut Vec<ResolvedWhiteSpace>,
@@ -348,7 +350,7 @@ fn record_white_space_of_nodes(
 /// INTEROP: Browsers keep the white-space style of content that is joined into a block with another white-space style,
 ///          by setting it on the moved inline element, or on a new span that wraps the moved nodes.
 fn restore_white_space_of_nodes(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     recorded_nodes: &RootedNodes<'_>,
     recorded: &[ResolvedWhiteSpace],
 ) {
@@ -406,7 +408,7 @@ fn restore_white_space_of_nodes(
 
 /// The block that "delete the selection" starts from at `node`: its furthest inclusive ancestor in the same editing
 /// host that the inline nodes lead to, if that is a block node or an editing host that allows a span and is no td or th.
-fn deletion_block(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
+fn deletion_block(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> Option<NodeRef> {
     // While block's parent is in the same editing host and block is an inline node, set block to its parent.
     let mut block = node;
     while let Some(parent) = block.parent()
@@ -440,7 +442,7 @@ fn are_both_ols_or_uls_in_same_editing_host(main_thread: &MainThread<'_>, a: Nod
 
 /// https://w3c.github.io/editing/docs/execCommand/#delete-the-selection
 pub(crate) fn delete_the_selection(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     block_merging: bool,
     strip_wrappers: bool,
@@ -509,7 +511,7 @@ pub(crate) fn delete_the_selection(
 
 /// The steps of "delete the selection" from step 2 on.
 fn delete_the_selection_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     block_merging: bool,
     strip_wrappers: bool,
@@ -703,7 +705,7 @@ fn delete_the_selection_steps(
             //          to an empty block, so that the line break is not inside them. The overrides keep their
             //          formatting for the text that is inserted next. So if the block node of parent has no visible
             //          children, do step 4 before step 3 as well.
-            let strip_empty_wrappers = |main_thread: &mut MainThread<'_>, parent: &mut NodeRef| {
+            let strip_empty_wrappers = |main_thread: &mut MayRunScript<'_>, parent: &mut NodeRef| {
                 // 4. If strip wrappers is true or parent is not an inclusive ancestor of start node, while parent is an
                 //    editable inline node with length 0, let grandparent be the parent of parent, then remove parent
                 //    from grandparent, then set parent to grandparent.
@@ -872,7 +874,7 @@ fn delete_the_selection_steps(
 
 /// Appends `nodes` as the last children of `parent`, in order, preserving ranges.
 fn append_preserving_ranges(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     nodes: &RootedNodes<'_>,
     parent: NodeRef,
@@ -887,7 +889,7 @@ fn append_preserving_ranges(
 /// Steps 32 to 34 of "delete the selection", which move the content of end block to start block. Pushes the moved
 /// nodes to `moved` and answers the values that it recorded for them, or none where the steps abort the algorithm.
 fn merge_blocks(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     (start_block, mut end_block): (NodeRef, NodeRef),
     overrides: &[crate::editing::commands::RecordedOverride],
@@ -1098,7 +1100,7 @@ fn merge_blocks(
     Some(values)
 }
 
-fn is_editable_invisible_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+fn is_editable_invisible_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     is_editable(main_thread, node) && is_invisible_node(main_thread, node)
 }
 
@@ -1106,7 +1108,7 @@ fn is_editable_invisible_node(main_thread: &mut MainThread<'_>, node: NodeRef) -
 /// Selects from `start` to `end`, by calling collapse(start) and then extend(end) on the selection of `document`, and
 /// answers false where either call throws. Collapsing can run script, which can change the nodes so that `end` is no
 /// longer valid.
-fn select(main_thread: &mut MainThread<'_>, document: NodeRef, start: BoundaryPoint, end: BoundaryPoint) -> bool {
+fn select(main_thread: &mut MayRunScript<'_>, document: NodeRef, start: BoundaryPoint, end: BoundaryPoint) -> bool {
     selection_core::collapse_selection(main_thread, document, start)
         && selection_core::extend_selection(main_thread, document, end)
 }
@@ -1163,12 +1165,12 @@ pub(crate) fn backspace_start_point(
 
 /// Whether `node` is an inline element whose content editing does not ignore, which text that is inline content of the
 /// same block can be on both sides of.
-fn is_inline_element_with_content(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+fn is_inline_element_with_content(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     node.is_element() && is_inline_node(main_thread, node) && !editing_ignores_content(node)
 }
 
 /// Returns the Text node that follows text in tree order within block, if only inline elements are between them.
-fn next_text_in_inline_content(main_thread: &mut MainThread<'_>, text: NodeRef, block: NodeRef) -> Option<NodeRef> {
+fn next_text_in_inline_content(main_thread: &mut MayRunScript<'_>, text: NodeRef, block: NodeRef) -> Option<NodeRef> {
     successors(next_in_pre_order(text, Some(block)), |&node| {
         next_in_pre_order(node, Some(block))
     })
@@ -1177,7 +1179,11 @@ fn next_text_in_inline_content(main_thread: &mut MainThread<'_>, text: NodeRef, 
 }
 
 /// Returns the Text node that precedes text in tree order within block, if only inline elements are between them.
-fn previous_text_in_inline_content(main_thread: &mut MainThread<'_>, text: NodeRef, block: NodeRef) -> Option<NodeRef> {
+fn previous_text_in_inline_content(
+    main_thread: &mut MayRunScript<'_>,
+    text: NodeRef,
+    block: NodeRef,
+) -> Option<NodeRef> {
     successors(previous_in_pre_order(text), |&node| previous_in_pre_order(node))
         .take_while(|&node| node != block)
         .find(|&node| {
@@ -1206,7 +1212,7 @@ fn deleted_range(main_thread: &MainThread<'_>, text: NodeRef, start: BoundaryPoi
 ///          INTEROP note at rebalance_whitespace_in_text_node(). This handles the deletions in collapsible white-space
 ///          that do not leave an element empty. It returns false if it did not handle the deletion.
 fn delete_character_in_text(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     direction: SelectionDirection,
 ) -> bool {
@@ -1389,7 +1395,7 @@ fn delete_character_in_text(
 /// Steps 1 to 3 of the delete and the forwardDelete commands, which delete in `direction`. Answers the active range and
 /// the node and offset that the steps after them start from, or what the command returns where these steps end it.
 fn start_deleting(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     direction: SelectionDirection,
 ) -> Result<(NonNull<RangeCell>, BoundaryPoint), bool> {
@@ -1415,7 +1421,7 @@ fn start_deleting(
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-delete-command
-pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+pub(crate) fn delete_action(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     let (range, (mut node, mut offset)) = match start_deleting(main_thread, document, SelectionDirection::Backward) {
         Ok(start) => start,
         Err(result) => return result,
@@ -1813,7 +1819,7 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-forwarddelete-command
-pub(crate) fn forward_delete_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+pub(crate) fn forward_delete_action(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     let (_, (mut node, mut offset)) = match start_deleting(main_thread, document, SelectionDirection::Forward) {
         Ok(start) => start,
         Err(result) => return result,
@@ -1872,7 +1878,7 @@ pub(crate) fn forward_delete_action(main_thread: &mut MainThread<'_>, document: 
     // 5. If node is a Text node and offset is not node's length:
     if is_text(node) && offset != length_of(main_thread, node) {
         // 1. Let end offset be offset plus one.
-        let next_boundary = |main_thread: &mut MainThread<'_>, offset: u32| {
+        let next_boundary = |main_thread: &mut MayRunScript<'_>, offset: u32| {
             grapheme_boundary(main_thread, node, offset as usize, true).map_or(offset + 1, |boundary| boundary as u32)
         };
         let mut end_offset = next_boundary(main_thread, offset);

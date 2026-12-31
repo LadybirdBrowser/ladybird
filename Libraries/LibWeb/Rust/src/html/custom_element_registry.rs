@@ -43,7 +43,7 @@ use crate::dom::strings::{BorrowedString, units_equal_ascii};
 use crate::dom::trace::WrappableMember;
 use crate::dom::tree::for_each_shadow_including_descendant;
 use crate::dom::tree::for_each_shadow_including_inclusive_descendant;
-use crate::stage::MainThread;
+use crate::stage::{MainThread, ScriptHook};
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -63,6 +63,8 @@ pub enum LifecycleCallback {
 }
 
 /// What the Rust bindings, which define the custom element registries and definitions, do for custom elements.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct CustomElementHooks {
     /// https://html.spec.whatwg.org/multipage/custom-elements.html#is-scoped
     pub registry_is_scoped: fn(CustomElementRegistry) -> bool,
@@ -82,10 +84,10 @@ pub struct CustomElementHooks {
     /// Whether the observed attributes of the definition contain the interned string.
     pub definition_observes_attribute: fn(CustomElementDefinition, attribute_name: BorrowedString<'_>) -> bool,
     /// Upgrades the element, reports what that throws, and answers whether it threw. Runs script.
-    pub upgrade_an_element_and_report: fn(element: &NodeCell, CustomElementDefinition) -> bool,
+    pub upgrade_an_element_and_report: ScriptHook<fn(element: &NodeCell, CustomElementDefinition) -> bool>,
     pub construct_autonomous_custom_element_and_report: ConstructAutonomousCustomElement,
     /// Invokes the callback of a callback reaction of the element. Runs script.
-    pub invoke_callback_reaction: fn(element: &NodeCell, CallbackType, &CallbackReactionArguments),
+    pub invoke_callback_reaction: ScriptHook<fn(element: &NodeCell, CallbackType, &CallbackReactionArguments)>,
 }
 
 /// Constructs an autonomous custom element, or reports what that throws and answers none. Runs script.

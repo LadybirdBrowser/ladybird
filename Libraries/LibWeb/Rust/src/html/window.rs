@@ -23,7 +23,7 @@ use crate::dom::node_core::DocumentMember;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::prefix::EventTargetPrefix;
 use crate::dom::trace::{ForeignCellMember, WrappableMember};
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// Laid out as C++'s GC::Member<HTML::WindowEnvironmentSettingsObject>.
 #[derive(Trace)]
@@ -121,7 +121,7 @@ impl WindowCore {
 ///
 /// Can run script, allocate and change the tree.
 pub(crate) fn fire_a_page_transition_event(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     window: EventTargetRef,
     event_name: usize,
     persisted: bool,

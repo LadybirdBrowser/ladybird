@@ -35,16 +35,16 @@ use crate::html::document_activation::completely_finish_loading;
 use crate::html::parser;
 pub use crate::html::xml_parser::XmlScriptingSupport;
 use crate::html::xml_parser::parse_document;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::stage::OnMainThread;
 
-fn create_element(main_thread: &mut MainThread<'_>, document: NodeRef, local_name: &str) -> NodeRef {
+fn create_element(main_thread: &mut MayRunScript<'_>, document: NodeRef, local_name: &str) -> NodeRef {
     create_element_in_html_namespace(main_thread, document, &ak::Utf16FlyString::from_utf8(local_name))
 }
 
 /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#populate-with-html/head/body
 /// Returns the html, head and body elements.
-fn populate_with_html_head_and_body(main_thread: &mut MainThread<'_>, document: NodeRef) -> [NodeRef; 3] {
+fn populate_with_html_head_and_body(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> [NodeRef; 3] {
     // 1. Let html be the result of creating an element given document, "html", and the HTML namespace.
     let html = create_element(main_thread, document, "html");
 
@@ -67,12 +67,12 @@ fn populate_with_html_head_and_body(main_thread: &mut MainThread<'_>, document: 
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_populate_with_html_head_and_body(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     populate_with_html_head_and_body(&mut main_thread, document);
 }
 
 /// Replaces a document's content with a simple error message.
-fn convert_to_xml_error_document(main_thread: &mut MainThread<'_>, document: NodeRef, error: &str) {
+fn convert_to_xml_error_document(main_thread: &mut MayRunScript<'_>, document: NodeRef, error: &str) {
     let html_element = create_element(main_thread, document, "html");
     let body_element = create_element(main_thread, document, "body");
     append(main_thread, html_element, body_element);
@@ -84,7 +84,7 @@ fn convert_to_xml_error_document(main_thread: &mut MainThread<'_>, document: Nod
     finish_loading_xml_error_document(main_thread, document);
 }
 
-fn finish_loading_xml_error_document(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn finish_loading_xml_error_document(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let core = document.document_core();
     if core.is_ready_for_post_load_tasks() {
         return;
@@ -135,19 +135,19 @@ pub fn build_xml_document(
     content_encoding: Option<&str>,
     preserve_comments: bool,
 ) -> bool {
-    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = bindings::may_run_script_and_node(cx, document);
     decode_and_parse_xml(&mut main_thread, document, data, content_encoding, preserve_comments)
 }
 
 /// Parses `data`, the file of an SVG image, into `document`, and returns whether it is well-formed.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_parse_svg_image(document: EntryNode<'_>, data: ak::Span<'_, u8>) -> bool {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     decode_and_parse_xml(&mut main_thread, document, data.as_slice(), None, false)
 }
 
 fn decode_and_parse_xml(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     data: &[u8],
     content_encoding: Option<&str>,
@@ -170,7 +170,7 @@ fn decode_and_parse_xml(
 
 /// Fills a document that has no response body to parse, as populating it with html/head/body does.
 pub fn populate(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = bindings::may_run_script_and_node(cx, document);
     populate_with_html_head_and_body(&mut main_thread, document);
 }
 
@@ -190,7 +190,7 @@ pub fn populate_media_document(
     kind: MediaDocumentKind,
     url: &str,
 ) -> NodeRef {
-    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = bindings::may_run_script_and_node(cx, document);
     let main_thread = &mut main_thread;
 
     // 3. Populate with html/head/body given document.
@@ -286,7 +286,7 @@ pub fn set_document_encoding(cx: impl OnMainThread, document: &NodeCell, encodin
 /// Wraps the long lines of `document`, a text document whose pre element was just parsed, so that a line of text never
 /// runs off the side of the page.
 pub fn wrap_lines_of_text_document(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = bindings::may_run_script_and_node(cx, document);
     if let Some(pre) = body_element(document).and_then(|body| body.children().find(|child| child.is_element())) {
         let style = "word-wrap: break-word; white-space: pre-wrap;";
         set_inline_style_without_an_attribute(&mut main_thread, pre, style);
@@ -295,11 +295,11 @@ pub fn wrap_lines_of_text_document(cx: impl OnMainThread, document: &NodeCell) {
 
 /// Parses `data`, whose character encoding is known to be `encoding`, into `document` with an HTML parser.
 pub fn parse_html_document(cx: impl OnMainThread, document: &NodeCell, data: &[u8], encoding: &str) {
-    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = bindings::may_run_script_and_node(cx, document);
     parser::set_document_encoding(document, encoding);
     let parser = parser::create_parser_with_uncertain_encoding(&mut main_thread, document, data, None);
     // SAFETY: The document keeps its parser alive.
-    unsafe { parser.as_ref() }.run_and_record_source();
+    unsafe { parser.as_ref() }.run_and_record_source(&mut main_thread);
 }
 
 /// Parses `source` into `document`. On failure, returns a description of the error.
@@ -309,12 +309,12 @@ pub fn parse_xml_document(
     source: &str,
     scripting_support: XmlScriptingSupport,
 ) -> Result<(), String> {
-    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = bindings::may_run_script_and_node(cx, document);
     parse_document(&mut main_thread, document, source.as_bytes(), scripting_support, true)
 }
 
 /// Replaces the content of `document` with a simple error message.
 pub fn replace_with_xml_error_document(cx: impl OnMainThread, document: &NodeCell, error: &str) {
-    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = bindings::may_run_script_and_node(cx, document);
     convert_to_xml_error_document(&mut main_thread, document, error);
 }

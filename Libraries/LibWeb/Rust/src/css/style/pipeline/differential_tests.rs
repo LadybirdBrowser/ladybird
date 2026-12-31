@@ -268,6 +268,7 @@ fn attribute_name(index: usize) -> String {
     format!("data-attribute{index}")
 }
 
+/// Only a ScriptHook can run script, or update style or layout.
 struct Workload {
     engine: StyleEngine,
     nodes: Vec<StyleNodeID>,

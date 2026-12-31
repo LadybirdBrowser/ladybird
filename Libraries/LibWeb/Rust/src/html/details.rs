@@ -20,6 +20,7 @@ use libgc_api::Trace;
 
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::input_types::StateFact;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::element::as_element;
 use crate::dom::element_factory;
@@ -43,6 +44,7 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::toggle_task_tracker::{ToggleTaskTracker, queue_a_toggle_event_task};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The raw word of the interned string of the open attribute of details elements.
 const OPEN: BorrowedString<'static> = BorrowedString::constant("open");
@@ -99,7 +101,7 @@ fn non_empty_name(main_thread: &MainThread<'_>, details: NodeRef) -> Option<ak::
 }
 
 /// Removes the open attribute on `details`.
-fn remove_open_attribute(main_thread: &mut MainThread<'_>, details: NodeRef) {
+fn remove_open_attribute(main_thread: &mut MayRunScript<'_>, details: NodeRef) {
     remove_an_attribute_by_name(main_thread, details, OPEN);
 }
 
@@ -128,7 +130,10 @@ fn open_member_of_details_name_group(
 }
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#ensure-details-exclusivity-by-closing-other-elements-if-needed
-fn ensure_details_exclusivity_by_closing_other_elements_if_needed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+fn ensure_details_exclusivity_by_closing_other_elements_if_needed(
+    main_thread: &mut MayRunScript<'_>,
+    element: NodeRef,
+) {
     // 1. Assert: element has an open attribute.
     assert!(has_open_attribute(main_thread, element));
 
@@ -153,7 +158,7 @@ fn ensure_details_exclusivity_by_closing_other_elements_if_needed(main_thread: &
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#ensure-details-exclusivity-by-closing-the-given-element-if-needed
 fn ensure_details_exclusivity_by_closing_the_given_element_if_needed(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
 ) {
     // 1. If element does not have an open attribute, then return.
@@ -198,7 +203,7 @@ fn queue_a_details_toggle_event_task(
 /// The attribute change steps of details elements.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#the-details-element:concept-element-attributes-change-ext
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     old_value: Option<BorrowedString>,
@@ -249,7 +254,7 @@ pub(crate) fn attribute_change_steps(
 
 /// The insertion steps of details elements.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#the-details-element:html-element-insertion-steps
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
     // The details HTML element insertion steps, given insertedNode, are:
 
     // 1. Ensure details exclusivity by closing the given element if needed given insertedNode.
@@ -296,7 +301,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 
 /// The children changed steps of details elements.
 pub(crate) fn children_changed_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     details: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,
@@ -314,7 +319,7 @@ pub(super) fn is_slotted_into_second_slot(node: NodeRef, details: NodeRef) -> bo
 
 /// Assigns the first summary element child of `details` to the summary slot of its internal shadow tree, and its other
 /// children to the descendants slot.
-fn update_shadow_tree_slots(main_thread: &mut MainThread<'_>, details: NodeRef) {
+fn update_shadow_tree_slots(main_thread: &mut MayRunScript<'_>, details: NodeRef) {
     if details.shadow_root().is_none() {
         return;
     }
@@ -352,6 +357,7 @@ fn update_shadow_tree_slots(main_thread: &mut MainThread<'_>, details: NodeRef) 
         })
         .collect();
 
+    flush_deferred_style_change_event(main_thread, details.document());
     slots::assign(main_thread, summary_slot, &summary_assignment);
     slots::assign(main_thread, descendants_slot, &descendants_assignment);
 
@@ -375,7 +381,7 @@ fn needs_default_summary(details: NodeRef) -> bool {
 
 /// Gives the internal shadow tree of `details`, a details element, its default summary, where it needs one and has
 /// none yet, as the element is prepared for its style computation.
-pub(crate) fn create_default_summary_if_needed(main_thread: &mut MainThread<'_>, details: NodeRef) {
+pub(crate) fn create_default_summary_if_needed(main_thread: &mut MayRunScript<'_>, details: NodeRef) {
     if !needs_default_summary(details) {
         return;
     }
@@ -421,7 +427,7 @@ const DEFAULT_SUMMARY_STYLE: &str = r#"
 /// Has the descendants slot of the internal shadow tree of `details` show or hide the content of the element as it is
 /// open or closed.
 /// https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements:the-details-element-6
-fn update_shadow_tree_style(main_thread: &mut MainThread<'_>, details: NodeRef) {
+fn update_shadow_tree_style(main_thread: &mut MayRunScript<'_>, details: NodeRef) {
     let Some(shadow_root) = details.shadow_root() else {
         return;
     };

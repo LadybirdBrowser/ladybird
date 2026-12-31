@@ -27,7 +27,7 @@ use super::strings::units_equal;
 use super::strings::units_equal_ascii;
 use super::strings::{code_units, push_units};
 use crate::html::template::template_contents;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// Why the XML serialization of a node throws. Each but NotANodeOrAttribute, a TypeError, is an "InvalidStateError"
 /// DOMException.
@@ -168,7 +168,7 @@ fn append_ascii(markup: &mut Vec<u16>, ascii: &str) {
 
 /// The state that the XML serialization algorithm passes along as it serializes the nodes of a tree.
 struct Serializer<'a, 'm> {
-    main_thread: &'a mut MainThread<'m>,
+    main_thread: &'a mut MayRunScript<'m>,
     /// The generated namespace prefix index.
     prefix_index: u64,
     /// The require well-formed flag.
@@ -179,7 +179,7 @@ struct Serializer<'a, 'm> {
 
 /// https://w3c.github.io/DOM-Parsing/#dfn-xml-serialization
 fn xml_serialization(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     require_well_formed: bool,
     markup: &mut Vec<u16>,
@@ -1228,7 +1228,7 @@ impl Serializer<'_, '_> {
 /// concatenated, as the fragment serializing algorithm steps take it.
 /// https://w3c.github.io/DOM-Parsing/#dfn-xml-serialization
 pub(crate) fn fragment_xml_serialization(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     require_well_formed: bool,
     children_only: bool,
@@ -1250,7 +1250,7 @@ pub(crate) fn fragment_xml_serialization(
 /// `require_well_formed`, concatenated, as the fragment serializing algorithm steps take it for a node of an XML document.
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-serializing-algorithm-steps
 pub(crate) fn xml_serialization_of_children(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     require_well_formed: bool,
 ) -> core::result::Result<Vec<u16>, XmlSerializationException> {
@@ -1268,7 +1268,7 @@ pub(crate) fn xml_serialization_of_children(
 /// The XML serialization of `node`, the root that serializeToString() is given.
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-xmlserializer-serializetostring
 pub(crate) fn serialize_to_string(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
 ) -> core::result::Result<ak::Utf16String, XmlSerializationException> {
     // 1. Return the XML serialization of root given false.

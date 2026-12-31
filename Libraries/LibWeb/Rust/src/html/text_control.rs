@@ -50,6 +50,7 @@ use crate::html::input_state::INPUT_FACT_SELECTION_DIRECTION_APPLIES;
 use crate::html::key_input_hooks::pointers_hooks;
 use crate::page;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 #[derive(Trace)]
 #[repr(C)]
@@ -305,7 +306,7 @@ pub(crate) fn relevant_value_length(main_thread: &mut MainThread<'_>, text_contr
 /// steps that edit it do.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-textarea/input-relevant-value
 fn replace_range_of_relevant_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_control: NodeRef,
     offset: usize,
     count: usize,
@@ -324,7 +325,7 @@ fn replace_range_of_relevant_value(
 }
 
 /// Sets the data of `text_node`, a Text node, to `data`, as its data setter does.
-pub(crate) fn set_text_node_data(main_thread: &mut MainThread<'_>, text_node: NodeRef, data: &ak::Utf16String) {
+pub(crate) fn set_text_node_data(main_thread: &mut MayRunScript<'_>, text_node: NodeRef, data: &ak::Utf16String) {
     let length = text_node.read(main_thread).data().units().len();
     let data_string = crate::dom::strings::BorrowedString::of(data);
     // NB: Since the offset is 0, it can never be above data's length, so this can never throw.
@@ -388,7 +389,7 @@ fn is_focused(text_control: NodeRef) -> bool {
 }
 
 /// Scrolls the cursor of `text_control` into view in the text control only.
-fn scroll_cursor_into_view(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
+fn scroll_cursor_into_view(main_thread: &mut MayRunScript<'_>, text_control: NodeRef) {
     text_control_core(&text_control).set(TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL, false);
     let Some(text_node) = text_node(&text_control) else {
         return;
@@ -408,7 +409,7 @@ fn scroll_cursor_into_view(main_thread: &mut MainThread<'_>, text_control: NodeR
 
 // INTEROP: Other engines also bring the cursor into view in the scrolling boxes around the text control when the user
 //          edits it, as near as it takes and respecting their scroll padding.
-fn reveal_cursor_in_scrolling_boxes(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
+fn reveal_cursor_in_scrolling_boxes(main_thread: &mut MayRunScript<'_>, text_control: NodeRef) {
     // NB: A control that lost focus during the edit leaves the scrolling boxes to the control that took it.
     if !is_focused(text_control) {
         return;
@@ -419,11 +420,11 @@ fn reveal_cursor_in_scrolling_boxes(main_thread: &mut MainThread<'_>, text_contr
     let offset = text_control_core(&text_control).selection_end.get();
     let length = text_node.read(main_thread).length();
     let offset = offset.min(u32::try_from(length).unwrap_or(u32::MAX));
-    (scroll_hooks::hooks().scroll_caret_into_view)(text_node.cell(), offset);
+    (scroll_hooks::hooks().scroll_caret_into_view.get(main_thread))(text_node.cell(), offset);
 }
 
 /// Reveals the cursor of `text_control` after the user edited its value.
-pub(crate) fn reveal_cursor_after_edit(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
+pub(crate) fn reveal_cursor_after_edit(main_thread: &mut MayRunScript<'_>, text_control: NodeRef) {
     let core = text_control_core(&text_control);
     // NB: Only the focused text control reveals its cursor in the rendering update, so a control that lost focus during
     //     the edit reveals it right away.
@@ -438,7 +439,7 @@ pub(crate) fn reveal_cursor_after_edit(main_thread: &mut MainThread<'_>, text_co
 // NB: Edits that script makes with execCommand() reveal the cursor in the next rendering update instead of right away,
 //     so that a run of them lays out the text control once instead of after each edit. A pending reveal is made right
 //     away if the control loses focus or script moves its selection before that rendering update.
-pub(crate) fn reveal_cursor_if_pending(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
+pub(crate) fn reveal_cursor_if_pending(main_thread: &mut MayRunScript<'_>, text_control: NodeRef) {
     if !text_control_core(&text_control).has(TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL) {
         return;
     }
@@ -446,7 +447,7 @@ pub(crate) fn reveal_cursor_if_pending(main_thread: &mut MainThread<'_>, text_co
     reveal_cursor_in_scrolling_boxes(main_thread, text_control);
 }
 
-pub(crate) fn reveal_cursor_in_control_if_pending(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
+pub(crate) fn reveal_cursor_in_control_if_pending(main_thread: &mut MayRunScript<'_>, text_control: NodeRef) {
     // NB: A control losing focus is still the focused area while it does, so it reveals its cursor in itself only and
     //     leaves the scrolling boxes around it to the control taking focus.
     if text_control_core(&text_control).has(TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL) {
@@ -456,14 +457,18 @@ pub(crate) fn reveal_cursor_in_control_if_pending(main_thread: &mut MainThread<'
 
 /// Reveals the cursor of `text_control` that an earlier execCommand() edit left for the next rendering update, unless
 /// execCommand() is making edits right now.
-fn reveal_cursor_if_pending_and_immediate(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
+fn reveal_cursor_if_pending_and_immediate(main_thread: &mut MayRunScript<'_>, text_control: NodeRef) {
     if !text_control_core(&text_control).has(TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE) {
         reveal_cursor_if_pending(main_thread, text_control);
     }
 }
 
 /// Responds to a change of the selection of `text_control` that `source` made.
-pub(crate) fn selection_was_changed(main_thread: &mut MainThread<'_>, text_control: NodeRef, source: SelectionSource) {
+pub(crate) fn selection_was_changed(
+    main_thread: &mut MayRunScript<'_>,
+    text_control: NodeRef,
+    source: SelectionSource,
+) {
     schedule_a_selectionchange_event(main_thread, text_control);
     if source == SelectionSource::Ui
         && text_control.class_id() == NodeClassId::HTMLInputElement
@@ -513,7 +518,7 @@ pub(crate) fn selection_was_changed(main_thread: &mut MainThread<'_>, text_contr
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#set-the-selection-range
 pub(crate) fn set_the_selection_range(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_control: NodeRef,
     start: Option<u32>,
     end: Option<u32>,
@@ -629,7 +634,7 @@ pub(crate) fn is_input_without(text_control: NodeRef, fact: u32) -> bool {
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-select
-pub(crate) fn select(main_thread: &mut MainThread<'_>, text_control: NodeRef) {
+pub(crate) fn select(main_thread: &mut MayRunScript<'_>, text_control: NodeRef) {
     // 1. If this element is an input element, and either select() does not apply to this element or the corresponding
     //    control has no selectable text, return.
     let select_does_not_apply = |text_control| {
@@ -681,7 +686,7 @@ pub(crate) fn selection_start_binding(text_control: NodeRef) -> Option<u32> {
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#textFieldSelection:dom-textarea/input-selectionstart-2
 pub(crate) fn set_selection_start_binding(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_control: NodeRef,
     value: Option<u32>,
 ) -> Result<(), InputException> {
@@ -734,7 +739,7 @@ pub(crate) fn selection_end_binding(text_control: NodeRef) -> Option<u32> {
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#textFieldSelection:dom-textarea/input-selectionend-3
 pub(crate) fn set_selection_end_binding(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_control: NodeRef,
     value: Option<u32>,
 ) -> Result<(), InputException> {
@@ -779,7 +784,7 @@ pub(crate) fn selection_direction_binding(text_control: NodeRef) -> Option<&'sta
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectiondirection
 pub(crate) fn set_selection_direction_binding(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_control: NodeRef,
     direction: Option<&ak::Utf16String>,
 ) -> Result<(), InputException> {
@@ -809,7 +814,7 @@ pub(crate) fn set_selection_direction_binding(
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange
 pub(crate) fn set_selection_range(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_control: NodeRef,
     start: Option<u32>,
     end: Option<u32>,
@@ -832,7 +837,7 @@ pub(crate) fn set_selection_range(
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setrangetext
 /// `range` holds the second, third and fourth arguments, where the method has more than one.
 pub(crate) fn set_range_text_binding(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_control: NodeRef,
     replacement: &ak::Utf16String,
     range: Option<(u32, u32, SelectionMode)>,
@@ -865,7 +870,7 @@ pub(crate) fn set_range_text_binding(
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setrangetext
 /// From step 2 on.
 pub(crate) fn set_range_text(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_control: NodeRef,
     replacement: &ak::Utf16String,
     mut start: u32,

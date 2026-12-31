@@ -42,6 +42,7 @@ use crate::fast_hash::FastSet;
 use crate::platform::font_plugin::FontPlugin;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use ak::time::{Duration, MonotonicTime};
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -462,9 +463,9 @@ pub extern "C" fn style_engine_has_recorded_input(host: &DocumentHost) -> bool {
 }
 
 /// Publishes the rule caches of the document's style scopes that changed since they were last published.
-pub(super) fn publish_stale_rule_caches(document: NodeRef) {
+pub(super) fn publish_stale_rule_caches(main_thread: &mut MainThread<'_>, document: NodeRef) {
     if host_of(document).engine_memo().has_sheet_input.get() {
-        super::scope_sheets::publish_rule_caches_of_document(document);
+        super::scope_sheets::publish_rule_caches_of_document(main_thread, document);
     }
 }
 
@@ -676,7 +677,7 @@ impl EngineMemo {
         if self.has_sheet_input.get() {
             return;
         }
-        request_frame_for_first_recorded_input(host_of(document), document, false);
+        request_frame_for_first_recorded_input(host_of(document), document);
         self.has_sheet_input.set(true);
     }
 
@@ -1131,6 +1132,7 @@ pub(crate) fn has_deferred_element_style_input(host: &DocumentHost, read: &Begun
 /// Has the style engine record the dependents of the size containers that waited for a layout to commit their boxes, if
 /// any did.
 pub(crate) fn evaluate_size_containers_needing_evaluation_after_layout(
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     host: &DocumentHost,
     read: &BegunRead,
@@ -1138,7 +1140,8 @@ pub(crate) fn evaluate_size_containers_needing_evaluation_after_layout(
     if !has_size_containers_needing_evaluation_after_layout(host, read) {
         return;
     }
-    request_frame_for_first_recorded_input(host, document, true);
+    super::sheet_input::flush_deferred_style_change_event(main_thread, document);
+    request_frame_for_first_recorded_input(host, document);
     // NB: The change reads the projection rows as the host wrote them.
     host.publish_element_writes();
     host.queue_change(ArenaChange::Style(

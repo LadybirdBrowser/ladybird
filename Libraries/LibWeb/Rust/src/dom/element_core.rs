@@ -46,6 +46,7 @@ use super::trace::InterfaceObjectMember;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::style::pipeline::Record;
 use crate::stage::MainThread;
+use crate::stage::TreeChange;
 
 super::trace::fields_without_cells!(ClassNamesField, InstalledStyleField);
 
@@ -1795,8 +1796,15 @@ impl ElementCore {
 
     /// Sets the shadow root, see shadow_root.rs.
     #[inline(always)]
-    pub(super) fn set_shadow_root(&self, shadow_root: Option<NodePointer>) {
+    pub(super) fn set_shadow_root(&self, _: &TreeChange<'_, '_>, shadow_root: Option<NodePointer>) {
         self.shadow_root.set(shadow_root);
+    }
+
+    /// Sets the shadow root of an element that is being created. No tree holds the element, and it has no shadow root yet,
+    /// so this changes no tree that anything walks.
+    pub(super) fn set_shadow_root_of_new_element(&self, shadow_root: NodePointer) {
+        assert!(self.shadow_root.get().is_none(), "a new element has no shadow root");
+        self.shadow_root.set(Some(shadow_root));
     }
 
     /// https://dom.spec.whatwg.org/#slotable-assigned-slot

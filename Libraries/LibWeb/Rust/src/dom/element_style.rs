@@ -80,6 +80,7 @@ use crate::layout::tree_update_marks::{
 use crate::painting::paint_changes::render_state_sync_highlight_pseudo_styles;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::svg::referrers::followed_shape_changed;
 use crate::svg::{style_references, svg_element};
 use std::sync::Arc;
@@ -817,7 +818,7 @@ pub(crate) fn note_subtree_style_moved(element: NodeRef) {
 /// Swaps in the style record the render side installed for the element, or for one of its synthetic pseudo-elements, in
 /// its box too. The side effects of the move are left to [`apply_style_main_effects`].
 pub(crate) fn swap_in_style_record(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     read: &BegunRead,
     element: NodeRef,
     pseudo_element: Option<u8>,
@@ -845,7 +846,7 @@ pub(crate) fn swap_in_style_record(
         // element.
         // NB: A pseudo-element that holds no style any more is no longer rendered, as an element under display: none
         //     is not.
-        cancel_css_animations_and_transitions(element, Some(AnimationOwnerSlot(pseudo_element + 1)));
+        cancel_css_animations_and_transitions(main_thread, element, Some(AnimationOwnerSlot(pseudo_element + 1)));
         return;
     }
     note_style_moved_for_animations(element);
@@ -879,7 +880,7 @@ pub(crate) struct ComposedPseudoElements {
 /// [`COMPUTED_PSEUDO_ELEMENTS`]. A pseudo-element that was displayed before its record was swapped in ends the CSS
 /// animations and transitions it owns where the record is `display: none`.
 pub(crate) fn compose_style_pseudo_element_records(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     read: &BegunRead,
     application: Application<'_>,
     element: NodeRef,
@@ -916,7 +917,7 @@ pub(crate) fn compose_style_pseudo_element_records(
                 !animations.css_animations(slot).is_empty() || !animations.transitions(slot).is_empty()
             })
         {
-            cancel_css_animations_and_transitions(element, Some(slot));
+            cancel_css_animations_and_transitions(main_thread, element, Some(slot));
             // NB: The animations and transitions this terminated compose no more over the record.
             style_computer::compose_installed_engine_record(main_thread, read, abstract_element, None);
         }
@@ -1146,14 +1147,18 @@ fn for_each_inclusive_descendant_element_in_flat_tree(root: NodeRef, callback: &
 
 /// Terminates or resumes the animations of a subtree whose display, ignoring animations, left or entered none since
 /// `before`.
-pub(crate) fn apply_display_none_change(main_thread: &mut MainThread<'_>, element: NodeRef, before: DisplayNoneState) {
+pub(crate) fn apply_display_none_change(
+    main_thread: &mut MayRunScript<'_>,
+    element: NodeRef,
+    before: DisplayNoneState,
+) {
     let after = display_none_state(main_thread, element).expect("the element has a style");
     if before.display_ignoring_animations_is_none == after.display_ignoring_animations_is_none {
         return;
     }
     // NB: A transition that displays the element until it ends keeps the animations below it running, but not its own.
     if after.display_ignoring_animations_is_none {
-        cancel_css_animations_and_transitions(element, None);
+        cancel_css_animations_and_transitions(main_thread, element, None);
     }
     // Terminates or resumes the animations of the element and of what is below it in the flat tree.
     for_each_inclusive_descendant_element_in_flat_tree(element, &mut |element| {
@@ -1162,7 +1167,7 @@ pub(crate) fn apply_display_none_change(main_thread: &mut MainThread<'_>, elemen
 }
 
 /// Terminates the animations of what is below the element in the flat tree, which its animations display no more.
-pub(crate) fn cancel_animations_of_hidden_flat_tree_descendants(main_thread: &mut MainThread<'_>, root: NodeRef) {
+pub(crate) fn cancel_animations_of_hidden_flat_tree_descendants(main_thread: &mut MayRunScript<'_>, root: NodeRef) {
     for_each_inclusive_descendant_element_in_flat_tree(root, &mut |element| {
         if element != root {
             play_or_cancel_animations_after_display_property_change(main_thread, element);
@@ -1173,7 +1178,7 @@ pub(crate) fn cancel_animations_of_hidden_flat_tree_descendants(main_thread: &mu
 /// Terminates or resumes the animations of the element and of what is below it in the flat tree, for a subtree that may
 /// have entered the flat tree, whose animations a record that did not move has yet to plan.
 pub(crate) fn settle_animations_of_flat_tree_subtree(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     read: &BegunRead,
     element: NodeRef,
 ) {
@@ -1513,7 +1518,7 @@ fn clear_synthetic_pseudo_element_style(
 }
 
 pub(crate) fn play_or_cancel_animations_after_display_property_change(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
 ) {
     // OPTIMIZATION: We don't care about animations in disconnected subtrees. This is checked first, as it is a flag of
@@ -1544,7 +1549,7 @@ pub(crate) fn play_or_cancel_animations_after_display_property_change(
     // FIXME: Do we need to open a spec issue for this?
 
     if has_inclusive_ancestor_hidden_by_display_none(main_thread, element) {
-        cancel_css_animations_and_transitions(element, None);
+        cancel_css_animations_and_transitions(main_thread, element, None);
         return;
     }
 

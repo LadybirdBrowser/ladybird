@@ -36,6 +36,7 @@ use crate::stage::MainThread;
 
 #[expect(improper_ctypes, reason = "C++ hands the link of a page over by pointer")]
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Writes what C++ knows of the page of `document` that a hover of the render clock reads. Answers whether anything
     /// may hover: nothing does under a locked pointer.
     fn web_page_hover_plan_inputs(document: RawNodeRef, inputs: &mut FfiHoverPlanInputs) -> bool;

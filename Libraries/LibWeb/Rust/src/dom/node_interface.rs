@@ -29,6 +29,7 @@ use super::strings::BorrowedString;
 use super::tree_version::bump_dom_tree_version;
 use crate::editing::algorithms::is_character_data;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The names nodeName answers for the nodes of the types that have one name each, which the getter hands out as C++
 /// handed out its interned strings, rather than making a string for each call. Made on first use.
@@ -146,7 +147,7 @@ fn data(main_thread: &MainThread<'_>, node: NodeRef) -> ak::Utf16String {
 
 /// "Replace data" with node `node`, a CharacterData node, offset 0, count its length, and data `string`.
 /// https://dom.spec.whatwg.org/#concept-cd-replace
-pub(crate) fn replace_all_data(main_thread: &mut MainThread<'_>, node: NodeRef, string: BorrowedString) {
+pub(crate) fn replace_all_data(main_thread: &mut MayRunScript<'_>, node: NodeRef, string: BorrowedString) {
     let length = node.read(main_thread).length();
     let replaced = replace_data(main_thread, node, 0, length, string.units(), Some(string));
     debug_assert!(replaced, "replacing all of the data throws nothing");
@@ -156,7 +157,7 @@ pub(crate) fn replace_all_data(main_thread: &mut MainThread<'_>, node: NodeRef, 
 ///
 /// `list` holds the lists of replacing all, above the nodes it holds as the call starts.
 pub(crate) fn string_replace_all(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     parent: NodeRef,
     string: BorrowedString,
     list: &mut RootedNodes<'_>,
@@ -207,7 +208,7 @@ pub(crate) fn text_content(main_thread: &mut MainThread<'_>, node: NodeRef) -> O
 ///
 /// Answers false where setting the value of an Attr node threw, whose exception `exception` then holds. Can run script.
 pub(super) fn set_text_content(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     exception: &mut HookException,
     node: NodeRef,
     value: BorrowedString,
@@ -302,7 +303,7 @@ pub unsafe extern "C" fn rust_dom_set_text_content(
     list: &RootedNodeListCore,
     exception: &mut HookException,
 ) -> bool {
-    let (mut main_thread, node) = node.enter();
+    let (mut main_thread, node) = node.enter_to_run_script();
     let empty = ak::Utf16String::default();
     // SAFETY: The string is live for the call.
     let value = unsafe { string_or_empty(value, &empty) };
@@ -325,7 +326,7 @@ pub extern "C" fn rust_dom_node_value(node: EntryNode<'_>) -> usize {
 /// https://dom.spec.whatwg.org/#dom-node-nodevalue
 #[inline]
 pub(super) fn set_node_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     exception: &mut HookException,
     node: NodeRef,
     value: BorrowedString,

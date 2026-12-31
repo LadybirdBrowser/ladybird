@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<style>
+    .swapped-in { display: contents }
+</style>
+<script src="../include.js"></script>
+<select>
+    <button><selectedcontent></selectedcontent></button>
+    <option><iframe onload="window.duringRemoval?.()"></iframe></option>
+    <div id="parent"><option selected></option></div>
+</select>
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => addEventListener("load", resolve, { once: true }));
+        const parent = document.getElementById("parent");
+        const rule = document.styleSheets[0].cssRules[0].style;
+        const makeDivs = () => Array.from({ length: 20 }, () => document.createElement("div"));
+        parent.append(...makeDivs());
+        const swappedIn = makeDivs();
+        for (const div of swappedIn)
+            div.className = "swapped-in";
+
+        window.duringRemoval = () => {
+            window.duringRemoval = null;
+            println(`Children of the parent as script runs: ${parent.childNodes.length}`);
+            document.body.append(parent);
+            parent.replaceChildren(...swappedIn);
+            document.body.offsetHeight;
+        };
+        parent.replaceChildren();
+        println(`Script ran: ${window.duringRemoval === null}`);
+
+        rule.display = "block";
+        rule.width = "10px";
+        parent.style.display = "flow-root";
+        document.body.offsetHeight;
+        println(`Swapped-in children that are connected: ${swappedIn.filter(div => div.isConnected).length}`);
+        println(`Swapped-in children with a parent: ${swappedIn.filter(div => div.parentNode === parent).length}`);
+        println(`Swapped-in children with a box: ${swappedIn.filter(div => div.offsetWidth).length}`);
+    });
+</script>

@@ -9,6 +9,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::ScriptHook;
 
 use ak::Utf16String;
 use libjs_rust::api::Vm;
@@ -49,17 +50,17 @@ use crate::trusted_types::trusted_type_policy::{TrustedTypeName, get_trusted_typ
 pub(crate) const HOOKS: ScriptHooks = ScriptHooks {
     running_script_is_of_other_world: || running_script_is_of_other_world(Vm::of_this_thread()),
     create_an_import_map_parse_result,
-    register_an_import_map,
-    fetch_a_classic_script: fetch_a_classic_script_for,
-    fetch_an_external_module_script_graph: fetch_an_external_module_script_graph_for,
-    fetch_an_inline_module_script_graph: fetch_an_inline_module_script_graph_for,
+    register_an_import_map: ScriptHook::new(register_an_import_map),
+    fetch_a_classic_script: ScriptHook::new(fetch_a_classic_script_for),
+    fetch_an_external_module_script_graph: ScriptHook::new(fetch_an_external_module_script_graph_for),
+    fetch_an_inline_module_script_graph: ScriptHook::new(fetch_an_inline_module_script_graph_for),
     create_a_classic_script: create_a_classic_script_for,
-    run_a_classic_script: |script| {
+    run_a_classic_script: ScriptHook::new(|script| {
         let _ = run_a_classic_script(Vm::of_this_thread(), script, false, None);
-    },
-    run_a_module_script: |script| {
+    }),
+    run_a_module_script: ScriptHook::new(|script| {
         run_a_module_script(Vm::of_this_thread(), script, false);
-    },
+    }),
 };
 
 /// The script fetch options of a script element. Only those of an external module script have no integrity metadata

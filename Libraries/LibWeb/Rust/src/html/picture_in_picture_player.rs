@@ -21,7 +21,7 @@ const STYLE_SHEET: &str = include_str!("picture_in_picture_player.css");
 /// Makes `document` a player, whose video shows the frames of `source`, the video in Picture-in-Picture, and plays it
 /// through its controls.
 pub fn create(cx: impl OnMainThread, document: &NodeCell, source: &NodeCell) {
-    let mut main_thread = bindings::main_thread(cx);
+    let mut main_thread = bindings::may_run_script(cx);
     let body = body_element(NodeRef::from_cell(document, &main_thread)).expect("a new document has a body");
     let source = NodeRef::from_cell(source, &main_thread);
 

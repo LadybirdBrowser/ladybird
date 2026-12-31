@@ -42,6 +42,8 @@ use crate::html::custom_element_registry::set_custom_element_registry;
 use crate::html::custom_element_registry::set_is_value;
 use crate::namespace;
 use crate::stage::MainThread;
+use crate::stage::MainThreadToken;
+use crate::stage::MayRunScript;
 
 /// The custom element registry to create an element with.
 #[derive(Clone, Copy)]
@@ -113,19 +115,26 @@ impl ElementRegistry {
 /// Calls `steps` with the parts of the name whose local name, prefix and namespace are `local_name`, `prefix` and
 /// `namespace`, and holds a reference to them meanwhile.
 #[inline]
-pub(crate) fn with_qualified_name<R>(
-    main_thread: &mut MainThread<'_>,
+pub(crate) fn with_qualified_name<'host, T: MainThreadToken<'host>, R>(
+    main_thread: &mut T,
     local_name: &ak::Utf16FlyString,
     prefix: Option<&ak::Utf16FlyString>,
     namespace: Option<&ak::Utf16FlyString>,
-    steps: impl FnOnce(&mut MainThread<'_>, &QualifiedNameImpl) -> R,
+    steps: impl FnOnce(&mut T, &QualifiedNameImpl) -> R,
 ) -> R {
     let raw = |string: Option<&ak::Utf16FlyString>| string.map_or(0, ak::Utf16FlyString::raw_identity);
     // SAFETY: The strings are live for the call.
-    let name = unsafe { qualified_name::ensure(main_thread, local_name.raw_identity(), raw(prefix), raw(namespace)) };
+    let name = unsafe {
+        qualified_name::ensure(
+            main_thread.main_thread(),
+            local_name.raw_identity(),
+            raw(prefix),
+            raw(namespace),
+        )
+    };
     // SAFETY: The reference taken above keeps the parts alive.
     let result = steps(main_thread, unsafe { name.as_ref() });
-    release_qualified_name(main_thread, name);
+    release_qualified_name(main_thread.main_thread(), name);
     result
 }
 
@@ -190,7 +199,7 @@ pub(crate) fn create_an_uncustomized_element(
 /// `name` is localName, namespace and prefix. Runs script where `synchronous_custom_elements` is set and a custom
 /// element definition applies. The caller keeps `registry` alive.
 pub(crate) fn create_an_element(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     name: &QualifiedNameImpl,
     is: Option<&ak::Utf16FlyString>,
@@ -244,7 +253,7 @@ pub(crate) fn create_an_element(
                 // If this step threw an exception exception:
                 // 1. Report exception for definition's constructor's corresponding JavaScript object's associated
                 //    realm's global object.
-                if (hooks().upgrade_an_element_and_report)(result.cell(), definition) {
+                if (hooks().upgrade_an_element_and_report.get(main_thread))(result.cell(), definition) {
                     // 2. Set result's custom element state to "failed".
                     set_custom_element_state(main_thread, result, CustomElementState::Failed);
                 }
@@ -371,7 +380,7 @@ pub(crate) enum CreatedElementName {
 /// Runs no script, as no custom element definition has such a name.
 /// https://dom.spec.whatwg.org/#concept-create-element
 pub(crate) fn create_html_element(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     name: CreatedElementName,
 ) -> NodeRef {
@@ -423,7 +432,7 @@ pub(crate) fn create_html_element(
 /// definition has that name.
 /// https://dom.spec.whatwg.org/#concept-create-element
 pub(crate) fn create_body_element(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     registry_node: Option<NodeRef>,
 ) -> NodeRef {
@@ -446,7 +455,7 @@ pub(crate) fn create_body_element(
 /// The editing algorithms only create elements whose names are those of HTML elements, which no custom element definition
 /// has, so this runs no script.
 pub(crate) fn create_element_in_html_namespace(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     local_name: &ak::Utf16FlyString,
 ) -> NodeRef {
@@ -485,7 +494,7 @@ pub unsafe extern "C" fn rust_dom_create_an_element(
     registry_is_default: bool,
     registry: RawCustomElementRegistry,
 ) -> NonNull<NodeCell> {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     // SAFETY: Guaranteed by the caller.
     let is = (is != 0).then(|| unsafe { ak::Utf16FlyString::from_raw_borrowed(is) });
     let registry = match registry_is_default {

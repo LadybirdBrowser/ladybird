@@ -23,6 +23,7 @@ use crate::html::microsyntaxes::{table_cell_column_span, table_cell_row_span, ta
 use crate::html::presentational_hints::attribute;
 use crate::render_state::ArenaChange;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The exception that a member of a table, table section or tr element throws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,7 +198,7 @@ fn index_among_children(child: NodeRef, matches: fn(NodeRef) -> bool) -> i32 {
 /// Pre-inserts `node` into `parent` before `child`.
 /// https://dom.spec.whatwg.org/#concept-node-pre-insert
 fn pre_insert_element(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     parent: NodeRef,
     child: Option<NodeRef>,
@@ -209,7 +210,11 @@ fn pre_insert_element(
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#create-a-table-element
-fn create_a_table_element(main_thread: &mut MainThread<'_>, table: NodeRef, local_name: CreatedElementName) -> NodeRef {
+fn create_a_table_element(
+    main_thread: &mut MayRunScript<'_>,
+    table: NodeRef,
+    local_name: CreatedElementName,
+) -> NodeRef {
     // To create a table element given a table element tableElement and a string localName, return the result of
     // creating an element given tableElement's node document, localName, and the HTML namespace.
     element_factory::create_html_element(main_thread, table.document(), local_name)
@@ -237,7 +242,7 @@ pub(crate) fn caption(table: NodeRef) -> Option<NodeRef> {
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-caption
 pub(crate) fn set_caption(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     table: NodeRef,
     caption: Option<NodeRef>,
 ) -> Result<(), TableException> {
@@ -252,7 +257,7 @@ pub(crate) fn set_caption(
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createcaption
-pub(crate) fn create_caption(main_thread: &mut MainThread<'_>, table: NodeRef) -> Result<NodeRef, TableException> {
+pub(crate) fn create_caption(main_thread: &mut MayRunScript<'_>, table: NodeRef) -> Result<NodeRef, TableException> {
     // 1. If this has a caption element child, then return the first such element.
     if let Some(caption) = first_caption(table) {
         return Ok(caption);
@@ -269,7 +274,7 @@ pub(crate) fn create_caption(main_thread: &mut MainThread<'_>, table: NodeRef) -
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deletecaption
-pub(crate) fn delete_caption(main_thread: &mut MainThread<'_>, table: NodeRef) {
+pub(crate) fn delete_caption(main_thread: &mut MayRunScript<'_>, table: NodeRef) {
     // The deleteCaption() method steps are to remove the first caption element child of this, if any.
     if let Some(caption) = first_caption(table) {
         remove(main_thread, caption, false);
@@ -295,7 +300,7 @@ fn child_before_new_thead(main_thread: &MainThread<'_>, table: NodeRef) -> Optio
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-thead
 pub(crate) fn set_t_head(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     table: NodeRef,
     thead: Option<NodeRef>,
 ) -> Result<(), TableException> {
@@ -319,7 +324,7 @@ pub(crate) fn set_t_head(
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createthead
-pub(crate) fn create_t_head(main_thread: &mut MainThread<'_>, table: NodeRef) -> Result<NodeRef, TableException> {
+pub(crate) fn create_t_head(main_thread: &mut MayRunScript<'_>, table: NodeRef) -> Result<NodeRef, TableException> {
     // 1. If this has a thead element child, then return the first such element.
     if let Some(thead) = t_head(main_thread, table) {
         return Ok(thead);
@@ -338,7 +343,7 @@ pub(crate) fn create_t_head(main_thread: &mut MainThread<'_>, table: NodeRef) ->
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deletethead
-pub(crate) fn delete_t_head(main_thread: &mut MainThread<'_>, table: NodeRef) {
+pub(crate) fn delete_t_head(main_thread: &mut MayRunScript<'_>, table: NodeRef) {
     // The deleteTHead() method steps are to remove the first thead element child of this, if any.
     if let Some(thead) = t_head(main_thread, table) {
         remove(main_thread, thead, false);
@@ -353,7 +358,7 @@ pub(crate) fn t_foot(main_thread: &MainThread<'_>, table: NodeRef) -> Option<Nod
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-tfoot
 pub(crate) fn set_t_foot(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     table: NodeRef,
     tfoot: Option<NodeRef>,
 ) -> Result<(), TableException> {
@@ -375,7 +380,7 @@ pub(crate) fn set_t_foot(
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createtfoot
-pub(crate) fn create_t_foot(main_thread: &mut MainThread<'_>, table: NodeRef) -> Result<NodeRef, TableException> {
+pub(crate) fn create_t_foot(main_thread: &mut MayRunScript<'_>, table: NodeRef) -> Result<NodeRef, TableException> {
     // 1. If this has a tfoot element child, then return the first such element.
     if let Some(tfoot) = t_foot(main_thread, table) {
         return Ok(tfoot);
@@ -392,7 +397,7 @@ pub(crate) fn create_t_foot(main_thread: &mut MainThread<'_>, table: NodeRef) ->
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deletetfoot
-pub(crate) fn delete_t_foot(main_thread: &mut MainThread<'_>, table: NodeRef) {
+pub(crate) fn delete_t_foot(main_thread: &mut MayRunScript<'_>, table: NodeRef) {
     // The deleteTFoot() method steps are to remove the first tfoot element child of this, if any.
     if let Some(tfoot) = t_foot(main_thread, table) {
         remove(main_thread, tfoot, false);
@@ -400,7 +405,7 @@ pub(crate) fn delete_t_foot(main_thread: &mut MainThread<'_>, table: NodeRef) {
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-createtbody
-pub(crate) fn create_t_body(main_thread: &mut MainThread<'_>, table: NodeRef) -> Result<NodeRef, TableException> {
+pub(crate) fn create_t_body(main_thread: &mut MayRunScript<'_>, table: NodeRef) -> Result<NodeRef, TableException> {
     // 1. Let tbody be the result of creating a table element given this and "tbody".
     let tbody = create_a_table_element(main_thread, table, CreatedElementName::TBody);
 
@@ -418,7 +423,7 @@ pub(crate) fn create_t_body(main_thread: &mut MainThread<'_>, table: NodeRef) ->
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-insertrow
 pub(crate) fn insert_row_into_table(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     table: NodeRef,
     index: i32,
 ) -> Result<NodeRef, TableException> {
@@ -476,7 +481,7 @@ pub(crate) fn insert_row_into_table(
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deleterow
 pub(crate) fn delete_row_from_table(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     table: NodeRef,
     index: i32,
 ) -> Result<(), TableException> {
@@ -507,7 +512,7 @@ pub(crate) fn delete_row_from_table(
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tbody-insertrow
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-insertcell
 fn insert_child_into(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     parent: NodeRef,
     index: i32,
     matches: fn(NodeRef) -> bool,
@@ -545,7 +550,7 @@ fn insert_child_into(
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tbody-deleterow
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-deletecell
 fn delete_child_from(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     parent: NodeRef,
     index: i32,
     matches: fn(NodeRef) -> bool,
@@ -575,7 +580,7 @@ fn delete_child_from(
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tbody-insertrow
 pub(crate) fn insert_row_into_section(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     section: NodeRef,
     index: i32,
 ) -> Result<NodeRef, TableException> {
@@ -592,7 +597,7 @@ pub(crate) fn insert_row_into_section(
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tbody-deleterow
 pub(crate) fn delete_row_from_section(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     section: NodeRef,
     index: i32,
 ) -> Result<(), TableException> {
@@ -608,7 +613,7 @@ pub(crate) fn delete_row_from_section(
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-insertcell
 pub(crate) fn insert_cell(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     row: NodeRef,
     index: i32,
 ) -> Result<NodeRef, TableException> {
@@ -632,7 +637,7 @@ pub(crate) fn insert_cell(
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-deletecell
-pub(crate) fn delete_cell(main_thread: &mut MainThread<'_>, row: NodeRef, index: i32) -> Result<(), TableException> {
+pub(crate) fn delete_cell(main_thread: &mut MayRunScript<'_>, row: NodeRef, index: i32) -> Result<(), TableException> {
     // 1. If index is less than −1 or greater than or equal to the number of elements in the cells collection, then
     //    throw an "IndexSizeError" DOMException.
     // 2. If index is −1, then remove the last element in the cells collection from its parent, or do nothing if the

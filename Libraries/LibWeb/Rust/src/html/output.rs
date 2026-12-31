@@ -25,6 +25,7 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef};
 use crate::html::reflected_token_lists::TokenListAttribute;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The state of an output element.
 #[derive(Trace)]
@@ -82,7 +83,7 @@ fn set_default_value_override(output: NodeRef, value: Option<ak::Utf16String>) {
 }
 
 /// String replace all with `value` within `output`.
-fn string_replace_all_within(main_thread: &mut MainThread<'_>, output: NodeRef, value: &ak::Utf16String) {
+fn string_replace_all_within(main_thread: &mut MayRunScript<'_>, output: NodeRef, value: &ak::Utf16String) {
     let value = BorrowedString::of(value);
     // SAFETY: The list lives for the call.
     unsafe { with_rooted_node_list(|list| string_replace_all(main_thread, output, value, list)) };
@@ -100,7 +101,7 @@ pub(crate) fn default_value(main_thread: &MainThread<'_>, output: NodeRef) -> ak
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-defaultvalue
-pub(crate) fn set_default_value(main_thread: &mut MainThread<'_>, output: NodeRef, value: &ak::Utf16String) {
+pub(crate) fn set_default_value(main_thread: &mut MayRunScript<'_>, output: NodeRef, value: &ak::Utf16String) {
     // 1. If this's default value override is null, then string replace all with the given value within this and return.
     if default_value_override(output).is_none() {
         string_replace_all_within(main_thread, output, value);
@@ -118,7 +119,7 @@ pub(crate) fn value(main_thread: &MainThread<'_>, output: NodeRef) -> ak::Utf16S
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-value
-pub(crate) fn set_value(main_thread: &mut MainThread<'_>, output: NodeRef, value: &ak::Utf16String) {
+pub(crate) fn set_value(main_thread: &mut MayRunScript<'_>, output: NodeRef, value: &ak::Utf16String) {
     // 1. Set this's default value override to its default value.
     let default_value = default_value(main_thread, output);
     set_default_value_override(output, Some(default_value));
@@ -128,7 +129,7 @@ pub(crate) fn set_value(main_thread: &mut MainThread<'_>, output: NodeRef, value
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-output-element:concept-form-reset-control
-pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, output: NodeRef) {
+pub(crate) fn reset_algorithm(main_thread: &mut MayRunScript<'_>, output: NodeRef) {
     // 1. String replace all with this element's default value within this element.
     let default_value = default_value(main_thread, output);
     string_replace_all_within(main_thread, output, &default_value);
@@ -138,7 +139,7 @@ pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, output: NodeRef)
 }
 
 /// https://w3c.github.io/webdriver/#dfn-clear-algorithm
-pub(crate) fn clear_algorithm(main_thread: &mut MainThread<'_>, output: NodeRef) {
+pub(crate) fn clear_algorithm(main_thread: &mut MayRunScript<'_>, output: NodeRef) {
     // The clear algorithm for output elements is set the element's value mode flag to default
     let default_value = default_value(main_thread, output);
     set_default_value_override(output, Some(default_value));
@@ -161,7 +162,7 @@ pub(crate) fn html_for(output: NodeRef) -> InterfaceObjectRef {
 
 /// The attribute change steps of an output element, which keep its DOMTokenList for the for attribute in step.
 pub(crate) fn attribute_change_steps(
-    _: &mut MainThread<'_>,
+    _: &mut MayRunScript<'_>,
     output: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,

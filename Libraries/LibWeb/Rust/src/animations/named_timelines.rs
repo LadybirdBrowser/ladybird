@@ -33,6 +33,7 @@ use crate::dom::tree_scoped_names::{is_tree_within, root_of_declaring_tree};
 use crate::dom::tree_version::dom_tree_version;
 use crate::html::offset_parent::flat_tree_parent_element;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -334,6 +335,7 @@ fn for_each_flat_tree_inclusive_descendant(node: NodeRef, callback: &mut impl Fn
 
 /// The timeline `element` defines that `reference` matches, which keeps its identity while its axis and inset change.
 fn timeline_for(
+    main_thread: &mut MayRunScript<'_>,
     state: &RefCell<NamedTimelines>,
     document: NonNull<c_void>,
     element: NodeRef,
@@ -366,7 +368,7 @@ fn timeline_for(
     {
         // An element may only define one timeline per name, which keeps its identity while its axis and inset change.
         if timeline.set_axis_and_inset(axis, is_view.then_some(view_inset)) {
-            update_current_time_from_layout(&timeline, false, roots);
+            update_current_time_from_layout(main_thread, &timeline, false, roots);
         }
         return timeline;
     }
@@ -429,6 +431,7 @@ fn refreshed_state(
 /// # Safety
 /// Must be called on the main thread, with a live owner.
 pub(crate) unsafe fn target_timeline(
+    main_thread: &mut MayRunScript<'_>,
     owner: OwningElement,
     name: &RetainedUtf16FlyString,
     declarations_generation: u64,
@@ -437,10 +440,8 @@ pub(crate) unsafe fn target_timeline(
     if name.raw() == 0 {
         return None;
     }
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
     let document = super::ffi::element_node_document(owner.element);
-    let state = refreshed_state(&main_thread, document, declarations_generation, true)?;
+    let state = refreshed_state(main_thread, document, declarations_generation, true)?;
     // SAFETY: The document is a live node.
     let document_node = unsafe { NodeRef::from_cell_unchecked(document.cast()) };
     // SAFETY: The owner of an animation is a live element.
@@ -464,11 +465,11 @@ pub(crate) unsafe fn target_timeline(
         }
     } else {
         let property = property_id::ANIMATION_TIMELINE;
-        target_in_scope_of(root_of_declaring_tree(&main_thread, None, owning_element, property))
+        target_in_scope_of(root_of_declaring_tree(main_thread, None, owning_element, property))
     };
     match target {
         TargetTimeline::DeclaredBy(element, reference) => {
-            Some(timeline_for(&state, document, element, reference, roots))
+            Some(timeline_for(main_thread, &state, document, element, reference, roots))
         }
         TargetTimeline::InactiveScopedBy(element) => Some(inactive_timeline_for(&state, document, element, name)),
         TargetTimeline::None => None,

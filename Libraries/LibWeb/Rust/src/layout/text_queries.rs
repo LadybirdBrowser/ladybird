@@ -539,6 +539,7 @@ fn fold_quotation_mark(unit: u16) -> u16 {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn unicode_layout_text_searcher_create(needle: *const u16, length: usize, case_sensitive: bool) -> *mut c_void;
     fn unicode_layout_text_searcher_has_search_keys(searcher: *mut c_void) -> bool;
     fn unicode_layout_text_is_searchable_without_collator(text: *const u16, length: usize) -> bool;

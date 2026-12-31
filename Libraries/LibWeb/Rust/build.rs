@@ -499,6 +499,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "LibWebCommon/HTML/WindowType.h".to_string(),
         "LibWebCommon/Page/AsyncScrollNodeStableID.h".to_string(),
     ];
+    dom_config.includes.push("LibWeb/ScriptHook.h".to_string());
     dom_config.export.include = vec![
         "NodeCore".to_string(),
         "SelectPickerItem".to_string(),
@@ -1544,6 +1545,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     }
     // A shape element whose geometry the DOM measures crosses as the cell C++ allocates it.
     layout_config.includes.push("LibGC/Ptr.h".to_string());
+    layout_config.includes.push("LibWeb/ScriptHook.h".to_string());
     layout_config.export.exclude.push("NodeRef".to_string());
     layout_config
         .export

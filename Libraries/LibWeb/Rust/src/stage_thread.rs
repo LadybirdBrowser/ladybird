@@ -37,6 +37,7 @@ use std::time::{Duration, Instant};
 #[cfg(feature = "thread-sanitizer")]
 pub(crate) mod tsan {
     unsafe extern "C" {
+        // None of these runs script, or updates style or layout.
         // NB: The TSan runtime only uses the address as a synchronization key, and never reads or writes through it.
         safe fn __tsan_acquire(address: *mut std::ffi::c_void);
         safe fn __tsan_release(address: *mut std::ffi::c_void);
@@ -109,6 +110,7 @@ pub(crate) fn run_thread_setup() {
     libgc_api::forbid_heap_access_on_this_thread();
 }
 
+/// It runs no script, and updates no style or layout. It is called on another thread than the main one.
 static FLIGHT_FINISHED: OnceLock<extern "C" fn()> = OnceLock::new();
 
 /// Makes a stage thread call `finished` each time a job submitted to it finishes, on that thread, so that the thread
@@ -411,6 +413,8 @@ fn in_handed_order(last: NonNull<JobHeader>) -> NonNull<JobHeader> {
 }
 
 /// What a stage thread knows of a job handed to it: how to run it, which the job's kind says.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 struct JobHeader {
     /// Runs the job this header heads, and tells whoever takes its answer that it is done, after it has noted on the
     /// thread's shared state that it ran.

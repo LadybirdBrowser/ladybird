@@ -9,6 +9,7 @@
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::ScriptHook;
 use std::collections::{HashMap, VecDeque};
 
 use libfetch_rust::infrastructure::http::request::Mode;
@@ -37,7 +38,7 @@ use crate::html::fetch_client::FetchClient;
 use crate::html::fetching::create_a_potential_cors_request;
 
 pub(crate) const HOOKS: ResourceDocumentHooks = ResourceDocumentHooks {
-    fetch: fetch_for_use_element,
+    fetch: ScriptHook::new(fetch_for_use_element),
     stop_waiting,
 };
 

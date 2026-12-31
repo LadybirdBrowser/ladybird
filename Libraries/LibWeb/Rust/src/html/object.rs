@@ -35,7 +35,7 @@ use super::navigable_container::{
 use super::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::element_facts::{ELEMENT_FACTS_BOX_KIND, record_element_facts};
-use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::may_run_script_and_node;
 use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
 use crate::dom::document::is_fully_active;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
@@ -50,6 +50,8 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::html::image_hooks::ImageElementFetchEnd;
 use crate::painting::host::FfiNaturalSize;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 use crate::stage::{MainThread, OnMainThread};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -160,7 +162,7 @@ pub(crate) fn document_activity_changed(main_thread: &mut MainThread<'_>, object
     queue_element_task_to_run_object_representation_steps(main_thread, object);
 }
 
-pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, object: NodeRef, old_document: NodeRef) {
+pub(crate) fn adopting_steps(tree: &mut TreeChange<'_, '_>, object: NodeRef, old_document: NodeRef) {
     let core = object_core(&object);
     for delayers in [
         &core.load_event_delayers_for_representation_tasks,
@@ -173,11 +175,11 @@ pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, object: NodeRef, 
         delayers.replace(new_delayers);
     }
 
-    document_followers::adopting_steps(main_thread, object, old_document);
+    document_followers::adopting_steps(tree, object, old_document);
 }
 
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     object: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -210,13 +212,13 @@ pub(crate) fn attribute_change_steps(
 }
 
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     object: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     _old_ancestor: NodeRef,
     _old_root: NodeRef,
 ) {
-    destroy_the_child_navigable(main_thread, object);
+    tree.owe(destroy_the_child_navigable, object);
 }
 
 pub(crate) fn box_kind(element: Element<'_>) -> ElementBoxKind {
@@ -303,7 +305,7 @@ fn representation_task_started_or_discarded(core: &ObjectCore, task_number: u64)
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element:queue-an-element-task
-fn run_object_representation_steps(main_thread: &mut MainThread<'_>, object: NodeRef) {
+fn run_object_representation_steps(main_thread: &mut MayRunScript<'_>, object: NodeRef) {
     // FIXME: 1. If the user has indicated a preference that this object element's fallback content be shown instead of
     //           the element's usual behavior, then jump to the step below labeled fallback.
 
@@ -397,7 +399,7 @@ pub(super) fn fetch_stopped(object: NodeRef, fetch_id: u64) {
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element:concept-event-fire-2
 pub fn resource_did_fail(cx: impl OnMainThread, object: &NodeCell, fetch_id: u64) {
-    let (mut main_thread, object) = main_thread_and_node(cx, object);
+    let (mut main_thread, object) = may_run_script_and_node(cx, object);
     if !take_pending_fetch(object, fetch_id) {
         return;
     }
@@ -420,7 +422,7 @@ pub fn resource_did_load(
     content_type: Option<MimeType>,
     data: &[u8],
 ) {
-    let (mut main_thread, object) = main_thread_and_node(cx, object);
+    let (mut main_thread, object) = may_run_script_and_node(cx, object);
     if !take_pending_fetch(object, fetch_id) {
         return;
     }
@@ -522,7 +524,7 @@ fn determine_the_resource_type(
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element:xml-mime-type-2
 fn run_object_representation_handler_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     object: NodeRef,
     response_url: Option<&Url>,
     resource_type: &MimeType,
@@ -612,7 +614,7 @@ fn run_object_representation_handler_steps(
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element:the-object-element-15
 fn run_object_representation_completed_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     object: NodeRef,
     representation: Representation,
 ) {
@@ -638,7 +640,7 @@ fn run_object_representation_completed_steps(
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element:the-object-element-18
-fn run_object_representation_fallback_steps(main_thread: &mut MainThread<'_>, object: NodeRef) {
+fn run_object_representation_fallback_steps(main_thread: &mut MayRunScript<'_>, object: NodeRef) {
     // 4. Fallback: The object element represents the element's children. This is the element's fallback content.
     //    Destroy a child navigable given the element.
     destroy_the_child_navigable(main_thread, object);
@@ -652,7 +654,7 @@ fn run_object_representation_fallback_steps(main_thread: &mut MainThread<'_>, ob
     update_layout_and_child_objects(main_thread, object, representation);
 }
 
-fn load_image(main_thread: &mut MainThread<'_>, object: NodeRef) {
+fn load_image(main_thread: &mut MayRunScript<'_>, object: NodeRef) {
     // FIXME: This currently reloads the image instead of reusing the resource we've already downloaded.
     let data = data_attribute(main_thread, object).unwrap_or_default();
     let Some(url) = object.document_object().encoding_parse_url(data.as_units()) else {
@@ -672,7 +674,7 @@ fn load_image(main_thread: &mut MainThread<'_>, object: NodeRef) {
     fetch_image(main_thread, object, request, 0);
 }
 
-pub(crate) fn image_fetch_ended(main_thread: &mut MainThread<'_>, object: NodeRef, fetch_end: ImageElementFetchEnd) {
+pub(crate) fn image_fetch_ended(main_thread: &mut MayRunScript<'_>, object: NodeRef, fetch_end: ImageElementFetchEnd) {
     let core = object_core(&object);
     match fetch_end {
         ImageElementFetchEnd::Loaded => {

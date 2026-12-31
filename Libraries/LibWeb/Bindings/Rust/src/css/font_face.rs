@@ -451,6 +451,13 @@ impl FontFace {
         }
     }
 
+    /// See [`FontComputer::flush_deferred_style_change_event`].
+    fn flush_deferred_style_change_event(&self, vm: &Vm) {
+        if let Some(font_computer) = self.font_computer(vm) {
+            font_computer.flush_deferred_style_change_event(vm);
+        }
+    }
+
     fn invalidate_font_display(&self, vm: &Vm) {
         if let Some(font_computer) = self.font_computer(vm) {
             font_computer.did_load_font(vm, &self.family_name());
@@ -531,6 +538,7 @@ impl FontFace {
         }
         if self.font_download_timer.borrow().is_none() {
             let timer = CppTimer::create_restartable(self.this(), |vm, font_face| {
+                font_face.flush_deferred_style_change_event(vm);
                 font_face.update_font_display_period(vm);
             });
             *self.font_download_timer.borrow_mut(vm) = Some(timer);
@@ -705,6 +713,7 @@ impl FontFace {
             TaskSource::FontLoading,
             (self.this(), succeeded),
             |vm, (font_face, succeeded)| {
+                font_face.flush_deferred_style_change_event(vm);
                 with_temporary_execution_context_and_callbacks(font_face.realm(), || {
                     // 1. If the attempt to load fails, reject font face’s [[FontStatusPromise]] with a DOMException
                     //    whose name is "NetworkError" and set font face’s status attribute to "error".
@@ -741,6 +750,7 @@ impl FontFace {
             TaskSource::FontLoading,
             (self.this(), error_message),
             |vm, (font_face, error_message)| {
+                font_face.flush_deferred_style_change_event(vm);
                 with_temporary_execution_context_and_callbacks(font_face.realm(), || {
                     // 1. If the load was successful, font face now represents the parsed font;
                     //    fulfill font face’s [[FontStatusPromise]] with font face, and set its status attribute to
@@ -911,6 +921,7 @@ impl FontFace {
             set_font_face_rule_descriptor(cx, sheet, &rule, descriptor, &value);
             handle_descriptor_change(vm, sheet, &rule, false, descriptor.affects_font_matching());
         }
+        self.flush_deferred_style_change_event(vm);
 
         let registered_font_computer = || {
             self.should_be_registered_with_font_computer()

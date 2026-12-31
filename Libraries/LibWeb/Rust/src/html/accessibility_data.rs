@@ -371,6 +371,8 @@ pub struct AccessibilityNodeFields<'a> {
 }
 
 /// The C++ list that nodes are handed over to.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub(crate) struct NodeDataList {
     list: *mut c_void,
     append: unsafe extern "C" fn(list: *mut c_void, node: &AccessibilityNodeFields<'_>),
