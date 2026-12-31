@@ -7,11 +7,11 @@
 use super::*;
 
 use crate::css::css_enums::{content_visibility, white_space_collapse};
+use crate::css::selector::PseudoElementType;
 use crate::css::style::RecordDemand;
 use crate::css::style::RetainedState;
 use crate::css::style::bridge::{
-    ElementBoxKind, FfiDemandedPseudoElement, PseudoElementRecordDemand, answer_record_demand, element_adjustment_fact,
-    element_construction_fact,
+    ElementBoxKind, PseudoElementRecordDemand, answer_record_demand, element_adjustment_fact, element_construction_fact,
 };
 use crate::css::style::index::StyleAtomID;
 use crate::css::style::layout_style::{AnonymousStyleKind, AnonymousStyleOverrides, DerivedStyleRecord, LayoutStyle};
@@ -1046,7 +1046,7 @@ fn stamp_nested_list_marker_row(
             .or_else(|| {
                 let demand = RecordDemand::PseudoElement(
                     PseudoElementRecordDemand::ReadOnly,
-                    FfiDemandedPseudoElement::Marker,
+                    PseudoElementType::Marker,
                     StyleAtomID::NONE,
                 );
                 let record = answer_record_demand(engine, generator, demand).record.style_record;

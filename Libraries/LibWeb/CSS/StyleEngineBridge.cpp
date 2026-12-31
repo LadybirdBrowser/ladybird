@@ -19,8 +19,6 @@
 
 namespace Web::CSS {
 
-static_assert(StyleEngineFFI::FIRST_ELEMENT_REFERENCE_PSEUDO_ELEMENT_KIND == to_underlying(first_element_reference_pseudo_element));
-static_assert(StyleEngineFFI::LAST_ELEMENT_REFERENCE_PSEUDO_ELEMENT_KIND == to_underlying(last_element_reference_pseudo_element));
 static_assert(!IsMoveConstructible<StyleEngine>);
 // NB: The engine reads the nodes a GC::Ref<DOM::Node> names as the pointers they hold.
 static_assert(sizeof(GC::Ref<DOM::Node>) == sizeof(DOM::Node*));
@@ -58,22 +56,6 @@ Vector<StyleNodeID> StyleEngine::take_elements_awaiting_preparation_for_style_co
     });
     return nodes;
 }
-
-#define ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(name) \
-    static_assert(to_underlying(StyleEngineFFI::FfiDemandedPseudoElement::name) == to_underlying(PseudoElement::name));
-ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(After)
-ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(SearchText)
-ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(SearchTextCurrent)
-ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(SpellingError)
-ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(ViewTransition)
-ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(WebkitColorSwatchWrapper)
-ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(WebkitSearchCancelButton)
-ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(ColorSwatch)
-ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(DetailsContent)
-ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(SliderTrack)
-ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(ViewTransitionGroup)
-ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(ViewTransitionOld)
-#undef ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND
 
 bool StyleEngine::has_starting_style_rules()
 {
@@ -128,7 +110,5 @@ bool StyleEngine::has_pending_transaction(Layout::BegunRead const& read) const
 {
     return StyleEngineFFI::rust_css_has_pending_style_transaction(&m_style_computer->document(), &read);
 }
-
-static_assert(to_underlying(PseudoElement::KnownPseudoElementCount) <= 64);
 
 }

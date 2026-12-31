@@ -85,11 +85,6 @@ pub extern "C" fn layout_row_kind(host: &DocumentHost, id: NodeSlotId) -> NodeKi
         .map_or(NodeKind::Unset, |facts| facts.kind)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_generated_for(host: &DocumentHost, id: NodeSlotId) -> u8 {
-    identities(host, node_read()).generated_for(id)
-}
-
 /// The style node of the row, or 0 for a row that is gone or carries none.
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_row_style_node(host: &DocumentHost, id: NodeSlotId) -> u32 {

@@ -66,18 +66,13 @@ enum class PseudoElement : {pseudo_element_underlying_type} {{
         for name in category:
             out.write(f"    {title_casify(name)},\n")
 
-    out.write(f"""
+    out.write("""
     KnownPseudoElementCount,
 
     UnknownWebKit,
-}};
+};
 
-constexpr PseudoElement first_synthetic_pseudo_element = PseudoElement::{title_casify(synthetic_pseudo_elements[0])};
-constexpr PseudoElement last_synthetic_pseudo_element = PseudoElement::{title_casify(synthetic_pseudo_elements[-1])};
-constexpr PseudoElement first_element_reference_pseudo_element = PseudoElement::{title_casify(element_reference_pseudo_elements[0])};
-constexpr PseudoElement last_element_reference_pseudo_element = PseudoElement::{title_casify(element_reference_pseudo_elements[-1])};
-
-}}
+}
 """)
 
 
@@ -92,9 +87,6 @@ def write_header_file(out: TextIO) -> None:
 namespace Web::CSS {
 
 WEB_API StringView pseudo_element_name(PseudoElement);
-
-inline bool is_synthetic_pseudo_element(PseudoElement pseudo_element) { return pseudo_element >= first_synthetic_pseudo_element && pseudo_element <= last_synthetic_pseudo_element; }
-inline bool is_element_reference_pseudo_element(PseudoElement pseudo_element) { return pseudo_element >= first_element_reference_pseudo_element && pseudo_element <= last_element_reference_pseudo_element; }
 
 }
 """)

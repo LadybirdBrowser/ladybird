@@ -7,7 +7,7 @@
 //! The computed style of an element, or of one of its pseudo-elements, as the CSSOM and the CSS Typed OM read it.
 //! https://drafts.csswg.org/cssom/#resolved-values
 
-use super::bridge::{FfiDemandedPseudoElement, PseudoElementRecordDemand, host_record_identity, retain_host_record};
+use super::bridge::{PseudoElementRecordDemand, demanded_pseudo_element, host_record_identity, retain_host_record};
 use super::computed::{IN_DISPLAY_NONE_SUBTREE, ViewLonghands};
 use super::document_style::{begin_style_stabilization_epoch, end_style_stabilization_epoch};
 use super::engine_calls::answer_pseudo_element_record_demand;
@@ -236,8 +236,8 @@ fn install_engine_pseudo_element_style(
 ) {
     let target = AbstractElement::of_pseudo_element(element, pseudo_element);
     let demand = PseudoElementRecordDemand::CssomRead;
-    let demanded = FfiDemandedPseudoElement::from_raw(u32::from(pseudo_element))
-        .expect("a synthetic pseudo-element is one that a demand reads");
+    let demanded =
+        demanded_pseudo_element(pseudo_element).expect("a synthetic pseudo-element is one that a demand reads");
     let Some(node) = element.style_node_id() else {
         return;
     };
@@ -840,13 +840,13 @@ impl ComputedStyleDeclarations {
         // A pseudo-element without a box has no durable style: a synthetic one without matching rules, one no element in
         // the shadow tree backs, or a named view transition one. The style engine derives the one it would have for this
         // read alone; a read it answers with none has no value.
-        let pseudo_element = u32::from(owner.pseudo_element?);
+        let pseudo_element = owner.pseudo_element?;
         let host = host_of(main_thread, owner.element)?;
         let name_argument = self.name_argument.as_ref().map_or(StyleAtomID(0), |name| {
             // SAFETY: The string is live.
             unsafe { super::host_atoms::intern(host, name.raw_identity()) }
         });
-        let record = FfiDemandedPseudoElement::from_raw(pseudo_element).and_then(|pseudo_element| {
+        let record = demanded_pseudo_element(pseudo_element).and_then(|pseudo_element| {
             let answer = answer_pseudo_element_record_demand(
                 host,
                 host.begun_read_of_script_call(forced_read()),

@@ -11,8 +11,8 @@
 use super::arrivals::queue_change_of_document;
 use super::boundary::StyleChange;
 use super::bridge::{
-    AnimationOverlayPublication, AnimationOverlayPublicationInput, ElementRecordDemand, FfiDemandedPseudoElement,
-    PseudoElementRecordDemand, animation_working_set_changes_installed_style, host_record_identity,
+    AnimationOverlayPublication, AnimationOverlayPublicationInput, ElementRecordDemand, PseudoElementRecordDemand,
+    animation_working_set_changes_installed_style, demanded_pseudo_element, host_record_identity,
     publish_sampled_animation_overlays_in_engine, retain_host_record,
 };
 use super::computed_style_read::{display_is_none, has_animated_overlay, is_in_display_none_subtree};
@@ -1428,7 +1428,7 @@ fn starting_style(
     let answer = match target.pseudo_element {
         // The engine holds the pseudo-element's starting style until its next read of the pseudo-element.
         Some(pseudo_element) => {
-            let demanded = FfiDemandedPseudoElement::from_raw(u32::from(pseudo_element))?;
+            let demanded = demanded_pseudo_element(pseudo_element)?;
             let demand = PseudoElementRecordDemand::StartingStyle;
             answer_pseudo_element_record_demand(host, read, node, demand, demanded, StyleAtomID(0))
         }

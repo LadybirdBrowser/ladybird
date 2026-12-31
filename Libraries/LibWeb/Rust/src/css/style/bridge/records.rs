@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::css::ffi_support::{ArcRef, OwnedArc};
+use crate::css::selector::pseudo_element_from_ffi;
 use crate::css::style::element_facts::box_type_adjustment_facts;
 use crate::css::style::pipeline::Record;
 use crate::css::style::presentational_hints::declared_hints;
@@ -106,72 +107,14 @@ pub enum PseudoElementRecordDemand {
     StartingStyle,
 }
 
-/// A pseudo-element a record demand may read: a synthetic one, which the engine settles beside its
-/// element, or, for a read-only read, one an element in the shadow tree backs or a named view
-/// transition one, which it computes from the element's rules for it. Each is numbered as its kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum FfiDemandedPseudoElement {
-    After = 0,
-    Backdrop = 1,
-    Before = 2,
-    FirstLetter = 3,
-    FirstLine = 4,
-    Marker = 5,
-    SearchText = 6,
-    SearchTextCurrent = 7,
-    Selection = 8,
-    SpellingError = 9,
-    ViewTransition = 10,
-    WebkitColorSwatchWrapper = 11,
-    WebkitSearchCancelButton = 12,
-    ColorSwatch = 13,
-    DetailsContent = 14,
-    FileSelectorButton = 15,
-    Placeholder = 16,
-    SliderFill = 17,
-    SliderThumb = 18,
-    SliderTrack = 19,
-    Highlight = 20,
-    ViewTransitionGroup = 23,
-    ViewTransitionImagePair = 24,
-    ViewTransitionNew = 25,
-    ViewTransitionOld = 26,
-}
-
-impl FfiDemandedPseudoElement {
-    const ALL: [Self; 25] = [
-        Self::After,
-        Self::Backdrop,
-        Self::Before,
-        Self::FirstLetter,
-        Self::FirstLine,
-        Self::Marker,
-        Self::SearchText,
-        Self::SearchTextCurrent,
-        Self::Selection,
-        Self::SpellingError,
-        Self::ViewTransition,
-        Self::WebkitColorSwatchWrapper,
-        Self::WebkitSearchCancelButton,
-        Self::ColorSwatch,
-        Self::DetailsContent,
-        Self::FileSelectorButton,
-        Self::Placeholder,
-        Self::SliderFill,
-        Self::SliderThumb,
-        Self::SliderTrack,
-        Self::Highlight,
-        Self::ViewTransitionGroup,
-        Self::ViewTransitionImagePair,
-        Self::ViewTransitionNew,
-        Self::ViewTransitionOld,
-    ];
-
-    /// The pseudo-element numbered `raw`, as the host passes it.
-    pub(crate) fn from_raw(raw: u32) -> Option<Self> {
-        Self::ALL.into_iter().find(|&value| value as u32 == raw)
-    }
+/// The pseudo-element numbered `raw`, if a record demand may read it: a synthetic one, which the engine settles beside its
+/// element, or, for a read-only read, one an element in the shadow tree backs, a highlight or a named view transition
+/// one, which it computes from the element's rules for it.
+pub(crate) fn demanded_pseudo_element(raw: u8) -> Option<PseudoElementType> {
+    let is_known = raw < PseudoElementType::UnknownWebKit as u8;
+    is_known
+        .then(|| pseudo_element_from_ffi(raw))
+        .filter(|pseudo_element| !matches!(pseudo_element, PseudoElementType::Part | PseudoElementType::Slotted))
 }
 
 /// The answer to a record demand: the record, or that the pseudo-element read generates no box

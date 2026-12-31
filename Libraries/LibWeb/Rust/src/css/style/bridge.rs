@@ -32,7 +32,7 @@ use std::ffi::c_void;
 use crate::abort_on_panic;
 use crate::css::custom_properties::CustomPropertyRegistry;
 use crate::css::host_shared::HostShared;
-use crate::css::selector::SelectorListRef;
+use crate::css::selector::{PseudoElementType, SelectorListRef};
 use crate::css::style_compute::FfiFontMetrics;
 use crate::css::style_value::RetainedStyleValueData;
 
@@ -548,8 +548,10 @@ pub struct FfiElementArrival {
     pub construction_facts: u32,
 }
 
-pub const FIRST_ELEMENT_REFERENCE_PSEUDO_ELEMENT_KIND: u8 = 11;
-pub const LAST_ELEMENT_REFERENCE_PSEUDO_ELEMENT_KIND: u8 = 19;
+pub(crate) const FIRST_ELEMENT_REFERENCE_PSEUDO_ELEMENT_KIND: u8 = PseudoElementType::FIRST_ELEMENT_REFERENCE as u8;
+pub(crate) const LAST_ELEMENT_REFERENCE_PSEUDO_ELEMENT_KIND: u8 = PseudoElementType::LAST_ELEMENT_REFERENCE as u8;
+// NB: Sets of pseudo-elements are the bits of a u64.
+const _: () = assert!(PseudoElementType::UnknownWebKit as u8 <= 64);
 
 /// The element facts the style computation's box-type transformation and element style
 /// adjustments read. C++ `ElementStyleAdjustmentFact` mirrors those it publishes, and
