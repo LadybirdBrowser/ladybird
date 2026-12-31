@@ -215,7 +215,7 @@ CookieJar::~CookieJar()
 }
 
 // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.8.3
-String CookieJar::get_cookie(URL::URL const& url, HTTP::Cookie::Source source, Optional<HTTP::Cookie::PartitionContext> const& context, HTTP::Cookie::SameSiteContext same_site_context)
+String CookieJar::get_cookie(URL::URL const& url, HTTP::Cookie::Source source, Optional<HTTP::Cookie::PartitionContext> const& context, HTTP::Cookie::SameSiteContext same_site_context, Optional<UnixDateTime>* earliest_expiry)
 {
     m_transient_storage.purge_expired_cookies();
 
@@ -224,7 +224,12 @@ String CookieJar::get_cookie(URL::URL const& url, HTTP::Cookie::Source source, O
     // 6. Serialize the cookie-list into a cookie-string by processing each cookie in the cookie-list in order:
     StringBuilder builder;
 
+    if (earliest_expiry)
+        earliest_expiry->clear();
     for (auto const& cookie : cookie_list) {
+        if (earliest_expiry && cookie.persistent)
+            *earliest_expiry = min(earliest_expiry->value_or(UnixDateTime::latest()), cookie.expiry_time);
+
         if (!builder.is_empty())
             builder.append("; "sv);
 

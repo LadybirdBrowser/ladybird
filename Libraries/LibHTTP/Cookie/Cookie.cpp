@@ -247,6 +247,7 @@ ErrorOr<void> IPC::encode(Encoder& encoder, HTTP::Cookie::VersionedCookie const&
 {
     TRY(encoder.encode(cookie.cookie_version));
     TRY(encoder.encode(cookie.cookie));
+    TRY(encoder.encode(cookie.earliest_expiry));
 
     return {};
 }
@@ -256,6 +257,7 @@ ErrorOr<HTTP::Cookie::VersionedCookie> IPC::decode(Decoder& decoder)
 {
     auto cookie_version = TRY(decoder.decode<Optional<Core::SharedVersion>>());
     auto cookie = TRY(decoder.decode<String>());
+    auto earliest_expiry = TRY(decoder.decode<Optional<UnixDateTime>>());
 
-    return HTTP::Cookie::VersionedCookie { cookie_version, move(cookie) };
+    return HTTP::Cookie::VersionedCookie { cookie_version, move(cookie), earliest_expiry };
 }

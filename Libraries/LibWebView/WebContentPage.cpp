@@ -5654,7 +5654,7 @@ Messages::WebContentClient::DidRequestCookieResponse WebContentPage::did_request
     }
 
     HTTP::Cookie::VersionedCookie cookie;
-    cookie.cookie = client().session().cookie_jar->get_cookie(url, source, partition_context, same_site_context);
+    cookie.cookie = client().session().cookie_jar->get_cookie(url, source, partition_context, same_site_context, &cookie.earliest_expiry);
     if (source != HTTP::Cookie::Source::Http)
         cookie.cookie_version = view().document_cookie_version(url);
     return cookie;

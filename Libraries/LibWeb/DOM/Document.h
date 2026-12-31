@@ -19,6 +19,7 @@
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/RefPtr.h>
+#include <AK/Time.h>
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <AK/Utf16View.h>
@@ -702,6 +703,7 @@ private:
 
     Core::SharedVersion m_cookie_version { Core::INVALID_SHARED_VERSION };
     Optional<Core::SharedVersionIndex> m_cookie_version_index;
+    Optional<UnixDateTime> m_cookie_expiry;
     Utf16String m_cookie;
 
     Vector<GC::Ref<GC::Cell>> m_web_extension_contexts;

@@ -906,15 +906,16 @@ void Document::completely_finish_loading()
 
 Utf16String Document::cookie_string()
 {
-    if (m_cookie_version_index.has_value()) {
-        if (m_cookie_version == page().client().page_did_request_document_cookie_version(*m_cookie_version_index))
-            return m_cookie;
-    }
+    if (m_cookie_version_index.has_value()
+        && m_cookie_version == page().client().page_did_request_document_cookie_version(*m_cookie_version_index)
+        && (!m_cookie_expiry.has_value() || UnixDateTime::now() <= *m_cookie_expiry))
+        return m_cookie;
 
-    auto [cookie_version, cookie] = page().client().page_did_request_cookie(relevant_settings_object().id(), url(), HTTP::Cookie::Source::NonHttp);
+    auto [cookie_version, cookie, earliest_expiry] = page().client().page_did_request_cookie(relevant_settings_object().id(), url(), HTTP::Cookie::Source::NonHttp);
 
     if (cookie_version.has_value()) {
         m_cookie_version = *cookie_version;
+        m_cookie_expiry = earliest_expiry;
         m_cookie = Utf16String::from_utf8(cookie);
         return m_cookie;
     }

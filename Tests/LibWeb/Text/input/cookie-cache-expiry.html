@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const domain = location.hostname;
+        const auth = "auth." + domain;
+        const setURL = new URL(await server.createEcho("GET", "/set", {
+            status: 200,
+            headers: {
+                "Set-Cookie": "short=1; Path=/; Max-Age=2; Domain=" + domain,
+                "Access-Control-Allow-Origin": location.origin,
+                "Access-Control-Allow-Credentials": "true",
+                "Cache-Control": "no-store",
+            },
+        }));
+        setURL.hostname = "api." + domain;
+
+        const reader = new URL(await server.createEcho("GET", "/reader", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<script>
+                onmessage = event => {
+                    if (event.data === "prime") document.cookie = "long=1; Path=/; Max-Age=2592000";
+                    parent.postMessage(document.cookie.split("; ").sort().join(", ") || "none", "*");
+                };
+            <\/script>`,
+        }));
+        reader.hostname = auth;
+        const frame = document.createElement("iframe");
+        const ready = new Promise(resolve => frame.onload = resolve);
+        frame.src = reader;
+        document.body.append(frame);
+        await ready;
+        const read = command => new Promise(resolve => {
+            addEventListener("message", event => resolve(event.data), { once: true });
+            frame.contentWindow.postMessage(command, "*");
+        });
+        println("before: " + await read("read"));
+        await fetch(setURL, { credentials: "include" });
+        println("cached: " + await read("prime"));
+        let cookies;
+        const deadline = performance.now() + 5000;
+        do {
+            cookies = await read("read");
+            if (cookies === "long=1") break;
+            await animationFrame();
+        } while (performance.now() < deadline);
+        println("after expiry: " + cookies);
+    });
+</script>
