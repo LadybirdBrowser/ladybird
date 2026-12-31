@@ -1,0 +1,6 @@
+content-box stretch: 100
+content-box calc-size(stretch, size / 2): 50
+content-box calc-size(stretch, 20px): 20
+border-box stretch: 100
+border-box calc-size(stretch, size / 2): 50
+border-box calc-size(stretch, 20px): 20

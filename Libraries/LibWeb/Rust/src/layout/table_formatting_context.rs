@@ -1859,6 +1859,7 @@ impl<'pass> TableFormattingContext<'pass> {
     fn table_block_size_is_auto(&self) -> bool {
         let height = self.style(self.run.box_).height();
         height.is_auto()
+            || (height.is_stretch() && self.table_constraints.percentage_basis_block_size.is_none())
             || (height.contains_percentage()
                 && self.table_constraints.percentage_basis_block_size.is_none()
                 && !(self.node_facts(self.run.box_).document_in_quirks_mode()
@@ -2688,13 +2689,25 @@ impl<'pass> TableFormattingContext<'pass> {
         keyword_size: CssPixels,
         basis: CssPixels,
     ) -> CssPixels {
+        let used = &self.table_box_cells;
+        let collapsed = used.uses_collapsing_borders_model();
+        let edges = used.border_box_left(collapsed) + used.border_box_right(collapsed);
+        self.resolve_calc_size_of_keyword_with_edges(size, keyword_size, basis, edges)
+    }
+
+    /// As above, for the axis in which the borders and the padding of the table add up to `edges`.
+    fn resolve_calc_size_of_keyword_with_edges(
+        &self,
+        size: &ComputedSize,
+        keyword_size: CssPixels,
+        basis: CssPixels,
+        edges: CssPixels,
+    ) -> CssPixels {
         let Some(calc_size) = size.calc_size() else {
             return keyword_size;
         };
         let edges = if self.style(self.run.box_).box_sizing() == box_sizing::BORDER_BOX {
-            let used = &self.table_box_cells;
-            let collapsed = used.uses_collapsing_borders_model();
-            used.border_box_left(collapsed) + used.border_box_right(collapsed)
+            edges
         } else {
             CssPixels::default()
         };
@@ -3284,6 +3297,25 @@ impl<'pass> TableFormattingContext<'pass> {
         );
     }
 
+    /// The content block size with which the table's margin box fills its containing block, if that has a definite block
+    /// size.
+    /// https://drafts.csswg.org/css-sizing-3/#stretch-fit-sizing
+    fn stretch_fit_table_block_size(&self) -> Option<CssPixels> {
+        let basis = self.table_constraints.percentage_basis_block_size?;
+        // NB: The table wrapper box carries the margins.
+        let (margin_top, margin_bottom) = sizing_context::stretch_fit_block_margins(
+            &self.run.pass,
+            self.parent(self.run.box_),
+            self.table_constraints.inline_basis(),
+        );
+        let used = &self.table_box_cells;
+        let collapsed = used.uses_collapsing_borders_model();
+        let edges = used.border_box_top(collapsed) + used.border_box_bottom(collapsed);
+        let stretch_fit_size = (basis - margin_top - margin_bottom - edges).max(CssPixels::default());
+        let height = self.style(self.run.box_).height();
+        Some(self.resolve_calc_size_of_keyword_with_edges(height, stretch_fit_size, basis, edges))
+    }
+
     fn compute_table_block_size(&mut self, run: &FormattingContextRun<'pass>) {
         // First pass of row block-size calculation:
         for row_index in 0..self.rows.len() {
@@ -3465,8 +3497,11 @@ impl<'pass> TableFormattingContext<'pass> {
         // If the table has a `height` property other than auto, it is treated as a minimum block size for the
         // table grid, and will eventually be distributed to the rows if their collective minimum block size is smaller.
         // The table's `max-height` lowers that size, and its `min-height` raises it, as for the block size of any box.
-        let mut specified =
-            (!table_style.height().is_auto()).then(|| table_style.height().to_px(block_basis) - border_box_offsets);
+        let mut specified = if table_style.height().is_stretch() {
+            self.stretch_fit_table_block_size()
+        } else {
+            (!table_style.height().is_auto()).then(|| table_style.height().to_px(block_basis) - border_box_offsets)
+        };
         // https://drafts.csswg.org/css-sizing-4/#aspect-ratio
         // NB: An auto block size follows from the inline size through the preferred aspect ratio. Like a specified
         //     block size, it only gives the table grid a minimum block size.
