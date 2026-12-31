@@ -118,3 +118,21 @@ console.log(
         },
     })
 );
+
+// A missing or non-trailing second unit returns the lead surrogate itself.
+function point(string, index) {
+    return string.codePointAt(index);
+}
+jit.prepare(point);
+for (let i = 0; i < 10; ++i) point("abc", i % 3);
+jit.compile(point);
+
+// CHECK-FUNCTION: point
+// CHECK-PASS: graph building
+// CHECK: BranchIndexInBounds
+// CHECK: LoadStringCodeUnit
+// CHECK: BranchIndexInBounds
+// CHECK: LoadStringCodeUnit
+// CHECK-NOT: CallSlowPath
+
+console.log(point("\ud83d", 0), point("\ud83d!", 0), point("😀", 0), point("😀", 1), point("😀", 2));
