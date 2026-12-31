@@ -1717,29 +1717,32 @@ fn copy_with_replacement(
     let realm = vm.current_realm().expect("a builtin runs in a realm");
 
     // 13. Let A be ? ArrayCreate(𝔽(newLen)).
-    let array = Array::create(vm, realm, new_length, None)?;
     if new_length <= u64::from(value_storage::MAX_CAPACITY) && is_fully_backed_array(object, length) {
-        array.set_indexed_property_elements_to_undefined(new_length as u32);
-        // SAFETY: Only the fresh result is written. Copying cannot run code or collect.
-        unsafe {
+        // SAFETY: Only the elements of the new array are written.
+        let result = Array::create_with_elements(vm, realm, |defer_gc| unsafe {
             object.with_dense_elements(|source| {
-                array.change_indexed_dense_elements(|destination| {
-                    let (before, rest) = destination.split_at_mut(range.start as usize);
+                NewElements::dense_with(vm, defer_gc, new_length as usize, |destination| {
+                    let start = range.start as usize;
+                    let (before, rest) = destination.split_at_mut(start);
                     let (inserted, after) = rest.split_at_mut(items.len());
-                    before.copy_from_slice(&source[..range.start as usize]);
-                    after.copy_from_slice(&source[range.end as usize..]);
+                    let copy = |to: &mut [Value], from: &[Value]| {
+                        for (slot, &value) in to.iter_mut().zip(from) {
+                            *slot = read_through_hole(value);
+                        }
+                    };
+                    copy(before, &source[..start]);
                     for (slot, value) in inserted.iter_mut().zip(items) {
                         *slot = value;
                     }
-                    for value in destination {
-                        *value = read_through_hole(*value);
-                    }
-                });
-            });
-        }
-        return Ok(Value::from_object(array));
+                    copy(after, &source[range.end as usize..]);
+                    IndexedStorageKind::Packed
+                })
+            })
+        });
+        return Ok(Value::from_object(result));
     }
 
+    let array = Array::create(vm, realm, new_length, None)?;
     // NB: Only the retained ranges perform Get, in ascending index order.
     let get = |index| iterated_array_like_element(vm, &object, index);
     let values = (0..range.start)
