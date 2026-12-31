@@ -134,12 +134,10 @@ public:
 
     // The style the element or one of its pseudo-elements installed last, which reading asks nothing of the engine.
     [[nodiscard]] CSS::InstalledStyle const& installed_style(Optional<CSS::PseudoElement> = {}) const;
-    [[nodiscard]] CSS::StyleRecordID style_record_identity(Optional<CSS::PseudoElement> pseudo_element = {}) const { return installed_style(pseudo_element).record(); }
     // A stamp of the style of the element and its pseudo-elements, which a later read gives again exactly where neither
     // moved in between.
     u64 animation_style_generation() const;
     u64 animation_subtree_style_generation() const { return m_element_core.animation_subtree_style_generation; }
-    [[nodiscard]] bool has_style(Optional<CSS::PseudoElement> pseudo_element = {}) const { return !!style_record_identity(pseudo_element); }
     [[nodiscard]] CSS::ComputedValuesFFI::StyleRecordGroups const* style_record_groups(Optional<CSS::PseudoElement> pseudo_element = {}) const { return installed_style(pseudo_element).groups(); }
     template<typename StyleGroup>
     StyleGroup const* style_group(Optional<CSS::PseudoElement> pseudo_element = {}) const
@@ -186,7 +184,6 @@ public:
 
     HTML::TaskID queue_an_element_task(HTML::Task::Source, GC::Ref<GC::Function<void()>>, GC::Ptr<GC::Function<void()>> discard_steps = {});
 
-
     static bool rust_stays_at_scroll_origin(Node*);
 
     bool has_display_contents() const;
@@ -203,8 +200,6 @@ public:
     bool is_intersection_observation_target() const;
     // Whether an intersection observer was made with this element as its root.
     bool is_intersection_observer_root() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT); }
-
-    // Returns whether the offset changed.
 
     enum class Directionality {
         Ltr,

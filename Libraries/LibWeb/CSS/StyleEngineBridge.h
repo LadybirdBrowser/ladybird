@@ -22,7 +22,6 @@
 #include <LibGC/RootVector.h>
 #include <LibURL/URL.h>
 #include <LibWeb/CSS/StyleEngineIdentifiers.h>
-#include <LibWeb/CSS/StyleRecordID.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Layout/RenderDocument.h>

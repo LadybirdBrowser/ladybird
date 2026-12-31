@@ -5,7 +5,7 @@
  */
 
 use super::*;
-use crate::css::ffi_support::{ArcRef, OwnedArc};
+use crate::css::ffi_support::OwnedArc;
 use crate::css::selector::pseudo_element_from_ffi;
 use crate::css::style::element_facts::box_type_adjustment_facts;
 use crate::css::style::pipeline::Record;
@@ -24,13 +24,6 @@ pub(in crate::css::style) fn host_record(engine: &StyleEngine, style_record: u64
 
 /// The identity the engine names `record`, a record the host holds, by: that of the slot holding
 /// it, or of the sample it is, or zero for a record no slot holds any longer.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_identity(record: &Record) -> u64 {
-    host_record_identity(record)
-}
-
-/// The identity the engine names `record`, a record the host holds, by, as
-/// [`style_engine_record_identity`] answers it.
 pub(crate) fn host_record_identity(record: &Record) -> u64 {
     match record.sample_of_animations() {
         Some(sample) => sample.identity.raw(),
@@ -49,12 +42,6 @@ pub(crate) fn host_record_custom_property_environment(record: &Record) -> u64 {
         .custom_property_environment()
 }
 
-/// Takes one more reference to `record`, a style record a view named.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_retain(record: ArcRef<'_, Record>) {
-    let _ = std::sync::Arc::into_raw(record.to_arc());
-}
-
 /// A reference of the engine's own to `record`, a record the host holds, or none for null.
 ///
 /// # Safety
@@ -70,7 +57,7 @@ pub(crate) unsafe fn retain_host_record(
     })
 }
 
-/// Lets go of a reference taken with `style_engine_record_retain`.
+/// Lets go of the reference to `record` that an installed style held.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_record_release(record: OwnedArc<Record>) {
     drop(record);
@@ -107,9 +94,9 @@ pub enum PseudoElementRecordDemand {
     StartingStyle,
 }
 
-/// The pseudo-element numbered `raw`, if a record demand may read it: a synthetic one, which the engine settles beside its
-/// element, or, for a read-only read, one an element in the shadow tree backs, a highlight or a named view transition
-/// one, which it computes from the element's rules for it.
+/// The pseudo-element numbered `raw`, if a record demand may read it: a synthetic one, which the engine settles beside
+/// its element, or, for a read-only read, one an element in the shadow tree backs, a highlight or a named view
+/// transition one, which it computes from the element's rules for it.
 pub(crate) fn demanded_pseudo_element(raw: u8) -> Option<PseudoElementType> {
     let is_known = raw < PseudoElementType::UnknownWebKit as u8;
     is_known
