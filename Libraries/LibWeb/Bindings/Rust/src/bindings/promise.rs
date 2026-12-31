@@ -16,7 +16,7 @@ use std::rc::Rc;
 use libjs_rust::api::{
     Array, CellRoot, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must, NativeFunction, Object, Promise,
     PromiseCapability, PromiseState, PropertyKey, Realm, RejectionOperation, Trace, Value, Visitor, Vm, call,
-    new_promise_capability, safe_promise_resolve,
+    safe_promise_resolve,
 };
 use libweb_rust::dom::bindings::UniqueTaskSource;
 
@@ -132,11 +132,17 @@ pub(crate) unsafe fn promise_from_abi(promise: *mut c_void) -> WebIdlPromise {
 /// A new promise in the realm, https://webidl.spec.whatwg.org/#a-new-promise
 pub(crate) fn create_promise(vm: &Vm, realm: Gc<Realm>) -> WebIdlPromise {
     // 1. Let constructor be realm.[[Intrinsics]].[[%Promise%]].
-    let constructor = realm.intrinsics().promise_constructor(vm);
-
     // 2. Return ? NewPromiseCapability(constructor).
-    // NB: When called with %Promise%, NewPromiseCapability can't throw.
-    new_promise_capability(vm, Value::from_object(constructor)).must()
+    // NB: These are the steps of NewPromiseCapability for %Promise%, which can't throw. They run no script, so unlike
+    //     new_promise_capability(), this needs no running execution context.
+    let promise = Promise::create(vm, realm);
+    let resolving_functions = promise.create_resolving_functions_in_realm(vm, realm);
+    PromiseCapability::create(
+        vm,
+        promise.upcast(),
+        resolving_functions.resolve,
+        resolving_functions.reject,
+    )
 }
 
 /// A promise resolved with the value in the realm, https://webidl.spec.whatwg.org/#a-promise-resolved-with
