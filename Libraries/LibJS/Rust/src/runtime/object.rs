@@ -684,40 +684,14 @@ pub(crate) struct NewElements {
 }
 
 impl NewElements {
-    /// The values of `parts`, one part after the other, none of which is a hole.
+    /// Fill the storage of a new array and report whether it contains any holes.
     #[inline]
-    pub(crate) fn packed(vm: &Vm, _defer_gc: &DeferGc<'_>, parts: &[&[Value]]) -> Self {
-        debug_assert!(parts.iter().all(|part| !part.contains(&Value::EMPTY)));
-        let elements = Self::allocate(vm, parts.iter().map(|part| part.len()).sum());
-        if elements.count == 0 {
-            return elements;
-        }
-        let mut end = elements.values;
-        for part in parts {
-            // SAFETY: The new storage has room for all parts and is separate from them.
-            unsafe {
-                core::ptr::copy_nonoverlapping(part.as_ptr(), end, part.len());
-                end = end.add(part.len());
-            }
-        }
-        elements
-    }
-
-    /// The values of an iterator that runs no code, where the empty value is a hole.
-    #[inline]
-    pub(crate) fn from_values(vm: &Vm, _defer_gc: &DeferGc<'_>, values: impl ExactSizeIterator<Item = Value>) -> Self {
-        let mut elements = Self::allocate(vm, values.len());
-        for (index, value) in values.take(elements.count as usize).enumerate() {
-            if value.is_empty() {
-                elements.kind = IndexedStorageKind::Holey;
-            }
-            // SAFETY: The new storage has room for `count` values.
-            unsafe { elements.values.add(index).write(value) };
-        }
-        elements
-    }
-
-    fn allocate(vm: &Vm, count: usize) -> Self {
+    pub(crate) fn dense_with(
+        vm: &Vm,
+        _defer_gc: &DeferGc<'_>,
+        count: usize,
+        fill: impl FnOnce(&mut [Value]) -> IndexedStorageKind,
+    ) -> Self {
         let count = u32::try_from(count).expect("an array-like size fits in u32");
         if count == 0 {
             return Self {
@@ -726,11 +700,41 @@ impl NewElements {
                 kind: IndexedStorageKind::None,
             };
         }
-        Self {
-            values: value_storage::allocate(vm.heap(), count, Value::EMPTY),
-            count,
-            kind: IndexedStorageKind::Packed,
-        }
+        let values = value_storage::allocate(vm.heap(), count, Value::EMPTY);
+        // SAFETY: The new storage has room for count values, all initialized to the empty value.
+        let slots = unsafe { ak::slice_from_raw_parts_mut(values, count as usize) };
+        let kind = fill(slots);
+        assert!(matches!(kind, IndexedStorageKind::Packed | IndexedStorageKind::Holey));
+        debug_assert!(kind == IndexedStorageKind::Holey || !slots.contains(&Value::EMPTY));
+        Self { values, count, kind }
+    }
+
+    /// The values of `parts`, one part after the other, none of which is a hole.
+    #[inline]
+    pub(crate) fn packed(vm: &Vm, defer_gc: &DeferGc<'_>, parts: &[&[Value]]) -> Self {
+        Self::dense_with(vm, defer_gc, parts.iter().map(|part| part.len()).sum(), |mut values| {
+            for part in parts {
+                let (destination, rest) = values.split_at_mut(part.len());
+                destination.copy_from_slice(part);
+                values = rest;
+            }
+            IndexedStorageKind::Packed
+        })
+    }
+
+    /// The values of an iterator that runs no code, where the empty value is a hole.
+    #[inline]
+    pub(crate) fn from_values(vm: &Vm, defer_gc: &DeferGc<'_>, values: impl ExactSizeIterator<Item = Value>) -> Self {
+        Self::dense_with(vm, defer_gc, values.len(), |slots| {
+            let mut kind = IndexedStorageKind::Packed;
+            for (slot, value) in slots.iter_mut().zip(values) {
+                if value.is_empty() {
+                    kind = IndexedStorageKind::Holey;
+                }
+                *slot = value;
+            }
+            kind
+        })
     }
 }
 
