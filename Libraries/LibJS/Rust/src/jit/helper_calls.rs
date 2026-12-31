@@ -85,8 +85,8 @@ use crate::runtime::shared_array_buffer_prototype::shared_array_buffer_byte_leng
 use crate::runtime::string_constructor::StringConstructor;
 use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::string_prototype::{
-    PadPlacement, StringPrototype, TargetCase, is_string_well_formed_unicode, pad_string, transform_case_string,
-    trim_primitive_string,
+    PadPlacement, StringPrototype, TargetCase, is_string_well_formed_unicode, pad_string,
+    primitive_string_code_point_at, transform_case_string, trim_primitive_string,
 };
 use crate::runtime::symbol_constructor::SymbolConstructor;
 use crate::runtime::symbol_prototype::SymbolPrototype;
@@ -403,6 +403,7 @@ jit_intrinsics! {
         MathMin: native(math_object::MIN_FUNCTION);
         MathImul: native(math_object::IMUL_FUNCTION);
         StringCodeUnitAt: helper(string_code_unit_at);
+        StringCodePointAt: helper(string_code_point_at);
         StringFromWideCodeUnit: helper(string_from_wide_code_unit);
         StringPrototypeIndexOf: native(string_prototype::INDEX_OF_FUNCTION) helper(string_index_of);
         StringPrototypeToLowerCase: native(string_prototype::TO_LOWERCASE_FUNCTION) helper(string_to_lowercase);
@@ -1005,6 +1006,12 @@ extern "C" fn string_code_unit_at(_vm: &Vm, string_value: u64, index: i32) -> In
     let string = string(string_value).as_string();
     assert!((index as usize) < string.length_in_utf16_code_units());
     Int32Result(u64::from(string.code_unit_at(index as usize)))
+}
+
+#[jit_abi]
+extern "C" fn string_code_point_at(_vm: &Vm, string_value: u64, index: i32) -> Int32Result {
+    let string = string(string_value).as_string();
+    Int32Result(u64::from(primitive_string_code_point_at(&string, index as usize)))
 }
 
 /// `string.indexOf(search_string, position)`.

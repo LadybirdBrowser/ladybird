@@ -636,22 +636,13 @@ impl<'a> GraphBuilder<'a, '_> {
             }
             _ => self.int32_constant(0),
         };
-        if character == StringCharacter::CodePoint {
-            let result = self.string_code_point(slow_paths, string, index);
-            self.write(dst, result)?;
-            return Ok(Flow::Continue);
-        }
-        if character == StringCharacter::CodeUnit && (self.runtime.helper_calls.0)(Intrinsic::StringCodeUnitAt) != 0 {
-            let result = self.string_char_code_at(slow_paths, string, index);
+        if matches!(character, StringCharacter::CodeUnit | StringCharacter::CodePoint) {
+            let result = self.string_character_number(slow_paths, string, index, character);
             self.write(dst, result)?;
             return Ok(Flow::Continue);
         }
         let code_unit = self.string_code_unit(&mut slow_paths, string, index, Some(character));
-        let result = match character {
-            StringCharacter::CodeUnit => self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged)),
-            StringCharacter::String | StringCharacter::At => self.character_string(&mut slow_paths, code_unit),
-            StringCharacter::CodePoint => unreachable!("code points are built above"),
-        };
+        let result = self.character_string(&mut slow_paths, code_unit);
         self.finish(slow_paths, result, dst)
     }
 
@@ -758,72 +749,86 @@ impl<'a> GraphBuilder<'a, '_> {
         self.refine(condition, true, inputs)
     }
 
-    /// Branch to a helper for deferred strings after checking the index. Both paths
-    /// return an int32 and neither runs user code, so that a scan can stay in JIT
-    /// code even when its first read has to follow a rope or a repeated pattern.
-    fn string_char_code_at(&mut self, mut slow_paths: SlowPaths<'a>, string: NodeId, index: NodeId) -> NodeId {
+    /// The numeric result of charCodeAt or codePointAt. For a deferred
+    /// string the helper can follow its pieces at the checked index. Both
+    /// paths produce an int32 and neither runs user code.
+    fn string_character_number(
+        &mut self,
+        mut slow_paths: SlowPaths<'a>,
+        string: NodeId,
+        index: NodeId,
+        character: StringCharacter,
+    ) -> NodeId {
         let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[string], true);
         let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
         let length = self.int32_string_length(&mut slow_paths, address);
-        let index = self.string_index(&mut slow_paths, index, length, Some(StringCharacter::CodeUnit));
-        let (hot, cold) = self.branch_with_cold_side(BranchCondition::ResolvedString, &[address], true);
-
-        self.block = hot;
-        let readable = self.refine(BranchCondition::ResolvedString, true, &[address]);
+        let index = self.string_index(&mut slow_paths, index, length, Some(character));
+        let intrinsic = match character {
+            StringCharacter::CodeUnit => Intrinsic::StringCodeUnitAt,
+            StringCharacter::CodePoint => Intrinsic::StringCodePointAt,
+            _ => unreachable!("only numeric string reads"),
+        };
+        let condition = BranchCondition::ResolvedString;
+        let (readable, deferred) = if (self.runtime.helper_calls.0)(intrinsic) != 0 {
+            let (hot, cold) = self.branch_with_cold_side(condition, &[address], true);
+            self.block = hot;
+            (self.refine(condition, true, &[address]), Some(cold))
+        } else {
+            (
+                self.branch_to_slow_path(&mut slow_paths, condition, &[address], true),
+                None,
+            )
+        };
         let code_unit = self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32));
+        if character == StringCharacter::CodePoint {
+            self.return_surrogate_pair_if_present(&mut slow_paths, readable, code_unit, index, length);
+        }
         let result = self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged));
         self.end_hot_path(&mut slow_paths, &[result]);
 
-        self.block = cold;
-        let code_unit = self.emit(
-            Op::CallIntrinsic {
-                intrinsic: Intrinsic::StringCodeUnitAt,
-            },
-            &[string, index],
-            Some(Repr::Int32),
-        );
-        let result = self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged));
-        self.end_hot_path(&mut slow_paths, &[result]);
+        if let Some(deferred) = deferred {
+            self.block = deferred;
+            let number = self.emit(Op::CallIntrinsic { intrinsic }, &[string, index], Some(Repr::Int32));
+            let result = self.emit(Op::BoxInt32, &[number], Some(Repr::Tagged));
+            self.end_hot_path(&mut slow_paths, &[result]);
+        }
         self.join_hot_paths(slow_paths).expect("the instruction has a value")
     }
 
-    /// Compute the code point of a surrogate pair. All other in-bounds
-    /// cases, including unpaired lead surrogates, return the first unit.
-    fn string_code_point(&mut self, mut slow_paths: SlowPaths<'a>, string: NodeId, index: NodeId) -> NodeId {
+    /// Finish the path for a valid pair, continuing with the first code
+    /// unit alone on all other paths.
+    fn return_surrogate_pair_if_present(
+        &mut self,
+        slow_paths: &mut SlowPaths<'a>,
+        readable: NodeId,
+        code_unit: NodeId,
+        index: NodeId,
+        length: NodeId,
+    ) {
         const SURROGATE_MASK: i32 = 0xFC00;
         const LEAD_SURROGATE: i32 = 0xD800;
         const TRAIL_SURROGATE: i32 = 0xDC00;
         // NB: (lead - 0xD800) * 0x400 + (trail - 0xDC00) + 0x10000, with the constants folded.
         const PAIR_BIAS: i32 = 0x10000 - (LEAD_SURROGATE << 10) - TRAIL_SURROGATE;
 
-        let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[string], true);
-        let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
-        let readable = self.branch_to_slow_path(&mut slow_paths, BranchCondition::ResolvedString, &[address], true);
-        let length = self.int32_string_length(&mut slow_paths, address);
-        let index = self.string_index(&mut slow_paths, index, length, Some(StringCharacter::CodePoint));
-        let code_unit = self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32));
         let mask = self.int32_constant(SURROGATE_MASK);
         let lead_surrogate = self.int32_constant(LEAD_SURROGATE);
         let kind = self.int32_binary(BinaryOp::BitwiseAnd, code_unit, mask);
         self.branch_to_next_case(
-            &mut slow_paths,
+            slow_paths,
             BranchCondition::Int32(Comparison::StrictlyEquals),
             &[kind, lead_surrogate],
             true,
         );
         let one = self.int32_constant(1);
         let next_index = self.int32_binary(BinaryOp::Add, index, one);
-        let next_index = self.branch_to_next_case(
-            &mut slow_paths,
-            BranchCondition::IndexInBounds,
-            &[next_index, length],
-            true,
-        );
+        let next_index =
+            self.branch_to_next_case(slow_paths, BranchCondition::IndexInBounds, &[next_index, length], true);
         let trail = self.emit(Op::LoadStringCodeUnit, &[readable, next_index], Some(Repr::Int32));
         let trail_kind = self.int32_binary(BinaryOp::BitwiseAnd, trail, mask);
         let trail_surrogate = self.int32_constant(TRAIL_SURROGATE);
         self.branch_to_next_case(
-            &mut slow_paths,
+            slow_paths,
             BranchCondition::Int32(Comparison::StrictlyEquals),
             &[trail_kind, trail_surrogate],
             true,
@@ -834,13 +839,10 @@ impl<'a> GraphBuilder<'a, '_> {
         let bias = self.int32_constant(PAIR_BIAS);
         let code_point = self.int32_binary(BinaryOp::Add, pair, bias);
         let result = self.emit(Op::BoxInt32, &[code_point], Some(Repr::Tagged));
-        self.end_hot_path(&mut slow_paths, &[result]);
+        self.end_hot_path(slow_paths, &[result]);
 
-        let single = self.start_next_case(&mut slow_paths);
+        let single = self.start_next_case(slow_paths);
         assert!(single, "a code point can consist of a single code unit");
-        let result = self.emit(Op::BoxInt32, &[code_unit], Some(Repr::Tagged));
-        self.end_hot_path(&mut slow_paths, &[result]);
-        self.join_hot_paths(slow_paths).expect("the instruction has a value")
     }
 
     /// The code unit at `index`, a `Repr::Int32`, of the tagged `string`,
