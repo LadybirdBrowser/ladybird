@@ -6,14 +6,12 @@
  */
 
 use crate::audio::audio_converter::AudioConverter;
+use crate::decoders::audio_decoder_sequence::AudioDecoderSequence;
 use crate::decoders::ffi::FFmpegAudioConverter;
-use crate::decoders::registry::create_audio_decoder;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libmedia_rust::audio_block::AudioBlock;
 use libmedia_rust::audio_decoder::AudioDecoder;
-use libmedia_rust::codec_parameters::parsed_codec_for_coded_frame;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
-use libmedia_rust::decoder_selection::AudioDecoderSelection;
 use libmedia_rust::demuxer_registry::create_demuxer;
 use libmedia_rust::media_stream::MediaStream;
 use libmedia_rust::track_type::TrackType;
@@ -180,7 +178,7 @@ pub fn decode_entire_audio_stream(
     let track = track.unwrap();
     let mut demuxer_track_reader = demuxer.create_context_for_track(&track)?;
 
-    let mut decoder: Option<Box<dyn AudioDecoder>> = None;
+    let mut sequence = AudioDecoderSequence::new();
     let mut converter = libmedia_rust::decoder_try_alloc!(FFmpegAudioConverter::try_create());
 
     let mut data = DecodedAudioData::default();
@@ -197,32 +195,15 @@ pub fn decode_entire_audio_stream(
                 {
                     return Err(sample_error);
                 }
-                let Some(decoder) = &mut decoder else {
+                let Some(decoder) = &mut sequence.decoder else {
                     break;
                 };
                 decoder.signal_end_of_stream();
             }
             Ok(sample) => {
-                if decoder.is_none() {
-                    let Some(codec_initialization_data) = sample.new_codec_configuration() else {
-                        return Err(DecoderError::with_description(
-                            DecoderErrorCategory::Corrupted,
-                            "Coded frame starting a decode sequence carries no codec configuration",
-                        ));
-                    };
-                    decoder = Some(
-                        create_audio_decoder(
-                            &parsed_codec_for_coded_frame(&sample, track.parsed_codec()),
-                            &track.audio_data().sample_specification,
-                            codec_initialization_data,
-                            AudioDecoderSelection::default(),
-                        )?
-                        .decoder,
-                    );
-                }
                 // A frame the decoder cannot read costs only the audio it carried; the frames behind it still decode.
-                if let Err(error) = decoder.as_mut().unwrap().receive_coded_data(&sample)
-                    && error.category() != DecoderErrorCategory::Corrupted
+                if let Err(error) = sequence.receive_coded_frame(&track, &sample, |_, _| {})
+                    && (sequence.decoder.is_none() || error.category() != DecoderErrorCategory::Corrupted)
                 {
                     return Err(error);
                 }
@@ -231,7 +212,7 @@ pub fn decode_entire_audio_stream(
 
         loop {
             let block_result = retrieve_next_converted_block(
-                &mut **decoder.as_mut().unwrap(),
+                &mut **sequence.decoder.as_mut().unwrap(),
                 &mut converter,
                 &mut target_specification,
                 output_sample_rate,
@@ -240,6 +221,15 @@ pub fn decode_entire_audio_stream(
             if let Err(block_error) = block_result {
                 if block_error.category() == DecoderErrorCategory::NeedsMoreInput {
                     break;
+                }
+                if block_error.category() == DecoderErrorCategory::EndOfStream && sequence.is_draining() {
+                    converter.flush();
+                    if let Err(error) = sequence.replace_drained_decoder(&track, |_, _| {})
+                        && (sequence.decoder.is_none() || error.category() != DecoderErrorCategory::Corrupted)
+                    {
+                        return Err(error);
+                    }
+                    continue;
                 }
                 if block_error.category() == DecoderErrorCategory::EndOfStream || is_trailing_data(&data, &block_error)
                 {

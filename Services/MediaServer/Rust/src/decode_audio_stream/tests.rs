@@ -215,3 +215,16 @@ fn offline_sequencing_starts_at_zero_and_charges_silence_to_the_limit() {
         DecoderErrorCategory::Memory
     );
 }
+
+#[test]
+fn offline_decode_drains_opus_before_switching_to_vorbis() {
+    let _installed_decoders = install_audio_decoders_for_test();
+    let stream: Arc<dyn MediaStream> = load_test_file("Ogg/chained_opus_then_vorbis.ogg");
+    let decoded = decode_entire_audio_stream(&stream, Some(48000), usize::MAX).unwrap();
+    let samples = &decoded.channels[0];
+    const OPUS_FRAMES: usize = 48240;
+    const VORBIS_FRAMES: usize = 48000;
+    assert_eq!(samples.len(), OPUS_FRAMES + VORBIS_FRAMES);
+    assert!(samples[..OPUS_FRAMES].iter().any(|sample| sample.abs() > 0.01));
+    assert!(samples[OPUS_FRAMES..].iter().any(|sample| sample.abs() > 0.01));
+}

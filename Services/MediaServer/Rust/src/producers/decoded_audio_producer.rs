@@ -6,20 +6,15 @@
  */
 
 use crate::audio::audio_converter::AudioConverter;
+use crate::decoders::audio_decoder_sequence::AudioDecoderSequence;
 use crate::decoders::ffi::FFmpegAudioConverter;
-use crate::decoders::registry::create_audio_decoder;
 use ak::error::ErrorOr;
 use ak::time::{Duration, MonotonicTime};
 use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::event_loop_handle::EventLoopHandle;
 use libmedia_rust::audio_block::AudioBlock;
-use libmedia_rust::audio_decoder::AudioDecoder;
-use libmedia_rust::audio_decoder_registry::CreatedAudioDecoder;
-use libmedia_rust::codec_id::CodecID;
-use libmedia_rust::codec_parameters::{ParsedCodec, parsed_codec_for_coded_frame};
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, is_stream_control_flow};
-use libmedia_rust::decoder_selection::AudioDecoderSelection;
 use libmedia_rust::demuxer::{Demuxer, DemuxerSeekOptions, DemuxerTrackControl, DemuxerTrackReader};
 use libmedia_rust::media_pipeline_node::MediaPipelineNode;
 use libmedia_rust::media_stream::ReadBlocked;
@@ -81,18 +76,10 @@ struct State {
 
 struct DecodeThreadState {
     demuxer_track_reader: Box<dyn DemuxerTrackReader>,
-    decoder_codec_id: CodecID,
-    // As described by the latest frame received that carries a codec configuration.
-    codec: ParsedCodec,
-    decoder_selection: AudioDecoderSelection,
-    decoder_that_failed_due_to_missing_features: AudioDecoderSelection,
-    frame_awaiting_decoder_replacement: Option<CodedFrame>,
-    // Created ahead of the drain, when the frame awaiting it is already known to suit another decoder.
-    replacement_decoder: Option<CreatedAudioDecoder>,
+    sequence: AudioDecoderSequence,
     // Lets the guarded copy be updated only when the format changes.
     last_decoded_sample_specification: Option<SampleSpecification>,
     decoder_is_draining_before_unavailable_data: bool,
-    decoder: Option<Box<dyn AudioDecoder>>,
     seek_reason: SeekReason,
 }
 
@@ -168,15 +155,9 @@ impl DecodedAudioProducer {
 
         let mut decode_thread = DecodeThreadState {
             demuxer_track_reader,
-            decoder_codec_id: CodecID::Unknown,
-            codec: ParsedCodec::new(CodecID::Unknown),
-            decoder_selection: AudioDecoderSelection::default(),
-            decoder_that_failed_due_to_missing_features: AudioDecoderSelection::default(),
-            frame_awaiting_decoder_replacement: None,
-            replacement_decoder: None,
+            sequence: AudioDecoderSequence::new(),
             last_decoded_sample_specification: None,
             decoder_is_draining_before_unavailable_data: false,
-            decoder: None,
             seek_reason: SeekReason::Normal,
         };
         let thread = std::thread::Builder::new()
@@ -434,97 +415,14 @@ impl ThreadData {
         (state, WaitResult::ExitDecodeLoop)
     }
 
-    fn replace_decoder_once_drained(
-        decode_thread: &mut DecodeThreadState,
-        frame: &CodedFrame,
-        replacement: Option<CreatedAudioDecoder>,
-    ) {
-        decode_thread.frame_awaiting_decoder_replacement = Some(frame.clone());
-        decode_thread.replacement_decoder = replacement;
-        decode_thread.decoder.as_mut().unwrap().signal_end_of_stream();
-    }
-
-    fn receive_into_decoder(&self, decode_thread: &mut DecodeThreadState, frame: &CodedFrame) -> DecoderErrorOr<()> {
-        let receive_result = decode_thread.decoder.as_mut().unwrap().receive_coded_data(frame);
-
-        if let Err(error) = &receive_result
-            && error.category() == DecoderErrorCategory::NotImplemented
-        {
-            self.record_decoder_fallback(decode_thread, error);
-            decode_thread.decoder_that_failed_due_to_missing_features = decode_thread.decoder_selection;
-            Self::replace_decoder_once_drained(decode_thread, frame, None);
-            return Ok(());
-        }
-
-        if let Err(error) = &receive_result
-            && error.category() == DecoderErrorCategory::EndOfStream
-        {
-            ak::dbgln!(
-                "DecodedAudioProducer: Decoder refused a frame at {} after reaching EOS",
-                frame.presentation_timestamp()
-            );
-            return Ok(());
-        }
-
-        receive_result
-    }
-
-    fn create_decoder_for_frame(
-        &self,
-        decode_thread: &DecodeThreadState,
-        frame: &CodedFrame,
-        after: AudioDecoderSelection,
-    ) -> DecoderErrorOr<CreatedAudioDecoder> {
-        let Some(codec_initialization_data) = frame.new_codec_configuration() else {
-            return Err(DecoderError::with_description(
-                DecoderErrorCategory::Corrupted,
-                "Coded frame starting a decode sequence carries no codec configuration",
-            ));
-        };
-        create_audio_decoder(
-            &decode_thread.codec,
-            &self.track.audio_data().sample_specification,
-            codec_initialization_data,
-            after,
-        )
-    }
-
-    fn install_decoder(
-        &self,
-        decode_thread: &mut DecodeThreadState,
-        created_decoder: CreatedAudioDecoder,
-        frame: &CodedFrame,
-    ) {
-        decode_thread.decoder = Some(created_decoder.decoder);
-        decode_thread.decoder_selection = created_decoder.selection;
-        decode_thread.decoder_codec_id = frame.codec_id();
-        // Reporting starts without going back for anything, so the decoder is named even while it isn't reported on.
-        self.update_decoder_name_in_debug_info(decode_thread);
-    }
-
     fn update_decoder_name_in_debug_info(&self, decode_thread: &DecodeThreadState) {
-        let decoder_name = decode_thread.decoder.as_ref().unwrap().name();
+        let decoder_name = decode_thread.sequence.decoder.as_ref().unwrap().name();
         let mut state = self.take_lock();
         state.decoding_debug_info.decoder_name = Some(decoder_name);
     }
 
     fn set_reports_debug_info(&self, reports: bool) {
         self.reports_debug_info.store(reports, Ordering::Relaxed);
-    }
-
-    fn record_decoder_fallback(&self, decode_thread: &DecodeThreadState, error: &DecoderError) {
-        let mut state = self.take_lock();
-        Self::record_decoder_fallback_while_locked(&mut state, decode_thread, error);
-    }
-
-    fn record_decoder_fallback_while_locked(
-        state: &mut State,
-        decode_thread: &DecodeThreadState,
-        error: &DecoderError,
-    ) {
-        state
-            .decoding_debug_info
-            .record_fallback(decode_thread.decoder.as_ref().unwrap().name(), error.clone());
     }
 
     fn note_decoded_sample_specification(
@@ -550,62 +448,36 @@ impl ThreadData {
     }
 
     fn receive_coded_frame(&self, decode_thread: &mut DecodeThreadState, frame: &CodedFrame) -> DecoderErrorOr<()> {
-        assert!(decode_thread.frame_awaiting_decoder_replacement.is_none());
+        let result = decode_thread
+            .sequence
+            .receive_coded_frame(&self.track, frame, |name, error| {
+                self.take_lock()
+                    .decoding_debug_info
+                    .record_fallback(name, error.clone());
+            });
         if frame.new_codec_configuration().is_some() {
-            decode_thread.codec = parsed_codec_for_coded_frame(frame, self.track.parsed_codec());
-            let mut state = self.take_lock();
-            state.decoding_debug_info.codec = Some(decode_thread.codec);
-        }
-        if decode_thread.decoder.is_none() {
-            // A decoder that could not decode the stream is passed over for the next one.
-            let after = std::mem::take(&mut decode_thread.decoder_that_failed_due_to_missing_features);
-            let created_decoder = self.create_decoder_for_frame(decode_thread, frame, after)?;
-            self.install_decoder(decode_thread, created_decoder, frame);
-            return self.receive_into_decoder(decode_thread, frame);
-        }
-
-        let codec_changed = decode_thread.decoder_codec_id != frame.codec_id();
-        if codec_changed && frame.new_codec_configuration().is_none() {
-            Self::replace_decoder_once_drained(decode_thread, frame, None);
-            return Ok(());
-        }
-        // A new codec or configuration may suit a higher-priority decoder than the one decoding now, so a decoder is
-        // created from the top again, and replaces the current one only if it is a different decoder.
-        if frame.new_codec_configuration().is_some() {
-            let replacement_or_error =
-                self.create_decoder_for_frame(decode_thread, frame, AudioDecoderSelection::default());
-            if replacement_or_error.is_err() && !codec_changed {
-                return self.receive_into_decoder(decode_thread, frame);
-            }
-            let replacement = replacement_or_error?;
-            if codec_changed || replacement.selection != decode_thread.decoder_selection {
-                Self::replace_decoder_once_drained(decode_thread, frame, Some(replacement));
-                return Ok(());
+            self.take_lock().decoding_debug_info.codec = Some(decode_thread.sequence.codec());
+            if decode_thread.sequence.decoder.is_some() {
+                self.update_decoder_name_in_debug_info(decode_thread);
             }
         }
-        self.receive_into_decoder(decode_thread, frame)
+        result
     }
 
     fn replace_drained_decoder(&self, decode_thread: &mut DecodeThreadState) -> DecoderErrorOr<bool> {
-        let Some(frame) = decode_thread.frame_awaiting_decoder_replacement.take() else {
+        if !decode_thread.sequence.is_draining() {
             return Ok(false);
-        };
-        let mut replacement = decode_thread.replacement_decoder.take();
-        self.converter.lock().unwrap().flush();
-        decode_thread.decoder = None;
-        if replacement.is_none() {
-            if frame.new_codec_configuration().is_none() {
-                return Err(DecoderError::with_description(
-                    DecoderErrorCategory::NeedsResubmission,
-                    "The frame awaiting a new decoder carries no codec configuration",
-                ));
-            }
-            let after = std::mem::take(&mut decode_thread.decoder_that_failed_due_to_missing_features);
-            replacement = Some(self.create_decoder_for_frame(decode_thread, &frame, after)?);
         }
-        self.install_decoder(decode_thread, replacement.unwrap(), &frame);
-        self.receive_into_decoder(decode_thread, &frame)?;
-        Ok(true)
+        self.converter.lock().unwrap().flush();
+        let replaced = decode_thread
+            .sequence
+            .replace_drained_decoder(&self.track, |name, error| {
+                self.take_lock()
+                    .decoding_debug_info
+                    .record_fallback(name, error.clone());
+            })?;
+        self.update_decoder_name_in_debug_info(decode_thread);
+        Ok(replaced)
     }
 
     fn wait_for_another_seek_or_exit(&self, seek_id: u32) {
@@ -631,7 +503,7 @@ impl ThreadData {
     fn release_decoder(&self, decode_thread: &mut DecodeThreadState) {
         assert!(self.decode_thread_id_is_current_thread());
         let _state = self.take_lock();
-        decode_thread.decoder = None;
+        decode_thread.sequence.decoder = None;
     }
 
     fn exit(&self) {
@@ -717,7 +589,7 @@ impl ThreadData {
         assert!(status == PipelineStatus::EndOfStream || status == PipelineStatus::Error);
         state.current_halting_status = status;
         if status == PipelineStatus::Error {
-            decode_thread.replacement_decoder = None;
+            decode_thread.sequence.cancel_replacement();
         }
         if let Some(error) = error {
             self.invoke_on_main_thread_while_locked(state, move |this| {
@@ -771,9 +643,8 @@ impl ThreadData {
         }
 
         state.queue = VecDeque::new();
-        decode_thread.decoder = None;
-        decode_thread.frame_awaiting_decoder_replacement = None;
-        decode_thread.replacement_decoder = None;
+        decode_thread.sequence.decoder = None;
+        decode_thread.sequence.cancel_replacement();
         state.decoding_debug_info = TrackDecodingDebugInfo::default();
         state.decoding_debug_info.is_suspended = true;
         decode_thread.last_decoded_sample_specification = None;
@@ -828,14 +699,14 @@ impl ThreadData {
     }
 
     fn flush_decoder(&self, decode_thread: &mut DecodeThreadState) {
-        if let Some(decoder) = &mut decode_thread.decoder {
+        if let Some(decoder) = &mut decode_thread.sequence.decoder {
             decoder.flush();
         }
         self.converter.lock().unwrap().flush();
     }
 
     fn retrieve_next_block(&self, decode_thread: &mut DecodeThreadState, block: &mut AudioBlock) -> DecoderErrorOr<()> {
-        assert!(decode_thread.decoder.is_some());
+        assert!(decode_thread.sequence.decoder.is_some());
 
         loop {
             let retrieve_result = self.converter.lock().unwrap().retrieve_block(block);
@@ -846,7 +717,7 @@ impl ThreadData {
                 return Err(retrieve_error);
             }
 
-            let write_result = decode_thread.decoder.as_mut().unwrap().write_next_block(block);
+            let write_result = decode_thread.sequence.decoder.as_mut().unwrap().write_next_block(block);
             if let Err(write_error) = write_result {
                 if write_error.category() != DecoderErrorCategory::EndOfStream {
                     return Err(write_error);
@@ -953,19 +824,13 @@ impl ThreadData {
                 }
 
                 state.current_halting_status = PipelineStatus::Pending;
-                // A seek makes the drain pointless, and the demuxer has already given us the frame and its
-                // configuration, so start over with a new decoder and have the demuxer provide the configuration again.
-                if decode_thread.frame_awaiting_decoder_replacement.is_some() {
-                    decode_thread.frame_awaiting_decoder_replacement = None;
-                    decode_thread.replacement_decoder = None;
-                    decode_thread.decoder = None;
-                }
+                decode_thread.sequence.cancel_replacement();
                 decode_thread.decoder_is_draining_before_unavailable_data = false;
             }
 
             // All of our audio codecs have independently decodable frames, so always moving the demuxer is cheap.
             let mut seek_options = DemuxerSeekOptions::Force;
-            if decode_thread.decoder.is_none() {
+            if decode_thread.sequence.decoder.is_none() {
                 seek_options |= DemuxerSeekOptions::NeedCodecConfiguration;
             }
             let demuxer_seek_result_or_error = decode_thread
@@ -995,7 +860,7 @@ impl ThreadData {
                     break;
                 }
 
-                while decode_thread.decoder.is_some() && new_seek_id == seek_id {
+                while decode_thread.sequence.decoder.is_some() && new_seek_id == seek_id {
                     let mut current_block = AudioBlock::default();
                     let block_result = self.retrieve_next_block(decode_thread, &mut current_block);
                     if let Err(block_error) = block_result {
@@ -1073,14 +938,14 @@ impl ThreadData {
                     Err(error) => {
                         let category = error.category();
                         if category == DecoderErrorCategory::EndOfStream {
-                            let Some(decoder) = &mut decode_thread.decoder else {
+                            let Some(decoder) = &mut decode_thread.sequence.decoder else {
                                 let _state = self.take_lock();
                                 self.resolve_handled_seek_while_locked(decode_thread, seek_id);
                                 return;
                             };
                             decoder.signal_end_of_stream();
                         } else if category == DecoderErrorCategory::PermanentlyUnavailable {
-                            let Some(decoder) = &mut decode_thread.decoder else {
+                            let Some(decoder) = &mut decode_thread.sequence.decoder else {
                                 self.wait_for_another_seek_or_exit(seek_id);
                                 return;
                             };
@@ -1145,7 +1010,7 @@ impl ThreadData {
         let seek_is_pending =
             || self.seek_id.load(Ordering::Relaxed) != self.last_processed_seek_id.load(Ordering::Relaxed);
 
-        while decode_thread.decoder.is_some() {
+        while decode_thread.sequence.decoder.is_some() {
             if seek_is_pending() {
                 return;
             }
@@ -1223,7 +1088,7 @@ impl ThreadData {
 
         // A seek can resolve while the decoder drains for a replacement, so the frame awaiting the new decoder is still
         // pending. Only draining further gets it decoded.
-        if decode_thread.frame_awaiting_decoder_replacement.is_some() {
+        if decode_thread.sequence.is_draining() {
             return;
         }
 
@@ -1237,13 +1102,13 @@ impl ThreadData {
             Err(error) => {
                 let category = error.category();
                 if category == DecoderErrorCategory::EndOfStream {
-                    let Some(decoder) = &mut decode_thread.decoder else {
+                    let Some(decoder) = &mut decode_thread.sequence.decoder else {
                         self.set_halting_status_and_wait_for_seek(decode_thread, PipelineStatus::EndOfStream, None);
                         return;
                     };
                     decoder.signal_end_of_stream();
                 } else if category == DecoderErrorCategory::PermanentlyUnavailable {
-                    let Some(decoder) = &mut decode_thread.decoder else {
+                    let Some(decoder) = &mut decode_thread.sequence.decoder else {
                         self.wait_for_another_seek_or_exit(self.last_processed_seek_id.load(Ordering::Relaxed));
                         return;
                     };

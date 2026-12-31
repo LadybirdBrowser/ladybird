@@ -5,6 +5,7 @@
  */
 
 pub mod alpha_video_decoders;
+pub(crate) mod audio_decoder_sequence;
 pub mod decoder_registrations;
 pub mod ffi;
 pub mod paired_video_decoders;
