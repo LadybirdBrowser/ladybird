@@ -137,13 +137,6 @@ Utf16String Document::dump_accessibility_tree_as_json()
     return Utf16String::adopt_raw(RustFFI::rust_accessibility_tree_as_json(this));
 }
 
-bool Document::accessibility_tree_includes_element(Element& element)
-{
-    update_layout(UpdateLayoutReason::InspectAccessibilityTree);
-    Layout::ForcedReadScope read { *this };
-    return RustFFI::rust_accessibility_tree_includes_element(&element);
-}
-
 Vector<WebView::AccessibilityNodeData> Document::build_accessibility_node_data()
 {
     Layout::ForcedReadScope read { *this };

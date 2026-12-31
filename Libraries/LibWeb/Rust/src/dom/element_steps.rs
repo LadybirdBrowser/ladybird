@@ -195,8 +195,6 @@ pub(crate) type ResetStep = fn(&mut MainThread<'_>, NodeRef);
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
 pub(crate) type FormValueStep = fn(&mut MainThread<'_>, NodeRef) -> Option<ak::Utf16String>;
 
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
-pub(crate) type IsMutableStep = fn(&MainThread<'_>, NodeRef) -> bool;
 /// The bool is whether the element receives the focus.
 pub(crate) type FocusChangeStep = fn(&mut MainThread<'_>, NodeRef, bool);
 /// Runs once the computed properties of the element changed.
@@ -265,7 +263,6 @@ pub(crate) struct ElementSteps {
     pub(crate) form_value: Option<FormValueStep>,
     pub(crate) focus_change_steps: Option<FocusChangeStep>,
     pub(crate) computed_properties_change_steps: Option<ComputedPropertiesChangeStep>,
-    pub(crate) is_mutable: Option<IsMutableStep>,
     /// The state that the elements of a class keep in Rust, for a class whose C++ class is a shell over
     /// HTML::HTMLElement, and from which no class derives, see element_objects.rs.
     pub(crate) payload: Option<&'static PayloadClass>,
@@ -298,7 +295,6 @@ impl ElementSteps {
         form_value: None,
         focus_change_steps: None,
         computed_properties_change_steps: None,
-        is_mutable: None,
         payload: None,
     };
 
@@ -491,13 +487,6 @@ impl ElementSteps {
     ) -> Self {
         Self {
             computed_properties_change_steps: Some(computed_properties_change_steps),
-            ..self
-        }
-    }
-
-    const fn with_mutability(self, is_mutable: IsMutableStep) -> Self {
-        Self {
-            is_mutable: Some(is_mutable),
             ..self
         }
     }
@@ -873,7 +862,6 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_moving_steps(html_input_element::moving_steps)
             .with_focus_change_steps(html_input_element::focus_change_steps)
             .with_computed_properties_change_steps(input_shadow_tree::computed_properties_changed)
-            .with_mutability(html_input_element::is_mutable)
             .with_activation_behavior_where(
                 input_activation::activation_behavior,
                 input_activation::has_activation_behavior,
@@ -897,7 +885,6 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
             .with_box_kind(BoxKindStep::Is(ElementBoxKind::TextArea))
             .with_payload(&html_text_area_element::PAYLOAD)
             .with_focus_change_steps(html_text_area_element::focus_change_steps)
-            .with_mutability(html_text_area_element::is_mutable)
             .with_attribute_change_steps(html_text_area_element::attribute_change_steps)
             .ignoring_id_and_class()
             .with_insertion_steps(html_text_area_element::insertion_steps)
@@ -1247,12 +1234,6 @@ pub(crate) fn reset_algorithm(class: NodeClassId) -> Option<ResetStep> {
 #[inline(always)]
 pub(crate) fn form_value(class: NodeClassId) -> Option<FormValueStep> {
     element_steps(class).form_value
-}
-
-/// The mutability that Rust works out for the class `class`, if any.
-#[inline(always)]
-pub(crate) fn is_mutable(class: NodeClassId) -> Option<IsMutableStep> {
-    element_steps(class).is_mutable
 }
 
 /// The legacy-pre-activation behavior and the legacy-canceled-activation behavior that Rust has for the class `class`,

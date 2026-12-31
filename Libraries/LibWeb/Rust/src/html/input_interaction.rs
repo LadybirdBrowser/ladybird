@@ -35,7 +35,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_SEARCH;
 use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -226,7 +225,7 @@ fn slider_value_did_change(main_thread: &mut MainThread<'_>, input: NodeRef, com
 
 /// Sets the value of `input`, an input element in the Range state, to `number`, as the user does by moving its thumb,
 /// and commits the change where `commit` says so.
-fn set_slider_value_from_user(main_thread: &mut MainThread<'_>, input: NodeRef, number: f64, commit: bool) {
+pub(super) fn set_slider_value_from_user(main_thread: &mut MainThread<'_>, input: NodeRef, number: f64, commit: bool) {
     if type_state(input) != INPUT_TYPE_STATE_RANGE || !is_mutable(main_thread, input) || !number.is_finite() {
         return;
     }
@@ -370,13 +369,6 @@ pub(crate) fn focus_update_steps_commit_changes(main_thread: &mut MainThread<'_>
         // 2. Fire an event named change at the element, with the bubbles attribute initialized to true.
         commit_pending_changes(main_thread, input);
     }
-}
-
-/// See [`set_slider_value_from_user`], which commits the change, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_set_slider_value_from_user(input: EntryNode<'_>, number: f64) {
-    let (mut main_thread, input) = input.enter();
-    set_slider_value_from_user(&mut main_thread, input, number, true);
 }
 
 /// The input element that a press on `pressed_node` starts to drag the thumb of, if any.

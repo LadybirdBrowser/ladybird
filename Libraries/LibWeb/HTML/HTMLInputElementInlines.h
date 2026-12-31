@@ -57,9 +57,7 @@ inline InputTypeState input_type_state(HTMLInputElement const& input)
 
 // Returns whether the INPUT_FACT_* `fact` holds for the input element in the state of its type attribute.
 // https://html.spec.whatwg.org/multipage/input.html#do-not-apply
-WEB_API bool input_has_type_fact(HTMLInputElement const&, u32 fact);
-
-WEB_API void input_set_slider_value_from_user(HTMLInputElement&, double);
+bool input_has_type_fact(HTMLInputElement const&, u32 fact);
 
 enum class MultipleHandling {
     Replace,

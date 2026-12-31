@@ -870,20 +870,6 @@ pub(crate) fn tabindex_value(main_thread: &MainThread<'_>, element: NodeRef) -> 
     parse_integer_units(attribute(element, ak::fly_string_raw!("tabindex"))?.units())
 }
 
-/// Whether `node` is inert, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_is_inert(node: EntryNode<'_>) -> bool {
-    let (_, node) = node.enter();
-    is_inert(node)
-}
-
-/// See [`is_focusable`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_is_focusable(node: EntryNode<'_>) -> bool {
-    let (mut main_thread, node) = node.enter();
-    is_focusable(&mut main_thread, node)
-}
-
 /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
 fn is_focusable_scroll_container(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     // The scrollable regions of elements that are being rendered and are not inert.

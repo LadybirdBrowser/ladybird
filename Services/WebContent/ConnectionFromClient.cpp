@@ -60,7 +60,6 @@
 #include <LibWeb/HTML/BroadcastChannel.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
@@ -2247,23 +2246,11 @@ void ConnectionFromClient::perform_accessibility_press(Web::PageId page_id, Web:
     if (!page.has_value())
         return;
 
-    auto* node = Web::DOM::Node::from_unique_id(node_id);
-    if (!node)
-        return;
-    auto* element = as_if<Web::DOM::Element>(node);
-    if (!element)
-        element = node->parent_element().ptr();
+    auto element = page->page().element_for_accessibility_press(node_id);
     if (!element)
         return;
 
     auto& document = element->document();
-    if (&document.page() != &page->page() || !document.is_fully_active() || !element->is_connected())
-        return;
-    if (!document.accessibility_tree_includes_element(*element))
-        return;
-    if (element->is_inert() || element->is_actually_disabled())
-        return;
-
     Web::HTML::Window::run_activation_notification_steps(document, Web::HTML::Window::NotifyPageClient::No);
     reply(document.id());
     Web::UIEvents::fire_a_click_event(*element);
@@ -2272,100 +2259,11 @@ void ConnectionFromClient::perform_accessibility_press(Web::PageId page_id, Web:
 
 void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64 node_id, String action, WebView::AccessibilityActionValue value)
 {
-    if (auto page = this->page(page_id); page.has_value()) {
-        auto* node = Web::DOM::Node::from_unique_id(Web::UniqueNodeID(node_id));
-        if (!node)
-            return;
-
-        // We need an (ancestor) element — not a text node or any other kind of non-element node.
-        bool walked_up_from_text = false;
-        if (!node->is_element()) {
-            node = node->parent_element().ptr();
-            if (!node)
-                return;
-            walked_up_from_text = true;
-        }
-
-        auto& element = static_cast<Web::DOM::Element&>(*node);
-
-        // Browse-mode navigation shows a focus ring on an element without moving DOM focus. Scroll it into view, and
-        // mark it as the page's AT focus target — which is painted as a browser overlay (see outline_data_for_paint).
-        // Keyboard activation and form state stay wherever the user last explicitly focused.
-        auto show_accessibility_focus_ring = [&element]() {
-            Web::DOM::scroll_element_into_view(element, Web::Bindings::ScrollBehavior::Auto, Web::Bindings::ScrollLogicalPosition::Nearest, Web::Bindings::ScrollLogicalPosition::Nearest);
-            element.document().set_accessibility_focus_target(&element);
-        };
-
-        if (action == "set_value"sv) {
-            auto* input = as_if<Web::HTML::HTMLInputElement>(element);
-            auto* number = value.get_pointer<double>();
-            if (!input || walked_up_from_text || !number || &input->document().page() != &page->page() || !input->document().is_fully_active())
-                return;
-            Web::HTML::input_set_slider_value_from_user(*input, *number);
-        } else if (action == "set_text_selection"sv || action == "set_text"sv || action == "replace_selected_text"sv) {
-            auto* control = as_if<Web::HTML::FormAssociatedTextControlElement>(element);
-            if (walked_up_from_text || !control)
-                return;
-            auto* range = value.get_pointer<WebView::AccessibilityTextRange>();
-            auto* text = value.get_pointer<Utf16String>();
-            if (action == "set_text_selection"sv ? !range : !text)
-                return;
-
-            auto can_perform_action = [&] {
-                return range ? Web::HTML::can_select_accessible_text(*control, page->page()) : Web::HTML::can_edit_accessible_text(*control, page->page());
-            };
-            if (!can_perform_action())
-                return;
-
-            element.document().set_accessibility_focus_target(nullptr);
-            element.document().run_focusing_steps(element, Web::HTML::FocusTrigger::Key);
-            if (!element.is_focused() || !can_perform_action())
-                return;
-
-            if (range) {
-                if (range->start > range->end || range->end > Web::HTML::text_control_relevant_value(*control).length_in_code_units())
-                    return;
-                Web::HTML::text_control_set_the_selection_range(*control, range->start, range->end, Web::HTML::SelectionDirection::None, Web::DOM::RustFFI::SelectionSource::Ui);
-            } else if (auto* navigable = as_if<Web::HTML::LocalNavigable>(element.document().navigable().ptr())) {
-                if (action == "set_text"sv) {
-                    auto original_selection = Web::HTML::text_control_selection(*control);
-                    auto original_value = Web::HTML::text_control_relevant_value(*control);
-                    auto length = static_cast<Web::WebIDL::UnsignedLong>(original_value.length_in_code_units());
-                    Web::HTML::text_control_set_the_selection_range(*control, 0, length);
-                    (void)navigable->event_handler().insert_replacement_text(*text);
-                    if (Web::HTML::text_control_relevant_value(*control) == original_value
-                        && Web::HTML::text_control_selection(*control) == Web::HTML::TextControlSelection { 0, length })
-                        Web::HTML::text_control_set_the_selection_range(*control, original_selection.start, original_selection.end, original_selection.direction);
-                } else {
-                    (void)navigable->event_handler().insert_replacement_text(*text);
-                }
-            }
-            update_input_method_state(page_id);
-        } else if (action == "focus"sv) {
-            // This early return on walked_up_from_text prevents VoiceOver from incorrectly identifying elements with
-            // focused text nodes as "selectable groups", and then unexpectedly interrupting its reading to announce
-            // them as such, and then stopping while it waits for user action.
-            if (walked_up_from_text)
-                return;
-            if (element.is_focusable()) {
-                // A focusable element takes real DOM focus (FocusTrigger::Key so :focus-visible matches and the ring
-                // is drawn, same as tabbing). Drop any browse-mode accessibility focus ring so it does not linger.
-                element.document().set_accessibility_focus_target(nullptr);
-                element.document().run_focusing_steps(element, Web::HTML::FocusTrigger::Key);
-            } else {
-                // A non-focusable element (heading, paragraph, etc.) cannot take DOM focus. Show the accessibility
-                // focus ring instead of forcing focusability by writing a tabindex attribute, which was a permanent,
-                // web-observable mutation of the page.
-                show_accessibility_focus_ring();
-            }
-        } else if (action == "scroll_into_view"sv) {
-            show_accessibility_focus_ring();
-        }
-
-        // Push a fresh tree after the action — what it moved (the focus, a scroll position) isn't a DOM mutation, so no
-        // other path would push it.
+    auto page = this->page(page_id);
+    // Push a fresh tree after the action — what it moved (the focus, a scroll position) isn't a DOM mutation, so no
+    // other path would push it.
+    if (page.has_value() && page->page().perform_accessibility_action(node_id, action, value))
         page->schedule_accessibility_tree_update(PageClient::AccessibilityUpdateDelay::Minimum);
-    }
 }
 
 void ConnectionFromClient::get_node_id_at_position(Web::PageId page_id, Web::DevicePixelPoint position, IPC::Reply<Web::UniqueNodeID> reply)

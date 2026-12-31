@@ -344,8 +344,6 @@ public:
     Optional<Utf16String> locate_a_namespace(Optional<Utf16View> prefix) const;
     bool is_default_namespace(Optional<Utf16View> namespace_) const;
 
-    bool is_inert() const;
-
     GC::Ptr<ShadowRoot> containing_shadow_root();
     GC::Ptr<ShadowRoot const> containing_shadow_root() const
     {

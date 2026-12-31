@@ -605,11 +605,6 @@ static WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStreamTrack>> create_encod
     return track;
 }
 
-static void set_accessibility_focus_target(DOM::Element& element)
-{
-    element.document().set_accessibility_focus_target(&element);
-}
-
 void set_echo_server_port(u16 const port)
 {
     s_echo_server_port = port;
@@ -1470,7 +1465,7 @@ void web_internals_simulate_drop(HTML::Window& window, double x, double y)
 
 void web_internals_set_accessibility_focus_target(GC::Cell& element)
 {
-    set_accessibility_focus_target(as<DOM::Element>(element));
+    DOM::RustFFI::rust_accessibility_set_focus_target(&as<DOM::Element>(element));
 }
 
 // Makes the page report accessibility tree changes as it does once an assistive technology has asked for the tree.

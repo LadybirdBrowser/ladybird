@@ -187,7 +187,7 @@ pub struct ElementStepHooks {
         context: *mut c_void,
         on_part: unsafe extern "C" fn(context: *mut c_void, sample: usize, kind: DateTimePartKind, value: usize),
     ),
-    pub text_control_step: extern "C" fn(text_control: RawNodeRef, step: TextControlStep) -> bool,
+    pub did_focus_web_authentication_field: extern "C" fn(document: RawNodeRef),
     pub show_validation_message: extern "C" fn(control: RawNodeRef) -> bool,
     pub plan_form_navigation:
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
@@ -354,29 +354,12 @@ pub(crate) fn format_date_time_parts(
     parts
 }
 
-/// A step that C++ takes for a text control, an input or textarea element, whose cursor, rendering and events C++
-/// keeps, see [`text_control_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TextControlStep {
-    /// Answers whether the cursor of the target scrolls into view as the user changes its selection, which it doesn't
-    /// while the user selects with the mouse.
-    UserSelectionScrollsCursorIntoView,
-    /// Tells the page that the user interacted with the target, a field with the "webauthn" autofill token, which
-    /// offers the credentials of a request with conditional mediation.
-    DidFocusWebAuthenticationField,
-}
-
-/// Runs `step` for `text_control`, and answers what `step` says.
+/// Tells the page of `document` that the user interacted with a field with the "webauthn" autofill token, which offers
+/// the credentials of a request with conditional mediation.
 ///
-/// Allocates. Can run layout. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn text_control_step(
-    main_thread: &mut MainThread<'_>,
-    text_control: NodeRef,
-    step: TextControlStep,
-) -> bool {
-    (hooks(main_thread).element_steps.text_control_step)(text_control, step)
+/// Runs no script, and leaves the tree as it is.
+pub(crate) fn did_focus_web_authentication_field(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    (hooks(main_thread).element_steps.did_focus_web_authentication_field)(document);
 }
 
 /// Reports the problems with the constraints of `control` to the user, and answers whether it did.

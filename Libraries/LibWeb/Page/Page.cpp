@@ -32,7 +32,6 @@
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
@@ -231,6 +230,37 @@ GC::Ptr<HTML::Navigable> Page::focused_navigable() const
 GC::Ptr<HTML::LocalNavigable> Page::hosted_focused_navigable() const
 {
     return as_if<HTML::LocalNavigable>(focused_navigable().ptr());
+}
+
+DOM::Node* Page::node_for_accessibility(UniqueNodeID node_id) const
+{
+    auto* node = DOM::Node::from_unique_id(node_id);
+    return node && &node->document().page() == this ? node : nullptr;
+}
+
+GC::Ptr<DOM::Element> Page::element_for_accessibility_press(UniqueNodeID node_id)
+{
+    auto* node = node_for_accessibility(node_id);
+    return node ? as_if<DOM::Element>(DOM::RustFFI::rust_accessibility_element_to_press(node)) : nullptr;
+}
+
+bool Page::perform_accessibility_action(UniqueNodeID node_id, StringView action, WebView::AccessibilityActionValue const& value)
+{
+    using namespace DOM::RustFFI;
+    auto* node = node_for_accessibility(node_id);
+    if (!node)
+        return false;
+    if (action == "focus"sv)
+        return rust_accessibility_focus(node);
+    if (action == "scroll_into_view"sv)
+        return rust_accessibility_scroll_into_view(node);
+    if (auto const* number = value.get_pointer<double>(); number && action == "set_value"sv)
+        return rust_accessibility_set_value(node, *number);
+    if (auto const* range = value.get_pointer<WebView::AccessibilityTextRange>(); range && action == "set_text_selection"sv)
+        return rust_accessibility_select_text(node, range->start, range->end);
+    if (auto const* text = value.get_pointer<Utf16String>(); text && action.is_one_of("set_text"sv, "replace_selected_text"sv))
+        return rust_accessibility_replace_text(node, text->raw_identity(), action == "set_text"sv);
+    return false;
 }
 
 InputMethodState Page::input_method_state()

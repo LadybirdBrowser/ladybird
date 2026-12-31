@@ -6,6 +6,7 @@
 
 //! The steps of HTML elements that Rust runs, see dom/element_steps.rs.
 
+pub(crate) mod accessibility_actions;
 pub(crate) mod accessibility_changes;
 pub(crate) mod accessibility_data;
 pub(crate) mod accessibility_testing;

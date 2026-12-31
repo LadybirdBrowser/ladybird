@@ -113,13 +113,6 @@ pub(crate) fn reset_resettable_elements(main_thread: &mut MainThread<'_>, form: 
     }
 }
 
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_is_mutable(element: EntryNode<'_>) -> bool {
-    let (main_thread, element) = element.enter();
-    element_steps::is_mutable(element.class_id()).is_none_or(|is_mutable| is_mutable(&main_thread, element))
-}
-
 /// Invokes the reset algorithm of `element`, a resettable element that the fragment parser just made and has not
 /// inserted yet, for the parser, which only takes the Text and Checkbox states of an input element.
 ///
@@ -295,13 +288,6 @@ pub(crate) fn is_actually_disabled(main_thread: &MainThread<'_>, element: NodeRe
 
     // - a form-associated custom element that is disabled
     is_form_associated_custom_element(element) && is_disabled_form_control(main_thread, element)
-}
-
-/// Whether `element` is actually disabled, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_is_actually_disabled(element: EntryNode<'_>) -> bool {
-    let (main_thread, element) = element.enter();
-    is_actually_disabled(&main_thread, element)
 }
 
 /// Enqueues the formDisabledCallback of `element`, where it is a form-associated custom element whose disabled state

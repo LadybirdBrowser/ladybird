@@ -457,7 +457,7 @@ impl ElementMember {
 
     /// Stores `element`, or null, as GC::Member's assignment does, through the write barrier hook.
     #[inline(always)]
-    pub(super) fn set(&self, element: Option<NodePointer>) {
+    pub(crate) fn set(&self, element: Option<NodePointer>) {
         let compressed = element.map_or(0, NodePointer::compressed);
         store_member(&self.0, compressed);
     }
