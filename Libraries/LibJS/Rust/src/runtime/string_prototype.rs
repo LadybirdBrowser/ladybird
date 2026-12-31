@@ -1742,10 +1742,10 @@ impl StringPrototype {
                     &[preceding, replace_view, following],
                 )));
             }
-            if search_length == 0 && replace_view.length_in_code_units() == 1 {
+            if search_length == 0 {
                 let result = string_view
                     .as_ak_view()
-                    .insert_at_code_unit_boundaries(replace_view.code_unit_at(0));
+                    .insert_at_code_unit_boundaries(replace_view.as_ak_view());
                 return Ok(Value::from_utf16_string(vm, result));
             }
             if let (Utf16View::Ascii(input), Utf16View::Ascii(replacement)) = (string_view, replace_view) {
@@ -1758,14 +1758,6 @@ impl StringPrototype {
                 } else {
                     Utf16StringBuilder::with_capacity(length)
                 };
-            if search_length == 0 {
-                result.append(replace_view);
-                for unit in string_view.code_units() {
-                    result.append_code_unit(unit);
-                    result.append(replace_view);
-                }
-                return Ok(Value::from_string(PrimitiveString::create_from_builder(vm, result)));
-            }
             let mut end_of_last_match = 0;
             for position in match_positions {
                 result.append(string_view.substring_view(end_of_last_match, position - end_of_last_match));
