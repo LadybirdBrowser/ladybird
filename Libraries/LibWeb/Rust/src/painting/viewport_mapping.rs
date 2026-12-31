@@ -440,34 +440,23 @@ impl ViewportMappingTrees {
     }
 }
 
-/// A [`ViewportMapping`] as C++ carries it for `'a`, which only [`viewport_mapping`] makes: C++ hands it
-/// back as it got it, or one it left zeroed, which leaves geometry as it is. Where the document is scrolled to, the
-/// tree the host keeps for its mappings, and the world transforms of that tree there, are read from `host` where the
-/// mapping is used.
+/// A [`ViewportMapping`] to keep while a document scrolls, which only [`viewport_mapping`] makes. Where the document is
+/// scrolled to, the tree the host keeps for its mappings, and the world transforms of that tree there, are read from
+/// `host` where the mapping is used. Without a host, it leaves geometry as it is.
 #[derive(Default)]
-#[repr(C)]
-pub struct FfiViewportMapping<'a> {
+pub(crate) struct LiveViewportMapping<'a> {
     host: Option<&'a DocumentHost>,
     device_pixels_per_css_pixel: f32,
-    samples_visual_animations: bool,
-    visual_animation_sample_time_ns: i64,
+    visual_animation_sample_time_ns: Option<i64>,
 }
 
-impl FfiViewportMapping<'_> {
-    fn visual_animation_sample_time_ns(&self) -> Option<i64> {
-        self.samples_visual_animations
-            .then_some(self.visual_animation_sample_time_ns)
-    }
-
-    /// What the mapping maps through as the host has it now, kept for as long as an entry point reads the mapping.
+impl LiveViewportMapping<'_> {
+    /// What the mapping maps through as the host has it now.
     pub(crate) fn resolve(&self) -> ResolvedViewportMapping {
         let Some(host) = self.host else {
             return ResolvedViewportMapping { transforms: None };
         };
-        let Some(tree) = host
-            .viewport_mapping_trees()
-            .tree(self.visual_animation_sample_time_ns())
-        else {
+        let Some(tree) = host.viewport_mapping_trees().tree(self.visual_animation_sample_time_ns) else {
             return ResolvedViewportMapping { transforms: None };
         };
         let tree = tree;
@@ -498,8 +487,7 @@ pub(crate) struct ResolvedViewportMapping {
 }
 
 impl ResolvedViewportMapping {
-    /// The mapping of a document without a tree, which leaves geometry as it is, as a zeroed [`FfiViewportMapping`]
-    /// resolves.
+    /// The mapping of a document without a tree, which leaves geometry as it is.
     pub(crate) fn unmapped() -> Self {
         Self { transforms: None }
     }
@@ -525,7 +513,7 @@ fn viewport_mapping_through(
     tree: Arc<VisualContextTree>,
     visual_animation_sample_time_ns: Option<i64>,
     device_pixels_per_css_pixel: f32,
-) -> FfiViewportMapping<'_> {
+) -> LiveViewportMapping<'_> {
     let mapped_tree = {
         let mut trees = host.viewport_mapping_trees();
         trees.set_main(tree);
@@ -534,11 +522,10 @@ fn viewport_mapping_through(
     if let Some(mapped_tree) = mapped_tree {
         host.scroll_state().world_transforms(&mapped_tree);
     }
-    FfiViewportMapping {
+    LiveViewportMapping {
         host: Some(host),
         device_pixels_per_css_pixel,
-        samples_visual_animations: visual_animation_sample_time_ns.is_some(),
-        visual_animation_sample_time_ns: visual_animation_sample_time_ns.unwrap_or_default(),
+        visual_animation_sample_time_ns,
     }
 }
 
@@ -578,10 +565,10 @@ pub(crate) fn viewport_mapping<'a>(
     host: &'a DocumentHost,
     read: &crate::render_state::BegunRead,
     device_pixels_per_css_pixel: f32,
-) -> FfiViewportMapping<'a> {
+) -> LiveViewportMapping<'a> {
     // SAFETY: The main thread token proves that the call is made on the thread of `host`'s document.
     let tree = unsafe { crate::painting::ffi::main_visual_context_tree(host, read) };
-    tree.map_or_else(FfiViewportMapping::default, |tree| {
+    tree.map_or_else(LiveViewportMapping::default, |tree| {
         viewport_mapping_through(host, tree, None, device_pixels_per_css_pixel)
     })
 }
@@ -614,7 +601,7 @@ mod tests {
         let mapping_over = |tree: &Arc<VisualContextTree>| viewport_mapping_through(&host, tree.clone(), None, 1.0);
         let ten = CssPixels::from_integer(10);
         let rect = CssPixelRect::new(CssPixels::default(), CssPixels::default(), ten, ten);
-        let top_in_viewport = |mapping: &FfiViewportMapping<'_>| {
+        let top_in_viewport = |mapping: &LiveViewportMapping<'_>| {
             mapping
                 .resolve()
                 .mapping()

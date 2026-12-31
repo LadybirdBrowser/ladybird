@@ -25,8 +25,7 @@ use crate::dom::scroll_hooks;
 use crate::layout::node_data::NodeFlag;
 use crate::layout::shell_reads::layout_row_flags;
 use crate::painting::ffi::{
-    FfiOptionalOverflowData, layout_row_scroll_snapport_rect, render_state_paintable_scrollable_overflow,
-    render_state_translations_snap_to_device_pixels,
+    layout_row_scroll_snapport_rect, render_state_translations_snap_to_device_pixels, scrollable_overflow,
 };
 use crate::painting::paint_read::PaintRead;
 use crate::painting::space::PageRect;
@@ -488,11 +487,8 @@ fn rect_to_viewport(
 
 /// Whether the box has a committed box with scrollable overflow.
 fn has_scrollable_overflow(scroll_box: ScrollBox<'_>) -> bool {
-    let mut overflow = FfiOptionalOverflowData::default();
-    if scroll_box.has_committed_box() {
-        render_state_paintable_scrollable_overflow(scroll_box.host(), scroll_box.slot, &mut overflow);
-    }
-    overflow.has_value && overflow.value.has_scrollable_overflow
+    scroll_box.has_committed_box()
+        && scrollable_overflow(scroll_box.host(), scroll_box.slot).is_some_and(|overflow| overflow.overflows)
 }
 
 /// https://drafts.csswg.org/cssom-view-1/#determine-the-scroll-into-view-position

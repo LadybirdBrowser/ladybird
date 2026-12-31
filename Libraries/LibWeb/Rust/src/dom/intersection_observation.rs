@@ -30,7 +30,7 @@ use crate::painting::client_rects;
 use crate::painting::paint_read::{GeometryRead as _, PaintRead};
 use crate::painting::style_queries;
 use crate::painting::viewport_mapping::{
-    FfiViewportMapping, ResolvedViewportMapping, resolved_viewport_mapping_sampled_at,
+    LiveViewportMapping, ResolvedViewportMapping, resolved_viewport_mapping_sampled_at,
 };
 use crate::render_state::DocumentHost;
 use crate::stage::{MainThread, OnMainThread};
@@ -690,7 +690,7 @@ impl<'l> CompositorObservations<'l> {
     /// `scroll_margin` where there is one.
     pub(crate) fn transform_subtree_is_clipped_outside(
         main_thread: &MainThread<'_>,
-        viewport_mapping: &FfiViewportMapping<'_>,
+        viewport_mapping: &LiveViewportMapping<'_>,
         animated_target: NodeRef,
         root_bounds: CssPixelRect,
         scroll_margin: Option<&[IntersectionObserverMargin; 4]>,
@@ -722,7 +722,7 @@ impl<'l> CompositorObservations<'l> {
     pub(crate) fn transform_affects_intersection_observation(
         &mut self,
         main_thread: &RefCell<MainThread<'_>>,
-        viewport_mapping: &FfiViewportMapping<'_>,
+        viewport_mapping: &LiveViewportMapping<'_>,
         animated_target: NodeRef,
         query: &impl TransformObservationQuery,
         requires_main_thread_sampling: &mut bool,

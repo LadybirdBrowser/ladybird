@@ -32,9 +32,8 @@ use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::node_facts::{kind_and_style_make_scroll_container, kind_is_text};
 use crate::layout::shell_reads::{layout_row_containing_block_if_live, row_scroll_offset};
 use crate::painting::ffi::{
-    FfiOptionalOverflowData, is_scroll_snap_container, layout_row_paintable_wheel_scrollable_axes,
-    render_state_has_paintable_row, render_state_paintable_scrollable_overflow, render_state_sticky_device_offset,
-    scroll_range,
+    is_scroll_snap_container, layout_row_paintable_wheel_scrollable_axes, render_state_has_paintable_row,
+    render_state_sticky_device_offset, scroll_range, scrollable_overflow,
 };
 use crate::painting::host::FfiSnapAreaIdentity;
 use crate::painting::paint_read::{PaintRead, PaintRow};
@@ -218,9 +217,7 @@ fn scrollable_edges(host: &DocumentHost, scrolling_box: NodeSlotId) -> u8 {
     if !render_state_has_paintable_row(host, scrolling_box) {
         return 0;
     }
-    let mut overflow = FfiOptionalOverflowData::default();
-    render_state_paintable_scrollable_overflow(host, scrolling_box, &mut overflow);
-    if !overflow.has_value {
+    if scrollable_overflow(host, scrolling_box).is_none() {
         return 0;
     }
 

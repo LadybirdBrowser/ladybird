@@ -15,7 +15,7 @@ use crate::painting::paint_changes::{PaintChange, queue};
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::paintable_data::*;
 use crate::painting::paintable_rows::{PaintableRowsRead, with_inline_pieces};
-use crate::painting::space::{PagePoint, Space};
+use crate::painting::space::{PagePoint, PageRect, Space};
 use crate::render_state::{DocumentHost, RenderWait};
 use std::ffi::c_void;
 
@@ -142,49 +142,38 @@ pub(crate) fn reset_paint_state(host: &DocumentHost) {
     host.host_tables().recording_traces.borrow_mut().clear();
 }
 
-pub(crate) fn render_state_paintable_scrollable_overflow(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    out: &mut FfiOptionalOverflowData,
-) {
-    // The host reads the overflow from the rows it holds, where they were measured and still read as the arena.
-    let known = host.read_known_rows(|rows, source| {
-        (rows.measured_overflow() >= crate::layout::row_reads::MeasuredOverflow::Scrollable)
-            .then(|| FfiOptionalOverflowData::of(source, slot))
-    });
-    if let Some(Some(overflow)) = known {
-        *out = overflow;
-        return;
+/// The scrollable overflow of a box, on its page.
+#[derive(Clone, Copy)]
+pub(crate) struct ScrollableOverflow {
+    pub(crate) rect: PageRect,
+    /// Whether it reaches out of the box.
+    pub(crate) overflows: bool,
+}
+
+impl ScrollableOverflow {
+    /// The scrollable overflow of the row in `slot` of `rows`, whose overflow is measured.
+    fn of(rows: &impl GeometryRead, slot: NodeSlotId) -> Option<Self> {
+        Some(Self {
+            rect: crate::painting::paintable_geometry::page_scrollable_overflow_rect(rows, slot)?,
+            overflows: crate::painting::paintable_geometry::has_scrollable_overflow(rows, slot),
+        })
     }
-    *out = {
+}
+
+/// The scrollable overflow of the box in `slot`, if it has any.
+pub(crate) fn scrollable_overflow(host: &DocumentHost, slot: NodeSlotId) -> Option<ScrollableOverflow> {
+    // The host reads the overflow from the rows it holds, where they were measured and still read as the arena.
+    host.read_known_rows(|rows, source| {
+        (rows.measured_overflow() >= crate::layout::row_reads::MeasuredOverflow::Scrollable)
+            .then(|| ScrollableOverflow::of(source, slot))
+    })
+    .flatten()
+    .unwrap_or_else(|| {
         read_arena(host, node_read(), slot, |arena, slot| {
             arena.settle_scrollable_overflow();
-            FfiOptionalOverflowData::of(&arena.paintable_rows(), slot)
+            ScrollableOverflow::of(&arena.paintable_rows(), slot)
         })
-    };
-}
-
-#[derive(Default)]
-#[repr(C)]
-pub struct FfiOptionalOverflowData {
-    pub has_value: bool,
-    pub value: crate::painting::paintable_data::FfiOverflowData,
-}
-
-impl FfiOptionalOverflowData {
-    /// The scrollable overflow of the row in `slot` of `rows`, whose overflow is measured.
-    fn of(rows: &impl GeometryRead, slot: NodeSlotId) -> Self {
-        let Some(rect) = crate::painting::paintable_geometry::page_scrollable_overflow_rect(rows, slot) else {
-            return Self::default();
-        };
-        Self {
-            has_value: true,
-            value: crate::painting::paintable_data::FfiOverflowData {
-                rect: rect.on_page().into(),
-                has_scrollable_overflow: crate::painting::paintable_geometry::has_scrollable_overflow(rows, slot),
-            },
-        }
-    }
+    })
 }
 
 #[repr(C)]
