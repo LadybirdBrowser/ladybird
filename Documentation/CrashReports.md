@@ -179,7 +179,11 @@ handler captured, with their codes. The browser sends the exception and its code
 along with a submitted report. Exit codes 0 and 1 do not produce reports,
 because Ladybird and Task Manager both end a process with exit code 1, and
 neither does an exit by Ctrl+C. Frames carry binary IDs and addresses only,
-without symbol names.
+without symbol names. The report also lists the file name of each binary that
+its frames are in, which a DLL's export directory gives, and what a symbol
+server needs to find the binary: its link timestamp and image size, and the name
+of its PDB. The handler reads these from the mapped binary, without the loader,
+and leaves out the directories of the PDB's path.
 
 ## Limitations and symbolication
 
@@ -217,3 +221,12 @@ so `llvm-symbolizer --obj=symbols/<build-id>/<binary>` finds both. DLLs from
 vcpkg ports that are built without PDBs, such as Skia's, are kept there without
 one, in a folder named by the link timestamp and image size that identify them
 instead.
+
+The binaries that Ladybird does not ship come from symbol servers. In a line of
+the report's symbol server keys, the second value is the timestamp and size. A
+server has the PDB at `<PDB name>/<GUID><age>/<PDB name>`, with the age in hex
+without leading zeros, and the binary at
+`<file name>/<timestamp and size>/<file name>`. Microsoft's server,
+`https://msdl.microsoft.com/download/symbols`, has the PDBs of most of Windows,
+but not those of its H.264 and HEVC decoders. NVIDIA's,
+`https://driver-symbols.nvidia.com`, only has binaries.
