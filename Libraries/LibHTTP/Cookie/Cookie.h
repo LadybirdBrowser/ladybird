@@ -84,6 +84,7 @@ struct PartitionContext {
 struct VersionedCookie {
     Optional<Core::SharedVersion> cookie_version;
     String cookie;
+    Optional<UnixDateTime> earliest_expiry;
 };
 
 StringView same_site_to_string(SameSite same_site_mode);
