@@ -32,7 +32,7 @@ use crate::dom::strings::units_slice;
 use crate::editing::command_table::EditingCommand;
 use crate::editing::deletion::backspace_start;
 use crate::editing::document_editing::{
-    EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_WRITING_SUGGESTIONS, did_user_edit,
+    EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_WRITING_SUGGESTIONS, did_make_user_edit, did_user_edit,
 };
 use crate::editing::exec_command::is_mutable;
 use crate::editing::history;
@@ -462,7 +462,7 @@ fn did_edit_text_node(
 /// `data_changed` says so, that come before its input event fires.
 pub(crate) fn will_fire_user_edit_input_event(main_thread: &mut MainThread<'_>, control: NodeRef, data_changed: bool) {
     if data_changed {
-        hooks::did_make_user_edit(main_thread, control.document());
+        did_make_user_edit(main_thread, control.document());
     }
 
     // AD-HOC: Editing the value may change which validity pseudo-classes match.

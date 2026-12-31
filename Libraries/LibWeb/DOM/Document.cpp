@@ -2361,15 +2361,6 @@ void Document::node_navigable_did_change(GC::Ptr<HTML::Navigable> previous_navig
     }
 }
 
-void Document::did_make_user_edit()
-{
-    if (had_user_edits() || is_inside_script_edit_on_its_own())
-        return;
-    m_document_core.extra_flags |= RustFFI::DOCUMENT_EXTRA_HAD_USER_EDITS;
-    if (auto navigable = this->navigable())
-        navigable->page().update_had_user_edits();
-}
-
 void Document::set_needs_repaint(InvalidateDisplayList should_invalidate_display_list)
 {
     switch (should_invalidate_display_list) {

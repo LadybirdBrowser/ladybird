@@ -11,16 +11,6 @@
 
 namespace Web::Editing {
 
-// Undo/redo for user editing lives in Rust, see Rust/src/editing/history.rs. These are the callbacks through which the
-// editing history and the editing algorithms in Rust reach the selection, the inline style and the editing state of the
-// document, the events and the user interface that C++ keeps.
-struct RustEditingHooks {
-    static void editing_history_state_changed(DOM::Node* document, bool can_undo, bool can_redo);
-    static void did_make_user_edit(DOM::Node* document);
-    static void writing_suggestion_changed(DOM::Node* text);
-    static bool can_draw_writing_suggestion_at(DOM::Node* text);
-};
-
 // What the spellchecker and the writing suggestions in Rust need to know of the page, the window and the input method,
 // as DOM::RustFFI::EDITING_SERVICE_* flags, see Rust/src/editing/document_editing.rs.
 extern "C" u8 web_page_editing_services(DOM::Node* document);

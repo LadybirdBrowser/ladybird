@@ -19,13 +19,15 @@ use core::cell::RefCell;
 use ak::{Utf16String, Utf16StringUnits};
 use libgc_api::{Trace, Visitor};
 
+use crate::css::selector::PseudoElementType;
+use crate::dom::abstract_element::AbstractElement;
 use crate::dom::editability;
 use crate::dom::element::as_element;
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_EMAIL, INPUT_TYPE_STATE_SEARCH, INPUT_TYPE_STATE_TELEPHONE, INPUT_TYPE_STATE_TEXT,
     INPUT_TYPE_STATE_URL,
 };
-use crate::dom::hooks;
+use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_nodes;
@@ -236,11 +238,11 @@ fn set_showing(main_thread: &mut MainThread<'_>, document: NodeRef, showing: Opt
             (new_text, offset, remainder)
         };
         if let Some(&old_text) = old.as_slice().first() {
-            hooks::writing_suggestion_changed(main_thread, old_text);
+            lay_out_again(main_thread, old_text);
         }
         publish_showing(main_thread, document, new_text, offset, &remainder);
         if let Some(new_text) = new_text {
-            hooks::writing_suggestion_changed(main_thread, new_text);
+            lay_out_again(main_thread, new_text);
         }
     });
 }
@@ -312,7 +314,31 @@ pub(crate) fn caret_is_at_showing_suggestion(main_thread: &mut MainThread<'_>, d
             return false;
         }
     }
-    is_eligible(main_thread, text) && hooks::can_draw_writing_suggestion_at(main_thread, text)
+    is_eligible(main_thread, text) && is_drawable_at(main_thread, text)
+}
+
+/// Has layout build the boxes around `text` again, which the suggestion that shows left or entered.
+fn lay_out_again(main_thread: &mut MainThread<'_>, text: NodeRef) {
+    if let Some(parent) = text.parent() {
+        set_needs_layout_tree_update(main_thread, parent, LayoutTreeUpdateReason::WritingSuggestionChange);
+    }
+}
+
+/// Whether layout draws a suggestion in `text`. Text that a ::first-letter may split gets none, so a suggestion there
+/// would be one the user can't see.
+fn is_drawable_at(main_thread: &MainThread<'_>, text: NodeRef) -> bool {
+    text.style_node_id().is_some()
+        && !core::iter::successors(text.parent_or_shadow_host(), |ancestor| {
+            ancestor.parent_or_shadow_host()
+        })
+        .filter(|ancestor| ancestor.is_element())
+        .any(|element| {
+            let first_letter = AbstractElement {
+                element,
+                pseudo_element: Some(PseudoElementType::FirstLetter as u8),
+            };
+            first_letter.installed_style(main_thread).is_some()
+        })
 }
 
 /// Drops the suggestion that's showing, and returns what it would add if the caret is still where it shows.
@@ -522,7 +548,7 @@ fn did_receive(main_thread: &mut MainThread<'_>, document: NodeRef, request_id: 
         ) {
             return;
         }
-        if !is_eligible(main_thread, text) || !hooks::can_draw_writing_suggestion_at(main_thread, text) {
+        if !is_eligible(main_thread, text) || !is_drawable_at(main_thread, text) {
             return;
         }
 
