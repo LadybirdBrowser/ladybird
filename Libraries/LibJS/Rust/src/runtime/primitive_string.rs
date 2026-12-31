@@ -19,7 +19,7 @@ use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::{CHARACTERS_TO_ATOM_CACHE_SIZE, StringToAtomCacheEntry, Vm};
 use crate::layout::cell::{CellHeaderTail, Gc};
 use crate::layout::member::Member;
-use crate::layout::primitive_string::{COMPARED_AS_ROPE_FLAG, DEFERRED_KIND_MASK, INTERNED_FLAG};
+use crate::layout::primitive_string::{ACCESSED_WHILE_DEFERRED_FLAG, DEFERRED_KIND_MASK, INTERNED_FLAG};
 pub use crate::layout::primitive_string::{DeferredKind, INLINE_STRING_CAPACITY, InlineString, PrimitiveString};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::max_js_string_length;
@@ -680,7 +680,7 @@ impl PrimitiveString {
             return Self::create(vm, short);
         }
         if code_unit_length == 1 {
-            let code_unit = string.utf16_string_view().code_unit_at(code_unit_offset);
+            let code_unit = string.code_unit_at(code_unit_offset);
             if is_ascii(code_unit) {
                 return vm.single_ascii_character_string(code_unit as u8);
             }
@@ -825,8 +825,22 @@ impl PrimitiveString {
             .cmp(&other.utf16_string_view().as_ak_view())
     }
 
-    pub fn code_unit_at(&self, index: usize) -> u16 {
-        self.utf16_string_view().code_unit_at(index)
+    pub fn code_unit_at(&self, mut index: usize) -> u16 {
+        // OPTIMIZATION: A single read only needs one leaf. Descend iteratively, so a deep
+        //               rope cannot overflow the stack. Resolve on repeated access so scans
+        //               can read the remaining code units from flat storage.
+        let mut string = Gc::from_ref(self);
+        while string.has_deferred_kind(DeferredKind::Rope) && string.note_deferred_access() {
+            let (left, right) = string.as_rope_string().halves();
+            let left_length = left.length_in_utf16_code_units();
+            if index < left_length {
+                string = left;
+            } else {
+                string = right;
+                index -= left_length;
+            }
+        }
+        string.utf16_string_view().code_unit_at(index)
     }
 
     /// Converts to UTF-8, replacing unpaired surrogates with U+FFFD.
@@ -1133,11 +1147,11 @@ impl PrimitiveString {
         (!has_rope).then_some((lhs, rhs))
     }
 
-    /// Notes that this string was compared as a rope, and returns whether that is the first time.
-    fn note_comparison_as_rope(&self) -> bool {
+    /// Returns whether this is the first read or comparison of this deferred string.
+    fn note_deferred_access(&self) -> bool {
         let flags = self.deferred_kind_and_flags.get();
-        self.deferred_kind_and_flags.set(flags | COMPARED_AS_ROPE_FLAG);
-        flags & COMPARED_AS_ROPE_FLAG == 0
+        self.deferred_kind_and_flags.set(flags | ACCESSED_WHILE_DEFERRED_FLAG);
+        flags & ACCESSED_WHILE_DEFERRED_FLAG == 0
     }
 
     /// Whether this string equals `other`, which is as long as it, if one of them is a rope.
@@ -1156,12 +1170,12 @@ impl PrimitiveString {
         //               instead of building the string. A rope that is compared again becomes one string, which is
         //               cheaper to compare.
         if let Some(halves) = halves
-            && self.note_comparison_as_rope()
+            && self.note_deferred_access()
         {
             return other.is_concatenation_of(halves);
         }
         if let Some(halves) = other_halves
-            && other.note_comparison_as_rope()
+            && other.note_deferred_access()
         {
             return self.is_concatenation_of(halves);
         }
