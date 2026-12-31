@@ -1580,7 +1580,7 @@ pub struct ElementCore {
     inline_style: InterfaceCellMember,
     /// The cached language of the element, see language.rs.
     lang_value: OptionalStringField,
-    /// The style C++ installed for the element last.
+    /// The style installed for the element last.
     installed_style: InstalledStyleField,
     /// The generation of the last move of a style in the element's shadow-including subtree, see
     /// note_subtree_style_moved().
@@ -1604,7 +1604,7 @@ pub const ELEMENT_STYLE_USES_TREE_COUNTING_FUNCTION: u16 = 1 << 8;
 // NB: This is no style state, but the other flags of an element are full.
 pub const ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT: u16 = 1 << 9;
 
-/// A reference to the record of a style, or null, laid out as C++'s CSS::InstalledStyle.
+/// A reference to the record of a style, or null.
 #[repr(transparent)]
 pub struct InstalledStyleField(Cell<*const Record>);
 

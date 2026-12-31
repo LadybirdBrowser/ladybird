@@ -1138,7 +1138,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .select_type_ahead = RustDOMHooks::select_type_ahead,
         .media_step = HTML::run_media_step,
         .intersection_observation_facts = IntersectionObserver::intersection_observation_facts,
-        .stays_at_scroll_origin = Element::rust_stays_at_scroll_origin,
         .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,
     },
     .editing = {

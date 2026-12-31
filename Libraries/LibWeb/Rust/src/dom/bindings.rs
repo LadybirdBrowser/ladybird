@@ -226,6 +226,8 @@ use super::tree::shadow_including_inclusive_descendants;
 pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
 use crate::compositor::connection::CompositorConnection;
+use crate::css::computed_value_types::ComputedSize;
+use crate::css::css_pixels::CssPixels;
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::document::is_active;
 use crate::dom::editability;
@@ -357,6 +359,7 @@ use crate::html::the_end;
 use crate::html::title;
 use crate::html::web_view_hints::WebViewHints;
 use crate::html::xml_parser;
+use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImageKey};
 use crate::stage::MainThread;
 pub use crate::stage::OnMainThread;
 use crate::svg::reflected_objects;
@@ -3514,6 +3517,34 @@ pub fn svg_element_view_box_size(cx: impl OnMainThread, svg: &NodeCell) -> Optio
 /// Whether the state of the image request of `image`, an SVG image element, is broken.
 pub fn svg_image_is_broken(cx: impl OnMainThread, image: &NodeCell) -> bool {
     crate::svg::svg_image_element::is_broken(node(cx, image))
+}
+
+/// The width and height that the last computed style of `root`, the root element of an SVG image, gives the image as
+/// absolute lengths.
+/// https://svgwg.org/svg2-draft/coords.html#SizingSVGInCSS
+pub fn svg_image_specified_size(cx: impl OnMainThread, root: &NodeCell) -> (Option<CssPixels>, Option<CssPixels>) {
+    let (main_thread, root) = main_thread_and_node(cx, root);
+    let style = crate::dom::element::as_element(&main_thread, root)
+        .installed_style()
+        .expect("the root element of an SVG image has a style");
+    let sizing = style.computed_values().sizing();
+    let absolute_length = |size: &ComputedSize| size.absolute_length_px().map(CssPixels::nearest_value_for);
+    (absolute_length(&sizing.width), absolute_length(&sizing.height))
+}
+
+/// The host of the document of `root`, the root element of an SVG image, if it keeps a rendering of the image for `key`.
+// NB: The lookup only reads the layout host and its render state, so the image document does not become the active one
+//     for it.
+pub fn svg_image_kept_rendering(
+    cx: impl OnMainThread,
+    root: &NodeCell,
+    key: &FfiVectorImageKey,
+) -> Option<NonNull<c_void>> {
+    node(cx, root)
+        .document_core()
+        .style_engine_host()
+        .filter(|host| host.vector_image(&VectorImageKey::of(key)).is_some())
+        .map(|host| NonNull::from(host).cast())
 }
 
 /// Has the document of `root`, the root element of an SVG image, forget its renderings: what it shows changed.

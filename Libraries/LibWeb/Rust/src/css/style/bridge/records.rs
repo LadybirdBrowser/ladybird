@@ -5,7 +5,6 @@
  */
 
 use super::*;
-use crate::css::ffi_support::OwnedArc;
 use crate::css::selector::pseudo_element_from_ffi;
 use crate::css::style::element_facts::box_type_adjustment_facts;
 use crate::css::style::pipeline::Record;
@@ -55,12 +54,6 @@ pub(crate) unsafe fn retain_host_record(
         std::sync::Arc::increment_strong_count(record);
         std::sync::Arc::from_raw(record)
     })
-}
-
-/// Lets go of the reference to `record` that an installed style held.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_release(record: OwnedArc<Record>) {
-    drop(record);
 }
 
 /// What a read of one element's style the host makes before the next style update asks of the

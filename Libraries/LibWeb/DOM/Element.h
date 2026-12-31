@@ -132,29 +132,10 @@ public:
     Layout::NodeWithStyle* unsafe_layout_node(Layout::BegunRead const& read);
     Layout::NodeWithStyle const* unsafe_layout_node(Layout::BegunRead const& read) const;
 
-    // The style the element or one of its pseudo-elements installed last, which reading asks nothing of the engine.
-    [[nodiscard]] CSS::InstalledStyle const& installed_style(Optional<CSS::PseudoElement> = {}) const;
     // A stamp of the style of the element and its pseudo-elements, which a later read gives again exactly where neither
     // moved in between.
     u64 animation_style_generation() const;
     u64 animation_subtree_style_generation() const { return m_element_core.animation_subtree_style_generation; }
-    [[nodiscard]] CSS::ComputedValuesFFI::StyleRecordGroups const* style_record_groups(Optional<CSS::PseudoElement> pseudo_element = {}) const { return installed_style(pseudo_element).groups(); }
-    template<typename StyleGroup>
-    StyleGroup const* style_group(Optional<CSS::PseudoElement> pseudo_element = {}) const
-    {
-        auto const* groups = style_record_groups(pseudo_element);
-        if (!groups)
-            return nullptr;
-        return &CSS::style_record_group<StyleGroup>(groups);
-    }
-    // The inherited longhands the style holds as bits, and its effective zoom, where it has a style.
-    CSS::ComputedValuesFFI::InheritedSetValues const* style_inherited_set_values(Optional<CSS::PseudoElement> pseudo_element = {}) const
-    {
-        auto const* groups = style_record_groups(pseudo_element);
-        if (!groups)
-            return nullptr;
-        return &CSS::style_record_inherited_values(groups);
-    }
 
     // NB: Empty if the steps threw.
     Optional<Utf16String> inner_html() const;
@@ -183,10 +164,6 @@ public:
     bool is_size_query_container() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER); }
 
     HTML::TaskID queue_an_element_task(HTML::Task::Source, GC::Ref<GC::Function<void()>>, GC::Ptr<GC::Function<void()>> discard_steps = {});
-
-    static bool rust_stays_at_scroll_origin(Node*);
-
-    bool has_display_contents() const;
 
     // The name of the role of the element, a static string, if it has one.
     // https://w3c.github.io/core-aam/#roleMappingComputedRole
@@ -251,9 +228,6 @@ private:
     union {
         RustFFI::ElementCore m_element_core;
     };
-
-    // The style of a pseudo-element, or null if the element has no such pseudo-element.
-    CSS::InstalledStyle* pseudo_element_style(CSS::PseudoElement) const;
 
     friend struct RustAttributeHooks;
     friend struct RustElementObjectHooks;

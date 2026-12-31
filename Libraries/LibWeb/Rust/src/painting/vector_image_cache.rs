@@ -272,12 +272,6 @@ impl DocumentHost {
     }
 }
 
-/// Whether the SVG image document of `host` keeps a rendering for `key`.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_has_vector_image(host: &DocumentHost, key: &FfiVectorImageKey) -> bool {
-    host.vector_image(&VectorImageKey::of(key)).is_some()
-}
-
 /// Has the SVG image document `document`, whose host is `host`, keep the recording it took in last as its rendering for
 /// `key`. The threads that record pages render it at other sizes from the second size on, unless `only_host_renders` says
 /// that a new size may change more of the document than its layout.

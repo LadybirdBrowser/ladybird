@@ -17,7 +17,7 @@ use core::cell::{Cell, UnsafeCell};
 
 use libgc_api::Trace;
 
-use crate::css::css_enums::{line_style, overflow};
+use crate::css::css_enums::{line_style, overflow, scroll_snap_strictness};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels, FfiCssPixelPoint};
 use crate::css::display::FfiDisplay;
 use crate::css::style::scope_sheets::layout_node_arena_host;
@@ -31,7 +31,7 @@ use libcompositing_rust::scrolling::{SnapDestination, SnappedAreas};
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::style::computed_style_read::has_inclusive_ancestor_hidden_by_display_none;
 use crate::css::style::reaction_application::FfiStyleUpdateMode;
-use crate::css::style::style_update::update_style_for_element;
+use crate::css::style::style_update::{update_style, update_style_for_element};
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::box_description::FfiAsyncScrollNodeStableId;
@@ -41,11 +41,10 @@ use crate::dom::document::{
     is_running_update_layout, lay_out_skipped_contents_for_read, layout_is_up_to_date, update_layout,
     update_layout_if_needed_for_node, update_layout_that_sizes_viewport_of,
 };
-use crate::dom::element::set_inline_style_property;
+use crate::dom::element::{as_element, set_inline_style_property};
 use crate::dom::element_visibility::nodes_touched_by_range;
 use crate::dom::entry_node::{EntryNode, LentNode};
 use crate::dom::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
-use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
@@ -994,7 +993,7 @@ fn scroll(
         && !is_body
         && !is_root
         && element_scroll_offset(element).is_zero()
-        && hooks::stays_at_scroll_origin(main_thread, element)
+        && stays_at_scroll_origin(main_thread, element)
     {
         resolve_promise(promise);
         return;
@@ -1971,6 +1970,21 @@ pub(crate) fn set_last_relative_scroll_direction(main_thread: &mut MainThread<'_
         .get_or_init(Box::default)
         .last_relative_scroll_direction
         .set(direction);
+}
+
+/// Whether `element`, which is not scrolled, stays so without being scrolled to its origin: once style is up to date, its
+/// computed scroll snap strictness is none, and neither a smooth scroll nor the compositor is about to move it.
+fn stays_at_scroll_origin(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    let document = element.document();
+    let node_id = crate::dom::node_directory::unique_id(main_thread, element);
+    let id = FfiAsyncScrollNodeStableId::of(node_id, AsyncScrollNodeKind::Element);
+    if (super::scroll_hooks::hooks().box_may_leave_its_offset)(document.cell(), id) {
+        return false;
+    }
+    update_style(main_thread, document);
+    as_element(main_thread, element).installed_style().is_none_or(|style| {
+        style.computed_values().misc_interaction().scroll_snap_strictness == scroll_snap_strictness::NONE
+    })
 }
 
 /// Stores what `element` has scrolled to and publishes it to its document's layout, unless it is there already.
