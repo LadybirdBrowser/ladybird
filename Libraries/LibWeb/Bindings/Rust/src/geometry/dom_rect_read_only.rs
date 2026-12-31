@@ -48,6 +48,11 @@ impl DOMRectReadOnly {
         }
     }
 
+    /// The x coordinate, y coordinate, width dimension and height dimension of the rectangle.
+    pub(super) fn coordinates_and_dimensions(&self) -> [f64; 4] {
+        [self.x.get(), self.y.get(), self.width.get(), self.height.get()]
+    }
+
     /// https://drafts.fxtf.org/geometry/#dom-domrectreadonly-domrectreadonly
     pub(crate) fn construct(_: &BrandedCallContext<'_>, x: f64, y: f64, width: f64, height: f64) -> WebIdlResult<Self> {
         // 1. Let rect be a new DOMRectReadOnly or DOMRect object as appropriate.

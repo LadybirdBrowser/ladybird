@@ -34,8 +34,8 @@ impl SVGAnimatedRect {
     /// The SVGAnimatedRect of the reflecting IDL attribute of `this` that reflects its ‘viewBox’ attribute.
     pub(crate) fn reflect_view_box(this: &DomNode) -> Ref<Self> {
         reflected_object(this, "viewBox", 0, Some(synchronize_cell), |vm, element, _| {
-            let base_val = allocate(vm, |_| DOMRect::new(0.0, 0.0, 0.0, 0.0));
-            let anim_val = allocate(vm, |_| DOMRect::new(0.0, 0.0, 0.0, 0.0));
+            let base_val = allocate(vm, |_| DOMRect::new_view_box_base_value(element.clone()));
+            let anim_val = allocate(vm, |_| DOMRect::new_view_box_animated_value());
             let animated_rect = allocate(vm, |_| SVGAnimatedRect {
                 element,
                 base_val,
