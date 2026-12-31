@@ -257,10 +257,14 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
             if self.is_anonymous(paintable) && !self.is_generated_for_pseudo_element(paintable) {
                 return;
             }
-            // Column and column group boxes only exist to paint their backgrounds under the cells of their columns;
+            // The boxes of columns, rows and groups of them only paint their backgrounds under the cells of the table;
             // they are not hit-tested, as in other engines.
             let display = style_queries::display(self.rows, paintable);
-            if display.is_table_column() || display.is_table_column_group() {
+            if display.is_table_column()
+                || display.is_table_column_group()
+                || display.is_table_row()
+                || display.is_table_row_group_kind()
+            {
                 return;
             }
             let context = PlacedContext::of_box(self.rows, paintable);
