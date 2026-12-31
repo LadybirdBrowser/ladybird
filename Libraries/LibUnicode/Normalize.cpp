@@ -70,7 +70,7 @@ Utf16String normalize(Utf16View string, NormalizationForm form)
 
 }
 
-extern "C" bool unicode_normalize(u16 const* text, size_t length, u8 form, size_t max_length, void* context, void (*set_result)(void*, u16 const*, size_t))
+extern "C" bool unicode_normalize(u16 const* text, size_t length, u8 form, size_t starter_prefix, size_t max_length, void* context, void (*set_result)(void*, u16 const*, size_t))
 {
     VERIFY(form <= to_underlying(Unicode::NormalizationForm::NFKC));
     Utf16View input { reinterpret_cast<char16_t const*>(text), length };
@@ -80,7 +80,11 @@ extern "C" bool unicode_normalize(u16 const* text, size_t length, u8 form, size_
         return length <= max_length;
 
     auto source = Unicode::icu_string(input);
-    auto prefix = normalizer->spanQuickCheckYes(source, status);
+    // OPTIMIZATION: The caller has already checked a prefix of BMP starters.
+    //               Include its last starter in case the next unit combines with it.
+    VERIFY(starter_prefix <= length);
+    auto check_start = starter_prefix ? static_cast<i32>(starter_prefix - 1) : 0;
+    auto prefix = check_start + normalizer->spanQuickCheckYes(source.tempSubString(check_start), status);
     if (U_FAILURE(status) || prefix == source.length())
         return length <= max_length;
 

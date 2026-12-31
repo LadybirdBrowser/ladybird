@@ -49,6 +49,7 @@ unsafe extern "C" {
         text: *const u16,
         length: usize,
         form: u8,
+        starter_prefix: usize,
         max_length: usize,
         context: *mut c_void,
         set_result: unsafe extern "C" fn(*mut c_void, *const u16, usize),
@@ -72,6 +73,43 @@ pub enum NormalizationForm {
     NFC,
     NFKD,
     NFKC,
+}
+
+impl NormalizationForm {
+    /// The start of the first block that needs ICU, or None if the entire
+    /// input is normalized. Every accepted unit has combining class zero
+    /// and Quick_Check=Yes in this form. These ranges exclude surrogates,
+    /// Hangul jamo and the combining marks in the kana block.
+    #[inline]
+    pub(crate) fn first_unchecked_block(self, text: Utf16View<'_>) -> Option<usize> {
+        if text.has_ascii_storage() {
+            return None;
+        }
+        let view = text.as_ak_view();
+        match self {
+            Self::NFC if matches!(text, Utf16View::Latin1(_)) => None,
+            Self::NFC => view.first_matching_code_unit_block(|unit| {
+                // NB: Include Latin, Greek and Cyrillic letters, general punctuation,
+                //     Japanese and Chinese text and precomposed Hangul syllables.
+                !((unit < 0x0300)
+                    | (0x0388..=0x0482).contains(&unit)
+                    | (0x2002..=0x206f).contains(&unit)
+                    | (0x3000..=0x3029).contains(&unit)
+                    | (0x3030..=0x3098).contains(&unit)
+                    | (0x309b..=0x9fff).contains(&unit)
+                    | (0xac00..=0xd7a3).contains(&unit))
+            }),
+            Self::NFKC => view.first_matching_code_unit_block(|unit| {
+                !((unit < 0x00a0)
+                    | (0x00bf..=0x0131).contains(&unit)
+                    | (0x3400..=0x9fff).contains(&unit)
+                    | (0xac00..=0xd7a3).contains(&unit))
+            }),
+            Self::NFD | Self::NFKD => {
+                view.first_matching_code_unit_block(|unit| !((unit < 0x00a0) | (0x3400..=0x9fff).contains(&unit)))
+            }
+        }
+    }
 }
 
 unsafe extern "C" fn allocate_text(context: *mut c_void, length: usize) -> *mut u16 {
@@ -132,7 +170,7 @@ pub fn apply_case_mapping(
 }
 
 /// Unicode::normalize: `text` in the normalization form `form`.
-pub fn normalize(text: &Utf16String, form: NormalizationForm) -> Option<Utf16String> {
+pub(crate) fn normalize(text: &Utf16String, form: NormalizationForm, starter_prefix: usize) -> Option<Utf16String> {
     unsafe extern "C" fn set_result(context: *mut c_void, units: *const u16, length: usize) {
         // SAFETY: The caller lends us the ICU buffer for this call and passes a unique pointer to the result.
         unsafe {
@@ -150,6 +188,7 @@ pub fn normalize(text: &Utf16String, form: NormalizationForm) -> Option<Utf16Str
                 units.as_ptr(),
                 units.len(),
                 form as u8,
+                starter_prefix,
                 MAX_STRING_LENGTH,
                 (&raw mut result).cast(),
                 set_result,
