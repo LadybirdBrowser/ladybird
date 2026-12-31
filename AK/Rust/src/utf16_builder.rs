@@ -249,6 +249,38 @@ impl Spare<'_> {
     }
 }
 
+impl Utf16View<'_> {
+    /// Replace all occurrences of one code unit, returning None if nothing changes.
+    pub fn replace_code_unit(self, from: u16, to: u16) -> Option<Utf16String> {
+        if from == to {
+            return None;
+        }
+        self.find_code_unit(from)?;
+
+        // A lane always produces one unit. Keep the width checks outside
+        // the loop so the comparison and selection can run in parallel.
+        fn map<T: Copy + Eq, U: Copy + From<T>>(input: &[T], output: &mut [MaybeUninit<U>], from: T, to: U) {
+            for (&unit, slot) in input.iter().zip(&mut output[..input.len()]) {
+                slot.write(if unit == from { to } else { U::from(unit) });
+            }
+        }
+
+        let mut result = if matches!(self, Self::Latin1(_)) && to <= 0xff {
+            Utf16StringBuilder::with_capacity(self.len())
+        } else {
+            Utf16StringBuilder::wide(self.len())
+        };
+        match (self, result.spare()) {
+            (Self::Latin1(bytes), Spare::Latin1(output)) => map(bytes, output, from as u8, to as u8),
+            (Self::Latin1(bytes), Spare::Utf16(output)) => map(bytes, output, from as u8, to),
+            (Self::Utf16(units), Spare::Utf16(output)) => map(units, output, from, to),
+            (Self::Utf16(_), Spare::Latin1(_)) => unreachable!(),
+        }
+        result.length = self.len() as u32;
+        Some(result.into_utf16_string())
+    }
+}
+
 impl Utf16StringBuilder {
     #[inline]
     pub fn append<'a>(&mut self, view: impl Into<Utf16View<'a>>) {
@@ -459,6 +491,27 @@ impl Utf16StringBuilder {
 mod tests {
     use super::*;
     use crate::{Utf16FlyString, Utf16StringUnits};
+
+    #[test]
+    fn replacing_units_preserves_or_changes_storage_width_as_needed() {
+        for length in [1, 7, 8, 11, 12, 22, 23, 31, 32, 63, 64, 65, 257] {
+            let bytes: Vec<_> = (0..length).map(|i| if i % 3 == 0 { 0xff } else { b'a' }).collect();
+            let view = Utf16View::Latin1(&bytes);
+            assert!(view.replace_code_unit(0xff, 0xff).is_none());
+            assert!(view.replace_code_unit(0x1ff, 0).is_none());
+            let ascii = view.replace_code_unit(0xff, 0).unwrap();
+            assert!(matches!(ascii.as_units(), Utf16StringUnits::Ascii(_)));
+            let wide = view.replace_code_unit(0xff, 0xd800).unwrap();
+            let Utf16StringUnits::Utf16(units) = wide.as_units() else {
+                panic!("replacing a byte with a surrogate widens the result");
+            };
+            for (i, &unit) in units.iter().enumerate() {
+                assert_eq!(unit, if i % 3 == 0 { 0xd800 } else { u16::from(b'a') });
+            }
+            let narrow = Utf16View::Utf16(units).replace_code_unit(0xd800, 0xff).unwrap();
+            assert!(matches!(narrow.as_units(), Utf16StringUnits::Latin1(result) if result == bytes));
+        }
+    }
 
     #[test]
     fn inline_storage_grows_and_widens_without_losing_the_prefix() {
