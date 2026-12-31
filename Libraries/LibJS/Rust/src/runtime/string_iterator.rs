@@ -82,6 +82,11 @@ impl StringIterator {
             return None;
         }
 
+        if let Ok(byte) = u8::try_from(string.code_unit_at(position)) {
+            self.position.set(position + 1);
+            return Some(Value::from_string(vm.single_latin1_character_string(byte)));
+        }
+
         let code_unit_count = code_point_at(string, position).code_unit_count;
         self.position.set(position + code_unit_count);
         let code_point = string.substring_view(position, code_unit_count);

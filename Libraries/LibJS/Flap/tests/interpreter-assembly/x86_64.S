@@ -5427,10 +5427,10 @@ asm_handler_GetByValue:
     lea rcx, [rdx + 1]
     movzx esi, BYTE PTR [rcx + rax]
 .Lasm_GetByValue.ssa_block_40:
-    cmp rsi, 128
+    cmp rsi, 256
     jae .Lasm_GetByValue.ssa_block_1
     mov rdi, QWORD PTR [rbp - 48]
-    call CSYM(asm_helper_single_ascii_character_string)
+    call CSYM(asm_helper_single_latin1_character_string)
     mov r11, rax
     shr r11, 48
     cmp r11w, 65530

@@ -2021,16 +2021,12 @@ impl StringPrototype {
             // d. Let codeUnits be a List consisting of the sequence of code units that are the elements of head.
             // e. Return CreateArrayFromList(codeUnits).
             // OPTIMIZATION: The number of elements is already known. Fill the array directly, reusing the VM's
-            //               character strings for ASCII. The view stays valid while collections are deferred.
+            //               character strings for Latin-1. The view stays valid while collections are deferred.
             return Value::from_object(Array::create_with_elements(vm, realm, |defer_gc| {
                 let head = string.utf16_string_view().substring_view(0, out_length);
-                let code_units = head.code_units().map(|unit| {
-                    if unit < 0x80 {
-                        Value::from_string(vm.single_ascii_character_string(unit as u8))
-                    } else {
-                        Value::from_utf16_string(vm, Utf16String::from_utf16(&[unit]))
-                    }
-                });
+                let code_units = head
+                    .code_units()
+                    .map(|unit| Value::from_string(PrimitiveString::create_from_code_unit(vm, unit)));
                 NewElements::from_values(vm, defer_gc, code_units)
             }));
         }
@@ -2075,8 +2071,8 @@ impl StringPrototype {
             let string_view = string.utf16_string_view();
             let substrings = ends.iter().map(|&end| {
                 let length = end as usize - search_start;
-                let substring = if length == 1 && string_view.code_unit_at(search_start) < 0x80 {
-                    vm.single_ascii_character_string(string_view.code_unit_at(search_start) as u8)
+                let substring = if length == 1 {
+                    PrimitiveString::create_from_code_unit(vm, string_view.code_unit_at(search_start))
                 } else {
                     PrimitiveString::create_from_substring(vm, string, search_start, length)
                 };
@@ -2603,7 +2599,7 @@ pub(crate) fn pad_string(
 
     // 5. If fillString is undefined, let filler be the String value consisting solely of the code unit 0x0020 (SPACE).
     let filler = if fill_string.is_undefined() {
-        vm.single_ascii_character_string(b' ')
+        vm.single_latin1_character_string(b' ')
     } else {
         // 6. Else, let filler be ? ToString(fillString).
         fill_string.to_primitive_string(vm)?

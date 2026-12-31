@@ -3424,7 +3424,7 @@ handler GetByValue(
         store(dst, value);
         dispatch_next;
     };
-    # The code unit of a string at an index, as a string. Only ASCII code units have a string ready.
+    # The code unit of a string at an index, as a string. Only Latin-1 code units have a string ready.
     let string_index_slow = || @cold {
         call_slow_path(get_by_value);
     };
@@ -3434,9 +3434,9 @@ handler GetByValue(
         guard signed_index >= 0 else slow;
         let unsigned_index = assume_u32(signed_index);
         guard let code_unit = load_primitive_string_utf16_code_unit(string, unsigned_index, string_index_slow) else slow;
-        guard code_unit < 0x80 else slow;
+        guard code_unit < 0x100 else slow;
         let signed_code_unit: i32 = alias(code_unit);
-        let result: Value = call_helper_with_two_arguments(asm_helper_single_ascii_character_string, current_vm(), signed_code_unit);
+        let result: Value = call_helper_with_two_arguments(asm_helper_single_latin1_character_string, current_vm(), signed_code_unit);
         assert(extract_tag(result) == STRING_TAG);
         record_keyed_read_feedback(keyed_feedback, KEYED_FEEDBACK_PRIMITIVE_BASE, cache, result);
         store(dst, result);

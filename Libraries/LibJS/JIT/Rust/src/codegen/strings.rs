@@ -79,7 +79,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.shr64_imm(first, first, 2);
         self.masm.xor64(word, word, first);
         // Single ASCII characters have their own cache.
-        if layout.single_ascii_character_strings != 0 {
+        if layout.single_latin1_character_strings != 0 {
             let multiple = self.masm.new_label();
             self.masm.and32_imm(first, word, ak::SHORT_STRING_LENGTH_MASK as u32);
             self.masm
@@ -511,7 +511,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.emit_string_code_unit(string, index, output);
     }
 
-    /// `SingleCharacterString`: the VM's string of an ASCII code unit.
+    /// `SingleCharacterString`: the VM's string of a Latin-1 code unit.
     pub(super) fn emit_single_character_string(&mut self, node: NodeId) {
         self.load_single_character_string(self.input(node, 0), self.output(node));
     }
@@ -519,7 +519,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     fn load_single_character_string(&mut self, code_unit: Gpr, output: Gpr) {
         let scratch = self.pinned.scratch;
         self.masm
-            .move_imm64(scratch, self.runtime.layout.single_ascii_character_strings);
+            .move_imm64(scratch, self.runtime.layout.single_latin1_character_strings);
         let string = M::address_with_extended_index32(scratch, code_unit, Scale::Eight, 0);
         self.masm.load64(output, &string);
         self.box_cell_with_tag(output, output, value::STRING_TAG);

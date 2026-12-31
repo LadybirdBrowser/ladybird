@@ -1495,7 +1495,7 @@ pub(crate) mod property_access {
         snapshot.executables[0].feedback.keyed = snapshot.add(&[crate::snapshot::KeyedFeedbackSnapshot {
             bits: OTHER_KEY | OTHER_ELEMENTS,
         }]);
-        snapshot.runtime.layout.single_ascii_character_strings = 0x1000;
+        snapshot.runtime.layout.single_latin1_character_strings = 0x1000;
         let text = dump(&optimized_graph(&snapshot), &test_layout());
         assert!(
             text.contains("LoadStringCodeUnit") && text.contains("SingleCharacterString"),

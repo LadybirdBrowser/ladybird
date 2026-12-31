@@ -193,10 +193,6 @@ pub(crate) fn u64_hash(mut key: u64) -> u32 {
     key as u32
 }
 
-fn is_ascii(code_unit: u16) -> bool {
-    code_unit < 0x80
-}
-
 /// The most ASCII characters of a string that the VM remembers the fly string of by its characters, see
 /// Vm::characters_to_atom_cache().
 pub const KEY_STRING_MAX_LENGTH: usize = 128;
@@ -290,15 +286,11 @@ impl PrimitiveString {
             return None;
         }
         if ak::has_short_ascii_storage(raw) {
-            return Some(vm.single_ascii_character_string(ak::first_byte_of_short_ascii_storage(raw)));
+            return Some(vm.single_latin1_character_string(ak::first_byte_of_short_ascii_storage(raw)));
         }
-        if !ak::has_short_storage(raw) {
-            let unit = first();
-            if is_ascii(unit) {
-                return Some(vm.single_ascii_character_string(unit as u8));
-            }
-        }
-        None
+        u8::try_from(first())
+            .ok()
+            .map(|unit| vm.single_latin1_character_string(unit))
     }
 
     /// Map directly into the inline storage of a new cell, reusing the
@@ -365,11 +357,19 @@ impl PrimitiveString {
         Ok(Self::create(vm, string))
     }
 
+    #[inline]
+    pub(crate) fn create_from_code_unit(vm: &Vm, unit: u16) -> Gc<PrimitiveString> {
+        if let Ok(byte) = u8::try_from(unit) {
+            return vm.single_latin1_character_string(byte);
+        }
+        Self::create(vm, Utf16String::from_utf16(&[unit]))
+    }
+
     /// Creates a string of ASCII characters.
     pub fn create_from_ascii(vm: &Vm, characters: &[u8]) -> Gc<PrimitiveString> {
         debug_assert!(characters.is_ascii());
         if let &[character] = characters {
-            return vm.single_ascii_character_string(character);
+            return vm.single_latin1_character_string(character);
         }
         if characters.len() < size_of::<usize>() || characters.len() > INLINE_STRING_CAPACITY {
             return Self::create(vm, Utf16String::from_ascii(characters));
@@ -469,7 +469,7 @@ impl PrimitiveString {
         Self::create_from_nontrivial_fly_string(vm, string)
     }
 
-    /// The caller has already handled the empty string and single ASCII characters.
+    /// The caller has already handled the empty string and single Latin-1 characters.
     #[inline]
     fn create_from_nontrivial_fly_string(vm: &Vm, string: &Utf16FlyString) -> Gc<PrimitiveString> {
         let cache_slot = Self::fly_string_cache_slot(vm, string);
@@ -688,6 +688,10 @@ impl PrimitiveString {
             return string;
         }
 
+        if code_unit_length == 1 {
+            return Self::create_from_code_unit(vm, string.code_unit_at(code_unit_offset));
+        }
+
         // OPTIMIZATION: Copy a few Latin-1 bytes now so a substring does not have to keep the source alive.
         if code_unit_length <= INLINE_STRING_CAPACITY
             && let Some(characters) = string.flat_latin1_characters()
@@ -720,13 +724,6 @@ impl PrimitiveString {
         {
             return Self::create(vm, short);
         }
-        if code_unit_length == 1 {
-            let code_unit = string.code_unit_at(code_unit_offset);
-            if is_ascii(code_unit) {
-                return vm.single_ascii_character_string(code_unit as u8);
-            }
-        }
-
         if string.has_deferred_kind(DeferredKind::Substring) {
             let (source, offset) = string.as_substring().source_and_offset();
             return Self::create_from_substring(vm, source, offset + code_unit_offset, code_unit_length);

@@ -251,7 +251,7 @@ names every op.
 | CallStoreHoleyElement | Stores an element below the length of the holey elements of an array that `BranchCondition::HoleFillableArray` established runs no code, growing the elements where they have no room for it (or making them a dictionary, where the store is sparse), and making them packed where it filled their last hole, preserving every register. |
 | **Strings and for-in** | |
 | StringLength, LoadStringCodeUnit | The length of a string, and a code unit of a readable string at an index in bounds, which the refinements of their branches establish. Strings never change. |
-| SingleCharacterString | The VM's string of an ASCII code unit (refined below 128). |
+| SingleCharacterString | The VM's cached string for a Latin-1 code unit (refined below 256). |
 | StringOrder | Code unit order of two strings given their cell pointers. Returns -1, 0 or 1. |
 | StringsEqual | Equality or inequality of two strings. May compare their contents out of line through the runtime. |
 | StringEqualsValue | StringsEqual for a string and a value, which need not be a string. |

@@ -1427,8 +1427,8 @@ define_ops! {
         /// must be readable (see `BranchCondition::ResolvedString`), as a
         /// `Repr::Int32`.
         LoadStringCodeUnit,
-        /// The VM's string of the code unit input 0, a `Repr::Int32` below 128
-        /// (see `RuntimeInfo::fast_paths.single_ascii_character_strings`).
+        /// The VM's string of the code unit input 0, a `Repr::Int32` in 0..256
+        /// (see `RuntimeInfo::fast_paths.single_latin1_character_strings`).
         SingleCharacterString,
         /// The code unit order of the strings at addresses 0 and 1 as a `Repr::Int32`
         /// (negative, zero or positive).

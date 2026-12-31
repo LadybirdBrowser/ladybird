@@ -3160,9 +3160,9 @@ pub struct RuntimeLayout {
     pub utf16_string_data_has_utf16_storage: u32,
     /// Where the code units of a `Utf16StringData` start.
     pub utf16_string_data_storage: u32,
-    /// The address of the VM's array of the strings of the 128 ASCII
+    /// The address of the VM's array of the strings of the 256 Latin-1
     /// characters (cell pointers), or 0 for code without one.
-    pub single_ascii_character_strings: u64,
+    pub single_latin1_character_strings: u64,
     /// `Object::class_bits` (u8): the builtin a function is plus one, if
     /// it is one.
     pub function_object_builtin: u32,

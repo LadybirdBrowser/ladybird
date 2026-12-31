@@ -77,9 +77,9 @@ jit.compile(characters);
 // CHECK-NEXT: [[UNIT:v[0-9]+]]:int32 = LoadStringCodeUnit ([[READABLE]], [[IN_BOUNDS]])
 // CHECK-NEXT: BoxInt32 ([[UNIT]])
 // CHECK: [[CHARACTER:v[0-9]+]]:int32 = LoadStringCodeUnit
-// CHECK-NEXT: BranchInt32LessThan ([[CHARACTER]], #i32:128)
-// CHECK: [[ASCII:v[0-9]+]]:int32 = RefineInt32LessThan ([[CHARACTER]], #i32:128)
-// CHECK-NEXT: SingleCharacterString ([[ASCII]])
+// CHECK-NEXT: BranchInt32LessThan ([[CHARACTER]], #i32:256)
+// CHECK: [[LATIN1:v[0-9]+]]:int32 = RefineInt32LessThan ([[CHARACTER]], #i32:256)
+// CHECK-NEXT: SingleCharacterString ([[LATIN1]])
 
 console.log(floorPlusAbs(-2.5), floorOf(-2.5), characters("abc", 1), characters("abc", 9));
 

@@ -1,5 +1,5 @@
 // Calls of builtins with inline paths for common arguments, and a cold slow path for the rest: String.fromCharCode of
-// ASCII code units, the String, Array, Object and Boolean constructors called as functions (which convert numbers and
+// Latin-1 code units, the String, Array, Object and Boolean constructors called as functions (which convert numbers and
 // other primitives through the runtime), and CreateDataPropertyOrThrow (as Array.prototype.map uses it) of elements of
 // packed and holey arrays.
 
@@ -19,7 +19,7 @@ jit.compile(convert);
 // CHECK-PASS: dead code elimination
 // CHECK: [[CODE:v[0-9]+]]:int32 = UnboxInt32
 // CHECK-NEXT: [[UNIT:v[0-9]+]]:int32 = Int32BitwiseAnd ([[CODE]], #i32:65535)
-// CHECK-NEXT: BranchInt32LessThan ([[UNIT]], #i32:128)
+// CHECK-NEXT: BranchInt32LessThan ([[UNIT]], #i32:256)
 // CHECK: SingleCharacterString
 // CHECK: CallSlowPath Call @
 // CHECK: BranchString
