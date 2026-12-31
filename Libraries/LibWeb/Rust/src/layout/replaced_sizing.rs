@@ -92,6 +92,20 @@ impl SizeWithAspectRatio {
             aspect_ratio: self.aspect_ratio,
         }
     }
+
+    /// The natural size for fitting an object into a box by its aspect ratio alone. An SVG image can have one from its
+    /// view box while its width or height is zero.
+    pub(crate) fn without_empty_size(self) -> Self {
+        let zero = Some(CssPixels::default());
+        if self.aspect_ratio.is_some() && (self.width == zero || self.height == zero) {
+            return Self {
+                width: None,
+                height: None,
+                aspect_ratio: self.aspect_ratio,
+            };
+        }
+        self
+    }
 }
 
 pub(crate) fn run_default_sizing_algorithm(
