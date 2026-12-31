@@ -20,27 +20,17 @@ use super::timeline_source::{FoundBoxes, find_scroll_timeline_boxes, source_for_
 use super::timing::TimeValueType;
 use super::timing::{TimeValue, is_at_timeline_boundary};
 use crate::dom::cssom_view::forced_read;
-use crate::dom::document::{UpdateLayoutReason, update_layout};
+use crate::dom::document::{
+    UpdateLayoutReason, current_high_resolution_time, relative_high_resolution_time, update_layout,
+};
 use crate::dom::entry_node::EntryNode;
+use crate::dom::hooks::main_thread_task_generation;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-/// The now timestamp of a document, the task generation of its event loop, and the time navigation to it started.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FfiDocumentClock {
-    pub now: f64,
-    pub task_generation: u64,
-    pub navigation_start_time: f64,
-}
-
-unsafe extern "C" {
-    /// The clock of the host's `DOM::Document` `document`.
-    fn web_animation_document_clock(document: NonNull<c_void>) -> FfiDocumentClock;
-    fn web_animation_prepare_to_take_frame_in(document: NonNull<c_void>);
-}
+crate::stage::main_thread_ffi_entries!(without_host);
 
 /// What the host's `DOM::Document` `document` knows of animations, which lives as long as the document.
 ///
@@ -57,16 +47,15 @@ pub(crate) unsafe fn document_animations<'a>(document: NonNull<c_void>) -> &'a m
     }
 }
 
-/// Lets the event loop observe intersections in the layout in flight of `document`, if any, ahead of what asks about its
-/// boxes, which takes a frame in flight in.
-pub(super) fn observe_intersections_in_layout_in_flight_of(document: NodeRef) {
-    // SAFETY: The document is live.
-    unsafe { web_animation_prepare_to_take_frame_in(document.as_host_pointer()) };
+/// The generation of the task that the event loop runs, in which script reads one current time of a timeline.
+fn task_generation() -> u64 {
+    // SAFETY: Timelines are updated and observed on the main thread.
+    main_thread_task_generation(&mut unsafe { main_thread() })
 }
 
-fn document_clock(document: NonNull<c_void>) -> FfiDocumentClock {
+fn document_of(timeline: &TimelineCell) -> NodeRef {
     // SAFETY: The document of a timeline that is updated or observed is live.
-    unsafe { web_animation_document_clock(document) }
+    unsafe { NodeRef::from_cell_unchecked(timeline.document().cast()) }
 }
 
 /// https://drafts.csswg.org/web-animations-1/#animation-frame-loop
@@ -165,7 +154,7 @@ pub(crate) fn update_current_time_from_layout(
     only_if_stale: bool,
     roots: AnimationRoots<'_>,
 ) -> bool {
-    let task_generation = document_clock(timeline.document()).task_generation;
+    let task_generation = task_generation();
     let (source, is_view) = source_of(timeline);
     // NB: The boxes are measured where the render state of the document whose viewport or element the source
     //     propagates to lays them out.
@@ -189,7 +178,7 @@ pub(crate) fn update_current_time(
     if timeline.borrow().scroll().is_some() {
         return update_current_time_from_layout(timeline, only_if_stale, roots);
     }
-    let task_generation = document_clock(timeline.document()).task_generation;
+    let task_generation = task_generation();
     timeline.update_current_time(TimelineUpdate::Timestamp(timestamp), task_generation, false, || {
         update_associated_animations(timeline, roots, false);
     })
@@ -217,16 +206,19 @@ pub(crate) fn current_time_for_observation(timeline: &TimelineCell) -> Option<Ti
     if !can_sample || !has_animation_without_per_frame_tick(timeline) {
         return timeline.current_time();
     }
-    let clock = document_clock(timeline.document());
+    let task_generation = task_generation();
     let (observed_in, observed_current_time) = timeline.borrow().observed_in_task_generation();
-    if observed_in == Some(clock.task_generation) {
+    if observed_in == Some(task_generation) {
         return observed_current_time;
     }
 
     // OPTIMIZATION: An animation skipped by the per-frame sampler does not keep the rendering update loop alive.
     //               Sample document timelines only when script observes them, and at most once per event-loop task
     //               so all reads within a stable state agree.
-    let current_time = timeline.current_time_at_timestamp(clock.now, Some(clock.task_generation));
+    let current_time = timeline.current_time_at_timestamp(
+        current_high_resolution_time(document_of(timeline)),
+        Some(task_generation),
+    );
     note_rendering_trace_event("animation timeline synchronized");
     current_time
 }
@@ -251,7 +243,11 @@ pub(crate) fn associate_new_timeline(timeline: &TimelineHandle) {
         TimelineKind::Document { .. } => {
             // SAFETY: As above.
             let last_frame_timestamp = unsafe { document_animations(timeline.document()) }.last_frame_timestamp;
-            last_frame_timestamp.unwrap_or_else(|| document_clock(timeline.document()).navigation_start_time)
+            last_frame_timestamp.unwrap_or_else(|| {
+                let document = document_of(timeline);
+                let navigation_start_time = document.document_core().load_timing_info().navigation_start_time;
+                relative_high_resolution_time(document, navigation_start_time)
+            })
         }
         // NB: The passed timestamp is ignored for ScrollTimelines so we can just pass 0 here.
         TimelineKind::Scroll(_) => 0.0,
@@ -263,7 +259,7 @@ pub(crate) fn associate_new_timeline(timeline: &TimelineHandle) {
 /// Sets the current time of the Internals interface's timeline `timeline` to `time`, in milliseconds, or, where
 /// `for_observation`, the time a read of it observes, updating its associated animations.
 pub(crate) fn set_internal_time(timeline: &TimelineCell, time: Option<f64>, for_observation: bool) {
-    let task_generation = document_clock(timeline.document()).task_generation;
+    let task_generation = task_generation();
     timeline.set_internal_time(time, for_observation, task_generation, || {
         // NB: The animations the timeline updates stay alive through it, which can run script.
         AnimationRoots::scope(|roots| update_associated_animations(timeline, roots, false));
@@ -315,10 +311,10 @@ impl DocumentAnimations {
     pub(crate) fn at_observed_times<R>(this: *mut Self, all: bool, run: impl FnOnce() -> R) -> R {
         // SAFETY: The caller passes what a live document knows of animations, and the borrow ends here.
         let timelines = unsafe { &*this }.timelines.clone();
-        let Some(first) = timelines.first() else {
+        if timelines.is_empty() {
             return run();
-        };
-        let task_generation = document_clock(first.document()).task_generation;
+        }
+        let task_generation = task_generation();
         let mut overridden = Vec::new();
         for timeline in &timelines {
             if !all && timeline.borrow().observed_ahead_in_task_generation() != Some(task_generation) {
@@ -337,8 +333,8 @@ impl DocumentAnimations {
     }
 }
 
-/// Updates the timelines of `document` that the style and the layout that just ran left stale, and then style and layout
-/// again if that moved any. The timeline declarations of the document are at `timeline_declarations_generation`.
+/// Updates the timelines of `document` that the style and the layout that just ran left stale, and then style and
+/// layout again if that moved any. The timeline declarations of the document are at `timeline_declarations_generation`.
 /// https://drafts.csswg.org/scroll-animations-1/#stale-timelines
 #[unsafe(no_mangle)]
 pub extern "C" fn animations_document_update_stale_timelines(
@@ -350,8 +346,8 @@ pub extern "C" fn animations_document_update_stale_timelines(
         // NB: The animations stay alive through what can run script.
         let updated = AnimationRoots::scope(|roots| {
             // NB: The animations that name their timeline find the timelines that style update and layout declared. An
-            //     animation that moved to another timeline takes its time from it in this frame, so the timelines update
-            //     their current time and style and layout run again.
+            //     animation that moved to another timeline takes its time from it in this frame, so the timelines
+            //     update their current time and style and layout run again.
             let animations_changed_timeline = update_named_timelines(document, timeline_declarations_generation, roots);
 
             // NB: Updating a timeline can run script, which can associate new timelines with the document.
@@ -377,11 +373,11 @@ pub(crate) fn update_timelines_to_now(animations: *mut DocumentAnimations, roots
     let Some(document) = unsafe { &*animations }
         .timelines
         .first()
-        .map(|timeline| timeline.document())
+        .map(|timeline| document_of(timeline))
     else {
         return;
     };
-    update_timelines_to(animations, document_clock(document).now, roots);
+    update_timelines_to(animations, current_high_resolution_time(document), roots);
 }
 
 pub(crate) fn update_timelines_to(animations: *mut DocumentAnimations, timestamp: f64, roots: AnimationRoots<'_>) {
@@ -390,20 +386,5 @@ pub(crate) fn update_timelines_to(animations: *mut DocumentAnimations, timestamp
     let timelines = unsafe { &*animations }.timelines.clone();
     for timeline in &timelines {
         update_current_time(timeline, timestamp, false, roots);
-    }
-}
-
-#[cfg(test)]
-mod ffi_test_stubs {
-    use super::*;
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_animation_document_clock(_document: NonNull<c_void>) -> FfiDocumentClock {
-        unreachable!("the tests observe no document clocks")
-    }
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_animation_prepare_to_take_frame_in(_document: NonNull<c_void>) {
-        unreachable!("the tests observe no document clocks")
     }
 }

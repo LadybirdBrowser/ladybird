@@ -17,6 +17,8 @@ use crate::css::css_enums::{direction, positioning, writing_mode};
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::{RetainedStyleValueData, optional_style_values_equal};
+use crate::dom::document::is_active;
+use crate::dom::node_ref::NodeRef;
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintRow};
@@ -1275,7 +1277,8 @@ impl TimelineCell {
             // https://www.w3.org/TR/web-animations-1/#document-timelines
             // A document timeline that is associated with a Document that is not an active document is also considered
             // to be inactive.
-            return !super::ffi::document_is_active(record.document);
+            // SAFETY: The timeline keeps its document alive.
+            return !cfg!(test) && !is_active(unsafe { NodeRef::from_cell_unchecked(record.document.cast()) });
         }
         false
     }

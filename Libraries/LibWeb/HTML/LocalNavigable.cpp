@@ -3461,17 +3461,8 @@ void LocalNavigable::reset_zoom()
 
 bool LocalNavigable::has_inclusive_ancestor_with_visibility_hidden() const
 {
-    if (auto container = this->container()) {
-        if (auto const* values = container->style_inherited_set_values()) {
-            if (CSS::visibility_from_inherited_bits(values->bits) == CSS::Visibility::Hidden)
-                return true;
-        }
-        if (auto ancestor_navigable = container->document().navigable()) {
-            if (auto ancestor_container = ancestor_navigable->container())
-                return ancestor_navigable->has_inclusive_ancestor_with_visibility_hidden();
-        }
-    }
-    return false;
+    auto container = this->container();
+    return container && DOM::RustFFI::rust_html_navigable_container_is_hidden(container.ptr());
 }
 
 }

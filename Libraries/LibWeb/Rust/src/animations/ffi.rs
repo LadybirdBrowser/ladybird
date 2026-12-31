@@ -1675,10 +1675,6 @@ pub(crate) fn describe_sampled_effects(effects: &[EffectHandle]) -> SampledEffec
     described
 }
 
-unsafe extern "C" {
-    fn ladybird_animations_document_is_active(document: NonNull<c_void>) -> bool;
-}
-
 /// The host's `DOM::Document` that is the node document of the host's `DOM::Element` `element`, which something the
 /// caller holds keeps alive.
 /// https://dom.spec.whatwg.org/#concept-node-document
@@ -1689,19 +1685,4 @@ pub(crate) fn element_node_document(element: NonNull<c_void>) -> NonNull<c_void>
     // SAFETY: Guaranteed by the caller.
     let element = unsafe { crate::dom::node_ref::NodeRef::from_cell_unchecked(element.cast()) };
     NonNull::from(element.document().cell()).cast()
-}
-
-/// Whether the host's `DOM::Document` `document`, which something the caller holds keeps alive, is an active document.
-/// https://html.spec.whatwg.org/multipage/document-sequences.html#active-document
-pub(crate) fn document_is_active(document: NonNull<c_void>) -> bool {
-    // SAFETY: Guaranteed by the caller, and the host only reads the document.
-    unsafe { ladybird_animations_document_is_active(document) }
-}
-
-#[cfg(test)]
-mod ffi_test_stubs {
-    #[unsafe(no_mangle)]
-    extern "C" fn ladybird_animations_document_is_active(_document: std::ptr::NonNull<std::ffi::c_void>) -> bool {
-        true
-    }
 }

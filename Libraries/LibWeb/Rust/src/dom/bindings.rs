@@ -224,6 +224,7 @@ use super::tree::shadow_including_inclusive_descendants;
 pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
 use crate::css::state_invalidation::invalidate_after_validity_change;
+use crate::dom::document::is_active;
 use crate::dom::node_core::DocumentLifecycleFlag;
 pub use crate::dom::trace::InterfaceObjectRef;
 use crate::html::accessibility_testing;
@@ -801,7 +802,7 @@ pub fn is_connected(cx: impl OnMainThread, this: &NodeCell) -> bool {
 /// Whether the node document of the node is the active document of its navigable.
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#active-document
 pub fn is_in_an_active_document(cx: impl OnMainThread, this: &NodeCell) -> bool {
-    crate::animations::ffi::document_is_active(NonNull::from(node(cx, this).document().cell()).cast())
+    is_active(node(cx, this).document())
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-ownerdocument

@@ -15,16 +15,15 @@
 
 use super::document_animations::{CssAnimationsBegin, DocumentAnimations};
 use super::effect::EffectHandle;
+use super::effect_target::is_in_hidden_navigable;
 use super::rendering_update::{request_observation_samples, sample_effects};
 use super::throttling::can_skip_per_frame_style_update;
-use crate::dom::document::layout_is_up_to_date;
+use crate::dom::document::{layout_is_up_to_date, request_rendering_update};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::main_thread_task_generation;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
 use std::cell::Cell;
-use std::ffi::c_void;
-use std::ptr::NonNull;
 use std::rc::Rc;
 
 /// What a document knows of its animated style updates.
@@ -42,11 +41,6 @@ pub(crate) struct AnimatedStyleUpdates {
     last_forced_task_generation: Cell<Option<u64>>,
 }
 
-unsafe extern "C" {
-    fn web_animation_document_is_in_hidden_navigable(document: NonNull<c_void>) -> bool;
-    fn web_animation_request_rendering_update(document: NonNull<c_void>);
-}
-
 pub(crate) fn animations_of(document: NodeRef) -> *mut DocumentAnimations {
     document.document_core().animations().get().as_ptr()
 }
@@ -54,11 +48,6 @@ pub(crate) fn animations_of(document: NodeRef) -> *mut DocumentAnimations {
 fn updates_of(document: NodeRef) -> Rc<AnimatedStyleUpdates> {
     // SAFETY: The document is live, and the borrow ends here.
     unsafe { &*animations_of(document) }.style_updates.clone()
-}
-
-pub(super) fn request_rendering_update(document: NodeRef) {
-    // SAFETY: The document is live.
-    unsafe { web_animation_request_rendering_update(document.as_host_pointer()) };
 }
 
 pub(crate) fn needs_animated_style_update(document: NodeRef) -> bool {
@@ -80,11 +69,9 @@ pub(super) fn set_needs_animated_style_update(document: NodeRef, effect: &Effect
     if updates_of(document).needed.replace(true) {
         return;
     }
-    // SAFETY: The document is live.
-    if unsafe { web_animation_document_is_in_hidden_navigable(document.as_host_pointer()) } {
-        return;
+    if !is_in_hidden_navigable(document) {
+        request_rendering_update(document);
     }
-    request_rendering_update(document);
 }
 
 pub(crate) fn clear_needs_animated_style_update(document: NodeRef) {
@@ -285,19 +272,4 @@ pub extern "C" fn animations_document_run_empty_animation_style_update_for_testi
     updates_of(document).needed.set(true);
     sample_effects_needing_style_update(&mut main_thread, document);
     updates_of(document).has_throttled.get()
-}
-
-#[cfg(test)]
-mod ffi_test_stubs {
-    use super::*;
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_animation_document_is_in_hidden_navigable(_document: NonNull<c_void>) -> bool {
-        unreachable!("the tests update no animated style")
-    }
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_animation_request_rendering_update(_document: NonNull<c_void>) {
-        unreachable!("the tests update no animated style")
-    }
 }

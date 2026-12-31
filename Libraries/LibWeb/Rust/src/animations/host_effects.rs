@@ -16,10 +16,10 @@ use super::animation_frame::schedule_wakeup;
 use super::effect::{AnimationEffectCell, EffectHandle};
 use super::ffi::{invalidate_effect, publish_effect_timing};
 use super::throttling::can_skip_per_frame_style_update;
-use super::timeline_host::observe_intersections_in_layout_in_flight_of;
 use super::timing::TimeValue;
 use crate::bindings_hooks::bindings_hooks;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
+use crate::dom::document::observe_intersections_in_layout_in_flight_of;
 use crate::dom::hooks::remove_task;
 use crate::dom::node_ref::NodeRef;
 use smallvec::SmallVec;
@@ -143,8 +143,8 @@ type StepsWithAnimationRoots<'a> = &'a mut dyn FnMut(AnimationRoots<'_>);
 
 /// What the Rust bindings do for animations.
 pub struct AnimationHooks {
-    /// Settles a promise of the object that script sees of the animation, or queues a playback event of it, where it has
-    /// one.
+    /// Settles a promise of the object that script sees of the animation, or queues a playback event of it, where it
+    /// has one.
     pub perform_object_effect: fn(&AnimationRecordRef, ObjectEffect),
     /// Queues a task that runs the finish notification steps of the animation, and has the record note it.
     pub queue_finish_notification_task: fn(&AnimationRecordRef),
@@ -207,8 +207,8 @@ fn target_of(effect: &AnimationEffectCell) -> Option<NodeRef> {
     Some(unsafe { NodeRef::from_cell_unchecked(target.cast()) })
 }
 
-/// Notes that the animations of the target of `effect` are no longer as the last rendering update planned them, by which
-/// the lanes of the render clock tick them.
+/// Notes that the animations of the target of `effect` are no longer as the last rendering update planned them, by
+/// which the lanes of the render clock tick them.
 fn note_plan_change(effect: &AnimationEffectCell) {
     if let Some(target) = target_of(effect)
         && let Some(host) = target.document_core().style_engine_host()

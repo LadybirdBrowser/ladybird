@@ -13,7 +13,7 @@
 
 //! What an animation frame does with the animations of a document, and what keeps the next one coming.
 
-use super::animated_style_updates::{animations_of, request_rendering_update};
+use super::animated_style_updates::animations_of;
 use super::animation::AnimationRecordRef;
 use super::compositor_update::service_compositor_animation_wakeup;
 use super::ffi::{element_tree_order, queue_animation_events, remove_replaced_animations};
@@ -24,23 +24,23 @@ use super::rendering_update::frame_pump;
 use super::timeline_host::update_timelines_to;
 use crate::css::style::document_style::is_in_style_stabilization_epoch;
 use crate::dom::dispatch::dispatch_pending_animation_event;
+use crate::dom::document::request_rendering_update;
 use crate::dom::entry_node::EntryNode;
+use crate::dom::node::NodeCell;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
 use crate::painting::ffi::render_state_republish_visual_animations;
 use crate::render_state::BegunRead;
 use crate::stage::MainThread;
 use crate::svg::animation::update_animation_references;
-use std::ffi::c_void;
-use std::ptr::NonNull;
 
 unsafe extern "C" {
-    fn web_animation_schedule_wakeup(document: NonNull<c_void>, delay_ms: f64);
+    fn web_animation_schedule_wakeup(document: &NodeCell, delay_ms: f64);
 }
 
 pub(super) fn schedule_wakeup(document: NodeRef, delay_ms: f64) {
     // SAFETY: The document is live.
-    unsafe { web_animation_schedule_wakeup(document.as_host_pointer(), delay_ms) };
+    unsafe { web_animation_schedule_wakeup(document.cell(), delay_ms) };
 }
 
 fn pump_animation_frame(document: NodeRef) {
@@ -176,7 +176,7 @@ mod ffi_test_stubs {
     use super::*;
 
     #[unsafe(no_mangle)]
-    extern "C" fn web_animation_schedule_wakeup(_document: NonNull<c_void>, _delay_ms: f64) {
+    extern "C" fn web_animation_schedule_wakeup(_document: &NodeCell, _delay_ms: f64) {
         unreachable!("the tests update no document's animations")
     }
 }

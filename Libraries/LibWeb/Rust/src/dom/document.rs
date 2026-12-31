@@ -30,6 +30,7 @@ use liburl_rust::origin::{OpaqueOriginKind, Origin};
 use liburl_rust::url::{ExcludeFragment, UrlInput, UrlRef};
 use liburl_rust::{FfiOrigin, RustUrl, Url};
 use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
+use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 use smallvec::SmallVec;
 
@@ -165,14 +166,26 @@ unsafe extern "C" {
     );
     /// Returns a Platform::Timer that releases the held parser start of `document`, or null in test mode.
     fn web_dom_document_start_parser_start_hold_cap(document: RawNodeRef) -> Option<NonNull<c_void>>;
-    fn web_dom_document_current_high_resolution_time(document: RawNodeRef) -> f64;
+    fn web_dom_document_relative_high_resolution_time(document: RawNodeRef, time: f64) -> f64;
     fn web_dom_document_request_rendering_update(document: RawNodeRef);
 }
 
 /// https://www.w3.org/TR/hr-time-3/#dfn-current-high-resolution-time
 pub(crate) fn current_high_resolution_time(document: NodeRef) -> f64 {
+    relative_high_resolution_time(document, unsafe_shared_current_time())
+}
+
+/// https://w3c.github.io/hr-time/#dfn-relative-high-resolution-time
+pub(crate) fn relative_high_resolution_time(document: NodeRef, time: f64) -> f64 {
     // SAFETY: The document is live.
-    unsafe { web_dom_document_current_high_resolution_time(document) }
+    unsafe { web_dom_document_relative_high_resolution_time(document, time) }
+}
+
+/// Lets the event loop observe intersections in the layout in flight of `document`, if any, ahead of what asks about
+/// its boxes, which takes a frame in flight in.
+pub(crate) fn observe_intersections_in_layout_in_flight_of(document: NodeRef) {
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_layout_step(document, DocumentLayoutStep::ObserveIntersectionsInLayoutInFlight) };
 }
 
 /// The initial attribute lists a document keeps for its elements to share.
@@ -1085,9 +1098,7 @@ fn is_render_blocked(document: NodeRef) -> bool {
     //       Other browsers are willing to wait longer, but let's start with 30 seconds.
     const MAX_TIME_TO_BLOCK_RENDERING_IN_MS: f64 = 30000.0;
 
-    // SAFETY: The document is live.
-    let now = unsafe { web_dom_document_current_high_resolution_time(document) };
-    if now > MAX_TIME_TO_BLOCK_RENDERING_IN_MS {
+    if current_high_resolution_time(document) > MAX_TIME_TO_BLOCK_RENDERING_IN_MS {
         return false;
     }
 

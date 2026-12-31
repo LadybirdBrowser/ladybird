@@ -32,6 +32,7 @@ pub use crate::css::animation::IterationCompositeOperation;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::effect_descriptions::easing_from_computed_timing_function;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
+use crate::dom::document::observe_intersections_in_layout_in_flight_of;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::{MainThread, OnMainThread};
@@ -180,6 +181,7 @@ pub fn property_id_from_camel_case(name: &ak::Utf16String) -> Option<u16> {
 }
 
 pub use super::keyframes::is_animatable_property;
+pub use super::style_observation::update_style_of_node_document;
 pub use crate::css::property_metadata::property_id::{
     ANIMATION_RANGE_END as PROPERTY_ID_ANIMATION_RANGE_END, ANIMATION_RANGE_START as PROPERTY_ID_ANIMATION_RANGE_START,
     CUSTOM as PROPERTY_ID_CUSTOM, FLOAT as PROPERTY_ID_FLOAT, OFFSET as PROPERTY_ID_OFFSET,
@@ -741,9 +743,7 @@ impl TimelineRecordRef {
     #[must_use]
     pub fn current_time_for_observation(&self) -> Option<TimeValue> {
         // SAFETY: The document of a timeline that is observed is live.
-        super::timeline_host::observe_intersections_in_layout_in_flight_of(unsafe {
-            NodeRef::from_cell_unchecked(self.0.document().cast())
-        });
+        observe_intersections_in_layout_in_flight_of(unsafe { NodeRef::from_cell_unchecked(self.0.document().cast()) });
         super::timeline_host::current_time_for_observation(&self.0)
     }
 

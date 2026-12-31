@@ -1650,11 +1650,13 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "Compositing::RustFFI::FfiEasingDescriptor".to_string(),
     );
     animations_config.includes.push("LibCompositing/RustFFI.h".to_string());
-    animations_config.export.exclude.push("EntryNode".to_string());
-    animations_config
-        .export
-        .rename
-        .insert("EntryNode".to_string(), "Web::DOM::Node const*".to_string());
+    for (rust_name, cpp_name) in [("NodeCell", "Web::DOM::Node"), ("EntryNode", "Web::DOM::Node const*")] {
+        animations_config.export.exclude.push(rust_name.to_string());
+        animations_config
+            .export
+            .rename
+            .insert(rust_name.to_string(), cpp_name.to_string());
+    }
     animations_config
         .after_includes
         .get_or_insert_with(String::new)
@@ -1726,33 +1728,11 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .export
         .rename
         .insert("CompositorAnimationEffectState".to_string(), "void".to_string());
-    // The host defines what the timeline records ask of documents, which the tests stub.
-    animations_config
-        .export
-        .exclude
-        .push("ladybird_animations_document_is_active".to_string());
-    animations_config
-        .export
-        .exclude
-        .push("web_animation_note_rendering_trace_event".to_string());
-    // The host defines what the timelines associated with a document ask of it.
-    for name in [
-        "web_animation_document_clock",
-        "web_animation_document_is_in_hidden_navigable",
-        "web_animation_request_rendering_update",
-        "web_animation_schedule_wakeup",
-        "web_animation_prepare_to_take_frame_in",
-        "web_animation_find_scroll_timeline_boxes",
-        "web_animation_scroll_timeline_source",
-    ] {
-        animations_config.export.exclude.push(name.to_string());
-    }
-    // The timing the host publishes of an effect it samples, an effect it samples, and the source of a scroll timeline
-    // the host is asked about, which no function here takes.
+    // The timing the host publishes of an effect it samples, which no function here takes.
     animations_config
         .export
         .include
-        .extend(["EffectTimingSnapshot", "FfiTargetFacts", "FfiDocumentClock"].map(String::from));
+        .push("EffectTimingSnapshot".to_string());
     let animation_timing_dir = manifest_dir.join("../../LibCompositing/Rust/src/animation_timing");
     rerun_if_changed_recursively(&animation_timing_dir);
     generate_ffi_header(
@@ -1775,6 +1755,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/animations/css_events.rs"),
             manifest_dir.join("src/animations/keyframes.rs"),
             manifest_dir.join("src/animations/pending_animation_events.rs"),
+            manifest_dir.join("src/animations/rendering_trace.rs"),
             manifest_dir.join("src/animations/rendering_update.rs"),
             manifest_dir.join("src/animations/snapshot.rs"),
             manifest_dir.join("src/animations/throttling.rs"),

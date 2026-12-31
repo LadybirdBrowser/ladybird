@@ -11,11 +11,9 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Object};
 use libweb_rust::AnimationRecordRef;
-use libweb_rust::web_animations::{associated_animations, sort_in_composite_order};
+use libweb_rust::web_animations::{associated_animations, sort_in_composite_order, update_style_of_node_document};
 
-use super::animation::{
-    AnyAnimation, TimelineRangeValue, animation_object, parse_timeline_range_edge, update_style_of_node_document,
-};
+use super::animation::{AnyAnimation, TimelineRangeValue, animation_object, parse_timeline_range_edge};
 use super::animation_timeline::AnyAnimationTimeline;
 use super::keyframe_effect::{
     KeyframeEffect, KeyframeEffectOptions, KeyframesArgument, UnrestrictedDoubleOrKeyframeEffectOptions,
@@ -182,7 +180,7 @@ pub(super) fn sorted_relevant_animations<'vm>(
     subtree: bool,
     cx: &BrandedCallContext<'vm>,
 ) -> MarkedVec<'vm, AnyAnimation> {
-    update_style_of_node_document(core::ptr::from_ref(node.cell()).cast_mut().cast());
+    update_style_of_node_document(node.cell());
     #[cfg_attr(
         ladybird_gc_lints,
         expect(

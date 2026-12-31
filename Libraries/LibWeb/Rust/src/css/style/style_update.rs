@@ -46,7 +46,7 @@ use crate::dom::document::{
     layout_step, update_layout,
 };
 use crate::dom::element::as_element;
-use crate::dom::element_core::ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY;
+use crate::dom::element_style::style_depends_on_size_container_query;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::highlight_styles::{needs_highlight_style_update, update_styles_of_moved_highlights};
 use crate::dom::node::NodeCell;
@@ -646,12 +646,7 @@ pub(crate) fn container_query_style_awaits_layout(main_thread: &mut MainThread<'
     let depends_on_size_container_query = std::iter::successors(Some(target), |inheriting| {
         inheriting.element_to_inherit_style_from(main_thread)
     })
-    .any(|target| {
-        target
-            .element
-            .element_core()
-            .is_some_and(|core| core.style_flags() & ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY != 0)
-    });
+    .any(|target| style_depends_on_size_container_query(target.element));
     if !depends_on_size_container_query {
         return false;
     }

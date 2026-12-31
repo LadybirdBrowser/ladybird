@@ -37,7 +37,7 @@
 #include <LibURL/Origin.h>
 #include <LibURL/Parser.h>
 #include <LibURL/RustIntegration.h>
-#include <LibWeb/Animations/RecordHandles.h>
+#include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
@@ -2930,6 +2930,19 @@ void Document::schedule_compositor_animation_wakeup(double delay_ms)
     m_compositor_animation_wakeup_timer->restart(AK::Duration::from_milliseconds(static_cast<int>(timer_delay_ms)));
 }
 
+}
+
+namespace Web {
+
+void Animations::RustFFI::web_animation_schedule_wakeup(DOM::Node const* document, double delay_ms)
+{
+    const_cast<DOM::Document&>(document->document()).schedule_compositor_animation_wakeup(delay_ms);
+}
+
+}
+
+namespace Web::DOM {
+
 void Document::service_compositor_animation_wakeup(double timestamp)
 {
     Layout::ForcedReadScope read { *this };
@@ -3139,9 +3152,9 @@ double RustFFI::web_dom_document_rendering_frame_interval_in_milliseconds(Node* 
     return document->document().page().client().rendering_frame_interval_in_milliseconds();
 }
 
-double RustFFI::web_dom_document_current_high_resolution_time(Node* document)
+double RustFFI::web_dom_document_relative_high_resolution_time(Node* document, double time)
 {
-    return HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document));
+    return HighResolutionTime::relative_high_resolution_time(time, HTML::relevant_settings_object(*document));
 }
 
 static_assert(to_underlying(HTML::VisibilityState::Visible) == RustFFI::DOCUMENT_VISIBILITY_STATE_VISIBLE);
