@@ -418,3 +418,16 @@ for (const string of [
         if (iterateCharacters(string) !== string.length) throw new Error("length");
     }
 }
+
+function readCharacter(string, index) {
+    const expected = String.fromCharCode(string.charCodeAt(index));
+    if (
+        string.at(index - string.length) !== expected ||
+        string[index] !== expected ||
+        string.charAt(index) !== expected
+    )
+        throw new Error("character at index");
+}
+for (const string of ["\u0100\ud800\uffff\udfff😃éx", "Tokyo雪".repeat(256)]) {
+    for (let i = 0; i < 2048; ++i) readCharacter(string, i % string.length);
+}

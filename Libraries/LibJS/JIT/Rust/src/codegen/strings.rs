@@ -591,6 +591,20 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(done);
     }
 
+    /// Keep the unit in the helper's argument register for a cache miss.
+    pub(super) fn emit_wide_character_string(&mut self, node: NodeId, helper: u64) {
+        let unit = M::ARGUMENT_GPRS[0];
+        let temp = M::ARGUMENT_GPRS[2];
+        let miss = self.masm.new_label();
+        let hit = self.masm.new_label();
+        self.masm.move64(unit, M::ARGUMENT_GPRS[1]);
+        self.emit_cached_wide_character(node, unit, temp, miss, hit);
+        self.masm.bind(miss);
+        self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
+        self.masm.call_absolute(helper);
+        self.masm.bind(hit);
+    }
+
     /// Look up the inline word for a non-Latin-1 code unit in the same
     /// cache as short concatenations. Like AK's Utf16String::from_short_wide,
     /// leave a padding byte between the tag and the aligned code unit.

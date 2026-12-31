@@ -66,6 +66,7 @@ use crate::runtime::object::PropertyKind;
 use crate::runtime::object_constructor::ObjectConstructor;
 use crate::runtime::object_constructor::{OwnPropertyKeyTypes, try_own_property_keys_without_running_code};
 use crate::runtime::object_prototype::ObjectPrototype;
+use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::promise::{FastPathCaller, as_promise, try_promise_resolve};
 use crate::runtime::promise_prototype::{try_catch, try_finally, try_then};
 use crate::runtime::proxy_constructor::{ProxyConstructor, proxy_create};
@@ -402,6 +403,7 @@ jit_intrinsics! {
         MathMin: native(math_object::MIN_FUNCTION);
         MathImul: native(math_object::IMUL_FUNCTION);
         StringCodeUnitAt: helper(string_code_unit_at);
+        StringFromWideCodeUnit: helper(string_from_wide_code_unit);
         StringPrototypeIndexOf: native(string_prototype::INDEX_OF_FUNCTION) helper(string_index_of);
         StringPrototypeToLowerCase: native(string_prototype::TO_LOWERCASE_FUNCTION) helper(string_to_lowercase);
         StringPrototypeToUpperCase: native(string_prototype::TO_UPPERCASE_FUNCTION) helper(string_to_uppercase);
@@ -990,6 +992,12 @@ fn string(value: u64) -> Value {
 fn int32(value: Value) -> u64 {
     // NB: Strings are shorter than 2^31 code units, so their indices are int32 values.
     u64::from(value.as_i32() as u32)
+}
+
+#[jit_abi]
+extern "C" fn string_from_wide_code_unit(vm: &Vm, unit: i32) -> StringResult {
+    let unit = u16::try_from(unit).expect("a string code unit fits in u16");
+    StringResult(Value::from_string(PrimitiveString::create_from_code_unit(vm, unit)).0)
 }
 
 #[jit_abi]
