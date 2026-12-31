@@ -589,7 +589,8 @@ pub(crate) fn attribute_change_steps(
     // 4.6.7 Link types - https://html.spec.whatwg.org/multipage/links.html#linkTypes
     let old_relationship = core.relationship.get();
     let had_expect = core.has(LINK_EXPECT);
-    if is(ak::fly_string_raw!("rel")) {
+    // NB: Only the rel attribute in no namespace gives the link types.
+    if is(ak::fly_string_raw!("rel")) && name.namespace().is_none() {
         let relationship =
             changed_attribute_value(main_thread, link, name, |value| link_types(value.units())).unwrap_or(0);
         core.relationship.set(relationship);
@@ -597,17 +598,18 @@ pub(crate) fn attribute_change_steps(
         // NB: A link that no longer represents a stylesheet will not run stylesheet completion steps.
         if old_relationship & LINK_TYPE_STYLESHEET != 0 && relationship & LINK_TYPE_STYLESHEET == 0 {
             cancel_pending_style_sheet_processing(main_thread, link, UnblockRendering::Yes);
+
+            // INTEROP: The specification does not say what becomes of the style sheet of such a link. It goes away in
+            //          other engines.
+            remove_loaded_style_sheet(link);
+            core.style_sheet_kept_while_disabled.set(None);
         }
 
-        // NB: Only the rel attribute in no namespace gives the link types.
-        if name.namespace().is_none() {
-            let has_expect =
-                changed_attribute_value(main_thread, link, name, |value| has_expect_link_type(value.units()))
-                    .unwrap_or(false);
-            core.set(LINK_EXPECT, has_expect);
-            if has_expect {
-                link.document_core().set_open_flag(DOCUMENT_OPEN_HAS_EXPECT_LINK, true);
-            }
+        let has_expect = changed_attribute_value(main_thread, link, name, |value| has_expect_link_type(value.units()))
+            .unwrap_or(false);
+        core.set(LINK_EXPECT, has_expect);
+        if has_expect {
+            link.document_core().set_open_flag(DOCUMENT_OPEN_HAS_EXPECT_LINK, true);
         }
     }
     let relationship = core.relationship.get();
