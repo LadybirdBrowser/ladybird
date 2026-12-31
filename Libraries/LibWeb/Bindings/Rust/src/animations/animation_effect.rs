@@ -15,9 +15,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Visitor};
 use libweb_rust::AnimationRecordRef;
 use libweb_rust::web_animations::{EffectRecordRef, ParsedEasing, parse_easing_function};
 
-use super::animation::{
-    animation_relevant_realm, current_time_for_observation, effect_timing_changed, update_style_if_needed,
-};
+use super::animation::{animation_relevant_realm, current_time_for_observation, effect_timing_changed};
 use super::animation_playback_event::time_value_as_css_numberish;
 use super::keyframe_effect::KeyframeEffect;
 use crate::bindings::conversions::ToJs;
@@ -119,7 +117,7 @@ impl AnimationEffect {
 
     pub(crate) fn update_style_if_needed(&self) {
         if let Some(animation) = self.record.associated_animation() {
-            update_style_if_needed(&animation);
+            animation.update_style_of_owning_element();
         }
     }
 

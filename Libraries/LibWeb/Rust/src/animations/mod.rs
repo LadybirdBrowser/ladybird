@@ -34,6 +34,7 @@ pub(crate) mod provisional_transitions;
 pub(crate) mod rendering_trace;
 pub(crate) mod rendering_update;
 pub(crate) mod snapshot;
+pub(crate) mod style_observation;
 pub(crate) mod throttling;
 pub(crate) mod timeline;
 pub(crate) mod timeline_host;

@@ -616,6 +616,12 @@ fn publish_size_container_query_facts(main_thread: &MainThread<'_>, element: Nod
     );
 }
 
+/// Whether `node` is an element with a style that a size container query decides.
+pub(crate) fn style_depends_on_size_container_query(node: NodeRef) -> bool {
+    node.element_core()
+        .is_some_and(|core| core.style_flags() & ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY != 0)
+}
+
 fn set_style_depends_on_size_container_query(main_thread: &MainThread<'_>, element: NodeRef) {
     if set_style_flag(element, ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY) {
         publish_size_container_query_facts(main_thread, element);

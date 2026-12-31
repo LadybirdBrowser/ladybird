@@ -53,15 +53,6 @@ use crate::css::typed_om::reify_a_numeric_value;
 use crate::dom::event::{AnyEvent, EventInit};
 use crate::dom::event_target::dispatch;
 
-unsafe extern "C" {
-    fn web_animation_update_style_of_element(
-        node: *mut c_void,
-        has_pseudo_element: bool,
-        pseudo_element: u8,
-        scope: StyleUpdateScope,
-    );
-}
-
 // https://drafts.csswg.org/web-animations-2/#dictdef-timelinerangeoffset
 pub(crate) struct TimelineRangeOffset {
     pub(crate) range_name: Option<Option<Utf16String>>,
@@ -85,45 +76,6 @@ fn exception_of(exception: AnimationException) -> Exception {
 
 fn run(animation: &AnimationRecordRef, procedure: AnimationProcedure) -> WebIdlResult<()> {
     animation.run(procedure).map_err(exception_of)
-}
-
-/// What the host computes the style of as script observes an animation.
-#[repr(u8)]
-#[derive(Clone, Copy)]
-enum StyleUpdateScope {
-    /// The style of the element, where it changed.
-    Element,
-    /// The style of the document of the element.
-    Document,
-}
-
-/// Has the host compute the style `scope` names of the owning element of the CSS animation or transition `animation`,
-/// where it has one.
-fn update_style_of_owning_element(animation: &AnimationRecordRef, scope: StyleUpdateScope) {
-    let Some((element, pseudo_element)) = animation.owning_element() else {
-        return;
-    };
-    // SAFETY: The animation keeps its owning element alive.
-    unsafe {
-        web_animation_update_style_of_element(
-            element.as_ptr(),
-            pseudo_element.is_some(),
-            pseudo_element.unwrap_or(0),
-            scope,
-        );
-    }
-}
-
-/// Has the node document of the host's `DOM::Node` `node`, which the caller keeps alive, compute its style.
-pub(super) fn update_style_of_node_document(node: *mut c_void) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { web_animation_update_style_of_element(node, false, 0, StyleUpdateScope::Document) };
-}
-
-/// Has the owning element of a CSS animation or transition compute its style, where the style changed.
-pub(crate) fn update_style_if_needed(animation: &AnimationRecordRef) {
-    // NB: Script observes a CSS animation or transition with the style of its owning element computed.
-    update_style_of_owning_element(animation, StyleUpdateScope::Element);
 }
 
 /// The current time of the timeline of the animation as script observes it, which is unresolved where it has none.
@@ -450,7 +402,7 @@ impl Animation {
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-timeline
     pub(crate) fn timeline(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<AnyAnimationTimeline>> {
-        update_style_if_needed(&self.record);
+        self.record.update_style_of_owning_element();
         Ok(self
             .record
             .timeline()
@@ -545,7 +497,7 @@ impl Animation {
 
     // https://drafts.csswg.org/web-animations-2/#dom-animation-starttime
     pub(crate) fn start_time(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CSSNumberish>> {
-        update_style_if_needed(&self.record);
+        self.record.update_style_of_owning_element();
         Ok(self
             .record
             .playback()
@@ -579,7 +531,7 @@ impl Animation {
 
     // https://drafts.csswg.org/web-animations-2/#dom-animation-currenttime
     pub(crate) fn current_time(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CSSNumberish>> {
-        update_style_if_needed(&self.record);
+        self.record.update_style_of_owning_element();
         Ok(current_time_for_observation(&self.record).map(|time| time_value_as_css_numberish(cx.vm(), time)))
     }
 
@@ -610,7 +562,7 @@ impl Animation {
 
     // https://drafts.csswg.org/web-animations-2/#dom-animation-rangestart
     pub(crate) fn range_start(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<TimelineRangeValue> {
-        update_style_if_needed(&self.record);
+        self.record.update_style_of_owning_element();
         let [start, _] = self.record.range();
         Ok(range_edge_to_bindings(cx.vm(), start, false))
     }
@@ -621,7 +573,7 @@ impl Animation {
 
     // https://drafts.csswg.org/web-animations-2/#dom-animation-rangeend
     pub(crate) fn range_end(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<TimelineRangeValue> {
-        update_style_if_needed(&self.record);
+        self.record.update_style_of_owning_element();
         let [_, end] = self.record.range();
         Ok(range_edge_to_bindings(cx.vm(), end, true))
     }
@@ -651,7 +603,7 @@ impl Animation {
     pub(crate) fn play_state(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<AnimationPlayState> {
         // NB: Script observes the play state of an animation with the style of the document of its owning element
         //     computed, at the current time it observes.
-        update_style_of_owning_element(&self.record, StyleUpdateScope::Document);
+        self.record.update_style_of_owning_document();
         let current_time = current_time_for_observation(&self.record);
         Ok(self.record.play_state_at(current_time))
     }
@@ -663,7 +615,7 @@ impl Animation {
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-pending
     pub(crate) fn pending(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        update_style_if_needed(&self.record);
+        self.record.update_style_of_owning_element();
         Ok(self.record.pending())
     }
 
@@ -702,13 +654,13 @@ impl Animation {
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-ready
     pub(crate) fn ready<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
-        update_style_if_needed(&self.record);
+        self.record.update_style_of_owning_element();
         Ok(self.current_ready_promise(cx.vm()).load(cx))
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-finished
     pub(crate) fn finished<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Promise<'w>> {
-        update_style_if_needed(&self.record);
+        self.record.update_style_of_owning_element();
         // NB: An animation that script observes finished ahead of the timeline's own current time settles its finished
         //     promise as it reads it, at the time it observes.
         if let Some(timeline) = self.record.timeline() {

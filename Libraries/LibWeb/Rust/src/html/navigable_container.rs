@@ -37,6 +37,7 @@ use super::script::web_dom_document_schedule_html_parser_end_check;
 use super::{embed, iframe, object};
 use crate::bindings_hooks::bindings_hooks;
 use crate::crypto::crypto::generate_random_uuid;
+use crate::css::css_enums::visibility;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::dispatch::{LOAD, fire_an_event};
 use crate::dom::element::as_element;
@@ -241,6 +242,21 @@ pub(crate) fn node_navigable(node: NodeRef) -> Option<LocalNavigableRef> {
 /// The container of the node navigable of `document`, if that has one in this process.
 pub(crate) fn container_of_node_navigable(document: NodeRef) -> Option<NodeRef> {
     node_navigable(document)?.container()
+}
+
+/// Whether `container`, or a container around it, has a style that hides it.
+pub(crate) fn is_in_hidden_container(main_thread: &MainThread<'_>, container: Option<NodeRef>) -> bool {
+    std::iter::successors(container, |container| container_of_node_navigable(container.document())).any(|container| {
+        as_element(main_thread, container)
+            .installed_style()
+            .is_some_and(|style| style.computed_values().visibility() == visibility::HIDDEN)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_navigable_container_is_hidden(container: EntryNode<'_>) -> bool {
+    let (main_thread, container) = container.enter();
+    is_in_hidden_container(&main_thread, Some(container))
 }
 
 /// The active document of the top-level traversable of the node navigable of `document`, if this process hosts it.

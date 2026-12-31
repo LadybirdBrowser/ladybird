@@ -26,7 +26,7 @@ use crate::dom::element_visibility::{is_in_skipped_contents, skips_contents};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::body::body_element;
-use crate::html::navigable_container::container_of_node_navigable;
+use crate::html::navigable_container::{container_of_node_navigable, is_in_hidden_container};
 use crate::layout::node_data::{NodeFlag, NodeSlotId};
 use crate::layout::row_reads::RowSnapshot;
 use crate::painting::paint_read::{GeometryRead as _, PaintRead as _, PaintSource};
@@ -34,6 +34,12 @@ use crate::stage::MainThread;
 use crate::svg::svg_element::is_referenceable_in_display_none_subtree;
 
 crate::stage::main_thread_ffi_entries!(without_host);
+
+/// Whether a container around the page that `document` is in is not visible, so that nothing paints the document.
+pub(super) fn is_in_hidden_navigable(document: NodeRef) -> bool {
+    // SAFETY: Animations ask for style updates on the main thread.
+    is_in_hidden_container(&unsafe { main_thread() }, container_of_node_navigable(document))
+}
 
 pub(super) struct EffectTarget {
     main_thread: MainThread<'static>,

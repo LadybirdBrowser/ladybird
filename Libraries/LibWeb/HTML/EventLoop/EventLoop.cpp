@@ -12,7 +12,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/ThreadEventQueue.h>
 #include <LibGC/Heap.h>
-#include <LibWeb/Animations/RecordHandles.h>
+#include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -133,6 +133,19 @@ void note_rendering_trace_event(StringView event)
 {
     main_thread_event_loop().note_rendering_trace_event(event);
 }
+
+}
+
+namespace Web {
+
+void Animations::RustFFI::web_animation_note_rendering_trace_event(u8 const* event, size_t length)
+{
+    HTML::note_rendering_trace_event(StringView { event, length });
+}
+
+}
+
+namespace Web::HTML {
 
 void EventLoop::visit_edges(Visitor& visitor)
 {

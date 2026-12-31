@@ -1,7 +1,6 @@
 include(libweb_generators)
 
 set(SOURCES
-    Animations/RecordHandles.cpp
     Bindings/MainThreadVM.cpp
     Bindings/RustBindingsServices.cpp
     Bindings/RustEventTarget.cpp
