@@ -202,7 +202,7 @@ jobs:
               "artifact_run_id": "${{ github.run_id }}"
           }' > request.json
           curl \
-              --fail \
+              --fail-with-body \
               --retry 5 \
               --silent \
               --show-error \

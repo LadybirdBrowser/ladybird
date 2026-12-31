@@ -103,7 +103,7 @@ jobs:
                 checksum_command=(shasum -a 256)
               fi
 
-              curl -fsSL --retry 3 "https://awscli.amazonaws.com/$filename" -o "$installer_dir/$filename"
+              curl --fail-with-body -sSL --retry 3 "https://awscli.amazonaws.com/$filename" -o "$installer_dir/$filename"
               printf '%s  %s\n' "$expected_sha256" "$installer_dir/$filename" | "${checksum_command[@]}" -c -
             }
 
