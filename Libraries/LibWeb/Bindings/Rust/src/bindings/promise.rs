@@ -85,6 +85,7 @@ pub(crate) enum TaskSource {
     Permissions = 18,
     FontLoading = 19,
     RemoteEvent = 20,
+    DatabaseAccess = 22,
     WebSocket = 23,
     MediaCapabilities = 24,
     Gamepad = 25,
@@ -863,8 +864,22 @@ pub(crate) fn queue_a_task<C: Trace + Clone + 'static>(
     steps: fn(&Vm, C),
 ) {
     let cell = pending_steps(vm, captures, steps);
-    // SAFETY: The cell is live.
-    unsafe { web_bindings_queue_a_task(task_source as u8, cell, run_pending_steps) };
+    // SAFETY: The cell is live, and is the one that the steps take.
+    unsafe { queue_a_task_with_cell(task_source, cell, run_pending_steps) };
+}
+
+/// Queues a task on the task source that runs the steps with the cell, which it keeps alive until then.
+///
+/// # Safety
+///
+/// `cell` must be a live cell of the type that the steps take.
+pub(crate) unsafe fn queue_a_task_with_cell(
+    task_source: TaskSource,
+    cell: *mut c_void,
+    steps: unsafe extern "C" fn(*mut c_void),
+) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { web_bindings_queue_a_task(task_source as u8, cell, steps) };
 }
 
 /// Queues a global task on the task source, given the global object, that performs the steps with the captures,

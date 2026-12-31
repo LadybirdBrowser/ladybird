@@ -20,7 +20,6 @@ use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::html::dom_string_list::DOMStringList;
-use crate::indexed_db::cpp::current_event_loop;
 use crate::indexed_db::idb_object_store::IDBObjectStore;
 use crate::indexed_db::idb_transaction::{IDBTransaction, IDBTransactionMode};
 use crate::indexed_db::internal::algorithms::{
@@ -463,7 +462,7 @@ impl IDBDatabase {
         let transaction = IDBTransaction::create(vm, *this, mode, options.durability, &scope_stores.values());
 
         // 8. Set transaction’s cleanup event loop to the current event loop.
-        transaction.set_cleanup_event_loop(vm, Some(current_event_loop()));
+        transaction.set_has_cleanup_event_loop(true);
 
         Self::block_on_conflicting_transactions(*this, vm, transaction);
 

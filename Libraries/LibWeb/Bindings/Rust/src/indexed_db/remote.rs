@@ -254,13 +254,21 @@ thread_local! {
 }
 
 pub(crate) fn connection_collected(client_id: u64, connection_id: u64) {
+    // NB: The collection that destroys the heap also destroys the agent's storage, which disconnects all its clients.
+    let Some(heap) = Vm::of_this_thread().heap_if_held() else {
+        return;
+    };
     let first = COLLECTED_CONNECTIONS.with(|collected| {
         let mut collected = collected.borrow_mut();
         collected.push((client_id, connection_id));
         collected.len() == 1
     });
     if first {
-        crate::indexed_db::cpp::enqueue_close_collected_connections();
+        unsafe extern "C" fn after_collection(_: *mut c_void) {
+            close_collected_connections();
+        }
+        // SAFETY: The callback uses no context.
+        unsafe { heap.enqueue_post_gc_task(after_collection, core::ptr::null_mut()) };
     }
 }
 
