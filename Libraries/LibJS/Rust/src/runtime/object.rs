@@ -5504,35 +5504,30 @@ impl Object {
     /// Replace the elements of a distinct result object with a slice of dense storage.
     pub(crate) fn set_dense_slice(&self, source: &Object, start: u32, count: u32) {
         assert!(!core::ptr::eq(self, source));
-        self.free_indexed_elements();
-        // NB: Unallocated indices are all holes. Copy only the part that exists.
-        let available = source.indexed_packed_element_count().saturating_sub(start);
-        if available > 0 {
-            self.append_dense_range(source, start, count.min(available));
+        // NB: Unallocated indices are holes. Only copy the part of the range that has storage.
+        // SAFETY: Replacing the result's storage cannot change the source.
+        unsafe {
+            source.with_dense_elements(|values| {
+                let tail = &values[(start as usize).min(values.len())..];
+                let slice = &tail[..(count as usize).min(tail.len())];
+                self.copy_indexed_property_elements(slice);
+                if !slice.is_empty() {
+                    self.indexed_storage_kind.set(source.indexed_storage_kind());
+                }
+            });
         }
         self.set_indexed_array_like_size(count as usize);
     }
 
     pub fn indexed_append_dense_elements_of(&self, source: &Object) {
-        self.append_dense_range(source, 0, source.indexed_array_like_size());
-    }
-
-    fn append_dense_range(&self, source: &Object, start: u32, values_size: u32) {
-        assert!(
-            start
-                .checked_add(values_size)
-                .is_some_and(|end| end <= source.indexed_packed_element_count())
+        self.append_dense_elements(
+            source.indexed_array_like_size(),
+            source.indexed_storage_kind(),
+            |destination| {
+                // SAFETY: Even in a self-append, the destination starts past the old elements.
+                unsafe { source.with_dense_elements(|values| destination.copy_from_slice(values)) };
+            },
         );
-        self.append_dense_elements(values_size, source.indexed_storage_kind(), |destination| {
-            // SAFETY: The range is allocated, and even in a self-append the destination starts past it.
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    source.indexed_elements.get().add(start as usize),
-                    destination.as_mut_ptr(),
-                    destination.len(),
-                );
-            }
-        });
     }
 
     pub(crate) fn dense_elements_contain_objects(&self) -> bool {
@@ -5816,7 +5811,7 @@ impl Object {
     /// Visit the allocated part of dense storage. Empty values represent holes.
     ///
     /// # Safety
-    /// `visit` must not write the storage or run code that might do so.
+    /// `visit` must not modify the borrowed elements or resize the storage, even indirectly.
     #[inline]
     pub(crate) unsafe fn with_dense_elements<R>(&self, visit: impl FnOnce(&[Value]) -> R) -> R {
         assert_ne!(self.indexed_storage_kind(), IndexedStorageKind::Dictionary);
