@@ -10,6 +10,8 @@
 #include <LibTest/TestCase.h>
 #include <LibURL/InternalURLs.h>
 #include <LibWebView/CanonicalTraversable.h>
+#include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebContentPage.h>
 
 namespace {
 
@@ -180,16 +182,20 @@ TEST_CASE(restored_tab_keeps_which_page_opens_a_browser_page)
     auto restored = Test::create_view();
     TRY_OR_FAIL(restored->restore_session_history_from_snapshot(move(snapshot)));
     EXPECT(Test::spin_until([&] { return restored->title() == "Crash Reports"sv && !restored->is_loading(); }));
+    EXPECT(restored->page().client().hosted_web_ui() == "crashes"_string);
 
     restored->traverse_the_history_by_delta(-1);
     EXPECT(Test::spin_until([&] { return restored->title() == "ready"sv && !restored->is_loading(); }));
+    EXPECT(!restored->page().client().hosted_web_ui().has_value());
     restored->run_javascript("document.querySelector('a').click()"_string);
     EXPECT(!Test::spin_until(any_view_shows_a_browser_page, AK::Duration::from_milliseconds(700)));
 
     restored->traverse_the_history_by_delta(1);
     EXPECT(Test::spin_until([&] { return restored->title() == "Crash Reports"sv && !restored->is_loading(); }));
+    EXPECT(restored->page().client().hosted_web_ui() == "crashes"_string);
     restored->run_javascript("document.getElementById('settings').click()"_string);
-    EXPECT(Test::spin_until([&] { return restored->url().serialize() == "about:settings#feedback"sv; }));
+    EXPECT(Test::spin_until([&] { return restored->url().serialize() == "about:settings#feedback"sv && !restored->is_loading(); }));
+    EXPECT(restored->page().client().hosted_web_ui() == "settings"_string);
 }
 
 TEST_CASE(source_of_a_page_cannot_open_a_browser_page)

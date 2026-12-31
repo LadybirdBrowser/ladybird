@@ -178,6 +178,7 @@ public:
     RefPtr<Web::SharedSiteCompatibilityData const> const& site_compatibility_data_for_testing() const { return m_site_compatibility_data_for_testing; }
     void set_site_compatibility_data_for_testing(NonnullRefPtr<Web::SharedSiteCompatibilityData const> data) { m_site_compatibility_data_for_testing = move(data); }
     void did_host_document(CanonicalDocument const&);
+
     // Documents with no site, such as those of an opaque origin, come with whatever made them, so they do not count.
     void did_host_document_of_site(Utf16String site);
 
@@ -192,18 +193,11 @@ public:
     bool can_reuse_for(CanonicalDocument const& document) const { return can_host(document, ProcessUse::Reuse); }
     [[nodiscard]] bool prepare_to_host(CanonicalDocument const&, ProcessUse);
 
-    // The WebUI whose documents the process has hosted, whose channel the process may have. Site isolation gives such
-    // documents processes of their own, which host nothing else.
-    Optional<String> const& hosted_web_ui() const { return m_hosted_web_ui; }
+    Optional<String> hosted_web_ui() const;
     // The UUID of the WebExtension whose pages the process has hosted. The process may load every file of that
     // extension. Site isolation gives such pages processes of their own, which host nothing else.
-    Optional<String> const& hosted_extension_uuid() const { return m_hosted_extension_uuid; }
-    void set_hosted_extension_uuid(String uuid);
-    // The extension whose pages the process has hosted, while it is loaded. The process acts for the extension as it
-    // was when the process got its first page, so it acts for none once the extension unloads, even if it loads again.
+    Optional<String> hosted_extension_uuid() const;
     RefPtr<Extension> hosted_extension() const;
-    // The extension whose pages' sandboxed documents the process has hosted, while it is loaded. Site isolation gives
-    // such documents a process of their own, which may load every file of the extension as it was then.
     RefPtr<Extension> extension_of_hosted_sandboxed_documents() const;
     // The process of the browsing session that hosts the pages of the extension with the UUID, if there is one.
     static RefPtr<WebContentClient> process_hosting_extension(StringView extension_uuid, IsPrivate);
@@ -395,16 +389,16 @@ private:
     Optional<Utf16String> m_site_of_hosted_documents;
     Optional<u64> m_image_decoder_client_generation;
     bool m_has_hosted_documents_of_several_sites { false };
+
     bool can_host(CanonicalDocument const&, ProcessUse) const;
+    void take_isolation_key(IsolationKey const&);
 
     Optional<IsolationKey> m_isolation_key;
     // A process that has hosted local file content may read local files. Site isolation gives such content processes
     // of its own, which host nothing else.
     bool m_has_hosted_local_file_content { false };
-    Optional<String> m_hosted_web_ui;
-    Optional<String> m_hosted_extension_uuid;
-    RefPtr<Extension> m_hosted_extension;
-    RefPtr<Extension> m_extension_of_hosted_sandboxed_documents;
+    // NB: Reloading an extension gives it a new instance with the same UUID.
+    RefPtr<Extension> m_extension;
     Optional<URL::Origin> m_origin_of_hosted_tabs;
     bool m_hosted_tabs_are_origin_keyed { false };
     bool m_has_hosted_more_than_tabs_of_one_origin { false };
