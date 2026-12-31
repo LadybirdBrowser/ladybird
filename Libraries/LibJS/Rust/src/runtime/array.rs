@@ -5,6 +5,7 @@
  */
 
 use libgc_api::Trace;
+use wide::u64x8;
 
 use crate::gc::class::{Class, GcCell, cast_ref, define_cell};
 use crate::gc::defer_gc::DeferGc;
@@ -96,6 +97,7 @@ impl Object {
         self.class_bits.get() & array_flags::IS_PROXY_TARGET != 0
     }
 
+    #[inline(never)]
     pub(crate) fn default_array_prototype_chain_intact(&self) -> bool {
         let realm = self.shape().realm();
         // OPTIMIZATION: The realm watches whether the rest of the chain has indexed properties.
@@ -568,7 +570,7 @@ pub(crate) enum ArraySearch {
 
 impl ArraySearch {
     #[inline]
-    pub(crate) fn position<T>(self, values: &[T], predicate: impl FnMut(&T) -> bool) -> Option<usize> {
+    fn position<T>(self, values: &[T], predicate: impl FnMut(&T) -> bool) -> Option<usize> {
         match self {
             Self::LastIndexOf => values.iter().rposition(predicate),
             _ => values.iter().position(predicate),
@@ -583,40 +585,121 @@ impl ArraySearch {
             return None;
         }
         // NB: IsStrictlyEqual differs from SameValueZero only for NaN.
-        if self != Self::Includes && needle.is_nan() {
-            return Some(Value::from_i32(-1));
+        if from == length || (self != Self::Includes && needle.is_nan()) {
+            return Some(self.result(None));
         }
-        let range = match self {
-            Self::LastIndexOf => 0..from as u32 + 1,
-            _ => from as u32..length as u32,
-        };
-        let index = if array.indexed_storage_kind() == IndexedStorageKind::Dictionary {
-            let dictionary = array.indexed_dictionary();
-            // NB: Scan the smaller set in table order if there are no getters. There must be a hole.
-            if dictionary.size() >= range.len() {
-                return None;
-            }
-            if self == Self::Includes && needle.is_undefined() {
-                return Some(Value::TRUE);
-            }
-            let choose = if self == Self::LastIndexOf { u32::max } else { u32::min };
-            let mut found = None;
-            dictionary.for_each(|index, entry| {
-                if range.contains(&index) && same_value_zero(needle, entry.value) {
-                    found = Some(choose(index, found.unwrap_or(index)));
+        if array.indexed_storage_kind() == IndexedStorageKind::Dictionary {
+            return self.search_dictionary(array, needle, from as u32);
+        }
+
+        // SAFETY: Comparing values for equality cannot change the indexed storage.
+        let result = unsafe {
+            array.with_dense_elements(|elements| {
+                if self == Self::Includes && needle.is_undefined() && elements.len() < length as usize {
+                    return Value::TRUE;
                 }
-            });
-            found
-        } else if self == Self::Includes && needle.is_undefined() && array.has_unallocated_holes() {
-            return Some(Value::TRUE);
-        } else {
-            array.indexed_index_of(needle, range, self)
+                let from = from as usize;
+                let index = if self == Self::LastIndexOf {
+                    self.find(&elements[..(from + 1).min(elements.len())], needle)
+                } else {
+                    self.find(&elements[from.min(elements.len())..], needle)
+                        .map(|offset| from + offset)
+                };
+                self.result(index)
+            })
         };
-        Some(if self == Self::Includes {
+        Some(result)
+    }
+
+    fn result(self, index: Option<usize>) -> Value {
+        if self == Self::Includes {
             Value::from_bool(index.is_some())
         } else {
-            index.map_or(Value::from_i32(-1), |index| Value::from_f64(f64::from(index)))
-        })
+            index.map_or(Value::from_i32(-1), |index| Value::from_f64(index as f64))
+        }
+    }
+
+    fn search_dictionary(self, array: &Object, needle: Value, from: u32) -> Option<Value> {
+        let range = match self {
+            Self::LastIndexOf => 0..from + 1,
+            _ => from..array.indexed_array_like_size(),
+        };
+        let dictionary = array.indexed_dictionary();
+        // NB: Scan the smaller set in table order if there are no getters. There must be a hole.
+        if dictionary.size() >= range.len() {
+            return None;
+        }
+        if self == Self::Includes && needle.is_undefined() {
+            return Some(Value::TRUE);
+        }
+        let choose = if self == Self::LastIndexOf { u32::max } else { u32::min };
+        let mut found = None;
+        dictionary.for_each(|index, entry| {
+            if range.contains(&index) && same_value_zero(needle, entry.value) {
+                found = Some(choose(index, found.unwrap_or(index)));
+            }
+        });
+        Some(self.result(found.map(|index| index as usize)))
+    }
+
+    fn find(self, elements: &[Value], value: Value) -> Option<usize> {
+        if value.is_string() {
+            let string = value.as_string();
+            return self.position(elements, |element| {
+                element.is_string() && *element.as_string() == *string
+            });
+        }
+        if value.is_bigint() {
+            let integer = value.as_bigint();
+            return self.position(elements, |element| {
+                element.is_bigint() && element.as_bigint().big_integer() == integer.big_integer()
+            });
+        }
+
+        // NB: Only signed zero and, for includes, undefined need a second bit pattern.
+        //     Numbers otherwise have a canonical representation, including NaN.
+        let alternative = if value == Value::from_i32(0) {
+            Value::from_f64(-0.0)
+        } else if value.is_negative_zero() {
+            Value::from_i32(0)
+        } else if value.is_undefined() && self == Self::Includes {
+            Value::EMPTY
+        } else {
+            value
+        };
+        let (chunks, rest) = elements.as_chunks::<8>();
+        let scalar = || {
+            self.position(rest, |element| *element == value || *element == alternative)
+                .map(|offset| chunks.len() * 8 + offset)
+        };
+        let vectors = || {
+            let first = u64x8::splat(value.to_raw());
+            if value == alternative {
+                self.find_in_chunks(chunks, |bits| bits.simd_eq(first))
+            } else {
+                let second = u64x8::splat(alternative.to_raw());
+                self.find_in_chunks(chunks, |bits| bits.simd_eq(first) | bits.simd_eq(second))
+            }
+        };
+        match self {
+            Self::LastIndexOf => scalar().or_else(vectors),
+            _ => vectors().or_else(scalar),
+        }
+    }
+
+    #[inline]
+    fn find_in_chunks(self, chunks: &[[Value; 8]], compare: impl Fn(u64x8) -> u64x8) -> Option<usize> {
+        let mut matches = 0;
+        let index = self.position(chunks, |chunk| {
+            matches = compare(u64x8::from_array(chunk.map(Value::to_raw))).to_bitmask();
+            matches != 0
+        })?;
+        let lane = if self == Self::LastIndexOf {
+            matches.ilog2()
+        } else {
+            matches.trailing_zeros()
+        };
+        Some(index * 8 + lane as usize)
     }
 }
 

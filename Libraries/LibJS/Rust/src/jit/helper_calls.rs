@@ -28,7 +28,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
     can_be_held_weakly, clamp_relative_index, preserve_identity_of_value_held_weakly,
 };
-use crate::runtime::array::Array;
+use crate::runtime::array::{Array, ArraySearch};
 use crate::runtime::array_buffer::Order;
 use crate::runtime::array_buffer::{ArrayBuffer, ElementType, Shared, construct_array_buffer_of_length};
 use crate::runtime::array_buffer_constructor::{ArrayBufferConstructor, is_view};
@@ -1742,31 +1742,29 @@ extern "C" fn array_species_create(vm: &Vm, _receiver: u64, original_array: u64,
     ValueResult(Value::from_object(array).0)
 }
 
-/// `array.includes(search_element, from_index)` of a simple dense array, or the empty value.
+/// `array.includes(search_element, from_index)` if no user code can run, or the empty value.
 #[jit_abi]
 extern "C" fn array_includes(_vm: &Vm, receiver: u64, search_element: u64, from_index: i32) -> ValueResult {
-    ValueResult(search_array(receiver, search_element, from_index, true))
+    search_array(receiver, search_element, from_index, ArraySearch::Includes)
 }
 
-/// `array.indexOf(search_element, from_index)` of a simple dense array, or the empty value.
+/// `array.indexOf(search_element, from_index)` if no user code can run, or the empty value.
 #[jit_abi]
 extern "C" fn array_index_of(_vm: &Vm, receiver: u64, search_element: u64, from_index: i32) -> ValueResult {
-    ValueResult(search_array(receiver, search_element, from_index, false))
+    search_array(receiver, search_element, from_index, ArraySearch::IndexOf)
 }
 
-fn search_array(receiver: u64, search_element: u64, from_index: i32, includes: bool) -> u64 {
+fn search_array(receiver: u64, search_element: u64, from_index: i32, search: ArraySearch) -> ValueResult {
     let receiver = Value::from_bits(receiver);
     if !receiver.is_object() {
-        return Value::EMPTY.0;
+        return ValueResult::DECLINED;
     }
-    crate::runtime::array_prototype::try_search_array(
-        receiver.as_object(),
-        Value::from_bits(search_element),
-        from_index,
-        includes,
-    )
-    .unwrap_or(Value::EMPTY)
-    .0
+    let array = receiver.as_object();
+    let length = array.indexed_array_like_size();
+    let from = array_prototype::clamp_array_index(from_index, length);
+    let needle = Value::from_bits(search_element);
+    let result = search.try_search(&array, u64::from(length), needle, u64::from(from));
+    ValueResult(result.unwrap_or(Value::EMPTY).0)
 }
 
 /// `array.join(separator)` with a string or undefined separator, or the empty value if it could run code or throw.

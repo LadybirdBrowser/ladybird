@@ -1,4 +1,4 @@
-// Compiled code searches simple packed arrays for Array.prototype.includes
+// Compiled code searches simple arrays for Array.prototype.includes
 // and indexOf without a native frame, with the same functions the builtins
 // use, and calls the builtins for everything else.
 
@@ -40,6 +40,11 @@ test("compiled includes and indexOf start where fromIndex says", () => {
         expect(includes(array, 5, from)).toBe([5, 6, 5, 6].includes(5, from));
         expect(indexOf(array, 5, from)).toBe([5, 6, 5, 6].indexOf(5, from));
     }
+
+    const holes = new Array(100);
+    expect(includes(holes, undefined, 99)).toBeTrue();
+    expect(includes(holes, undefined, 100)).toBeFalse();
+
     expect(indexOf(array, 6, 2 ** 31 - 1)).toBe(-1);
     expect(indexOf(array, 5, -(2 ** 31))).toBe(0);
     expect(indexOf(array, 6, 1.5)).toBe(1);

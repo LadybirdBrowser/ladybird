@@ -273,7 +273,6 @@ pub fn iterated_array_like_length(vm: &Vm, array: &Object) -> ThrowCompletionOr<
 
 /// Steps 14.a and 14.b of %ArrayIteratorPrototype%.next ( ): the element at `index` of the array-like that an array
 /// iterator iterates.
-#[inline]
 pub fn iterated_array_like_element(vm: &Vm, array: &Object, index: u64) -> ThrowCompletionOr<Value> {
     // a. Let elementKey be ! ToString(indexNumber).
     // b. Let elementValue be ? Get(array, elementKey).
