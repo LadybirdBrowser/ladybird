@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<meta name="variant" content="?case=block-inserted">
+<meta name="variant" content="?case=block-inserted-and-box-removed-in-one-recording">
+<meta name="variant" content="?case=block-inserted-and-box-replaced">
+<meta name="variant" content="?case=block-shown">
+<meta name="variant" content="?case=positioned-sibling-becomes-block">
+<meta name="variant" content="?case=text-changes-sides-in-flex-container">
+<script src="../include.js"></script>
+<style>
+    /* Boxes this tall have paint scopes of their own. */
+    #stage { font-size: 100px; line-height: 600px; }
+    .positioned { position: absolute; }
+</style>
+<body><div id="stage"></div>
+<script>
+    const newBlock = () => document.createElement("div");
+    const find = selector => stage.querySelector(selector);
+
+    // The step takes the absolutely positioned #box out of the anonymous box that holds the text before it, or moves the
+    // anonymous box to the other side of it.
+    const cases = {
+        "block-inserted": {
+            content: `text<div id="box" class="positioned">x</div><div>end</div>`,
+            step: () => find("#box").before(newBlock()),
+        },
+        "block-inserted-and-box-removed-in-one-recording": {
+            content: `text<div id="box" class="positioned">x</div><div>end</div>`,
+            step: () => find("#box").before(newBlock()),
+            recordsAfterStep: false,
+        },
+        "block-inserted-and-box-replaced": {
+            content: `text<div id="box" class="positioned">x</div><div>end</div>`,
+            step: () => find("#box").before(newBlock()),
+            // New boxes take the slots of the removed ones, if they're free by now.
+            stepAfterRemoval: () => {
+                stage.offsetHeight;
+                document.body.append(...Array.from({ length: 20 }, newBlock));
+            },
+        },
+        "block-shown": {
+            content: `text<div id="block" style="display: none"></div><div id="box" class="positioned">x</div><div>end</div>`,
+            step: () => find("#block").style.display = "block",
+        },
+        "positioned-sibling-becomes-block": {
+            content: `text<div id="block" class="positioned"></div><div id="box" class="positioned">x</div><div>end</div>`,
+            step: () => find("#block").style.position = "static",
+        },
+        "text-changes-sides-in-flex-container": {
+            content: `<div style="display: flex"><div id="box" class="positioned">x</div>text</div>`,
+            step: () => {
+                find("#box").nextSibling.remove();
+                find("#box").before("text");
+            },
+        },
+    };
+
+    test(() => {
+        const { content, step, recordsAfterStep, stepAfterRemoval } = cases[new URLSearchParams(location.search).get("case")];
+        stage.innerHTML = content;
+        internals.recordDisplayListForTesting();
+        step();
+        stage.offsetHeight;
+        if (recordsAfterStep ?? true)
+            internals.recordDisplayListForTesting();
+        find("#box").remove();
+        stepAfterRemoval?.();
+        stage.style.color = "green";
+        internals.recordDisplayListForTesting();
+        println("PASS");
+    });
+</script>
