@@ -2268,8 +2268,9 @@ pub fn elements_from_point(
     // https://dom.spec.whatwg.org/#retarget
     selector.for_each_hit_element(position, HitWalk::All, |element| {
         let element = retarget_node(element, context);
-        // NB: Avoid duplicates when multiple boxes resolve or retarget to the same element.
-        if !sequence.contains(&element) {
+        // INTEROP: Other engines leave out an element that directly follows itself, as where several of its boxes are
+        //          below each other. One that has another element in between, as with a pseudo-element, comes twice.
+        if sequence.last() != Some(&element) {
             sequence.push(element);
         }
         ControlFlow::Continue(())
