@@ -34,3 +34,21 @@ if (firstCharacter("😃x") !== "😃") throw new Error("wrong first character")
 // CHECK: BranchString
 // CHECK: BranchNonNegativeInt32
 // CHECK: AssumeValid
+
+function bySymbol(text, key) {
+    return text[key]();
+}
+jit.prepare(bySymbol);
+for (let i = 0; i < 10; ++i) bySymbol("abc", Symbol.iterator);
+jit.compile(bySymbol);
+
+// CHECK-FUNCTION: bySymbol
+// CHECK-PASS: graph building
+// CHECK: CheckString
+// CHECK: CheckValue
+// CHECK: AssumeValid
+// CHECK: CallIntrinsic GetStringIterator
+// CHECK-COUNT-0: ProbeKeyedCache
+// CHECK-COUNT-0: CallSlowPath GetByValue
+
+console.log(bySymbol("ab", Symbol.iterator).next().value);

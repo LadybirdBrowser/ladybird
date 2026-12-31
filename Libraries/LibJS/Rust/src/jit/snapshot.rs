@@ -64,6 +64,7 @@ use crate::runtime::module_namespace_object::ModuleNamespaceObject;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::object::{MAX_PLAIN_OBJECT_INLINE_CAPACITY, attributes_for};
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
+use crate::runtime::property_key::PropertyKey;
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
@@ -1443,6 +1444,9 @@ impl SnapshotBuilder<'_> {
             target_builtin: target.and_then(|target| target.downcast::<RawNativeFunction>()?.builtin()),
             ..CallFeedbackSnapshot::default()
         };
+        if monomorphic && snapshot.target_intrinsic == Some(Intrinsic::GetStringIterator) {
+            self.iterator_kinds |= keyed_feedback_bits::STRING_ITERATOR;
+        }
         // NB: The call cache keeps the last callee it was linked to, which the snapshot knows as an intrinsic like the
         //     first one, and only if it is another function.
         if !monomorphic
@@ -2126,6 +2130,13 @@ pub(super) fn capture_snapshot<'d>(
         ));
         runtime.string_iteration_watchpoint_set =
             builder.optional_cell(realm_watchpoints::string_iteration_watchpoint_set(vm, realm));
+        if runtime.string_iteration_watchpoint_set.is_some() {
+            let symbol = vm.well_known_symbols().iterator;
+            let method = realm
+                .string_prototype(vm)
+                .get_without_side_effects(vm, &PropertyKey::from(symbol));
+            runtime.string_iterator_method = Some((Value::from_symbol(symbol).0, builder.cell(method.as_object())));
+        }
         runtime.string_iterator_return_watchpoint_set =
             builder.optional_cell(realm_watchpoints::string_iterator_return_watchpoint_set(vm, realm));
     }

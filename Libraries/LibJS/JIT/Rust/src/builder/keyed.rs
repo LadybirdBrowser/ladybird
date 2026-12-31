@@ -26,6 +26,7 @@ use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
 use crate::bytecode::PUT_KIND_NORMAL;
+use crate::code::Dependency;
 use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::ir::BinaryOp;
@@ -210,6 +211,65 @@ impl<'a> GraphBuilder<'a, '_> {
         self.end_hot_path(slow_paths, &[undefined]);
     }
 
+    /// A keyed lookup followed by a call of the builtin string iterator
+    /// can use the watched method. Both the receiver and the symbol are
+    /// still dynamic, so guard them before the property access.
+    fn try_build_string_iterator_method(
+        &mut self,
+        dst: Operand,
+        base: Operand,
+        key: Operand,
+    ) -> Result<bool, CompileFailure> {
+        let Some((symbol, method)) = self.runtime.string_iterator_method else {
+            return Ok(false);
+        };
+        let Some(watchpoint) = self.runtime.string_iteration_watchpoint_set else {
+            return Ok(false);
+        };
+        let Some(next) = self.function.instructions.get(self.function.instruction_index + 1) else {
+            return Ok(false);
+        };
+        let Instruction::Call {
+            call_feedback,
+            callee,
+            this_value,
+            ..
+        } = next.instruction
+        else {
+            return Ok(false);
+        };
+        if callee != dst
+            || this_value != base
+            || self.calling_realm() != self.runtime.realm
+            || self
+                .call_feedback(call_feedback)
+                .and_then(|site| site.monomorphic_intrinsic())
+                != Some((method, Intrinsic::GetStringIterator))
+            || !self.may_speculate(ExitKind::BadType)
+            || !self.may_speculate(ExitKind::UnexpectedValue)
+        {
+            return Ok(false);
+        }
+        let receiver = self.read(base)?;
+        let key = self.read(key)?;
+        self.emit_checked(Op::CheckString, &[receiver], None);
+        self.embed_value(symbol);
+        self.emit_checked(
+            Op::CheckValue {
+                expected: symbol,
+                kind: ExitKind::UnexpectedValue,
+            },
+            &[key],
+            None,
+        );
+        self.embed(method);
+        self.embed(watchpoint);
+        self.assume(Dependency::WatchpointSetValid(watchpoint));
+        let function = self.constant(self.boxed_object(method));
+        self.write(dst, function)?;
+        Ok(true)
+    }
+
     /// Builds `GetByValue` (`Handling::Expanded`) for the keys and elements
     /// its feedback saw.
     pub(super) fn build_get_by_value(
@@ -228,6 +288,9 @@ impl<'a> GraphBuilder<'a, '_> {
             unreachable!("only GetByValue is built here");
         };
         let bits = self.keyed_access_bits(instruction);
+        if bits & KEY_KINDS_MASK == SYMBOL_KEY && self.try_build_string_iterator_method(dst, base, property)? {
+            return Ok(Flow::Continue);
+        }
         let kinds = self.elements_kinds_seen(bits);
         let host_objects = bits & DIRECT_INDEXED_GETTER != 0;
         let strings = bits & OTHER_KEY != 0 && self.runtime.layout.single_latin1_character_strings != 0;
