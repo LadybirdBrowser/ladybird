@@ -11,6 +11,7 @@
 #include <AK/StringBuilder.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/WebView/DOMNodeProperties.h>
 
 namespace Web {
 
@@ -21,5 +22,10 @@ WEB_API void dump_tree(StringBuilder&, Layout::Node const&, bool interactive = f
 WEB_API void dump_tree(Layout::Node const&);
 WEB_API void dump_style_sheets(DOM::Document const&);
 WEB_API void dump_css_errors();
+WEB_API void dump_computed_styles(DOM::Document const&);
+
+// What DevTools asks about the element or its pseudo-element, whose style and layout this brings up to date: null for
+// one without what is asked.
+WEB_API JsonValue inspect_element(DOM::Element const&, Optional<CSS::PseudoElement>, WebView::DOMNodeProperties::Type, bool include_inherited_rules, bool include_user_agent_rules);
 
 }

@@ -13,7 +13,6 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Layout/NodeArena.h>
-#include <LibWeb/Painting/BoxModelMetrics.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 
 namespace Web::Painting {
@@ -29,10 +28,6 @@ WEB_API Layout::Node* layout_node_for_committed_slot(Layout::BegunRead const&, L
 
 WEB_API CSSPixelRect absolute_rect(Layout::Node const&);
 WEB_API CSSPixelRect absolute_border_box_rect(Layout::Node const&);
-WEB_API CSSPixelSize content_size(Layout::Node const&);
-WEB_API CSSPixels content_width(Layout::Node const&);
-WEB_API CSSPixels content_height(Layout::Node const&);
-WEB_API BoxModelMetrics box_model(Layout::Node const&);
 WEB_API Optional<CSSPixelRect> scrollable_overflow_rect(Layout::Node const&);
 
 WEB_API bool is_visible(Layout::Node const&);

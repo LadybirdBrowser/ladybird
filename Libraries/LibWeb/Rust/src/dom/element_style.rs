@@ -22,7 +22,6 @@ use super::element_core::{
     ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION, ELEMENT_STYLE_USES_CUSTOM_FUNCTION, ELEMENT_STYLE_USES_IF_CSS_FUNCTION,
     ELEMENT_STYLE_USES_TREE_COUNTING_FUNCTION, InstalledStyleField,
 };
-use super::entry_node::EntryNode;
 use super::layout_invalidation::{
     LayoutTreeUpdateReason, UPDATE_LAYOUT_DEBUG, has_display_contents, may_have_layout_box,
     set_needs_layout_tree_update,
@@ -81,7 +80,6 @@ use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use crate::svg::referrers::followed_shape_changed;
 use crate::svg::{style_references, svg_element};
-use std::ffi::c_void;
 use std::sync::Arc;
 
 #[expect(improper_ctypes, reason = "C++ holds the read opaque, by pointer")]
@@ -211,7 +209,7 @@ impl AbstractElement {
         //        custom property data so we just ignore it.
         //
         //        The issue with this is it means the relevant custom properties aren't included in
-        //        getComputedStyle, which would be fixed if we stored CustomPropertyData on the computed style
+        //        getComputedStyle, which would be fixed if we stored the custom properties on the computed style
         //        instead of on the Element/PseudoElement directly. Chrome displays this same (presumably broken)
         //        behavior whereas Firefox includes the properties in getComputedStyle.
         let Some(holder) = self.custom_property_data_holder() else {
@@ -1592,13 +1590,4 @@ pub(crate) fn play_or_cancel_animations_after_display_property_change(
     }
 
     play_or_pause_css_animations(main_thread, element);
-}
-
-/// The caller takes over a reference to the store.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_custom_property_data(element: EntryNode<'_>, pseudo_element: u32) -> *const c_void {
-    let (main_thread, element) = element.enter();
-    AbstractElement::from_host(element, pseudo_element)
-        .custom_property_data(&main_thread)
-        .map_or(std::ptr::null(), |data| Arc::into_raw(data).cast())
 }

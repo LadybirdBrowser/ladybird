@@ -36,9 +36,7 @@
 #include <LibUnicode/TimeZone.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/ProcessStyleData.h>
-#include <LibWeb/CSS/SerializationMode.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
@@ -1507,42 +1505,8 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
     }
 
     if (request == "dump-all-resolved-styles") {
-        auto dump_style = [](String const& title, Web::CSS::ComputedValues const& style, RefPtr<Web::CSS::CustomPropertyData const> custom_property_data) {
-            dbgln("+ {}", title);
-            for (size_t i = to_underlying(Web::CSS::first_longhand_property_id); i <= to_underlying(Web::CSS::last_longhand_property_id); ++i) {
-                auto property_id = static_cast<Web::CSS::PropertyID>(i);
-                dbgln("|  {} = {}", Web::CSS::string_from_property_id(property_id), style.computed_style_value(property_id).to_utf16_string(Web::CSS::SerializationMode::Normal));
-            }
-            if (custom_property_data) {
-                custom_property_data->for_each_property([](Utf16FlyString const& name, Web::CSS::StyleProperty const& property) {
-                    dbgln("|  {} = {}", name, property.value.to_utf16_string(Web::CSS::SerializationMode::Normal));
-                });
-            }
-            dbgln("---");
-        };
-
-        if (auto doc = page->page().local_top_level_document()) {
-            GC::RootVector<Web::DOM::Node*> nodes_to_visit;
-            nodes_to_visit.append(doc->document_element());
-            for (size_t i = 0; i < nodes_to_visit.size(); ++i) {
-                auto node = nodes_to_visit[i];
-                for (auto& child : node->children_as_vector())
-                    nodes_to_visit.append(child.ptr());
-                if (auto* element = as_if<Web::DOM::Element>(node)) {
-                    doc->update_style_for_element(Web::DOM::AbstractElement { *element });
-                    if (auto styles = element->computed_style())
-                        dump_style(MUST(String::formatted("Element {}", node->debug_description())), *styles, element->custom_property_data({}));
-
-                    element->for_each_synthetic_pseudo_element([&](Web::CSS::PseudoElement pseudo_element_type) {
-                        auto computed_values = element->computed_style(pseudo_element_type);
-                        if (!computed_values)
-                            return;
-
-                        dump_style(MUST(String::formatted("PseudoElement {}::{}", node->debug_description(), Web::CSS::pseudo_element_name(pseudo_element_type))), *computed_values, element->custom_property_data(pseudo_element_type));
-                    });
-                }
-            }
-        }
+        if (auto doc = page->page().local_top_level_document())
+            Web::dump_computed_styles(*doc);
         return;
     }
 
@@ -1823,127 +1787,11 @@ void ConnectionFromClient::inspect_dom_node(Web::PageId page_id, WebView::DOMNod
     auto& element = as<Web::DOM::Element>(*node);
     node->document().set_inspected_node(node);
 
-    Web::DOM::AbstractElement abstract_element { element, pseudo_element };
-    node->document().update_style_for_element(abstract_element);
-
-    auto computed_values = element.computed_style(pseudo_element);
-
-    if (!computed_values) {
-        reply({});
-        return;
-    }
-
-    Web::Layout::ForcedReadScope read { node->document() };
-    node->document().update_layout(Web::DOM::UpdateLayoutReason::Debugging);
-
-    // Nodes without layout (aka non-visible nodes) do not have box metrics, but DevTools can still ask for their style
-    // rules and computed properties.
-    if (property_type == WebView::DOMNodeProperties::Type::Layout && !node->layout_node(read)) {
-        reply({});
-        return;
-    }
-
-    auto serialize_computed_style = [&]() {
-        JsonObject serialized;
-
-        for (auto i = to_underlying(Web::CSS::first_longhand_property_id); i <= to_underlying(Web::CSS::last_longhand_property_id); ++i) {
-            auto property_id = static_cast<Web::CSS::PropertyID>(i);
-            auto value = computed_values->computed_style_value(property_id);
-            serialized.set(
-                Web::CSS::string_from_property_id(property_id).to_utf16_string().to_utf8_but_should_be_ported_to_utf16(),
-                value.to_utf16_string(Web::CSS::SerializationMode::Normal).to_utf8());
-        }
-
-        // FIXME: Custom properties are not included in ComputedValues, so add them manually.
-        if (auto custom_property_data = element.custom_property_data(pseudo_element)) {
-            custom_property_data->for_each_property([&](Utf16FlyString const& name, Web::CSS::StyleProperty const& value) {
-                serialized.set(name.to_utf16_string().to_utf8_but_should_be_ported_to_utf16(), value.value.to_utf16_string(Web::CSS::SerializationMode::Normal).to_utf8());
-            });
-        }
-
-        return serialized;
-    };
-
-    auto serialize_layout = [&](Web::Layout::Node const* layout_node) {
-        if (!layout_node || !layout_node->is_box() || !Web::Painting::has_committed_box(*layout_node)) {
-            return JsonObject {};
-        }
-
-        auto const box_model = Web::Painting::box_model(*layout_node);
-
-        JsonObject serialized;
-
-        serialized.set("width"sv, Web::Painting::content_width(*layout_node).to_double());
-        serialized.set("height"sv, Web::Painting::content_height(*layout_node).to_double());
-
-        serialized.set("padding-top"sv, box_model.padding.top.to_double());
-        serialized.set("padding-right"sv, box_model.padding.right.to_double());
-        serialized.set("padding-bottom"sv, box_model.padding.bottom.to_double());
-        serialized.set("padding-left"sv, box_model.padding.left.to_double());
-
-        serialized.set("margin-top"sv, box_model.margin.top.to_double());
-        serialized.set("margin-right"sv, box_model.margin.right.to_double());
-        serialized.set("margin-bottom"sv, box_model.margin.bottom.to_double());
-        serialized.set("margin-left"sv, box_model.margin.left.to_double());
-
-        serialized.set("border-top-width"sv, box_model.border.top.to_double());
-        serialized.set("border-right-width"sv, box_model.border.right.to_double());
-        serialized.set("border-bottom-width"sv, box_model.border.bottom.to_double());
-        serialized.set("border-left-width"sv, box_model.border.left.to_double());
-
-        auto serialize_property = [&](Web::CSS::PropertyID property_id) {
-            return computed_values->computed_style_value(property_id).to_utf16_string(Web::CSS::SerializationMode::Normal).to_utf8();
-        };
-        serialized.set("box-sizing"sv, serialize_property(Web::CSS::PropertyID::BoxSizing));
-        serialized.set("display"sv, serialize_property(Web::CSS::PropertyID::Display));
-        serialized.set("float"sv, serialize_property(Web::CSS::PropertyID::Float));
-        serialized.set("line-height"sv, serialize_property(Web::CSS::PropertyID::LineHeight));
-        serialized.set("position"sv, serialize_property(Web::CSS::PropertyID::Position));
-        serialized.set("z-index"sv, serialize_property(Web::CSS::PropertyID::ZIndex));
-
-        return serialized;
-    };
-
-    auto serialize_used_fonts = [&]() {
-        JsonArray serialized;
-
-        computed_values->for_each_font([&](auto const& font) {
-            JsonObject font_object;
-            font_object.set("name"sv, MUST(font.family->view().to_utf8()));
-            font_object.set("size"sv, font.point_size);
-            font_object.set("weight"sv, font.weight);
-            serialized.must_append(move(font_object));
-        });
-
-        return serialized;
-    };
-
-    auto serialize_applied_style_rules = [&]() {
-        JsonObject const empty_options;
-        auto const& options = options_value.is_object() ? options_value.as_object() : empty_options;
-        auto include_inherited = options.get_bool("inherited"sv).value_or(false);
-        auto include_user_agent_styles = options.get_string("filter"sv).map([](auto const& filter) { return filter == "ua"sv; }).value_or(false);
-        return node->document().style_computer().collect_devtools_applied_style_rules(read, abstract_element, include_inherited, include_user_agent_styles);
-    };
-
-    JsonValue serialized;
-
-    switch (property_type) {
-    case WebView::DOMNodeProperties::Type::AppliedStyleRules:
-        serialized = serialize_applied_style_rules();
-        break;
-    case WebView::DOMNodeProperties::Type::ComputedStyle:
-        serialized = serialize_computed_style();
-        break;
-    case WebView::DOMNodeProperties::Type::Layout:
-        serialized = serialize_layout(element.layout_node(read));
-        break;
-    case WebView::DOMNodeProperties::Type::UsedFonts:
-        serialized = serialize_used_fonts();
-        break;
-    }
-
-    reply(serialized);
+    JsonObject const empty_options;
+    auto const& options = options_value.is_object() ? options_value.as_object() : empty_options;
+    auto include_inherited_rules = options.get_bool("inherited"sv).value_or(false);
+    auto include_user_agent_rules = options.get_string("filter"sv).map([](auto const& filter) { return filter == "ua"sv; }).value_or(false);
+    reply(Web::inspect_element(element, pseudo_element, property_type, include_inherited_rules, include_user_agent_rules));
 }
 
 static Optional<JsonObject> flex_layout_for_node(Web::DOM::Node const& node)

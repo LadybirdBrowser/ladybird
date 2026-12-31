@@ -23,11 +23,14 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
+#include <LibWeb/WebDriver/JSON.h>
 
 namespace Web {
 
 // NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/exports.rs.
 extern "C" void web_css_dump_style_sheets(DOM::Document const&);
+extern "C" void web_css_dump_computed_styles(DOM::Document const&);
+extern "C" void web_css_inspect_element(DOM::Node const&, u32 pseudo_element, u32 asked, bool include_inherited_rules, bool include_user_agent_rules, WebDriver::JSONBuilder&);
 
 static void dump_session_history_entry(StringBuilder& builder, HTML::SessionHistoryEntry const& session_history_entry)
 {
@@ -137,6 +140,19 @@ void dump_style_sheets(DOM::Document const& document)
 void dump_css_errors()
 {
     CSS::Parser::ValueParserFFI::rust_css_dump_parse_errors();
+}
+
+void dump_computed_styles(DOM::Document const& document)
+{
+    web_css_dump_computed_styles(document);
+}
+
+JsonValue inspect_element(DOM::Element const& element, Optional<CSS::PseudoElement> pseudo_element, WebView::DOMNodeProperties::Type asked, bool include_inherited_rules, bool include_user_agent_rules)
+{
+    return WebDriver::build_json_value([&](WebDriver::JSONBuilder& builder) {
+        web_css_inspect_element(element, pseudo_element.has_value() ? to_underlying(*pseudo_element) : NumericLimits<u8>::max(),
+            to_underlying(asked), include_inherited_rules, include_user_agent_rules, builder);
+    });
 }
 
 }

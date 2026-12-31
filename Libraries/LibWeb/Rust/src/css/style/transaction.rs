@@ -176,12 +176,6 @@ pub(crate) fn flush(main_thread: &mut MainThread<'_>, document: NodeRef) {
     host_of(document).queue_change(ArenaChange::Style(StyleChange::Flush));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_flush_style_engine(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    flush(&mut main_thread, document);
-}
-
 pub(super) fn run(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,

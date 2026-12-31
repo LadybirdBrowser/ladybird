@@ -67,7 +67,6 @@ public:
         return &CSS::style_record_group<StyleGroup>(groups);
     }
 
-    [[nodiscard]] RefPtr<CSS::CustomPropertyData const> custom_property_data() const;
 
     Utf16String debug_description() const;
     bool operator==(AbstractElement const&) const = default;

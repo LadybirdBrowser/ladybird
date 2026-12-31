@@ -165,7 +165,6 @@ class SubtleCrypto;
 
 namespace Web::CSS {
 
-class CustomPropertyData;
 class ComputedValues;
 class ComputedStyleRecordView;
 class CursorStyleValue;
@@ -229,7 +228,6 @@ enum class WritingMode : u8;
 
 class RustStyleValueHandle;
 struct ColorResolutionStyle;
-struct StyleProperty;
 
 using PaintOrderList = Array<PaintOrder, 3>;
 

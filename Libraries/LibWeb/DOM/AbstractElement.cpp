@@ -6,7 +6,6 @@
 
 #include <AK/Utf16StringBuilder.h>
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -95,11 +94,6 @@ CSS::InstalledStyle const& AbstractElement::installed_style() const
 CSS::ComputedValuesFFI::StyleRecordGroups const* AbstractElement::style_record_groups() const
 {
     return m_element->style_record_groups(m_pseudo_element);
-}
-
-RefPtr<CSS::CustomPropertyData const> AbstractElement::custom_property_data() const
-{
-    return m_element->custom_property_data(m_pseudo_element);
 }
 
 Utf16String AbstractElement::debug_description() const

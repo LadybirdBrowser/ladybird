@@ -27,7 +27,6 @@
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleProperty.h>
 #include <LibWeb/CSS/StyleSheetIdentifier.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/DOM/AbstractElement.h>
@@ -51,13 +50,11 @@
 #include <LibWeb/SVG/SVGUseElement.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
-#include <LibWeb/WebDriver/JSON.h>
 #include <math.h>
 
 namespace Web::CSS {
 
 // NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/devtools_applied_rules.rs.
-extern "C" void web_css_collect_devtools_applied_style_rules(DOM::Node const* element, u8 pseudo_element, bool include_inherited, bool include_user_agent_styles, WebDriver::JSONBuilder& builder);
 
 GC_DEFINE_ALLOCATOR(StyleComputer);
 
@@ -199,19 +196,6 @@ bool StyleEngineFFI::web_css_is_in_rendering_update(DOM::Node const* document)
 {
     auto const& event_loop = HTML::main_thread_event_loop();
     return event_loop.running_rendering_task() || event_loop.has_rendering_update_in_flight_of(as<DOM::Document>(*document));
-}
-
-JsonValue StyleComputer::collect_devtools_applied_style_rules(Layout::BegunRead const& read, DOM::AbstractElement abstract_element, bool include_inherited, bool include_user_agent_styles)
-{
-    // Asking for the rules that match is an observation boundary. A read of the style of a detached document can arrive
-    // while mutation facts are still staged, which the committed arrangement does not know.
-    if (style_engine().has_pending_transaction(read))
-        StyleEngineFFI::rust_css_flush_style_engine(&document());
-    auto pseudo_element = abstract_element.pseudo_element();
-    return WebDriver::build_json_value([&](WebDriver::JSONBuilder& builder) {
-        web_css_collect_devtools_applied_style_rules(&abstract_element.element(), pseudo_element.has_value() ? to_underlying(*pseudo_element) : NumericLimits<u8>::max(),
-            include_inherited, include_user_agent_styles, builder);
-    });
 }
 
 CSSPixels StyleComputer::default_user_font_size()

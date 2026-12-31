@@ -52,11 +52,6 @@ Layout::Node* layout_node_for_committed_slot(Layout::BegunRead const& read, Layo
     return static_cast<Layout::Node*>(Layout::RustFFI::layout_row_paintable_layout_node_shell(arena.host(), &read, slot));
 }
 
-static PixelBox pixel_box_from_ffi(Layout::RustFFI::FfiPixelBox const& box)
-{
-    return { box.top, box.right, box.bottom, box.left };
-}
-
 CSSPixelRect absolute_rect(Layout::Node const& node)
 {
     CSSPixelRect rect;
@@ -69,35 +64,6 @@ CSSPixelRect absolute_border_box_rect(Layout::Node const& node)
     CSSPixelRect rect;
     Layout::RustFFI::layout_script_paintable_absolute_border_box_rect(node.document_host(), committed_row_slot(node), &rect);
     return rect;
-}
-
-CSSPixelSize content_size(Layout::Node const& node)
-{
-    CSSPixelSize size;
-    Layout::RustFFI::layout_script_paintable_content_size(node.document_host(), committed_row_slot(node), &size);
-    return size;
-}
-
-CSSPixels content_width(Layout::Node const& node)
-{
-    return content_size(node).width();
-}
-
-CSSPixels content_height(Layout::Node const& node)
-{
-    return content_size(node).height();
-}
-
-BoxModelMetrics box_model(Layout::Node const& node)
-{
-    Layout::RustFFI::FfiBoxModelMetrics metrics;
-    Layout::RustFFI::layout_script_paintable_box_model(node.document_host(), committed_row_slot(node), &metrics);
-    return {
-        .margin = pixel_box_from_ffi(metrics.margin),
-        .padding = pixel_box_from_ffi(metrics.padding),
-        .border = pixel_box_from_ffi(metrics.border),
-        .inset = pixel_box_from_ffi(metrics.inset),
-    };
 }
 
 Optional<CSSPixelRect> scrollable_overflow_rect(Layout::Node const& node)

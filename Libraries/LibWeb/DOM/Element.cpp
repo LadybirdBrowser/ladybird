@@ -27,7 +27,6 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
@@ -699,19 +698,6 @@ CSS::InstalledStyle* Element::pseudo_element_style(CSS::PseudoElement type) cons
 GC::Ptr<Element> Element::referenced_element(CSS::PseudoElement type) const
 {
     return rare_data() ? as_if<Element>(RustFFI::rust_dom_element_referenced_element(this, to_underlying(type))) : nullptr;
-}
-
-static u8 pseudo_element_for_rust(Optional<CSS::PseudoElement> pseudo_element)
-{
-    return pseudo_element.has_value() ? to_underlying(*pseudo_element) : NumericLimits<u8>::max();
-}
-
-RefPtr<CSS::CustomPropertyData const> Element::custom_property_data(Optional<CSS::PseudoElement> pseudo_element) const
-{
-    auto const* data = RustFFI::rust_dom_element_custom_property_data(this, pseudo_element_for_rust(pseudo_element));
-    if (!data)
-        return nullptr;
-    return CSS::CustomPropertyData::adopt(data);
 }
 
 bool Element::is_intersection_observation_target() const

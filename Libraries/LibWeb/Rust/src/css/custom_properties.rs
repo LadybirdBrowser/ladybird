@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Rust-owned custom-property data with the same structurally shared parent shape as the C++
-//! `CustomPropertyData` shell.
+//! The custom properties of the elements, in stores that share what they hold with the stores of their parents.
 
 use crate::css::style_value::{RandomValueSharingPayload, UnresolvedPayload};
 use std::borrow::Cow;
@@ -26,7 +25,7 @@ use crate::css::calc::CanonicalNumericType;
 use crate::css::cascaded_properties::parse_substituted_value;
 use crate::css::css_enums::keyword_from_ascii_case_insensitive;
 use crate::css::css_tokenizer::{CssNumberType, ParserString, ParserTokenKind, TokenizerInput, tokenize_for_parser};
-use crate::css::ffi_support::{ArcRef, OwnedArc, ascii_lowercase};
+use crate::css::ffi_support::ascii_lowercase;
 use crate::css::function_signature::FunctionSignature;
 use crate::css::parser::arbitrary_substitution::{
     AttrSyntax, AttrSyntaxParseFailure, arbitrary_substitution_function, arguments_are_valid,
@@ -58,7 +57,6 @@ use crate::css::style_value::RetainedStyleValueData;
 use crate::css::style_value::StyleValueData;
 use crate::fast_hash::FastMap;
 
-// Keep these structural-sharing limits aligned with CustomPropertyData.cpp.
 const MAX_ANCESTOR_COUNT: u8 = 32;
 const ABSORB_THRESHOLD: usize = 8;
 
@@ -1103,6 +1101,19 @@ impl CustomPropertyStore {
             .map(|(name_raw, entry)| (name_raw, entry.clone()))
             .collect();
         Arc::new(Self::animation_overlay(animated.into_iter(), base.cloned()))
+    }
+
+    /// Visits every custom property the store holds a value of, its own or one of a store it lies over, once each with
+    /// the value the nearest store holds.
+    pub(crate) fn for_each_entry(&self, mut visit: impl FnMut(&CustomPropertyEntry)) {
+        let mut seen = crate::fast_hash::FastSet::default();
+        for store in std::iter::successors(Some(self), |store| store.parent.as_deref()) {
+            for (name_raw, entry) in store.own_values.iter() {
+                if seen.insert(name_raw) {
+                    visit(entry);
+                }
+            }
+        }
     }
 
     pub(crate) fn parent(&self) -> Option<&Arc<CustomPropertyStore>> {
@@ -5008,39 +5019,5 @@ pub(crate) unsafe fn retain_custom_property_registry(registry: *const c_void) ->
     unsafe {
         Arc::increment_strong_count(registry);
         Some(Arc::from_raw(registry))
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_custom_property_store_destroy(store: OwnedArc<CustomPropertyStore>) {
-    drop(store);
-}
-
-/// Takes another reference to `store`, which the host holds as an environment.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_custom_property_store_retain(store: ArcRef<'_, CustomPropertyStore>) {
-    let _ = Arc::into_raw(store.to_arc());
-}
-
-/// Hands every custom property `store` holds a value of, its own or one of a store it lies over,
-/// to `callback`, each name once with the value the nearest store holds.
-///
-/// # Safety
-/// `callback` must not retain the value past the call without retaining it.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_custom_property_store_for_each_entry(
-    store: &CustomPropertyStore,
-    context: *mut c_void,
-    callback: unsafe extern "C" fn(*mut c_void, usize, bool, *const StyleValueData),
-) {
-    let mut seen = crate::fast_hash::FastSet::default();
-    let mut current = Some(store);
-    while let Some(store) = current {
-        for (name_raw, entry) in store.own_values.iter() {
-            if seen.insert(name_raw) {
-                unsafe { callback(context, name_raw, entry.important, entry.value.pointer()) };
-            }
-        }
-        current = store.parent.as_deref();
     }
 }
