@@ -2775,6 +2775,31 @@ pub(crate) fn transform_case_string(
     // 7. Let codePoints be StringToCodePoints(S).
     let string = string.utf16_string_view();
 
+    // OPTIMIZATION: The only language-sensitive mappings of ASCII text are Turkic I and i.
+    //               There are no combining marks in the input, so each byte maps independently.
+    if let Utf16View::Ascii(bytes) = string
+        && let Utf16View::Ascii(tag) = locale
+        && matches!(tag.split(|&byte| byte == b'-').next(), Some(b"az" | b"tr"))
+    {
+        let result = match target_case {
+            TargetCase::Lower => Utf16String::from_utf16_mapping(bytes, |byte| {
+                if byte == b'I' {
+                    0x131
+                } else {
+                    u16::from(byte.to_ascii_lowercase())
+                }
+            }),
+            TargetCase::Upper => Utf16String::from_utf16_mapping(bytes, |byte| {
+                if byte == b'i' {
+                    0x130
+                } else {
+                    u16::from(byte.to_ascii_uppercase())
+                }
+            }),
+        };
+        return Ok(Value::from_utf16_string(vm, result));
+    }
+
     let new_code_points = match target_case {
         // 8. If targetCase is lower, then
         TargetCase::Lower => {

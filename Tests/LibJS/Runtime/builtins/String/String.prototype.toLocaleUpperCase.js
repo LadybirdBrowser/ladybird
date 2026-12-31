@@ -92,3 +92,12 @@ test("ASCII with and without a Turkic I", () => {
     expect(() => "i".toLocaleUpperCase("1a")).toThrow(RangeError);
     expect(() => "i".toLocaleUpperCase("en-99")).toThrow(RangeError);
 });
+
+test("Turkic ASCII casing at different positions and lengths", () => {
+    for (const locale of ["tr-TR", "az-Latn", "TR"]) {
+        for (const length of [0, 1, 2, 7, 8, 15, 16, 17, 31, 32, 63, 64, 128]) {
+            const prefix = "-".repeat(length);
+            expect((prefix + "aizI i").toLocaleUpperCase(locale)).toBe(prefix + "AİZI İ");
+        }
+    }
+});

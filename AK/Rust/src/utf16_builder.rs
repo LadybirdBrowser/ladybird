@@ -249,6 +249,22 @@ impl Spare<'_> {
     }
 }
 
+impl Utf16String {
+    /// Build a wide string by mapping each input element to one UTF-16 code unit.
+    #[inline]
+    pub fn from_utf16_mapping<T: Copy>(input: &[T], map: impl Fn(T) -> u16) -> Self {
+        let mut result = Utf16StringBuilder::wide(input.len());
+        let Spare::Utf16(output) = result.spare() else {
+            unreachable!()
+        };
+        for (&unit, slot) in input.iter().zip(&mut output[..input.len()]) {
+            slot.write(map(unit));
+        }
+        result.length = input.len() as u32;
+        result.into_utf16_string()
+    }
+}
+
 impl Utf16View<'_> {
     /// Insert a unit before the first code unit, between every pair and after the last.
     pub fn insert_at_code_unit_boundaries(self, unit: u16) -> Utf16String {
@@ -285,24 +301,22 @@ impl Utf16View<'_> {
 
         // A lane always produces one unit. Keep the width checks outside
         // the loop so the comparison and selection can run in parallel.
-        fn map<T: Copy + Eq, U: Copy + From<T>>(input: &[T], output: &mut [MaybeUninit<U>], from: T, to: U) {
-            for (&unit, slot) in input.iter().zip(&mut output[..input.len()]) {
-                slot.write(if unit == from { to } else { U::from(unit) });
+        let replace = |unit| if unit == from { to } else { unit };
+        let bytes = match self {
+            Self::Utf16(units) => return Some(Utf16String::from_utf16_mapping(units, replace)),
+            Self::Latin1(bytes) if to > 0xff => {
+                return Some(Utf16String::from_utf16_mapping(bytes, |byte| replace(u16::from(byte))));
             }
-        }
-
-        let mut result = if matches!(self, Self::Latin1(_)) && to <= 0xff {
-            Utf16StringBuilder::with_capacity(self.len())
-        } else {
-            Utf16StringBuilder::wide(self.len())
+            Self::Latin1(bytes) => bytes,
         };
-        match (self, result.spare()) {
-            (Self::Latin1(bytes), Spare::Latin1(output)) => map(bytes, output, from as u8, to as u8),
-            (Self::Latin1(bytes), Spare::Utf16(output)) => map(bytes, output, from as u8, to),
-            (Self::Utf16(units), Spare::Utf16(output)) => map(units, output, from, to),
-            (Self::Utf16(_), Spare::Latin1(_)) => unreachable!(),
+        let mut result = Utf16StringBuilder::with_capacity(bytes.len());
+        let Spare::Latin1(output) = result.spare() else {
+            unreachable!()
+        };
+        for (&unit, slot) in bytes.iter().zip(&mut output[..bytes.len()]) {
+            slot.write(if unit == from as u8 { to as u8 } else { unit });
         }
-        result.length = self.len() as u32;
+        result.length = bytes.len() as u32;
         Some(result.into_utf16_string())
     }
 }
