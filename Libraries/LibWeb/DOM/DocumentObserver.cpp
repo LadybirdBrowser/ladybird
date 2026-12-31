@@ -27,16 +27,10 @@ void DocumentObserver::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_document);
-    visitor.visit(m_document_became_active);
     visitor.visit(m_document_became_inactive);
     visitor.visit(m_document_completely_loaded);
     visitor.visit(m_document_readiness_observer);
     visitor.visit(m_document_visibility_state_observer);
-}
-
-void DocumentObserver::set_document_became_active(GC::Ptr<GC::Function<void()>> callback)
-{
-    m_document_became_active = callback;
 }
 
 void DocumentObserver::set_document_became_inactive(GC::Ptr<GC::Function<void()>> callback)

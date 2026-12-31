@@ -213,7 +213,7 @@ pub(crate) struct RarerExtras {
     pub(crate) document_fragment: DocumentFragmentField,
     /// The list of speculative fetch URLs of a document.
     pub(crate) speculative_fetch_urls: SpeculativeFetchUrlsField,
-    /// The elements that follow a document, see html/document_followers.rs.
+    /// What follows a document, see html/document_followers.rs.
     pub(crate) document_followers: DocumentFollowersField,
     /// What an element has scrolled to.
     pub(crate) element_scroll: OnceCell<Box<ElementScrollState>>,

@@ -8,16 +8,14 @@
 //! Geolocation, https://w3c.github.io/geolocation/#geolocation_interface
 
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
-use core::ptr::NonNull;
 use std::collections::{HashMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
+use libweb_rust::dom::bindings::{DocumentFollower, DocumentStateChange};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context};
@@ -130,7 +128,8 @@ pub(crate) type PositionRequestRef = Gc<EmbedderCell<PositionRequest>>;
 struct VisibilityWait {
     geolocation: Ref<Geolocation>,
     arguments: PositionRequestArguments,
-    observer: GcRefCell<Option<CppCell>>,
+    #[gc(untraced)]
+    document_follower: RefCell<Option<DocumentFollower>>,
 }
 
 static VISIBILITY_WAIT_CLASS: EmbedderClass<VisibilityWait> = EmbedderClass::new("GeolocationVisibilityWait");
@@ -759,10 +758,14 @@ impl Geolocation {
         let wait = VISIBILITY_WAIT_CLASS.allocate(vm, |_| VisibilityWait {
             geolocation: this,
             arguments,
-            observer: GcRefCell::new(None),
+            document_follower: RefCell::new(None),
         });
-        let observer = document.observe_visibility_state(wait.as_ptr().cast(), document_visibility_changed);
-        *wait.observer.borrow_mut(vm) = Some(observer);
+        wait.document_follower
+            .replace(Some(document.follow(vm, wait, |vm, wait, change| {
+                if change == DocumentStateChange::BecameVisible {
+                    VisibilityWait::document_became_visible(wait, vm);
+                }
+            })));
         this.visibility_waits.borrow_mut(vm).push(wait);
     }
 }
@@ -943,18 +946,14 @@ impl PositionRequest {
 
 impl VisibilityWait {
     fn stop_observing(wait: VisibilityWaitRef, vm: &Vm) {
-        *wait.observer.borrow_mut(vm) = None;
+        wait.document_follower.take();
         wait.geolocation
             .visibility_waits
             .borrow_mut(vm)
             .retain(|candidate| *candidate != wait);
     }
 
-    fn document_visibility_changed(wait: VisibilityWaitRef, vm: &Vm, is_visible: bool) {
-        // NB: The observer lives on until it is collected.
-        if !is_visible || wait.observer.borrow().is_none() {
-            return;
-        }
+    fn document_became_visible(wait: VisibilityWaitRef, vm: &Vm) {
         Self::stop_observing(wait, vm);
         let geolocation = wait.geolocation;
         let arguments = wait.arguments.clone();
@@ -978,15 +977,4 @@ impl Geolocation {
             next_timeout_timer: Cell::new(0),
         })
     }
-}
-
-/// The visibility state of the document that a request a position waits for changed.
-///
-/// # Safety
-///
-/// `wait` must be the live cell that the observer was made with.
-unsafe extern "C" fn document_visibility_changed(wait: *mut c_void, is_visible: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let wait: VisibilityWaitRef = unsafe { Gc::from_non_null(NonNull::new_unchecked(wait).cast()) };
-    VisibilityWait::document_visibility_changed(wait, Vm::of_this_thread(), is_visible);
 }

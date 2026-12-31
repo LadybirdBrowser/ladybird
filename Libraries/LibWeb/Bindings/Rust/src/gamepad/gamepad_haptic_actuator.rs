@@ -7,19 +7,18 @@
 
 //! GamepadHapticActuator, https://w3c.github.io/gamepad/#gamepadhapticactuator-interface
 
+use core::cell::OnceCell;
 use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, Realm, Trace, Vm};
+use libweb_rust::dom::bindings::{DocumentFollower, DocumentStateChange};
 
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::FrozenArray;
 use crate::bindings::conversions::WorldArrays;
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
-use crate::bindings::interface::{
-    Ref, Wrappable, allocate, cell_from_abi, with_temporary_execution_context_and_callbacks,
-};
+use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
@@ -115,7 +114,7 @@ const MAX_VIBRATION_DURATION: u64 = 5000;
 pub(crate) struct GamepadHapticActuator {
     gamepad: Ref<Gamepad>,
     window: CppWindow,
-    document_became_hidden_observer: GcRefCell<Option<CppCell>>,
+    document_follower: OnceCell<DocumentFollower>,
 
     // https://w3c.github.io/gamepad/#dfn-effects
     // Represents the effects supported by the actuator.
@@ -132,15 +131,6 @@ pub(crate) struct GamepadHapticActuator {
 impl Wrappable for GamepadHapticActuator {
     fn relevant_realm(&self) -> Option<Gc<Realm>> {
         Some(self.window.realm())
-    }
-}
-
-unsafe extern "C" fn document_visibility_changed(actuator: *mut c_void, visible: bool) {
-    // SAFETY: The observer holds the actuator, whose cell it was given.
-    let (vm, actuator): (&Vm, Ref<GamepadHapticActuator>) =
-        unsafe { (crate::bindings::cpp_cell::vm_of_cell(actuator), cell_from_abi(actuator)) };
-    if !visible {
-        GamepadHapticActuator::document_became_hidden(actuator, vm);
     }
 }
 
@@ -182,17 +172,21 @@ impl GamepadHapticActuator {
         let gamepad_haptic_actuator = allocate(vm, |_| Self {
             gamepad,
             window: window.clone(),
-            document_became_hidden_observer: GcRefCell::new(None),
+            document_follower: OnceCell::new(),
             effects: supported_effects_list,
             effects_arrays: WorldArrays::default(),
             playing_effect_completion_steps: GcRefCell::new(None),
             playing_effect_timer: GcRefCell::new(None),
         });
 
-        let observer = window
+        let follower = window
             .associated_document()
-            .observe_visibility_state(gamepad_haptic_actuator.as_ptr().cast(), document_visibility_changed);
-        *gamepad_haptic_actuator.document_became_hidden_observer.borrow_mut(vm) = Some(observer);
+            .follow(vm, gamepad_haptic_actuator, |vm, actuator, change| {
+                if change == DocumentStateChange::BecameHidden {
+                    Self::document_became_hidden(actuator, vm);
+                }
+            });
+        let _ = gamepad_haptic_actuator.document_follower.set(follower);
 
         gamepad_haptic_actuator
     }

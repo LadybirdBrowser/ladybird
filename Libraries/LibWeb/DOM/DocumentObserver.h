@@ -23,9 +23,6 @@ class WEB_API DocumentObserver final : public GC::Cell {
 public:
     static GC::Ref<DocumentObserver> create(Document&);
 
-    [[nodiscard]] GC::Ptr<GC::Function<void()>> document_became_active() const { return m_document_became_active; }
-    void set_document_became_active(GC::Ptr<GC::Function<void()>>);
-
     [[nodiscard]] GC::Ptr<GC::Function<void()>> document_became_inactive() const { return m_document_became_inactive; }
     void set_document_became_inactive(GC::Ptr<GC::Function<void()>>);
 
@@ -46,7 +43,6 @@ private:
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
     GC::Ref<Document> m_document;
-    GC::Ptr<GC::Function<void()>> m_document_became_active;
     GC::Ptr<GC::Function<void()>> m_document_became_inactive;
     GC::Ptr<GC::Function<void()>> m_document_completely_loaded;
     GC::Ptr<GC::Function<void(HTML::DocumentReadyState)>> m_document_readiness_observer;

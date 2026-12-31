@@ -45,7 +45,7 @@ use crate::dom::pre_insert::append;
 use crate::dom::scroll_hooks::{self, ScrollBehavior};
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
-use crate::html::document_followers::{self, for_each_follower};
+use crate::html::document_followers::{self, for_each_following_element};
 use crate::html::html_element::set_attribute_value;
 use crate::html::image;
 use crate::html::image::IMAGE_IS_CHILD_OF_PICTURE;
@@ -69,7 +69,7 @@ fn for_each_image_element_of(
     document: NodeRef,
     mut steps: impl FnMut(&mut MainThread<'_>, NodeRef),
 ) {
-    for_each_follower(main_thread, document, |main_thread, element| {
+    for_each_following_element(main_thread, document, |main_thread, element| {
         if element.class_id() == NodeClassId::HTMLImageElement {
             steps(main_thread, element);
         }

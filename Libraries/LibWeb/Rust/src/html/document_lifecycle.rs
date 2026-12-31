@@ -79,7 +79,6 @@ pub enum DocumentLifecycleOperation {
     TellBrowserDocumentIsActiveInNavigable,
     SetExecutionReadyFlag,
     ReportDeferredFinishedLoading,
-    TellObserversDocumentBecameActive,
 
     // Completely finishing loading.
     ForgetNavigationFetch,

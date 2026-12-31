@@ -262,6 +262,7 @@ use crate::html::declarative_refresh;
 use crate::html::dialog;
 pub use crate::html::dialog::DialogException;
 use crate::html::document_activation;
+pub use crate::html::document_followers::{DocumentFollower, DocumentStateChange};
 use crate::html::document_lifecycle::run_the_printing_steps;
 pub use crate::html::event_loop::task::{TaskRetention, UniqueTaskSource};
 use crate::html::file_input;
@@ -2263,6 +2264,17 @@ pub fn document_support_light_and_dark_color_schemes(cx: impl OnMainThread, this
 /// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks
 pub fn document_set_ready_for_post_load_tasks(cx: impl OnMainThread, this: &NodeCell, ready: bool) {
     crate::dom::document::set_ready_for_post_load_tasks(node(cx, this), ready);
+}
+
+/// Runs `steps` when the document becomes active, inactive, visible or hidden, for as long as the returned value lives.
+/// Nothing visits the cells that `steps` captures, so it must only hold weak references to them.
+pub fn follow_document(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    steps: impl Fn(DocumentStateChange) + 'static,
+) -> DocumentFollower {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    DocumentFollower::new(&mut main_thread, document, steps)
 }
 
 pub fn set_document_is_not_page_showing(cx: impl OnMainThread, this: &NodeCell) {

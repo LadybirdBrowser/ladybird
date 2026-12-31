@@ -32,14 +32,15 @@ use libimagedecoderclient_rust::image::IntSize;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, ExternalMemorySize, Gc, Trace, Visitor, Vm};
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::bindings::{
-    OnMainThreadByContract, svg_element_has_active_view_box, svg_element_view_box_size, svg_image_forget_renderings,
+    DocumentFollower, DocumentStateChange, OnMainThreadByContract, svg_element_has_active_view_box,
+    svg_element_view_box_size, svg_image_forget_renderings,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::animated_image::AnimatedImage;
 use libweb_rust::html::bitmap_image::{self, BitmapImage};
 use libweb_rust::html::decoded_image::{
     AnimatedImageFactsForTesting, DECODED_IMAGE_DATA_FACTS_OFFSET, DecodedImageDataFacts, DecodedImageDataRef,
-    DecodedImageKind, DocumentStateChange, ImageClients, VectorImagePaint, VectorSizing,
+    DecodedImageKind, ImageClients, VectorImagePaint, VectorSizing,
 };
 use libweb_rust::html::image_hooks::{FfiNaturalSize, FfiVectorImageKey};
 
@@ -47,14 +48,9 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::promise::deferred_invoke;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
+use crate::html::visibility_state::VisibilityState;
 
 unsafe extern "C" {
-    /// A new DOM::DocumentObserver of the document, which tells the cell when the document becomes active or inactive,
-    /// or visible or hidden, through web_rust_decoded_image_data_document_state_changed().
-    fn web_html_decoded_image_data_observe_document(
-        document: NonNull<c_void>,
-        cell: NonNull<c_void>,
-    ) -> NonNull<c_void>;
     /// Decodes the SVG image at `url` whose file has the bytes, and calls `on_decoded` with it, or with none if that
     /// failed. Destroys the context once nothing calls it anymore.
     fn web_svg_decode_image(
@@ -67,8 +63,6 @@ unsafe extern "C" {
     );
     /// Gives the compositor of the document's page, if it has one, a channel of its own to the image decoder of the agent.
     fn web_html_connect_compositor_to_image_decoder(document: *mut c_void);
-    /// Whether the document of the DOM::DocumentObserver is fully active and visible.
-    fn web_html_decoded_image_data_document_is_fully_active_and_visible(observer: NonNull<c_void>) -> bool;
 
     /// The sizing of the SVG image whose root element is `root`, from its style.
     fn web_svg_image_sizing(root: NonNull<c_void>, sizing: &mut VectorSizing);
@@ -111,7 +105,8 @@ unsafe extern "C" {
 struct AnimatedBitmap {
     /// What the facts name.
     image: Rc<AnimatedImage>,
-    document_observer: OnceCell<CppCell>,
+    document: CppDocument,
+    document_follower: OnceCell<DocumentFollower>,
     should_start_animation_on_client_registration: Cell<bool>,
 }
 
@@ -153,14 +148,14 @@ const _: () = assert!(
         == DECODED_IMAGE_DATA_FACTS_OFFSET
 );
 
-// SAFETY: Visits every cell that the content keeps alive: the document observer of an animated image, and the root
+// SAFETY: Visits every cell that the content keeps alive: the document of an animated image, and the root
 //         element of an SVG image, which keeps its document alive. Visiting the root keeps it where it is, so the facts
 //         can name it.
 unsafe impl Trace for Content {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         match self {
             Content::Bitmap(_) => {}
-            Content::AnimatedBitmap(animated) => animated.document_observer.trace(visitor),
+            Content::AnimatedBitmap(animated) => animated.document.trace(visitor),
             Content::Vector(vector) => vector.root.trace(visitor),
         }
     }
@@ -458,10 +453,8 @@ impl AnimatedBitmap {
     /// Has the animation start over if the image has clients and its document is active and visible, or stop.
     fn restart_animation(&self, clients: &ImageClients) {
         let is_animating = clients.has_clients()
-            && self.document_observer.get().is_some_and(|observer| {
-                // SAFETY: The observer is live.
-                unsafe { web_html_decoded_image_data_document_is_fully_active_and_visible(observer.non_null()) }
-            });
+            && self.document.is_fully_active()
+            && self.document.visibility_state() == VisibilityState::Visible;
         self.image.set_is_animating(is_animating);
     }
 }
@@ -668,20 +661,16 @@ fn create_animated_bitmap(
         clients,
         content: Content::AnimatedBitmap(Box::new(AnimatedBitmap {
             image,
-            document_observer: OnceCell::new(),
+            document: document.clone(),
+            document_follower: OnceCell::new(),
             should_start_animation_on_client_registration: Cell::new(true),
         })),
     });
-    let image_data = ref_to(data);
-    // SAFETY: The document and the cell are live, and LibWeb returns a live DocumentObserver.
-    let observer = unsafe {
-        let document = document.as_cell().non_null();
-        CppCell::from_raw(web_html_decoded_image_data_observe_document(document, image_data.cell()).as_ptr())
-    };
     if let Content::AnimatedBitmap(animated) = &data.content {
-        let _ = animated.document_observer.set(observer);
+        let follower = document.follow(vm, data, |_, data, change| data.document_state_changed(change));
+        let _ = animated.document_follower.set(follower);
     }
-    image_data
+    ref_to(data)
 }
 
 /// New image data of the SVG image whose document has `root`, an SVG::SVGSVGElement, at its root.
@@ -755,16 +744,6 @@ pub(crate) fn unregister_client(cell: &EmbedderCell<DecodedImageData>, client: N
     let (_, data) = lent(cell);
     data.clients.unregister(client);
     data.update_has_clients();
-}
-
-/// Tells an animated image how its document changed.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_decoded_image_data_document_state_changed(
-    cell: &EmbedderCell<DecodedImageData>,
-    change: DocumentStateChange,
-) {
-    let (_, data) = lent(cell);
-    data.document_state_changed(change);
 }
 
 /// The first Gfx::DecodedImageFrame of an animated raster image, which the image keeps alive, or null for another image.

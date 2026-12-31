@@ -86,16 +86,6 @@ pub struct VectorImagePaint {
     pub list_height: i32,
 }
 
-/// How the document of an animated image changed, as C++ tells decoded image data.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u8)]
-pub enum DocumentStateChange {
-    BecameInactive = 0,
-    BecameActive = 1,
-    BecameHidden = 2,
-    BecameVisible = 3,
-}
-
 /// What tests read of an animated image.
 #[repr(C)]
 pub struct AnimatedImageFactsForTesting {
