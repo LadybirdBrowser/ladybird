@@ -210,7 +210,7 @@ public:
         NonnullRefPtr<CanonicalDocument> document;
         Web::HTML::DocumentInitialization initialization;
     };
-    ErrorOr<PlacedDocument> place_document(CanonicalDocumentState&, NavigationLoader::DocumentToPlace const&, WebContentPage& population_page);
+    ErrorOr<PlacedDocument> place_document(CanonicalDocumentState&, NavigationLoader::DocumentToPlace const&);
 
     // A page hosting a document populated for the navigable when it is not the page hosting the displayed one. The
     // displayed document stays with its host until the next is activated, so that it is unloaded there before the

@@ -1,40 +1,43 @@
 <!doctype html>
 <script src="../include.js"></script>
-<iframe id="target" style="width: 1600px; height: 400px"></iframe>
 <script>
     // When a navigation gets redirected and the fetch of the redirect target then fails, the error page must name the
     // URL that actually failed (the redirect target) — not the URL the navigation started at. See #11014.
-    asyncTest(async done => {
-        const token = crypto.randomUUID().replaceAll("-", "");
+    promiseTest(async () => {
         const server = httpTestServer();
 
-        // The redirect target is an https URL on the echo server's plain-HTTP port, so its TLS handshake always fails —
-        // which fails the navigation after the redirect.
-        const failingURL = `https://127.0.0.1:${internals.getEchoServerPort()}/${token}`;
-        const redirectURL = await server.createEcho("GET", "/redirecttotlsfailure", {
+        // NB: Fetches of this port are blocked. The error page shares the process of a page of its site, which can
+        //     read its text in the layout dump.
+        const failingURL = "http://127.0.0.1:1/failing";
+        const redirectURL = await server.createEcho("GET", "/redirect-to-failure", {
             status: 302,
             headers: { Location: failingURL },
         });
+        const pageURL = new URL(
+            await server.createEcho("GET", "/page-with-error-page", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!doctype html>
+                    <iframe src="${redirectURL}" style="width: 1600px; height: 400px"></iframe>
+                    <script>
+                        setInterval(() => {
+                            const dump = internals.dumpLayoutTree(document.documentElement);
+                            if (dump.includes("reach")) parent.postMessage(dump, "*");
+                        }, 50);
+                    <\/script>`,
+            })
+        );
+        pageURL.hostname = "127.0.0.1";
 
-        document.getElementById("target").src = redirectURL;
-
-        // The error page is cross-origin to this document — so read its rendered text through the layout dump, which
-        // descends into child documents.
-        const dumpContains = text => internals.dumpLayoutTree(document.documentElement).includes(text);
-        // Bound the wait well inside the harness's 30-second per-test timeout — so a missing error page fails with a
-        // diagnosable message, instead of a bare test timeout.
-        const deadline = performance.now() + 15_000;
-        while (!dumpContains("reach")) {
-            if (performance.now() > deadline)
-                throw new Error("Timed out waiting for the error page to appear in the layout dump");
-            await new Promise(resolve => setTimeout(resolve, 50));
-        }
+        const reported = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const page = document.createElement("iframe");
+        page.style = "width: 1700px; height: 500px";
+        page.src = pageURL;
+        document.body.append(page);
+        const dump = await reported;
 
         // The page names the site it could not reach by its host and port, and the two URLs differ in their ports.
-        const failingSite = new URL(failingURL).host;
-        const redirectSite = new URL(redirectURL).host;
-        println(`error page names the redirect target that failed: ${dumpContains(failingSite)}`);
-        println(`error page names the pre-redirect URL: ${dumpContains(redirectSite)}`);
-        done();
+        println(`error page names the redirect target that failed: ${dump.includes(new URL(failingURL).host)}`);
+        println(`error page names the pre-redirect URL: ${dump.includes(new URL(redirectURL).host)}`);
     });
 </script>
