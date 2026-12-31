@@ -297,7 +297,8 @@ impl LaneState {
                 fork,
                 state_moved_on: true,
             } => {
-                super::owner::drop_after_hold(fork);
+                // The Paint thread runs its jobs in order, so the fork stays until the lane's recording is done.
+                crate::paint_stage::paint_thread().post(move || drop(fork));
                 true
             }
             forked @ Self::Forked { .. } => {
