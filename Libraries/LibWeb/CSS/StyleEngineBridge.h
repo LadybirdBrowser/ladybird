@@ -39,7 +39,6 @@ extern "C" {
 void style_engine_set_fold_id_and_class_name_case(DocumentHost const*, bool fold);
 void style_engine_mark_relation_only_style_node(DocumentHost const*, StyleNodeID node);
 void style_engine_set_element_unique_node_id(DocumentHost const*, StyleNodeID node, u64 unique_node_id);
-void style_engine_flush(DocumentHost const*);
 }
 
 }
@@ -58,12 +57,12 @@ class StyleComputer;
 //
 // Most input crosses in one flat batch per style flush. Neighbour-relation changes are published
 // immediately because the DOM mutation path already has the old relations in hand.
-class WEB_API StyleEngine {
+class StyleEngine {
     AK_MAKE_NONCOPYABLE(StyleEngine);
     AK_MAKE_NONMOVABLE(StyleEngine);
 
 public:
-    explicit StyleEngine(StyleComputer* = nullptr);
+    explicit StyleEngine(StyleComputer*);
     ~StyleEngine();
 
     void visit_edges(GC::Cell::Visitor&);
@@ -73,13 +72,6 @@ public:
     StyleNodeID mint_style_node();
     Vector<StyleNodeID> take_elements_awaiting_preparation_for_style_computation();
 
-    // Interns one selector-mentioned name and returns its process-global atom, retained by this
-    // document.
-    //
-    // Utf16FlyString is already interned, so its one-word raw form is the identity: the document host answers a name
-    // it interned before with one hash lookup on that word. No string is copied, and neither side pays an ASCII or
-    // UTF-16 conversion for a fact a u32 comparison answers.
-    StyleAtomID intern_atom(Utf16FlyString const&);
     [[nodiscard]] bool has_starting_style_rules();
     [[nodiscard]] bool has_size_dependent_starting_style();
 

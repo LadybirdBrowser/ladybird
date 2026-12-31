@@ -51,7 +51,6 @@ if (NOT WIN32)
         TestStructuredSerializeFormat.cpp
         TestStructuredSerializeHardening.cpp
         TestStructuredSerializeSharedArrayBuffer.cpp
-        TestStyleEngineBridge.cpp
     )
 endif()
 
