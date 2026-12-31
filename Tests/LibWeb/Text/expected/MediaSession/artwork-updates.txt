@@ -13,6 +13,7 @@ artwork setter clears artwork: null
 artwork setter result: {"width":150,"height":100}
 superseded fetch: {"width":50,"height":100}
 replaced fallback: {"width":65,"height":100}
+fallback revoked before its fetch: {"width":75,"height":100}
 cleared metadata: null
 cleared during fetch: null
 detached media keeps artwork: {"width":80,"height":100}

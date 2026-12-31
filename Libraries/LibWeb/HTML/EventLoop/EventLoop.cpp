@@ -40,6 +40,7 @@
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
@@ -1285,7 +1286,7 @@ void EventLoop::update_the_rendering()
     // For each fully active Document in docs, for each associated video element for that Document, run the video
     // frame request callbacks passing now as the timestamp.
     for (auto& document : docs)
-        document->run_the_video_frame_request_callbacks(relative_frame_timestamp_for(*document));
+        web_html_document_run_the_video_frame_request_callbacks(*document, relative_frame_timestamp_for(*document));
 
     // 14. For each doc of docs, run the animation frame callbacks for doc, passing in the relative high resolution time given frameTimestamp and doc's relevant global object as the timestamp.
     for (auto& document : docs) {
@@ -1298,7 +1299,7 @@ void EventLoop::update_the_rendering()
     // AD-HOC: Captures in this update's video frame and animation frame callbacks draw the frame that the video frame
     //         callbacks' metadata described. Later captures draw whatever frame is presented then.
     for (auto& document : docs)
-        document->release_video_frames_held_for_callbacks();
+        web_html_document_release_video_frames_held_for_callbacks(*document);
 
     // FIXME: 15. Let unsafeStyleAndLayoutStartTime be the unsafe shared current time.
 
@@ -1641,13 +1642,16 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
     //         elements live in any of its documents, so this waits until step 19 has laid out every one of them: a task
     //         that ran beside a later document's frame in flight may have left an earlier document's layout stale.
     GC::RootVector<GC::Ref<Page>, 1> synced_pages;
+    GC::RootVector<GC::Ref<DOM::Document>> laid_out_documents;
+    for (auto& document : docs)
+        laid_out_documents.append(*document);
     for (auto& document : docs) {
         if (!document->navigable() || document->navigable()->active_document().ptr() != document.ptr())
             continue;
         if (synced_pages.contains_slow(GC::Ref { document->page() }))
             continue;
         synced_pages.append(document->page());
-        document->page().sync_media_element_video_sink_ticking(docs);
+        web_page_sync_video_sink_ticking(document->page().state(), laid_out_documents);
     }
 
     // FIXME: 20. For each doc of docs, record rendering time for doc given unsafeStyleAndLayoutStartTime.

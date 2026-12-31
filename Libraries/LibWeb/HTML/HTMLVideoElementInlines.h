@@ -41,6 +41,4 @@ bool take_pending_picture_in_picture_promise(HTMLVideoElement&, WebIDL::Promise&
 // Has no element show the frames of the video in place of its own anymore, such as in a Picture-in-Picture window.
 void clear_visual_clones(HTMLVideoElement&);
 
-void run_the_video_frame_request_callbacks(HTMLVideoElement&, double now);
-
 }

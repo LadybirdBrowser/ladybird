@@ -608,23 +608,17 @@ public:
     bool has_reported_first_paint() const;
     bool has_reported_first_contentful_paint() const;
 
-    // Whether a media element of this document is producing audible output (see update_audio_play_state() in HTML/HTMLMediaElement.cpp).
-    bool is_playing_audio() const;
-    void media_element_audio_play_state_changed();
-
     // https://html.spec.whatwg.org/multipage/interaction.html#update-the-visibility-state
     void update_the_visibility_state(HTML::VisibilityState);
 
     void run_the_scroll_steps(double frame_timestamp);
 
     u32 increment_video_frame_request_callback_identifier() { return ++m_video_frame_request_callback_identifier; }
-    void run_the_video_frame_request_callbacks(double now);
 
     // Has the next rendering update of the document take frame `generation` of the animation of `marquee`.
     void schedule_marquee_frame(GC::Ref<Element> marquee, u64 generation);
     void cancel_marquee_frame(Element const& marquee);
     void run_marquee_frames(double now);
-    void release_video_frames_held_for_callbacks();
 
     void evaluate_media_queries_and_report_changes();
     bool needs_media_query_list_evaluation() const { return m_document_core.needs_media_query_list_evaluation; }

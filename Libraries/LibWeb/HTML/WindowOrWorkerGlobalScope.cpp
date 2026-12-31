@@ -36,6 +36,7 @@
 #include <LibWeb/HighResolutionTime/Performance.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
@@ -234,7 +235,7 @@ u8 web_html_window_timer_document_state(Window& window, double* wake_up_grid_ori
     // NB: A document playing audio is doing what the user asked of it, as a music player is, so it keeps its timers,
     //     as it does in other browsers. The background page of an extension keeps its timers as well: it is never
     //     shown, and the extension does its work there, which pages and the popup of the extension may be waiting for.
-    if (document.is_playing_audio() || document.page().extension_view_type() == WebExtensions::ExtensionViewType::BackgroundPage)
+    if (web_html_document_is_playing_audio(document) || document.page().extension_view_type() == WebExtensions::ExtensionViewType::BackgroundPage)
         return state;
     state |= TimerDocumentThrottled;
 

@@ -203,6 +203,16 @@ pub struct MediaTrackLists {
 
 /// What the Rust bindings do for media elements.
 pub struct MediaElementOps {
+    /// Has the page of the element know the element, from its creation until its finalization.
+    pub created: fn(element: &NodeCell),
+    pub finalized: fn(element: &NodeCell),
+    pub adopted: fn(element: &NodeCell, old_document: &NodeCell),
+    /// Has the page update the state of the media session that the element may control.
+    pub media_session_changed: fn(element: &NodeCell),
+    /// As media_session_changed, where the element may meet the conditions now to activate the session.
+    pub may_have_become_audible: fn(element: &NodeCell),
+    /// Tells the page and the document of the element that it counts as playing audio now, or no longer does.
+    pub audio_play_state_changed: fn(element: &NodeCell),
     pub create_track_lists: fn(element: &NodeCell) -> MediaTrackLists,
     /// Fetches the media resource of the element from a byte offset on, for the fetch that a generation names, and
     /// returns the fetch controller.
@@ -263,11 +273,11 @@ unsafe extern "C" {
 
 /// Sets the error attribute of `element` to the result of creating a MediaError with `code` and `message`.
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
-fn set_error(main_thread: &mut MainThread<'_>, element: NodeRef, code: u8, message: &Utf16String) {
+fn set_error(_: &mut MainThread<'_>, element: NodeRef, code: u8, message: &Utf16String) {
     let core = media_core(&element);
     core.error.set((ops().create_media_error)(code, message));
     core.error_code.set(code);
-    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
+    (ops().media_session_changed)(element.cell());
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#attr-media-preload

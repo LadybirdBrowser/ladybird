@@ -32,8 +32,6 @@ bool is_media_fetching(HTMLMediaElement const&);
 Utf16String const& media_current_src(HTMLMediaElement const&);
 Optional<URL::URL> media_fetched_url(HTMLMediaElement const&);
 
-bool has_media_stream_provider(HTMLMediaElement const&);
-
 enum class MediaReadyState : u8 {
     HaveNothing = DOM::RustFFI::HAVE_NOTHING,
     HaveMetadata = DOM::RustFFI::HAVE_METADATA,
@@ -44,15 +42,7 @@ enum class MediaReadyState : u8 {
 MediaReadyState media_ready_state(HTMLMediaElement const&);
 bool is_media_blocked(HTMLMediaElement const&);
 
-double media_current_time(HTMLMediaElement const&);
-void set_media_current_time(HTMLMediaElement&, double);
-void fast_seek_media(HTMLMediaElement&, double);
-
-// FIXME: Handle unbounded media resources.
-double media_duration(HTMLMediaElement const&);
-bool is_media_paused(HTMLMediaElement const&);
 bool is_media_potentially_playing(HTMLMediaElement const&);
-void play_media(HTMLMediaElement&, GC::Ref<WebIDL::Promise>);
 void play_media_from_user_interaction(HTMLMediaElement&);
 void pause_media(HTMLMediaElement&);
 
@@ -62,8 +52,6 @@ void set_media_playback_rate_from_user(HTMLMediaElement&, double);
 
 bool is_media_muted(HTMLMediaElement const&);
 void set_media_muted(HTMLMediaElement&, bool);
-
-bool is_media_playing_audio(HTMLMediaElement const&);
 
 // Defined in Bindings/Rust/src/html/html_media_element.rs.
 extern "C" {

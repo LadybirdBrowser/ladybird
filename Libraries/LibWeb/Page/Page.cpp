@@ -54,7 +54,7 @@
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
-#include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
+#include <LibWeb/MediaSession/MediaSession.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
@@ -100,7 +100,6 @@ Page::Page(GC::Ref<PageClient> client)
     , m_history_executor(GC::Heap::the().allocate<HTML::HistoryExecutor>(*this))
     , m_picture_in_picture_controller(GC::Heap::the().allocate<PictureInPicture::PictureInPictureController>(*this))
     , m_hover_link(DOM::RustFFI::rust_page_hover_link_create())
-    , m_active_media_session_tracker(make<MediaSession::ActiveMediaSessionTracker>(*this))
 {
 }
 
@@ -191,7 +190,6 @@ void Page::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_client);
     visitor.visit(m_state);
     visitor.visit(m_find_in_page_session);
-    m_active_media_session_tracker->visit_edges(visitor);
     visitor.visit(m_on_pending_dialog_closed);
     visitor.visit(m_offscreen_canvases_pending_placeholder_commit);
 
@@ -1614,61 +1612,16 @@ void Page::set_emulated_position_data(Geolocation::GeolocationPositionResult con
 // https://w3c.github.io/mediasession/#handle-media-session-action
 void Page::handle_media_session_action(Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek)
 {
-    auto document = m_active_media_session_tracker->active_document();
-    if (!document)
-        return;
-    HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_settings_object(*document), GC::create_function(heap(), GC::captures(*this, action, seek_offset, seek_time, fast_seek), [](auto& page, auto action, auto seek_offset, auto seek_time, auto fast_seek) {
-        page.active_media_session_tracker().handle_action(action, seek_offset, seek_time, fast_seek);
-    }));
-}
-
-void Page::register_media_element(UniqueNodeID media_id)
-{
-    m_media_elements.append(media_id);
-}
-
-void Page::unregister_media_element(UniqueNodeID media_id)
-{
-    m_media_elements.remove_all_matching([&](auto candidate_id) {
-        return candidate_id == media_id;
-    });
-    m_active_media_session_tracker->media_element_unregistered(media_id);
-}
-
-void Page::for_each_media_element(Function<void(HTML::HTMLMediaElement&)> const& callback)
-{
-    for (auto media_id : m_media_elements) {
-        if (auto* node = DOM::Node::from_unique_id(media_id))
-            callback(as<HTML::HTMLMediaElement>(*node));
-    }
-}
-
-Vector<GC::Root<HTML::HTMLVideoElement>> Page::video_elements_of(DOM::Document const& document)
-{
-    Vector<GC::Root<HTML::HTMLVideoElement>> video_elements;
-    for_each_media_element([&](auto& media_element) {
-        if (auto* video_element = as_if<HTML::HTMLVideoElement>(media_element); video_element && &video_element->document() == &document)
-            video_elements.append(*video_element);
-    });
-    return video_elements;
-}
-
-bool Page::has_media_element_playing_audio(DOM::Document const& document) const
-{
-    for (auto media_id : m_media_elements) {
-        auto* node = DOM::Node::from_unique_id(media_id);
-        if (node && &node->document() == &document && HTML::is_media_playing_audio(as<HTML::HTMLMediaElement>(*node)))
-            return true;
-    }
-    return false;
-}
-
-void Page::sync_media_element_video_sink_ticking(ReadonlySpan<GC::Root<DOM::Document>> laid_out_documents)
-{
-    for_each_media_element([&](auto& media_element) {
-        auto document_was_laid_out = any_of(laid_out_documents, [&](auto const& document) { return document.ptr() == &media_element.document(); });
-        DOM::RustFFI::rust_html_media_sync_video_sink_ticking(&media_element, document_was_laid_out);
-    });
+    MediaSession::ActionDetails details {
+        .action = action,
+        .has_seek_offset = seek_offset.has_value(),
+        .has_seek_time = seek_time.has_value(),
+        .has_fast_seek = fast_seek.has_value(),
+        .fast_seek = fast_seek.value_or(false),
+        .seek_offset = seek_offset.value_or(0),
+        .seek_time = seek_time.value_or(0),
+    };
+    MediaSession::web_page_handle_media_session_action(m_state, details);
 }
 
 void Page::begin_screenshot(Compositing::ScreenshotRequestId request_id, Function<void(Compositor::ScreenshotResult)> on_frame)
@@ -1737,16 +1690,12 @@ void Page::did_finish_reconnecting_compositor()
 
 void Page::restore_all_media_element_video_sinks()
 {
-    for_each_media_element([&](auto& media_element) {
-        DOM::RustFFI::rust_html_media_register_video_sink(&media_element);
-    });
+    web_page_register_video_sinks(m_state);
 }
 
 void Page::detach_all_media_element_video_sinks_after_compositor_lost()
 {
-    for_each_media_element([&](auto& media_element) {
-        DOM::RustFFI::rust_html_media_unregister_video_sink(&media_element);
-    });
+    web_page_unregister_video_sinks(m_state);
 }
 
 void Page::register_canvas_element(UniqueNodeID canvas_id)

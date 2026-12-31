@@ -157,11 +157,8 @@ pub fn unique_id_of(on_main_thread: impl crate::stage::OnMainThread, node: &Node
 }
 
 /// The node whose unique ID is `unique_id`, or none where no live node has it.
-pub fn live_node_from_unique_id(
-    on_main_thread: impl crate::stage::OnMainThread,
-    unique_id: i64,
-) -> Option<NonNull<NodeCell>> {
-    live_node_slot(&mut MainThread::of(on_main_thread), unique_id)
+pub fn live_node_from_unique_id(on_main_thread: impl crate::stage::OnMainThread, unique_id: i64) -> Option<NodeRef> {
+    node_from_unique_id(&mut MainThread::of(on_main_thread), unique_id)
 }
 
 fn live_node_slot(main_thread: &mut MainThread<'_>, unique_id: i64) -> Option<NonNull<NodeCell>> {

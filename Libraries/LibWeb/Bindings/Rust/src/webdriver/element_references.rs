@@ -90,8 +90,7 @@ pub(super) fn get_a_node(vm: &Vm, reference: &[u8]) -> Option<DomNode> {
     }
 
     // 6. Return node.
-    // SAFETY: The directory names only live nodes.
-    live_node_from_unique_id(on_main_thread(vm), unique_id).map(|node| DomNode::from(unsafe { node.as_ref() }))
+    live_node_from_unique_id(on_main_thread(vm), unique_id).map(DomNode::from)
 }
 
 /// https://w3c.github.io/webdriver/#dfn-get-or-create-a-node-reference, given what gets the navigable that a node without

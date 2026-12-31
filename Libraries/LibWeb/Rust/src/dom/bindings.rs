@@ -6481,6 +6481,7 @@ pub fn media_number(cx: impl OnMainThread, this: &NodeCell, number: MediaNumber)
     match number {
         MediaNumber::CurrentTime => media::current_time(&mut main_thread, element),
         MediaNumber::CurrentPlaybackPosition => media::current_playback_position(&mut main_thread, element),
+        // FIXME: Handle unbounded media resources.
         MediaNumber::Duration => core.duration.get(),
         // NB: A media element whose assigned media provider object is a MediaStream always plays at the rate 1.0.
         //     https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
@@ -6497,6 +6498,41 @@ pub fn media_number(cx: impl OnMainThread, this: &NodeCell, number: MediaNumber)
 pub fn queue_media_time_update_event_if_due(cx: impl OnMainThread, this: &NodeCell) {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     crate::html::media::queue_time_update_event_if_due(&mut main_thread, element);
+}
+
+/// Whether `this`, a media element, is potentially playing.
+/// https://html.spec.whatwg.org/multipage/media.html#potentially-playing
+pub fn media_is_potentially_playing(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    media_core_of(cx, this).potentially_playing()
+}
+
+/// Decides whether the video sink of `this`, a media element, ticks in a rendering update, which may have laid its
+/// document out.
+pub fn sync_video_sink_ticking(cx: impl OnMainThread, this: &NodeCell, document_was_laid_out: bool) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    media_presentation::sync_video_sink_ticking(&mut main_thread, element, document_was_laid_out);
+}
+
+/// Has the compositor that the page of `this`, a media element, connected to present the frames of its video sink, if
+/// it has one.
+pub fn register_video_sink(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    media_presentation::register_video_sink(&mut main_thread, element);
+}
+
+/// Notes that the page of `this`, a media element, lost its compositor.
+pub fn unregister_video_sink(cx: impl OnMainThread, this: &NodeCell) {
+    media_presentation::unregister_video_sink(node(cx, this));
+}
+
+/// https://wicg.github.io/video-rvfc/#run-the-video-frame-request-callbacks
+pub fn run_the_video_frame_request_callbacks(cx: impl OnMainThread, this: &NodeCell, now: f64) {
+    let (mut main_thread, video) = main_thread_and_node(cx, this);
+    crate::html::html_video_element::run_the_video_frame_request_callbacks(&mut main_thread, video, now);
+}
+
+pub fn release_video_frame_held_for_callbacks(cx: impl OnMainThread, this: &NodeCell) {
+    media_presentation::release_presented_video_frame_held_for_callbacks(node(cx, this));
 }
 
 /// Runs the step `step` of `this`, a media element, and answers what it asks, or false.

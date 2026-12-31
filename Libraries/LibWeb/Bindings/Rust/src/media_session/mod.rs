@@ -6,6 +6,7 @@
 
 //! Media Session, https://w3c.github.io/mediasession/
 
+pub(crate) mod active_media_session;
 pub(crate) mod chapter_information;
 pub(crate) mod media_metadata;
 #[allow(

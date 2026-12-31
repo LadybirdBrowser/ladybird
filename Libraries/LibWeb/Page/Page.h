@@ -144,7 +144,6 @@ enum class ScreenshotResult : u8;
 
 namespace MediaSession {
 
-class ActiveMediaSessionTracker;
 struct MediaSessionState;
 
 }
@@ -433,15 +432,8 @@ public:
     // NB: The top-level traversable's, which the UI process tells every page representing it.
     void set_emulated_position_data(Geolocation::GeolocationPositionResult const*);
 
-    void register_media_element(UniqueNodeID media_id);
-    void unregister_media_element(UniqueNodeID media_id);
-    void for_each_media_element(Function<void(HTML::HTMLMediaElement&)> const&);
-    MediaSession::ActiveMediaSessionTracker& active_media_session_tracker() { return *m_active_media_session_tracker; }
     void handle_media_session_action(Bindings::MediaSessionAction, Optional<double> seek_offset = {}, Optional<double> seek_time = {}, Optional<bool> fast_seek = {});
-    bool has_media_element_playing_audio(DOM::Document const&) const;
-    Vector<GC::Root<HTML::HTMLVideoElement>> video_elements_of(DOM::Document const&);
 
-    void sync_media_element_video_sink_ticking(ReadonlySpan<GC::Root<DOM::Document>> laid_out_documents);
     void restore_all_media_element_video_sinks();
     void detach_all_media_element_video_sinks_after_compositor_lost();
 
@@ -694,8 +686,6 @@ private:
 
     bool m_spell_checking_available { false };
     bool m_writing_suggestions_available { false };
-    Vector<UniqueNodeID> m_media_elements;
-    NonnullOwnPtr<MediaSession::ActiveMediaSessionTracker> m_active_media_session_tracker;
     Vector<UniqueNodeID> m_canvas_elements;
     Vector<GC::Ref<HTML::OffscreenCanvas>> m_offscreen_canvases_pending_placeholder_commit;
     Optional<UniqueNodeID> m_media_context_menu_element_id;

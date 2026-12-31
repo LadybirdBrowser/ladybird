@@ -46,6 +46,14 @@ void web_page_container_unfullscreen_complete(GC::ForeignCell&, HTML::CrossProce
 void web_page_receive_geolocation_position(GC::ForeignCell&, u64 id, Geolocation::GeolocationPositionResult const*);
 void web_page_set_emulated_position_data(GC::ForeignCell&, Geolocation::GeolocationPositionResult const*);
 
+// Defined in Bindings/Rust/src/page/media_elements.rs.
+bool web_html_document_is_playing_audio(DOM::Document&);
+void web_html_document_run_the_video_frame_request_callbacks(DOM::Document&, double now);
+void web_html_document_release_video_frames_held_for_callbacks(DOM::Document&);
+void web_page_sync_video_sink_ticking(GC::ForeignCell&, ReadonlySpan<GC::Ref<DOM::Document>> laid_out_documents);
+void web_page_register_video_sinks(GC::ForeignCell&);
+void web_page_unregister_video_sinks(GC::ForeignCell&);
+
 // Defined in Bindings/Rust/src/page/notifications.rs.
 void web_page_receive_notification_report(GC::ForeignCell&, u64 id, Page::NotificationReport);
 void web_page_abandon_notifications_of(DOM::Document&);

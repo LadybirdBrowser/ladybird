@@ -221,7 +221,6 @@ set(SOURCES
     MediaCapture/TrackMedia.cpp
     MediaCapture/VideoPictureSource.cpp
     MediaCapture/VideoTrackEncoder.cpp
-    MediaSession/ActiveMediaSessionTracker.cpp
     MediaSession/MediaSession.cpp
     MixedContent/SettingsObject.cpp
     NotificationsAPI/Notification.cpp
