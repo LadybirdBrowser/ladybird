@@ -932,7 +932,13 @@ impl<'a> GraphBuilder<'a, '_> {
         index: NodeId,
         method: Option<StringCharacter>,
     ) -> StringPosition {
-        let string = self.branch_to_slow_path(slow_paths, BranchCondition::String, &[string], true);
+        // OPTIMIZATION: A check, unlike a branch to a slow path, can leave a
+        //               loop along with the address and length it guards.
+        let string = if method.is_some() && self.may_speculate(ExitKind::BadType) {
+            self.emit_checked(Op::CheckString, &[string], None)
+        } else {
+            self.branch_to_slow_path(slow_paths, BranchCondition::String, &[string], true)
+        };
         let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
         let length = self.int32_string_length(slow_paths, address);
         let index = if method == Some(StringCharacter::At) {

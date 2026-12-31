@@ -529,7 +529,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         },
         Op::CheckNoAlias => plain,
         Op::CheckIdentityComparable => plain,
-        Op::CheckObject | Op::CheckObjectOrNull => plain,
+        Op::CheckString | Op::CheckObject | Op::CheckObjectOrNull => plain,
         // The function object.
         Op::CheckClosure { .. } => plain.with_temps(1),
         Op::LoadFunctionEnvironment { .. } | Op::CheckValue { .. } => plain,

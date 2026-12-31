@@ -333,20 +333,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let value = self.read(base)?;
         if method.receiver == PrimitiveReceiver::Number {
             self.number(value);
-            self.embed(method.watchpoint);
-            self.embed(method.method);
-            self.assume(Dependency::WatchpointSetValid(method.watchpoint));
-            let bits = self.boxed_object(method.method);
-            if let Some(intrinsic) = method.intrinsic {
-                self.intrinsics.insert(bits, intrinsic);
-            }
-            let constant = self.constant(bits);
-            self.write(dst, constant)?;
-            return Ok(true);
+        } else {
+            self.emit_checked(Op::CheckString, &[value], None);
         }
-        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
-        self.exit_with_instead_of_slow_path(&mut slow_paths, ExitKind::BadType);
-        self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[value], true);
         self.embed(method.watchpoint);
         self.embed(method.method);
         self.assume(Dependency::WatchpointSetValid(method.watchpoint));
@@ -355,9 +344,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             self.intrinsics.insert(bits, intrinsic);
         }
         let constant = self.constant(bits);
-        self.end_hot_path(&mut slow_paths, &[constant]);
-        let result = self.join_hot_paths(slow_paths).expect("GetById has a value");
-        self.write(dst, result)?;
+        self.write(dst, constant)?;
         Ok(true)
     }
 
@@ -395,7 +382,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let string = self.read(base)?;
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
         self.exit_with_instead_of_slow_path(&mut slow_paths, ExitKind::BadType);
-        let string = self.branch_to_slow_path(&mut slow_paths, BranchCondition::String, &[string], true);
+        let string = self.emit_checked(Op::CheckString, &[string], None);
         let address = self.emit(Op::StringAddress, &[string], Some(Repr::Pointer));
         let length = self.int32_string_length(&mut slow_paths, address);
         let boxed = self.emit(Op::BoxInt32, &[length], Some(Repr::Tagged));

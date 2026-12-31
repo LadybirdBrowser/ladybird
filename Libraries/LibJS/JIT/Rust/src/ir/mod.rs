@@ -583,7 +583,7 @@ macro_rules! define_ops {
 define_ops! {
     /// What a node does.
     ///
-    /// Refinements: a check that exits unless its input 0 passes it (`CheckObject`, `CheckObjectOrNull`,
+    /// Refinements: a check that exits unless its input 0 passes it (`CheckString`, `CheckObject`, `CheckObjectOrNull`,
     /// `CheckShape`, `CheckValue`, `CheckClosure`, `CheckAccessorFunction`,
     /// `CheckElements`, `CheckTypedArray`, `CheckArray`, `CheckDate`, `CheckNonNegativeInt32`,
     /// `CheckTypedArrayLength`, `CheckUint32IsInt32`,
@@ -1110,6 +1110,8 @@ define_ops! {
         /// Exits if the two tagged values have the same bits. Loop invariant code
         /// motion uses this to keep a store from changing a hoisted load.
         CheckNoAlias,
+        /// Exits unless input 0 is a primitive string.
+        CheckString,
         /// Exits unless input 0 is an object.
         CheckObject,
         /// Exits unless input 0 is an object or null.

@@ -536,6 +536,7 @@ impl Op<'_> {
                 .never_empty(),
             Op::CheckNoAlias => OpInfo::pure(I::TAGGED_2).exiting(ExitKind::Hoisted),
             Op::CheckIdentityComparable => OpInfo::check(ExitKind::BadType, I::TAGGED_2),
+            Op::CheckString => OpInfo::check(ExitKind::BadType, I::TAGGED).never_empty(),
             Op::CheckObject => OpInfo::check(ExitKind::NotObject, I::TAGGED).never_empty(),
             Op::CheckObjectOrNull => OpInfo::check(ExitKind::BadType, I::TAGGED).never_empty(),
             Op::CheckClosure { .. } => OpInfo::check(ExitKind::BadClosure, I::TAGGED),

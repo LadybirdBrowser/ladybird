@@ -700,6 +700,16 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
     let mut remove = false;
     let mut becomes_assumption = false;
     match node.op {
+        Op::CheckString => {
+            let value = checked_input();
+            let constant = graph
+                .constant_value(value)
+                .is_some_and(|bits| value::tag(bits) == value::STRING_TAG);
+            remove = constant && can_remove_check(facts, value, None)
+                || facts.value_kind(value) == Some(ValueKind::String)
+                    && can_remove_check(facts, value, Some(Established::String));
+            facts.set_value_kind(value, ValueKind::String);
+        }
         Op::CheckObject => {
             let value = checked_input();
             let is_object_constant = graph
@@ -923,6 +933,11 @@ fn set_anchors(op: &Op, node: NodeId, value: NodeId, facts: &mut Facts) {
         facts.set_anchor(value, Established::Object, node);
     }
     let established = match op {
+        Op::CheckString
+        | Op::Refine {
+            condition: BranchCondition::String,
+            holds: true,
+        } => Established::String,
         Op::CheckShape { .. }
         | Op::Refine {
             condition: BranchCondition::Shape(_),
@@ -951,6 +966,18 @@ fn establishes_object(op: &Op) -> bool {
 /// Whether what passed a node with `op` passes the check (or the refinement) `test` of the same value too.
 fn establishes(op: &Op, test: &Op) -> bool {
     match test {
+        Op::CheckString
+        | Op::Refine {
+            condition: BranchCondition::String,
+            holds: true,
+        } => matches!(
+            op,
+            Op::CheckString
+                | Op::Refine {
+                    condition: BranchCondition::String,
+                    holds: true
+                }
+        ),
         Op::CheckObject
         | Op::Refine {
             condition: BranchCondition::Object,
