@@ -33,7 +33,7 @@ use crate::dom::character_data;
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
 use crate::dom::cssom_view;
-use crate::dom::element::as_element;
+use crate::dom::element::{Element, as_element};
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
@@ -667,6 +667,16 @@ fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, text_area: Nod
     update_placeholder_visibility(main_thread, text_area);
 }
 
+/// https://html.spec.whatwg.org/multipage/form-elements.html#attr-textarea-placeholder
+fn placeholder(text_area: Element<'_>) -> ak::Utf16String {
+    // All U+000D CARRIAGE RETURN U+000A LINE FEED character pairs (CRLF) in the hint, as well as all other U+000D
+    // CARRIAGE RETURN (CR) and U+000A LINE FEED (LF) characters in the hint, must be treated as line breaks when
+    // rendering the hint.
+    attribute_in_no_namespace(text_area, ak::fly_string_raw!("placeholder"))
+        .map(|placeholder| normalize_newlines(&placeholder.to_utf16_string().to_utf16()))
+        .unwrap_or_default()
+}
+
 // OPTIMIZATION: Most textareas have no placeholder attribute, so the element that shows the placeholder and its text
 //               node are made only once the attribute is there. They are kept, hidden, when the attribute goes away.
 fn create_placeholder_element_if_needed(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
@@ -681,9 +691,7 @@ fn create_placeholder_element_if_needed(main_thread: &mut MainThread<'_>, text_a
     if !has_attribute(element, ak::fly_string_raw!("placeholder")) {
         return;
     }
-    let placeholder = attribute_in_no_namespace(element, ak::fly_string_raw!("placeholder"))
-        .map(StringField::to_utf16_string)
-        .unwrap_or_default();
+    let placeholder = placeholder(element);
 
     // NB: The placeholder comes right after the editable text.
     let placeholder_element =
@@ -719,7 +727,7 @@ pub(crate) fn update_placeholder_visibility(main_thread: &mut MainThread<'_>, te
     let shows_placeholder = has_attribute(as_element(main_thread, text_area), ak::fly_string_raw!("placeholder"))
         && text_node.read(main_thread).data().units().is_empty();
     let style = if shows_placeholder {
-        "display: block; width: 100%; overflow: hidden; margin-inline-start: -100%; pointer-events: none; \
+        "display: block; width: 100%; min-width: 0; margin-inline-start: -100%; pointer-events: none; \
          user-select: none;"
     } else {
         "display: none;"
@@ -780,10 +788,7 @@ pub(crate) fn attribute_change_steps(
     match local_name {
         b"placeholder" => {
             if let Some(placeholder_text_node) = part(&text_area_core(&text_area).placeholder_text_node) {
-                let placeholder =
-                    attribute_in_no_namespace(as_element(main_thread, text_area), ak::fly_string_raw!("placeholder"))
-                        .map(StringField::to_utf16_string)
-                        .unwrap_or_default();
+                let placeholder = placeholder(as_element(main_thread, text_area));
                 set_text_node_data(main_thread, placeholder_text_node, &placeholder);
             } else {
                 create_placeholder_element_if_needed(main_thread, text_area);
