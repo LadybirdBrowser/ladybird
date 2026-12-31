@@ -1,0 +1,27 @@
+auto, cover => auto, cover
+auto, cover, auto, 5px => auto, cover, auto, 5px
+10px, 20px => 10px, 20px
+10px, 20px, auto, 5px => 10px, 20px, auto, 5px
+auto, contain => auto, contain
+auto, contain, auto, 5px => auto, contain, auto, 5px
+10px, 20% => 10px, 20%
+10px, 20%, auto, 5px => 10px, 20%, auto, 5px
+10px => 10px
+10px, auto, 5px => 10px, auto, 5px
+auto, cover => auto, cover
+auto, cover, auto, 5px => auto, cover, auto, 5px
+none => none
+none, auto => none, auto
+1px, 2px => 1px, 2px
+left center, center center => 0% 50%, 50% 50%
+left center, 1px 2px => 0% 50%, 1px 2px
+set: TypeError
+append: TypeError
+foo bar; foo 1 bar 2
+view-transition-class set: TypeError
+view-transition-class append: TypeError
+counter-reset set: TypeError
+counter-reset append: TypeError
+background-size halfway: auto, 20px auto
+background-size halfway: calc(3% + 10px) auto
+background-position-x halfway: 50px

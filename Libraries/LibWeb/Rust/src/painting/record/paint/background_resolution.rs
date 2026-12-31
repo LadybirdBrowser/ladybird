@@ -373,10 +373,11 @@ fn keyword_of(value: &StyleValueData) -> u16 {
 }
 
 fn edge_offset(value: &StyleValueData) -> LengthPercentageRef<'_> {
-    let StyleValueData::Edge { offset, .. } = value else {
-        unreachable!("computed position component is an edge value");
-    };
-    LengthPercentageRef::over(offset.data())
+    match value {
+        StyleValueData::Edge { offset, .. } => LengthPercentageRef::over(offset.data()),
+        // NB: The parser makes an edge value of an offset, but the typed OM sets values that are just the offset.
+        offset => LengthPercentageRef::over(offset),
+    }
 }
 
 fn length_percentage_or_auto(value: &StyleValueData) -> Option<LengthPercentageRef<'_>> {
@@ -398,7 +399,13 @@ fn computed_layer_size(size_item: &StyleValueData) -> ComputedLayerSize<'_> {
                 y: length_percentage_or_auto(size_y.data()),
             }
         }
-        _ => unreachable!("computed background-size holds an unknown value"),
+        // https://drafts.csswg.org/css-backgrounds-3/#background-size
+        // If only one value is given the second is assumed to be auto.
+        // NB: The parser fills in the second value, but the typed OM sets values that are just the first one.
+        size_x => ComputedLayerSize::LengthPercentage {
+            x: length_percentage_or_auto(size_x),
+            y: None,
+        },
     }
 }
 

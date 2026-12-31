@@ -2974,6 +2974,12 @@ fn composite_individual_transform(
     None
 }
 
+fn auto_value() -> RetainedStyleValueData {
+    RetainedStyleValueData::from_owned(StyleValueData::Keyword {
+        keyword: crate::css::css_enums::keyword::AUTO,
+    })
+}
+
 /// Combines two values of one type component by component, for the types where the result only holds the combined
 /// components. Returns none for other types.
 fn combine_components(
@@ -2991,6 +2997,38 @@ fn combine_components(
                 size_y: combine(&first.size_y, &second.size_y)?,
             }))
         }
+        // NB: Typed OM stores a background size that is only a width as that width. Its height is auto.
+        (
+            StyleValueData::BackgroundSize(first),
+            StyleValueData::Length { .. } | StyleValueData::Percentage { .. } | StyleValueData::Calculated(_),
+        ) => StyleValueData::BackgroundSize(StyleValueBox::new(BackgroundSizePayload {
+            size_x: combine(&first.size_x, &RetainedStyleValueData::from_owned(second.clone()))?,
+            size_y: combine(&first.size_y, &auto_value())?,
+        })),
+        (
+            StyleValueData::Length { .. } | StyleValueData::Percentage { .. } | StyleValueData::Calculated(_),
+            StyleValueData::BackgroundSize(second),
+        ) => StyleValueData::BackgroundSize(StyleValueBox::new(BackgroundSizePayload {
+            size_x: combine(&RetainedStyleValueData::from_owned(first.clone()), &second.size_x)?,
+            size_y: combine(&auto_value(), &second.size_y)?,
+        })),
+        // NB: Typed OM stores the offset of a background-position-x or background-position-y layer on its own.
+        (
+            StyleValueData::Edge { offset: first, .. },
+            StyleValueData::Length { .. } | StyleValueData::Percentage { .. } | StyleValueData::Calculated(_),
+        ) if first.optional_data().is_some() => StyleValueData::Edge {
+            has_edge: false,
+            edge: 0,
+            offset: combine(first, &RetainedStyleValueData::from_owned(second.clone()))?,
+        },
+        (
+            StyleValueData::Length { .. } | StyleValueData::Percentage { .. } | StyleValueData::Calculated(_),
+            StyleValueData::Edge { offset: second, .. },
+        ) if second.optional_data().is_some() => StyleValueData::Edge {
+            has_edge: false,
+            edge: 0,
+            offset: combine(&RetainedStyleValueData::from_owned(first.clone()), second)?,
+        },
         (StyleValueData::Position(first), StyleValueData::Position(second)) => {
             // https://www.w3.org/TR/css-values-4/#combine-positions
             // FIXME: Interpolation of <position> is defined as the independent interpolation of each component (x, y) normalized as an offset from the top left corner as a <length-percentage>.
