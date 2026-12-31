@@ -198,7 +198,7 @@ void RequestServerManager::did_read_system_certificates(SystemCertificates::Chan
         if (changed == SystemCertificates::Changed::No && instance->m_has_system_certificates)
             continue;
         instance->m_has_system_certificates = true;
-        instance->m_may_ask_for_system_certificates = m_system_certificates->lack_roots();
+        instance->m_may_ask_for_system_certificates = !m_system_certificates->know_all_restrictions();
         instance->control_client().async_set_system_certificates(m_system_certificates->roots(), m_system_certificates->intermediates(), m_system_certificates->disallowed(), m_system_certificates->know_all_restrictions());
     }
 }

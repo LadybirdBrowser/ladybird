@@ -107,12 +107,10 @@ TEST_CASE(nothing_is_trusted_without_the_roots)
 {
     Fixture fixture;
     fixture.read({ .root = part_of_store({}), .ca = store({ "ca"sv }), .disallowed = store({}) });
-    EXPECT(fixture.certificates.lack_roots());
     EXPECT(!fixture.certificates.know_all_restrictions());
 
     // An empty store isn't the same as one that couldn't be read.
     EXPECT(fixture.read({ .root = store({}), .ca = store({ "ca"sv }), .disallowed = store({}) }));
-    EXPECT(!fixture.certificates.lack_roots());
     EXPECT(fixture.certificates.know_all_restrictions());
 }
 
@@ -161,18 +159,18 @@ TEST_CASE(slow_read_is_answered_with_what_is_known)
     certificates.read();
     loop.spin_until([&] { return answers.size() >= 1; });
     EXPECT_EQ(answers[0], SystemCertificates::Changed::No);
-    EXPECT(certificates.lack_roots());
+    EXPECT(!certificates.know_all_restrictions());
 
     // The same read still isn't done, so there's nothing to wait for.
     certificates.read();
     loop.spin_until([&] { return answers.size() >= 2; });
     EXPECT_EQ(answers[1], SystemCertificates::Changed::No);
-    EXPECT(certificates.lack_roots());
+    EXPECT(!certificates.know_all_restrictions());
 
     state->can_finish = true;
     loop.spin_until([&] { return answers.contains_slow(SystemCertificates::Changed::Yes); });
     EXPECT_EQ(certificates.roots().size(), 1u);
-    EXPECT(!certificates.lack_roots());
+    EXPECT(certificates.know_all_restrictions());
 }
 
 #ifdef AK_OS_WINDOWS
