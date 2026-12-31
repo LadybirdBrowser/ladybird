@@ -283,10 +283,11 @@ fn find_bytes<const REVERSE: bool, const SINGLE: bool>(
         return unsafe { x86::find_byte_avx2::<REVERSE>(heads, first) };
     }
 
+    let matches = |a, b| (a == first) & (SINGLE || b == second);
     if heads.len() < 64 {
-        return find_pair::<_, REVERSE, 16>(heads, tails, first, second);
+        return find_match::<_, REVERSE, 16>(heads, tails, matches);
     }
-    find_pair::<_, REVERSE, 64>(heads, tails, first, second)
+    find_match::<_, REVERSE, 64>(heads, tails, matches)
 }
 
 #[inline(always)]
@@ -302,17 +303,7 @@ fn find_words<const REVERSE: bool, const SINGLE: bool>(
         return unsafe { x86::find_words_avx512::<REVERSE, SINGLE>(heads, tails, first, second) };
     }
 
-    find_pair::<_, REVERSE, 32>(heads, tails, first, second)
-}
-
-#[inline(always)]
-fn find_pair<T: Copy + Eq, const REVERSE: bool, const LANES: usize>(
-    heads: &[T],
-    tails: &[T],
-    first: T,
-    second: T,
-) -> Option<usize> {
-    find_match::<_, REVERSE, LANES>(heads, tails, |a, b| (a == first) & (b == second))
+    find_match::<_, REVERSE, 32>(heads, tails, |a, b| (a == first) & (SINGLE || b == second))
 }
 
 #[inline(always)]

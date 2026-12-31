@@ -92,7 +92,7 @@ pub(super) unsafe fn find_byte_avx2<const REVERSE: bool>(bytes: &[u8], byte: u8)
     // align_to is permitted to return a smaller middle slice. We cover
     // each unaligned edge with one full vector.
     if leading.len() > 32 || trailing.len() > 32 {
-        return super::find_pair::<_, REVERSE, 32>(bytes, bytes, byte, byte);
+        return super::find_match::<_, REVERSE, 32>(bytes, bytes, |a, _| a == byte);
     }
     let mut remaining = middle;
     let mut start = leading.len();
