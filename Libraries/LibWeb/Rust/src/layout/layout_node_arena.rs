@@ -843,22 +843,6 @@ pub const BOX_PRESENCE_HAS_LAYOUT_BOX: u8 = 1 << 0;
 /// The bound row has a committed box.
 pub const BOX_PRESENCE_HAS_COMMITTED_BOX: u8 = 1 << 1;
 
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiStyleRecordHostCallbacks {
-    pub context: *mut c_void,
-    pub shell_style_changed: unsafe extern "C" fn(
-        *mut c_void,
-        *mut c_void,
-        NodeKind,
-        u64,
-        *const crate::css::computed_value_views::StyleRecordGroups,
-        bool,
-        bool,
-    ),
-    pub shell_style_damaged: unsafe extern "C" fn(*mut c_void, *mut c_void, u32),
-}
-
 /// Whether `a` and `b` hold equal payloads in the inherited groups, which are all an anonymous box inherits.
 fn style_payloads_equal_in_inherited_groups(a: Option<LayoutStyleRef>, b: Option<LayoutStyleRef>) -> bool {
     style_payloads_equal_in_groups(a, b, |group_index| {
@@ -1032,6 +1016,7 @@ impl FreedSubtree {
                 if let Some(shell) = shell {
                     crate::layout::tree_mutation::destroy_shell(main_thread, shell.as_ptr());
                 }
+                host_tables.shown_styles.borrow_mut().remove(&slot);
             }
             // OPTIMIZATION: Most documents have few rows with images or none, so a table without any is not looked at
             //               for each row.
@@ -8380,22 +8365,6 @@ pub extern "C" fn render_state_row_scroll_offset(host: &DocumentHost, slot: Node
     };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_set_node_style(
-    host: &DocumentHost,
-    id: NodeSlotId,
-    style_record: u64,
-    payloads: *const c_void,
-) {
-    let change = LayoutChange::SetNodeStyle {
-        node: id,
-        record: style_record,
-        // SAFETY: The host keeps the record it names alive while the row holds it.
-        payloads: unsafe { LayoutStyleRef::from_raw(payloads) },
-    };
-    queue(host, change);
-}
-
 /// Prepares `row` for leaving the layout tree. A detached box is read until its row is freed, so
 /// the host pins its style record, and its paint cache is cleaned now rather than through the
 /// journal, which would resolve the node's identity after a replacement row was bound. The image
@@ -8425,18 +8394,6 @@ pub(crate) fn prepare_subtree_for_detach(host_calls: HostCalls<'_>, arena: &mut 
     for row in rows {
         prepare_row_for_detach(host_calls, arena, row);
     }
-}
-
-/// Pins the style record `record` for the host's readers of the row `slot`, until the host
-/// releases it or the row is freed.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_pin_node_style_record_for_host(host: &DocumentHost, slot: NodeSlotId, record: u64) {
-    queue(host, LayoutChange::PinNodeStyleRecordForHost { node: slot, record });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_release_node_style_record_pin_for_host(host: &DocumentHost, slot: NodeSlotId) {
-    queue(host, LayoutChange::ReleaseNodeStyleRecordPinForHost { node: slot });
 }
 
 #[unsafe(no_mangle)]
@@ -8478,14 +8435,6 @@ pub extern "C" fn document_host_clear_callbacks(host: &DocumentHost) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn document_host_attach_shell(host: &DocumentHost, id: NodeSlotId, shell: *mut c_void) {
     host.host_tables().attach_shell(id, shell);
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn document_host_set_style_record_host_callbacks(
-    host: &DocumentHost,
-    callbacks: FfiStyleRecordHostCallbacks,
-) {
-    host.host_tables().style_record_host.set(Some(callbacks));
 }
 
 /// Whether the layout of `host`'s document is up to date, where the host knows it without asking and no frame brings
@@ -8949,7 +8898,7 @@ mod tests {
         let owed = LayoutChange::ForgetStyleNodes(smallvec::smallvec![element]).apply_owing(&mut arena);
         assert!(reports.is_empty(), "the change tells the host nothing while it applies");
         assert!(!owed.is_empty());
-        owed.pay(&crate::stage::MainThread::for_test());
+        owed.pay(&mut crate::stage::MainThread::for_test());
         arena.set_box_presence_host(None);
         assert_eq!(reports, [(element.raw(), 0)]);
 
@@ -9027,7 +8976,7 @@ mod tests {
         let work = OwedHostWork::default();
         arena.queue_box_presence();
         crate::layout::tree_builder::clear_synthetic_pseudo_element_boxes(HostCalls(&work), &mut arena, generator);
-        work.resolve(&mut arena).pay(&crate::stage::MainThread::for_test());
+        work.resolve(&mut arena).pay(&mut crate::stage::MainThread::for_test());
         arena.publish_rows().paintable_data(child);
     }
 
@@ -9276,7 +9225,7 @@ mod tests {
         arena.reset_layout_update_flags_in_subtree(cell);
         crate::layout::layout_changes::LayoutChange::RestampTableSpans { node: cell }
             .apply_owing(&mut arena)
-            .pay(&crate::stage::MainThread::for_test());
+            .pay(&mut crate::stage::MainThread::for_test());
         assert_eq!(arena.data(cell).table_column_span, 1);
         assert_eq!(arena.data(cell).table_row_span, 1);
         assert!(arena.node_needs_layout_update(cell));

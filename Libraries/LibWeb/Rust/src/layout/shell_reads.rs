@@ -14,7 +14,7 @@
 //! The entries that find the layout node of an element, a document or a row take the read the host began, and the
 //! reads of a node found so spend that read (see [`NodeRead`]).
 
-use super::node_data::{FfiNodeLink, NodeSlotId};
+use super::node_data::{FfiNodeLink, LayoutStyleRef, NodeKind, NodeSlotId};
 use super::row_reads::{RowIdentities, RowSnapshot};
 use crate::css::style::tree::StyleNodeID;
 use crate::painting::paint_read::{PaintRead, PaintSource};
@@ -71,6 +71,14 @@ pub extern "C" fn layout_row_link_shell(host: &DocumentHost, id: NodeSlotId, lin
     shell_of(host, node_read(), (!linked.is_invalid()).then_some(linked))
 }
 
+/// What kind of box the row holds.
+#[unsafe(no_mangle)]
+pub extern "C" fn layout_row_kind(host: &DocumentHost, id: NodeSlotId) -> NodeKind {
+    identities(host, node_read())
+        .shell_facts(id)
+        .map_or(NodeKind::Unset, |facts| facts.kind)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_row_generated_for(host: &DocumentHost, id: NodeSlotId) -> u8 {
     identities(host, node_read()).generated_for(id)
@@ -84,26 +92,8 @@ pub extern "C" fn layout_row_style_node(host: &DocumentHost, id: NodeSlotId) -> 
         .map_or(0, crate::css::style::tree::StyleNodeID::raw)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_style_record(host: &DocumentHost, id: NodeSlotId) -> u64 {
-    styles(host, id, node_read()).style_record(id)
-}
-
-/// Whether the arena derived the style record of the row `id`, which only a job changes but for the layout node's own
-/// writes, and a job tells the layout node of.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_style_is_derived(host: &DocumentHost, id: NodeSlotId) -> bool {
-    styles(host, id, node_read()).style_is_derived(id)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_style(
-    host: &DocumentHost,
-    id: NodeSlotId,
-) -> *const crate::css::computed_value_views::StyleRecordGroups {
-    styles(host, id, node_read())
-        .style(id)
-        .map_or(std::ptr::null(), |style| style.as_ptr())
+pub(crate) fn layout_row_style(host: &DocumentHost, id: NodeSlotId) -> Option<LayoutStyleRef> {
+    styles(host, id, node_read()).style(id)
 }
 
 pub(crate) fn row_is_fragmented_inline(host: &DocumentHost, id: NodeSlotId) -> bool {

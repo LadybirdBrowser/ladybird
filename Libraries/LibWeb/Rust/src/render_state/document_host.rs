@@ -598,9 +598,9 @@ impl DocumentHost {
             .follow_job(deferred_inputs, !self.changes.is_empty());
         // SAFETY: The host has its job or frame back, on its document's thread, or on the render owner in a host
         // callback of a job the host waits for, as every host callback runs.
-        let main_thread = unsafe { crate::stage::from_ffi_entry(&OWED_WORK_PAYMENT, self) };
+        let mut main_thread = unsafe { crate::stage::from_ffi_entry(&OWED_WORK_PAYMENT, self) };
         for work in work {
-            work.pay(&main_thread);
+            work.pay(&mut main_thread);
         }
     }
 

@@ -24,7 +24,7 @@ use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use crate::css::style::index::StyleAtomID;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::css::style::tree::StyleNodeID;
-use crate::dom::entry_node::{EntryHost, EntryNode, LentNode};
+use crate::dom::entry_node::EntryNode;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::view_transition_tree::view_transition_image_paint_facts;
@@ -528,19 +528,6 @@ pub(crate) fn queue_generated_image_paint_facts(host: &DocumentHost, node: NodeS
     );
 }
 
-/// See [`queue_paint_facts_of_node`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn painting_queue_paint_facts_of_node(
-    host: EntryHost<'_>,
-    row: NodeSlotId,
-    kind: NodeKind,
-    node: Option<&LentNode>,
-) {
-    let (mut main_thread, host) = host.enter();
-    let node = node.map(|node| node.hold(&main_thread));
-    queue_paint_facts_of_node(&mut main_thread, host, row, kind, node);
-}
-
 /// Has the box `row` of `kind` paint what the node `node` it stands for, if any, shows beside its style.
 // NB: A box a layout built beside the removal of its element has no DOM node left to take facts from. It paints from
 //     its style until the removal takes it away.
@@ -638,8 +625,7 @@ pub(crate) fn publish_image_map_areas(host: &DocumentHost, node: NodeSlotId, are
 }
 
 /// Notes a style change of `node` for its visual contexts: one that changes their structure, or only their values.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_note_visual_context_style_change(
+pub(crate) fn render_state_note_visual_context_style_change(
     host: &DocumentHost,
     node: NodeSlotId,
     changes_structure: bool,

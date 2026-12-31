@@ -52,20 +52,11 @@ WEB_API Optional<String> flex_layout_json(Layout::Node const&, UniqueNodeID);
 // The node a layout row stands for, as the arena names it.
 WEB_API DOM::NodeIdentity node_identity_of(Layout::RustFFI::FfiNodeIdentity);
 
-// Marks the box by its row, which asks the render state nothing, so a box held beside a frame in flight is marked
-// without taking the frame in.
-WEB_API void mark_box(Layout::Node const&, Layout::RustFFI::FfiBoxMarks);
 WEB_API Layout::RustFFI::FfiBoxMarks repaint_marks(InvalidateDisplayList);
-// The display lists `marks` leave stale.
-WEB_API InvalidateDisplayList display_list_invalidation_of(Layout::RustFFI::FfiBoxMarks);
 
-WEB_API void set_needs_repaint(Layout::Node const&, InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
-WEB_API void set_needs_repaint_in_subtree(Layout::Node const&);
 // Records the document's display list again without stamping any row, for a change that stamps the rows it changes
 // itself.
 WEB_API void request_document_repaint(DOM::Document const&, InvalidateDisplayList);
-
-WEB_API void repaint_after_style_change(Layout::Node const&, u32 damage);
 
 WEB_API CSSPixelRect bounding_client_rect(Layout::Node const&, Layout::RustFFI::FfiViewportMapping const&);
 

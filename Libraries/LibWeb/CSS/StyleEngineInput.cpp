@@ -75,48 +75,6 @@ void const* StyleEngineFFI::web_css_layout_node_arena_host(DOM::Node const* docu
     return arena ? arena->host() : nullptr;
 }
 
-static Optional<PseudoElement> pseudo_element_from_rust(u8 pseudo_element)
-{
-    if (pseudo_element == NumericLimits<u8>::max())
-        return {};
-    return static_cast<PseudoElement>(pseudo_element);
-}
-
-static Layout::NodeWithStyle* unsafe_layout_node_of(DOM::Node& node, u8 pseudo_element, Layout::BegunRead const& read)
-{
-    auto& element = as<DOM::Element>(node);
-    if (auto pseudo_element_type = pseudo_element_from_rust(pseudo_element); pseudo_element_type.has_value())
-        return element.pseudo_element_unsafe_layout_node(read, *pseudo_element_type);
-    return element.unsafe_layout_node(read);
-}
-
-void StyleEngineFFI::web_css_apply_animated_style_to_layout_node(DOM::Node* element, u8 pseudo_element, Layout::BegunRead const* read, FfiAnimationInvalidation const* invalidation)
-{
-    if (auto* layout_node = unsafe_layout_node_of(*element, pseudo_element, *read))
-        layout_node->apply_animated_style(as<DOM::Element>(*element).installed_style(pseudo_element_from_rust(pseudo_element)), *invalidation);
-}
-
-void StyleEngineFFI::web_css_repaint_layout_node_after_animated_style_change(DOM::Node* element, u8 pseudo_element, Layout::BegunRead const* read, u32 invalidation)
-{
-    auto* layout_node = unsafe_layout_node_of(*element, pseudo_element, *read);
-    if (layout_node && Painting::has_committed_box(*layout_node))
-        Painting::repaint_after_style_change(*layout_node, invalidation);
-}
-
-void StyleEngineFFI::web_css_schedule_accumulated_visual_context_update(DOM::Node* element, u8 pseudo_element, Layout::BegunRead const* read, bool structure)
-{
-    auto scope = structure ? DOM::Document::AccumulatedVisualContextUpdateScope::Structure : DOM::Document::AccumulatedVisualContextUpdateScope::Values;
-    if (!pseudo_element_from_rust(pseudo_element).has_value()) {
-        element->document().schedule_accumulated_visual_context_update(*read, as<DOM::Element>(*element), scope);
-        return;
-    }
-
-    // NB: Element-reference pseudo elements (e.g. ::placeholder) are not synthetic, so schedule their
-    //     layout node directly instead of going through the owning element.
-    if (auto* layout_node = unsafe_layout_node_of(*element, pseudo_element, *read))
-        element->document().schedule_accumulated_visual_context_update(*layout_node, scope);
-}
-
 void StyleEngineFFI::web_css_request_document_repaint(DOM::Node* document, DisplayListInvalidation invalidate)
 {
     static_assert(to_underlying(DisplayListInvalidation::No) == to_underlying(InvalidateDisplayList::No));

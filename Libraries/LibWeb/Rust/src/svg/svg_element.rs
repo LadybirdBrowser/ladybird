@@ -16,6 +16,7 @@ use crate::css::property_metadata::property_id;
 use crate::css::style::document_style::presentation_attribute_style_changed;
 use crate::css::style::pipeline::Record;
 use crate::css::style_value_arc::StyleValueArc;
+use crate::dom::abstract_element::AbstractElement;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_steps::{ChildrenChangeKind, PresentationalHints};
@@ -33,6 +34,7 @@ use crate::fast_hash::FastMap;
 use crate::html::html_or_svg_element;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::in_quirks_mode;
+use crate::layout::node_style::schedule_accumulated_visual_context_update;
 use crate::render_state::BegunRead;
 use crate::stage::MainThread;
 use crate::svg::animation::matrix_value;
@@ -50,9 +52,6 @@ unsafe extern "C" {
     fn web_svg_note_paint_resources_changed(document: RawNodeRef);
     /// Has `document` painted again without a resource element that left it.
     fn web_svg_resource_element_removed(document: RawNodeRef);
-    /// Has the clip that `element` takes from a clip path worked out again.
-    #[expect(improper_ctypes, reason = "C++ holds the read opaque, by pointer")]
-    fn web_svg_schedule_clip_update(read: &BegunRead, element: RawNodeRef);
 }
 
 /// What an SVG element keeps after the prefix of DOM::Element.
@@ -623,7 +622,7 @@ pub(crate) fn rebuild_resource_boxes(main_thread: &mut MainThread<'_>, element: 
 /// Updates the boxes that a clip path with `element` in it clips, after the style of the element changed from `old` to
 /// `new`.
 pub(crate) fn update_boxes_clipped_by_enclosing_clip_path(
-    _: &mut MainThread<'_>,
+    main_thread: &mut MainThread<'_>,
     element: NodeRef,
     read: &BegunRead,
     old: Option<&Record>,
@@ -643,8 +642,8 @@ pub(crate) fn update_boxes_clipped_by_enclosing_clip_path(
         inclusive_svg_ancestors(element).filter(|element| element.class_id() == NodeClassId::SVGClipPathElement)
     {
         for referencing_element in resource_box_referencing_elements(clip_path) {
-            // SAFETY: The element is live, and C++ holds the read.
-            unsafe { web_svg_schedule_clip_update(read, referencing_element) };
+            let target = AbstractElement::of_element(referencing_element);
+            schedule_accumulated_visual_context_update(main_thread, read, target, true);
         }
     }
 }

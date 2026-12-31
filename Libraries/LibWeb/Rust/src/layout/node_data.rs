@@ -6,7 +6,6 @@
 
 use super::tree_shape::ShapeCell;
 use crate::layout::CssPixels;
-use std::ffi::c_void;
 
 pub const GENERATED_FOR_AFTER: u8 = 1;
 pub const GENERATED_FOR_BACKDROP: u8 = 2;
@@ -56,14 +55,6 @@ impl LayoutStyleRef {
 
     pub(crate) fn of_groups(groups: &crate::css::computed_values::StyleGroups) -> Self {
         Self::of(crate::css::computed_value_views::StyleRecordGroups::of(groups))
-    }
-
-    /// The style `pointer` names, as the host passes one, or `None` for null.
-    ///
-    /// # Safety
-    /// A non-null `pointer` must point at the groups of a style that outlives every row holding it.
-    pub(crate) unsafe fn from_raw(pointer: *const c_void) -> Option<Self> {
-        std::ptr::NonNull::new(pointer.cast_mut()).map(|pointer| Self(pointer.cast()))
     }
 
     pub(crate) fn as_ptr(self) -> *const crate::css::computed_value_views::StyleRecordGroups {

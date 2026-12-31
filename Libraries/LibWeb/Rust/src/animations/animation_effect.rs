@@ -24,10 +24,6 @@ use crate::css::style::computed_style_read::{
 };
 use crate::css::style::document_style::{is_in_style_stabilization_epoch, style_stabilization_has_style_reactions};
 use crate::css::style::pipeline::Record;
-use crate::css::style::reaction_application::{
-    apply_animated_style_to_layout_node, repaint_layout_node_after_animated_style_change,
-    schedule_accumulated_visual_context_update,
-};
 use crate::css::style::style_computer::{
     AnimationRefreshRequest, holds_style, publish_sampled_animation_overlays, record_published_style_to_recompute,
     record_transition_stabilization_baseline, refresh_animations_into_each, stop_publishing_animated_custom_properties,
@@ -42,6 +38,9 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::fast_hash::FastMap;
+use crate::layout::node_style::{
+    apply_animated_style_to_box, repaint_box_after_animated_style_change, schedule_accumulated_visual_context_update,
+};
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use crate::svg::referrers::followed_shape_changed;
@@ -313,7 +312,7 @@ fn install_publication(
     // NB: Publishing the composition had the style engine restyle the element's pseudo-elements and the
     //     children that compute from what the composition moved, in its next pass.
 
-    apply_animated_style_to_layout_node(main_thread, read, target, &publication.invalidation);
+    apply_animated_style_to_box(main_thread, read, target, &publication.invalidation);
 
     if invalidation.needs_relayout() {
         set_needs_layout_update(main_thread, element, LayoutUpdateReason::KeyframeEffect);
@@ -329,7 +328,7 @@ fn install_publication(
     if invalidation.updates_visual_contexts() {
         schedule_accumulated_visual_context_update(main_thread, read, target, invalidation.rebuilds_visual_contexts());
     }
-    repaint_layout_node_after_animated_style_change(main_thread, read, target, publication.invalidation.invalidation);
+    repaint_box_after_animated_style_change(main_thread, read, target, invalidation);
 }
 
 fn is_in_display_none_subtree_ignoring_animations(main_thread: &MainThread<'_>, target: AbstractElement) -> bool {

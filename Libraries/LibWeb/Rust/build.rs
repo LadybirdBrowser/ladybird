@@ -832,9 +832,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             .rename
             .insert(rust_name.to_string(), cpp_name.to_string());
     }
-    // NB: C++ declares the table of what applies to the type attribute states of an input element itself, whose
-    //     length names the count of states that cbindgen does not see.
-    dom_config.export.exclude.push("ladybird_input_type_facts".to_string());
     expose_css_pixel_types_as_web_types(&mut dom_config);
     declare_style_record_groups_of_computed_values_header(&mut dom_config);
     dom_config.after_includes.get_or_insert_with(String::new).push_str(

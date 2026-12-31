@@ -899,8 +899,7 @@ pub(crate) fn render_state_mark_pseudo_element_box(
 }
 
 /// Marks the box of the row `row`.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_mark_row_box(host: &DocumentHost, row: NodeSlotId, marks: FfiBoxMarks) {
+pub(crate) fn render_state_mark_row_box(host: &DocumentHost, row: NodeSlotId, marks: FfiBoxMarks) {
     let target = MarkedBox::Row(row);
     queue_marks(host, target, marks);
 }

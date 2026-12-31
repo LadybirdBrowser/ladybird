@@ -8,6 +8,7 @@
 
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>
+#include <LibGC/Weak.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/Cursor.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
@@ -33,6 +34,9 @@ public:
 
 private:
     RustStyleValueHandle m_value;
+    // The image that the bitmap shows: image-set() can select another at another scale.
+    mutable GC::Weak<HTML::DecodedImageData> m_cached_image_data;
+    mutable void const* m_cached_gradient { nullptr };
     mutable Optional<Color> m_cached_bitmap_color;
     mutable Optional<PreferredColorScheme> m_cached_bitmap_color_scheme;
     mutable Optional<Gfx::ShareableBitmap> m_cached_bitmap;

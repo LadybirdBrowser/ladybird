@@ -19,20 +19,13 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
 
-#ifndef NDEBUG
-#    define LIBWEB_CHECK_RENDER_STATE_INSTALLS 1
-#else
-#    define LIBWEB_CHECK_RENDER_STATE_INSTALLS 0
-#endif
-
 namespace Web::Layout {
 
 // The build stamps a row out of its node's identity, binds it to the node, and makes the layout node for it here. A row
 // stamped for no node at all is an anonymous box.
-Node::Node(DOM::Document& document, BindToPreparedArenaSlot, Compositing::RustFFI::NodeSlotId slot, RustFFI::NodeKind kind)
+Node::Node(DOM::Document& document, BindToPreparedArenaSlot, Compositing::RustFFI::NodeSlotId slot)
     : m_arena(document.layout_node_arena())
     , m_slot(slot)
-    , m_kind(kind)
 {
     RustFFI::document_host_attach_shell(m_arena->host(), m_slot, this);
 }
@@ -58,236 +51,15 @@ RustFFI::DocumentHost* Node::document_host() const
     return m_arena->host();
 }
 
-// The build stamped the row with its style, which this layout node reads off the row, and told the document what that
-// style asks for. A layout node is made whenever something first asks for it, so it does nothing but bind.
-NodeWithStyle::NodeWithStyle(DOM::Document& document, BindToPreparedArenaSlot bind, Compositing::RustFFI::NodeSlotId slot, RustFFI::NodeKind kind)
-    : Node(document, bind, slot, kind)
+NonnullRefPtr<CSS::CursorStyleValue const> NodeWithStyle::cursor_style_value(size_t index, CSS::ComputedValuesFFI::ComputedCursor const& cursor) const
 {
-    m_style_record_identity = CSS::StyleRecordID { RustFFI::layout_row_style_record(document_host(), slot) };
-    VERIFY(m_style_record_identity);
-    // The layout node reads its style through the row's style, which the row's live record keeps.
-    m_style_record = RustFFI::layout_row_style(document_host(), slot);
-    VERIFY(m_style_record);
-    m_has_layout_derived_style = RustFFI::layout_row_style_is_derived(document_host(), slot);
-}
-
-NodeWithStyle::~NodeWithStyle()
-{
-    // NB: The arena destroys a shell only after it has freed the shell's row, which destroyed the
-    //     row's image observers and released its host-pinned style record. Nothing is left to drop
-    //     by slot, and asking would reach whichever row holds the slot next.
-}
-
-ReadonlySpan<RefPtr<CSS::CursorStyleValue const>> NodeWithStyle::cursor_style_values() const
-{
-    if (!m_cursor_style_values.has_value()) {
-        Vector<RefPtr<CSS::CursorStyleValue const>> values;
-        values.ensure_capacity(cursor().size());
-        for (auto const& cursor_data : cursor())
-            values.unchecked_append(CSS::ComputedValues::InheritedUIValues::cursor_style_value(cursor_data));
-        m_cursor_style_values = move(values);
-    }
-    return *m_cursor_style_values;
-}
-
-void NodeWithStyle::clear_style_value_caches()
-{
-    m_cursor_style_values.clear();
-}
-
-}
-
-namespace Web::Layout {
-
-bool style_record_installed_by_render_state(NodeWithStyle const& node, CSS::StyleRecordID style_record_identity)
-{
-    return style_record_identity.value() != 0 && RustFFI::render_state_installed_style_record(node.document_host(), Node::slot_id(&node)) == style_record_identity.value();
-}
-
-// The element holds the new record from now on, so a box that can't show it pins the record that it keeps, until the
-// layout tree update that the display change marks replaces or removes the box. A record the render side installed in
-// the box already passed its own check.
-bool NodeWithStyle::keeps_style_until_rebuilt(CSS::InstalledStyle const& style)
-{
-    if (!m_style_record || !style)
-        return false;
-    auto const derived_style = !m_has_layout_derived_style ? RustFFI::DerivedBoxStyle::None
-        : is_generated_for_pseudo_element()                ? RustFFI::DerivedBoxStyle::OfPseudoElement
-        : is_replaced_element()                            ? RustFFI::DerivedBoxStyle::OfReplacedElement
-                                                           : RustFFI::DerivedBoxStyle::OfElement;
-    if (RustFFI::layout_box_can_show_style(kind(), derived_style, m_style_record, style.groups()))
-        return false;
-    pin_style_record_for_cxx_consumers();
-    return true;
-}
-
-void NodeWithStyle::apply_style(CSS::InstalledStyle const& style)
-{
-    apply_style(style, StyleImages::Update);
-}
-
-// NB: refresh_computed_style() already published the composition to a box that follows its element. An inherited
-//     property like color still has to reach anonymous descendants before the next animation frame. A box that
-//     derives its own style also needs to derive it again.
-void NodeWithStyle::apply_animated_style(CSS::InstalledStyle const& style, CSS::StyleEngineFFI::FfiAnimationInvalidation const& invalidation)
-{
-    if (invalidation.requires_layout_node_style_application || has_layout_derived_style())
-        apply_style(style, invalidation.requires_style_resource_update ? StyleImages::Update : StyleImages::Unchanged);
-    else if (invalidation.requires_style_resource_update)
-        attach_style_resources();
-}
-
-// Keep the incoming record across viewport propagation and inheritance by anonymous boxes.
-void NodeWithStyle::apply_style(CSS::InstalledStyle style, StyleImages images)
-{
-    auto const style_record_identity = style.record();
-    // The render side installed the record in this node's row ahead of the host, with everything below that follows
-    // from it in the layout tree: the node adopts it as its own.
-    bool const installed_by_render_state = style_record_installed_by_render_state(*this, style_record_identity);
-    bool const changes_published_record = m_style_record_identity != style_record_identity || m_has_layout_derived_style;
-    // When the box already holds this record, the display check would compare the record with itself.
-    if (changes_published_record && !installed_by_render_state && keeps_style_until_rebuilt(style))
-        return;
-    clear_style_value_caches();
-    m_style_record_identity = style_record_identity;
-    // OPTIMIZATION: Installing the DOM record already published a followed layout node's record. Applying its
-    //               rendering consequences need not enqueue the same record again.
-    if (installed_by_render_state)
-        adopt_style_record_installed_by_render_state(style);
-    else if (changes_published_record)
-        publish_style_record_to_node_data(style);
-    auto* dom_node = this->dom_node();
-    auto const* element = as_if<DOM::Element>(dom_node);
-    did_update_style_record(element);
-    release_pinned_style_record();
-    if (!installed_by_render_state) {
-        set_flag(RustFFI::NodeFlag::HasAnimatedOpacityOrTransform, false);
-        // NB: The viewport propagation derives the new style of a source again first, so the relayout the reinherit
-        //     below decides compares it with the derived style it replaces, and not with the record the source
-        //     publishes.
-        if (element && element->is_viewport_propagation_source())
-            RustFFI::render_state_propagate_root_styles_to_viewport(document_host());
-        // A style change can introduce the properties that make a node carry replaced-content facts,
-        // such as size containment arriving on a kept layout node.
-        RustFFI::render_state_reinherit_anonymous_descendants(document_host(), slot_id(this), display().is_table_inside());
-    }
-    // Viewport propagation and anonymous box inheritance can give the box a different record.
-    if (images == StyleImages::Unchanged && !changes_published_record && !m_has_layout_derived_style && (!element || !element->is_viewport_propagation_source()))
-        RustFFI::painting_queue_paint_facts_of_node(document_host(), slot_id(this), kind(), dom_node);
-    else
-        attach_style_resources();
-    // A pseudo layout node can outlive replacement of the DOM pseudo's record until the layout
-    // tree is rebuilt. Root its record across that gap, including metadata-only style changes that
-    // keep the existing layout node.
-    if (is_generated_for_pseudo_element())
-        pin_style_record_for_cxx_consumers();
-}
-
-void NodeWithStyle::attach_style_resources()
-{
-    auto* generator = is_generated_for_pseudo_element() ? pseudo_element_generator().ptr() : nullptr;
-    RustFFI::layout_attach_style_resources(document_host(), slot_id(this), kind(), m_style_record, dom_node(), generator);
-}
-
-void NodeWithStyle::refresh_style_from_arena(RustFFI::NodeKind kind, CSS::StyleRecordID record, CSS::ComputedValuesFFI::StyleRecordGroups const* payloads, bool derived, bool should_attach_resources)
-{
-    release_pinned_style_record();
-    m_kind = kind;
-    m_style_record_identity = record;
-    m_style_record = payloads;
-    m_has_layout_derived_style = derived;
-    clear_style_value_caches();
-    did_update_style_record(as_if<DOM::Element>(dom_node()));
-    if (should_attach_resources)
-        attach_style_resources();
-}
-
-static bool uses_button_layout(Node const& node, DOM::Element const* element)
-{
-    auto const* html_element = as_if<HTML::HTMLElement>(element);
-    return html_element && HTML::uses_button_layout(*html_element) && !node.is_generated_for_pseudo_element();
-}
-
-void NodeWithStyle::set_style_record_identity(CSS::InstalledStyle const& style, DOM::Element const& originating_element)
-{
-    auto const style_record_identity = style.record();
-    // A detached or layout-derived record is independent of its DOM target's record. A
-    // rendering consequence replaces and re-derives it explicitly through apply_style().
-    if (m_has_layout_derived_style)
-        return;
-
-    // Anonymous boxes have no DOM node even when they have an originating element.
-    auto const* element = is_anonymous() ? nullptr : &originating_element;
-    if constexpr (LIBWEB_CHECK_RENDER_STATE_INSTALLS)
-        VERIFY(element == as_if<DOM::Element>(dom_node()));
-
-    if (m_style_record_identity == style_record_identity) {
-        did_update_style_record(element);
-        return;
-    }
-
-    bool const installed_by_render_state = style_record_installed_by_render_state(*this, style_record_identity);
-    if (!installed_by_render_state && keeps_style_until_rebuilt(style))
-        return;
-
-    bool should_repin_style_record = m_style_record_pinned_for_cxx_consumers;
-    clear_style_value_caches();
-    m_style_record_identity = style_record_identity;
-    if (installed_by_render_state)
-        adopt_style_record_installed_by_render_state(style);
-    else
-        publish_style_record_to_node_data(style);
-    did_update_style_record(element);
-    release_pinned_style_record();
-    if (should_repin_style_record)
-        pin_style_record_for_cxx_consumers();
-
-    // The anonymous content box of a button or a fieldset also takes properties of this style that it does not inherit.
-    if (kind() == RustFFI::NodeKind::FieldSetBox || uses_button_layout(*this, element))
-        RustFFI::render_state_reinherit_anonymous_descendants(document_host(), slot_id(this), false);
-}
-
-void NodeWithStyle::pin_style_record_for_cxx_consumers()
-{
-    VERIFY(m_style_record_identity);
-    // A row holds one such pin, so pinning again keeps the record pinned first.
-    if (m_style_record_pinned_for_cxx_consumers)
-        return;
-    RustFFI::render_state_pin_node_style_record_for_host(document_host(), slot_id(this), m_style_record_identity.value());
-    m_style_record_pinned_for_cxx_consumers = true;
-}
-
-void NodeWithStyle::release_pinned_style_record()
-{
-    if (!m_style_record_pinned_for_cxx_consumers)
-        return;
-    RustFFI::render_state_release_node_style_record_pin_for_host(document_host(), slot_id(this));
-    m_style_record_pinned_for_cxx_consumers = false;
-}
-
-void NodeWithStyle::publish_style_record_to_node_data(CSS::InstalledStyle const& style)
-{
-    // A row the render side styled is never published with another record behind its back.
-    if constexpr (LIBWEB_CHECK_RENDER_STATE_INSTALLS) {
-        auto const installed = RustFFI::render_state_installed_style_record(document_host(), slot_id(this));
-        VERIFY(installed == 0 || installed == m_style_record_identity.value());
-    }
-    VERIFY(style);
-    m_style_record = style.groups();
-    RustFFI::render_state_set_node_style(document_host(), slot_id(this), m_style_record_identity.value(), style.groups());
-    m_has_layout_derived_style = false;
-}
-
-void NodeWithStyle::adopt_style_record_installed_by_render_state(CSS::InstalledStyle const& style)
-{
-    VERIFY(style);
-    m_style_record = style.groups();
-    m_has_layout_derived_style = false;
-}
-
-void NodeWithStyle::did_update_style_record(DOM::Element const* element)
-{
-    RustFFI::layout_did_update_style_of_box(document_host(), slot_id(this), kind(), m_style_record, element);
+    if (index >= m_cursor_style_values.size())
+        m_cursor_style_values.resize(index + 1);
+    auto& style_value = m_cursor_style_values[index];
+    // NB: The style value keeps the value it was made for alive, so another value can't have the same address.
+    if (!style_value || style_value->value().data() != cursor.cursor.pointer)
+        style_value = CSS::ComputedValues::InheritedUIValues::cursor_style_value(cursor);
+    return *style_value;
 }
 
 DOM::Node const* Node::dom_node() const
@@ -308,28 +80,9 @@ DOM::NodeIdentity Node::dom_node_identity() const
     if (is_anonymous())
         return {};
     // The document has no StyleNodeID; its row is the viewport.
-    if (m_kind == RustFFI::NodeKind::Viewport)
+    if (kind() == RustFFI::NodeKind::Viewport)
         return DOM::NodeIdentity::of_document();
     // A row kept after its node was removed has a StyleNodeID of 0 and names nothing.
-    return DOM::NodeIdentity::of_style_node(style_node_id());
-}
-
-GC::Ptr<DOM::Element const> Node::pseudo_element_generator() const
-{
-    return const_cast<Node*>(this)->pseudo_element_generator();
-}
-
-GC::Ptr<DOM::Element> Node::pseudo_element_generator()
-{
-    auto* document = m_arena->document();
-    VERIFY(document);
-    return as_if<DOM::Element>(pseudo_element_generator_identity().resolve(*document).ptr());
-}
-
-DOM::NodeIdentity Node::pseudo_element_generator_identity() const
-{
-    VERIFY(is_generated_for_pseudo_element());
-    // A stale row's StyleNodeID is 0 once its generator disconnects, so it names nothing.
     return DOM::NodeIdentity::of_style_node(style_node_id());
 }
 

@@ -32,6 +32,12 @@ fn is_input_with(node: NodeRef, fact: u32) -> bool {
     node.class_id() == NodeClassId::HTMLInputElement && input_state::facts(input_state::type_state(node)) & fact != 0
 }
 
+/// https://html.spec.whatwg.org/multipage/rendering.html#button-layout
+/// https://html.spec.whatwg.org/multipage/rendering.html#the-button-element-2:button-layout-2
+pub(crate) fn uses_button_layout(node: NodeRef) -> bool {
+    node.class_id() == NodeClassId::HTMLButtonElement || is_input_with(node, INPUT_FACT_USES_BUTTON_LAYOUT)
+}
+
 /// Whether `node` is a form control that is disabled, such as a button, input, select or textarea element.
 pub(crate) fn is_disabled_form_control(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     node.is_element()
@@ -48,9 +54,7 @@ pub(super) fn select_for_press(node: NodeRef) -> Option<NodeRef> {
 
 /// Whether `node` is inside an element that is laid out as a button, which a press activates rather than selects.
 pub(super) fn is_inside_button(node: NodeRef) -> bool {
-    shadow_including_inclusive_ancestors(node).any(|node| {
-        node.class_id() == NodeClassId::HTMLButtonElement || is_input_with(node, INPUT_FACT_USES_BUTTON_LAYOUT)
-    })
+    shadow_including_inclusive_ancestors(node).any(uses_button_layout)
 }
 
 /// Whether `node` is inside a draggable element that is not editable, where a press starts a drag rather than a

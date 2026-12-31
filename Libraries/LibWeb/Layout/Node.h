@@ -24,18 +24,6 @@
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
 #include <LibWeb/TreeTraversal.h>
 
-namespace Web::CSS {
-
-class InstalledStyle;
-
-namespace StyleEngineFFI {
-
-struct FfiAnimationInvalidation;
-
-}
-
-}
-
 namespace Web::Layout {
 
 static_assert(sizeof(Compositing::RustFFI::NodeSlotId) == sizeof(u32));
@@ -56,7 +44,7 @@ public:
     static void delete_arena_owned_shell(Node&);
 
     static Compositing::RustFFI::NodeSlotId slot_id(Node const*);
-    RustFFI::NodeKind kind() const { return m_kind; }
+    RustFFI::NodeKind kind() const { return RustFFI::layout_row_kind(document_host(), m_slot); }
     NodeArena& node_arena() const { return *m_arena; }
     RustFFI::DocumentHost* document_host() const;
     // The read this node was reached in, which it lends the calls the host makes about its document: a layout node is
@@ -109,16 +97,11 @@ public:
     }
 
     bool is_anonymous() const { return has_identity_flag<RustFFI::NodeFlag::Anonymous>(); }
-    bool is_replaced_element() const { return has_identity_flag<RustFFI::NodeFlag::IsReplacedElement>(); }
     DOM::Node const* dom_node() const;
     DOM::Node* dom_node();
     // The identity of the DOM node this row belongs to, which names nothing for an anonymous row
     // and for a row whose node has left the tree.
     DOM::NodeIdentity dom_node_identity() const;
-
-    GC::Ptr<DOM::Element const> pseudo_element_generator() const;
-    GC::Ptr<DOM::Element> pseudo_element_generator();
-    DOM::NodeIdentity pseudo_element_generator_identity() const;
 
     bool is_generated_for_pseudo_element() const { return generated_for() != 0; }
     static constexpr u8 encode_generated_for(CSS::PseudoElement pseudo_element)
@@ -153,7 +136,7 @@ public:
     NodeWithStyle* parent();
     NodeWithStyle const* parent() const;
 
-    Node(DOM::Document&, BindToPreparedArenaSlot, Compositing::RustFFI::NodeSlotId, RustFFI::NodeKind);
+    Node(DOM::Document&, BindToPreparedArenaSlot, Compositing::RustFFI::NodeSlotId);
 
 protected:
     bool has_flag(RustFFI::NodeFlag flag) const
@@ -170,11 +153,6 @@ protected:
         return (RustFFI::layout_row_identity_flags(document_host(), m_slot) & static_cast<u32>(flag)) != 0;
     }
 
-    void set_flag(RustFFI::NodeFlag flag, bool value)
-    {
-        RustFFI::render_state_set_node_flag(document_host(), m_slot, flag, value);
-    }
-
 private:
     friend class NodeWithStyle;
 
@@ -187,7 +165,6 @@ private:
 
     NonnullRefPtr<NodeArena> m_arena;
     Compositing::RustFFI::NodeSlotId m_slot;
-    RustFFI::NodeKind m_kind { RustFFI::NodeKind::Unset };
     bool m_arena_is_destroying_shell { false };
 };
 
@@ -199,71 +176,33 @@ T& allocate_layout_node(Args&&... args)
 
 class WEB_API NodeWithStyle : public Node {
 public:
-    NodeWithStyle(DOM::Document&, BindToPreparedArenaSlot, Compositing::RustFFI::NodeSlotId, RustFFI::NodeKind);
-
-    virtual ~NodeWithStyle() override;
-
-    CSS::StyleRecordID style_record_identity() const { return m_style_record_identity; }
+    using Node::Node;
 
     template<typename StyleGroup>
     StyleGroup const& style_group() const
     {
-        return CSS::style_record_group<StyleGroup>(m_style_record);
+        return CSS::style_record_group<StyleGroup>(style_record());
     }
     // The inherited longhands the style holds as bits, and its effective zoom.
-    CSS::ComputedValuesFFI::InheritedSetValues const& inherited_set_values() const { return CSS::style_record_inherited_values(m_style_record); }
+    CSS::ComputedValuesFFI::InheritedSetValues const& inherited_set_values() const { return CSS::style_record_inherited_values(style_record()); }
 
     CSS::Display display() const { return CSS::Display { style_group<CSS::ComputedValues::BoxValues>().display }; }
-    CSS::ComputedValuesFFI::ResetBits reset_bits() const { return CSS::style_record_reset_bits(m_style_record); }
+    CSS::ComputedValuesFFI::ResetBits reset_bits() const { return CSS::style_record_reset_bits(style_record()); }
     CSS::Overflow overflow_x() const { return CSS::overflow_x_from_reset_bits(reset_bits()); }
     CSS::Visibility visibility() const { return CSS::visibility_from_inherited_bits(inherited_set_values().bits); }
     CSS::PreferredColorScheme color_scheme() const { return style_group<CSS::ComputedValues::InheritedUIValues>().color_scheme_value(); }
-    ReadonlySpan<CSS::ComputedValuesFFI::ComputedCursor> cursor() const { return style_group<CSS::ComputedValues::InheritedUIValues>().cursor_span(); }
-    // One value per cursor, null where the cursor is a keyword.
-    ReadonlySpan<RefPtr<CSS::CursorStyleValue const>> cursor_style_values() const;
+    // The style value of `cursor`, an image cursor that is the one at `index` of this style, kept with the bitmap its
+    // image was painted into.
+    NonnullRefPtr<CSS::CursorStyleValue const> cursor_style_value(size_t index, CSS::ComputedValuesFFI::ComputedCursor const& cursor) const;
     float opacity() const { return style_group<CSS::ComputedValues::EffectsValues>().opacity; }
     Color color() const { return style_group<CSS::ComputedValues::InheritedTextValues>().color_value(); }
 
-    void apply_style(CSS::InstalledStyle const&);
-    void apply_animated_style(CSS::InstalledStyle const&, CSS::StyleEngineFFI::FfiAnimationInvalidation const&);
-    void attach_style_resources();
-
-    // Takes the record its DOM target installed, where it followed the target's record. The target still holds the
-    // record it held before until the engine takes the new one in, so the render state compares the two.
-    void set_style_record_identity(CSS::InstalledStyle const&, DOM::Element const& originating_element);
-    // Whether the row shows a style the arena derived from its node's record, such as a body whose overflow went to
-    // the viewport. set_style_record_identity() leaves such a row as it is, and only apply_style() derives it again.
-    bool has_layout_derived_style() const { return m_has_layout_derived_style; }
-    void refresh_style_from_arena(RustFFI::NodeKind, CSS::StyleRecordID, CSS::ComputedValuesFFI::StyleRecordGroups const* payloads, bool derived, bool should_attach_resources);
-    // The pin lives on the node's arena row and is released with it, so
-    // Document::tear_down_layout_tree() must free the layout root before the document's style
-    // engine goes away. Every document destruction path goes through that teardown.
-    void pin_style_record_for_cxx_consumers();
-    void release_pinned_style_record();
-
 private:
-    enum class StyleImages {
-        Update,
-        Unchanged,
-    };
-    void apply_style(CSS::InstalledStyle, StyleImages);
-
-    bool keeps_style_until_rebuilt(CSS::InstalledStyle const&);
     virtual bool is_node_with_style() const final { return true; }
 
-    void publish_style_record_to_node_data(CSS::InstalledStyle const&);
-    void adopt_style_record_installed_by_render_state(CSS::InstalledStyle const&);
-    void did_update_style_record(DOM::Element const*);
+    CSS::ComputedValuesFFI::StyleRecordGroups const* style_record() const { return RustFFI::layout_box_style(document_host(), slot_id(this)); }
 
-    void clear_style_value_caches();
-    CSS::ComputedValuesFFI::StyleRecordGroups const* m_style_record { nullptr };
-    // Whether the row holds a pin of its style record for C++'s readers, which only this layout node takes and drops.
-    bool m_style_record_pinned_for_cxx_consumers { false };
-    // Whether the arena derived the row's style record. Only this layout node publishes a record of its node to the row
-    // or has the arena adopt one it derived, and a job that derives one tells the layout node.
-    bool m_has_layout_derived_style { false };
-    CSS::StyleRecordID m_style_record_identity;
-    mutable Optional<Vector<RefPtr<CSS::CursorStyleValue const>>> m_cursor_style_values;
+    mutable Vector<RefPtr<CSS::CursorStyleValue const>> m_cursor_style_values;
 };
 
 template<>
@@ -291,9 +230,5 @@ inline NodeWithStyle* Node::parent()
 {
     return static_cast<NodeWithStyle*>(parent_ptr());
 }
-
-// Whether the render side installed `style_record_identity` in the row of `node` ahead of the host, with the relayout
-// and the repaint the move asks for, as it installs a style update.
-bool style_record_installed_by_render_state(NodeWithStyle const& node, CSS::StyleRecordID style_record_identity);
 
 }
