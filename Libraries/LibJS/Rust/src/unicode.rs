@@ -50,7 +50,8 @@ unsafe extern "C" {
         length: usize,
         form: u8,
         max_length: usize,
-        output: UnicodeTextMappingOutput,
+        context: *mut c_void,
+        set_result: unsafe extern "C" fn(*mut c_void, *const u16, usize),
     ) -> bool;
 }
 
@@ -131,17 +132,29 @@ pub fn apply_case_mapping(
 }
 
 /// Unicode::normalize: `text` in the normalization form `form`.
-pub fn normalize(text: Utf16View<'_>, form: NormalizationForm) -> Option<Utf16String> {
-    map_text(text, |code_units, output| {
-        // SAFETY: The text buffer is valid for its length, and the output writes into a Vec.
+pub fn normalize(text: &Utf16String, form: NormalizationForm) -> Option<Utf16String> {
+    unsafe extern "C" fn set_result(context: *mut c_void, units: *const u16, length: usize) {
+        // SAFETY: The caller lends us the ICU buffer for this call and passes a unique pointer to the result.
+        unsafe {
+            *context.cast::<Option<Utf16String>>() =
+                Some(Utf16String::from_utf16(ak::slice_from_raw_parts(units, length)));
+        }
+    }
+
+    let mut result: Option<Utf16String> = None;
+    let fits = Utf16View::of_string(text).with_utf16_code_units(|units| {
+        // SAFETY: The input and result live through the call. LibUnicode calls set_result synchronously
+        //         and only if the input did not pass the quick check.
         unsafe {
             unicode_normalize(
-                code_units.as_ptr(),
-                code_units.len(),
+                units.as_ptr(),
+                units.len(),
                 form as u8,
                 MAX_STRING_LENGTH,
-                output,
+                (&raw mut result).cast(),
+                set_result,
             )
         }
-    })
+    });
+    fits.then(|| result.unwrap_or_else(|| text.clone()))
 }
