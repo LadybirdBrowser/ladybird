@@ -1285,7 +1285,7 @@ void EventLoop::update_the_rendering()
 
     // AD-HOC: Marquee elements move their contents in each rendering update, as animations do.
     for (auto& document : docs)
-        document->run_marquee_frames(relative_frame_timestamp_for(*document));
+        DOM::RustFFI::rust_html_run_marquee_frames(document.ptr(), relative_frame_timestamp_for(*document));
 
     // 12. For each doc of docs, run the fullscreen steps for doc. [FULLSCREEN]
     for (auto& document : docs) {

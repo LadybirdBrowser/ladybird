@@ -1191,21 +1191,6 @@ public:
         document.page().client().request_frame_for(document);
     }
 
-    static void marquee_step(Node* marquee, RustFFI::MarqueeStep step, u64 generation)
-    {
-        auto& element = as<HTML::HTMLElement>(*marquee);
-        auto& document = element.document();
-        switch (step) {
-        case RustFFI::MarqueeStep::ScheduleFrame:
-            document.schedule_marquee_frame(element, generation);
-            return;
-        case RustFFI::MarqueeStep::CancelFrame:
-            document.cancel_marquee_frame(element);
-            return;
-        }
-        VERIFY_NOT_REACHED();
-    }
-
     static bool select_step(Node* select, RustFFI::SelectStep step)
     {
         auto is_searching_in_select = type_ahead_search().select == select->unique_id();
@@ -1329,7 +1314,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .focus_action = RustDOMHooks::focus_action,
         .request_rendering_update = RustDOMHooks::request_rendering_update,
         .keyboard_scroll_editability_changed = HTML::keyboard_scroll_editability_changed,
-        .marquee_step = RustDOMHooks::marquee_step,
         .remove_task = RustDOMHooks::remove_task,
         .main_thread_task_generation = [] { return HTML::main_thread_event_loop().task_generation(); },
         .select_step = RustDOMHooks::select_step,

@@ -536,8 +536,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     Base::visit_edges(visitor);
     m_commit_messages->visit_edges(visitor);
     visitor.visit(m_web_extension_contexts);
-    for (auto& frame : m_pending_marquee_frames)
-        visitor.visit(frame.marquee);
     visitor.visit(m_page);
     visitor.visit(m_relevant_global_event_target);
     visitor.visit(m_inspected_node);
@@ -1523,31 +1521,6 @@ bool Document::has_reported_first_contentful_paint() const
 void Document::update_the_visibility_state(HTML::VisibilityState visibility_state)
 {
     RustFFI::rust_html_update_the_visibility_state(this, to_underlying(visibility_state));
-}
-
-void Document::schedule_marquee_frame(GC::Ref<Element> marquee, u64 generation)
-{
-    m_pending_marquee_frames.append({ marquee, generation });
-    page().client().request_frame();
-}
-
-void Document::cancel_marquee_frame(Element const& marquee)
-{
-    m_pending_marquee_frames.remove_all_matching([&](auto const& frame) { return frame.marquee.ptr() == &marquee; });
-}
-
-void Document::run_marquee_frames(double now)
-{
-    // A frame schedules the next one, for the rendering update after this one.
-    GC::RootVector<GC::Ref<Element>> marquees;
-    Vector<u64> generations;
-    for (auto& frame : m_pending_marquee_frames) {
-        marquees.append(frame.marquee);
-        generations.append(frame.generation);
-    }
-    m_pending_marquee_frames.clear();
-    for (size_t i = 0; i < marquees.size(); ++i)
-        RustFFI::rust_html_marquee_run_frame(marquees[i].ptr(), generations[i], now);
 }
 
 // https://drafts.csswg.org/cssom-view-1/#document-run-the-scroll-steps

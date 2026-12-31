@@ -582,11 +582,6 @@ public:
 
     void run_the_scroll_steps(double frame_timestamp);
 
-    // Has the next rendering update of the document take frame `generation` of the animation of `marquee`.
-    void schedule_marquee_frame(GC::Ref<Element> marquee, u64 generation);
-    void cancel_marquee_frame(Element const& marquee);
-    void run_marquee_frames(double now);
-
     bool needs_media_query_list_evaluation() const { return m_document_core.needs_media_query_list_evaluation; }
     void set_needs_media_query_evaluation()
     {
@@ -1045,12 +1040,6 @@ private:
     mutable OwnPtr<RenderingStats> m_rendering_stats;
 
     GC::Ptr<Node> m_inspected_node;
-
-    struct PendingMarqueeFrame {
-        GC::Ref<Element> marquee;
-        u64 generation { 0 };
-    };
-    Vector<PendingMarqueeFrame> m_pending_marquee_frames;
 
     HTML::ScriptRegistry m_script_registry;
 
