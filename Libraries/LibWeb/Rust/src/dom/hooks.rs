@@ -37,7 +37,8 @@ use crate::css::style_value::StyleValueData;
 use crate::html::key_input::{EventHandlerRef, EventHandlerStep, EventResult, KeyInputFacts};
 use crate::html::navigable::{NavigableRef, UserNavigationInvolvement};
 use crate::page::queue_editing_tasks;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::{MainThread, ScriptHook};
 
 /// Whether a node a removing step runs for is the root of the subtree that is removed, laid out as C++'s
 /// DOM::Node::IsSubtreeRoot, which is this type.
@@ -110,12 +111,14 @@ fn drop_hook_exception(exception: &mut HookException) {
 /// all it needs: a RawNodeRef is a live node on the main thread, and nothing else it takes holds a raw pointer or the raw
 /// word of a string. Only the wrappers in this module call those, and take the main thread token mutably to do so. Each takes the nodes it acts on as DOM::Node pointers, null only
 /// where a RawNullableNodeRef may be.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 #[repr(C)]
 pub struct DomHooks {
     pub tell_pointers_of_removal: extern "C" fn(old_parent: RawNodeRef),
-    pub document_element_leaves: extern "C" fn(document: RawNodeRef),
+    pub document_element_leaves: ScriptHook<extern "C" fn(document: RawNodeRef)>,
     pub throw_not_supported_error: extern "C" fn(exception: &mut HookException, message: ak::Span<'_, u8>),
-    pub update_primary_selection: extern "C" fn(document: RawNodeRef),
+    pub update_primary_selection: ScriptHook<extern "C" fn(document: RawNodeRef)>,
     pub request_frame_for_pending_repaint: extern "C" fn(document: RawNodeRef),
     pub mutation_side_effects: unsafe extern "C" fn(
         target: RawNodeRef,
@@ -126,13 +129,15 @@ pub struct DomHooks {
     /// Gets the Trusted Types-compliant attribute value for the attribute named `name` of the element, given the string
     /// whose raw word is `value`, into `verified_value`, as a reference that passes to the caller. Answers false where
     /// it threw, whose exception `exception` then holds. Can run script.
-    pub trusted_types_compliant_attribute_value: unsafe extern "C" fn(
-        exception: &mut HookException,
-        element: RawNodeRef,
-        name: NonNull<QualifiedNameImpl>,
-        value: usize,
-        verified_value: &mut usize,
-    ) -> bool,
+    pub trusted_types_compliant_attribute_value: ScriptHook<
+        unsafe extern "C" fn(
+            exception: &mut HookException,
+            element: RawNodeRef,
+            name: NonNull<QualifiedNameImpl>,
+            value: usize,
+            verified_value: &mut usize,
+        ) -> bool,
+    >,
     /// Destroys the exception that the slot holds, which nothing rethrew. Runs no script.
     pub drop_hook_exception: extern "C" fn(exception: &mut HookException),
     /// See [`ElementStepHooks`].
@@ -145,15 +150,20 @@ pub struct DomHooks {
 
 /// The callbacks through which the handling of keys, see html/key_input.rs, reaches the event handler of a navigable, the
 /// page and the clipboard.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 #[repr(C)]
 pub struct KeyInputHooks {
     pub event_handler_of_document: extern "C" fn(document: RawNodeRef) -> EventHandlerRef,
     /// See [`key_input_facts`].
     pub facts: extern "C" fn(document: RawNodeRef, facts: &mut KeyInputFacts) -> EventHandlerRef,
-    pub event_handler_step: extern "C" fn(document: RawNodeRef, step: EventHandlerStep, modifiers: u32) -> EventResult,
+    pub event_handler_step:
+        ScriptHook<extern "C" fn(document: RawNodeRef, step: EventHandlerStep, modifiers: u32) -> EventResult>,
 }
 
 /// The callbacks through which editing, see editing/history.rs, reaches the page.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 #[repr(C)]
 pub struct EditingHooks {
     pub editing_history_state_changed: extern "C" fn(document: RawNodeRef, can_undo: bool, can_redo: bool),
@@ -162,6 +172,8 @@ pub struct EditingHooks {
 
 /// The callbacks through which the steps that Rust runs for classes of elements, see element_steps.rs, and the members
 /// of their interfaces that Rust has, reach the systems that C++ keeps.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 #[repr(C)]
 pub struct ElementStepHooks {
     pub document_title_changed: extern "C" fn(document: RawNodeRef),
@@ -179,10 +191,10 @@ pub struct ElementStepHooks {
         on_part: unsafe extern "C" fn(context: *mut c_void, sample: usize, kind: DateTimePartKind, value: usize),
     ),
     pub did_focus_web_authentication_field: extern "C" fn(document: RawNodeRef),
-    pub show_validation_message: extern "C" fn(control: RawNodeRef) -> bool,
+    pub show_validation_message: ScriptHook<extern "C" fn(control: RawNodeRef) -> bool>,
     pub plan_form_navigation:
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
-    pub focus_action: extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8),
+    pub focus_action: ScriptHook<extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8)>,
     pub keyboard_scroll_editability_changed: extern "C" fn(document: RawNodeRef),
     pub remove_task: extern "C" fn(task_id: u64),
     pub main_thread_task_generation: extern "C" fn() -> u64,
@@ -229,22 +241,22 @@ pub(super) fn notify_editing_history_and_check_deferred_style_change_event(docum
 /// the steps that follow a change of the children of an html element ask which box is the body element's, which takes a
 /// frame in flight in where the tree is in the middle of the change.
 ///
-/// Allocates. Runs no script, and leaves the tree as it is.
+/// Allocates. Can update style and layout, and leaves the tree as it is.
 #[inline]
-pub(crate) fn prepare_to_change_children(_: &mut MainThread<'_>, parent: NodeRef) {
+pub(crate) fn prepare_to_change_children(main_thread: &mut MayRunScript<'_>, parent: NodeRef) {
     if parent.class_id() == NodeClassId::HTMLHtmlElement && parent.is_connected() {
-        crate::css::style::computed_style_read::prepare_to_take_frame_in(parent);
+        crate::css::style::computed_style_read::prepare_to_take_frame_in(main_thread, parent);
     }
 }
 
 /// Lets the event loop observe the intersections of the layout in flight ahead of the removal or the move of `node`, or of
 /// its children.
 ///
-/// Allocates. Runs no script, and leaves the tree as it is.
+/// Allocates. Can update style and layout, and leaves the tree as it is.
 #[inline]
-pub(crate) fn prepare_to_disconnect(_: &mut MainThread<'_>, node: NodeRef) {
+pub(crate) fn prepare_to_disconnect(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
     if node.is_connected() {
-        crate::css::style::computed_style_read::prepare_to_disconnect(node);
+        crate::css::style::computed_style_read::prepare_to_disconnect(main_thread, node);
     }
 }
 
@@ -348,8 +360,11 @@ pub(crate) fn did_focus_web_authentication_field(main_thread: &mut MainThread<'_
 
 /// Reports the problems with the constraints of `control` to the user, and answers whether it did.
 #[inline]
-pub(crate) fn show_validation_message(main_thread: &mut MainThread<'_>, control: NodeRef) -> bool {
-    (hooks(main_thread).element_steps.show_validation_message)(control)
+pub(crate) fn show_validation_message(main_thread: &mut MayRunScript<'_>, control: NodeRef) -> bool {
+    (hooks(main_thread)
+        .element_steps
+        .show_validation_message
+        .get(main_thread))(control)
 }
 
 /// The request content-types of a POST resource, as HTML::POSTResource::RequestContentType numbers them.
@@ -423,8 +438,8 @@ pub struct ResolvedDisplay {
 
 /// The resolved value of the 'display' of `element`, as the editing algorithms read it.
 ///
-/// Allocates. Runs no script, and leaves the tree as it is.
-pub(crate) fn resolved_display(main_thread: &mut MainThread<'_>, element: NodeRef) -> ResolvedDisplay {
+/// Allocates. Can update style and layout, and leaves the tree as it is.
+pub(crate) fn resolved_display(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> ResolvedDisplay {
     let Some(value) = computed_style_read::resolved_value(main_thread, element, property_id::DISPLAY) else {
         return ResolvedDisplay::default();
     };
@@ -449,8 +464,8 @@ pub(crate) fn resolved_display(main_thread: &mut MainThread<'_>, element: NodeRe
 /// The keyword that is the resolved value of the property numbered `property` of `element`, as the editing algorithms
 /// read it, or none where that value is no keyword.
 ///
-/// Allocates. Runs no script, and leaves the tree as it is.
-pub(crate) fn resolved_keyword(main_thread: &mut MainThread<'_>, element: NodeRef, property: u16) -> Option<u16> {
+/// Allocates. Can update style and layout, and leaves the tree as it is.
+pub(crate) fn resolved_keyword(main_thread: &mut MayRunScript<'_>, element: NodeRef, property: u16) -> Option<u16> {
     match *computed_style_read::resolved_value(main_thread, element, property)?.data() {
         StyleValueData::Keyword { keyword } => Some(keyword),
         _ => None,
@@ -476,8 +491,8 @@ pub enum FocusAction {
 ///
 /// Can run script, allocate and change the tree where the action fires an event, commits changes or scrolls.
 #[inline]
-pub(crate) fn focus_action(main_thread: &mut MainThread<'_>, node: NodeRef, action: FocusAction, value: u8) {
-    (hooks(main_thread).element_steps.focus_action)(node, action, value);
+pub(crate) fn focus_action(main_thread: &mut MayRunScript<'_>, node: NodeRef, action: FocusAction, value: u8) {
+    (hooks(main_thread).element_steps.focus_action.get(main_thread))(node, action, value);
 }
 
 /// A step that C++ takes for a media element, see [`media_step`].
@@ -654,10 +669,10 @@ pub(crate) fn enforce_meta_content_security_policy(
 
 /// Ends the active view transition of `document`, if it has one, as its document element is about to be removed.
 ///
-/// Runs no script. Changes the internal tree of the transition alone.
+/// Runs no script. Updates style, and changes the internal tree of the transition alone.
 #[inline]
-pub(crate) fn document_element_leaves(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    (hooks(main_thread).document_element_leaves)(document);
+pub(crate) fn document_element_leaves(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
+    (hooks(main_thread).document_element_leaves.get(main_thread))(document);
 }
 
 /// Tells the pointers of the page that nodes left `old_parent`, which they may have been over.
@@ -675,8 +690,8 @@ pub(crate) fn tell_pointers_of_removal(main_thread: &mut MainThread<'_>, old_par
 ///
 /// Can run layout. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn update_primary_selection(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    (hooks(main_thread).update_primary_selection)(document);
+pub(crate) fn update_primary_selection(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
+    (hooks(main_thread).update_primary_selection.get(main_thread))(document);
 }
 
 /// Asks for a frame that shows what changed in the painting of `document`.
@@ -746,7 +761,7 @@ pub(crate) fn throw_not_supported_error(
 /// holds. The callback can run script.
 #[inline]
 pub(crate) fn trusted_types_compliant_attribute_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     exception: &mut HookException,
     element: NodeRef,
     name: NonNull<QualifiedNameImpl>,
@@ -756,13 +771,9 @@ pub(crate) fn trusted_types_compliant_attribute_value(
     // SAFETY: The callback is called on the main thread with a live element, whose name and value the caller holds
     //         references to.
     let ok = unsafe {
-        (hooks(main_thread).trusted_types_compliant_attribute_value)(
-            exception,
-            element,
-            name,
-            value.raw_identity(),
-            &mut verified_value,
-        )
+        (hooks(main_thread)
+            .trusted_types_compliant_attribute_value
+            .get(main_thread))(exception, element, name, value.raw_identity(), &mut verified_value)
     };
     // SAFETY: The callback passes a reference to the verified value where it did not throw.
     ok.then(|| unsafe { ak::Utf16String::from_raw_owned(verified_value) })
@@ -857,9 +868,9 @@ pub(crate) fn had_user_edits_changed(main_thread: &mut MainThread<'_>, document:
 /// Finishes an editing command that ran in `document`: queues the global tasks `tasks`, as [`queue_editing_tasks`]
 /// does, and then scrolls the focus of the selection of `document` into view.
 ///
-/// Runs no script.
+/// Can update style and layout.
 #[inline]
-pub(crate) fn finish_editing_command(main_thread: &mut MainThread<'_>, document: NodeRef, tasks: u8) {
+pub(crate) fn finish_editing_command(main_thread: &mut MayRunScript<'_>, document: NodeRef, tasks: u8) {
     queue_editing_tasks(document, tasks);
     crate::dom::text_cursor::scroll_selection_focus_into_view(main_thread, document);
 }
@@ -895,10 +906,10 @@ pub(crate) fn key_input_facts(
 
 /// Takes the step in the navigable of `document`, its active document, which answers as the step says. Can run script.
 pub(crate) fn event_handler_step(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     step: EventHandlerStep,
     modifiers: u32,
 ) -> EventResult {
-    (hooks(main_thread).key_input.event_handler_step)(document, step, modifiers)
+    (hooks(main_thread).key_input.event_handler_step.get(main_thread))(document, step, modifiers)
 }

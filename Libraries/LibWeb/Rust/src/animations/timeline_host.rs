@@ -18,6 +18,7 @@ use super::throttling::{can_skip_per_frame_animation_tick, is_held_in_skipped_co
 use super::timeline::{ScrollTimelineSource, TimelineCell, TimelineHandle, TimelineKind, TimelineUpdate};
 use super::timeline_source::{FoundBoxes, find_scroll_timeline_boxes, source_for_observation};
 use super::timing::TimeValueType;
+use super::timing::TimelineSample;
 use super::timing::{TimeValue, is_at_timeline_boundary};
 use crate::css::style::document_style::timeline_declarations_generation;
 use crate::dom::cssom_view::forced_read;
@@ -27,7 +28,7 @@ use crate::dom::document::{
 use crate::dom::hooks::main_thread_task_generation;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
@@ -61,7 +62,12 @@ fn document_of(timeline: &TimelineCell) -> NodeRef {
 
 /// https://drafts.csswg.org/web-animations-1/#animation-frame-loop
 /// Updates the animations associated with `timeline` as its current time changed.
-fn update_associated_animations(timeline: &TimelineCell, roots: AnimationRoots<'_>, boundary_changed: bool) {
+fn update_associated_animations(
+    main_thread: &mut MayRunScript<'_>,
+    timeline: &TimelineCell,
+    roots: AnimationRoots<'_>,
+    boundary_changed: bool,
+) {
     // Note: Due to the hierarchical nature of the timing model, updating the current time of a timeline also involves:
     // - Updating the current time of any animations associated with the timeline.
     // - Running the update an animation's finished state procedure for any animations whose current time has been
@@ -89,7 +95,7 @@ fn update_associated_animations(timeline: &TimelineCell, roots: AnimationRoots<'
             continue;
         }
         if is_associated {
-            run_procedure(animation, |procedures| {
+            run_procedure(main_thread, animation, |procedures| {
                 procedures.update(boundary_changed);
             });
         }
@@ -102,11 +108,31 @@ fn update_associated_animations(timeline: &TimelineCell, roots: AnimationRoots<'
 /// Updates the current time of `timeline` from the boxes it follows, if its source has any, and its associated
 /// animations with it, unless that leaves it as it was where `only_if_stale`. Answers whether it updated it.
 fn update_from_boxes(
+    main_thread: &mut MayRunScript<'_>,
     timeline: &TimelineCell,
     found: Option<FoundBoxes>,
     task_generation: u64,
     only_if_stale: bool,
     roots: AnimationRoots<'_>,
+) -> bool {
+    measure_boxes(timeline, found, task_generation, only_if_stale, |previous_sample| {
+        let boundary_changed = previous_sample.is_some_and(|previous| {
+            let current = timeline.sample();
+            previous.current_time == current.current_time
+                && is_at_timeline_boundary(Some(&previous)) != is_at_timeline_boundary(Some(&current))
+        });
+        update_associated_animations(main_thread, timeline, roots, boundary_changed);
+    })
+}
+
+/// Updates the current time of `timeline` as [`update_from_boxes`] does, but leaves its associated animations to
+/// `update_associated_animations`, which gets the sample before the update of a timeline with a subject.
+fn measure_boxes(
+    timeline: &TimelineCell,
+    found: Option<FoundBoxes>,
+    task_generation: u64,
+    only_if_stale: bool,
+    update_associated_animations: impl FnOnce(Option<TimelineSample>),
 ) -> bool {
     let subject_style_node = found.as_ref().and_then(|found| found.subject_style_node);
     let (scroller, subject) = match found {
@@ -130,14 +156,7 @@ fn update_from_boxes(
         },
         task_generation,
         only_if_stale,
-        || {
-            let boundary_changed = previous_sample.is_some_and(|previous| {
-                let current = timeline.sample();
-                previous.current_time == current.current_time
-                    && is_at_timeline_boundary(Some(&previous)) != is_at_timeline_boundary(Some(&current))
-            });
-            update_associated_animations(timeline, roots, boundary_changed);
-        },
+        || update_associated_animations(previous_sample),
     )
 }
 
@@ -151,6 +170,7 @@ fn source_of(timeline: &TimelineCell) -> (ScrollTimelineSource, bool) {
 /// Updates the current time of the scroll timeline `timeline` from where the render state lays out the boxes it
 /// follows, unless that leaves it as it was where `only_if_stale`, answering whether it updated it.
 pub(crate) fn update_current_time_from_layout(
+    main_thread: &mut MayRunScript<'_>,
     timeline: &TimelineCell,
     only_if_stale: bool,
     roots: AnimationRoots<'_>,
@@ -162,13 +182,14 @@ pub(crate) fn update_current_time_from_layout(
     // SAFETY: Timelines are updated on the main thread, and the elements the source names are live while the timeline
     //         is.
     let found = unsafe { find_scroll_timeline_boxes(source, is_view) };
-    update_from_boxes(timeline, found, task_generation, only_if_stale, roots)
+    update_from_boxes(main_thread, timeline, found, task_generation, only_if_stale, roots)
 }
 
 /// Updates the current time of `timeline`: a document timeline's from the now timestamp `timestamp`, and a scroll
 /// timeline's from the layout of its scroller, which ignores the timestamp, unless that leaves it as it was where
 /// `only_if_stale`. Answers whether the timeline was updated.
 pub(crate) fn update_current_time(
+    main_thread: &mut MayRunScript<'_>,
     timeline: &TimelineCell,
     timestamp: f64,
     only_if_stale: bool,
@@ -177,11 +198,11 @@ pub(crate) fn update_current_time(
     // https://drafts.csswg.org/scroll-animations-1/#ref-for-dom-animationtimeline-currenttime
     // NB: The scroll progress is calculated from the layout of the scroller. The passed timestamp is ignored.
     if timeline.borrow().scroll().is_some() {
-        return update_current_time_from_layout(timeline, only_if_stale, roots);
+        return update_current_time_from_layout(main_thread, timeline, only_if_stale, roots);
     }
     let task_generation = task_generation();
     timeline.update_current_time(TimelineUpdate::Timestamp(timestamp), task_generation, false, || {
-        update_associated_animations(timeline, roots, false);
+        update_associated_animations(main_thread, timeline, roots, false);
     })
 }
 
@@ -225,11 +246,14 @@ pub(crate) fn current_time_for_observation(timeline: &TimelineCell) -> Option<Ti
 }
 
 /// The host's `DOM::Element` that is the source of the scroll timeline `timeline` as script observes it, or none.
-pub(crate) fn scroll_timeline_source(timeline: &TimelineCell) -> Option<NonNull<c_void>> {
+pub(crate) fn scroll_timeline_source(
+    main_thread: &mut MayRunScript<'_>,
+    timeline: &TimelineCell,
+) -> Option<NonNull<c_void>> {
     let (source, is_view) = source_of(timeline);
     // SAFETY: Script observes the source on the main thread, and the elements the source names are live while the
     //         timeline's object is.
-    unsafe { source_for_observation(source, is_view) }
+    unsafe { source_for_observation(main_thread, source, is_view) }
 }
 
 /// Associates the new timeline `timeline` with its document, and gives it its first current time.
@@ -254,16 +278,30 @@ pub(crate) fn associate_new_timeline(timeline: &TimelineHandle) {
         TimelineKind::Scroll(_) => 0.0,
         TimelineKind::Internal { .. } => return,
     };
-    AnimationRoots::scope(|roots| update_current_time(timeline, timestamp, false, roots));
+    // NB: No animation is associated with a new timeline yet, so there is none to update.
+    let nothing_to_update = |_: Option<TimelineSample>| {};
+    if timeline.borrow().scroll().is_some() {
+        let (source, is_view) = source_of(timeline);
+        // SAFETY: As in update_current_time_from_layout().
+        let found = unsafe { find_scroll_timeline_boxes(source, is_view) };
+        measure_boxes(timeline, found, task_generation(), false, nothing_to_update);
+    } else {
+        timeline.update_current_time(TimelineUpdate::Timestamp(timestamp), task_generation(), false, || {});
+    }
 }
 
 /// Sets the current time of the Internals interface's timeline `timeline` to `time`, in milliseconds, or, where
 /// `for_observation`, the time a read of it observes, updating its associated animations.
-pub(crate) fn set_internal_time(timeline: &TimelineCell, time: Option<f64>, for_observation: bool) {
+pub(crate) fn set_internal_time(
+    main_thread: &mut MayRunScript<'_>,
+    timeline: &TimelineCell,
+    time: Option<f64>,
+    for_observation: bool,
+) {
     let task_generation = task_generation();
     timeline.set_internal_time(time, for_observation, task_generation, || {
         // NB: The animations the timeline updates stay alive through it, which can run script.
-        AnimationRoots::scope(|roots| update_associated_animations(timeline, roots, false));
+        AnimationRoots::scope(|roots| update_associated_animations(main_thread, timeline, roots, false));
     });
 }
 
@@ -337,7 +375,7 @@ impl DocumentAnimations {
 /// Updates the timelines of `document` that the style and the layout that just ran left stale, and then style and
 /// layout again if that moved any.
 /// https://drafts.csswg.org/scroll-animations-1/#stale-timelines
-pub(crate) fn update_stale_timelines(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn update_stale_timelines(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     with_temporary_execution_context(main_thread, document, |main_thread| {
         // NB: The animations stay alive through what can run script.
         let updated = AnimationRoots::scope(|roots| {
@@ -345,7 +383,7 @@ pub(crate) fn update_stale_timelines(main_thread: &mut MainThread<'_>, document:
             //     animation that moved to another timeline takes its time from it in this frame, so the timelines
             //     update their current time and style and layout run again.
             let animations_changed_timeline =
-                update_named_timelines(document, timeline_declarations_generation(document), roots);
+                update_named_timelines(main_thread, document, timeline_declarations_generation(document), roots);
 
             // NB: Updating a timeline can run script, which can associate new timelines with the document.
             // SAFETY: The document is live, and the borrow ends here.
@@ -353,7 +391,8 @@ pub(crate) fn update_stale_timelines(main_thread: &mut MainThread<'_>, document:
             let mut updated = animations_changed_timeline;
             for timeline in &timelines {
                 if timeline.borrow().scroll().is_some() {
-                    updated |= update_current_time_from_layout(timeline, !animations_changed_timeline, roots);
+                    updated |=
+                        update_current_time_from_layout(main_thread, timeline, !animations_changed_timeline, roots);
                 }
             }
             updated
@@ -365,7 +404,11 @@ pub(crate) fn update_stale_timelines(main_thread: &mut MainThread<'_>, document:
 }
 
 /// Updates the current time of every timeline associated with the host's `DOM::Document` `document` to now.
-pub(crate) fn update_timelines_to_now(animations: *mut DocumentAnimations, roots: AnimationRoots<'_>) {
+pub(crate) fn update_timelines_to_now(
+    main_thread: &mut MayRunScript<'_>,
+    animations: *mut DocumentAnimations,
+    roots: AnimationRoots<'_>,
+) {
     // SAFETY: The caller passes what a live document knows of animations, and the borrow ends here.
     let Some(document) = unsafe { &*animations }
         .timelines
@@ -374,14 +417,19 @@ pub(crate) fn update_timelines_to_now(animations: *mut DocumentAnimations, roots
     else {
         return;
     };
-    update_timelines_to(animations, current_high_resolution_time(document), roots);
+    update_timelines_to(main_thread, animations, current_high_resolution_time(document), roots);
 }
 
-pub(crate) fn update_timelines_to(animations: *mut DocumentAnimations, timestamp: f64, roots: AnimationRoots<'_>) {
+pub(crate) fn update_timelines_to(
+    main_thread: &mut MayRunScript<'_>,
+    animations: *mut DocumentAnimations,
+    timestamp: f64,
+    roots: AnimationRoots<'_>,
+) {
     // NB: Updating a timeline can run script, which can associate new timelines with the document.
     // SAFETY: The caller passes what a live document knows of animations, and the borrow ends here.
     let timelines = unsafe { &*animations }.timelines.clone();
     for timeline in &timelines {
-        update_current_time(timeline, timestamp, false, roots);
+        update_current_time(main_thread, timeline, timestamp, false, roots);
     }
 }

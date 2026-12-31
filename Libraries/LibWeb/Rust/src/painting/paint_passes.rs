@@ -418,6 +418,7 @@ impl PaintPreparationFacts {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_dom_document_paint_preparation_facts(document: &NodeCell, facts: &mut PaintPreparationFacts);
 }
 

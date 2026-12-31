@@ -1,0 +1,8 @@
+replaceChildren, connected true: true,true,true
+replaceChildren, connected false: true,true,true
+textContent, connected true: true,true,true
+textContent, connected false: true,true,true
+innerHTML, connected true: true,true,true
+innerHTML, connected false: true,true,true
+one by one, connected true: true,true,true
+one by one, connected false: true,true,true

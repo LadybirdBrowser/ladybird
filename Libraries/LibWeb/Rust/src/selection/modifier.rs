@@ -28,6 +28,7 @@ use crate::selection::caret_navigation::{
     character_arrow_step, selection_runs_opposite,
 };
 use crate::selection::core::{SelectionCore, get_selection, selection_focus_is_downstream, selection_object_of};
+use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
 
 const DOWNSTREAM: u8 = 0;
@@ -47,7 +48,7 @@ pub fn modify_character_visually(
     alteration: SelectionAlteration,
     left: bool,
 ) {
-    let mut main_thread = MainThread::of(cx);
+    let mut main_thread = MayRunScript::of(cx);
     let Some((focus, offset)) = selection.composed_focus_point(&main_thread) else {
         return;
     };
@@ -108,7 +109,7 @@ pub fn modify_character_visually(
 ///
 /// Allocates, and can run script, as a selection that moves into another editing host focuses it.
 pub(crate) fn modify(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     alteration: SelectionAlteration,
     direction: SelectionDirection,
@@ -231,7 +232,7 @@ fn selection_allows_navigation(main_thread: &MainThread<'_>, document: NodeRef, 
 ///
 /// Allocates, and can run script, as a selection that moves into another editing host focuses it.
 pub(crate) fn move_editing_host_cursor(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     movement: InputEventsTargetMovement,
     collapse: bool,
@@ -276,7 +277,7 @@ pub(crate) fn move_editing_host_cursor(
 /// Selects the contents of the editing host of the selection of `document`.
 ///
 /// Allocates, and can run script, as a selection that moves into another editing host focuses it.
-pub(crate) fn select_all(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn select_all(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let Some(selection) = selection_object_of(document) else {
         return;
     };
@@ -294,12 +295,12 @@ pub(crate) fn select_all(main_thread: &mut MainThread<'_>, document: NodeRef) {
 /// Selects the contents of `host`, wherever the selection is, as the Select All user action does.
 ///
 /// Allocates, and can run script, as select_all() does.
-pub(crate) fn select_all_in_editing_host(main_thread: &mut MainThread<'_>, host: NodeRef) {
+pub(crate) fn select_all_in_editing_host(main_thread: &mut MayRunScript<'_>, host: NodeRef) {
     select_all_around(main_thread, host.document(), (host, 0, true));
 }
 
 /// Selects the contents of the editing host that `position` is in: a node, an offset, and whether it is downstream.
-fn select_all_around(main_thread: &mut MainThread<'_>, document: NodeRef, position: (NodeRef, usize, bool)) {
+fn select_all_around(main_thread: &mut MayRunScript<'_>, document: NodeRef, position: (NodeRef, usize, bool)) {
     // INTEROP: Select All in an editing host uses its first and last rendered caret positions, rather than parent
     // boundaries around the host's child list. Reuse document-boundary navigation so keyboard movement and selection
     // expose the same DOM endpoints around styled text, empty blocks, and atomic inline content.
@@ -307,7 +308,7 @@ fn select_all_around(main_thread: &mut MainThread<'_>, document: NodeRef, positi
         return;
     };
     let origin = VisiblePosition::create_in_document(main_thread, document, position);
-    let move_to_boundary = |main_thread: &mut MainThread<'_>, direction| {
+    let move_to_boundary = |main_thread: &mut MayRunScript<'_>, direction| {
         origin.move_(
             main_thread,
             SelectionAlteration::Move,
@@ -335,7 +336,7 @@ fn select_all_around(main_thread: &mut MainThread<'_>, document: NodeRef, positi
 /// would delete, which the input events of the deletion target, if it stays within `host`, the editing host of
 /// `start`.
 pub(crate) fn collapsed_deletion_target(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     host: NodeRef,
     start: BoundaryPoint,
@@ -407,7 +408,7 @@ pub fn modify_by_granularity(
     direction: u8,
     granularity: u8,
 ) {
-    let mut main_thread = MainThread::of(cx);
+    let mut main_thread = MayRunScript::of(cx);
     let (focus, _) = selection
         .composed_focus_point(&main_thread)
         .expect("the selection is not empty");

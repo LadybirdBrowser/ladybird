@@ -34,9 +34,12 @@ use super::pre_insert::{is_character_data, is_text};
 use super::queries::{ConcatenatedUnits, is_shadow_including_inclusive_descendant_of};
 use super::strings::units_slice;
 use super::weak_cells::WeakCoreListField;
+use crate::dom::tree_version::dom_tree_version;
 use crate::selection::changes;
 use crate::selection::core::selection_object_of;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 /// How many bytes into the cell of a range object of the Rust bindings its core starts, which the bindings assert.
 pub const RANGE_CORE_OFFSET: usize = 24;
@@ -383,7 +386,7 @@ fn update_owner_document(_main_thread: &MainThread<'_>, range: &LiveRangeCore) {
     range.owner_document.set(Some(document.pointer()));
 }
 
-fn update_associated_selection(main_thread: &mut MainThread<'_>, range: &LiveRangeCore) {
+fn update_associated_selection(main_thread: &mut MayRunScript<'_>, range: &LiveRangeCore) {
     if range.range.has_flag(RANGE_IS_ASSOCIATED_WITH_SELECTION) {
         changes::selected_range_changed(main_thread, range.start_node_document());
     }
@@ -405,8 +408,8 @@ pub(crate) fn set_is_composed_range_of_selection(range: &RangeCell, is_composed:
 
 /// Tells the owner document, the selection and the highlights of `range` that its start or end was set.
 ///
-/// Allocates. Runs no script, and leaves the tree as it is.
-pub(crate) fn boundary_points_set(main_thread: &mut MainThread<'_>, range: NonNull<RangeCell>) {
+/// Allocates. Can update style and layout, and leaves the tree as it is.
+pub(crate) fn boundary_points_set(main_thread: &mut MayRunScript<'_>, range: NonNull<RangeCell>) {
     // SAFETY: The caller keeps the range alive.
     let core = unsafe { range.as_ref() }.live_core();
     let previous_owner_document = core.owner_document();
@@ -421,8 +424,8 @@ pub(crate) fn boundary_points_set(main_thread: &mut MainThread<'_>, range: NonNu
 
 /// As boundary_points_set(), for a boundary point in the owner document of `range`.
 ///
-/// Allocates. Runs no script, and leaves the tree as it is.
-pub(crate) fn boundary_points_set_in_owner_document(main_thread: &mut MainThread<'_>, range: NonNull<RangeCell>) {
+/// Allocates. Can update style and layout, and leaves the tree as it is.
+pub(crate) fn boundary_points_set_in_owner_document(main_thread: &mut MayRunScript<'_>, range: NonNull<RangeCell>) {
     // SAFETY: The caller keeps the range alive.
     let core = unsafe { range.as_ref() }.live_core();
     update_associated_selection(main_thread, core);
@@ -431,8 +434,8 @@ pub(crate) fn boundary_points_set_in_owner_document(main_thread: &mut MainThread
 
 /// Handles the live ranges that are marked with RANGE_BOUNDARY_POINT_SET_BY_MUTATION.
 ///
-/// Allocates. Runs no script, and leaves the tree as it is.
-fn live_range_boundary_points_set(main_thread: &mut MainThread<'_>, document: NodeRef) {
+/// Allocates. Can update style and layout, and leaves the tree as it is.
+fn live_range_boundary_points_set(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     // NB: Telling a selection or highlight can collect garbage, so the marked ranges are rooted before any is told.
     let mut ranges = SmallVec::<[ForeignCellRoot; 4]>::new();
     // SAFETY: As in for_each_live_range().
@@ -651,25 +654,40 @@ impl<'a> LazyIndex<'a> {
     }
 }
 
-/// Steps 5.1 and 5.2 of inserting one node into `parent` before `child`, and step 18 of moving a node there.
+/// The index that the reference child of an insertion had, and the version that its tree had then.
+#[derive(Default)]
+pub(crate) struct ReferenceChildIndex(Option<(u32, u64)>);
+
+impl ReferenceChildIndex {
+    fn get(&self, child: NodeRef) -> Option<u32> {
+        let (index, version) = self.0?;
+        (dom_tree_version(child) == version).then_some(index)
+    }
+}
+
+/// Steps 5.1 and 5.2 of inserting nodes, `count` of them, into `parent` before `child`, and step 18 of moving a node
+/// into `parent` before `child` with a count of 1.
 /// https://dom.spec.whatwg.org/#concept-node-insert
 /// https://dom.spec.whatwg.org/#move
-///
-/// `known_index` is the index of `child` if the caller knows it, and takes it if these steps work it out.
 pub(crate) fn adjust_live_ranges_for_insertion(
     main_thread: &MainThread<'_>,
     parent: NodeRef,
     child: NodeRef,
-    known_index: &mut Option<u32>,
+    count: usize,
+    reference_child_index: &mut ReferenceChildIndex,
 ) {
     let live_ranges = parent.document_core().live_ranges();
     if live_ranges.is_empty() {
+        *reference_child_index = ReferenceChildIndex::default();
         return;
     }
+    let count = offset(count);
     let parent_pointer = parent.read(main_thread).pointer();
+    // OPTIMIZATION: An insertion of many nodes adjusts the ranges for each, and the index of child only grows by the
+    //               nodes that joined before it, as long as nothing else changes the tree.
     let mut child_index = LazyIndex {
         node: child.read(main_thread),
-        index: *known_index,
+        index: reference_child_index.get(child),
     };
 
     // 1. For each live range whose start node is parent and start offset is greater than child’s index: increase its
@@ -679,83 +697,91 @@ pub(crate) fn adjust_live_ranges_for_insertion(
     // OPTIMIZATION: These steps are independent between ranges, so the live ranges are walked only once.
     for_each_live_range(main_thread, live_ranges, |range| {
         if range.start_container() == parent_pointer && range.start_offset.get() > child_index.get() {
-            range.start_offset.set(range.start_offset.get() + 1);
+            range.start_offset.set(range.start_offset.get() + count);
         }
         if range.end_container() == parent_pointer && range.end_offset.get() > child_index.get() {
-            range.end_offset.set(range.end_offset.get() + 1);
+            range.end_offset.set(range.end_offset.get() + count);
         }
     });
-    *known_index = child_index.index;
+    reference_child_index.0 = child_index.index.map(|index| (index + count, dom_tree_version(child)));
 }
 
 /// https://dom.spec.whatwg.org/#live-range-pre-remove-steps
 #[inline(always)]
-pub(crate) fn live_range_pre_remove_steps(main_thread: &mut MainThread<'_>, node: NodeRef) {
+pub(crate) fn live_range_pre_remove_steps(tree: &mut TreeChange<'_, '_>, node: NodeRef) {
     // OPTIMIZATION: Most documents have no live range, so the check for none is inlined into the removal.
     if node.document_core().live_ranges().is_empty() {
         return;
     }
-    if run_live_range_pre_remove_steps(main_thread, node.read(main_thread)) {
-        live_range_boundary_points_set(main_thread, node.document());
+    if run_live_range_pre_remove_steps(tree, node.read(tree)) {
+        tree.owe(live_range_boundary_points_set, node.document());
     }
     let parent = node.parent().expect("a node that is removed has a parent");
-    selection_leaves_removed_shadow_host(main_thread, parent, Some(node));
+    selection_leaves_removed_shadow_host(tree, parent, Some(node));
 }
 
 /// The live range pre-remove steps for each child of `parent`, which are all removed, run at once before the first is
 /// removed. Each child is the first child when its turn comes, so the steps for every child together leave each boundary
 /// point that is in a child, or on `parent`, at (`parent`, 0).
 /// https://dom.spec.whatwg.org/#live-range-pre-remove-steps
-pub(crate) fn live_range_pre_remove_steps_for_all_children(main_thread: &mut MainThread<'_>, parent: NodeRef) {
+pub(crate) fn live_range_pre_remove_steps_for_all_children(tree: &mut TreeChange<'_, '_>, parent: NodeRef) {
     if parent.document_core().live_ranges().is_empty() {
         return;
     }
-    if run_live_range_pre_remove_steps_for_all_children(main_thread, parent.read(main_thread)) {
-        live_range_boundary_points_set(main_thread, parent.document());
+    if run_live_range_pre_remove_steps_for_all_children(tree, parent.read(tree)) {
+        tree.owe(live_range_boundary_points_set, parent.document());
     }
-    selection_leaves_removed_shadow_host(main_thread, parent, None);
+    selection_leaves_removed_shadow_host(tree, parent, None);
 }
 
 /// Has the selection of `document` be where script sees it, if that is elsewhere because the user selected something in a
 /// shadow tree of the user agent, and `is_leaving` holds for the node there that the range of the selection starts in.
+/// Answers whether it left, which the caller then has to tell the document.
 ///
-/// Allocates. Runs no script, and leaves the tree as it is.
+/// Runs no script, and leaves the tree as it is.
 fn selection_leaves_user_agent_shadow_tree(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &MainThread<'_>,
     document: NodeRef,
     is_leaving: impl FnOnce(NodeRef) -> bool,
-) {
+) -> bool {
     let Some(selection) = selection_object_of(document) else {
-        return;
+        return false;
     };
     if selection.range() == selection.range_for_script() {
-        return;
+        return false;
     }
     let start = selection.points(main_thread).map(|(start, _)| start);
-    if start.is_some_and(|(start_node, _)| is_leaving(start_node)) {
+    let leaves = start.is_some_and(|(start_node, _)| is_leaving(start_node));
+    if leaves {
         selection.follow_range_for_script();
-        changes::selection_left_user_agent_shadow_tree(main_thread, document);
     }
+    leaves
 }
 
 /// Has the selection leave `shadow_root`, a shadow tree of the user agent that its host is about to drop.
 ///
-/// Allocates. Runs no script, and leaves the tree as it is.
-pub(super) fn selection_leaves_dropped_shadow_tree(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {
-    selection_leaves_user_agent_shadow_tree(main_thread, shadow_root.document(), |start_node| {
+/// Allocates. Can update style and layout, and leaves the tree as it is.
+pub(super) fn selection_leaves_dropped_shadow_tree(main_thread: &mut MayRunScript<'_>, shadow_root: NodeRef) {
+    let document = shadow_root.document();
+    if selection_leaves_user_agent_shadow_tree(main_thread, document, |start_node| {
         is_shadow_including_inclusive_descendant_of(start_node, shadow_root)
-    });
+    }) {
+        changes::selection_left_user_agent_shadow_tree(main_thread, document);
+    }
 }
 
 /// Has the selection leave the shadow tree of the user agent whose host is about to be removed with `node`, or with the
 /// children of `parent` without one.
 ///
-/// Allocates. Runs no script, and leaves the tree as it is.
-fn selection_leaves_removed_shadow_host(main_thread: &mut MainThread<'_>, parent: NodeRef, node: Option<NodeRef>) {
-    selection_leaves_user_agent_shadow_tree(main_thread, parent.document(), |start_node| {
+/// Allocates. Owes the document the news of it, and leaves the tree as it is.
+fn selection_leaves_removed_shadow_host(tree: &mut TreeChange<'_, '_>, parent: NodeRef, node: Option<NodeRef>) {
+    let document = parent.document();
+    if selection_leaves_user_agent_shadow_tree(tree, document, |start_node| {
         let host = start_node.root().host();
         host.is_some_and(|host| is_removed_with(host, parent, node))
-    });
+    }) {
+        tree.owe(changes::selection_left_user_agent_shadow_tree, document);
+    }
 }
 
 fn shadow_including_inclusive_ancestors(node: NodeRef) -> impl Iterator<Item = NodeRef> {
@@ -1732,7 +1758,7 @@ pub unsafe fn range_set_boundary_points(
     node: &NodeCell,
     method: SetBoundaryPoints,
 ) -> RangeException {
-    let mut main_thread = MainThread::of(cx);
+    let mut main_thread = MayRunScript::of(cx);
     let exception = {
         // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
         let node = unsafe { Node::from_cell(node, &main_thread) };
@@ -1763,7 +1789,7 @@ pub unsafe fn range_set_boundary_points(
 /// Tells the range's selection and highlights of the change.
 #[inline(always)]
 pub fn range_collapse(cx: impl OnMainThread, this: &RangeCell, to_start: bool) {
-    let mut main_thread = MainThread::of(cx);
+    let mut main_thread = MayRunScript::of(cx);
     collapse(this.core(), to_start);
     have_selection_follow(this.live_core().owner_document(), NonNull::from(this));
     boundary_points_set_in_owner_document(&mut main_thread, NonNull::from(this));
@@ -1894,16 +1920,28 @@ mod tests {
             unreachable!()
         };
 
-        adjust_live_ranges_for_insertion(&main_thread, NodeRef::from(html), NodeRef::from(body), &mut None);
+        adjust_live_ranges_for_insertion(
+            &main_thread,
+            NodeRef::from(html),
+            NodeRef::from(body),
+            3,
+            &mut ReferenceChildIndex::default(),
+        );
         assert_eq!(start_of(&main_thread, before), (html, 1));
         assert_eq!(end_of(&main_thread, before), (html, 1));
         assert_eq!(start_of(&main_thread, after), (html, 0));
-        assert_eq!(end_of(&main_thread, after), (html, 3));
+        assert_eq!(end_of(&main_thread, after), (html, 5));
 
-        adjust_live_ranges_for_insertion(&main_thread, NodeRef::from(html), NodeRef::from(head), &mut None);
+        adjust_live_ranges_for_insertion(
+            &main_thread,
+            NodeRef::from(html),
+            NodeRef::from(head),
+            1,
+            &mut ReferenceChildIndex::default(),
+        );
         assert_eq!(start_of(&main_thread, before), (html, 2));
         assert_eq!(start_of(&main_thread, after), (html, 0));
-        assert_eq!(end_of(&main_thread, after), (html, 4));
+        assert_eq!(end_of(&main_thread, after), (html, 6));
     }
 
     #[test]

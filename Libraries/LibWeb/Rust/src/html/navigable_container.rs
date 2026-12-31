@@ -39,7 +39,7 @@ use super::{embed, iframe, object};
 use crate::bindings_hooks::bindings_hooks;
 use crate::crypto::crypto::generate_random_uuid;
 use crate::css::css_enums::visibility;
-use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
+use crate::dom::bindings::may_run_script_and_node as main_thread_and_node_of_call;
 use crate::dom::dispatch::{LOAD, fire_an_event};
 use crate::dom::element::as_element;
 use crate::dom::layout_invalidation::{
@@ -53,13 +53,14 @@ use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::layout::used_values::FfiCssPixelSize;
 use crate::painting::host::FfiNaturalSize;
+use crate::stage::MayRunScript;
+use crate::stage::script_calls;
 use crate::stage::{MainThread, OnMainThread};
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Lays the content document of `container` out again, and reports the state of `container` to the UI process.
     fn web_html_navigable_container_viewport_scrolling_changed(container: RawNodeRef);
-    /// Gives the content navigable of `container` a viewport of `size`, if it has one in this process.
-    fn web_html_set_viewport_size_of_content_navigable(container: RawNodeRef, size: &FfiCssPixelSize);
     /// Reports the state of `container`, which has a content navigable, to the UI process.
     fn web_html_navigable_container_report_state(container: RawNodeRef);
     /// Notes in the stats log whether the page shows the content navigable of `container`, and reports it to the UI
@@ -70,6 +71,14 @@ unsafe extern "C" {
     /// Writes the ID of the compositor context that the content navigable of `container` paints into to `context_id`,
     /// and returns whether it has one with something to show.
     fn web_html_composited_context_of_content_navigable(container: RawNodeRef, context_id: &mut u64) -> bool;
+    /// Destroys `navigable`, whose container's document is being destroyed. Runs no script.
+    fn web_html_destroy_navigable_with_its_container_document(navigable: RawNavigableRef);
+    fn web_html_invoke_webdriver_bidi_navigable_destroyed(container: RawNodeRef, navigable: RawNavigableRef);
+}
+
+script_calls! {
+    /// Gives the content navigable of `container` a viewport of `size`, if it has one in this process.
+    fn web_html_set_viewport_size_of_content_navigable(container: RawNodeRef, size: &FfiCssPixelSize);
     /// Returns a new navigable, initialized given a new document state and `parent`. `target_name` is the raw
     /// word of the navigable target name, or 0 for null.
     fn web_html_create_and_initialize_a_child_navigable(
@@ -77,17 +86,14 @@ unsafe extern "C" {
         target_name: usize,
         parent: RawLocalNavigableRef,
     ) -> RawLocalNavigableRef;
-    /// Has the UI process append the session history traversal steps for the creation of `navigable`, the content
-    /// navigable of `container`.
-    fn web_html_append_the_steps_for_creating_a_child_navigable(container: RawNodeRef, navigable: RawLocalNavigableRef);
     /// Has the Hub process unload the documents of `navigable` and its descendants, after which C++ runs steps 6 to 9
     /// of destroy a child navigable.
     fn web_html_unload_the_child_navigable(navigable: RawNavigableRef);
     /// Runs steps 6 to 9 of destroy a child navigable.
     fn web_html_finish_destroying_the_child_navigable(navigable: RawNavigableRef);
-    /// Destroys `navigable`, whose container's document is being destroyed. Runs no script.
-    fn web_html_destroy_navigable_with_its_container_document(navigable: RawNavigableRef);
-    fn web_html_invoke_webdriver_bidi_navigable_destroyed(container: RawNodeRef, navigable: RawNavigableRef);
+    /// Has the UI process append the session history traversal steps for the creation of `navigable`, the content
+    /// navigable of `container`, and runs the preload scripts of WebDriver BiDi in it.
+    fn web_html_append_the_steps_for_creating_a_child_navigable(container: RawNodeRef, navigable: RawLocalNavigableRef);
 }
 
 thread_local! {
@@ -96,6 +102,8 @@ thread_local! {
 }
 
 /// How the bindings fetch the resources of the embed and object elements.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct EmbeddedContentHooks {
     /// Fetches the URL for the element, and answers the fetch controller, a cell. Tells the element how the fetch went
     /// with embed::process_response(), or object::resource_did_load() or object::resource_did_fail(), and with
@@ -250,12 +258,12 @@ pub(super) fn composited_context_of_content_navigable(_: &MainThread<'_>, contai
 /// Gives the content navigable of `container` a viewport of `size`. A navigable another process hosts learns its
 /// viewport from the UI process, which the container tells of the viewport's rect when its document is painted.
 pub(crate) fn set_viewport_size_of_content_navigable(
-    _: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     container: NodeRef,
     size: FfiCssPixelSize,
 ) {
     // SAFETY: The container is live.
-    unsafe { web_html_set_viewport_size_of_content_navigable(container, &size) };
+    unsafe { web_html_set_viewport_size_of_content_navigable(main_thread, container, &size) };
 }
 
 /// Updates what `container` paints, for a change of its content navigable or of what stands for its document.
@@ -310,7 +318,7 @@ pub(crate) fn is_top_level_document(document: NodeRef) -> bool {
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#create-a-new-child-navigable
-pub(super) fn create_new_child_navigable(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(super) fn create_new_child_navigable(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     // 1. Let parentNavigable be element's node navigable.
     let parent_navigable = node_navigable(element).expect("the element has a node navigable");
 
@@ -320,7 +328,9 @@ pub(super) fn create_new_child_navigable(main_thread: &mut MainThread<'_>, eleme
 
     // 3. Let browsingContext and document be the result of creating a new browsing context and document given element's
     //    node document, element, and group.
-    let document = (navigation_hooks::hooks(main_thread).create_a_new_browsing_context_and_document)(element.cell());
+    let document = (navigation_hooks::hooks(main_thread)
+        .create_a_new_browsing_context_and_document
+        .get(main_thread))(element.cell());
     // SAFETY: The bindings give a live document.
     let document = unsafe { NodeRef::from_cell(document.as_ref(), main_thread) };
 
@@ -343,6 +353,7 @@ pub(super) fn create_new_child_navigable(main_thread: &mut MainThread<'_>, eleme
     // SAFETY: The document, the navigable and the string live for the call.
     let navigable = unsafe {
         web_html_create_and_initialize_a_child_navigable(
+            main_thread,
             document,
             target_name.as_ref().map_or(0, ak::Utf16String::raw_identity),
             parent_navigable,
@@ -367,12 +378,35 @@ pub(super) fn create_new_child_navigable(main_thread: &mut MainThread<'_>, eleme
     // 12. Append the following session history traversal steps to traversable:
     // NB: The UI process appends them once it has the navigable.
     // SAFETY: The element is live, and keeps its content navigable alive.
-    unsafe { web_html_append_the_steps_for_creating_a_child_navigable(element, navigable) };
+    unsafe { web_html_append_the_steps_for_creating_a_child_navigable(main_thread, element, navigable) };
+}
+
+/// Destroys the child navigable of `container`, an iframe or a frame that has left its tree. Where script has inserted it
+/// again before that, its post-connection steps have, see [`destroy_the_child_navigable_left_from_removal`].
+pub(super) fn destroy_the_child_navigable_of_removed_container(main_thread: &mut MayRunScript<'_>, container: NodeRef) {
+    if !container.is_connected() {
+        destroy_the_child_navigable(main_thread, container);
+    }
+}
+
+/// Destroys the child navigable that `container`, which is inserted again by script that ran before
+/// [`destroy_the_child_navigable_of_removed_container`] could, still has from before its removal. Answers whether
+/// `container` is still connected after the script that this can run.
+pub(super) fn destroy_the_child_navigable_left_from_removal(
+    main_thread: &mut MayRunScript<'_>,
+    container: NodeRef,
+) -> bool {
+    if content_navigable(container).is_none() {
+        return true;
+    }
+    destroy_the_child_navigable(main_thread, container);
+    // NB: That script can also have removed the container and inserted it again, which gave it a new navigable.
+    container.is_connected() && content_navigable(container).is_none()
 }
 
 /// Can run script.
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#destroy-a-child-navigable
-pub(super) fn destroy_the_child_navigable(main_thread: &mut MainThread<'_>, container: NodeRef) {
+pub(super) fn destroy_the_child_navigable(main_thread: &mut MayRunScript<'_>, container: NodeRef) {
     // 1. Let navigable be container's content navigable.
     let navigable = content_navigable(container);
 
@@ -414,13 +448,13 @@ pub(super) fn destroy_the_child_navigable(main_thread: &mut MainThread<'_>, cont
             return;
         }
     }
-    navigable.set_has_been_destroyed();
+    navigable.set_has_been_destroyed(main_thread);
 
     // AD-HOC: The spec assumes the active document is non-null in step 5, but unloading an ancestor unloads the child
     //         documents before it fires pagehide at the ancestor, whose handler can then remove this container.
     if local_navigable.is_some_and(|local_navigable| local_navigable.active_document().is_none()) {
         // SAFETY: The navigable is live.
-        unsafe { web_html_finish_destroying_the_child_navigable(navigable) };
+        unsafe { web_html_finish_destroying_the_child_navigable(main_thread, navigable) };
         return;
     }
 
@@ -434,7 +468,7 @@ pub(super) fn destroy_the_child_navigable(main_thread: &mut MainThread<'_>, cont
     // 9. Append the following session history traversal steps to traversable:
     // NB: Steps 6 to 9 run once the documents are unloaded.
     // SAFETY: The navigable is live.
-    unsafe { web_html_unload_the_child_navigable(navigable) };
+    unsafe { web_html_unload_the_child_navigable(main_thread, navigable) };
 
     // 10. Invoke WebDriver BiDi navigable destroyed with navigable.
     // NB: The Hub process holds the navigable tree, whose navigables are removed once their documents are
@@ -457,7 +491,7 @@ pub(super) fn destroy_child_navigables_with_their_container_document(
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#shared-attribute-processing-steps-for-iframe-and-frame-elements
 pub(super) fn shared_attribute_processing_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     container: NodeRef,
     initial_insertion: InitialInsertion,
 ) -> Option<Url> {
@@ -500,10 +534,9 @@ pub(super) fn shared_attribute_processing_steps(
             .and_then(NavigableRef::as_local)
             .and_then(LocalNavigableRef::active_document)
             .expect("a newly inserted element's content navigable has an active document");
-        (navigation_hooks::hooks(main_thread).perform_url_and_history_update_steps_of_creation)(
-            active_document.cell(),
-            &url,
-        );
+        (navigation_hooks::hooks(main_thread)
+            .perform_url_and_history_update_steps_of_creation
+            .get(main_thread))(active_document.cell(), &url);
     }
 
     // 5. Return url.
@@ -513,7 +546,7 @@ pub(super) fn shared_attribute_processing_steps(
 /// Can run script. `referrer_policy` is the ReferrerPolicy::ReferrerPolicy.
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#navigate-an-iframe-or-frame
 pub(super) fn navigate_an_iframe_or_frame(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     container: NodeRef,
     url: &Url,
     referrer_policy: usize,
@@ -581,7 +614,7 @@ pub(super) fn navigate_an_iframe_or_frame(
 
 /// Can run script. Navigates the content navigable of `container` to `url` using the node document of `container`.
 pub(super) fn navigate_content_navigable(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     container: NodeRef,
     url: &Url,
     params: &NavigateParams,

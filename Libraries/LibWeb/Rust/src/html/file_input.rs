@@ -32,8 +32,11 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::trace::InterfaceObjectRef;
 use crate::html::input_state::set_is_open;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// What the Rust bindings do with the FileList and File objects.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct FileListOps {
     /// A new FileList with no files.
     pub create: fn() -> InterfaceObjectRef,
@@ -106,7 +109,7 @@ pub(crate) fn files(main_thread: &mut MainThread<'_>, input: NodeRef) -> Option<
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-files
-pub(crate) fn set_files(main_thread: &mut MainThread<'_>, input: NodeRef, files: Option<InterfaceObjectRef>) {
+pub(crate) fn set_files(main_thread: &mut MayRunScript<'_>, input: NodeRef, files: Option<InterfaceObjectRef>) {
     // 1. If the IDL attribute does not apply or the given value is null, then return.
     if type_state(input) != INPUT_TYPE_STATE_FILE_UPLOAD {
         return;
@@ -148,7 +151,7 @@ pub extern "C" fn rust_html_input_did_dismiss_file_picker(input: EntryNode<'_>) 
 
 /// https://html.spec.whatwg.org/multipage/input.html#update-the-file-selection
 fn update_the_file_selection(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     files: InterfaceObjectRef,
     append: bool,
@@ -189,7 +192,7 @@ pub unsafe extern "C" fn rust_html_input_update_the_file_selection(
     files: NonNull<c_void>,
     append: bool,
 ) {
-    let (mut main_thread, input) = input.enter();
+    let (mut main_thread, input) = input.enter_to_run_script();
     // SAFETY: Guaranteed by the caller.
     let files = unsafe { InterfaceObjectRef::from_cell(files) };
     update_the_file_selection(&mut main_thread, input, files, append);

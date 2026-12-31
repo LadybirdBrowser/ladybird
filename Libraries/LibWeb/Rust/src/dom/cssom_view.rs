@@ -87,6 +87,7 @@ use crate::painting::visual_context::ClipBehavior;
 use crate::painting::{client_rects, paintable_geometry, style_queries};
 use crate::render_state::{DocumentHost, ScriptForcedRead};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::stage::OnMainThread;
 use libcompositing_rust::scrolling::AsyncScrollNodeKind;
 
@@ -121,6 +122,7 @@ pub enum LayoutMetric {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_dom_document_page_scales(document: RawNodeRef, scales: &mut PageScales);
     fn web_html_schedule_event_loop();
 }
@@ -168,7 +170,7 @@ pub(crate) fn viewport_mapping_of(
 
 /// The scrollingElement of `document`, as of layout that is up to date.
 pub fn scrolling_element(cx: impl OnMainThread, document: &NodeCell) -> Option<NodeRef> {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = crate::dom::bindings::may_run_script_and_node(cx, document);
     // NB: Whether the body element is potentially scrollable is read from up-to-date layout.
     if document.document_core().in_quirks_mode() && crate::html::body::body_element(document).is_some() {
         update_layout(
@@ -208,7 +210,7 @@ pub(crate) fn scrolling_element_without_layout_update(
 }
 
 /// Whether the body element `body` is potentially scrollable, as of layout that is up to date.
-fn is_potentially_scrollable(main_thread: &mut MainThread<'_>, body: NodeRef) -> bool {
+fn is_potentially_scrollable(main_thread: &mut MayRunScript<'_>, body: NodeRef) -> bool {
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
     update_layout(
         main_thread,
@@ -350,7 +352,7 @@ fn root_and_body(element: NodeRef) -> (bool, bool) {
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrolltop
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
-pub(crate) fn scroll_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> f64 {
+pub(crate) fn scroll_position(main_thread: &mut MayRunScript<'_>, element: NodeRef, metric: LayoutMetric) -> f64 {
     let element = element_for_scrolling(main_thread, element);
     let is_top = metric == LayoutMetric::ScrollTop;
 
@@ -420,7 +422,7 @@ pub(crate) fn scroll_position(main_thread: &mut MainThread<'_>, element: NodeRef
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollwidth
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollheight
-fn scroll_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
+fn scroll_size(main_thread: &mut MayRunScript<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
     let is_width = metric == LayoutMetric::ScrollWidth;
 
     // 1. Let document be the element’s node document.
@@ -515,7 +517,7 @@ fn scroll_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-clientwidth
 /// https://drafts.csswg.org/cssom-view/#dom-element-clientheight
-fn client_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
+fn client_size(main_thread: &mut MayRunScript<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
     let is_width = metric == LayoutMetric::ClientWidth;
     let size_of = |rect: CssPixelRect| if is_width { rect.width } else { rect.height };
 
@@ -569,7 +571,7 @@ fn client_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetwidth
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetheight
-pub(crate) fn offset_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
+pub(crate) fn offset_size(main_thread: &mut MayRunScript<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
     let is_width = metric == LayoutMetric::OffsetWidth;
 
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
@@ -610,7 +612,7 @@ pub(crate) fn offset_size(main_thread: &mut MainThread<'_>, element: NodeRef, me
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetparent
-fn offset_parent(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<NodeRef> {
+fn offset_parent(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> Option<NodeRef> {
     // NOTE: We have to ensure that the layout is up-to-date before querying the layout tree.
     update_layout_if_needed_for_node(main_thread, element, UpdateLayoutReason::HTMLElementOffsetParent);
     offset_parent_in_up_to_date_layout(main_thread, element)
@@ -624,7 +626,7 @@ fn offset_parent_in_up_to_date_layout(main_thread: &mut MainThread<'_>, element:
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsettop
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetleft
-fn offset_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
+fn offset_position(main_thread: &mut MayRunScript<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
     let is_top = metric == LayoutMetric::OffsetTop;
     let coordinate_of = |point: CssPixelPoint| if is_top { point.y } else { point.x };
 
@@ -752,15 +754,16 @@ pub fn normalize_non_finite_values(value: f64) -> f64 {
 }
 
 /// Resolves the promise with undefined, if there is one.
-fn resolve_promise(promise: Option<PromiseRef>) {
+fn resolve_promise(main_thread: &mut MayRunScript<'_>, promise: Option<PromiseRef>) {
     if let Some(promise) = promise {
-        (promise::hooks().resolve)(promise);
+        (promise::hooks().resolve.get(main_thread))(promise);
     }
 }
 
 /// Invokes scroll() on the window of the document of `element` with `x`, `y` and `behavior` as options, and resolves
 /// `promise` with the promise that returns.
 fn scroll_window(
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     x: f64,
     y: f64,
@@ -769,13 +772,20 @@ fn scroll_window(
     promise: Option<PromiseRef>,
 ) {
     let window = element.document().window().expect("a scrolled document has a window");
-    (scroll_hooks::hooks().scroll_window)(window.cell(), x, y, behavior, relative_displacement, promise);
+    (scroll_hooks::hooks().scroll_window.get(main_thread))(
+        window.cell(),
+        x,
+        y,
+        behavior,
+        relative_displacement,
+        promise,
+    );
 }
 
 /// The element whose box scrolls for the scrolling members of `element`.
 /// INTEROP: The text of a text field scrolls in a box inside the field, which other engines scroll for the field's
 ///          scrollTop, scrollLeft, scroll(), scrollTo() and scrollBy().
-fn element_for_scrolling(main_thread: &mut MainThread<'_>, element: NodeRef) -> NodeRef {
+fn element_for_scrolling(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> NodeRef {
     if element.class_id() != NodeClassId::HTMLInputElement {
         return element;
     }
@@ -820,7 +830,7 @@ fn scrolling_box_of(main_thread: &MainThread<'_>, element: NodeRef) -> Option<(C
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrolltop
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
 pub(crate) fn set_scroll_position(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     metric: LayoutMetric,
     value: f64,
@@ -856,20 +866,20 @@ pub(crate) fn set_scroll_position(
     }
 
     // NB: The other coordinate that scroll() on window is invoked with is scrollX or scrollY on window.
-    let scroll_window_to = || {
+    let scroll_window_to = |main_thread: &mut MayRunScript<'_>| {
         let viewport = viewport_rect(document);
         let (x, y) = if is_top {
             (viewport.x.to_double(), value)
         } else {
             (value, viewport.y.to_double())
         };
-        scroll_window(element, x, y, ScrollBehavior::Auto, None, None);
+        scroll_window(main_thread, element, x, y, ScrollBehavior::Auto, None, None);
     };
 
     // 8. If the element is the root element invoke scroll() on window with scrollX on window as first argument and y
     //    as second argument, and terminate these steps.
     if is_root {
-        scroll_window_to();
+        scroll_window_to(main_thread);
         return;
     }
 
@@ -889,7 +899,7 @@ pub(crate) fn set_scroll_position(
         // NB: Finding out whether the element is potentially scrollable can update layout, which can scroll the
         //     viewport, so the scroll position of the window is read after it.
         if !is_potentially_scrollable(main_thread, element) {
-            scroll_window_to();
+            scroll_window_to(main_thread);
             return;
         }
     }
@@ -909,7 +919,13 @@ pub(crate) fn set_scroll_position(
     } else {
         scroll_offset.x = scaled;
     }
-    (scroll_hooks::hooks().perform_a_scroll)(element.cell(), scroll_offset, ScrollBehavior::Auto, None, None);
+    (scroll_hooks::hooks().perform_a_scroll.get(main_thread))(
+        element.cell(),
+        scroll_offset,
+        ScrollBehavior::Auto,
+        None,
+        None,
+    );
 }
 
 /// The members of ScrollToOptions that scroll() and scrollBy() read.
@@ -923,7 +939,7 @@ pub struct ScrollToOptions {
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scroll
 fn scroll(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     options: ScrollToOptions,
     promise: Option<PromiseRef>,
@@ -951,7 +967,7 @@ fn scroll(
 
     // 4. If document is not the active document, return a resolved Promise and abort the remaining steps.
     if !is_active(document) {
-        resolve_promise(promise);
+        resolve_promise(main_thread, promise);
         return;
     }
 
@@ -960,7 +976,7 @@ fn scroll(
     //        WindowProxy object.
     // 6. If window is null, return a resolved Promise and abort the remaining steps.
     if document.window().is_none() {
-        resolve_promise(promise);
+        resolve_promise(main_thread, promise);
         return;
     }
 
@@ -969,7 +985,7 @@ fn scroll(
     let (is_root, is_body) = root_and_body(element);
     let in_quirks_mode = document.read(main_thread).document_core().in_quirks_mode();
     if is_root && in_quirks_mode {
-        resolve_promise(promise);
+        resolve_promise(main_thread, promise);
         return;
     }
 
@@ -982,7 +998,7 @@ fn scroll(
         && element_scroll_offset(element).is_zero()
         && stays_at_scroll_origin(main_thread, element)
     {
-        resolve_promise(promise);
+        resolve_promise(main_thread, promise);
         return;
     }
 
@@ -997,7 +1013,15 @@ fn scroll(
     //    only argument, and abort the remaining steps.
     // INTEROP: The scroll of the root element keeps the behavior dictionary member of options too.
     if is_root || (is_body && in_quirks_mode && !is_potentially_scrollable(main_thread, element)) {
-        scroll_window(element, x, y, options.behavior, relative_displacement, promise);
+        scroll_window(
+            main_thread,
+            element,
+            x,
+            y,
+            options.behavior,
+            relative_displacement,
+            promise,
+        );
         return;
     }
 
@@ -1005,7 +1029,7 @@ fn scroll(
     //     has no overflow, return a resolved Promise and abort the remaining steps.
     // FIXME: or the element has no overflow
     let Some((_, _, zoom, _)) = scroll_container_of(main_thread, element) else {
-        resolve_promise(promise);
+        resolve_promise(main_thread, promise);
         return;
     };
 
@@ -1025,7 +1049,7 @@ fn scroll(
         CssPixels::nearest_value_for(x * zoom),
         CssPixels::nearest_value_for(y * zoom),
     );
-    (scroll_hooks::hooks().perform_a_scroll)(
+    (scroll_hooks::hooks().perform_a_scroll.get(main_thread))(
         element.cell(),
         position,
         options.behavior,
@@ -1036,7 +1060,7 @@ fn scroll(
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollby
 fn scroll_by(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     options: ScrollToOptions,
     promise: Option<PromiseRef>,
@@ -1082,7 +1106,7 @@ pub fn element_scroll(
     options: ScrollToOptions,
     promise: Option<PromiseRef>,
 ) {
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
     match method {
         ElementScroll::Scroll => scroll(&mut main_thread, element, options, promise, None),
         ElementScroll::ScrollBy => scroll_by(&mut main_thread, element, options, promise),
@@ -1094,13 +1118,13 @@ pub fn element_scroll(
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
 pub fn element_set_scroll_position(cx: impl OnMainThread, element: &NodeCell, metric: LayoutMetric, value: f64) {
     assert!(matches!(metric, LayoutMetric::ScrollTop | LayoutMetric::ScrollLeft));
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
     set_scroll_position(&mut main_thread, element, metric, value);
 }
 
 /// The member `metric` of `element`, an HTML element for the members of HTMLElement.
 pub fn element_layout_metric(cx: impl OnMainThread, element: &NodeCell, metric: LayoutMetric) -> f64 {
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
     match metric {
         LayoutMetric::ScrollTop | LayoutMetric::ScrollLeft => scroll_position(&mut main_thread, element, metric),
         LayoutMetric::ScrollWidth | LayoutMetric::ScrollHeight => {
@@ -1125,7 +1149,7 @@ pub fn element_layout_metric(cx: impl OnMainThread, element: &NodeCell, metric: 
 }
 
 /// The style of `element`, brought up to date without layout.
-fn updated_style<'a>(main_thread: &'a mut MainThread<'_>, element: NodeRef) -> Option<ComputedValuesView<'a>> {
+fn updated_style<'a>(main_thread: &'a mut MayRunScript<'_>, element: NodeRef) -> Option<ComputedValuesView<'a>> {
     let target = AbstractElement::of_element(element);
     update_style_for_element(main_thread, target, FfiStyleUpdateMode::OnlyIfNeeded);
     Some(target.installed_style(main_thread)?.computed_values())
@@ -1134,7 +1158,7 @@ fn updated_style<'a>(main_thread: &'a mut MainThread<'_>, element: NodeRef) -> O
 /// Whether the CSS layout box of an element that has one is inline, or is the wrapper box of a table, which has the
 /// borders of the table inside it. A replaced element has neither, whatever its display is.
 fn has_inline_or_table_wrapper_box(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     display: FfiDisplay,
     metric: LayoutMetric,
@@ -1166,7 +1190,7 @@ fn has_inline_or_table_wrapper_box(
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-clienttop
 /// https://drafts.csswg.org/cssom-view/#dom-element-clientleft
-fn client_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
+fn client_position(main_thread: &mut MayRunScript<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
     // NOTE: We only need style information here, not layout metrics.
     // 1. If the element has no associated CSS layout box or if the CSS layout box is inline, return zero.
     let Some(style) = updated_style(main_thread, element) else {
@@ -1206,7 +1230,7 @@ fn client_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: L
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-currentcsszoom
 pub fn element_current_css_zoom(cx: impl OnMainThread, element: &NodeCell) -> f64 {
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
     // The currentCSSZoom attribute must return the effective zoom of the element, or 1.0 if the element isn't being
     // rendered.
     let zoom = updated_style(&mut main_thread, element)
@@ -1219,7 +1243,7 @@ pub fn element_current_css_zoom(cx: impl OnMainThread, element: &NodeCell) -> f6
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlimageelement-x
 /// https://drafts.csswg.org/cssom-view/#dom-htmlimageelement-y
-fn image_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
+fn image_position(main_thread: &mut MayRunScript<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
     let is_x = metric == LayoutMetric::HTMLImageElementX;
     // The x attribute, on getting, must return the scaled x-coordinate of the left border edge of the first box
     // associated with the element, relative to the initial containing block origin, ignoring any transforms that apply
@@ -1268,7 +1292,7 @@ fn image_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: La
 ///
 /// The element must be live.
 pub unsafe fn html_element_offset_parent(cx: impl OnMainThread, element: &NodeCell) -> Option<&NodeCell> {
-    let (mut main_thread, element_ref) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element_ref) = crate::dom::bindings::may_run_script_and_node(cx, element);
     offset_parent(&mut main_thread, element_ref)
         // SAFETY: The offset parent is a flat tree ancestor of the element, which keeps it alive.
         .map(|offset_parent| unsafe { &*core::ptr::from_ref(offset_parent.cell()) })
@@ -1277,7 +1301,7 @@ pub unsafe fn html_element_offset_parent(cx: impl OnMainThread, element: &NodeCe
 /// The scrollParent of `element`, an HTML element, or null.
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-scrollparent
 pub fn html_element_scroll_parent(cx: impl OnMainThread, element: &NodeCell) -> Option<NodeRef> {
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
     // NOTE: We have to ensure that the layout is up-to-date before querying the layout tree.
     update_layout_if_needed_for_node(&mut main_thread, element, UpdateLayoutReason::HTMLElementScrollParent);
     let host = host_of(&main_thread, element)?;
@@ -1300,7 +1324,7 @@ pub unsafe extern "C" fn rust_dom_element_layout_metric(element: &NodeCell, metr
 /// element without a box or outside a navigable. A query that `maps_svg_transforms_itself` can get a mapping that leaves
 /// out the transforms of SVG boxes.
 fn query_client_rects<R: Default>(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     maps_svg_transforms_itself: bool,
     query: impl Fn(&crate::painting::paint_read::PaintSource<'_>, NodeSlotId, &ViewportMapping<'_>, CssPixelPoint) -> R,
@@ -1376,7 +1400,7 @@ fn query_client_rects<R: Default>(
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
-pub(crate) fn client_rects_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Vec<CssPixelRect> {
+pub(crate) fn client_rects_of(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> Vec<CssPixelRect> {
     query_client_rects(main_thread, element, true, |rows, slot, viewport_mapping, take_off| {
         let mut rects = Vec::new();
         client_rects::for_each_client_rect(rows, slot, viewport_mapping, |rect| {
@@ -1387,7 +1411,7 @@ pub(crate) fn client_rects_of(main_thread: &mut MainThread<'_>, element: NodeRef
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
-pub(crate) fn bounding_client_rect_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> CssPixelRect {
+pub(crate) fn bounding_client_rect_of(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> CssPixelRect {
     // 1. Let list be the result of invoking getClientRects() on element.
     query_client_rects(main_thread, element, true, |rows, slot, viewport_mapping, take_off| {
         client_rects::bounding_client_rect(rows, slot, viewport_mapping).translated(-take_off.x, -take_off.y)
@@ -1413,7 +1437,7 @@ pub(crate) fn bounding_client_rect_as_last_laid_out(main_thread: &MainThread<'_>
 /// viewport, with the transforms that apply to it and its ancestors, in CSS pixels, row by row, or none where the
 /// element has no box.
 pub fn border_box_transform_to_viewport(cx: impl OnMainThread, element: &NodeCell) -> Option<[[f32; 4]; 4]> {
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
     query_client_rects(
         &mut main_thread,
         element,
@@ -1431,7 +1455,7 @@ pub fn border_box_transform_to_viewport(cx: impl OnMainThread, element: &NodeCel
 
 /// The size of the border box of the principal box of `element`, before its transforms.
 pub fn border_box_size(cx: impl OnMainThread, element: &NodeCell) -> CssPixelSize {
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
     query_client_rects(&mut main_thread, element, true, |rows, slot, _, _| {
         paintable_geometry::page_border_box_rect(rows, slot).on_page().size()
     })
@@ -1440,14 +1464,14 @@ pub fn border_box_size(cx: impl OnMainThread, element: &NodeCell) -> CssPixelSiz
 /// The rects that getClientRects() answers for `element`.
 /// https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
 pub fn element_client_rects(cx: impl OnMainThread, element: &NodeCell) -> Vec<CssPixelRect> {
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
     client_rects_of(&mut main_thread, element)
 }
 
 /// The rect that getBoundingClientRect() answers for `element`.
 /// https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
 pub fn element_bounding_client_rect(cx: impl OnMainThread, element: &NodeCell) -> CssPixelRect {
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
     bounding_client_rect_of(&mut main_thread, element)
 }
 
@@ -1483,7 +1507,7 @@ pub unsafe extern "C" fn rust_dom_element_bounding_client_rect(element: &NodeCel
 /// coordinates of the viewport.
 /// https://drafts.csswg.org/cssom-view-1/#dom-element-getboundingclientrect
 pub(crate) fn bounding_client_rect_contains(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     x: f64,
     y: f64,
@@ -1600,7 +1624,7 @@ pub(crate) fn first_and_stop_node_of_range(
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-range-getclientrects
-fn range_client_rects(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Vec<ClientRect> {
+fn range_client_rects(main_thread: &mut MayRunScript<'_>, range: &RangeCell) -> Vec<ClientRect> {
     let start_container = NodeRef::from(range_boundary_points(main_thread, range).0.0);
 
     // 1. return an empty DOMRectList object if the range is not in the document
@@ -1715,7 +1739,7 @@ fn range_client_rects(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Ve
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-range-getboundingclientrect
-pub(crate) fn range_bounding_client_rect(main_thread: &mut MainThread<'_>, range: &RangeCell) -> ClientRect {
+pub(crate) fn range_bounding_client_rect(main_thread: &mut MayRunScript<'_>, range: &RangeCell) -> ClientRect {
     // 1. Let list be the result of invoking getClientRects() on element.
     let list = range_client_rects(main_thread, range);
 
@@ -1736,14 +1760,14 @@ pub(crate) fn range_bounding_client_rect(main_thread: &mut MainThread<'_>, range
 /// The rects that getClientRects() answers for `range`.
 /// https://drafts.csswg.org/cssom-view/#dom-range-getclientrects
 pub fn range_get_client_rects(cx: impl OnMainThread, range: &RangeCell) -> Vec<ClientRect> {
-    let mut main_thread = MainThread::of(cx);
+    let mut main_thread = MayRunScript::of(cx);
     range_client_rects(&mut main_thread, range)
 }
 
 /// The rect that getBoundingClientRect() answers for `range`.
 /// https://drafts.csswg.org/cssom-view/#dom-range-getboundingclientrect
 pub fn range_get_bounding_client_rect(cx: impl OnMainThread, range: &RangeCell) -> ClientRect {
-    let mut main_thread = MainThread::of(cx);
+    let mut main_thread = MayRunScript::of(cx);
     range_bounding_client_rect(&mut main_thread, range)
 }
 
@@ -1786,7 +1810,7 @@ pub fn resizer_pointer_event(
     is_primary_button: bool,
     position: CssPixelPoint,
 ) -> bool {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = crate::dom::bindings::may_run_script_and_node(cx, document);
     let Some(action_slot) = resize_action(&main_thread, document) else {
         return false;
     };
@@ -1873,7 +1897,7 @@ pub fn cancel_resize_if_target_removed(cx: impl OnMainThread, document: &NodeCel
 
 /// https://drafts.csswg.org/css-ui#resize
 fn resize_element(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     action: &mut ResizeAction,
     pointer_position: CssPixelPoint,
@@ -1953,7 +1977,7 @@ pub(crate) fn set_last_relative_scroll_direction(main_thread: &mut MainThread<'_
 
 /// Whether `element`, which is not scrolled, stays so without being scrolled to its origin: once style is up to date, its
 /// computed scroll snap strictness is none, and neither a smooth scroll nor the compositor is about to move it.
-fn stays_at_scroll_origin(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+fn stays_at_scroll_origin(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> bool {
     let document = element.document();
     let node_id = crate::dom::node_directory::unique_id(main_thread, element);
     let id = FfiAsyncScrollNodeStableId::of(node_id, AsyncScrollNodeKind::Element);
@@ -1967,7 +1991,7 @@ fn stays_at_scroll_origin(main_thread: &mut MainThread<'_>, element: NodeRef) ->
 }
 
 /// Stores what `element` has scrolled to and publishes it to its document's layout, unless it is there already.
-fn store_element_scroll_offset(main_thread: &mut MainThread<'_>, element: NodeRef, offset: CssPixelPoint) -> bool {
+fn store_element_scroll_offset(main_thread: &mut MayRunScript<'_>, element: NodeRef, offset: CssPixelPoint) -> bool {
     let old_offset = element_scroll_offset(element);
     if old_offset == offset {
         return false;
@@ -2013,7 +2037,7 @@ pub(crate) fn report_clamped_scroll_offset(
         slot,
     };
     if let Some((id, offset)) = scroll_box.move_to(offset) {
-        (scroll_hooks::hooks().store_scroll_offset)(document.cell(), id, offset, CompositorScrollRequest::OffsetReport);
+        (scroll_hooks::hooks().report_clamped_scroll_offset)(document.cell(), id, offset);
     }
 }
 
@@ -2033,7 +2057,7 @@ pub fn clamp_to_viewport_scroll_range(
 
 /// Scrolls the viewport of `document`, the active one of its navigable, to `offset`, unless it is there.
 fn move_viewport(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     offset: CssPixelPoint,
     request: CompositorScrollRequest,
@@ -2043,18 +2067,18 @@ fn move_viewport(
         return;
     }
     let viewport = FfiAsyncScrollNodeStableId::of(unique_id(main_thread, document), AsyncScrollNodeKind::Viewport);
-    (scroll_hooks::hooks().store_scroll_offset)(document.cell(), viewport, offset, request);
+    (scroll_hooks::hooks().store_viewport_scroll_offset.get(main_thread))(document.cell(), viewport, offset, request);
 }
 
 /// Clamps the scroll offset of the viewport of `document`, the active one of its navigable, to its layout.
-pub(crate) fn clamp_viewport_scroll_offset(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn clamp_viewport_scroll_offset(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let cx = OnMainThreadByContract::of(main_thread);
     let offset = clamp_to_viewport_scroll_range(cx, document.cell(), viewport_scroll_offset(document));
     move_viewport(main_thread, document, offset, CompositorScrollRequest::None);
 }
 
 /// https://drafts.csswg.org/cssom-view-1/#scroll-to-the-beginning-of-the-document
-pub(crate) fn scroll_to_the_beginning_of_the_document(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn scroll_to_the_beginning_of_the_document(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     // FIXME: Actually implement this algorithm
     move_viewport(
         main_thread,
@@ -2072,7 +2096,7 @@ pub fn store_viewport_scroll_offset(
     document: &NodeCell,
     offset: CssPixelPoint,
 ) -> bool {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = crate::dom::bindings::may_run_script_and_node(cx, document);
     if navigable.viewport_scroll_offset() == offset {
         return false;
     }
@@ -2281,7 +2305,7 @@ pub(super) fn append_pending_scroll_event_at(
 }
 
 /// https://drafts.csswg.org/cssom-view-1/#document-run-the-scroll-steps
-pub(crate) fn run_the_scroll_steps(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn run_the_scroll_steps(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let Some(events) = crate::css::scroll_state::scroll_state(document).map(|state| &state.pending_scroll_events)
     else {
         return;
@@ -2432,7 +2456,7 @@ pub fn store_element_scroll_offset_of(
     node_id: i64,
     offset: CssPixelPoint,
 ) -> bool {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = crate::dom::bindings::may_run_script_and_node(cx, document);
     let Some(element) = element_of_scroll_node(&mut main_thread, document, node_id) else {
         return false;
     };
@@ -2580,14 +2604,17 @@ impl<'a> ScrollBox<'a> {
         })
     }
 
-    fn main_thread_document_and_host(self) -> (MainThread<'static>, NodeRef, &'static DocumentHost) {
-        let (main_thread, document) = crate::dom::bindings::main_thread_and_node(self.cx, self.document);
+    fn main_thread_document_and_host(
+        self,
+        cx: impl OnMainThread,
+    ) -> (MayRunScript<'static>, NodeRef, &'static DocumentHost) {
+        let (main_thread, document) = crate::dom::bindings::may_run_script_and_node(cx, self.document);
         let host = host_if_made(document).expect("a document with a box has a layout");
         (main_thread, document, host)
     }
 
     pub(crate) fn host(self) -> &'static DocumentHost {
-        self.main_thread_document_and_host().2
+        self.main_thread_document_and_host(self.cx).2
     }
 
     pub(crate) fn slot(self) -> NodeSlotId {
@@ -2595,7 +2622,7 @@ impl<'a> ScrollBox<'a> {
     }
 
     pub fn facts(self) -> ScrollBoxFacts {
-        let (mut main_thread, document, host) = self.main_thread_document_and_host();
+        let (mut main_thread, document, host) = self.main_thread_document_and_host(self.cx);
         let slot = self.slot;
         let stable_id = crate::dom::box_description::async_scroll_node_stable_id(
             &mut main_thread,
@@ -2707,7 +2734,7 @@ impl<'a> ScrollBox<'a> {
         id: &FfiAsyncScrollNodeStableId,
         current_offset: CssPixelPoint,
     ) -> (CssPixelPoint, bool) {
-        let (mut main_thread, document, host) = self.main_thread_document_and_host();
+        let (mut main_thread, document, host) = self.main_thread_document_and_host(self.cx);
         let selection = crate::css::scroll_state::snapped_areas_of_scroll_container(document, id);
         let destination = render_state_has_paintable_row(host, self.slot)
             .then(|| {
@@ -2772,7 +2799,7 @@ impl<'a> ScrollBox<'a> {
 
     /// What names the scroll containers around the box, this one included, innermost first.
     pub fn scroll_chain(self) -> Vec<libcompositing_rust::scrolling::AsyncScrollNodeStableID> {
-        let (mut main_thread, document, host) = self.main_thread_document_and_host();
+        let (mut main_thread, document, host) = self.main_thread_document_and_host(self.cx);
         let boxes = core::iter::successors(Some(self), |scroll_box| scroll_box.containing_block());
         boxes
             .filter(|scroll_box| {
@@ -2828,7 +2855,7 @@ impl<'a> ScrollBox<'a> {
 
     /// The element the box is the box of, if any.
     pub fn element(self) -> Option<NonNull<NodeCell>> {
-        let (main_thread, document, host) = self.main_thread_document_and_host();
+        let (main_thread, document, host) = self.main_thread_document_and_host(self.cx);
         let rows = host.fresh_rows(forced_read());
         let node = crate::dom::box_description::dom_node_of_row(&main_thread, document, &rows, self.slot)?;
         node.is_element().then(|| NonNull::from(node.cell()))
@@ -2837,13 +2864,13 @@ impl<'a> ScrollBox<'a> {
     /// What an auto scroll of a selection drag over the scrollport of the box does with the pointer at `mouse`, in the
     /// coordinates of the viewport, which is `viewport_size` large.
     pub fn auto_scroll_step(self, viewport_size: FfiCssPixelSize, mouse: CssPixelPoint) -> Option<AutoScrollStep> {
-        let (main_thread, document, host) = self.main_thread_document_and_host();
+        let (main_thread, document, host) = self.main_thread_document_and_host(self.cx);
         let viewport_mapping = viewport_mapping_of(&main_thread, host, document);
         crate::layout::script_entries::auto_scroll_step(host, self.slot, &viewport_mapping, &viewport_size, mouse)
     }
 
     pub fn page_scroll_distance(self) -> CssPixels {
-        let (_, document, host) = self.main_thread_document_and_host();
+        let (_, document, host) = self.main_thread_document_and_host(self.cx);
         let step = host.read_rows(forced_read(), true, |rows| {
             if !rows.paintable_row_is_populated(self.slot) {
                 return None;
@@ -3038,7 +3065,7 @@ pub fn mouse_event_position_in_target(
     target: &NodeCell,
     viewport_position: CssPixelPoint,
 ) -> Option<PositionInEventTarget> {
-    let (mut main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, target);
+    let (mut main_thread, node) = crate::dom::bindings::may_run_script_and_node(cx, target);
     update_layout_if_needed_for_node(&mut main_thread, node, UpdateLayoutReason::MouseEventOffset);
     MouseEventGeometry::of_document(&main_thread, node.document()).position_in_target(target, viewport_position)
 }
@@ -3116,7 +3143,7 @@ pub fn record_relative_scroll(
     let Some(scroll_box) = ScrollBox::of(cx, document, id, ScrollBoxLookup::Committed) else {
         return;
     };
-    let (mut main_thread, document, host) = scroll_box.main_thread_document_and_host();
+    let (mut main_thread, document, host) = scroll_box.main_thread_document_and_host(scroll_box.cx);
     crate::css::scroll_state::did_scroll_relatively(
         &mut main_thread,
         document,
@@ -3168,7 +3195,7 @@ pub enum ScrollLayoutUpdate {
 
 /// Brings the layout of the document of `node` up to date for a scroll of one of its boxes.
 pub fn update_layout_for_scroll(cx: impl OnMainThread, node: &NodeCell, update: ScrollLayoutUpdate) {
-    let (mut main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, node);
+    let (mut main_thread, node) = crate::dom::bindings::may_run_script_and_node(cx, node);
     let document = node.document();
     let reason = match update {
         ScrollLayoutUpdate::ElementScroll => UpdateLayoutReason::ElementScroll,
@@ -3201,7 +3228,7 @@ pub fn has_layout_box(cx: impl OnMainThread, node: &NodeCell) -> bool {
 /// Brings the layout of the document of `target` up to date to scroll `target` into view.
 ///
 /// Can allocate and run layout. Runs no script, and leaves the tree as it is.
-pub(crate) fn update_layout_for_scroll_into_view(main_thread: &mut MainThread<'_>, target: NodeRef) {
+pub(crate) fn update_layout_for_scroll_into_view(main_thread: &mut MayRunScript<'_>, target: NodeRef) {
     let document = target.document();
     update_layout(main_thread, document, UpdateLayoutReason::ElementScrollIntoView);
     // INTEROP: The elements with content-visibility: auto around the target show their contents before it scrolls into
@@ -3266,7 +3293,7 @@ pub fn layout_is_usable(cx: impl OnMainThread, document: &NodeCell) -> bool {
 
 /// Brings the layout of `document` up to date, for the media queries of a document in a frame of it.
 pub fn update_layout_for_media_queries_of_a_frame(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = crate::dom::bindings::may_run_script_and_node(cx, document);
     update_layout(&mut main_thread, document, UpdateLayoutReason::MediaQueryListMatches);
 }
 

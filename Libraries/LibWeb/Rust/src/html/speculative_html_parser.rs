@@ -34,7 +34,7 @@ use crate::html::link::type_matches_destination;
 use crate::html::source_set::SourceElementAttributes;
 use crate::html::source_set::media_matches_the_environment;
 use crate::html::source_set::select_an_image_source_ahead_of_its_element;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#list-of-speculative-fetch-urls
 #[derive(Default)]
@@ -88,7 +88,7 @@ impl SpeculativeHtmlParser {
 
     /// Runs the speculative HTML parser until it reaches the end of its input stream, or `is_active` says it is
     /// stopped, issuing the speculative fetches for `document`, the parser's Document.
-    pub(crate) fn run(&mut self, main_thread: &mut MainThread<'_>, document: NodeRef, is_active: impl Fn() -> bool) {
+    pub(crate) fn run(&mut self, main_thread: &mut MayRunScript<'_>, document: NodeRef, is_active: impl Fn() -> bool) {
         let Self { scanner, base_url, .. } = self;
         // NB: What the parser inserted last is at the end of the document, such as the script that blocks it.
         if core::mem::take(&mut self.is_at_start_of_scan) {
@@ -111,7 +111,7 @@ impl SpeculativeHtmlParser {
 /// https://html.spec.whatwg.org/multipage/parsing.html#speculative-fetch
 /// NB: For the element that `entry` describes, whose URLs resolve against `base_url`.
 fn speculative_fetch(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     base_url: &mut Option<Url>,
     entry: &PreloadScannerEntry<'_>,
@@ -202,7 +202,7 @@ fn speculative_fetch(
 
 /// The source that the img element or the image preload link that `entry` describes selects, if any.
 fn selected_image_source(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     entry: &PreloadScannerEntry<'_>,
 ) -> Option<ak::Utf16String> {

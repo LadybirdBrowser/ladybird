@@ -41,16 +41,16 @@ impl Deref for ParserCell {
 }
 
 impl ProcessBodyIncrementally for ParserCell {
-    fn process_body_chunk(&self, _: &Vm, bytes: &[u8]) {
-        (**self).process_body_chunk(bytes);
+    fn process_body_chunk(&self, vm: &Vm, bytes: &[u8]) {
+        (**self).process_body_chunk(on_main_thread(vm), bytes);
     }
 
-    fn process_end_of_body(&self, _: &Vm) {
-        (**self).process_end_of_body();
+    fn process_end_of_body(&self, vm: &Vm) {
+        (**self).process_end_of_body(on_main_thread(vm));
     }
 
-    fn process_body_error(&self, _: &Vm) {
-        (**self).process_body_error();
+    fn process_body_error(&self, vm: &Vm) {
+        (**self).process_body_error(on_main_thread(vm));
     }
 }
 
@@ -123,7 +123,7 @@ impl IncrementalDocumentParserHost for ParserHost {
             self.document.relevant_settings_object().realm().global_object(),
             TaskSource::Networking,
             ParserCell::of(parser),
-            |_, parser| parser.run_task_to_feed_parser(),
+            |vm, parser| parser.run_task_to_feed_parser(on_main_thread(vm)),
         );
     }
 
@@ -132,7 +132,7 @@ impl IncrementalDocumentParserHost for ParserHost {
             Vm::of_this_thread(),
             &self.document,
             ParserCell::of(parser),
-            |_, parser| parser.run_deferred_start(),
+            |vm, parser| parser.run_deferred_start(on_main_thread(vm)),
         );
     }
 }

@@ -36,7 +36,7 @@ use crate::css::table_group_builder::length_px_unrounded;
 use crate::css::typed_om::{DimensionType, dimension_for_unit, serialize_a_number_with_six_fraction_digits};
 use crate::css::value_codes::{VALUE_TYPE_LENGTH_PERCENTAGE, VALUE_TYPE_NUMBER};
 use crate::dom::abstract_element::AbstractElement;
-use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::may_run_script_and_node;
 use crate::dom::cssom_view::{forced_read, host_of, layout_node};
 use crate::dom::document::{self, UpdateLayoutReason};
 use crate::dom::node::NodeCell;
@@ -47,6 +47,7 @@ use crate::html::navigable_container::node_navigable;
 use crate::layout::svg_formatting_context::SvgGeometry;
 use crate::painting::paint_read::GeometryRead as _;
 use crate::painting::paintable_geometry::committed_svg_geometry;
+use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
 use crate::svg::svg_svg_element::active_view_box;
 
@@ -200,7 +201,7 @@ pub fn px_per_length_unit(cx: impl OnMainThread, element: &NodeCell, unit: u8) -
 /// Brings the style of `element` up to date for a length to resolve against it, and with `update_layout` the layout of its
 /// query containers. Answers whether there is one for the element.
 pub fn update_style_for_element(cx: impl OnMainThread, element: &NodeCell, update_layout: bool) -> bool {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    let (mut main_thread, element) = may_run_script_and_node(cx, element);
     // AD-HOC: Other browsers also do this for disconnected elements
     // FIXME: An element of a document without a navigable holds no style, so we bail on that too which is incorrect
     if !element.is_connected() || node_navigable(element).is_none() {
@@ -222,7 +223,7 @@ pub fn update_style_for_element(cx: impl OnMainThread, element: &NodeCell, updat
 
 /// Brings the layout up to date that [`viewport_size`] reads.
 pub(crate) fn update_layout_for_viewport_size(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     reason: UpdateLayoutReason,
 ) {
@@ -273,7 +274,7 @@ pub(crate) fn viewport_size(main_thread: &MainThread<'_>, element: NodeRef) -> (
 
 /// The width and the height of the SVG viewport of `element`, laid out first.
 pub fn up_to_date_viewport_size(cx: impl OnMainThread, element: &NodeCell) -> (f64, f64) {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    let (mut main_thread, element) = may_run_script_and_node(cx, element);
     // NB: Make sure the SVG layout is up to date so the viewport size is up to date.
     update_layout_for_viewport_size(&mut main_thread, element, UpdateLayoutReason::SVGLengthValue);
     viewport_size(&main_thread, element)
@@ -282,7 +283,7 @@ pub fn up_to_date_viewport_size(cx: impl OnMainThread, element: &NodeCell) -> (f
 /// What the SMIL animations of `element` give the length attribute `name`, which CSS presents as a property, or none
 /// where they do not animate it.
 pub fn animated_length(cx: impl OnMainThread, element: &NodeCell, name: &Utf16FlyString) -> Option<Utf16String> {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    let (mut main_thread, element) = may_run_script_and_node(cx, element);
     if !has_associated_animations(element) {
         return None;
     }

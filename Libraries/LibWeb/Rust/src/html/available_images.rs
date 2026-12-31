@@ -7,6 +7,7 @@
 //! The list of available images of a document, which the image requests of its img elements read and add to.
 //! https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
 
+use crate::dom::bindings::main_thread_and_node;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use std::collections::HashMap;
@@ -14,7 +15,6 @@ use std::collections::HashMap;
 use libgc_api::{Trace, Visitor};
 
 use super::decoded_image::DecodedImageDataRef;
-use crate::dom::bindings::main_thread_and_node;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::stage::OnMainThread;

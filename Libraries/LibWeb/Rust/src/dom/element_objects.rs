@@ -236,6 +236,8 @@ impl<P: RustPayload> HTMLElementObjectWithPayload<P> {
 }
 
 /// A class of HTML elements whose payload Rust defines: the type info of its elements, and how to allocate one.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub(crate) struct PayloadClass {
     type_info: CellTypeInfo,
     edge_stores: fn() -> EdgeStores,

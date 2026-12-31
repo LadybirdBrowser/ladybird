@@ -13,7 +13,7 @@ use ak::Utf16String;
 use super::attributes::{
     add_to_subtree_name_filter, literal_name_filter_bit, set_an_attribute_value, synchronize_style_attribute,
 };
-use super::bindings::{main_thread_and_node, node};
+use super::bindings::{may_run_script_and_node, node};
 use super::element::{inline_style_declarations, is_custom, with_inline_style_block};
 use super::element_core::{
     ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK, ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY,
@@ -35,7 +35,7 @@ use crate::css::declaration_block::{CssomDeclarationContext, DeclarationBlock, S
 use crate::css::parser::syntax_parser::{Nested, RuleContext, parse_shared_block};
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
 use crate::css::style::arrivals::{
-    note_unpublished_inline_style_that_may_follow_scrolling, request_frame_for_first_recorded_input,
+    note_unpublished_inline_style_that_may_follow_scrolling, request_frame_for_first_non_replayable_input,
 };
 use crate::css::style::bridge::{FfiElementDeclarationDelta, set_element_inline_style_properties};
 use crate::css::style::document_style::mark_style_attribute_dirty;
@@ -44,10 +44,12 @@ use crate::css::style::engine_calls::stage_element_declaration_delta;
 use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::editing::history;
 use crate::html::custom_element_registry::custom_element_definition;
+use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
 use crate::svg::use_element::svg_element_changed;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Whether the page of `document` tells DevTools of each DOM mutation.
     fn web_dom_page_listens_for_dom_mutations(document: RawNodeRef) -> bool;
 }
@@ -73,11 +75,11 @@ fn style_attribute_is_watched_as_it_changes(element: NodeRef) -> bool {
 }
 
 pub fn prepare_to_update_style_attribute(cx: impl OnMainThread, element: &NodeCell) {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    let (mut main_thread, element) = may_run_script_and_node(cx, element);
     // OPTIMIZATION: A geometry read can leave paint-only selector facts pending. An inline
     //               declaration is not a replayable fact, so consume the boundary while the old
     //               declaration block is still authoritative.
-    flush_deferred_style_change_event(element.document());
+    flush_deferred_style_change_event(&mut main_thread, element.document());
     if style_attribute_is_watched_as_it_changes(element) || attribute_mutation_reaches_an_observer(element, STYLE) {
         synchronize_style_attribute(&mut main_thread, element);
     }
@@ -90,7 +92,7 @@ pub fn update_style_attribute(
     serialize: impl FnOnce() -> Utf16String,
     updating: &Cell<bool>,
 ) {
-    let (mut main_thread, owner_node) = main_thread_and_node(cx, owner_node);
+    let (mut main_thread, owner_node) = may_run_script_and_node(cx, owner_node);
     // OPTIMIZATION: Keep the parsed declaration block authoritative and serialize it only when
     //               something observes the textual attribute value.
     if !style_attribute_is_watched_as_it_changes(owner_node) {
@@ -117,7 +119,7 @@ pub(super) fn style_attribute_index(core: &ElementCore) -> Option<usize> {
 }
 
 /// Records that the declarations of the inline style of `element` changed, which its style attribute follows later.
-fn defer_style_attribute_update(main_thread: &mut MainThread<'_>, element: NodeRef) {
+fn defer_style_attribute_update(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     let core = element.element_core().expect("only an element has an inline style");
     let was_dirty = core.style_attribute_is_dirty();
     let old_value = style_attribute_index(core).map(|index| core.attributes()[index].value().to_utf16_string());
@@ -153,13 +155,13 @@ fn defer_style_attribute_update(main_thread: &mut MainThread<'_>, element: NodeR
 /// Has the style engine hear that the inline style of `element` changed. What that changes is which declaration wins
 /// on this element, never which elements match, so it reaches the element and nothing else.
 pub(crate) fn record_inline_style_changed(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     had_declarations: bool,
     has_declarations: bool,
 ) {
     let document = element.document();
-    flush_deferred_style_change_event(document);
+    flush_deferred_style_change_event(main_thread, document);
     if !had_declarations && !has_declarations {
         return;
     }
@@ -171,7 +173,7 @@ pub(crate) fn record_inline_style_changed(
     // The block's contents moved even where the CSSOM object did not, so the identity that makes
     // this a change is a version rather than the object's address. The engine mints it as it
     // applies the delta.
-    request_frame_for_first_recorded_input(host, document, true);
+    request_frame_for_first_non_replayable_input(host, document);
     let delta = FfiElementDeclarationDelta {
         node: style_node.raw(),
         old_block: had_declarations.into(),
@@ -238,7 +240,7 @@ fn set_declarations_from_text(element: NodeRef, style: InterfaceObjectRef, text:
 
 /// Gives `element`, which has no inline style, the declarations that `text` parses as. It gets no style attribute, so
 /// no Content Security Policy blocks them.
-pub(super) fn set_inline_style_without_an_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, text: &str) {
+pub(super) fn set_inline_style_without_an_attribute(main_thread: &mut MayRunScript<'_>, element: NodeRef, text: &str) {
     set_declarations_from_text(element, super::element::style(element), &Utf16String::from_utf8(text));
     record_inline_style_changed(main_thread, element, false, true);
 }

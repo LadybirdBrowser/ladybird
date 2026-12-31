@@ -9,6 +9,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::ScriptHook;
 
 use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
 use libjs_rust::api::Vm;
@@ -63,10 +64,10 @@ pub(crate) const HOOKS: PointersHooks = PointersHooks {
             .insert(key);
     },
     take_key_kept_by_media_controls,
-    scroll_for_key: |handler, document, key, scroll| {
+    scroll_for_key: ScriptHook::new(|handler, document, key, scroll| {
         let target = pointers_of(&handler).scroll_target_of_keys(Vm::of_this_thread());
         scrolls::scroll_for_key(document, target.as_ref().map(DomNode::cell), key, scroll);
-    },
+    }),
 };
 
 impl Pointers {

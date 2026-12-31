@@ -46,6 +46,7 @@ use crate::selection::caret_navigation::{
 };
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use ak::character_types::is_ascii_space;
 
 const NO_BREAK_SPACE: u16 = 0xa0;
@@ -69,12 +70,12 @@ fn attribute_count(node: NodeRef) -> usize {
     node.element_core().map_or(0, |element| element.attributes().len())
 }
 
-fn move_preserving_ranges(main_thread: &mut MainThread<'_>, node: NodeRef, new_parent: NodeRef, new_index: u32) {
+fn move_preserving_ranges(main_thread: &mut MayRunScript<'_>, node: NodeRef, new_parent: NodeRef, new_index: u32) {
     let range = active_range(main_thread, node.document());
     move_node_preserving_ranges(main_thread, range, node, new_parent, new_index);
 }
 
-fn unwrap_preserving_ranges(main_thread: &mut MainThread<'_>, node: NodeRef) {
+fn unwrap_preserving_ranges(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
     let range = active_range(main_thread, node.document());
     unwrap_node_preserving_ranges(main_thread, range, node);
 }
@@ -106,7 +107,7 @@ impl TrackedPoint {
         boundary_points_of(main_thread, self.range).0
     }
 
-    fn set(&self, main_thread: &mut MainThread<'_>, point: BoundaryPoint) {
+    fn set(&self, main_thread: &mut MayRunScript<'_>, point: BoundaryPoint) {
         set_range_boundary(main_thread, self.range, point, StartOrEnd::Start);
         set_range_boundary(main_thread, self.range, point, StartOrEnd::End);
     }
@@ -266,7 +267,7 @@ impl<'a, 'l> InsertedContent<'a, 'l> {
             .map(|node| end_boundary_of_node(main_thread, node))
     }
 
-    fn insert_before(&mut self, main_thread: &mut MainThread<'_>, parent: NodeRef, reference_node: Option<NodeRef>) {
+    fn insert_before(&mut self, main_thread: &mut MayRunScript<'_>, parent: NodeRef, reference_node: Option<NodeRef>) {
         let insertion_offset = reference_node.map_or_else(|| child_count(parent), |node| index_of(main_thread, node));
         self.track_insertion_boundary(main_thread, (parent, insertion_offset));
         with_rooted_nodes(main_thread, |main_thread, nodes| {
@@ -277,7 +278,7 @@ impl<'a, 'l> InsertedContent<'a, 'l> {
         });
     }
 
-    fn insert_into_range(&mut self, main_thread: &mut MainThread<'_>, range: NonNull<RangeCell>, fragment: NodeRef) {
+    fn insert_into_range(&mut self, main_thread: &mut MayRunScript<'_>, range: NonNull<RangeCell>, fragment: NodeRef) {
         let (start, _) = boundary_points_of(main_thread, range);
         self.track_insertion_boundary(main_thread, start);
         // NB: Inserting into a collapsed range in an editable text or element node does not throw.
@@ -285,7 +286,7 @@ impl<'a, 'l> InsertedContent<'a, 'l> {
         let _ = history::insert_node_into_range(main_thread, unsafe { range.as_ref() }, fragment);
     }
 
-    fn track_insertion_boundary(&mut self, main_thread: &mut MainThread<'_>, boundary: BoundaryPoint) {
+    fn track_insertion_boundary(&mut self, main_thread: &mut MayRunScript<'_>, boundary: BoundaryPoint) {
         assert!(self.insertion_range.is_none(), "the insertion boundary is tracked once");
         // INTEROP: Completion treats a protected whitespace run before terminal atomic content differently inside a
         //          paragraph than at its boundary. Record that topology before insertion changes the visible positions.
@@ -316,7 +317,7 @@ impl<'a, 'l> InsertedContent<'a, 'l> {
 
     fn track_replacement_boundary(
         &mut self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         boundary: BoundaryPoint,
         topology: ReplacementTopology,
     ) {
@@ -359,7 +360,7 @@ impl<'a, 'l> InsertedContent<'a, 'l> {
         }
     }
 
-    fn begin_completion(&mut self, main_thread: &mut MainThread<'_>, end: BoundaryPoint) {
+    fn begin_completion(&mut self, main_thread: &mut MayRunScript<'_>, end: BoundaryPoint) {
         // INTEROP: Blink and WebKit stop consulting their structural inserted-node tracker once replacement completion
         //          begins. Resolve the semantic start once, then carry both endpoints explicitly through every
         //          mutation.
@@ -368,7 +369,7 @@ impl<'a, 'l> InsertedContent<'a, 'l> {
         self.endpoints().end.set(main_thread, end);
     }
 
-    fn did_move_start_paragraph(&mut self, main_thread: &mut MainThread<'_>, (node, offset): BoundaryPoint) {
+    fn did_move_start_paragraph(&mut self, main_thread: &mut MayRunScript<'_>, (node, offset): BoundaryPoint) {
         self.start_paragraph_was_integrated = true;
         let document = node.document();
         let (canonical_node, canonical_offset) =
@@ -480,7 +481,7 @@ struct ReplacementFragment {
     has_interchange_newline_at_end: bool,
 }
 
-fn remove_formatting_whitespace_between_blocks(main_thread: &mut MainThread<'_>, fragment: NodeRef) {
+fn remove_formatting_whitespace_between_blocks(main_thread: &mut MayRunScript<'_>, fragment: NodeRef) {
     with_rooted_nodes(main_thread, |main_thread, whitespace_nodes| {
         for child in fragment.children() {
             if is_text(child) && data_consists_of(main_thread, child, is_ascii_space) {
@@ -493,7 +494,7 @@ fn remove_formatting_whitespace_between_blocks(main_thread: &mut MainThread<'_>,
     });
 }
 
-fn make_whitespace_round_trippable(main_thread: &mut MainThread<'_>, fragment: NodeRef) {
+fn make_whitespace_round_trippable(main_thread: &mut MayRunScript<'_>, fragment: NodeRef) {
     with_rooted_nodes(main_thread, |main_thread, text_nodes| {
         fragment
             .descendants()
@@ -528,7 +529,7 @@ fn make_whitespace_round_trippable(main_thread: &mut MainThread<'_>, fragment: N
     });
 }
 
-fn unwrap_interchange_whitespace_spans(main_thread: &mut MainThread<'_>, fragment: NodeRef) {
+fn unwrap_interchange_whitespace_spans(main_thread: &mut MayRunScript<'_>, fragment: NodeRef) {
     with_rooted_nodes(main_thread, |main_thread, spans| {
         for current in fragment.descendants() {
             if current.is_element()
@@ -564,7 +565,7 @@ fn has_renderable_descendant(main_thread: &MainThread<'_>, element: NodeRef) -> 
     })
 }
 
-fn remove_empty_inline_staging_wrappers(main_thread: &mut MainThread<'_>, fragment: NodeRef) {
+fn remove_empty_inline_staging_wrappers(main_thread: &mut MayRunScript<'_>, fragment: NodeRef) {
     with_rooted_nodes(main_thread, |main_thread, empty_wrappers| {
         for current in fragment.descendants() {
             if current.is_element()
@@ -589,7 +590,7 @@ fn remove_empty_inline_staging_wrappers(main_thread: &mut MainThread<'_>, fragme
 }
 
 impl ReplacementFragment {
-    fn new(main_thread: &mut MainThread<'_>, fragment: NodeRef) -> Self {
+    fn new(main_thread: &mut MayRunScript<'_>, fragment: NodeRef) -> Self {
         remove_formatting_whitespace_between_blocks(main_thread, fragment);
 
         let has_interchange_newline_at_start = fragment
@@ -638,7 +639,7 @@ impl ReplacementFragment {
 
 // --- Paragraph operations ---
 
-fn boundary_outside_text(main_thread: &mut MainThread<'_>, boundary: BoundaryPoint) -> BoundaryPoint {
+fn boundary_outside_text(main_thread: &mut MayRunScript<'_>, boundary: BoundaryPoint) -> BoundaryPoint {
     let (text, offset) = boundary;
     if !is_text(text) {
         return boundary;
@@ -657,7 +658,7 @@ fn boundary_outside_text(main_thread: &mut MainThread<'_>, boundary: BoundaryPoi
 // Expose a boundary directly in its containing block, cloning inline ancestors so content on either side retains its
 // wrappers. All mutations use editing commands and therefore participate in undo and redo.
 fn split_inline_ancestors_at_boundary(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     boundary: BoundaryPoint,
     containing_block: NodeRef,
 ) -> BoundaryPoint {
@@ -696,7 +697,7 @@ fn split_inline_ancestors_at_boundary(
 
 // Split the containing block at a paragraph position and return the block holding the paragraph suffix.
 fn split_containing_block_at_boundary(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     boundary: BoundaryPoint,
     containing_block: NodeRef,
 ) -> NodeRef {
@@ -718,7 +719,7 @@ struct InlineInsertionBoundary {
 }
 
 fn prepare_inline_insertion_boundary(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     mut boundary: BoundaryPoint,
     containing_block: NodeRef,
 ) -> InlineInsertionBoundary {
@@ -788,7 +789,7 @@ enum ChildRunMaterialization {
 }
 
 fn materialize_legacy_font_run(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     font: NodeRef,
     materialized_color: &Utf16String,
@@ -847,7 +848,7 @@ fn materialize_legacy_font_run(
 
 /// The color with which the color attribute of the font element `font` is materialized as inline style when editing
 /// moves its run, if it has one that does.
-fn materialized_legacy_font_color(main_thread: &mut MainThread<'_>, font: NodeRef) -> Option<Utf16String> {
+fn materialized_legacy_font_color(main_thread: &mut MayRunScript<'_>, font: NodeRef) -> Option<Utf16String> {
     let color = attribute_value(main_thread, font, &ak::fly_string!("color"))?;
     if !font.document().document_core().in_quirks_mode() {
         return Some(color);
@@ -868,7 +869,7 @@ fn materialized_legacy_font_color(main_thread: &mut MainThread<'_>, font: NodeRe
     Some(sink.into_utf16_string())
 }
 
-fn materialize_single_run_legacy_font_style(main_thread: &mut MainThread<'_>, node: NodeRef) {
+fn materialize_single_run_legacy_font_style(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
     let Some(font) = single_legacy_font_run(node) else {
         return;
     };
@@ -887,7 +888,7 @@ fn materialize_single_run_legacy_font_style(main_thread: &mut MainThread<'_>, no
 /// Materializes the single legacy font run of `node`, if it has one, in the color `color`, keeping each child of the
 /// font element a run of its own, for the styled markup serialization of the clipboard.
 pub(crate) fn materialize_single_run_legacy_font_style_in_color(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     color: &Utf16String,
 ) {
@@ -954,7 +955,7 @@ struct ParagraphTransferResult {
 // The returned range is the semantic selection produced by the move: it starts at the destination seam rather than at
 // the first moved leaf, which may be preceded by content in the same text node after completion.
 fn transfer_paragraph_contents(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     source_paragraph: NodeRef,
     destination: BoundaryPoint,
     options: ParagraphTransferOptions,
@@ -1048,7 +1049,7 @@ fn nearest_inclusive_ancestor_with_local_name(node: NodeRef, names: &[&str]) -> 
 }
 
 fn can_merge_paragraphs(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     source: &VisiblePosition,
     destination: &VisiblePosition,
 ) -> bool {
@@ -1095,7 +1096,7 @@ fn can_merge_paragraphs(
 // Decide how an inserted paragraph range joins the surrounding document after insertion. This deliberately consumes
 // rendered positions derived from the mutation-tracked range: wrapper cleanup and list integration may have changed the
 // DOM representation, while the logical first and last inserted paragraphs remain stable.
-fn should_merge_start(main_thread: &mut MainThread<'_>, inserted_content: &InsertedContent<'_, '_>) -> bool {
+fn should_merge_start(main_thread: &mut MayRunScript<'_>, inserted_content: &InsertedContent<'_, '_>) -> bool {
     let start = VisiblePosition::create(main_thread, inserted_content.start_boundary(main_thread));
     let Some(previous) = start.move_by_character(main_thread, SelectionDirection::Backward) else {
         return false;
@@ -1121,7 +1122,7 @@ fn should_merge_start(main_thread: &mut MainThread<'_>, inserted_content: &Inser
     can_merge_paragraphs(main_thread, &start, &previous)
 }
 
-fn should_merge_end(main_thread: &mut MainThread<'_>, inserted_content: &InsertedContent<'_, '_>) -> bool {
+fn should_merge_end(main_thread: &mut MayRunScript<'_>, inserted_content: &InsertedContent<'_, '_>) -> bool {
     let end = VisiblePosition::create(main_thread, inserted_content.end_boundary(main_thread));
     let Some(next) = end.move_by_character(main_thread, SelectionDirection::Forward) else {
         return false;
@@ -1141,7 +1142,7 @@ fn should_merge_end(main_thread: &mut MainThread<'_>, inserted_content: &Inserte
 // the equivalent invariant in one place: every join relocates the final caret before removing either node. The caller
 // remains responsible only for deciding which semantic seam should be coalesced.
 fn merge_left_into_right(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     inserted_content: &InsertedContent<'_, '_>,
     left: NodeRef,
     right: NodeRef,
@@ -1165,7 +1166,7 @@ fn merge_left_into_right(
 }
 
 fn merge_right_into_left(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     inserted_content: &InsertedContent<'_, '_>,
     left: NodeRef,
     right: NodeRef,
@@ -1185,7 +1186,7 @@ fn merge_right_into_left(
 }
 
 fn adjacent_text_character(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text: NodeRef,
     offset: usize,
     forward: bool,
@@ -1230,7 +1231,7 @@ fn adjacent_text_character(
 
 /// Pushes the inserted Text nodes whose data normalizing their protected spaces left all ASCII whitespace to `list`.
 fn normalize_inserted_nbsp(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     inserted_content: &InsertedContent<'_, '_>,
     normalized_whitespace: &mut RootedNodes<'_>,
 ) {
@@ -1272,7 +1273,7 @@ fn normalize_inserted_nbsp(
 }
 
 fn coalesce_normalized_whitespace_in_integrated_end_paragraph(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     inserted_content: &InsertedContent<'_, '_>,
     normalized_whitespace: &RootedNodes<'_>,
 ) {
@@ -1307,7 +1308,7 @@ fn coalesce_normalized_whitespace_in_integrated_end_paragraph(
 }
 
 fn merge_text_nodes_at_start_of_inserted_content(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     inserted_content: &InsertedContent<'_, '_>,
 ) {
     // INTEROP: Blink completes a replacement by choosing the text node at, immediately before, or immediately after
@@ -1369,7 +1370,7 @@ fn merge_text_nodes_at_start_of_inserted_content(
 }
 
 fn merge_text_nodes_at_end_of_inserted_content(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     inserted_content: &InsertedContent<'_, '_>,
 ) {
     let Some(last_text) = connected(inserted_content.text_nodes).last() else {
@@ -1393,7 +1394,7 @@ fn merge_text_nodes_at_end_of_inserted_content(
     merge_right_into_left(main_thread, inserted_content, last_text, next_text);
 }
 
-fn remove_empty_modifiable_containers(main_thread: &mut MainThread<'_>, inserted_content: &InsertedContent<'_, '_>) {
+fn remove_empty_modifiable_containers(main_thread: &mut MayRunScript<'_>, inserted_content: &InsertedContent<'_, '_>) {
     with_rooted_nodes(main_thread, |main_thread, empty_containers| {
         for current in connected(inserted_content.nodes).flat_map(NodeRef::inclusive_descendants) {
             if current.is_element() && current.first_child().is_none() && is_modifiable_element(main_thread, current) {
@@ -1414,7 +1415,7 @@ fn remove_empty_modifiable_containers(main_thread: &mut MainThread<'_>, inserted
 }
 
 fn move_end_past_empty_terminal_container(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     inserted_content: &InsertedContent<'_, '_>,
 ) {
     let caret = inserted_content.endpoints().end.get(main_thread);
@@ -1442,7 +1443,7 @@ fn move_end_past_empty_terminal_container(
 // Finalize the mutation-tracked inserted range after its paragraphs have been integrated. Whitespace normalization and
 // text-node coalescing are deliberately ordered here so every insertion topology repairs the same logical seams.
 fn finalize_inserted_content(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     inserted_content: &mut InsertedContent<'_, '_>,
     end: BoundaryPoint,
 ) -> BoundaryPoint {
@@ -1485,7 +1486,7 @@ fn finalize_inserted_content(
 // declarations to transport rendered appearance between documents, but retaining them after insertion would make the
 // pasted content unnecessarily override its new document.
 fn remove_redundant_styles_from_inserted_content(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     inserted_content: &mut InsertedContent<'_, '_>,
 ) {
     let style = ak::fly_string!("style");
@@ -1545,7 +1546,7 @@ fn are_same_list_type(first: NodeRef, second: NodeRef) -> bool {
 }
 
 fn integrate_first_pasted_list(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     inserted_content: &mut InsertedContent<'_, '_>,
     destination_block: NodeRef,
 ) {
@@ -1598,14 +1599,14 @@ fn is_at_end_of(main_thread: &MainThread<'_>, (node, offset): BoundaryPoint, anc
     true
 }
 
-fn has_mergeable_visible_children(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+fn has_mergeable_visible_children(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     if child_count(node) == 1 && node.first_child().is_some_and(is_br) {
         return false;
     }
     has_visible_children(main_thread, node)
 }
 
-fn restore_trailing_break(main_thread: &mut MainThread<'_>, block: NodeRef, trailing_break: NodeRef) {
+fn restore_trailing_break(main_thread: &mut MayRunScript<'_>, block: NodeRef, trailing_break: NodeRef) {
     if block.last_child() == Some(trailing_break) {
         return;
     }
@@ -1635,7 +1636,7 @@ struct BlockReplacementPlan {
 }
 
 fn make_block_replacement_plan(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     insertion_boundary: BoundaryPoint,
     destination_block: NodeRef,
     inserted_content: &InsertedContent<'_, '_>,
@@ -1673,7 +1674,7 @@ fn make_block_replacement_plan(
 }
 
 fn canonicalize_inserted_content_end(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     boundary: BoundaryPoint,
     fragment: &ReplacementFragment,
     plan: &BlockReplacementPlan,
@@ -1745,7 +1746,7 @@ fn canonicalize_inserted_content_end(
 }
 
 fn replace_selection_with_block_fragment(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     range_start: BoundaryPoint,
     destination_block: NodeRef,
@@ -1866,7 +1867,7 @@ fn replace_selection_with_block_fragment(
         plan.insertion_mode,
         BlockInsertionMode::SplitDestination | BlockInsertionMode::InsertAtInternalParagraphBoundary
     );
-    let can_merge_last_inserted = |main_thread: &mut MainThread<'_>| {
+    let can_merge_last_inserted = |main_thread: &mut MayRunScript<'_>| {
         last_inserted.parent().is_some()
             && can_merge_paragraph_contents(last_inserted)
             && has_mergeable_visible_children(main_thread, last_inserted)
@@ -1987,7 +1988,7 @@ fn replace_selection_with_block_fragment(
 }
 
 fn replace_selection_with_inline_fragment(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     range: NonNull<RangeCell>,
     replacement_fragment: &ReplacementFragment,
@@ -2086,7 +2087,11 @@ fn replace_selection_with_inline_fragment(
 
 /// Replaces the collapsed active range of `document` with the children of `fragment`, as the selection-replacement
 /// command of other browsers does for pastes and insertHTML.
-pub(crate) fn replace_selection_with_fragment(main_thread: &mut MainThread<'_>, document: NodeRef, fragment: NodeRef) {
+pub(crate) fn replace_selection_with_fragment(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    fragment: NodeRef,
+) {
     let Some(range) = active_range(main_thread, document) else {
         return;
     };

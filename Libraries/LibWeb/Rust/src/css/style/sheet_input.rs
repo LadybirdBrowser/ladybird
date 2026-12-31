@@ -36,9 +36,11 @@ use crate::dom::dispatch::document_with_api_base_url;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::fast_hash::{FastMap, FastSet};
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -56,6 +58,7 @@ pub(super) enum MediaEnvironmentReaders {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Has the rules of the user agent sheets prepared beside this thread, where this is the first document to need them.
     fn web_css_prepare_user_agent_rules(document: &NodeCell);
     /// Writes the media features of the window of `document` to `features`, or answers that it has no window.
@@ -154,11 +157,18 @@ pub(super) unsafe fn node(cell: &NodeCell) -> NodeRef {
     NodeRef::from_cell(cell, &unsafe { main_thread() })
 }
 
-pub(crate) fn flush_deferred_style_change_event(document: NodeRef) {
+pub(crate) fn flush_deferred_style_change_event(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     if document.document_core().may_have_deferred_style_change_event() {
-        // SAFETY: The document is only reached on the main thread.
-        super::transaction::flush_deferred(&mut unsafe { main_thread() }, document);
+        super::transaction::flush_deferred(main_thread, document);
     }
+}
+
+/// Has the next style update of `document` take in the style change event that a geometry read deferred, together with the
+/// input that is about to be recorded, which can no longer be told apart from it.
+/// NB: This can be in the middle of a change to a tree, so the event does not run here: a style update can run script.
+///     Code about to make a change runs flush_deferred_style_change_event() first.
+pub(crate) fn join_deferred_style_change_event_to_next_update(document: NodeRef) {
+    document.document_core().set_may_have_deferred_style_change_event(false);
 }
 
 /// Takes in the subtrees that wait to arrive in `document`, their children too.
@@ -168,9 +178,8 @@ pub(crate) fn take_in_pending_style_arrivals(main_thread: &mut MainThread<'_>, d
     arrivals::take_in_pending_style_arrivals(main_thread, host, document, HiddenChildArrivals::TakeIn, read, false);
 }
 
-pub(crate) fn flush_style_engine(document: NodeRef) {
-    // SAFETY: The document is only reached on the main thread.
-    super::transaction::flush(&mut unsafe { main_thread() }, document);
+pub(crate) fn flush_style_engine(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    super::transaction::flush(main_thread, document);
 }
 
 /// Calls `visit` with the media environment of `document`. What `readers` read of the viewport narrows the sizes over
@@ -381,12 +390,12 @@ fn implicit_scope_root(sheet: &NativeStyleSheet) -> u32 {
 }
 
 /// Has the style scope of each owner of `sheet` in `document` publish its cascade layer order.
-fn publish_layer_order_for_sheet(sheet: &NativeStyleSheet, document: NodeRef) {
+fn publish_layer_order_for_sheet(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet, document: NodeRef) {
     let mut index = 0;
     while index < sheet.engine.owners.len() {
         let owner = sheet.engine.owners.get(index);
         if owner.document() == document && super::scope_sheets::may_have_layer_order_with(owner, sheet) {
-            super::scope_sheets::publish_cascade_layer_order(owner, None);
+            super::scope_sheets::publish_cascade_layer_order(main_thread, owner, None);
         }
         index += 1;
     }
@@ -417,6 +426,7 @@ enum MayNameLayers {
 }
 
 fn compile_rules_into(
+    main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
     document: NodeRef,
     sheet_id: u32,
@@ -431,7 +441,7 @@ fn compile_rules_into(
     };
     if needs_scope_root {
         // SAFETY: The document is only reached on the main thread.
-        take_in_pending_style_arrivals(&mut unsafe { main_thread() }, document);
+        take_in_pending_style_arrivals(main_thread, document);
     }
     let compilation = CompilationHost {
         implicit_scope_root: &implicit_scope_root,
@@ -456,7 +466,7 @@ fn compile_rules_into(
         unsafe { style_sheet_compile(sheet, target, environment, compilation, &publication) }
     });
     if may_name_layers == MayNameLayers::Yes {
-        publish_layer_order_for_sheet(sheet, document);
+        publish_layer_order_for_sheet(main_thread, sheet, document);
     }
 }
 
@@ -506,8 +516,30 @@ fn for_each_document_with_engine_copy(sheet: &NativeStyleSheet, mut callback: im
     }
 }
 
-pub(super) fn flush_deferred_style_change_events_for_sheet(sheet: &NativeStyleSheet) {
-    for_each_document_with_engine_copy(sheet, flush_deferred_style_change_event);
+/// Settles a style-change boundary that a geometry read in the document of `node` deferred, before script changes what its
+/// styles come from.
+pub fn flush_deferred_style_change_event_of(cx: impl OnMainThread, node: &NodeCell) {
+    let document = crate::dom::bindings::node(cx, node).document();
+    flush_deferred_style_change_event(&mut MayRunScript::of(cx), document);
+}
+
+/// Settles a style-change boundary deferred by a geometry read in each document whose style `sheet` can change.
+fn flush_deferred_style_change_events_of_owners(main_thread: &mut MayRunScript<'_>, sheet: &NativeStyleSheet) {
+    with_rooted_nodes(main_thread, |main_thread, documents| {
+        for index in 0..sheet.engine.owners.len() {
+            documents.push(sheet.engine.owners.get(index).document());
+        }
+        // NB: A change of a constructed sheet that no document has adopted is recorded for its constructor document.
+        if sheet.constructed()
+            && documents.is_empty()
+            && let Some(document) = sheet.engine.constructor_document()
+        {
+            documents.push(document);
+        }
+        for index in 0..documents.len() {
+            flush_deferred_style_change_event(main_thread, documents.get(index));
+        }
+    });
 }
 
 /// Has the next style update of each document that uses `sheet` take in an edit of its rules.
@@ -586,19 +618,15 @@ pub(super) fn style_resource_base_url(sheet: &NativeStyleSheet, document: Option
         .into()
 }
 
-fn stop_sharing_compiled_style_sheet(main_thread: &mut crate::stage::MainThread<'_>, sheet: &NativeStyleSheet) -> bool {
+fn stop_sharing_compiled_style_sheet(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet) -> bool {
     if !sheet.shares_compiled_style_sheet() {
         return false;
     }
-    flush_deferred_style_change_events_for_sheet(sheet);
-    // The flush stopped sharing the sheet already.
-    if !sheet.shares_compiled_style_sheet() {
-        return true;
-    }
+    for_each_document_with_engine_copy(sheet, join_deferred_style_change_event_to_next_update);
     sheet
         .engine
         .set_flag(SHEET_ENGINE_COMPILED_STYLE_SHEET_IS_UNSHAREABLE, true);
-    crate::dom::rooted_nodes::with_rooted_nodes(main_thread, |_, owners| {
+    with_rooted_nodes(main_thread, |main_thread, owners| {
         let mut tree_scopes = Vec::with_capacity(sheet.engine.owners.len());
         for index in 0..sheet.engine.owners.len() {
             let owner = sheet.engine.owners.get(index);
@@ -613,9 +641,15 @@ fn stop_sharing_compiled_style_sheet(main_thread: &mut crate::stage::MainThread<
         for index in 0..owners.len() {
             let owner = owners.get(index);
             let following = super::scope_sheets::following_sheet(owner, sheet);
-            record_stylesheet_attached(sheet, owner, following.as_deref());
+            record_stylesheet_attached(main_thread, sheet, owner, following.as_deref());
             // NB: The sheet shares no program, so it is no imported sheet: its rules are its own.
-            record_stylesheet_conditions(sheet.compiled_sheet().as_deref(), sheet, owner, sheet.conditions_hold());
+            record_stylesheet_conditions(
+                main_thread,
+                sheet.compiled_sheet().as_deref(),
+                sheet,
+                owner,
+                sheet.conditions_hold(),
+            );
         }
     });
     // The names of anonymous layers come from the identities of their rules, and a function is looked up by the identity
@@ -631,18 +665,22 @@ fn stop_sharing_compiled_style_sheet(main_thread: &mut crate::stage::MainThread<
 
 /// Stops `sheet` sharing a program, which compiles it anew, or else calls `change` with the host of each document whose
 /// engine holds a copy of it and its sheet number there, once the document flushed what it defers.
-fn for_each_engine_copy(sheet: &NativeStyleSheet, mut change: impl FnMut(&DocumentHost, NodeRef, u32)) {
+fn for_each_engine_copy(
+    main_thread: &mut MainThread<'_>,
+    sheet: &NativeStyleSheet,
+    mut change: impl FnMut(&mut MainThread<'_>, &DocumentHost, NodeRef, u32),
+) {
     note_rule_edit(sheet);
     // SAFETY: Sheets are recorded on the main thread.
-    if stop_sharing_compiled_style_sheet(&mut unsafe { main_thread() }, sheet) {
+    if stop_sharing_compiled_style_sheet(main_thread, sheet) {
         return;
     }
     for_each_document_with_engine_copy(sheet, |document| {
-        flush_deferred_style_change_event(document);
+        join_deferred_style_change_event_to_next_update(document);
         let host = host_of(document);
         let sheet_id = sheet_id_for(host, sheet);
         if sheet_id != 0 {
-            change(host, document, sheet_id);
+            change(main_thread, host, document, sheet_id);
         }
     });
 }
@@ -656,12 +694,13 @@ fn another_scope_of_document_owns(sheet: &NativeStyleSheet, document_or_shadow_r
 }
 
 pub(super) fn record_stylesheet_attached(
+    main_thread: &mut MainThread<'_>,
     sheet: &NativeStyleSheet,
     document_or_shadow_root: NodeRef,
     before: Option<&NativeStyleSheet>,
 ) {
     let document = document_or_shadow_root.document();
-    flush_deferred_style_change_event(document);
+    join_deferred_style_change_event_to_next_update(document);
     // The attachment may compile the sheet's rules into a shared snapshot, whose native sheet they then name.
     document.document_core().note_style_sheet_set_change();
     let host = host_of(document);
@@ -713,7 +752,7 @@ pub(super) fn record_stylesheet_attached(
         // NB: Whether the media list of the sheet itself matches is kept once for all documents. So, another document can
         //     have evaluated it last, unless the list is empty, which matches in every document.
         if sheet.media().length() != 0 || !another_scope_of_document_owns(sheet, document_or_shadow_root) {
-            evaluate_media_queries(sheet, document);
+            evaluate_media_queries(main_thread, sheet, document);
         }
         let conditions_hold = sheet.conditions_hold();
         if conditions_hold != conditions_at_attachment || sheet_id == 0 {
@@ -731,7 +770,7 @@ pub(super) fn record_stylesheet_attached(
     // Layer ranks belong to the attachment's tree scope. Publishing them while attaching keeps the first transaction
     // for a new shadow tree from matching with the document scope's order. The rule-cache build is too late: it can
     // happen while consuming that transaction's answers.
-    super::scope_sheets::publish_cascade_layer_order(document_or_shadow_root, Some(sheet));
+    super::scope_sheets::publish_cascade_layer_order(main_thread, document_or_shadow_root, Some(sheet));
 
     // A sheet arrives with a condition state, and that state is otherwise only published when it moves. A constructed
     // sheet is built disabled or given media before anything adopts it, with no scope to publish either to, so an
@@ -744,7 +783,15 @@ pub(super) fn record_stylesheet_attached(
     }
     // NB: The rules of a sheet that shares its program were compiled as it began to share it.
     if !sheet.shares_compiled_style_sheet() {
-        compile_rules_into(host, document, sheet_id, sheet, Compilation::Sheet, MayNameLayers::Yes);
+        compile_rules_into(
+            main_thread,
+            host,
+            document,
+            sheet_id,
+            sheet,
+            Compilation::Sheet,
+            MayNameLayers::Yes,
+        );
     }
 
     // OPTIMIZATION: Until a document's first style update, the render owner has nothing else to do for it, so it takes
@@ -759,23 +806,36 @@ pub(super) fn record_stylesheet_attached(
 /// Attaches `sheet`, the dynamic view transition sheet of `document`, in the user agent origin after every other sheet.
 /// Unlike the user agent sheets, which the process keeps, it is the document's own and changes: its rules are compiled
 /// for the document, and a change to them is recorded as for an author sheet.
-pub(super) fn record_view_transition_sheet_attached(sheet: &NativeStyleSheet, document: NodeRef) {
-    flush_deferred_style_change_event(document);
+pub(super) fn record_view_transition_sheet_attached(
+    main_thread: &mut MainThread<'_>,
+    sheet: &NativeStyleSheet,
+    document: NodeRef,
+) {
+    join_deferred_style_change_event_to_next_update(document);
     document.document_core().note_style_sheet_set_change();
     let host = host_of(document);
     publish_document_kind(host, document);
     let sheet_id = super::rule_writes::add_sheet(host, CascadeOrigin::UserAgent);
     set_sheet_id_for(host, sheet, sheet_id);
     attach_sheet(host, sheet_id, TreeScopeID::DOCUMENT, 0);
-    compile_rules_into(host, document, sheet_id, sheet, Compilation::Sheet, MayNameLayers::No);
+    compile_rules_into(
+        main_thread,
+        host,
+        document,
+        sheet_id,
+        sheet,
+        Compilation::Sheet,
+        MayNameLayers::No,
+    );
 }
 
 pub(super) fn record_stylesheet_rule_conditions(
+    _main_thread: &mut MainThread<'_>,
     engine_sheet: &NativeStyleSheet,
     document: NodeRef,
     gates_non_author_sheet: bool,
 ) {
-    flush_deferred_style_change_event(document);
+    join_deferred_style_change_event_to_next_update(document);
     let host = host_of(document);
     // Imported rules inherit the conditions of every enclosing import. Starting at an imported sheet would lose those
     // gates and could re-enable rules beneath a non-matching import.
@@ -785,19 +845,20 @@ pub(super) fn record_stylesheet_rule_conditions(
 }
 
 fn record_stylesheet_conditions(
+    main_thread: &mut MainThread<'_>,
     engine_sheet: Option<&NativeStyleSheet>,
     sheet: &NativeStyleSheet,
     document_or_shadow_root: NodeRef,
     conditions_hold: bool,
 ) {
     let document = document_or_shadow_root.document();
-    flush_deferred_style_change_event(document);
+    join_deferred_style_change_event_to_next_update(document);
     let Some(engine_sheet) = engine_sheet else {
         return;
     };
     // An imported sheet gates only its own rules, not the entire enclosing engine sheet.
     if !std::ptr::eq(engine_sheet, sheet) {
-        record_stylesheet_rule_conditions(engine_sheet, document, false);
+        record_stylesheet_rule_conditions(main_thread, engine_sheet, document, false);
         return;
     }
     let host = host_of(document);
@@ -815,7 +876,7 @@ fn record_stylesheet_conditions(
 }
 
 /// Adds `owner`, a document or shadow root, to the owners of `sheet` and of the sheets it imports.
-pub(super) fn add_owner(sheet: &NativeStyleSheet, owner: NodeRef) {
+pub(super) fn add_owner(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet, owner: NodeRef) {
     // NB: Only a document that becomes an owner asks whether one was, so a sheet's thousandth shadow root does not
     //     walk the owners before it.
     let had_document_owner = owner.is_document() && sheet.has_document_owner();
@@ -829,20 +890,20 @@ pub(super) fn add_owner(sheet: &NativeStyleSheet, owner: NodeRef) {
     // CSS-connected font activation until the sheet actually becomes enabled.
     if !sheet.flag(NativeStyleSheetFlag::Disabled) {
         if sheet.engine.owners.len() == 1 {
-            evaluate_media_queries(sheet, document);
+            evaluate_media_queries(main_thread, sheet, document);
         }
         let change = if owner.is_document() && !had_document_owner {
             FfiSheetFontsChange::OwnerAddedLoadingFonts
         } else {
             FfiSheetFontsChange::OwnersChanged
         };
-        sheet_fonts(sheet, Some(document), change);
+        sheet_fonts(main_thread, sheet, Some(document), change);
     }
-    sheet.for_each_loaded_import(|imported| add_owner(imported, owner));
+    sheet.for_each_loaded_import(|imported| add_owner(main_thread, imported, owner));
 }
 
 /// Removes `owner` from the owners of `sheet` and of the sheets it imports.
-pub(super) fn remove_owner(sheet: &NativeStyleSheet, owner: NodeRef) {
+pub(super) fn remove_owner(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet, owner: NodeRef) {
     let is_removing_last_document_owner = owner.is_document()
         && sheet.position_of_owner(owner).is_some()
         && !(0..sheet.engine.owners.len()).any(|index| {
@@ -859,17 +920,17 @@ pub(super) fn remove_owner(sheet: &NativeStyleSheet, owner: NodeRef) {
         } else {
             FfiSheetFontsChange::OwnersChanged
         };
-        sheet_fonts(sheet, Some(document), change);
+        sheet_fonts(main_thread, sheet, Some(document), change);
     }
     sheet.remove_owner(owner);
     document.document_core().note_style_sheet_set_change();
-    sheet.for_each_loaded_import(|imported| remove_owner(imported, owner));
+    sheet.for_each_loaded_import(|imported| remove_owner(main_thread, imported, owner));
 }
 
 /// Called once `sheet` has left the sheet list of `node`, a document or a shadow root.
-pub(crate) fn record_stylesheet_detached(sheet: &NativeStyleSheet, node: NodeRef) {
+pub(crate) fn record_stylesheet_detached(_main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet, node: NodeRef) {
     let document = node.document();
-    flush_deferred_style_change_event(document);
+    join_deferred_style_change_event_to_next_update(document);
     document.document_core().note_style_sheet_set_change();
     let host = host_of(document);
     let sheet_id = sheet_id_for(host, sheet);
@@ -896,28 +957,38 @@ pub(crate) fn record_stylesheet_detached(sheet: &NativeStyleSheet, node: NodeRef
     }
 }
 
-pub(super) fn record_stylesheet_conditions_in_scope(sheet: &NativeStyleSheet, node: NodeRef) {
-    flush_deferred_style_change_event(node.document());
-    record_stylesheet_conditions(sheet.compiled_sheet().as_deref(), sheet, node, sheet.conditions_hold());
+pub(super) fn record_stylesheet_conditions_in_scope(
+    main_thread: &mut MainThread<'_>,
+    sheet: &NativeStyleSheet,
+    node: NodeRef,
+) {
+    join_deferred_style_change_event_to_next_update(node.document());
+    record_stylesheet_conditions(
+        main_thread,
+        sheet.compiled_sheet().as_deref(),
+        sheet,
+        node,
+        sheet.conditions_hold(),
+    );
 }
 
 // A sheet whose conditions stopped holding contributes nothing, so its declarations have to be taken back wherever they
 // were winning, and given back when they hold again.
-pub(super) fn record_conditions_for_owners(sheet: &NativeStyleSheet) {
+pub(super) fn record_conditions_for_owners(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet) {
     if let Some(document) = sheet.owning_document() {
-        flush_deferred_style_change_event(document);
+        join_deferred_style_change_event_to_next_update(document);
     }
     let engine_sheet = sheet.compiled_sheet();
     let conditions_hold = sheet.conditions_hold();
     // SAFETY: Sheets are recorded on the main thread.
-    crate::dom::rooted_nodes::with_rooted_nodes(&mut unsafe { main_thread() }, |_, owners| {
+    with_rooted_nodes(main_thread, |main_thread, owners| {
         for index in 0..sheet.engine.owners.len() {
             owners.push(sheet.engine.owners.get(index));
         }
         for index in 0..owners.len() {
             let owner = owners.get(index);
             if sheet.position_of_owner(owner).is_some() {
-                record_stylesheet_conditions(engine_sheet.as_deref(), sheet, owner, conditions_hold);
+                record_stylesheet_conditions(main_thread, engine_sheet.as_deref(), sheet, owner, conditions_hold);
             }
         }
     });
@@ -925,9 +996,13 @@ pub(super) fn record_conditions_for_owners(sheet: &NativeStyleSheet) {
 
 /// Evaluates the media queries of `sheet` and of the sheets it imports in `document`, and answers how what they hold
 /// changed.
-pub(crate) fn evaluate_media_queries(sheet: &NativeStyleSheet, document: NodeRef) -> NativeStyleSheetMediaEvaluation {
+pub(crate) fn evaluate_media_queries(
+    main_thread: &mut MainThread<'_>,
+    sheet: &NativeStyleSheet,
+    document: NodeRef,
+) -> NativeStyleSheetMediaEvaluation {
     let sheet = &*sheet.retained();
-    flush_deferred_style_change_event(document);
+    join_deferred_style_change_event_to_next_update(document);
     let host = host_of(document);
     if sheet.match_without_media_queries(&host.sheet_inputs().media_states_token) {
         return NativeStyleSheetMediaEvaluation::default();
@@ -943,20 +1018,21 @@ pub(crate) fn evaluate_media_queries(sheet: &NativeStyleSheet, document: NodeRef
     });
     crate::css::style_sheet::write_rule_conditions(host, conditions);
     if result.sheet_changed {
-        record_conditions_for_owners(sheet);
+        record_conditions_for_owners(main_thread, sheet);
     }
     if result.any_changed {
         sheet.engine.drop_rule_cache();
         if sheet.parent().is_some()
             && let Some(engine_sheet) = sheet.compiled_sheet()
         {
-            record_stylesheet_rule_conditions(&engine_sheet, document, false);
+            record_stylesheet_rule_conditions(main_thread, &engine_sheet, document, false);
         }
     }
     result
 }
 
 /// Has the font computer of a document, or of the document that owns a sheet where none, take in a change of the sheet.
+/// It runs no script, and updates no style or layout.
 pub type SheetFontsChangeHandler = fn(Option<&NativeStyleSheet>, Option<&NodeCell>, FfiSheetFontsChange);
 
 static SHEET_FONTS_CHANGE_HANDLER: OnceLock<SheetFontsChangeHandler> = OnceLock::new();
@@ -967,39 +1043,60 @@ pub fn install_sheet_fonts_change_handler(handler: SheetFontsChangeHandler) {
     let _ = SHEET_FONTS_CHANGE_HANDLER.set(handler);
 }
 
-fn change_sheet_fonts(sheet: Option<&NativeStyleSheet>, document: Option<&NodeCell>, change: FfiSheetFontsChange) {
+fn change_sheet_fonts(
+    _: &mut MainThread<'_>,
+    sheet: Option<&NativeStyleSheet>,
+    document: Option<&NodeCell>,
+    change: FfiSheetFontsChange,
+) {
     if let Some(handler) = SHEET_FONTS_CHANGE_HANDLER.get() {
         handler(sheet, document, change);
     }
 }
 
-pub(super) fn sheet_fonts(sheet: &NativeStyleSheet, document: Option<NodeRef>, change: FfiSheetFontsChange) {
-    change_sheet_fonts(Some(sheet), document.as_ref().map(NodeRef::cell), change);
+pub(super) fn sheet_fonts(
+    main_thread: &mut MainThread<'_>,
+    sheet: &NativeStyleSheet,
+    document: Option<NodeRef>,
+    change: FfiSheetFontsChange,
+) {
+    change_sheet_fonts(main_thread, Some(sheet), document.as_ref().map(NodeRef::cell), change);
 }
 
-pub(super) fn sheet_fonts_of_document(document: NodeRef, change: FfiSheetFontsChange) {
-    change_sheet_fonts(None, Some(document.cell()), change);
+pub(super) fn sheet_fonts_of_document(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    change: FfiSheetFontsChange,
+) {
+    change_sheet_fonts(main_thread, None, Some(document.cell()), change);
 }
 
 /// Has the owners of `sheet` take in what it now says, as its media or its rules changed.
-pub(crate) fn invalidate_owners(sheet: &NativeStyleSheet) {
+pub(crate) fn invalidate_owners(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet) {
     let sheet = &*sheet.retained();
     let previously_matched = sheet.media_state();
     sheet.reset_media_state();
     sheet.engine.drop_rule_cache();
     // The media list may have changed, so its state is evaluated anew before the sheet reports what it now says.
     if let Some(document) = sheet.owning_document() {
-        evaluate_media_queries(sheet, document);
+        evaluate_media_queries(main_thread, sheet, document);
         if previously_matched != NativeStyleSheetMediaState::Unevaluated && previously_matched != sheet.media_state() {
-            sheet_fonts(sheet, None, FfiSheetFontsChange::MediaQueries);
-            record_conditions_for_owners(sheet);
+            sheet_fonts(main_thread, sheet, None, FfiSheetFontsChange::MediaQueries);
+            record_conditions_for_owners(main_thread, sheet);
         }
     }
     super::scope_sheets::invalidate_rule_caches_of_owners(sheet);
 }
 
 /// Sets the disabled flag of `sheet`.
-pub fn set_disabled(_: impl OnMainThread, sheet: &NativeStyleSheet, disabled: bool) {
+pub fn set_disabled(cx: impl OnMainThread, sheet: &NativeStyleSheet, disabled: bool) {
+    let main_thread = &mut MayRunScript::of(cx);
+    flush_deferred_style_change_events_of_owners(main_thread, sheet);
+    change_disabled_flag(main_thread, sheet, disabled);
+}
+
+/// Sets the disabled flag of `sheet`, where a style-change boundary deferred by a geometry read is settled already.
+pub(crate) fn change_disabled_flag(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet, disabled: bool) {
     if sheet.flag(NativeStyleSheetFlag::Disabled) == disabled {
         return;
     }
@@ -1008,19 +1105,25 @@ pub fn set_disabled(_: impl OnMainThread, sheet: &NativeStyleSheet, disabled: bo
     sheet.reset_media_state();
     sheet.set_flag(NativeStyleSheetFlag::Disabled, disabled);
     if !disabled && let Some(document) = document {
-        evaluate_media_queries(sheet, document);
+        evaluate_media_queries(main_thread, sheet, document);
     }
-    record_conditions_for_owners(sheet);
+    record_conditions_for_owners(main_thread, sheet);
     let change = if disabled {
         FfiSheetFontsChange::Disabled
     } else {
         FfiSheetFontsChange::Enabled
     };
-    sheet_fonts(sheet, document, change);
-    invalidate_owners(sheet);
+    sheet_fonts(main_thread, sheet, document, change);
+    invalidate_owners(main_thread, sheet);
 }
 
-fn record_rule_inserted(sheet: &NativeStyleSheet, rule: &NativeRule, index: usize, may_name_layers: MayNameLayers) {
+fn record_rule_inserted(
+    main_thread: &mut MainThread<'_>,
+    sheet: &NativeStyleSheet,
+    rule: &NativeRule,
+    index: usize,
+    may_name_layers: MayNameLayers,
+) {
     let Some(root) = sheet.compiled_sheet() else {
         return;
     };
@@ -1028,11 +1131,12 @@ fn record_rule_inserted(sheet: &NativeStyleSheet, rule: &NativeRule, index: usiz
         return;
     };
     let changes_environment = RuleRef::Materialized(rule).change_needs_style_environment_bump();
-    for_each_engine_copy(&root, |host, document, sheet_id| {
+    for_each_engine_copy(main_thread, &root, |main_thread, host, document, sheet_id| {
         if changes_environment {
             document.document_core().bump_style_environment_version();
         }
         compile_rules_into(
+            main_thread,
             host,
             document,
             sheet_id,
@@ -1046,20 +1150,19 @@ fn record_rule_inserted(sheet: &NativeStyleSheet, rule: &NativeRule, index: usiz
 // A rule left `sheet_it_left`, which detached `detached_import` as it did. Retire the identities it compiled into, so
 // nothing it decided keeps deciding.
 fn record_rule_removed(
+    main_thread: &mut MainThread<'_>,
     sheet_it_left: &NativeStyleSheet,
     rule: &NativeRule,
     detached_import: Option<&NativeStyleSheet>,
     may_name_layers: MayNameLayers,
 ) {
     let compiled_sheet = sheet_it_left.compiled_sheet();
-    // SAFETY: Sheets are recorded on the main thread.
-    let mut main_thread = unsafe { main_thread() };
     note_rule_edit(sheet_it_left);
-    if stop_sharing_compiled_style_sheet(&mut main_thread, sheet_it_left) {
+    if stop_sharing_compiled_style_sheet(main_thread, sheet_it_left) {
         return;
     }
     for_each_document_with_engine_copy(sheet_it_left, |document| {
-        flush_deferred_style_change_event(document);
+        join_deferred_style_change_event_to_next_update(document);
         let host = host_of(document);
         let sheet_id = compiled_sheet
             .as_ref()
@@ -1085,26 +1188,29 @@ fn record_rule_removed(
             && layers_changed
             && let Some(root) = &compiled_sheet
         {
-            publish_layer_order_for_sheet(root, document);
+            publish_layer_order_for_sheet(main_thread, root, document);
         }
     });
 }
 
 /// `rule`, a style rule of `sheet`, kept its place and its declarations, and changed what it selects.
-pub fn style_rule_selector_changed(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
+pub fn style_rule_selector_changed(cx: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
+    let main_thread = &mut MayRunScript::of(cx);
+    flush_deferred_style_change_events_of_owners(main_thread, sheet);
     let sheet = &*sheet.retained();
-    record_rule_selector_changed(sheet, rule);
-    invalidate_owners(sheet);
+    record_rule_selector_changed(main_thread, sheet, rule);
+    invalidate_owners(main_thread, sheet);
 }
 
-fn record_rule_selector_changed(sheet: &NativeStyleSheet, rule: &NativeRule) {
+fn record_rule_selector_changed(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet, rule: &NativeRule) {
     let Some(sheet) = sheet.compiled_sheet() else {
         return;
     };
     let sheet = &*sheet;
     let identity = RuleRef::Materialized(rule).identity();
-    for_each_engine_copy(sheet, |host, document, sheet_id| {
+    for_each_engine_copy(main_thread, sheet, |main_thread, host, document, sheet_id| {
         compile_rules_into(
+            main_thread,
             host,
             document,
             sheet_id,
@@ -1116,19 +1222,17 @@ fn record_rule_selector_changed(sheet: &NativeStyleSheet, rule: &NativeRule) {
 }
 
 // A rule of `sheet` kept its place and its selector, and changed what it declares.
-fn record_rule_declarations_changed(sheet: &NativeStyleSheet, rule: &NativeRule) {
-    // SAFETY: Sheets are recorded on the main thread.
-    let mut main_thread = unsafe { main_thread() };
+fn record_rule_declarations_changed(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet, rule: &NativeRule) {
     let Some(sheet) = sheet.compiled_sheet() else {
         return;
     };
     let sheet = &*sheet;
     note_rule_edit(sheet);
-    if stop_sharing_compiled_style_sheet(&mut main_thread, sheet) {
+    if stop_sharing_compiled_style_sheet(main_thread, sheet) {
         return;
     }
     for_each_document_with_engine_copy(sheet, |document| {
-        flush_deferred_style_change_event(document);
+        join_deferred_style_change_event_to_next_update(document);
         let rule_ref = RuleRef::Materialized(rule);
         let changes_environment =
             rule_ref.rule_type() != NativeRuleType::Keyframe && rule_ref.change_needs_style_environment_bump();
@@ -1153,17 +1257,21 @@ pub fn rule_removed(
     rule: &NativeRule,
     detached_import: Option<&NativeStyleSheet>,
 ) {
+    let main_thread = &mut MayRunScript::of(cx);
+    flush_deferred_style_change_events_of_owners(main_thread, sheet);
     let sheet = &*sheet.retained();
     if rule.rule_type == NativeRuleType::Import {
-        sheet_imports::remove_import(&mut MainThread::of(cx), sheet, rule);
+        sheet_imports::remove_import(main_thread, sheet, rule);
     }
-    rule_edited(sheet, None, index, rule, false, detached_import);
+    rule_edited(main_thread, sheet, None, index, rule, false, detached_import);
 }
 
 /// What `rule`, a rule of `sheet`, declares changed.
-pub fn rule_declarations_changed(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
+pub fn rule_declarations_changed(cx: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
+    let main_thread = &mut MayRunScript::of(cx);
+    flush_deferred_style_change_events_of_owners(main_thread, sheet);
     let sheet = &*sheet.retained();
-    record_rule_declarations_changed(sheet, rule);
+    record_rule_declarations_changed(main_thread, sheet, rule);
     // What a style rule's declarations say is published for the rule itself, so the scope's rule cache is still good:
     // the rules it holds have not moved. Any other rule kind can change what the cascade builds from, and the sheet has
     // to say so.
@@ -1171,36 +1279,44 @@ pub fn rule_declarations_changed(_: impl OnMainThread, sheet: &NativeStyleSheet,
     if matches!(rule_type, NativeRuleType::Style | NativeRuleType::NestedDeclarations) {
         return;
     }
-    invalidate_owners(sheet);
+    invalidate_owners(main_thread, sheet);
     if rule_type == NativeRuleType::FontFace {
-        sheet_fonts(sheet, None, FfiSheetFontsChange::Rules);
+        sheet_fonts(main_thread, sheet, None, FfiSheetFontsChange::Rules);
     }
 }
 
 /// The rules of `sheet` were replaced, by `replace()` or `replaceSync()`.
-pub fn rules_replaced(_: impl OnMainThread, sheet: &NativeStyleSheet) {
+pub fn rules_replaced(cx: impl OnMainThread, sheet: &NativeStyleSheet) {
+    let main_thread = &mut MayRunScript::of(cx);
+    flush_deferred_style_change_events_of_owners(main_thread, sheet);
     let sheet = &*sheet.retained();
-    record_rules_replaced(sheet);
-    invalidate_owners(sheet);
-    sheet_fonts(sheet, None, FfiSheetFontsChange::Rules);
+    record_rules_replaced(main_thread, sheet);
+    invalidate_owners(main_thread, sheet);
+    sheet_fonts(main_thread, sheet, None, FfiSheetFontsChange::Rules);
 }
 
 /// The media list of `sheet`, or of one of its rules when `rule_media` says so, changed.
-pub fn media_changed(_: impl OnMainThread, sheet: &NativeStyleSheet, rule_media: bool) {
+pub fn media_changed(cx: impl OnMainThread, sheet: &NativeStyleSheet, rule_media: bool) {
+    let main_thread = &mut MayRunScript::of(cx);
+    flush_deferred_style_change_events_of_owners(main_thread, sheet);
+    take_in_changed_media(main_thread, sheet, rule_media);
+}
+
+/// As [`media_changed`], where a style-change boundary deferred by a geometry read is settled already.
+pub(crate) fn take_in_changed_media(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet, rule_media: bool) {
     let sheet = &*sheet.retained();
     if rule_media {
-        // SAFETY: The bindings run on the main thread.
-        stop_sharing_compiled_style_sheet(&mut unsafe { main_thread() }, sheet);
+        stop_sharing_compiled_style_sheet(main_thread, sheet);
     }
-    invalidate_owners(sheet);
-    sheet_fonts(sheet, None, FfiSheetFontsChange::Rules);
+    invalidate_owners(main_thread, sheet);
+    sheet_fonts(main_thread, sheet, None, FfiSheetFontsChange::Rules);
     // Which of the sheet's rules are gated is published from here rather than from the transition
     // `evaluate_media_queries` reports, because a list that has just been reparsed has evaluated nothing: a freshly
     // parsed query reads as not matching, so turning a condition off looks like no change at all. Saying the state
     // outright leaves it to the engine to reject what did not move, which it does.
     if let Some(engine_sheet) = sheet.compiled_sheet() {
         for_each_document_with_engine_copy(&engine_sheet, |document| {
-            record_stylesheet_rule_conditions(&engine_sheet, document, false);
+            record_stylesheet_rule_conditions(main_thread, &engine_sheet, document, false);
         });
     }
 }
@@ -1263,13 +1379,13 @@ fn mentions_dark_scheme(
             .is_break()
 }
 
-fn evaluate_inserted_media(sheet: &NativeStyleSheet, rule: RuleRef<'_>) {
+fn evaluate_inserted_media(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet, rule: RuleRef<'_>) {
     for_each_document_with_engine_copy(sheet, |document| {
         if sheet.media_state() == NativeStyleSheetMediaState::Unevaluated
             && !sheet.flag(NativeStyleSheetFlag::Disabled)
             && !sheet.engine.owners.is_empty()
         {
-            evaluate_media_queries(sheet, document);
+            evaluate_media_queries(main_thread, sheet, document);
         }
         let host = host_of(document);
         with_media_environment(document, MediaEnvironmentReaders::MediaRules, &mut |environment| {
@@ -1285,6 +1401,7 @@ fn evaluate_inserted_media(sheet: &NativeStyleSheet, rule: RuleRef<'_>) {
 }
 
 fn rule_edited(
+    main_thread: &mut MainThread<'_>,
     sheet: &NativeStyleSheet,
     parent: Option<&NativeRule>,
     index: usize,
@@ -1309,7 +1426,7 @@ fn rule_edited(
     }
     if dependencies.media {
         if inserted {
-            evaluate_inserted_media(sheet, view);
+            evaluate_inserted_media(main_thread, sheet, view);
         } else {
             let mut owner = Some(sheet.retained());
             while let Some(current) = owner {
@@ -1335,12 +1452,12 @@ fn rule_edited(
     // SAFETY: A rule that contains a rule is live while it does.
     if let Some(function) = parent.and_then(|parent| unsafe { crate::css::rule::containing_function(parent).as_ref() })
     {
-        record_rule_declarations_changed(sheet, function);
+        record_rule_declarations_changed(main_thread, sheet, function);
         dependencies.cache = true;
     } else if inserted {
-        record_rule_inserted(sheet, rule, index, layers);
+        record_rule_inserted(main_thread, sheet, rule, index, layers);
     } else {
-        record_rule_removed(sheet, rule, detached_import, layers);
+        record_rule_removed(main_thread, sheet, rule, detached_import, layers);
     }
     if dependencies.cache || dependencies.layers || parent.is_some_and(in_starting_style) {
         let mut owner = Some(sheet.retained());
@@ -1351,7 +1468,7 @@ fn rule_edited(
         super::scope_sheets::invalidate_rule_caches_of_owners_after_edit(sheet, dependencies.counter_styles);
     }
     if dependencies.fonts || dependencies.layers {
-        sheet_fonts(sheet, None, FfiSheetFontsChange::Rules);
+        sheet_fonts(main_thread, sheet, None, FfiSheetFontsChange::Rules);
     }
 }
 
@@ -1360,70 +1477,90 @@ fn in_starting_style(rule: &NativeRule) -> bool {
 }
 
 pub fn rule_inserted(cx: impl OnMainThread, sheet: &NativeStyleSheet, index: usize, rule: &Rc<NativeRule>) {
+    let main_thread = &mut MayRunScript::of(cx);
+    flush_deferred_style_change_events_of_owners(main_thread, sheet);
     let sheet = &*sheet.retained();
     let import = (rule.rule_type == NativeRuleType::Import).then(|| sheet_imports::collect_import(sheet, rule.clone()));
-    rule_edited(sheet, None, index, rule, true, None);
+    rule_edited(main_thread, sheet, None, index, rule, true, None);
     if let Some(import) = import {
-        import.fetch(&mut MainThread::of(cx));
+        import.fetch(main_thread);
     }
 }
 
-pub(super) fn import_loaded(sheet: &NativeStyleSheet, rule: &NativeRule) {
+pub(super) fn import_loaded(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet, rule: &NativeRule) {
     if let Some(index) = sheet.rules().position_of(rule.identity) {
-        evaluate_inserted_media(sheet, RuleRef::Materialized(rule));
-        record_rule_inserted(sheet, rule, index, MayNameLayers::Yes);
+        evaluate_inserted_media(main_thread, sheet, RuleRef::Materialized(rule));
+        record_rule_inserted(main_thread, sheet, rule, index, MayNameLayers::Yes);
     }
 }
 
 /// `inserted` arrived in, or `removed` left, the child rules of `parent`, a rule of `sheet`.
 pub fn nested_rules_changed(
-    _: impl OnMainThread,
+    cx: impl OnMainThread,
     sheet: &NativeStyleSheet,
     parent: &NativeRule,
     index: usize,
     inserted: Option<&NativeRule>,
     removed: Option<&NativeRule>,
 ) {
+    let main_thread = &mut MayRunScript::of(cx);
+    flush_deferred_style_change_events_of_owners(main_thread, sheet);
     let sheet = &*sheet.retained();
     if let Some(rule) = inserted.or(removed) {
-        rule_edited(sheet, Some(parent), index, rule, inserted.is_some(), None);
+        rule_edited(main_thread, sheet, Some(parent), index, rule, inserted.is_some(), None);
     }
 }
 
 /// The keyframes of `rule`, a keyframes rule of `sheet`, changed.
-pub fn keyframes_rule_changed(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
-    record_rule_declarations_changed(sheet, rule);
-    invalidate_owners(sheet);
+pub fn keyframes_rule_changed(cx: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
+    let main_thread = &mut MayRunScript::of(cx);
+    flush_deferred_style_change_events_of_owners(main_thread, sheet);
+    record_rule_declarations_changed(main_thread, sheet, rule);
+    invalidate_owners(main_thread, sheet);
 }
 
 /// `rule`, a keyframes rule of `sheet`, is about to change its name, after which [`keyframes_rule_renamed`] follows.
-pub fn keyframes_rule_will_rename(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
+pub fn keyframes_rule_will_rename(cx: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
+    let main_thread = &mut MayRunScript::of(cx);
+    flush_deferred_style_change_events_of_owners(main_thread, sheet);
     if let Some(sheet) = sheet.compiled_sheet() {
-        record_rule_removed(&sheet, rule, None, MayNameLayers::No);
+        record_rule_removed(main_thread, &sheet, rule, None, MayNameLayers::No);
     }
 }
 
-pub fn keyframes_rule_renamed(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
+pub fn keyframes_rule_renamed(cx: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
+    let main_thread = &mut MayRunScript::of(cx);
+    flush_deferred_style_change_events_of_owners(main_thread, sheet);
     let parent = rule.parent();
     let list = parent
         .as_ref()
         .map_or_else(|| sheet.rules(), |parent| parent.children.get().unwrap().as_ref());
     if let Some(index) = list.position_of(rule.identity) {
-        record_rule_inserted(sheet, rule, index, MayNameLayers::No);
+        record_rule_inserted(main_thread, sheet, rule, index, MayNameLayers::No);
     }
-    invalidate_owners(sheet);
+    invalidate_owners(main_thread, sheet);
 }
 
 /// A descriptor of `rule`, a counter style rule of `sheet`, changed.
-pub fn counter_style_rule_changed(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
+pub fn counter_style_rule_changed(cx: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
+    let main_thread = &mut MayRunScript::of(cx);
+    flush_deferred_style_change_events_of_owners(main_thread, sheet);
     invalidate_counter_style_caches(sheet, None);
-    record_rule_declarations_changed(sheet, rule);
+    record_rule_declarations_changed(main_thread, sheet, rule);
 }
 
-pub(super) fn record_rules_replaced(sheet: &NativeStyleSheet) {
-    for_each_engine_copy(sheet, |host, document, sheet_id| {
+pub(super) fn record_rules_replaced(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet) {
+    for_each_engine_copy(main_thread, sheet, |main_thread, host, document, sheet_id| {
         super::rule_writes::begin_sheet_rules_replacement(host, sheet_id);
-        compile_rules_into(host, document, sheet_id, sheet, Compilation::Sheet, MayNameLayers::Yes);
+        compile_rules_into(
+            main_thread,
+            host,
+            document,
+            sheet_id,
+            sheet,
+            Compilation::Sheet,
+            MayNameLayers::Yes,
+        );
         let declaration_block = host.next_declaration_block_version();
         if let Some(sheet) = sheet_number(sheet_id) {
             queue_style_change(
@@ -1439,9 +1576,12 @@ pub(super) fn record_rules_replaced(sheet: &NativeStyleSheet) {
 
 /// Settles a style-change boundary deferred by a geometry read in each document whose engine holds a copy of the rules of
 /// `sheet`, before a rule of it changes its declaration block.
-pub fn flush_deferred_style_change_events(_: impl OnMainThread, sheet: &NativeStyleSheet) {
+pub fn flush_deferred_style_change_events(cx: impl OnMainThread, sheet: &NativeStyleSheet) {
+    let main_thread = &mut MayRunScript::of(cx);
     if let Some(sheet) = sheet.compiled_sheet() {
-        flush_deferred_style_change_events_for_sheet(&sheet);
+        for_each_document_with_engine_copy(&sheet, |document| {
+            flush_deferred_style_change_event(main_thread, document);
+        });
     }
 }
 
@@ -1459,6 +1599,7 @@ pub fn flush_deferred_style_change_events(_: impl OnMainThread, sheet: &NativeSt
 // These origins cascade before every author sheet, so each is inserted ahead of the first one rather than appended.
 // Inserting each new sheet before that same successor keeps them in the order they were collected.
 pub(super) fn attach_non_author_sheet(
+    main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
     document: NodeRef,
     sheet: &NativeStyleSheet,
@@ -1478,7 +1619,15 @@ pub(super) fn attach_non_author_sheet(
     }
     let sheet_id = super::rule_writes::add_sheet(host, origin);
     attach_sheet(host, sheet_id, TreeScopeID::DOCUMENT, successor);
-    compile_rules_into(host, document, sheet_id, sheet, Compilation::Sheet, MayNameLayers::Yes);
+    compile_rules_into(
+        main_thread,
+        host,
+        document,
+        sheet_id,
+        sheet,
+        Compilation::Sheet,
+        MayNameLayers::Yes,
+    );
     sheet_id
 }
 

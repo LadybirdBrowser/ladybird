@@ -14,6 +14,7 @@ struct ResolvedParagraph {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn unicode_bidi_find_paragraph_separator(text: *const u16, length: usize) -> usize;
     fn unicode_bidi_resolve_paragraph(
         text: *const u16,

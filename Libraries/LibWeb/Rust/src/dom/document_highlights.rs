@@ -51,6 +51,7 @@ use crate::painting::paint_changes::{
 };
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::selection::core::{BoundaryPoint, get_selection, selection_range_of};
+use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
 
 /// A custom highlight that a document registered, lent by its registry.
@@ -63,6 +64,8 @@ pub struct CustomHighlight<'a> {
 pub type CustomHighlightCallback<'a> = &'a mut dyn FnMut(CustomHighlight<'_>);
 
 /// What the Rust bindings do with a HighlightRegistry.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct HighlightRegistryOps {
     /// Whether a custom highlight registered in the registry has the range.
     pub contains_range: fn(registry: InterfaceObjectRef, range: NonNull<RangeCell>) -> bool,
@@ -426,7 +429,7 @@ pub(super) fn set_find_in_page_highlighted_matches<'a>(
 
 /// Makes `range` cover `text`, the text it matched, again if text before it in the same node was typed into it. Answers
 /// whether it covers the text.
-fn realign_to_matched_text(main_thread: &mut MainThread<'_>, range: NonNull<RangeCell>, text: &Utf16String) -> bool {
+fn realign_to_matched_text(main_thread: &mut MayRunScript<'_>, range: NonNull<RangeCell>, text: &Utf16String) -> bool {
     // SAFETY: The caller keeps the range alive.
     let cell = unsafe { range.as_ref() };
     {
@@ -465,7 +468,7 @@ fn realign_to_matched_text(main_thread: &mut MainThread<'_>, range: NonNull<Rang
 }
 
 /// Collapses the active find-in-page match of `document` to its start if it no longer covers the text it matched.
-fn collapse_active_match_if_its_text_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn collapse_active_match_if_its_text_changed(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let Some((range, text)) = highlights_of(&document).and_then(|highlights| {
         let find_in_page = highlights.find_in_page.borrow();
         let active_match = find_in_page.active_match.as_ref()?;
@@ -494,7 +497,7 @@ fn collapse_active_match_if_its_text_changed(main_thread: &mut MainThread<'_>, d
 
 /// Drops the highlighted find-in-page matches of `document` that no longer cover the text they matched. Answers whether
 /// that left the document, which had some, without any.
-fn remove_highlighted_matches_whose_text_changed(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+fn remove_highlighted_matches_whose_text_changed(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     let Some(highlights) = highlights_of(&document) else {
         return false;
     };
@@ -664,7 +667,7 @@ pub(crate) fn update_highlight_states_if_needed(main_thread: &mut MainThread<'_>
 /// Finds the boxes that the selection, the find-in-page matches and the spelling errors of `document` paint through
 /// again, as it committed a layout.
 pub(crate) fn update_highlights_after_layout_commit(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     read: &BegunRead,
 ) {
@@ -686,7 +689,7 @@ pub(crate) fn update_highlights_after_layout_commit(
 
 /// The range of the active find-in-page match of `document`, for the page. A match whose text changed is collapsed first.
 pub(super) fn current_find_in_page_active_match(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
 ) -> Option<NonNull<RangeCell>> {
     collapse_active_match_if_its_text_changed(main_thread, document);

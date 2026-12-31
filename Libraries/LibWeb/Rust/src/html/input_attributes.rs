@@ -20,6 +20,7 @@ use crate::css::state_invalidation::record_current_state;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::presentational_hints::republish_presentational_hints;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ElementCore;
@@ -83,6 +84,7 @@ use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
 use crate::html::text_control::text_node;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The keywords of the type attribute, in the order of the states they map to.
 /// https://html.spec.whatwg.org/multipage/input.html#attr-input-type
@@ -181,7 +183,7 @@ pub(crate) fn waits_for_parser_reset(input: NodeRef, local_name: &[u8]) -> bool 
 
 /// The attribute change steps of input elements.
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     name: &QualifiedNameImpl,
     old_value: Option<BorrowedString>,
@@ -377,7 +379,7 @@ fn checked_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, h
 
 /// Answers whether the steps showed the value, and with it updated the shadow tree, which they leave alone for a value
 /// that is dirty.
-fn value_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {
+fn value_attribute_changed(main_thread: &mut MayRunScript<'_>, input: NodeRef) -> bool {
     let core = text_control_core(&input);
     if core.has(TEXT_CONTROL_DIRTY_VALUE) {
         return false;
@@ -411,7 +413,7 @@ fn value_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef) -> 
 //       in the Email state and the min, max and step attributes do in the Range state.
 //     The reset algorithm then sets the value, the checkedness, their dirty flags and the user validity as the steps it
 //     replaces would have, which only ever leave those flags false on a new element.
-fn run_attribute_change_steps_left_to_reset(main_thread: &mut MainThread<'_>, input: NodeRef) {
+fn run_attribute_change_steps_left_to_reset(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     if !as_element(main_thread, input)
         .core()
         .may_have_value_or_checked_attribute()
@@ -429,7 +431,7 @@ fn run_attribute_change_steps_left_to_reset(main_thread: &mut MainThread<'_>, in
 /// Sets the type attribute state of `input` to `new_state`, and has its style, its box, its radio button group and its
 /// form owner follow.
 fn update_rendering_and_behavior_to_type_state(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     old_state: u8,
     new_state: u8,
@@ -471,6 +473,7 @@ fn update_rendering_and_behavior_to_type_state(
     // NB: Whether the element is a devolvable widget depends on its state.
     publish_dom_paint_facts(main_thread, input);
     if presentational_hints_changed {
+        flush_deferred_style_change_event(main_thread, input.document());
         republish_presentational_hints(main_thread, input);
     }
     clear_element_reference_pseudo_elements(input);
@@ -502,7 +505,7 @@ fn update_rendering_and_behavior_to_type_state(
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#input-type-change
-fn type_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, old_state: u8, new_state: u8) {
+fn type_attribute_changed(main_thread: &mut MayRunScript<'_>, input: NodeRef, old_state: u8, new_state: u8) {
     // NB: The steps below apply when the type attribute changes state. Re-setting the attribute to a value that
     //     parses to the same state must not reset the element's internals; some sites re-set type="file" on a
     //     hidden upload input on every keystroke, and rebuilding the internal shadow tree each time is wasteful.

@@ -231,6 +231,11 @@ impl Window {
             .is_some_and(|media_devices| media_devices.is_capturing())
     }
 
+    /// The navigation API of the Window, or none where nothing has asked for it yet.
+    pub(crate) fn navigation_if_created(&self) -> Option<Ref<Navigation>> {
+        self.navigation.get()
+    }
+
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigation
     pub(crate) fn navigation(&self, vm: &Vm) -> Ref<Navigation> {
         // Upon creation of the Window object, its navigation API must be set

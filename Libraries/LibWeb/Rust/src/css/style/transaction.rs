@@ -41,6 +41,7 @@ use crate::html::form_owner::is_form_associated_element;
 use crate::painting::recording_slot::FlightLicense;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use std::time::Instant;
 
 pub(super) struct StyleTransactionTimings {
@@ -71,7 +72,7 @@ fn publish_withheld_element_features(
     }
     let memo = host.engine_memo();
     let record = |delta: &FfiLocalFeatureDelta| {
-        request_frame_for_first_recorded_input(host, document, false);
+        request_frame_for_first_recorded_input(host, document);
         memo.projection.borrow_mut().writes().record_ffi_local_feature(delta);
     };
     // NB: A name comes to be read once in a document's life, so nothing is kept per element for it. An element whose
@@ -142,7 +143,7 @@ fn submit_recorded_input(main_thread: &mut MainThread<'_>, document: NodeRef) {
     take_in_pending_style_arrivals(main_thread, host, document, HiddenChildArrivals::MayWait, read, true);
     publish_pending_element_features(main_thread, host, document, read);
     publish_withheld_element_features(main_thread, host, document, read);
-    publish_stale_rule_caches(document);
+    publish_stale_rule_caches(main_thread, document);
     host.publish_element_writes();
 
     // Selector demand can arrive while the program change and element facts are still staged.
@@ -278,7 +279,7 @@ pub(crate) fn defer_pending_for_geometry_read(main_thread: &mut MainThread<'_>, 
 }
 
 /// Runs the style update of the transaction a geometry read of `document` deferred, if it is still deferred.
-pub(super) fn flush_deferred(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(super) fn flush_deferred(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     // OPTIMIZATION: Only a geometry read defers a transaction, so until one has, every input recorded meanwhile is
     //               spared the question.
     if !document.document_core().may_have_deferred_style_change_event() {

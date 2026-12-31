@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<style>
+    .paint { background-color: red }
+</style>
+<script src="../include.js"></script>
+<svg>
+    <defs><g id="group"><image href="data:," onerror="imageFailed(this)" /></g></defs>
+    <use href="#group" />
+</svg>
+<p id="paragraph">text</p>
+<div id="moved"></div>
+<script>
+    const useRootFound = new Promise(resolve => {
+        window.imageFailed = image => {
+            if (image.getRootNode() instanceof ShadowRoot)
+                resolve(image.getRootNode());
+        };
+    });
+    promiseTest(async () => {
+        await new Promise(resolve => addEventListener("load", resolve, { once: true }));
+        const useRoot = await useRootFound;
+        const moved = document.getElementById("moved");
+        const newParent = useRoot.appendChild(document.createElement("div"));
+        // Layout has to be up to date for the style change below to be put off.
+        await animationFrame();
+        await animationFrame();
+
+        // Put off a style change, and have the use element wait to clone its element again, which removes the new
+        // parent from the use element's shadow tree.
+        document.body.offsetWidth;
+        document.getElementById("paragraph").className = "paint";
+        document.body.offsetWidth;
+        document.getElementById("group").setAttribute("data-changed", "");
+        try {
+            newParent.moveBefore(moved, null);
+            println("moveBefore() moved the node");
+        } catch (error) {
+            println(`moveBefore() threw ${error.name}`);
+        }
+        println(`Node and its parent agree on isConnected: ${moved.isConnected === moved.parentNode.isConnected}`);
+    });
+</script>

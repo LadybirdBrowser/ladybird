@@ -17,7 +17,7 @@ use crate::selection::caret_navigation::{
     inline_coordinate_for_editing, is_before_or_after_containing_block_for_editing, move_caret_for_editing,
     move_caret_location_by_character_for_editing,
 };
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 // A rendered editing position keeps the script-visible DOM boundary separate from its canonical caret equivalent.
 // Structural editing decisions use the former to retain explicit br boundaries, while caret painting can use the
@@ -31,17 +31,17 @@ pub(crate) struct VisiblePosition {
 }
 
 impl VisiblePosition {
-    pub(crate) fn create(main_thread: &mut MainThread<'_>, (node, offset): BoundaryPoint) -> Self {
+    pub(crate) fn create(main_thread: &mut MayRunScript<'_>, (node, offset): BoundaryPoint) -> Self {
         Self::create_with_affinity(main_thread, (node, offset as usize, true))
     }
 
-    pub(crate) fn create_with_affinity(main_thread: &mut MainThread<'_>, boundary: EditingCaretLocation) -> Self {
+    pub(crate) fn create_with_affinity(main_thread: &mut MayRunScript<'_>, boundary: EditingCaretLocation) -> Self {
         Self::create_in_document(main_thread, boundary.0.document(), boundary)
     }
 
     /// The visible position at `boundary` in `document`, whose layout it reads.
     pub(crate) fn create_in_document(
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         document: NodeRef,
         boundary: EditingCaretLocation,
     ) -> Self {
@@ -66,7 +66,7 @@ impl VisiblePosition {
         (self.deep_equivalent.0, offset_u32(self.deep_equivalent.1))
     }
 
-    pub(crate) fn adjacent(&self, main_thread: &mut MainThread<'_>, direction: SelectionDirection) -> Option<Self> {
+    pub(crate) fn adjacent(&self, main_thread: &mut MayRunScript<'_>, direction: SelectionDirection) -> Option<Self> {
         // INTEROP: Blink and WebKit find the next visually distinct position from the canonical deep equivalent.
         //          Starting at the DOM boundary instead can count another representation of the same rendered caret
         //          as a move.
@@ -75,18 +75,18 @@ impl VisiblePosition {
         Some(Self::create_with_affinity(main_thread, destination))
     }
 
-    pub(crate) fn next(&self, main_thread: &mut MainThread<'_>) -> Option<Self> {
+    pub(crate) fn next(&self, main_thread: &mut MayRunScript<'_>) -> Option<Self> {
         self.adjacent(main_thread, SelectionDirection::Forward)
     }
 
-    pub(crate) fn previous(&self, main_thread: &mut MainThread<'_>) -> Option<Self> {
+    pub(crate) fn previous(&self, main_thread: &mut MayRunScript<'_>) -> Option<Self> {
         self.adjacent(main_thread, SelectionDirection::Backward)
     }
 
     /// Where the position moves by a character in `direction`, from its DOM boundary.
     pub(crate) fn move_by_character(
         &self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         direction: SelectionDirection,
     ) -> Option<Self> {
         self.move_(
@@ -102,7 +102,7 @@ impl VisiblePosition {
     /// line or page keeps to `preferred_inline_coordinate`.
     pub(crate) fn move_(
         &self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         alteration: SelectionAlteration,
         direction: SelectionDirection,
         granularity: SelectionGranularity,
@@ -114,7 +114,7 @@ impl VisiblePosition {
         } else {
             0
         };
-        let move_caret = |main_thread: &mut MainThread<'_>, location| {
+        let move_caret = |main_thread: &mut MayRunScript<'_>, location| {
             move_caret_for_editing(
                 main_thread,
                 self.document,
@@ -148,7 +148,7 @@ impl VisiblePosition {
     }
 
     /// The inline-axis coordinate of the caret at the position's DOM boundary, if it has one.
-    pub(crate) fn inline_coordinate(&self, main_thread: &mut MainThread<'_>) -> Option<CssPixels> {
+    pub(crate) fn inline_coordinate(&self, main_thread: &mut MayRunScript<'_>) -> Option<CssPixels> {
         inline_coordinate_for_editing(main_thread, self.document, self.boundary)
     }
 
@@ -156,36 +156,40 @@ impl VisiblePosition {
     /// there is one.
     pub(crate) fn canonical_boundary_for_extension(
         &self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         direction: SelectionDirection,
     ) -> Option<BoundaryPoint> {
         canonical_location_for_extension_for_editing(main_thread, self.document, self.boundary, direction)
             .map(|(node, offset, _)| (node, offset_u32(offset)))
     }
 
-    pub(crate) fn adjacent_content(&self, main_thread: &mut MainThread<'_>, forward: bool) -> Option<AdjacentContent> {
+    pub(crate) fn adjacent_content(
+        &self,
+        main_thread: &mut MayRunScript<'_>,
+        forward: bool,
+    ) -> Option<AdjacentContent> {
         adjacent_content_for_editing(main_thread, self.document, self.boundary, forward)
     }
 
-    pub(crate) fn is_start_of_paragraph(&self, main_thread: &mut MainThread<'_>) -> bool {
+    pub(crate) fn is_start_of_paragraph(&self, main_thread: &mut MayRunScript<'_>) -> bool {
         self.adjacent_content(main_thread, false)
             .is_some_and(|content| content != AdjacentContent::RenderedContent)
     }
 
-    pub(crate) fn is_end_of_paragraph(&self, main_thread: &mut MainThread<'_>) -> bool {
+    pub(crate) fn is_end_of_paragraph(&self, main_thread: &mut MayRunScript<'_>) -> bool {
         self.adjacent_content(main_thread, true)
             .is_some_and(|content| content != AdjacentContent::RenderedContent)
     }
 
-    pub(crate) fn is_start_of_containing_block(&self, main_thread: &mut MainThread<'_>) -> bool {
+    pub(crate) fn is_start_of_containing_block(&self, main_thread: &mut MayRunScript<'_>) -> bool {
         self.adjacent_content(main_thread, false) == Some(AdjacentContent::BlockBoundary)
     }
 
-    pub(crate) fn is_end_of_containing_block(&self, main_thread: &mut MainThread<'_>) -> bool {
+    pub(crate) fn is_end_of_containing_block(&self, main_thread: &mut MayRunScript<'_>) -> bool {
         self.adjacent_content(main_thread, true) == Some(AdjacentContent::BlockBoundary)
     }
 
-    pub(crate) fn is_before_or_after_containing_block(&self, main_thread: &mut MainThread<'_>) -> bool {
+    pub(crate) fn is_before_or_after_containing_block(&self, main_thread: &mut MayRunScript<'_>) -> bool {
         is_before_or_after_containing_block_for_editing(main_thread, self.document, self.deep_equivalent)
     }
 }

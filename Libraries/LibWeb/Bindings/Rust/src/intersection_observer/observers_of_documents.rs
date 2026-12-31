@@ -8,6 +8,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Must, NativeFunction, PropertyKey, Value, Vm, length_of_array_like};
+use libweb_rust::dom::bindings::ScriptHook;
 use libweb_rust::dom::intersection_observation::IntersectionObserverHooks;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::lazy_loading_element::process_lazy_load_intersection_observer_entry;
@@ -26,9 +27,9 @@ use crate::dom::document::{CppDocument, document_of};
 use crate::resize_observer::resize_observation::element_node_cell;
 
 pub(crate) const HOOKS: IntersectionObserverHooks = IntersectionObserverHooks {
-    observe_a_lazy_loading_element,
+    observe_a_lazy_loading_element: ScriptHook::new(observe_a_lazy_loading_element),
     unobserve_a_lazy_loading_element,
-    observe_a_video,
+    observe_a_video: ScriptHook::new(observe_a_video),
     unobserve_a_video,
     video_is_near_the_viewport,
     is_intersection_observation_target,

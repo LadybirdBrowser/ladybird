@@ -14,6 +14,7 @@
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::ScriptHook;
 
 use libjs_rust::api::{Gc, GcWeak, Realm, Trace, Vm};
 use libweb_rust::dom::bindings::{
@@ -59,8 +60,8 @@ impl Wrappable for CloseWatcher {
 
 /// How libweb_rust fires the cancel and close events at a CloseWatcher object.
 pub(crate) const HOOKS: CloseWatcherScriptOps = CloseWatcherScriptOps {
-    fire_cancel_event,
-    fire_close_event,
+    fire_cancel_event: ScriptHook::new(fire_cancel_event),
+    fire_close_event: ScriptHook::new(fire_close_event),
 };
 
 /// Fires an event named cancel at `object`, a CloseWatcher object, with the cancelable attribute initialized to

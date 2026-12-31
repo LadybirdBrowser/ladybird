@@ -21,14 +21,14 @@ use crate::painting::recording_slot::Publication;
 use crate::painting::svg_paint_resources::published_filter_image_frames_in;
 use crate::painting::vector_image_records::VectorImageRecords;
 use crate::render_state::{BegunRead, DocumentHost};
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 fn resolve_vector_image_placeholders(
     output: &mut RecordingOutput,
     requests: &[VectorImageRenderRequest],
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     host: &DocumentHost,
     read: &BegunRead,
@@ -45,7 +45,7 @@ fn resolve_vector_image_placeholders(
 /// request: those the image's document keeps for the request, or none where the image has nothing to show.
 pub(crate) fn render_vector_images(
     requests: &[VectorImageRenderRequest],
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     host: &DocumentHost,
     read: &BegunRead,
@@ -102,7 +102,7 @@ fn patch_vector_image_placeholders(output: &mut RecordingOutput, vector_images: 
 /// its output in.
 pub(crate) fn publish_recording(
     publication: Publication<'_>,
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     host: &DocumentHost,
     read: &BegunRead,
@@ -133,7 +133,7 @@ pub(crate) fn publish_recording(
 pub(crate) fn publish_to_host(
     pending: PendingRecording,
     recorder: &RecorderState,
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     host: &DocumentHost,
     read: &BegunRead,

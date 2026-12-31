@@ -15,6 +15,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::html::event_loop::task::{TaskSource, queue_a_global_task};
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
 fn has_scheduled_selectionchange_event(target: &NodeRef) -> &Cell<bool> {
@@ -52,7 +53,7 @@ pub(crate) fn schedule_a_selectionchange_event(main_thread: &mut MainThread<'_>,
 }
 
 /// https://w3c.github.io/selection-api/#firing-selectionchange-event
-fn fire_a_selectionchange_event(main_thread: &mut MainThread<'_>, target: NodeRef) {
+fn fire_a_selectionchange_event(main_thread: &mut MayRunScript<'_>, target: NodeRef) {
     // 1. Set target's has scheduled selectionchange event to false.
     has_scheduled_selectionchange_event(&target).set(false);
 

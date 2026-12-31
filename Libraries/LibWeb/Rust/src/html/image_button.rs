@@ -35,6 +35,8 @@ use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 /// The state that an input element keeps once it was in the Image Button state.
 #[derive(Default)]
@@ -68,7 +70,7 @@ pub(crate) fn finalize(input: NodeRef) {
     }
 }
 
-pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, input: NodeRef, old_document: NodeRef) {
+pub(crate) fn adopting_steps(tree: &mut TreeChange<'_, '_>, input: NodeRef, old_document: NodeRef) {
     if let Some(state) = image_button_state(input)
         && state.load_event_delayer.borrow().is_some()
     {
@@ -78,10 +80,15 @@ pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, input: NodeRef, o
     }
 
     // NB: See handle_src_attribute().
-    if is_temporary_document_for_fragment_parsing(old_document)
-        && let Some(src) = src_attribute(main_thread, input)
-    {
-        handle_src_attribute(main_thread, input, src);
+    if is_temporary_document_for_fragment_parsing(old_document) {
+        tree.owe(
+            |main_thread, input| {
+                if let Some(src) = src_attribute(main_thread, input) {
+                    handle_src_attribute(main_thread, input, src);
+                }
+            },
+            input,
+        );
     }
 }
 
@@ -90,7 +97,7 @@ fn src_attribute(main_thread: &MainThread<'_>, input: NodeRef) -> Option<ak::Utf
 }
 
 /// Runs the steps for the type attribute of `input` changing to the Image Button state.
-pub(crate) fn type_attribute_changed_to_image_button(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn type_attribute_changed_to_image_button(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):the-input-element-4
     // the input element's type attribute is changed back to the Image Button state, and the src attribute is present,
     // and its value has changed since the last time the type attribute was in the Image Button state
@@ -103,7 +110,7 @@ pub(crate) fn type_attribute_changed_to_image_button(main_thread: &mut MainThrea
     }
 }
 
-pub(crate) fn src_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn src_attribute_changed(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let src = src_attribute(main_thread, input).unwrap_or_default();
     handle_src_attribute(main_thread, input, src);
 }
@@ -121,7 +128,7 @@ pub(crate) fn update_image_client(input: NodeRef) {
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#attr-input-src
-fn handle_src_attribute(main_thread: &mut MainThread<'_>, input: NodeRef, value: ak::Utf16String) {
+fn handle_src_attribute(main_thread: &mut MayRunScript<'_>, input: NodeRef, value: ak::Utf16String) {
     if type_state(input) != INPUT_TYPE_STATE_IMAGE_BUTTON {
         return;
     }
@@ -166,7 +173,7 @@ fn handle_src_attribute(main_thread: &mut MainThread<'_>, input: NodeRef, value:
 
 /// Runs the steps of `input` for the end of the fetch of its image.
 /// https://html.spec.whatwg.org/multipage/input.html#attr-input-src
-pub(crate) fn image_fetch_ended(main_thread: &mut MainThread<'_>, input: NodeRef, fetch_end: ImageElementFetchEnd) {
+pub(crate) fn image_fetch_ended(main_thread: &mut MayRunScript<'_>, input: NodeRef, fetch_end: ImageElementFetchEnd) {
     let state = image_button_state(input).expect("an image button that fetched has its state");
 
     let event = match fetch_end {
@@ -204,7 +211,7 @@ pub(crate) fn image_fetch_ended(main_thread: &mut MainThread<'_>, input: NodeRef
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#input-img-dimensions
-fn dimensions(main_thread: &mut MainThread<'_>, input: NodeRef, reason: UpdateLayoutReason) -> Dimensions {
+fn dimensions(main_thread: &mut MayRunScript<'_>, input: NodeRef, reason: UpdateLayoutReason) -> Dimensions {
     // 1. If input's type attribute is not in the Image Button state, then return a width of 0 and a height of 0. (In
     //    that case no image is available.)
     if type_state(input) != INPUT_TYPE_STATE_IMAGE_BUTTON {
@@ -226,14 +233,14 @@ fn dimensions(main_thread: &mut MainThread<'_>, input: NodeRef, reason: UpdateLa
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-width
-pub(crate) fn width(main_thread: &mut MainThread<'_>, input: NodeRef) -> u32 {
+pub(crate) fn width(main_thread: &mut MayRunScript<'_>, input: NodeRef) -> u32 {
     // The width and height getter steps are to return the respective component of the result of determining the
     // dimensions of this.
     dimensions(main_thread, input, UpdateLayoutReason::HTMLInputElementWidth).width as u32
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-height
-pub(crate) fn height(main_thread: &mut MainThread<'_>, input: NodeRef) -> u32 {
+pub(crate) fn height(main_thread: &mut MayRunScript<'_>, input: NodeRef) -> u32 {
     // The width and height getter steps are to return the respective component of the result of determining the
     // dimensions of this.
     dimensions(main_thread, input, UpdateLayoutReason::HTMLInputElementHeight).height as u32

@@ -21,7 +21,7 @@ use crate::css::resolved_value::has_committed_box;
 use crate::css::serialize::serialize_style_value_to_utf16;
 use crate::css::style_value::StyleValueData;
 use crate::dom::abstract_element::AbstractElement;
-use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::{main_thread_and_node, may_run_script_and_node};
 use crate::dom::cssom_view::{document_element, forced_read, host_of, layout_node};
 use crate::dom::document::{UpdateLayoutReason, update_layout};
 use crate::dom::node::NodeCell;
@@ -89,7 +89,7 @@ fn computed_properties(main_thread: &MainThread<'_>, element: AbstractElement) -
 /// Brings the style and the layout of the element, or of its pseudo-element, up to date. Whether it has a style, and so
 /// anything to inspect.
 pub fn prepare_to_inspect(cx: impl OnMainThread, element: &NodeCell, pseudo_element: Option<u8>) -> bool {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    let (mut main_thread, element) = may_run_script_and_node(cx, element);
     let target = AbstractElement {
         element,
         pseudo_element,
@@ -185,7 +185,7 @@ pub fn inspected_layout(
 
 /// Logs the computed style of every element of the document, and of its pseudo-elements, in tree order.
 pub fn dump_computed_styles(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     let Some(root) = document_element(document) else {
         return;
     };

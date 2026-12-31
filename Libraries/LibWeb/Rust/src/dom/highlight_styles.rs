@@ -32,6 +32,7 @@ use super::tree_version::{character_data_version, dom_tree_version};
 use crate::css::style::arrivals::queue_change_of_document;
 use crate::css::style::boundary::StyleChange;
 use crate::css::style::host_atoms::intern;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::css::style::tree::StyleNodeID;
 use crate::editing::spelling::for_each_spelling_marked_text;
 use crate::html::focus::focused_area;
@@ -42,6 +43,7 @@ use crate::layout::node_data::{
 use crate::render_state::DocumentHost;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// What a highlight covers: the subtree of `root`, or what `range`, whose common ancestor is `root`, intersects of it.
 struct Covered<'a> {
@@ -397,7 +399,10 @@ pub(crate) fn needs_highlight_style_update(document: NodeRef) -> bool {
 
 /// Finds the elements whose style each highlight of `document` that moved since the last call affects, and hands them to
 /// the style engine.
-pub(crate) fn update_styles_of_moved_highlights(main_thread: &MainThread<'_>, document: NodeRef) {
+pub(crate) fn update_styles_of_moved_highlights(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
+    if highlight_styles_that_need_update(document) != 0 {
+        flush_deferred_style_change_event(main_thread, document);
+    }
     let core = document.document_core();
     let host = core.style_engine_host();
 

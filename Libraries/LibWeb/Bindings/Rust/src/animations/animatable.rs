@@ -22,6 +22,7 @@ use super::keyframe_effect::{
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::realm_of_node_document;
 use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::on_main_thread;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::document_of;
@@ -127,7 +128,7 @@ pub(crate) fn animate(
         // 6. Run the procedure to play an animation for animation with the auto-rewind flag set to true.
         animation
             .record()
-            .play_an_animation()
+            .play_an_animation(on_main_thread(vm))
             .map_err(|exception| match exception {
                 libweb_rust::web_animations::AnimationException::InvalidState(message) => {
                     Exception::dom("InvalidStateError", message)
@@ -136,8 +137,8 @@ pub(crate) fn animate(
             })?;
 
         if let Some((start, end)) = range {
-            animation.record().set_range_edge(false, start);
-            animation.record().set_range_edge(true, end);
+            animation.record().set_range_edge(on_main_thread(vm), false, start);
+            animation.record().set_range_edge(on_main_thread(vm), true, end);
         }
 
         // 7. Return animation.
@@ -180,7 +181,7 @@ pub(super) fn sorted_relevant_animations<'vm>(
     subtree: bool,
     cx: &BrandedCallContext<'vm>,
 ) -> MarkedVec<'vm, AnyAnimation> {
-    update_style_of_node_document(node.cell());
+    update_style_of_node_document(cx, node.cell());
     #[cfg_attr(
         ladybird_gc_lints,
         expect(

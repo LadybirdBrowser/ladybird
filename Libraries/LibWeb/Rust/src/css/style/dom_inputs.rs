@@ -23,7 +23,11 @@ use super::presentational_hints::{is_table_part, republish_presentational_hints}
 use super::projection_writes::ElementArrivalFacts;
 use super::tree::StyleNodeID;
 use super::{arrival_walk, arrivals, departure_walk, element_facts};
-use crate::css::style::arrivals::{request_frame_for_first_recorded_input, request_frame_for_staged_first_input};
+use crate::css::style::arrivals::{
+    request_frame_for_first_non_replayable_input, request_frame_for_first_recorded_input,
+    request_frame_for_staged_first_input,
+};
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::dom::attributes::fly_string_of;
 use crate::dom::element::Element;
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
@@ -38,6 +42,7 @@ use crate::html::custom_states;
 use crate::html::directionality;
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The host of the style engine that tracks the tree `node` is connected in, and the identity the engine gave the node,
 /// where it gave it one.
@@ -51,15 +56,21 @@ fn identified(node: Node<'_>) -> Option<(&DocumentHost, StyleNodeID)> {
 
 /// Records the characters the text node `text` holds, where the style engine of its document has identified it. They
 /// only ever arrive with the node or are replaced whole, so this and the node's arrival publish them.
-pub(crate) fn record_text_data_change(main_thread: &MainThread<'_>, reference: NodeRef) {
+pub(crate) fn record_text_data_change(main_thread: &mut MayRunScript<'_>, reference: NodeRef) {
+    let Some((host, _)) = identified(reference.read(main_thread)) else {
+        return;
+    };
+    let restyle = host.non_author_sheets().has_text_selectors.get();
+    if restyle {
+        flush_deferred_style_change_event(main_thread, reference.document());
+    }
     let text = reference.read(main_thread);
     let Some((host, node)) = identified(text) else {
         return;
     };
     let data = text.data().to_utf16_string();
-    let restyle = host.non_author_sheets().has_text_selectors.get();
     if restyle {
-        request_frame_for_first_recorded_input(host, reference.document(), true);
+        request_frame_for_first_non_replayable_input(host, reference.document());
     }
     host.queue_change(ArenaChange::Engine(EngineWrite::TextData(node.raw(), data, restyle)));
 }
@@ -255,7 +266,7 @@ pub(crate) fn record_element_state_changed(element: NodeRef, fact: StateFact, ne
         return;
     };
     let memo = host.engine_memo();
-    request_frame_for_first_recorded_input(host, element.document(), false);
+    request_frame_for_first_recorded_input(host, element.document());
     memo.projection
         .borrow_mut()
         .writes()
@@ -292,7 +303,7 @@ pub(crate) fn record_element_emptiness(element: NodeRef, is_empty: bool) {
         return;
     };
     let memo = host.engine_memo();
-    request_frame_for_first_recorded_input(host, element.document(), false);
+    request_frame_for_first_recorded_input(host, element.document());
     memo.projection
         .borrow_mut()
         .writes()

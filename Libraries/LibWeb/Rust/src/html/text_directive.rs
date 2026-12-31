@@ -42,6 +42,7 @@ use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::paint_read::PaintRead as _;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::unicode::{Collator, Segmenter, SubstringSearcher};
 
 /// A text directive, with its terms as UTF-16 code units.
@@ -1586,10 +1587,10 @@ fn document_language(document: NodeRef) -> Vec<u16> {
     language
 }
 
-/// The ranges that `text_directives` indicate in `document`. Runs no script.
+/// The ranges that `text_directives` indicate in `document`. Can update style and layout.
 /// https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
 pub(super) fn invoke_text_directives(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text_directives: &[TextDirective],
     document: NodeRef,
 ) -> Vec<FoundRange> {
@@ -1660,7 +1661,7 @@ fn boundary_points_of(main_thread: &MainThread<'_>, range: &RangeCell) -> (Bound
 /// for the range, or no text directive indicates it alone. Runs no script.
 /// https://wicg.github.io/scroll-to-text-fragment/#generating-text-fragment-directives
 pub(crate) fn generate_text_fragment_url(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     range: &RangeCell,
     mut url: Url,
@@ -1696,7 +1697,7 @@ pub unsafe extern "C" fn rust_html_generate_text_fragment_url(
     result: *mut c_void,
     on_url: unsafe extern "C" fn(*mut c_void, *const RustUrl),
 ) -> bool {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     let url = document.document_core().url.get().as_ref().clone();
     let Some(url) = generate_text_fragment_url(&mut main_thread, document, range, url) else {
         return false;

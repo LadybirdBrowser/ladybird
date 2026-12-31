@@ -29,6 +29,7 @@ type ClientEnd = <image_decoder_client::Endpoint as Endpoint>::End;
 // The functions of Platform/ImageDecoder.cpp.
 #[expect(improper_ctypes, reason = "C++ holds the connection opaque, by pointer")]
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Has the Browser connect the end of a channel to a decoder.
     fn web_image_decoder_connect(end: FfiTransportHandle);
     /// Tells the Browser that the agent let go of its decoder, so that the decoder can end.

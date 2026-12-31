@@ -15,7 +15,7 @@ use crate::css::style::arrival_walk::note_awaiting_preparation_for_style_computa
 use crate::css::style_value::StyleValueData;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::{remove_an_attribute_by_name, set_an_attribute_value};
-use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::{may_run_script_and_node, node};
 use crate::dom::clone::{Cloning, clone_a_node};
 use crate::dom::document::is_temporary_document_for_fragment_parsing;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
@@ -32,7 +32,7 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rare_extras::{ensure_svg_extras, svg_extras};
 use crate::dom::remove::remove_all_children;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
-use crate::dom::shadow_root::create_user_agent_shadow_root;
+use crate::dom::shadow_root::create_user_agent_shadow_root_of_new_element;
 use crate::dom::slots::set_uses_document_style_sheets;
 use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
@@ -42,6 +42,10 @@ use crate::html::image_provider::SharedResourceRequestMember;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute, in_quirks_mode};
 use crate::html::style_element::StyleCore;
+use crate::stage::MainThreadToken;
+use crate::stage::MayRunScript;
+use crate::stage::ScriptHook;
+use crate::stage::TreeChange;
 use crate::stage::{MainThread, OnMainThread};
 use crate::svg::referrers::{DocumentReferrers, ReferencingStyle, ResourceIds, set_referenced_resource_ids};
 use crate::svg::svg_image_element::ImageElementState;
@@ -56,11 +60,15 @@ use liburl_rust::url::{ExcludeFragment, percent_decode_bytes};
 use std::collections::{HashMap, HashSet};
 
 /// How the bindings fetch the documents that use elements refer to.
+///
+/// Only a ScriptHook can run script, or update style or layout.
+#[expect(clippy::type_complexity, reason = "the types name the arguments")]
 pub struct ResourceDocumentHooks {
     /// Fetches the document at the URL, which has no fragment, for the use element, or shares the fetch of another use
     /// element. Calls resource_document_done() with the use element once the fetch has ended, at once if it has.
-    /// Answers what the use element waits for, a cell, if it does. Runs no script.
-    pub fetch: fn(use_element: &NodeCell, &Url) -> Option<NonNull<c_void>>,
+    /// Answers what the use element waits for, a cell, if it does. Can update style as the use element clones the
+    /// document.
+    pub fetch: ScriptHook<fn(use_element: &NodeCell, &Url) -> Option<NonNull<c_void>>>,
     /// Has the use element no longer wait for the fetch.
     ///
     /// # Safety
@@ -409,7 +417,7 @@ pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, use_element: Node
     //       This doesn't actually match other browsers, and there's a spec issue to change it.
     //       Spec bug: https://github.com/w3c/svgwg/issues/875
     // The user agent must create a use-element shadow tree whose host is the ‘use’ element itself
-    create_user_agent_shadow_root(main_thread, use_element, false);
+    create_user_agent_shadow_root_of_new_element(main_thread, use_element);
 }
 
 fn register_for_referenced_element_changes(main_thread: &mut MainThread<'_>, use_element: NodeRef) {
@@ -449,10 +457,10 @@ fn unregister_for_referenced_element_changes(main_thread: &mut MainThread<'_>, u
 }
 
 /// Calls `steps` with each registered use element of the document of `node`.
-fn for_each_registered_use_element(
-    main_thread: &mut MainThread<'_>,
+fn for_each_registered_use_element<'host, T: MainThreadToken<'host>>(
+    main_thread: &mut T,
     node: NodeRef,
-    mut steps: impl FnMut(&mut MainThread<'_>, NodeRef),
+    mut steps: impl FnMut(&mut T, NodeRef),
 ) {
     let Some(SvgUse::Document(list)) = svg_use(node.document()) else {
         return;
@@ -464,15 +472,28 @@ fn for_each_registered_use_element(
     }
 }
 
-pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, use_element: NodeRef, _old_document: NodeRef) {
+pub(crate) fn adopting_steps(tree: &mut TreeChange<'_, '_>, use_element: NodeRef, _old_document: NodeRef) {
     // NB: Adoption removed us from our tree, so nothing of ours renders, and our shadow tree is a clone made for the
     //     old document; our href may resolve to something else in this one. Drop it, and leave the new clone to the
     //     insertion steps, once we're in a document tree again. A clone made here would join the tree being adopted,
     //     so a nested use element in it would then run the adopting steps as if it had come from the old document.
-    discard_the_url(main_thread, use_element);
+    tree.owe(discard_the_url_of_adopted_element, use_element);
 }
 
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, use_element: NodeRef) {
+fn discard_the_url_of_adopted_element(main_thread: &mut MayRunScript<'_>, use_element: NodeRef) {
+    discard_the_url(main_thread, use_element);
+    // NB: Script can have inserted the use element already, and then its insertion steps have run before this.
+    if use_element.is_connected() && use_state(use_element).href.borrow().is_none() {
+        process_the_url_of_href(main_thread, use_element);
+    }
+}
+
+fn process_the_url_of_href(main_thread: &mut MayRunScript<'_>, use_element: NodeRef) {
+    let href = href_or_xlink_href_value(as_element(main_thread, use_element)).map(|value| value.to_utf16_string());
+    process_the_url(main_thread, use_element, href);
+}
+
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, use_element: NodeRef) {
     if !use_element.is_connected() {
         return;
     }
@@ -504,8 +525,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, use_element: Nod
     }
 
     if state.href.borrow().is_none() {
-        let href = href_or_xlink_href_value(as_element(main_thread, use_element)).map(|value| value.to_utf16_string());
-        process_the_url(main_thread, use_element, href);
+        process_the_url_of_href(main_thread, use_element);
         return;
     }
 
@@ -515,25 +535,33 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, use_element: Nod
 }
 
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     use_element: NodeRef,
     _: IsSubtreeRoot,
     _old_ancestor: NodeRef,
     _old_root: NodeRef,
 ) {
-    unregister_for_referenced_element_changes(main_thread, use_element);
+    unregister_for_referenced_element_changes(tree, use_element);
 
     // NB: The request of a disconnected use element must not delay the load event, which matters for an instance in a
     //     shadow tree that is being discarded. The insertion steps process the URL again.
     let state = use_state(use_element);
     if !use_element.is_connected() && state.load_event_delayer.borrow().is_some() {
-        stop_using_resource_document(main_thread, use_element);
+        stop_using_resource_document(tree, use_element);
         state.href.replace(None);
     }
 }
 
+fn clone_the_referenced_element_unless_done(main_thread: &mut MayRunScript<'_>, use_element: NodeRef) {
+    if instance_root(use_element).is_none()
+        && let Some(to_clone) = referenced_element(use_element)
+    {
+        clone_element_tree_as_our_shadow_tree(main_thread, use_element, Some(to_clone));
+    }
+}
+
 pub(crate) fn moving_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     use_element: NodeRef,
     _: IsSubtreeRoot,
     _old_ancestor: NodeRef,
@@ -541,18 +569,16 @@ pub(crate) fn moving_steps(
     // NB: A move into another node tree may change the element our reference resolves to.
     if instance_root(use_element).is_some() {
         if corresponding_element_of_instance_root(use_element) != referenced_element(use_element) {
-            request_reclone(main_thread, use_element);
+            request_reclone(tree, use_element);
         }
         return;
     }
 
-    if let Some(to_clone) = referenced_element(use_element) {
-        clone_element_tree_as_our_shadow_tree(main_thread, use_element, Some(to_clone));
-    }
+    tree.owe(clone_the_referenced_element_unless_done, use_element);
 }
 
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     use_element: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -592,7 +618,7 @@ fn parse_href(use_element: NodeRef, href: &ak::Utf16String) -> Option<Url> {
 }
 
 // https://www.w3.org/TR/SVG2/linking.html#processingURL
-fn process_the_url(main_thread: &mut MainThread<'_>, use_element: NodeRef, href: Option<ak::Utf16String>) {
+fn process_the_url(main_thread: &mut MayRunScript<'_>, use_element: NodeRef, href: Option<ak::Utf16String>) {
     // NB: A request for a document that is no longer referenced must neither update the shadow tree nor delay the load
     //     event.
     stop_using_resource_document(main_thread, use_element);
@@ -677,15 +703,23 @@ pub(crate) fn needs_preparation_for_style_computation(use_element: NodeRef) -> b
     use_state(use_element).reclone_pending.get()
 }
 
-fn svg_element_removed(main_thread: &mut MainThread<'_>, use_element: NodeRef, svg_element: NodeRef) {
+fn svg_element_removed(tree: &mut TreeChange<'_, '_>, use_element: NodeRef, svg_element: NodeRef) {
     if instance_root(use_element).is_none() || corresponding_element_of_instance_root(use_element) != Some(svg_element)
     {
         return;
     }
 
+    use_state(use_element).corresponding_element_of_instance_root.set(None);
+    tree.owe(discard_the_instance_of_a_removed_element, use_element);
+}
+
+fn discard_the_instance_of_a_removed_element(main_thread: &mut MayRunScript<'_>, use_element: NodeRef) {
+    // NB: Script can have had the use element clone another element, whose instance stays.
+    if corresponding_element_of_instance_root(use_element).is_some() {
+        return;
+    }
     let shadow_root = use_element.shadow_root().expect("a use element has a shadow root");
     remove_all_children(main_thread, shadow_root, false);
-    use_state(use_element).corresponding_element_of_instance_root.set(None);
     if referenced_element(use_element).is_some() {
         request_reclone(main_thread, use_element);
     }
@@ -739,7 +773,7 @@ fn element_referenced_by(use_element: NodeRef, href: &Url) -> Option<NodeRef> {
     get_an_element_by_id(scope, Utf16StringUnits::Utf16(&id))
 }
 
-fn discard_the_url(main_thread: &mut MainThread<'_>, use_element: NodeRef) {
+fn discard_the_url(main_thread: &mut MayRunScript<'_>, use_element: NodeRef) {
     clone_element_tree_as_our_shadow_tree(main_thread, use_element, None);
     stop_using_resource_document(main_thread, use_element);
     use_state(use_element).href.replace(None);
@@ -757,7 +791,7 @@ fn stop_using_resource_document(main_thread: &mut MainThread<'_>, use_element: N
 }
 
 // https://svgwg.org/svg2-draft/linking.html#processingURL-fetch
-fn fetch_the_document(main_thread: &mut MainThread<'_>, use_element: NodeRef, mut url: Url) {
+fn fetch_the_document(main_thread: &mut MayRunScript<'_>, use_element: NodeRef, mut url: Url) {
     // NB: The fragment only identifies the target element within the fetched document, so every reference to the same
     //     external document shares one fetch and one parsed document. The spec allows this re-use under "Processing
     //     the subresource document".
@@ -781,7 +815,7 @@ fn fetch_the_document(main_thread: &mut MainThread<'_>, use_element: NodeRef, mu
     state
         .load_event_delayer
         .replace(Some(DocumentLoadEventDelayer::new(use_element.document())));
-    if let Some(awaited) = (resource_document_hooks(main_thread).fetch)(use_element.cell(), &url) {
+    if let Some(awaited) = (resource_document_hooks(main_thread).fetch.get(main_thread))(use_element.cell(), &url) {
         state.awaited_resource_document.set(awaited);
     }
 }
@@ -789,12 +823,12 @@ fn fetch_the_document(main_thread: &mut MainThread<'_>, use_element: NodeRef, mu
 /// Runs the steps of `use_element` for the end of the fetch of its resource document, which gave a document unless it
 /// failed.
 pub fn resource_document_done(cx: impl OnMainThread, use_element: &NodeCell, resource_document: Option<&NodeCell>) {
-    let (mut main_thread, use_element) = main_thread_and_node(cx, use_element);
+    let (mut main_thread, use_element) = may_run_script_and_node(cx, use_element);
     let state = use_state(use_element);
     state.awaited_resource_document.clear();
     state
         .resource_document
-        .set(resource_document.map(|document| main_thread_and_node(cx, document).1.pointer()));
+        .set(resource_document.map(|document| node(cx, document).pointer()));
     // NB: Only a connected use element builds its shadow tree; the insertion steps build it otherwise.
     if use_element.is_connected() {
         let to_clone = referenced_element(use_element);
@@ -805,7 +839,7 @@ pub fn resource_document_done(cx: impl OnMainThread, use_element: &NodeCell, res
 
 // https://svgwg.org/svg2-draft/struct.html#UseShadowTree
 fn clone_element_tree_as_our_shadow_tree(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     use_element: NodeRef,
     to_clone: Option<NodeRef>,
 ) {
@@ -851,7 +885,7 @@ fn clone_element_tree_as_our_shadow_tree(
 
 // https://svgwg.org/svg2-draft/struct.html#UseLayout
 fn override_size_of_instance_root(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     use_element: NodeRef,
     instance_root: NodeRef,
     dimension: Dimension,
@@ -909,7 +943,7 @@ fn is_allowed_in_use_element_shadow_tree(node: NodeRef) -> bool {
 
 // https://svgwg.org/svg2-draft/struct.html#TermCorrespondingElement
 fn clone_as_element_instance(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     use_element: NodeRef,
     original: NodeRef,
     parent: Option<NodeRef>,
@@ -1022,7 +1056,7 @@ fn would_create_circular_reference_or_too_many_instances_from(
 
 /// Runs the steps of `use_element` for its preparation for its style computation, which clone its shadow tree anew
 /// where it waits for that.
-pub(crate) fn prepare_for_style_computation(main_thread: &mut MainThread<'_>, use_element: NodeRef) {
+pub(crate) fn prepare_for_style_computation(main_thread: &mut MayRunScript<'_>, use_element: NodeRef) {
     if use_state(use_element).reclone_pending.get() {
         let to_clone = referenced_element(use_element);
         clone_element_tree_as_our_shadow_tree(main_thread, use_element, to_clone);
@@ -1030,7 +1064,7 @@ pub(crate) fn prepare_for_style_computation(main_thread: &mut MainThread<'_>, us
 }
 
 /// Runs the steps of the use elements of `document`, which has become interactive.
-pub(crate) fn document_became_interactive(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn document_became_interactive(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     fn collect_nested(use_element: NodeRef, list: &mut RootedNodes<'_>) {
         let Some(shadow_root) = use_element.shadow_root() else {
             return;
@@ -1125,14 +1159,14 @@ fn update_use_elements_that_reference(main_thread: &mut MainThread<'_>, element:
     });
 }
 
-fn remove_from_use_elements_that_reference(main_thread: &mut MainThread<'_>, element: NodeRef, old_root: NodeRef) {
+fn remove_from_use_elements_that_reference(tree: &mut TreeChange<'_, '_>, element: NodeRef, old_root: NodeRef) {
     if is_use_element(element) || element.element_core().and_then(|core| core.id()).is_none() {
         return;
     }
 
-    for_each_registered_use_element(main_thread, element, |main_thread, use_element| {
+    for_each_registered_use_element(tree, element, |tree, use_element| {
         if use_element.root() == old_root {
-            svg_element_removed(main_thread, use_element, element);
+            svg_element_removed(tree, use_element, element);
         }
     });
 }
@@ -1153,12 +1187,12 @@ pub(super) fn svg_element_inserted(main_thread: &mut MainThread<'_>, element: No
 /// the markers or the shape it names, its element instances and the use elements that reference it. Answers whether the
 /// element was referenceable, rather than in or under the shadow tree of a use element.
 pub(super) fn svg_element_removed_from_tree(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     element: NodeRef,
     old_root: NodeRef,
 ) -> bool {
-    set_referenced_resource_ids(main_thread, element, ReferencingStyle::Element, ResourceIds::default());
-    set_referenced_resource_ids(main_thread, element, ReferencingStyle::Href, ResourceIds::default());
+    set_referenced_resource_ids(tree, element, ReferencingStyle::Element, ResourceIds::default());
+    set_referenced_resource_ids(tree, element, ReferencingStyle::Href, ResourceIds::default());
 
     let root = element.root();
     // NB: The entry of any other element instance that leaves its shadow tree does nothing until a prune drops it.
@@ -1181,8 +1215,8 @@ pub(super) fn svg_element_removed_from_tree(
     }
 
     if !root.is_shadow_root() {
-        remove_from_use_elements_that_reference(main_thread, element, old_root);
+        remove_from_use_elements_that_reference(tree, element, old_root);
     }
-    invalidate_element_instances(main_thread, element, ElementInstancesToInvalidate::InDocument);
+    invalidate_element_instances(tree, element, ElementInstancesToInvalidate::InDocument);
     true
 }

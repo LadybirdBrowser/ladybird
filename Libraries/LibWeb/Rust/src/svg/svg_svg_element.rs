@@ -12,7 +12,7 @@ use crate::css::property_metadata::property_id;
 use crate::css::style::element_facts::is_document_element;
 use crate::css::style_compute::absolutize_length;
 use crate::css::style_value::StyleValueData;
-use crate::dom::bindings::main_thread_and_node as bindings_main_thread_and_node;
+use crate::dom::bindings::may_run_script_and_node as bindings_main_thread_and_node;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::id_map::get_an_element_by_id;
@@ -28,6 +28,7 @@ use crate::layout::svg_formatting_context::{
     FfiSvgLengthValue, FfiSvgViewBox, SVG_LENGTH_KIND_LENGTH, SVG_LENGTH_KIND_MATH_FUNCTION,
     SVG_LENGTH_KIND_PERCENTAGE, SvgAttributeFacts,
 };
+use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
 use crate::svg::attribute_parser::{
     SpatialFragment, ViewSpecification, parse_spatial_fragment, parse_view_specification,
@@ -189,7 +190,7 @@ fn update_fallback_view_box_for_svg_as_image(main_thread: &mut MainThread<'_>, s
 }
 
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     svg: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -410,7 +411,7 @@ fn set_active_view(
 }
 
 pub(crate) fn children_changed_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     svg: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,

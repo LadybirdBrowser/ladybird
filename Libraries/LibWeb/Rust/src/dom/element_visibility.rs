@@ -19,7 +19,8 @@ use crate::css::style::pipeline::Record;
 use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::style_update::container_query_style_awaits_layout;
 use crate::dom::abstract_element::AbstractElement;
-use crate::dom::bindings::{OnMainThread, main_thread_and_node};
+use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::{OnMainThread, may_run_script_and_node};
 use crate::dom::box_description::dom_node_of_row;
 use crate::dom::cssom_view::{
     document_element, first_and_stop_node_of_range, forced_read, host_of, layout_node, next_in_pre_order, page_scales,
@@ -58,6 +59,7 @@ use crate::painting::viewport_mapping::{ViewportMapping, resolved_viewport_mappi
 use crate::render_state::BegunRead;
 use crate::selection::core::selection_object_of;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// https://drafts.csswg.org/cssom-view/#dictdef-checkvisibilityoptions
 #[derive(Clone, Copy, Default)]
@@ -86,7 +88,7 @@ fn installed_style<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Opt
     as_element(main_thread, element).installed_style()
 }
 
-pub(crate) fn update_style_for_rendering(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+pub(crate) fn update_style_for_rendering(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> bool {
     if !element.is_connected() {
         return false;
     }
@@ -103,7 +105,7 @@ pub(crate) fn update_style_for_rendering(main_thread: &mut MainThread<'_>, eleme
     has_style
 }
 
-fn can_generate_boxes_in_flat_tree(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+fn can_generate_boxes_in_flat_tree(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> bool {
     // NB: Use the layout tree builder's rules without forcing layout during focus navigation.
     let mut node = element;
     while let Some(parent) = flat_tree_parent(node) {
@@ -147,7 +149,7 @@ fn can_generate_boxes_in_flat_tree(main_thread: &mut MainThread<'_>, element: No
 }
 
 /// https://html.spec.whatwg.org/multipage/rendering.html#being-rendered
-pub(crate) fn is_being_rendered(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+pub(crate) fn is_being_rendered(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> bool {
     // An element is being rendered if it has any associated CSS layout boxes, SVG layout boxes, or some equivalent
     // in other styling languages.
     update_style_for_rendering(main_thread, element)
@@ -159,7 +161,10 @@ pub(crate) fn is_being_rendered(main_thread: &mut MainThread<'_>, element: NodeR
 }
 
 /// https://html.spec.whatwg.org/multipage/rendering.html#delegating-its-rendering-to-its-children
-pub(crate) fn is_delegating_its_rendering_to_its_children(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+pub(crate) fn is_delegating_its_rendering_to_its_children(
+    main_thread: &mut MayRunScript<'_>,
+    element: NodeRef,
+) -> bool {
     // An element is delegating its rendering to its children if it is not being rendered but its children (if any)
     // could be rendered, as a result of CSS 'display: contents', or some equivalent in other styling languages.
     installed_style(main_thread, element).is_some_and(|style| style.computed_values().display().is_contents())
@@ -167,7 +172,11 @@ pub(crate) fn is_delegating_its_rendering_to_its_children(main_thread: &mut Main
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-checkvisibility
-fn check_visibility_steps(main_thread: &mut MainThread<'_>, element: NodeRef, options: CheckVisibilityOptions) -> bool {
+fn check_visibility_steps(
+    main_thread: &mut MayRunScript<'_>,
+    element: NodeRef,
+    options: CheckVisibilityOptions,
+) -> bool {
     // NOTE: Ensure that layout is up-to-date before looking at metrics.
     update_layout_if_needed_for_node(main_thread, element, UpdateLayoutReason::ElementCheckVisibility);
     let main_thread = &*main_thread;
@@ -235,14 +244,14 @@ fn check_visibility_steps(main_thread: &mut MainThread<'_>, element: NodeRef, op
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-checkvisibility
 pub fn check_visibility(cx: impl OnMainThread, element: &NodeCell, options: CheckVisibilityOptions) -> bool {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    let (mut main_thread, element) = may_run_script_and_node(cx, element);
     check_visibility_steps(&mut main_thread, element, options)
 }
 
 /// See [`check_visibility`], with the default options, for C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_check_visibility(element: EntryNode<'_>) -> bool {
-    let (mut main_thread, element) = element.enter();
+    let (mut main_thread, element) = element.enter_to_run_script();
     check_visibility_steps(&mut main_thread, element, CheckVisibilityOptions::default())
 }
 
@@ -653,7 +662,7 @@ pub(crate) fn determine_content_visibility(
 /// to show its contents.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_determine_content_visibility_for_screenshot(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     let mut lays_out_shown_contents = true;
     while host_if_made(document).is_some_and(|host| document_host_has_boxes_with_auto_content_visibility(host)) {
         let (_, read) = begin_layout_read(document);

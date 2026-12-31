@@ -31,6 +31,8 @@ use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::BorrowedString;
 use crate::html::html_element::the_html_element;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 use libwebcommon_rust::infra::strings::strip_and_collapse_ascii_whitespace;
 
 /// The title element whose text the text attribute's setter replaces, while it does.
@@ -63,7 +65,7 @@ fn report_title_change_to_page(main_thread: &mut MainThread<'_>, element: NodeRe
 /// The insertion steps of a title element.
 // NB: Inserting or removing a title element can change which one is the document's title element, and so the
 //     document's title, without any change to a title element's own children.
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
     if inserted_node.is_connected() {
         report_title_change_to_page(main_thread, inserted_node);
     }
@@ -71,20 +73,20 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 
 /// The removing steps of a title element.
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     removed_node: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     _old_ancestor: NodeRef,
     old_root: NodeRef,
 ) {
     if old_root.node_type() == NodeType::DOCUMENT_NODE {
-        report_title_change_to_page(main_thread, removed_node);
+        report_title_change_to_page(tree, removed_node);
     }
 }
 
 /// The children changed steps of a title element.
 pub(crate) fn children_changed_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,
@@ -103,7 +105,7 @@ pub(crate) fn text(main_thread: &MainThread<'_>, element: NodeRef) -> ak::Utf16S
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text
-pub(crate) fn set_text(main_thread: &mut MainThread<'_>, element: NodeRef, value: BorrowedString) {
+pub(crate) fn set_text(main_thread: &mut MayRunScript<'_>, element: NodeRef, value: BorrowedString) {
     // The text attribute's setter must string replace all with the given value within this title element.
     replace_text_reporting_once(main_thread, element, value);
     report_title_change_to_page(main_thread, element);
@@ -111,7 +113,7 @@ pub(crate) fn set_text(main_thread: &mut MainThread<'_>, element: NodeRef, value
 
 // NB: Replacing the children removes the old text before it inserts the new one. The page hears the title once, after
 //     both steps, rather than an empty title in between.
-fn replace_text_reporting_once(main_thread: &mut MainThread<'_>, element: NodeRef, value: BorrowedString) {
+fn replace_text_reporting_once(main_thread: &mut MayRunScript<'_>, element: NodeRef, value: BorrowedString) {
     let replacement = title_text_replacement(main_thread);
     set_title_text_replacement(main_thread, Some(element));
     // SAFETY: The list lives for the call.
@@ -130,7 +132,7 @@ fn report_svg_title_change_to_page(main_thread: &mut MainThread<'_>, element: No
 
 /// The children changed steps of an SVG title element.
 pub(crate) fn svg_title_children_changed_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,
@@ -198,7 +200,7 @@ pub(crate) fn document_title(main_thread: &MainThread<'_>, document: NodeRef) ->
 
 /// https://html.spec.whatwg.org/multipage/dom.html#document.title
 pub(crate) fn set_document_title(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     value: BorrowedString,
 ) -> Result<(), PreInsertValidity> {

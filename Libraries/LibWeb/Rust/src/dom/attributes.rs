@@ -89,6 +89,7 @@ use crate::html::named_properties;
 use crate::html::named_properties::ChangedAttribute;
 use crate::html::reflected_token_lists;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::svg::reflected_objects;
 use ak::Utf16StringUnits;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
@@ -323,7 +324,7 @@ pub(super) fn get_an_attribute_by_namespace_and_local_name(
 
 /// https://dom.spec.whatwg.org/#concept-element-attributes-change
 pub(super) fn change_an_attribute(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     index: usize,
     value: ak::Utf16String,
@@ -362,7 +363,7 @@ pub(crate) fn reserve_attributes(element: NodeRef, count: usize) {
 /// `namespace`, and whose value is `value`, and `element`.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-append
 pub(crate) fn append_an_attribute_with_interned_name(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     local_name: &ak::Utf16FlyString,
     prefix: Option<&ak::Utf16FlyString>,
@@ -391,7 +392,7 @@ fn can_skip_first_attribute_change_steps(element: NodeRef, name: &QualifiedNameI
 
 /// Step 2.5 of cloning a single node, for the element `node` and its copy `copy`, which has no attributes.
 /// https://dom.spec.whatwg.org/#clone-a-single-node
-pub(super) fn copy_attributes(main_thread: &mut MainThread<'_>, node: NodeRef, copy: NodeRef) {
+pub(super) fn copy_attributes(main_thread: &mut MayRunScript<'_>, node: NodeRef, copy: NodeRef) {
     // NB: The style attribute is written out first where script changed its declarations, as reading it does.
     synchronize_attribute(main_thread, node, || true);
     let source = node.element_core().expect("only an element has attributes");
@@ -441,7 +442,7 @@ pub(super) fn copy_attributes(main_thread: &mut MainThread<'_>, node: NodeRef, c
 /// Appends an attribute named `name`, which the caller holds a reference to, whose value is `value`, to `element`.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-append
 fn append_an_attribute_named(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: NonNull<QualifiedNameImpl>,
     value: ak::Utf16String,
@@ -553,7 +554,7 @@ fn append_named_to_list(
 ///     element still run as they do for every element, as do the steps of slots and slottables. Those of the element's
 ///     id and classes then set its ID and its classes alone.
 fn append_an_attribute_to_new_element(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     attribute: &ParserAttribute,
     skip_change_steps: bool,
@@ -604,7 +605,7 @@ pub(super) fn append_to_attribute_list(element: NodeRef, name: NonNull<Qualified
 }
 
 /// https://dom.spec.whatwg.org/#concept-element-attributes-remove
-pub(super) fn remove_an_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, index: usize) {
+pub(super) fn remove_an_attribute(main_thread: &mut MayRunScript<'_>, element: NodeRef, index: usize) {
     // 1. Let element be attribute's element.
     let core = element.element_core().expect("only an element has attributes");
 
@@ -640,7 +641,7 @@ pub(crate) fn release_qualified_name(main_thread: &mut MainThread<'_>, name: Non
 /// https://dom.spec.whatwg.org/#handle-attribute-changes
 /// The caller holds a reference to the parts of the name, and to the values.
 pub(super) fn handle_attribute_changes(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: NonNull<QualifiedNameImpl>,
     old_value: Option<usize>,
@@ -665,7 +666,7 @@ enum ChangedElement {
 /// The caller holds a reference to the parts of the name, and to the values.
 #[inline(always)]
 fn handle_attribute_changes_of(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: NonNull<QualifiedNameImpl>,
     old_value: Option<usize>,
@@ -1152,7 +1153,7 @@ pub unsafe extern "C" fn rust_dom_get_an_attribute_by_namespace_and_local_name(
 /// before.
 /// https://dom.spec.whatwg.org/#dom-element-setattribute
 pub(super) fn set_attribute(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     qualified_name: BorrowedString,
     verified_value: ak::Utf16String,
@@ -1197,7 +1198,7 @@ pub(super) fn qualified_name_to_set(element: NodeRef, qualified_name: &ak::Utf16
 /// "Set an attribute value". `local_name`, `prefix` and `namespace_uri` are interned strings.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-set-value
 pub(crate) fn set_an_attribute_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     local_name: BorrowedString<'_>,
     value: ak::Utf16String,
@@ -1241,7 +1242,7 @@ pub unsafe extern "C" fn rust_dom_set_an_attribute_value(
     prefix: usize,
     namespace_uri: usize,
 ) {
-    let (mut main_thread, element) = element.enter();
+    let (mut main_thread, element) = element.enter_to_run_script();
     // SAFETY: The caller passes its reference to the value, and lends the other strings for the call.
     let (local_name, value, prefix, namespace_uri) = unsafe {
         (
@@ -1257,7 +1258,7 @@ pub unsafe extern "C" fn rust_dom_set_an_attribute_value(
 /// "Remove an attribute by name", answering whether there was an attribute to remove.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-name
 pub(crate) fn remove_an_attribute_by_name(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     qualified_name: BorrowedString,
 ) -> bool {
@@ -1282,7 +1283,7 @@ pub(crate) fn remove_an_attribute_by_name(
 /// thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_remove_an_attribute_by_name(element: EntryNode<'_>, qualified_name: usize) -> bool {
-    let (mut main_thread, element) = element.enter();
+    let (mut main_thread, element) = element.enter_to_run_script();
     // SAFETY: The string is live for the call.
     let qualified_name = unsafe { BorrowedString::from_raw(qualified_name) };
     remove_an_attribute_by_name(&mut main_thread, element, qualified_name)
@@ -1292,7 +1293,7 @@ pub unsafe extern "C" fn rust_dom_remove_an_attribute_by_name(element: EntryNode
 /// and the local name are interned strings.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-namespace
 pub(crate) fn remove_an_attribute_by_namespace_and_local_name(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     namespace_uri: Option<BorrowedString>,
     local_name: BorrowedString,
@@ -1312,7 +1313,7 @@ pub(crate) fn remove_an_attribute_by_namespace_and_local_name(
 /// Steps 2 to 6 of toggleAttribute(qualifiedName, force). The caller runs step 1 before.
 /// https://dom.spec.whatwg.org/#dom-element-toggleattribute
 pub(super) fn toggle_attribute(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     qualified_name: BorrowedString,
     force: Option<bool>,
@@ -1369,7 +1370,7 @@ pub unsafe extern "C" fn rust_dom_append_an_attribute(
     name: NonNull<QualifiedNameImpl>,
     value: usize,
 ) {
-    let (mut main_thread, element) = element.enter();
+    let (mut main_thread, element) = element.enter_to_run_script();
     // SAFETY: The caller passes its reference to the value.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
     // NB: The name is held for the steps, which can run script that drops the caller's.
@@ -1414,7 +1415,7 @@ impl SharedAttributeSteps {
     }
 
     /// The new element has no parent or children and the caller keeps the list alive across the steps.
-    fn adopt(self, main_thread: &mut MainThread<'_>, element: NodeRef, list: &SharedElementData, filter_bits: u64) {
+    fn adopt(self, main_thread: &mut MayRunScript<'_>, element: NodeRef, list: &SharedElementData, filter_bits: u64) {
         let core = element.element_core().expect("only an element has attributes");
         core.data().adopt(list);
         core.subtree_name_filter_cell().set(filter_bits);
@@ -1453,7 +1454,7 @@ impl RepeatedAttributes {
     /// The new element has the same steps as the one that shared the list. At most the
     /// last attribute needs them, with the whole list visible to it. For an input whose
     /// only step sets its type, the list supplies the state too.
-    pub(crate) fn try_adopt(&self, main_thread: &mut MainThread<'_>, element: NodeRef, start: u32) -> bool {
+    pub(crate) fn try_adopt(&self, main_thread: &mut MayRunScript<'_>, element: NodeRef, start: u32) -> bool {
         if self.start != start || self.class != element.class_id() || !adoption_is_unobserved(element) {
             return false;
         }
@@ -1510,7 +1511,7 @@ pub(crate) fn can_batch_parser_attributes(element: NodeRef) -> bool {
 /// The element must be disconnected, without a parent, children, attribute storage or style node and not
 /// custom. The caller must hold each qualified name for the call and no script may run during it.
 pub(crate) unsafe fn append_initial_attributes(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     attributes: &[ParserAttribute],
     shared_lists: &RefCell<SharedElementDataCache>,
@@ -2114,7 +2115,7 @@ pub fn element_set_attribute_value(
     local_name: &ak::Utf16FlyString,
     value: ak::Utf16String,
 ) {
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
     set_an_attribute_value(
         &mut main_thread,
         element,
@@ -2135,7 +2136,7 @@ pub fn element_set_attribute_value_ns(
     prefix: &ak::Utf16FlyString,
     namespace_uri: &ak::Utf16FlyString,
 ) {
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
     set_an_attribute_value(
         &mut main_thread,
         element,
@@ -2149,7 +2150,7 @@ pub fn element_set_attribute_value_ns(
 /// "Remove an attribute by name" with `qualified_name` and the element.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-name
 pub fn element_remove_attribute(cx: impl OnMainThread, element: &NodeCell, qualified_name: &ak::Utf16FlyString) {
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
     remove_an_attribute_by_name(&mut main_thread, element, BorrowedString::of(qualified_name));
 }
 

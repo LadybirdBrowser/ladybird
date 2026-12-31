@@ -1,0 +1,2 @@
+Script moves the focus: false, navigation resets it: true
+Script moves the focus: true, navigation resets it: false

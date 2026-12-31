@@ -1137,6 +1137,7 @@ pub struct CodePointCategoryFacts {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     pub(crate) safe fn unicode_layout_general_category(code_point: u32) -> u8;
 }
 

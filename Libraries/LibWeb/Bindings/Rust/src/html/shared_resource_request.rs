@@ -13,6 +13,7 @@
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::ScriptHook;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -952,7 +953,7 @@ pub(crate) fn add_callbacks(
 pub(crate) const HOOKS: SharedResourceRequestHooks = SharedResourceRequestHooks {
     for_url: shared_resource_request_for_url,
     is_of_document: is_shared_resource_request_of_document,
-    fetch_image,
+    fetch_image: ScriptHook::new(fetch_image),
     remove_fetch_callbacks: remove_callbacks,
     create_from_embed_response: create_request_from_embed_response,
     stop_response_body_fetch,

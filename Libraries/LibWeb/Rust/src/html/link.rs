@@ -15,6 +15,7 @@
 //! The requests of the fetches are made in Bindings/Rust/src/html/html_link_element.rs.
 
 use crate::bindings_hooks::bindings_hooks;
+use crate::dom::bindings::main_thread_and_node;
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -31,6 +32,7 @@ use crate::css::parser::syntax_parser::ParsedStyleSheet;
 use crate::css::rule::NativeRuleList;
 use crate::css::style::scope_sheets::{self, RawSheet, ScopeSheet};
 use crate::css::style::sheet_imports;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::css::style::sheet_input::{self, RecordInEngine};
 use crate::css::style::sheet_parsing::FetchedStyleSheet;
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag, StyleSheetSource};
@@ -38,7 +40,6 @@ use crate::dom::attributes::changed_attribute_value;
 use crate::dom::bindings;
 use crate::dom::bindings::OnMainThread;
 use crate::dom::bindings::OnMainThreadByContract;
-use crate::dom::bindings::main_thread_and_node;
 use crate::dom::bindings::node;
 use crate::dom::cssom_view;
 use crate::dom::dispatch::ERROR;
@@ -79,6 +80,8 @@ use crate::html::script;
 use crate::html::source_set;
 use crate::html::style_element;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 use crate::thread_pool::run_on_thread_pool;
 use liburl_rust::Url;
 use liburl_rust::url::ExcludeFragment;
@@ -88,7 +91,8 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
 unsafe extern "C" {
-    /// Stops the fetch of `controller`, a Fetch::Infrastructure::FetchController.
+    // None of these runs script, or updates style or layout.
+    /// Stops the fetch of `controller`, a Fetch::Infrastructure::FetchController of a link or a media element.
     pub(super) fn web_fetch_controller_stop(controller: NonNull<c_void>);
 }
 
@@ -576,12 +580,13 @@ fn media_attribute_matches_environment(main_thread: &mut MainThread<'_>, link: N
 
 /// The attribute change steps of a link element.
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     link: NodeRef,
     name: &QualifiedNameImpl,
     old_value: Option<BorrowedString>,
     value_changed: bool,
 ) {
+    flush_deferred_style_change_event(main_thread, link.document());
     let core = link_core(&link);
     let local_name = name.local_name().raw_identity();
     let is = |attribute_name: usize| local_name == attribute_name;
@@ -601,7 +606,7 @@ pub(crate) fn attribute_change_steps(
 
             // INTEROP: The specification does not say what becomes of the style sheet of such a link. It goes away in
             //          other engines.
-            remove_loaded_style_sheet(link);
+            remove_loaded_style_sheet(main_thread, link);
             core.style_sheet_kept_while_disabled.set(None);
         }
 
@@ -644,7 +649,7 @@ pub(crate) fn attribute_change_steps(
 
     if relationship & LINK_TYPE_STYLESHEET != 0 {
         if is_disabled {
-            remove_style_sheet_of_disabled_link(link);
+            remove_style_sheet_of_disabled_link(main_thread, link);
         } else if is(ak::fly_string_raw!("media"))
             && let Some(sheet) = core.loaded_style_sheet.get()
         {
@@ -652,8 +657,7 @@ pub(crate) fn attribute_change_steps(
                 sheet.media().set_media_text(media.units());
             })
             .unwrap_or_else(|| sheet.media().set_media_text(Utf16StringUnits::Ascii(&[])));
-            // SAFETY: The steps run on the main thread.
-            sheet_input::media_changed(unsafe { OnMainThreadByContract::new() }, &sheet, false);
+            sheet_input::take_in_changed_media(main_thread, &sheet, false);
         }
     }
 
@@ -663,7 +667,7 @@ pub(crate) fn attribute_change_steps(
             && core.style_sheet_kept_while_disabled_fetch_generation.get() == core.current_fetch_generation.get()
         {
             let origin_clean = sheet.flag(NativeStyleSheetFlag::OriginClean);
-            associate_style_sheet(link, sheet, origin_clean);
+            associate_style_sheet(main_thread, link, sheet, origin_clean);
             return;
         }
     }
@@ -718,12 +722,17 @@ pub(crate) fn attribute_change_steps(
     }
 }
 
-fn remove_style_sheet_of_disabled_link(link: NodeRef) {
+fn remove_style_sheet_of_disabled_link(main_thread: &mut MainThread<'_>, link: NodeRef) {
     let core = link_core(&link);
     let Some(sheet) = core.loaded_style_sheet.get() else {
         return;
     };
-    let entry = scope_sheets::remove_a_css_style_sheet(scope_sheets::style_scope_of(link), &sheet, RecordInEngine::Yes);
+    let entry = scope_sheets::remove_a_css_style_sheet(
+        main_thread,
+        scope_sheets::style_scope_of(link),
+        &sheet,
+        RecordInEngine::Yes,
+    );
     // AD-HOC: The link keeps the sheet aside while it's disabled, so that enabling it again before anything
     //         else about it changes puts the sheet back at once, rather than leaving the link without a sheet
     //         until a new fetch completes. Only a sheet from the link's latest fetch is kept.
@@ -733,32 +742,37 @@ fn remove_style_sheet_of_disabled_link(link: NodeRef) {
     }
 }
 
-fn associate_style_sheet(link: NodeRef, entry: ScopeSheet, origin_clean: bool) {
+fn associate_style_sheet(main_thread: &mut MainThread<'_>, link: NodeRef, entry: ScopeSheet, origin_clean: bool) {
     let core = link_core(&link);
     let sheet = entry.retained();
     core.loaded_style_sheet.set(Some(sheet.clone()));
     let alternate = core.relationship.get() & LINK_TYPE_ALTERNATE != 0 && !core.has(LINK_EXPLICITLY_ENABLED);
-    // SAFETY: The steps run on the main thread.
-    let cx = unsafe { OnMainThreadByContract::new() };
-    scope_sheets::initialize_a_css_style_sheet(cx, link, entry, alternate, origin_clean, RecordInEngine::Yes);
+    scope_sheets::initialize_a_css_style_sheet(main_thread, link, entry, alternate, origin_clean, RecordInEngine::Yes);
     core.loaded_style_sheet_fetch_generation
         .set(core.current_fetch_generation.get());
 
     // NB: Removing disabled explicitly enables the sheet, even if its title would disable it.
     if core.has(LINK_EXPLICITLY_ENABLED) {
-        sheet_input::set_disabled(cx, &sheet, false);
+        sheet_input::change_disabled_flag(main_thread, &sheet, false);
     }
 }
 
 /// Removes the style sheet associated with `link`, a link element, if any.
 pub fn remove_associated_css_style_sheet(cx: impl OnMainThread, link: &NodeCell) {
-    remove_loaded_style_sheet(node(cx, link));
+    let link = node(cx, link);
+    flush_deferred_style_change_event(&mut MayRunScript::of(cx), link.document());
+    remove_loaded_style_sheet(&mut MainThread::of(cx), link);
 }
 
-fn remove_loaded_style_sheet(link: NodeRef) {
+fn remove_loaded_style_sheet(main_thread: &mut MainThread<'_>, link: NodeRef) {
     let core = link_core(&link);
     if let Some(sheet) = core.loaded_style_sheet.get() {
-        scope_sheets::remove_a_css_style_sheet(scope_sheets::style_scope_of(link), &sheet, RecordInEngine::Yes);
+        scope_sheets::remove_a_css_style_sheet(
+            main_thread,
+            scope_sheets::style_scope_of(link),
+            &sheet,
+            RecordInEngine::Yes,
+        );
         core.loaded_style_sheet.set(None);
     }
 }
@@ -774,14 +788,8 @@ pub fn with_associated_css_style_sheet<R>(
 }
 
 /// The removing steps of a link element.
-pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
-    link: NodeRef,
-    _: IsSubtreeRoot,
-    _: NodeRef,
-    _: NodeRef,
-) {
-    cancel_pending_style_sheet_processing(main_thread, link, UnblockRendering::Yes);
+pub(crate) fn removing_steps(tree: &mut TreeChange<'_, '_>, link: NodeRef, _: IsSubtreeRoot, _: NodeRef, _: NodeRef) {
+    cancel_pending_style_sheet_processing(tree, link, UnblockRendering::Yes);
 
     let core = link_core(&link);
     core.style_sheet_kept_while_disabled.set(None);
@@ -791,19 +799,19 @@ pub(crate) fn removing_steps(
         //     is the outer subtree's root, not the shadow root that actually
         //     contains our stylesheet. Use the sheet's own tracked owning
         //     root, which is the one whose style scope owns it.
-        scope_sheets::remove_from_its_list(&sheet);
+        scope_sheets::remove_from_its_list(tree, &sheet);
         core.loaded_style_sheet.set(None);
     }
 }
 
 /// The moving steps of a link element.
-pub(crate) fn moving_steps(_: &mut MainThread<'_>, link: NodeRef, _: IsSubtreeRoot, _: NodeRef) {
+pub(crate) fn moving_steps(tree: &mut TreeChange<'_, '_>, link: NodeRef, _: IsSubtreeRoot, _: NodeRef) {
     if let Some(sheet) = link_core(&link).loaded_style_sheet.get() {
-        scope_sheets::move_sheet(&sheet);
+        scope_sheets::move_sheet(tree, &sheet);
     }
 }
 
-pub(crate) fn adopting_steps(_: &mut MainThread<'_>, link: NodeRef, _old_document: NodeRef) {
+pub(crate) fn adopting_steps(_: &mut TreeChange<'_, '_>, link: NodeRef, _old_document: NodeRef) {
     let core = link_core(&link);
     if core.document_load_event_delayer.borrow().is_some() {
         core.start_delaying_document_load_event(link.document());
@@ -811,7 +819,7 @@ pub(crate) fn adopting_steps(_: &mut MainThread<'_>, link: NodeRef, _old_documen
 }
 
 /// The insertion steps of a link element.
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, link: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, link: NodeRef) {
     if !link.document_core().has_browsing_context() {
         return;
     }
@@ -1085,7 +1093,7 @@ fn may_be_target_of(main_thread: &mut MainThread<'_>, link: NodeRef, element: No
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#fetch-and-process-the-linked-resource
-fn fetch_and_process_the_linked_resource(main_thread: &mut MainThread<'_>, link: NodeRef) {
+fn fetch_and_process_the_linked_resource(main_thread: &mut MayRunScript<'_>, link: NodeRef) {
     let core = link_core(&link);
     core.current_fetch_generation
         .set(core.current_fetch_generation.get() + 1);
@@ -1138,7 +1146,7 @@ fn fetch_and_process_the_linked_resource(main_thread: &mut MainThread<'_>, link:
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#default-fetch-and-process-the-linked-resource
-fn default_fetch_and_process_the_linked_resource(main_thread: &mut MainThread<'_>, link: NodeRef) {
+fn default_fetch_and_process_the_linked_resource(main_thread: &mut MayRunScript<'_>, link: NodeRef) {
     let core = link_core(&link);
     let element = as_element(main_thread, link);
 
@@ -1163,7 +1171,8 @@ fn default_fetch_and_process_the_linked_resource(main_thread: &mut MainThread<'_
 
     if defines_no_link || is_unsupported_style_sheet {
         // AD-HOC: The style sheet of an earlier fetch no longer applies.
-        remove_loaded_style_sheet(link);
+        flush_deferred_style_change_event(main_thread, link.document());
+        remove_loaded_style_sheet(main_thread, link);
         return;
     }
 
@@ -1171,7 +1180,7 @@ fn default_fetch_and_process_the_linked_resource(main_thread: &mut MainThread<'_
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-preload:fetch-and-process-the-linked-resource-2
-fn fetch_and_process_the_linked_preload_resource(main_thread: &mut MainThread<'_>, link: NodeRef) {
+fn fetch_and_process_the_linked_preload_resource(main_thread: &mut MayRunScript<'_>, link: NodeRef) {
     // https://html.spec.whatwg.org/multipage/semantics.html#processing-the-media-attribute
     // However, if the link is an external resource link, then the media attribute is prescriptive. The user agent must
     // apply the external resource when the media attribute's value matches the environment and the other relevant
@@ -1186,7 +1195,7 @@ fn fetch_and_process_the_linked_preload_resource(main_thread: &mut MainThread<'_
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload:fetch-and-process-the-linked-resource
-fn fetch_and_process_the_linked_modulepreload_resource(main_thread: &mut MainThread<'_>, link: NodeRef) {
+fn fetch_and_process_the_linked_modulepreload_resource(main_thread: &mut MayRunScript<'_>, link: NodeRef) {
     // However, if the link is an external resource link, then the media attribute is prescriptive. The user agent must
     // apply the external resource when the media attribute's value matches the environment and the other relevant
     // conditions apply, and must not apply it otherwise.
@@ -1226,7 +1235,7 @@ fn fetch_and_process_the_linked_modulepreload_resource(main_thread: &mut MainThr
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-prefetch:fetch-and-process-the-linked-resource-2
-fn fetch_and_process_the_linked_prefetch_resource(main_thread: &mut MainThread<'_>, link: NodeRef) {
+fn fetch_and_process_the_linked_prefetch_resource(main_thread: &mut MayRunScript<'_>, link: NodeRef) {
     // 1. If element's href attribute's value is the empty string, then return.
     if attribute_is_empty(main_thread, link, ak::fly_string_raw!("href")) {
         return;
@@ -1246,8 +1255,8 @@ pub enum LinkedResourceSteps {
 }
 
 /// Can start fetches, and run script.
-fn run_linked_resource_steps(_main_thread: &mut MainThread<'_>, link: NodeRef, steps: LinkedResourceSteps) {
-    (bindings_hooks().run_linked_resource_steps)(link.cell(), steps);
+fn run_linked_resource_steps(main_thread: &mut MayRunScript<'_>, link: NodeRef, steps: LinkedResourceSteps) {
+    (bindings_hooks().run_linked_resource_steps.get(main_thread))(link.cell(), steps);
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#contributes-a-script-blocking-style-sheet
@@ -1350,7 +1359,7 @@ pub struct LinkedResource<'a> {
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#process-the-linked-resource
 pub fn process_the_linked_resource(cx: impl OnMainThread, link: &NodeCell, resource: LinkedResource<'_>) {
-    let (mut main_thread, link) = bindings::main_thread_and_node(cx, link);
+    let (mut main_thread, link) = bindings::may_run_script_and_node(cx, link);
     let core = link_core(&link);
     if core.has_link_type(LINK_TYPE_STYLESHEET) {
         process_the_linked_stylesheet_resource(&mut main_thread, link, resource);
@@ -1365,7 +1374,7 @@ struct ParsedStyleSheetSteps {
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-stylesheet:process-the-linked-resource
 fn process_the_linked_stylesheet_resource(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     link: NodeRef,
     resource: LinkedResource<'_>,
 ) {
@@ -1397,7 +1406,8 @@ fn process_the_linked_stylesheet_resource(
     // NB: attribute_change_steps() and fetch_and_process_the_linked_resource() do this as either happens.
 
     // 3. If element has an associated CSS style sheet, remove the CSS style sheet.
-    remove_loaded_style_sheet(link);
+    flush_deferred_style_change_event(main_thread, document);
+    remove_loaded_style_sheet(main_thread, link);
 
     // 4. If success is true:
     if let Some(body_bytes) = successful_body_bytes {
@@ -1465,7 +1475,7 @@ fn process_the_linked_stylesheet_resource(
                 // SAFETY: The event loop runs this on the main thread, where no code holds a borrow of a node.
                 let cx = unsafe { OnMainThreadByContract::new() };
                 style_sheet_parsed(
-                    &mut bindings::main_thread(cx),
+                    &mut MainThread::of(cx),
                     rooted_node(&link),
                     rooted_node(&document),
                     parse,
@@ -1503,7 +1513,7 @@ fn associate_an_empty_style_sheet(main_thread: &mut MainThread<'_>, link: NodeRe
     };
     let rules = NativeRuleList::new(Vec::new(), None);
     let sheet = ScopeSheet::create(Some(document), rules, MediaList::default(), source);
-    associate_style_sheet(link, sheet, resource.is_cors_same_origin);
+    associate_style_sheet(main_thread, link, sheet, resource.is_cors_same_origin);
 }
 
 /// Runs the steps after `parse`, the style sheet of `link` that was loaded for `loaded_document`, is parsed.
@@ -1556,7 +1566,8 @@ fn style_sheet_parsed(
         let rules = NativeRuleList::from_parsed(parse);
         let sheet = ScopeSheet::create(Some(document), rules, MediaList::default(), steps.source);
         let sheet_ref = sheet.retained();
-        associate_style_sheet(link, sheet, steps.origin_clean);
+        flush_deferred_style_change_event(main_thread, document);
+        associate_style_sheet(main_thread, link, sheet, steps.origin_clean);
 
         // NB: The sheet has to be associated before its critical subresources (@import rules)
         //     get fetched. Wait for them before firing load and unblocking scripts.

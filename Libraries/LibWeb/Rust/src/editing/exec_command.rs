@@ -55,6 +55,7 @@ use crate::html::text_control_editing;
 use crate::selection::caret_navigation::{AdjacentContent, adjacent_content_for_editing};
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The exceptions that execCommand() and the queryCommand*() methods throw, beyond those of getting the value.
 pub enum ExecCommandError<E> {
@@ -251,7 +252,7 @@ pub fn exec_command<E>(
     command: &Utf16String,
     compliant_value: impl FnOnce(bool) -> Result<Utf16String, E>,
 ) -> Result<bool, ExecCommandError<E>> {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = crate::dom::bindings::may_run_script_and_node(cx, document);
     let main_thread = &mut main_thread;
     let command = command.as_units();
 
@@ -359,7 +360,7 @@ fn content_versions(document: NodeRef) -> [u64; 2] {
 /// Inserts `value` as the user does where they type in an editing host of `document`, with the input type
 /// `input_type` and the editing services `services`.
 pub(crate) fn insert_text_for_the_user(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     value: &Utf16String,
     input_type: &Utf16FlyString,
@@ -392,7 +393,7 @@ pub(crate) fn insert_text_for_the_user(
 /// EDITING_SERVICE_*.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_user_edit(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     command: EditingCommand,
     value: &Utf16String,
@@ -459,7 +460,7 @@ fn contains_ascii(value: &Utf16String, needle: &str) -> bool {
 /// https://w3c.github.io/editing/docs/execCommand/#execcommand()
 #[allow(clippy::too_many_arguments)]
 fn exec_command_internal(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     command: Option<EditingCommand>,
     value: &Utf16String,
@@ -576,7 +577,7 @@ fn exec_command_internal(
 /// keeping the nodes it holds on to in `roots`.
 #[allow(clippy::too_many_arguments)]
 fn run_command(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     editing_command: EditingCommand,
     value: &Utf16String,
@@ -1002,7 +1003,7 @@ pub fn query_command(
     which: QueryCommand,
     command: &Utf16String,
 ) -> Result<bool, NotAnHtmlDocument> {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = crate::dom::bindings::may_run_script_and_node(cx, document);
     let main_thread = &mut main_thread;
     let command = command.as_units();
 
@@ -1041,7 +1042,7 @@ pub fn query_command_value(
     document: &NodeCell,
     command: &Utf16String,
 ) -> Result<Utf16String, NotAnHtmlDocument> {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = crate::dom::bindings::may_run_script_and_node(cx, document);
 
     // AD-HOC: This is not directly mentioned in the spec, but all major browsers limit editing API calls to HTML documents
     if !document.document_core().is_html_document() {

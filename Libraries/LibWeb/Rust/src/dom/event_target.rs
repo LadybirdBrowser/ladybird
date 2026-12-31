@@ -241,6 +241,7 @@ impl EventTargetCore {
     }
 }
 
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct EventTargetOwnerSteps {
     /// The Web::Bindings::InterfaceName of the owner's interface.
     pub interface_name: u16,

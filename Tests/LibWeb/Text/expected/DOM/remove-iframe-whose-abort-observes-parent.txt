@@ -1,0 +1,3 @@
+records as abort fires: 0
+records for early observer: 1
+records for late observer: 1

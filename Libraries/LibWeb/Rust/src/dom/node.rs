@@ -53,9 +53,11 @@ use crate::css::style::input_types::StateFact;
 use crate::css::style::tree::TreeScopeID;
 use crate::html::focus::publish_is_in_focused_text_control;
 use crate::html::focus::set_focus_changed_during_ongoing_navigation;
-use crate::html::focus::set_focused_area;
+use crate::html::focus::unset_focused_area_as_it_is_removed;
 use crate::html::text_control::is_text_control;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 /// This library's copy of LibGC's heap region base, which compressed cell pointers are offsets from. LibGC fills it in
 /// through the GC::HeapRegionBaseCopyRegistration that Node.cpp makes of it, before any cell exists, and never changes
@@ -351,7 +353,7 @@ impl core::fmt::Debug for Node<'_> {
 
 /// https://dom.spec.whatwg.org/#concept-node-insert-ext
 pub(super) fn insertion_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     inserted_node: NodeRef,
     subtree_insertion_root: Option<NodeRef>,
 ) {
@@ -467,7 +469,7 @@ pub(super) fn insertion_steps(
 
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
 pub(super) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     removed_node: NodeRef,
     old_ancestor: NodeRef,
     old_root: NodeRef,
@@ -477,12 +479,12 @@ pub(super) fn removing_steps(
     // cannot be stated without walking the text.
     // NB: The removal of a slot invalidates the same, and a Text node is never a slot. The node may have been adopted
     //     into another document during the removal, so the flag is read from the document of its old parent.
-    if (is_text(removed_node.read(main_thread)) || is_slot(removed_node))
+    if (is_text(removed_node.read(tree)) || is_slot(removed_node))
         && old_ancestor.is_element()
         && old_ancestor.is_connected()
         && old_ancestor.document_core().has_element_with_auto_directionality()
     {
-        record_element_input_changed(main_thread, old_ancestor, ElementInputChange::TextUnder);
+        record_element_input_changed(tree, old_ancestor, ElementInputChange::TextUnder);
     }
 
     removed_node.core().set_is_connected(false);
@@ -491,7 +493,7 @@ pub(super) fn removing_steps(
     // The nodes of a shadow tree count the versions of their tree on the document while they are connected, and on their
     // shadow root otherwise. The shadow root has missed every change made in the meantime, so it starts over.
     if removed_node.is_shadow_root() {
-        restart_tree_versions(main_thread, removed_node);
+        restart_tree_versions(tree, removed_node);
     }
 
     // https://html.spec.whatwg.org/multipage/infrastructure.html#dom-trees:concept-node-remove-ext
@@ -506,20 +508,20 @@ pub(super) fn removing_steps(
         if old_root.is_shadow_root()
             && let Some(host) = old_root.host()
         {
-            invalidate_after_pseudo_class_state_change(main_thread, StateFact::Focus, Some(host), None);
+            invalidate_after_pseudo_class_state_change(tree, StateFact::Focus, Some(host), None);
         }
-        set_focused_area(main_thread, document, None, true);
-        set_focus_changed_during_ongoing_navigation(main_thread, document, false);
+        unset_focused_area_as_it_is_removed(tree, document);
+        set_focus_changed_during_ongoing_navigation(tree, document, false);
     }
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-move-ext
-pub(super) fn moving_steps(main_thread: &mut MainThread<'_>, moved_node: NodeRef) {
-    recompute_editable_subtree_flag(main_thread, moved_node);
+pub(super) fn moving_steps(tree: &mut TreeChange<'_, '_>, moved_node: NodeRef) {
+    recompute_editable_subtree_flag(tree, moved_node);
     // NB: Whether an element is an editing host depends on its parent.
     if moved_node.is_element() {
-        record_element_facts(main_thread, moved_node, ELEMENT_FACTS_CONSTRUCTION);
+        record_element_facts(tree, moved_node, ELEMENT_FACTS_CONSTRUCTION);
     }
-    blocking_wheel_handlers::derive_state_after_tree_change(main_thread, moved_node);
-    publish_dom_paint_facts(main_thread, moved_node);
+    blocking_wheel_handlers::derive_state_after_tree_change(tree, moved_node);
+    publish_dom_paint_facts(tree, moved_node);
 }

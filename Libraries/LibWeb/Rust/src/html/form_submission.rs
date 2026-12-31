@@ -70,6 +70,7 @@ use crate::html::radio_button_group;
 use crate::html::select::for_each_option;
 use crate::html::web_view_hints::WebViewHints;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 /// How the Rust bindings serialize an entry list, see [`EntryList::serialize`].
@@ -123,6 +124,8 @@ pub trait EntryList {
 }
 
 /// What the Rust bindings do for form submission.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct EntryListOps {
     /// A new empty entry list, for the construction of an entry list for the form.
     pub create: fn(form: &NodeCell) -> Box<dyn EntryList>,
@@ -164,7 +167,7 @@ fn non_empty_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: usi
 
 /// The value of `element`, a form control.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
-pub(crate) fn value_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Utf16String {
+pub(crate) fn value_of(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> Utf16String {
     element_steps::form_value(element.class_id())
         .and_then(|form_value| form_value(main_thread, element))
         .unwrap_or_default()
@@ -172,7 +175,7 @@ pub(crate) fn value_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Ut
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-form-data-set
 pub(crate) fn construct_entry_list(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     form: NodeRef,
     submitter: Option<NodeRef>,
     encoding: Option<&Utf16String>,
@@ -219,7 +222,7 @@ pub(crate) fn construct_entry_list(
 
 /// The substeps of step 5 of constructing the entry list, for `field`.
 fn append_entries_of_field(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     field: NodeRef,
     submitter: Option<NodeRef>,
     encoding: Option<&Utf16String>,
@@ -463,7 +466,7 @@ struct Submission<'a> {
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-submit
 #[allow(clippy::too_many_arguments, reason = "the arguments are the variables of the steps")]
 pub(crate) fn submit_entry_list(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     form: NodeRef,
     form_document: NodeRef,
     submitter: NodeRef,
@@ -758,7 +761,7 @@ pub enum FormDataError {
 /// The entry list that the FormData constructor sets its entry list to, given `form` and `submitter`.
 /// https://xhr.spec.whatwg.org/#dom-formdata
 pub(crate) fn form_data_entry_list(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     form: NodeRef,
     submitter: Option<NodeRef>,
 ) -> Result<Box<dyn EntryList>, FormDataError> {

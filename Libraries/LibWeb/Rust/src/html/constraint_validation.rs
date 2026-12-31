@@ -57,6 +57,7 @@ use crate::html::text_control::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT;
 use crate::html::text_control::TextControlCore;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::stage::OnMainThread;
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-being-missing
@@ -394,7 +395,7 @@ fn is_invalid_candidate(main_thread: &mut MainThread<'_>, element: NodeRef) -> b
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-validationmessage
-pub(crate) fn validation_message(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+pub(crate) fn validation_message(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> ak::Utf16String {
     // 1. If this element is not a candidate for constraint validation or if this element satisfies its constraints,
     //    then return the empty string.
     if !is_candidate_for_constraint_validation(main_thread, element) {
@@ -515,7 +516,7 @@ pub(crate) fn validation_message(main_thread: &mut MainThread<'_>, element: Node
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#check-validity-steps
-pub(crate) fn check_validity_steps(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+pub(crate) fn check_validity_steps(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> bool {
     // 1. If element is a candidate for constraint validation and does not satisfy its constraints
     if is_invalid_candidate(main_thread, element) {
         // 1. Fire an event named invalid at element, with the cancelable attribute initialized to true
@@ -527,7 +528,7 @@ pub(crate) fn check_validity_steps(main_thread: &mut MainThread<'_>, element: No
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#report-validity-steps
-pub(crate) fn report_validity_steps(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+pub(crate) fn report_validity_steps(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> bool {
     // 1. If element is a candidate for constraint validation and does not satisfy its constraints, then:
     if is_invalid_candidate(main_thread, element) {
         // 1. Let report be the result of firing an event named invalid at element, with the cancelable attribute
@@ -568,7 +569,7 @@ pub(crate) fn set_custom_validity(main_thread: &mut MainThread<'_>, element: Nod
 /// The validation message that C++ shows the user for `element`, which passes to the caller as a raw reference.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_validation_message_to_show(element: EntryNode<'_>) -> usize {
-    let (mut main_thread, element) = element.enter();
+    let (mut main_thread, element) = element.enter_to_run_script();
     if is_form_associated_custom_element(element) {
         return face_validation_message(element).into_raw();
     }

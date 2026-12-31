@@ -12,11 +12,13 @@ use super::animation::AnimationRecordRef;
 use crate::css::style::reaction_application::FfiStyleUpdateMode;
 use crate::css::style::style_update::{update_style, update_style_for_element};
 use crate::dom::abstract_element::AbstractElement;
+use crate::dom::bindings::OnMainThread;
 use crate::dom::document::{UpdateLayoutReason, layout_is_up_to_date, update_layout};
 use crate::dom::element_style::style_depends_on_size_container_query;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -31,26 +33,24 @@ impl AnimationRecordRef {
     }
 
     /// Has the owning element of a CSS animation or transition compute its style, where the style changed.
-    pub fn update_style_of_owning_element(&self) {
+    pub fn update_style_of_owning_element(&self, cx: impl OnMainThread) {
+        let main_thread = &mut MayRunScript::of(cx);
         if let Some(owning_element) = self.owning_abstract_element() {
-            // SAFETY: Script observes animations on the main thread.
-            let main_thread = &mut unsafe { main_thread() };
             update_style_for_element(main_thread, owning_element, FfiStyleUpdateMode::OnlyIfNeeded);
         }
     }
 
     /// Has the document of the owning element of a CSS animation or transition compute its style.
-    pub fn update_style_of_owning_document(&self) {
+    pub fn update_style_of_owning_document(&self, cx: impl OnMainThread) {
         if let Some(owning_element) = self.owning_abstract_element() {
-            update_style_of_node_document(owning_element.element.cell());
+            update_style_of_node_document(cx, owning_element.element.cell());
         }
     }
 }
 
 /// Has the node document of `node` compute its style.
-pub fn update_style_of_node_document(node: &NodeCell) {
-    // SAFETY: Script observes animations on the main thread.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+pub fn update_style_of_node_document(cx: impl OnMainThread, node: &NodeCell) {
+    let (mut main_thread, node) = crate::dom::bindings::may_run_script_and_node(cx, node);
     let document = node.document();
     update_style(&mut main_thread, document);
     // Styles that size container queries decide depend on the sizes of their containers, which only layout settles.

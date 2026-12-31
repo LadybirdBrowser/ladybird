@@ -7,6 +7,7 @@
 //! The rendering trace of the event loop, which notes the animation work of its documents as it happens.
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_animation_note_rendering_trace_event(event: *const u8, length: usize);
 }
 

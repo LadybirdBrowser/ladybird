@@ -17,6 +17,7 @@ use super::node_ref::NodeRef;
 use super::node_ref::RawNullableNodeRef;
 use crate::dom::entry_node::EntryNode;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The nodes among the parent's children that the checks leave out, as the spec's childrenToExclude list names them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,12 +220,14 @@ pub(super) fn can_still_insert(
     {
         return false;
     }
-    // SAFETY: The nodes are live, and the shared borrow of the main thread token keeps anything from changing the DOM
-    //         while the check reads it.
-    unsafe {
-        !Node::from_cell(node.cell(), main_thread)
-            .is_host_including_inclusive_ancestor_of(Node::from_cell(parent.cell(), main_thread))
-    }
+    // OPTIMIZATION: Without a parent, node is the root of its tree. Only a tree whose root can have a host is in another
+    //               one.
+    let root = parent.root();
+    root != node
+        && (root.node_type() != NodeType::DOCUMENT_FRAGMENT_NODE
+            || !node
+                .read(main_thread)
+                .is_host_including_inclusive_ancestor_of(parent.read(main_thread)))
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-pre-insert
@@ -234,7 +237,7 @@ pub(super) fn can_still_insert(
 // NB: appendChild() and insertBefore() call this through rust_dom_pre_insert(), which it is inlined into.
 #[inline(always)]
 pub(crate) fn pre_insert(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     parent: NodeRef,
     child: Option<NodeRef>,
@@ -265,7 +268,7 @@ pub(crate) fn pre_insert(
 
 /// Appends `node`, which may go there, to `parent`.
 /// https://dom.spec.whatwg.org/#concept-node-append
-pub(crate) fn append(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef) {
+pub(crate) fn append(main_thread: &mut MayRunScript<'_>, parent: NodeRef, node: NodeRef) {
     let validity = with_nodes_to_insert(main_thread, node, None, |main_thread, nodes| {
         pre_insert(main_thread, node, parent, None, nodes)
     });
@@ -302,7 +305,7 @@ pub extern "C" fn rust_dom_pre_insert(
     node: &NodeCell,
     child: RawNullableNodeRef,
 ) -> PreInsertValidity {
-    let (mut main_thread, parent) = parent.enter();
+    let (mut main_thread, parent) = parent.enter_to_run_script();
     let node = NodeRef::from_cell(node, &main_thread);
     // NB: The validity checks run no script, so the nodes are the same before and after them.
     with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {

@@ -63,6 +63,7 @@ use crate::html::html_or_svg_element;
 use crate::html::parser::set_document_mode;
 use crate::namespace;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// Whether the children of `node`, which is cloned with the fallback registry of the scope where
 /// `uses_fallback_registry` says so, are cloned with it too, as childFallbackRegistry of step 5 says.
@@ -128,7 +129,7 @@ fn try_clone_uncustomized_element(
 ///
 /// Runs no script, as it creates the element without the synchronous custom elements flag.
 fn clone_single_element(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     element: NodeRef,
     fallback_registry: Option<CustomElementRegistry>,
@@ -166,7 +167,7 @@ fn clone_single_element(
 
 /// The copy of a single node `node`, a document, given `document`.
 /// https://dom.spec.whatwg.org/#clone-a-single-node
-fn clone_single_document(main_thread: &mut MainThread<'_>, document: NodeRef, node: NodeRef) -> NodeRef {
+fn clone_single_document(main_thread: &mut MayRunScript<'_>, document: NodeRef, node: NodeRef) -> NodeRef {
     // 3. Otherwise, if node is a document, set copy to the result of creating a document that implements the same
     //    interfaces as node, given document’s relevant realm.
     let source = node.document_core();
@@ -257,7 +258,7 @@ pub(crate) enum CloneError {
 /// already in `copies` and restore the original length on success.
 /// https://dom.spec.whatwg.org/#concept-node-clone
 pub(crate) fn clone_a_node(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     cloning: &mut Cloning<'_>,
     node: NodeRef,
     subtree: bool,
@@ -310,7 +311,7 @@ pub(crate) fn clone_a_node(
 /// Steps 2 to 4 of cloning `node`, see clone_a_node(). Answers the copy.
 #[inline(always)]
 fn clone_and_append(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     cloning: &mut Cloning<'_>,
     node: NodeRef,
     subtree: bool,
@@ -439,7 +440,7 @@ impl ClonePath {
 /// descendants of `node` where `subtree` says so, and the children of each clonable shadow root of `node` and of those
 /// descendants, in the same order, with subtree set to true.
 fn clone_children_and_shadow_roots(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     cloning: &mut Cloning<'_>,
     node: NodeRef,
     copy: NodeRef,
@@ -586,7 +587,7 @@ pub unsafe extern "C" fn rust_dom_clone_a_node(
     copies: &RootedNodeListCore,
     copy: &mut NullableNodeRef,
 ) -> PreInsertValidity {
-    let (mut main_thread, node) = node.enter();
+    let (mut main_thread, node) = node.enter_to_run_script();
     let document = document.hold(&main_thread);
     // SAFETY: The list lives for the call, and only this code uses it.
     let mut copies = unsafe { RootedNodes::from_core(copies) };

@@ -30,6 +30,7 @@ use crate::html::microsyntaxes::is_ascii_digit;
 use crate::html::microsyntaxes::is_valid_floating_point_number;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 pub(crate) use libweb_css_parser::css::image_type::is_supported_image_type;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
@@ -354,7 +355,7 @@ fn parse_a_srcset_attribute(input: Utf16StringUnits<'_>) -> ImageSources {
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#parsing-a-sizes-attribute
-pub(super) fn sizes_attribute_auto_width(main_thread: &mut MainThread<'_>, img: Option<NodeRef>) -> Option<f64> {
+pub(super) fn sizes_attribute_auto_width(main_thread: &mut MayRunScript<'_>, img: Option<NodeRef>) -> Option<f64> {
     // If size is auto, and img is not null, and img allows auto-sizes:
     let img = img.filter(|img| image::allows_auto_sizes(main_thread, *img))?;
 
@@ -375,7 +376,7 @@ pub(super) fn sizes_attribute_auto_width(main_thread: &mut MainThread<'_>, img: 
 /// `sources` has a width descriptor, which only those read.
 /// https://html.spec.whatwg.org/multipage/images.html#parse-a-sizes-attribute
 fn parse_a_sizes_attribute(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     sizes: &ak::Utf16String,
     img: Option<NodeRef>,
@@ -433,7 +434,7 @@ fn normalize_the_source_densities(sources: &mut ImageSources, source_size: Optio
 
 /// https://html.spec.whatwg.org/multipage/images.html#create-a-source-set
 fn create_a_source_set(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     default_source: ak::Utf16String,
     srcset: ak::Utf16String,
@@ -575,7 +576,7 @@ pub(crate) struct SourceElementAttributes {
 /// an img element, this is for one that does not allow auto-sizes, in the node document of `node`.
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-source-set
 fn source_set_of_source_element(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     attributes: SourceElementAttributes,
     img: Option<NodeRef>,
@@ -637,7 +638,7 @@ fn source_set_of_source_element(
 /// attributes.
 /// https://html.spec.whatwg.org/multipage/images.html#select-an-image-source
 pub(crate) fn select_an_image_source_ahead_of_its_element(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     source_elements: impl IntoIterator<Item = SourceElementAttributes>,
     src: ak::Utf16String,
@@ -668,7 +669,7 @@ pub(crate) fn device_pixel_ratio(document: NodeRef) -> f64 {
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-source-set
-pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> SourceSet {
+pub(crate) fn update_the_source_set(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> SourceSet {
     // When asked to update the source set for a given img or link element el, user agents must do the following:
     let is_img = element.class_id() == NodeClassId::HTMLImageElement;
     assert!(is_img || element.class_id() == NodeClassId::HTMLLinkElement);
@@ -852,7 +853,7 @@ pub(super) fn select_dimension_attribute_source(main_thread: &mut MainThread<'_>
 /// whose device pixel ratio is `device_pixel_ratio`.
 /// https://html.spec.whatwg.org/multipage/images.html#select-an-image-source
 pub(crate) fn select_an_image_source(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     device_pixel_ratio: f64,
 ) -> Option<(ak::Utf16String, f64)> {
@@ -865,7 +866,7 @@ pub(crate) fn select_an_image_source(
 
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-source-set
 pub fn source_set_of_link_element(cx: impl OnMainThread, link: &NodeCell) -> SourceSet {
-    let (mut main_thread, link) = bindings::main_thread_and_node(cx, link);
+    let (mut main_thread, link) = bindings::may_run_script_and_node(cx, link);
     update_the_source_set(&mut main_thread, link)
 }
 
@@ -877,6 +878,6 @@ pub fn create_a_source_set_for_document(
     srcset: ak::Utf16String,
     sizes: &ak::Utf16String,
 ) -> SourceSet {
-    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    let (mut main_thread, document) = bindings::may_run_script_and_node(cx, document);
     create_a_source_set(&mut main_thread, document, default_source, srcset, sizes, None)
 }

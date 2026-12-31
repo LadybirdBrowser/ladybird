@@ -37,6 +37,7 @@ use crate::painting::record::vector_images::VectorImageRenderRequest;
 use crate::painting::record::{RecordingInputs, RecordingOutput};
 use crate::painting::vector_image_records::VectorImageRecords;
 use crate::render_state::{LockstepProof, SampledFrame, TaskBoundary};
+use crate::stage::MainThread;
 use crate::stage_thread::InFlight;
 #[cfg(not(test))]
 use crate::stage_thread::{ParkedJob, StopWord};
@@ -684,6 +685,7 @@ pub(crate) fn freeze_recording_frame(arena: &mut LayoutNodeArena, inputs: FrameI
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Whether the update runs in a nested event loop, and so finishes before the task that spins it goes on, or a view
     /// transition of the document captures its rendering in step with the update.
     fn web_html_rendering_update_stays_in_step(document: RawNodeRef) -> bool;
@@ -692,7 +694,8 @@ unsafe extern "C" {
 /// Whether the style or the layout of a rendering update of `document` may fly beside the event loop.
 #[unsafe(no_mangle)]
 pub extern "C" fn document_rendering_update_may_fly(document: EntryNode<'_>) -> bool {
-    FlightLicense::of_rendering_update(document.enter().1).is_some()
+    let (mut main_thread, document) = document.enter();
+    FlightLicense::of_rendering_update(&mut main_thread, document).is_some()
 }
 
 /// The right of a rendering update's frame to fly beside the event loop: the document had no
@@ -704,12 +707,12 @@ pub(crate) struct FlightLicense {
 impl FlightLicense {
     /// The license of the rendering update's frame of `document`, unless something reads what the frame computes before
     /// the next task.
-    pub(crate) fn of_rendering_update(document: NodeRef) -> Option<Self> {
+    pub(crate) fn of_rendering_update(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<Self> {
         // SAFETY: The document is live.
         let is_blocked = unsafe { web_html_rendering_update_stays_in_step(document) }
             // Scroll-state container queries read the scroll state the update snapshots after layout.
             || document.document_core().has_scroll_state_query_containers()
-            || has_size_dependent_starting_style(document)
+            || has_size_dependent_starting_style(main_thread, document)
             // An element's `content-visibility: auto` is determined after layout, and styles it again.
             || host_if_made(document).is_some_and(|host| document_host_has_boxes_with_auto_content_visibility(host))
             // Whether a box hides with its anchor is determined after layout, and lays it out again.

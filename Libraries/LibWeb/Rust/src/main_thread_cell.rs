@@ -32,6 +32,8 @@ impl CellHeader {
 }
 
 /// An allocator of the cells of `T`, which LibGC traces on the main thread only.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub(crate) struct MainThreadAllocator<T> {
     type_info: &'static CellTypeInfo,
     allocator: OnceCell<Allocator>,

@@ -20,7 +20,7 @@ use crate::css::style::reaction_application::FfiStyleUpdateMode;
 use crate::css::style::sheet_input::host_of;
 use crate::css::style::style_update::{update_style, update_style_for_element};
 use crate::dom::abstract_element::AbstractElement;
-use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::may_run_script_and_node;
 use crate::dom::cssom_view::forced_read;
 use crate::dom::dispatch::document_with_api_base_url;
 use crate::dom::document::UpdateLayoutReason;
@@ -32,14 +32,15 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::svg_graphics_element::{outermost_svg_element, transform_to_outermost_svg};
 use crate::layout::StyleValues;
 use crate::layout::svg_formatting_context::{SvgAttributeFacts, measure_shape, path_commands};
-use crate::stage::{MainThread, OnMainThread};
+use crate::stage::MayRunScript;
+use crate::stage::OnMainThread;
 use crate::svg::ParsedPath;
 use crate::svg::referrers::followed_shape_changed;
 use crate::svg::stroke_style::{StrokeSpace, percentage_basis, svg_stroke_style_for_percentage_basis};
 use crate::svg::svg_length_value::{update_layout_for_viewport_size, viewport_size};
 
 /// The style of `element` to measure its geometry with.
-fn style_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Arc<Record>> {
+fn style_of(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> Option<Arc<Record>> {
     // NB: Update style for the element so that the correct computed values are used to generate the path - this is done
     //     separately from the layout update since it may have been skipped if the element was display: none.
     let abstract_element = AbstractElement::of_element(element);
@@ -70,7 +71,7 @@ fn style_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Arc<Re
 }
 
 fn measure_geometry<R>(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     measure: impl FnOnce(FfiCssPixelSize, &Path, StyleValues<'_>, &SvgAttributeFacts) -> R,
 ) -> Option<R> {
@@ -96,7 +97,7 @@ fn measure_geometry<R>(
 /// Reads the equivalent path of the shape `element`, and the commands that give it if it is a path element.
 /// https://svgwg.org/svg2-draft/paths.html#TermEquivalentPath
 pub(crate) fn equivalent_path<R>(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     read: impl FnOnce(&Path, Option<&ParsedPath>) -> R,
 ) -> Option<R> {
@@ -109,7 +110,7 @@ pub(crate) fn equivalent_path<R>(
 }
 
 pub fn svg_geometry_element_fill_contains(cx: impl OnMainThread, element: &NodeCell, x: f32, y: f32) -> Option<bool> {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    let (mut main_thread, element) = may_run_script_and_node(cx, element);
     measure_geometry(&mut main_thread, element, |_, path, style, _| {
         let winding_rule = if style.inherited_svg().fill_rule == fill_rule::EVENODD {
             WindingRule::EvenOdd
@@ -121,7 +122,7 @@ pub fn svg_geometry_element_fill_contains(cx: impl OnMainThread, element: &NodeC
 }
 
 pub fn svg_geometry_element_stroke_contains(cx: impl OnMainThread, element: &NodeCell, x: f32, y: f32) -> Option<bool> {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    let (mut main_thread, element) = may_run_script_and_node(cx, element);
 
     let user_to_host = transform_to_outermost_svg(&mut main_thread, element);
     let zoom = outermost_svg_element(element)
@@ -175,7 +176,7 @@ pub fn svg_geometry_element_stroke_contains(cx: impl OnMainThread, element: &Nod
 }
 
 pub fn svg_geometry_element_total_length(cx: impl OnMainThread, element: &NodeCell) -> Option<f32> {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    let (mut main_thread, element) = may_run_script_and_node(cx, element);
     measure_geometry(&mut main_thread, element, |_, path, _, _| path.length())
 }
 
@@ -184,7 +185,7 @@ pub fn svg_geometry_element_point_at_length(
     element: &NodeCell,
     distance: f32,
 ) -> Option<(f32, f32)> {
-    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    let (mut main_thread, element) = may_run_script_and_node(cx, element);
     let [x, y, _, _] = measure_geometry(&mut main_thread, element, |_, path, _, _| {
         path.point_at_length(distance)
     })??;
@@ -192,7 +193,7 @@ pub fn svg_geometry_element_point_at_length(
 }
 
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,

@@ -52,7 +52,7 @@ use crate::css::style_value::{
 };
 use crate::css::style_value_arc::StyleValueArc;
 use crate::css::transform_functions::transform_function;
-use crate::dom::bindings::{main_thread_and_node as bindings_main_thread_and_node, node};
+use crate::dom::bindings::{may_run_script_and_node as bindings_main_thread_and_node, node};
 use crate::dom::element::as_element;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::id_map::get_an_element_by_id;
@@ -70,6 +70,8 @@ use crate::html::fragment_scrolling::is_completely_loaded;
 use crate::html::hyperlink::xlink_href_value;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace, in_quirks_mode};
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 use crate::stage::{MainThread, OnMainThread};
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -222,6 +224,7 @@ impl TimeContainer {
     }
 
     // https://svgwg.org/specs/animations/#SVGElementTimelinebeginAttribute
+    /// The caller has the animations of the fragment synchronize to it.
     fn begin(&self, document: NodeRef) {
         // 'loadend'
         //     The document fragment's timeline starts the moment the load event for the outermost svg element is
@@ -236,11 +239,10 @@ impl TimeContainer {
         } else {
             self.zero_time.set(Self::document_timeline_time(document) - time);
         }
-        self.synchronize_animations();
     }
 
     // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__pauseAnimations
-    fn pause(&self, node: NodeRef) {
+    fn pause(&self, main_thread: &mut MayRunScript<'_>, node: NodeRef) {
         // The pauseAnimations and unpauseAnimations methods are used to pause and unpause all of the animations within
         // the SVG document fragment.
         if self.is_paused.get() {
@@ -250,11 +252,11 @@ impl TimeContainer {
             self.paused_time.set(self.current_time_in_milliseconds(node));
         }
         self.is_paused.set(true);
-        self.synchronize_animations();
+        self.synchronize_animations(main_thread);
     }
 
     // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__unpauseAnimations
-    fn unpause(&self, node: NodeRef) {
+    fn unpause(&self, main_thread: &mut MayRunScript<'_>, node: NodeRef) {
         // The pauseAnimations and unpauseAnimations methods are used to pause and unpause all of the animations within
         // the SVG document fragment.
         if !self.is_paused.replace(false) {
@@ -264,7 +266,7 @@ impl TimeContainer {
             self.zero_time
                 .set(Self::document_timeline_time(node) - self.paused_time.get());
         }
-        self.synchronize_animations();
+        self.synchronize_animations(main_thread);
     }
 
     // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__getCurrentTime
@@ -279,7 +281,7 @@ impl TimeContainer {
     }
 
     // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__setCurrentTime
-    fn seek_to_time_in_milliseconds(&self, node: NodeRef, time: f64) {
+    fn seek_to_time_in_milliseconds(&self, main_thread: &mut MayRunScript<'_>, node: NodeRef, time: f64) {
         // If the timeline for the current SVG document fragment has begun, then the timeline's current time (in seconds,
         // relative to the start time of the timeline) is set to seconds.
         // NB: Like other engines, clamp a negative time to the start of the timeline, as SVG Tiny 1.2 does.
@@ -289,12 +291,12 @@ impl TimeContainer {
         } else {
             self.zero_time.set(Self::document_timeline_time(node) - time);
         }
-        self.synchronize_animations();
+        self.synchronize_animations(main_thread);
     }
 
-    fn add_animation(&self, animation: AnimationHandle) {
+    fn add_animation(&self, main_thread: &mut MayRunScript<'_>, animation: AnimationHandle) {
         self.animations.borrow_mut().push(animation.clone());
-        self.synchronize_animation(&animation);
+        self.synchronize_animation(main_thread, &animation);
     }
 
     fn remove_animation(&self, animation: &AnimationHandle) {
@@ -304,18 +306,18 @@ impl TimeContainer {
         }
     }
 
-    fn synchronize_animations(&self) {
+    fn synchronize_animations(&self, main_thread: &mut MayRunScript<'_>) {
         let animations = self.animations.borrow().clone();
         for animation in &animations {
-            self.synchronize_animation(animation);
+            self.synchronize_animation(main_thread, animation);
         }
     }
 
-    fn synchronize_animation(&self, animation: &AnimationHandle) {
+    fn synchronize_animation(&self, main_thread: &mut MayRunScript<'_>, animation: &AnimationHandle) {
         if !self.has_begun.get() {
             return;
         }
-        run_procedure(animation, |procedures| {
+        run_procedure(main_thread, animation, |procedures| {
             procedures.synchronize_with_smil_time_container(
                 self.zero_time.get(),
                 self.is_paused.get().then_some(self.paused_time.get()),
@@ -325,6 +327,7 @@ impl TimeContainer {
     }
 }
 
+/// `time_container` is new, so it has no animation to synchronize yet.
 fn begin_time_container_once_loaded(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
@@ -358,16 +361,16 @@ fn create_time_container_if_outermost(main_thread: &mut MainThread<'_>, svg: Nod
 }
 
 /// The insertion and moving steps of an svg element.
-pub(crate) fn svg_insertion_steps(main_thread: &mut MainThread<'_>, svg: NodeRef) {
+pub(crate) fn svg_insertion_steps(main_thread: &mut MayRunScript<'_>, svg: NodeRef) {
     create_time_container_if_outermost(main_thread, svg);
 }
 
-pub(crate) fn svg_moving_steps(main_thread: &mut MainThread<'_>, svg: NodeRef, _: IsSubtreeRoot, _: NodeRef) {
-    create_time_container_if_outermost(main_thread, svg);
+pub(crate) fn svg_moving_steps(tree: &mut TreeChange<'_, '_>, svg: NodeRef, _: IsSubtreeRoot, _: NodeRef) {
+    create_time_container_if_outermost(tree, svg);
 }
 
 /// The adopting steps of an svg element.
-pub(crate) fn svg_adopting_steps(_: &mut MainThread<'_>, svg: NodeRef, _: NodeRef) {
+pub(crate) fn svg_adopting_steps(_: &mut TreeChange<'_, '_>, svg: NodeRef, _: NodeRef) {
     // A time container follows the document timeline of the document it was created for, so an adopted svg element
     // creates a new one once it is inserted.
     if let Some(Smil::Svg(time_container)) = smil(svg) {
@@ -377,6 +380,7 @@ pub(crate) fn svg_adopting_steps(_: &mut MainThread<'_>, svg: NodeRef, _: NodeRe
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__pauseAnimations
 pub fn pause_animations(cx: impl OnMainThread, svg: &NodeCell) {
+    let main_thread = &mut MayRunScript::of(cx);
     let svg = node(cx, svg);
     // When pauseAnimations() is called, the following steps are run:
     // 1. If the current ‘svg’ element is not the outermost svg element, then return.
@@ -387,12 +391,13 @@ pub fn pause_animations(cx: impl OnMainThread, svg: &NodeCell) {
     // 2. Pause the timeline that controls SVG animations for the SVG document fragment that the ‘svg’ element is in.
     // NB: An svg element that has never been connected has no timeline.
     if let Some(time_container) = svg_time_container(svg) {
-        time_container.pause(svg);
+        time_container.pause(main_thread, svg);
     }
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__unpauseAnimations
 pub fn unpause_animations(cx: impl OnMainThread, svg: &NodeCell) {
+    let main_thread = &mut MayRunScript::of(cx);
     let svg = node(cx, svg);
     // When unpauseAnimations() is called, the following steps are run:
     // 1. If the current ‘svg’ element is not the outermost svg element, then return.
@@ -402,7 +407,7 @@ pub fn unpause_animations(cx: impl OnMainThread, svg: &NodeCell) {
 
     // 2. Unpause the timeline that controls SVG animations for the SVG document fragment that the ‘svg’ element is in.
     if let Some(time_container) = svg_time_container(svg) {
-        time_container.unpause(svg);
+        time_container.unpause(main_thread, svg);
     }
 }
 
@@ -442,7 +447,7 @@ pub fn set_current_time(cx: impl OnMainThread, svg: &NodeCell, seconds: f32) {
     let milliseconds = f64::from(seconds) * 1000.0;
     if time_container.has_begun.get() {
         update_animation_references(&mut main_thread, svg.document());
-        time_container.seek_to_time_in_milliseconds(svg, milliseconds);
+        time_container.seek_to_time_in_milliseconds(&mut main_thread, svg, milliseconds);
         return;
     }
 
@@ -483,27 +488,31 @@ fn attribute_is(main_thread: &MainThread<'_>, element: NodeRef, name: usize, val
 }
 
 /// The insertion, removing and moving steps of an animation element.
-pub(crate) fn animation_insertion_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn animation_insertion_steps(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     update_animation(main_thread, element);
 }
 
 pub(crate) fn animation_removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     element: NodeRef,
     _: IsSubtreeRoot,
     _: NodeRef,
     _: NodeRef,
 ) {
-    update_animation(main_thread, element);
+    // NB: The list of the document does not keep the element alive, so the element leaves it right away.
+    update_references_of_animation(tree, element);
+    tree.owe(update_animation, element);
 }
 
-pub(crate) fn animation_moving_steps(main_thread: &mut MainThread<'_>, element: NodeRef, _: IsSubtreeRoot, _: NodeRef) {
-    update_animation(main_thread, element);
+pub(crate) fn animation_moving_steps(tree: &mut TreeChange<'_, '_>, element: NodeRef, _: IsSubtreeRoot, _: NodeRef) {
+    // NB: The list of the document does not keep the element alive, so the element leaves it right away.
+    update_references_of_animation(tree, element);
+    tree.owe(update_animation, element);
 }
 
 /// The attribute change steps of an animation element.
 pub(crate) fn animation_attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     _: Option<BorrowedString>,
@@ -868,8 +877,9 @@ fn is_additive(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     attribute_is(main_thread, element, ak::fly_string_raw!("additive"), "sum")
 }
 
-fn update_animation(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    let state = ensure_element_state(main_thread, element);
+/// Keeps `element` in the list of the animation elements of its document that reference their target, as long as it is
+/// connected and does.
+fn update_references_of_animation(main_thread: &mut MainThread<'_>, element: NodeRef) {
     if element.is_connected() && animation_href(main_thread, element).is_some() {
         let document = ensure_document_state(main_thread, element.document());
         let mut references = document.referencing_animations.borrow_mut();
@@ -882,10 +892,15 @@ fn update_animation(main_thread: &mut MainThread<'_>, element: NodeRef) {
             .borrow_mut()
             .retain(|&pointer| pointer != element.pointer());
     }
+}
+
+fn update_animation(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
+    let state = ensure_element_state(main_thread, element);
+    update_references_of_animation(main_thread, element);
     let previous = state.animation.borrow_mut().take();
     if let Some((animation, time_container)) = previous {
         time_container.remove_animation(&animation);
-        run_procedure(&animation, |procedures| {
+        run_procedure(main_thread, &animation, |procedures| {
             procedures.cancel(Invalidate::Yes);
         });
         synchronize_animated_transform(&animation);
@@ -1022,21 +1037,21 @@ fn update_animation(main_thread: &mut MainThread<'_>, element: NodeRef) {
         set.set_smil_source(accumulate, additive, transform, base_value);
         record.set_keyframes(Some(Arc::new(set)));
     }
-    set_effect_target_element(&effect, Some(NonNull::from(target.cell()).cast()), true);
+    set_effect_target_element(main_thread, &effect, Some(NonNull::from(target.cell()).cast()), true);
     let animation = AnimationHandle::new(AnimationKind::Smil {
         begin_time,
         animation_element: NonNull::from(element.cell()).cast(),
         holders: SmilHolder::AnimationElement as u8,
     });
     let timeline = default_document_timeline(host_document(element));
-    run_procedure(&animation, |procedures| {
+    run_procedure(main_thread, &animation, |procedures| {
         procedures.set_timeline(Some(timeline));
     });
-    run_procedure(&animation, |procedures| {
+    run_procedure(main_thread, &animation, |procedures| {
         procedures.set_the_associated_effect(Some(&effect), Invalidate::Yes);
     });
     *state.animation.borrow_mut() = Some((animation.clone(), time_container.clone()));
-    time_container.add_animation(animation);
+    time_container.add_animation(main_thread, animation);
 
     // NB: Time events are raised for intervals that begin from now on.
     if state.time_events_last_checked_time.get().is_none() {
@@ -1447,7 +1462,7 @@ fn transform_attribute_name(target: NodeRef) -> (&'static str, usize) {
 }
 
 pub(crate) fn animation_base_value_changed(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     target: NodeRef,
     name: Utf16StringUnits<'_>,
 ) {
@@ -2442,7 +2457,7 @@ fn schedule_referenced_motion_path_update(main_thread: &mut MainThread<'_>, elem
 }
 
 // https://svgwg.org/specs/animations/#AnimateMotionElement
-fn update_referenced_motion_path(main_thread: &mut MainThread<'_>, element: NodeRef) {
+fn update_referenced_motion_path(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     // If the ‘mpath’ sub-element refers to a shape element, the motion path is defined by the equivalent path of the
     // shape element.
     // NB: Only the first mpath child counts, as the content model allows one. Without a shape element that it refers to,
@@ -2482,36 +2497,36 @@ fn motion_path_changed(main_thread: &mut MainThread<'_>, parent: Option<NodeRef>
 }
 
 /// The insertion, removing, moving and attribute change steps of an mpath element.
-pub(crate) fn mpath_insertion_steps(main_thread: &mut MainThread<'_>, mpath: NodeRef) {
+pub(crate) fn mpath_insertion_steps(main_thread: &mut MayRunScript<'_>, mpath: NodeRef) {
     motion_path_changed(main_thread, mpath.parent());
 }
 
 pub(crate) fn mpath_removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     _: NodeRef,
     is_subtree_root: IsSubtreeRoot,
     old_ancestor: NodeRef,
     _: NodeRef,
 ) {
     if is_subtree_root == IsSubtreeRoot::Yes {
-        motion_path_changed(main_thread, Some(old_ancestor));
+        motion_path_changed(tree, Some(old_ancestor));
     }
 }
 
 pub(crate) fn mpath_moving_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     mpath: NodeRef,
     is_subtree_root: IsSubtreeRoot,
     old_ancestor: NodeRef,
 ) {
     if is_subtree_root == IsSubtreeRoot::Yes {
-        motion_path_changed(main_thread, Some(old_ancestor));
+        motion_path_changed(tree, Some(old_ancestor));
     }
-    motion_path_changed(main_thread, mpath.parent());
+    motion_path_changed(tree, mpath.parent());
 }
 
 pub(crate) fn mpath_attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     mpath: NodeRef,
     name: &QualifiedNameImpl,
     _: Option<BorrowedString>,
@@ -2527,17 +2542,18 @@ pub(crate) fn mpath_attribute_change_steps(
 }
 
 /// Begins the timelines of the SVG document fragments of `document` that waited for it to completely load, as it has.
-pub(crate) fn begin_timelines_once_loaded(document: NodeRef) {
+pub(crate) fn begin_timelines_once_loaded(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     if let Some(Smil::Document(state)) = smil(document) {
         for time_container in state.time_containers_to_begin.take() {
             time_container.begin(document);
+            time_container.synchronize_animations(main_thread);
         }
     }
 }
 
 /// Takes the motion paths of the animateMotion elements of `document` from the elements their mpath children refer to,
 /// as their references changed since the animations were last updated.
-pub(crate) fn update_animation_references(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn update_animation_references(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let Some(Smil::Document(state)) = smil(document) else {
         return;
     };

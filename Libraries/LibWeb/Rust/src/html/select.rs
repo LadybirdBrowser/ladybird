@@ -38,6 +38,7 @@ use crate::html::presentational_hints::has_attribute;
 use crate::html::select_rendering;
 use crate::html::selected_content::update_a_selects_selectedcontent;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#user-validity
 pub const SELECT_USER_VALIDITY: u8 = 1 << 0;
@@ -325,7 +326,7 @@ pub(crate) fn can_skip_selectedness_update_for_inserted_option(
 /// Runs the selectedness setting algorithm given `select`, and answers whether it changed the selectedness of any of
 /// its options, in which case it updated the selectedcontent element of `select` too.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#selectedness-setting-algorithm
-pub(crate) fn update_selectedness(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool {
+pub(crate) fn update_selectedness(main_thread: &mut MayRunScript<'_>, select: NodeRef) -> bool {
     // The selectedness setting algorithm, given a select element element, is to run the following steps:
 
     // 1. Let updateSelectedcontent be false.
@@ -403,13 +404,13 @@ pub(crate) fn update_selectedness(main_thread: &mut MainThread<'_>, select: Node
 
 /// Clones the selected option of `select` into its button, and restyles it, as whether it satisfies its constraints
 /// may have changed.
-fn selection_changed(main_thread: &mut MainThread<'_>, select: NodeRef) {
+fn selection_changed(main_thread: &mut MayRunScript<'_>, select: NodeRef) {
     select_rendering::clone_selected_option_into_select_button(main_thread, select);
     invalidate_after_validity_change(main_thread, select);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#reset-a-select%27s-selectedness
-pub(crate) fn reset_selectedness(main_thread: &mut MainThread<'_>, select: NodeRef, has_changed: bool) {
+pub(crate) fn reset_selectedness(main_thread: &mut MayRunScript<'_>, select: NodeRef, has_changed: bool) {
     // 1. If the result of running the selectedness setting algorithm given select is true, then set hasChanged to true.
     // NB: Our selectedness setting algorithm already updated the selectedcontent elements if it changed anything.
     if update_selectedness(main_thread, select) {
@@ -437,7 +438,7 @@ pub(crate) fn list_of_options(select: NodeRef) -> Vec<NodeRef> {
 
 /// The reset algorithm of select elements.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element:concept-form-reset-control
-pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, select_element: NodeRef) {
+pub(crate) fn reset_algorithm(main_thread: &mut MayRunScript<'_>, select_element: NodeRef) {
     // The reset algorithm for a select element selectElement is:
 
     // 1. Set selectElement's user validity to false.
@@ -476,7 +477,7 @@ pub(crate) fn selected_index(select: NodeRef) -> i32 {
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedindex
-pub(crate) fn set_selected_index(main_thread: &mut MainThread<'_>, select: NodeRef, index: i32) {
+pub(crate) fn set_selected_index(main_thread: &mut MayRunScript<'_>, select: NodeRef, index: i32) {
     // The selectedIndex setter steps are:
 
     // 1. Let firstMatchingOption be null.
@@ -524,12 +525,12 @@ pub(crate) fn value(main_thread: &MainThread<'_>, select: NodeRef) -> ak::Utf16S
     clippy::unnecessary_wraps,
     reason = "the element steps table takes the optional value"
 )]
-pub(crate) fn form_value(main_thread: &mut MainThread<'_>, select: NodeRef) -> Option<ak::Utf16String> {
+pub(crate) fn form_value(main_thread: &mut MayRunScript<'_>, select: NodeRef) -> Option<ak::Utf16String> {
     Some(value(main_thread, select))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-value
-pub(crate) fn set_value(main_thread: &mut MainThread<'_>, select: NodeRef, value: &ak::Utf16String) {
+pub(crate) fn set_value(main_thread: &mut MayRunScript<'_>, select: NodeRef, value: &ak::Utf16String) {
     // The value setter steps are:
 
     // 1. Let firstMatchingOption be null.
@@ -586,7 +587,7 @@ pub(crate) fn size(main_thread: &MainThread<'_>, select: NodeRef) -> u32 {
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-size
-pub(crate) fn set_size(main_thread: &mut MainThread<'_>, select: NodeRef, size: u32) {
+pub(crate) fn set_size(main_thread: &mut MayRunScript<'_>, select: NodeRef, size: u32) {
     let size = if size > 2147483647 { 0 } else { size };
     let local_name = ak::fly_string!("size");
     let value = ak::Utf16String::from_utf8(&size.to_string());
@@ -596,7 +597,7 @@ pub(crate) fn set_size(main_thread: &mut MainThread<'_>, select: NodeRef, size: 
 /// The attribute change steps of select elements.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     select: NodeRef,
     name: &QualifiedNameImpl,
     old_value: Option<BorrowedString>,

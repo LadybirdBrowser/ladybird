@@ -1,0 +1,6 @@
+Script sees a removed subtree that is connected: false
+Script ran: true
+moved: in the document: true, isConnected: true
+child: in the document: true, isConnected: true
+removed: in the document: false, isConnected: false
+after: in the document: false, isConnected: false

@@ -78,6 +78,8 @@ use crate::layout::used_values::OptionalCssPixels;
 use crate::page;
 use crate::painting::host::FfiNaturalSize;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 use ak::time::MonotonicTime;
 
 #[derive(Trace)]
@@ -153,6 +155,7 @@ pub struct VideoFrameCallbackMetadata {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_dom_document_rendering_frame_interval_in_milliseconds(document: RawNodeRef) -> f64;
 }
 
@@ -224,8 +227,8 @@ pub(crate) fn finalize(video: NodeRef) {
     media::finalize(video);
 }
 
-pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, video: NodeRef, old_document: NodeRef) {
-    media::adopting_steps(main_thread, video, old_document);
+pub(crate) fn adopting_steps(tree: &mut TreeChange<'_, '_>, video: NodeRef, old_document: NodeRef) {
+    media::adopting_steps(tree, video, old_document);
 
     let core = video_core(&video);
     if core.load_event_delayer.borrow().is_some() {
@@ -237,14 +240,19 @@ pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, video: NodeRef, o
 
     // NB: See determine_element_poster_frame().
     if is_temporary_document_for_fragment_parsing(old_document) {
-        let poster = attribute(as_element(main_thread, video), ak::fly_string_raw!("poster"))
-            .map(|poster| poster.to_utf16_string());
-        determine_element_poster_frame(main_thread, video, poster);
+        tree.owe(
+            |main_thread, video| {
+                let poster = attribute(as_element(main_thread, video), ak::fly_string_raw!("poster"))
+                    .map(|poster| poster.to_utf16_string());
+                determine_element_poster_frame(main_thread, video, poster);
+            },
+            video,
+        );
     }
 }
 
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     video: NodeRef,
     name: &QualifiedNameImpl,
     old_value: Option<BorrowedString>,
@@ -283,7 +291,7 @@ pub(super) fn visual_clones(element: &NodeRef) -> Vec<WeakNode> {
     video_core(element).visual_clones.borrow().clone()
 }
 
-pub(super) fn set_visual_source(main_thread: &mut MainThread<'_>, video: NodeRef, source: Option<NodeRef>) {
+pub(super) fn set_visual_source(main_thread: &mut MayRunScript<'_>, video: NodeRef, source: Option<NodeRef>) {
     let previous_source = visual_source(&video);
     if previous_source == source {
         return;
@@ -309,7 +317,7 @@ pub(super) fn set_visual_source(main_thread: &mut MainThread<'_>, video: NodeRef
 }
 
 pub(crate) fn set_intrinsic_video_dimensions(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     video: NodeRef,
     dimensions: Option<(u32, u32)>,
 ) {
@@ -449,7 +457,7 @@ pub(crate) fn update_representation(main_thread: &mut MainThread<'_>, video: Nod
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#attr-video-poster
-fn determine_element_poster_frame(main_thread: &mut MainThread<'_>, video: NodeRef, poster: Option<ak::Utf16String>) {
+fn determine_element_poster_frame(main_thread: &mut MayRunScript<'_>, video: NodeRef, poster: Option<ak::Utf16String>) {
     // AD-HOC: An element in a temporary document for fragment parsing does not fetch anything, so that markup parsed
     //         into such a document, for example by the Sanitizer API, causes no network requests for elements that
     //         are never inserted anywhere. The poster frame is determined once the element is adopted into another
@@ -665,12 +673,12 @@ pub(crate) fn append_pending_picture_in_picture_promise(video: NodeRef, promise:
 }
 
 /// https://w3c.github.io/picture-in-picture/#disable-pip
-fn run_disable_picture_in_picture_steps(main_thread: &mut MainThread<'_>, video: NodeRef) {
+fn run_disable_picture_in_picture_steps(main_thread: &mut MayRunScript<'_>, video: NodeRef) {
     // 1. Reject any pending promises returned by the requestPictureInPicture() method with InvalidStateError.
     let pending_promises = PromiseRoots::new(&video_core(&video).pending_picture_in_picture_promises.take());
     for promise in pending_promises.promises() {
-        with_temporary_execution_context(main_thread, video, |_| {
-            (promise::hooks().reject)(
+        with_temporary_execution_context(main_thread, video, |main_thread| {
+            (promise::hooks().reject.get(main_thread))(
                 &[promise],
                 "InvalidStateError",
                 "Picture-in-Picture was disabled for the video",
@@ -682,7 +690,7 @@ fn run_disable_picture_in_picture_steps(main_thread: &mut MainThread<'_>, video:
     // AD-HOC: The overhaul proposed in https://github.com/w3c/picture-in-picture/pull/260 runs the exit algorithm on
     //         the picture-in-picture parallel queue, given the document and no promise.
     if media_controls::is_picture_in_picture_element(video) {
-        (page::hooks().exit_picture_in_picture)(video.document().cell());
+        (page::hooks().exit_picture_in_picture.get(main_thread))(video.document().cell());
     }
 }
 
@@ -761,7 +769,7 @@ pub(crate) fn cancel_video_frame_callback(main_thread: &mut MainThread<'_>, vide
 }
 
 /// https://wicg.github.io/video-rvfc/#run-the-video-frame-request-callbacks
-pub(crate) fn run_the_video_frame_request_callbacks(main_thread: &mut MainThread<'_>, video: NodeRef, now: f64) {
+pub(crate) fn run_the_video_frame_request_callbacks(main_thread: &mut MayRunScript<'_>, video: NodeRef, now: f64) {
     let core = video_core(&video);
 
     // 1. If video's list of video frame request callbacks is empty, abort these steps.
@@ -814,7 +822,7 @@ pub(crate) fn run_the_video_frame_request_callbacks(main_thread: &mut MainThread
         // 8. For each entry of callbacks:
         //    1. If entry's canceled boolean is true, continue.
         //    2. Invoke entry with « now, metadata » and "report".
-        (ops().invoke_video_frame_request_callbacks)(video.cell(), now, &metadata);
+        (ops().invoke_video_frame_request_callbacks.get(main_thread))(video.cell(), now, &metadata);
 
         core.running_video_frame_request_callbacks.take();
         if !has_video_frame_request_callbacks(video) {
@@ -879,7 +887,7 @@ pub(crate) fn playback_quality_values(video: NodeRef) -> VideoPlaybackQualityVal
 }
 
 /// Has no element show the frames of `video` in place of its own anymore, such as in a Picture-in-Picture window.
-pub(crate) fn clear_visual_clones(main_thread: &mut MainThread<'_>, video: NodeRef) {
+pub(crate) fn clear_visual_clones(main_thread: &mut MayRunScript<'_>, video: NodeRef) {
     let clones = video_core(&video).visual_clones.take();
     for clone in clones.iter().filter_map(WeakNode::get) {
         set_visual_source(main_thread, clone, None);

@@ -25,6 +25,7 @@ use crate::dom::remove::remove;
 use crate::dom::replace::replace;
 use crate::html::select;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The exception that a member of HTMLOptionsCollection or HTMLSelectElement throws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,13 +79,13 @@ pub(crate) fn named_item(main_thread: &mut MainThread<'_>, select: NodeRef, key:
 }
 
 /// A new option element with no attributes and no child nodes, whose node document is that of `select`.
-fn create_an_option_element(main_thread: &mut MainThread<'_>, select: NodeRef) -> NodeRef {
+fn create_an_option_element(main_thread: &mut MayRunScript<'_>, select: NodeRef) -> NodeRef {
     element_factory::create_html_element(main_thread, select.document(), CreatedElementName::Option)
 }
 
 /// Appends `node` to `parent`.
 /// https://dom.spec.whatwg.org/#concept-node-append
-fn append(main_thread: &mut MainThread<'_>, node: NodeRef, parent: NodeRef) -> Result<(), OptionsException> {
+fn append(main_thread: &mut MayRunScript<'_>, node: NodeRef, parent: NodeRef) -> Result<(), OptionsException> {
     // To append a node to a parent, pre-insert node into parent before null.
     match pre_insert(main_thread, node, parent, None, &[node]) {
         PreInsertValidity::Valid => Ok(()),
@@ -94,7 +95,7 @@ fn append(main_thread: &mut MainThread<'_>, node: NodeRef, parent: NodeRef) -> R
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-length
 pub(crate) fn set_length(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     select: NodeRef,
     value: u32,
 ) -> Result<(), OptionsException> {
@@ -136,7 +137,7 @@ pub(crate) fn set_length(
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#append-new-option-elements
 fn append_new_option_elements(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     select: NodeRef,
     count: u32,
 ) -> Result<(), OptionsException> {
@@ -152,7 +153,7 @@ fn append_new_option_elements(
 }
 
 /// https://dom.spec.whatwg.org/#dom-childnode-remove
-fn remove_from_parent(main_thread: &mut MainThread<'_>, node: NodeRef) {
+fn remove_from_parent(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
     // 1. If this's parent is null, then return.
     if node.parent().is_none() {
         return;
@@ -164,7 +165,7 @@ fn remove_from_parent(main_thread: &mut MainThread<'_>, node: NodeRef) {
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-setter
 pub(crate) fn set_value_of_indexed_property(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     select: NodeRef,
     index: u32,
     option: Option<NodeRef>,
@@ -208,7 +209,7 @@ pub(crate) fn set_value_of_indexed_property(
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-add
 pub(crate) fn add(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     select: NodeRef,
     element: NodeRef,
     before: AddBefore,
@@ -272,7 +273,7 @@ pub(crate) fn add(
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-add
 pub(crate) fn select_add(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     select: NodeRef,
     element: NodeRef,
     before: AddBefore,
@@ -286,7 +287,7 @@ pub(crate) fn select_add(
 }
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#htmloptionscollection-remove-an-option
-pub(crate) fn remove_an_option(main_thread: &mut MainThread<'_>, select: NodeRef, index: i32) {
+pub(crate) fn remove_an_option(main_thread: &mut MayRunScript<'_>, select: NodeRef, index: i32) {
     // 1. If the number of nodes represented by collection is 0, then return.
     let length = length(main_thread, select);
     if length == 0 {

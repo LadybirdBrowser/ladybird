@@ -36,6 +36,7 @@ use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_floating_point_number;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The result of parsing the attribute `name` of `element` with the rules for parsing floating-point number values,
 /// where it has the attribute and parsing it does not result in an error.
@@ -46,7 +47,7 @@ fn parse_attribute(element: Element<'_>, name: usize) -> Option<f64> {
 
 /// Gives `host`, a progress or meter element, its shadow tree if it has none yet, and returns the bar of the tree and
 /// the element in it that draws the value.
-fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, host: NodeRef) -> Option<(NodeRef, NodeRef)> {
+fn create_shadow_tree_if_needed(main_thread: &mut MayRunScript<'_>, host: NodeRef) -> Option<(NodeRef, NodeRef)> {
     // OPTIMIZATION: Only a connected element is rendered, so the tree is made as the element connects, which runs its
     //               insertion steps again. An element in the contents of a template, or in a fragment it never left,
     //               has none.
@@ -67,7 +68,7 @@ fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, host: NodeRef)
 
 /// Sets the inline size of `fill`, the fill of the shadow tree of a progress or meter element, to `percentage` percent,
 /// or removes it where that is None.
-fn set_fill_width(main_thread: &mut MainThread<'_>, fill: NodeRef, percentage: Option<f64>) {
+fn set_fill_width(main_thread: &mut MayRunScript<'_>, fill: NodeRef, percentage: Option<f64>) {
     // NB: The fill grows along the inline axis, so it follows the writing mode of its gauge. Its style attribute holds
     //     only that declaration, as the CSSOM would serialize it.
     let style = match percentage {
@@ -265,7 +266,7 @@ pub(crate) fn meter_member(main_thread: &MainThread<'_>, meter: NodeRef, member:
 /// given `value`, and the serialization `serialize` gives of a number.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-reflectsetter
 pub(crate) fn set_meter_member(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     meter: NodeRef,
     member: MeterMember,
     value: f64,
@@ -285,7 +286,7 @@ pub(crate) fn set_meter_member(
 /// The attribute change steps of a meter element, which draw its gauge again as one of the attributes its values
 /// come from changes.
 pub(crate) fn meter_attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     meter: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -303,7 +304,7 @@ pub(crate) fn meter_attribute_change_steps(
 }
 
 /// The insertion steps of a meter element.
-pub(crate) fn meter_insertion_steps(main_thread: &mut MainThread<'_>, meter: NodeRef) {
+pub(crate) fn meter_insertion_steps(main_thread: &mut MayRunScript<'_>, meter: NodeRef) {
     if meter.shadow_root().is_some() {
         return;
     }
@@ -318,7 +319,7 @@ pub(crate) fn meter_insertion_steps(main_thread: &mut MainThread<'_>, meter: Nod
 }
 
 /// Works out the region of the gauge that the actual value of `meter` is in, and draws the actual value.
-fn update_meter_value_element(main_thread: &mut MainThread<'_>, meter: NodeRef) {
+fn update_meter_value_element(main_thread: &mut MayRunScript<'_>, meter: NodeRef) {
     // UA requirements for regions of the gauge:
     let element = as_element(main_thread, meter);
     let value = actual_value(element);
@@ -513,7 +514,7 @@ pub(crate) fn progress_member(main_thread: &MainThread<'_>, progress: NodeRef, m
 /// serialization `serialize` gives of a number.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-reflectsetter
 pub(crate) fn set_progress_member(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     progress: NodeRef,
     member: ProgressMember,
     value: f64,
@@ -542,7 +543,7 @@ pub(crate) fn set_progress_member(
 /// The attribute change steps of a progress element, which draw its bar again as one of the attributes its values
 /// come from changes.
 pub(crate) fn progress_attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     progress: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -560,7 +561,7 @@ pub(crate) fn progress_attribute_change_steps(
 }
 
 /// The insertion steps of a progress element.
-pub(crate) fn progress_insertion_steps(main_thread: &mut MainThread<'_>, progress: NodeRef) {
+pub(crate) fn progress_insertion_steps(main_thread: &mut MayRunScript<'_>, progress: NodeRef) {
     let Some((bar, fill)) = create_shadow_tree_if_needed(main_thread, progress) else {
         return;
     };
@@ -571,7 +572,7 @@ pub(crate) fn progress_insertion_steps(main_thread: &mut MainThread<'_>, progres
 }
 
 /// Draws the current value of `progress`.
-fn update_progress_value_element(main_thread: &mut MainThread<'_>, progress: NodeRef) {
+fn update_progress_value_element(main_thread: &mut MayRunScript<'_>, progress: NodeRef) {
     // SAFETY: The element keeps the elements of its shadow tree alive.
     let Some(fill) = (unsafe { NodeRef::from_member(&progress_core(&progress).fill) }) else {
         return;
@@ -599,7 +600,7 @@ pub(crate) fn progress_values(main_thread: &MainThread<'_>, progress: NodeRef) -
     }
 }
 
-pub(crate) fn computed_properties_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(crate) fn computed_properties_changed(main_thread: &mut MayRunScript<'_>, element: NodeRef) {
     let bar = match element.class_id() {
         NodeClassId::HTMLMeterElement => &meter_core(&element).bar,
         NodeClassId::HTMLProgressElement => &progress_core(&element).bar,

@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 
 use libgc_api::ForeignCellRoot;
 
-use super::bindings::{main_thread, main_thread_and_node};
+use super::bindings::{may_run_script, may_run_script_and_node};
 use super::cssom_view::host_of;
 use super::document::{UpdateLayoutReason, is_fully_active, update_layout};
 use super::document_highlights;
@@ -24,10 +24,12 @@ use super::node::NodeCell;
 use super::node_ref::NodeRef;
 use super::range::{RangeCell, range_boundary_points};
 use super::slots::assign_slottables_of_document_if_needed;
+use crate::dom::bindings::main_thread_and_node;
 use crate::html::text_control::{self, SelectionSource};
 use crate::layout::script_entries;
 use crate::selection::changes;
 use crate::selection::core::{get_selection, remove_all_ranges_of, selection_range_of};
+use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
 
 type BoundaryPoint = (NodeRef, u32);
@@ -57,11 +59,11 @@ impl FoundRange {
 
     /// The node document of the range's start node.
     pub fn document(&self, cx: impl OnMainThread) -> NodeRef {
-        self.boundary_points(&main_thread(cx)).0.0.document()
+        self.boundary_points(&MainThread::of(cx)).0.0.document()
     }
 
     pub fn has_boundary_points_of(&self, cx: impl OnMainThread, other: &Self) -> bool {
-        let main_thread = main_thread(cx);
+        let main_thread = MainThread::of(cx);
         self.boundary_points(&main_thread) == other.boundary_points(&main_thread)
     }
 }
@@ -74,7 +76,7 @@ pub enum SearchFrom {
 }
 
 fn find(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     query: &[u16],
     case_sensitive: bool,
@@ -106,7 +108,7 @@ pub fn find_matching_text(
     query: &[u16],
     case_sensitive: bool,
 ) -> Vec<FoundRange> {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     // NB: The matches are between connected nodes, which their document keeps alive as the ranges are made.
     find(&mut main_thread, document, query, case_sensitive, None, false)
         .into_iter()
@@ -130,7 +132,7 @@ pub fn first_match_not_before(
     range: &FoundRange,
     from: SearchFrom,
 ) -> Option<usize> {
-    let main_thread = main_thread(cx);
+    let main_thread = MainThread::of(cx);
     let (start, end) = range.boundary_points(&main_thread);
     let (node, offset) = if from == SearchFrom::Start { start } else { end };
     matches.iter().position(|found| {
@@ -149,14 +151,14 @@ pub fn selected_range(cx: impl OnMainThread, document: &NodeCell) -> Option<Foun
 
 /// Removes the range of the selection of `document`, if there is one.
 pub fn clear_selection(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     remove_all_ranges_of(&mut main_thread, document);
 }
 
 /// The active find-in-page match of `document`. A match whose text changed is collapsed first.
 /// https://html.spec.whatwg.org/multipage/interaction.html#fip-active-match
 pub fn active_match(cx: impl OnMainThread, document: &NodeCell) -> Option<FoundRange> {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     document_highlights::current_find_in_page_active_match(&mut main_thread, document).map(FoundRange::new)
 }
 
@@ -190,7 +192,7 @@ pub fn set_is_dimmed(cx: impl OnMainThread, document: &NodeCell, is_dimmed: bool
 /// Selects `active_match`, which was the active match of a find-in-page session that ended.
 /// https://html.spec.whatwg.org/multipage/interaction.html#interaction-with-selection
 pub fn select_former_active_match(cx: impl OnMainThread, active_match: &FoundRange) {
-    let mut main_thread = main_thread(cx);
+    let mut main_thread = may_run_script(cx);
     let (start, end) = active_match.boundary_points(&main_thread);
     if start == end {
         return;
@@ -226,7 +228,7 @@ pub fn select_former_active_match(cx: impl OnMainThread, active_match: &FoundRan
 /// AD-HOC: Window.find() of the window of `document`, which other browsers implement: selects the first match of
 ///         `query` after the selection, and answers whether there is one.
 pub fn window_find(cx: impl OnMainThread, document: &NodeCell, query: &[u16]) -> bool {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     if query.is_empty() || !is_fully_active(document) {
         return false;
     }

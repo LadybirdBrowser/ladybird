@@ -59,6 +59,8 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::toggle_task_tracker::{ToggleTaskTracker, queue_a_toggle_event_task};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 /// The raw word of the interned string of the open attribute of dialog elements.
 const OPEN: BorrowedString<'static> = BorrowedString::constant("open");
@@ -281,12 +283,12 @@ fn queue_a_dialog_toggle_event_task(
 }
 
 /// Adds an open attribute to `dialog`, whose value is the empty string.
-fn add_open_attribute(main_thread: &mut MainThread<'_>, dialog: NodeRef) {
+fn add_open_attribute(main_thread: &mut MayRunScript<'_>, dialog: NodeRef) {
     set_an_attribute_value(main_thread, dialog, OPEN, ak::Utf16String::default(), None, None);
 }
 
 /// Removes the open attribute of `dialog`.
-fn remove_open_attribute(main_thread: &mut MainThread<'_>, dialog: NodeRef) {
+fn remove_open_attribute(main_thread: &mut MayRunScript<'_>, dialog: NodeRef) {
     remove_an_attribute_by_name(main_thread, dialog, OPEN);
 }
 
@@ -296,7 +298,7 @@ fn focused_area(dialog: NodeRef) -> Option<NodeRef> {
 }
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-show
-pub(crate) fn show(main_thread: &mut MainThread<'_>, this: NodeRef) -> Result<(), DialogException> {
+pub(crate) fn show(main_thread: &mut MayRunScript<'_>, this: NodeRef) -> Result<(), DialogException> {
     // 1. If this has an open attribute and the is modal flag of this is false, then return.
     if has_open_attribute(main_thread, this) && !is_modal(this) {
         return Ok(());
@@ -343,14 +345,14 @@ pub(crate) fn show(main_thread: &mut MainThread<'_>, this: NodeRef) -> Result<()
 }
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-showmodal
-pub(crate) fn show_modal(main_thread: &mut MainThread<'_>, this: NodeRef) -> Result<(), DialogException> {
+pub(crate) fn show_modal(main_thread: &mut MayRunScript<'_>, this: NodeRef) -> Result<(), DialogException> {
     // The showModal() method steps are to show a modal dialog given this and null.
     show_a_modal_dialog(main_thread, this, None)
 }
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#show-a-modal-dialog
 fn show_a_modal_dialog(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     subject: NodeRef,
     source: Option<NodeRef>,
 ) -> Result<(), DialogException> {
@@ -459,14 +461,14 @@ fn show_a_modal_dialog(
 }
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-close
-pub(crate) fn close(main_thread: &mut MainThread<'_>, this: NodeRef, return_value: Option<ak::Utf16String>) {
+pub(crate) fn close(main_thread: &mut MayRunScript<'_>, this: NodeRef, return_value: Option<ak::Utf16String>) {
     // 1. If returnValue is not given, then set it to null.
     // 2. Close the dialog this with returnValue and null.
     close_the_dialog(main_thread, this, return_value, None);
 }
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-requestclose
-pub(crate) fn request_close(main_thread: &mut MainThread<'_>, this: NodeRef, return_value: Option<ak::Utf16String>) {
+pub(crate) fn request_close(main_thread: &mut MayRunScript<'_>, this: NodeRef, return_value: Option<ak::Utf16String>) {
     // 1. If returnValue is not given, then set it to null.
     // 2. Request to close the dialog this with returnValue and null.
     request_to_close_the_dialog(main_thread, this, return_value, None);
@@ -474,7 +476,7 @@ pub(crate) fn request_close(main_thread: &mut MainThread<'_>, this: NodeRef, ret
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-request-close
 fn request_to_close_the_dialog(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     subject: NodeRef,
     return_value: Option<ak::Utf16String>,
     source: Option<NodeRef>,
@@ -544,7 +546,7 @@ pub(crate) fn closed_by(main_thread: &MainThread<'_>, this: NodeRef) -> ak::Utf1
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-closedby
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#xattr-reflectsetter
-pub(crate) fn set_closed_by(main_thread: &mut MainThread<'_>, this: NodeRef, value: ak::Utf16String) {
+pub(crate) fn set_closed_by(main_thread: &mut MayRunScript<'_>, this: NodeRef, value: ak::Utf16String) {
     // NB: closedBy is [ReflectSetter], whose setter steps set the closedby content attribute to the given value.
     let local_name = ak::fly_string!("closedby");
     set_an_attribute_value(main_thread, this, BorrowedString::of(&local_name), value, None, None);
@@ -552,7 +554,7 @@ pub(crate) fn set_closed_by(main_thread: &mut MainThread<'_>, this: NodeRef, val
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#close-the-dialog
 pub(crate) fn close_the_dialog(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     subject: NodeRef,
     result: Option<ak::Utf16String>,
     source: Option<NodeRef>,
@@ -757,7 +759,7 @@ pub(crate) fn is_valid_command(command: &ak::Utf16String) -> bool {
 /// The command steps of dialog elements.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#the-dialog-element:command-steps
 pub(crate) fn command_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     source: NodeRef,
     command: &ak::Utf16String,
@@ -791,7 +793,7 @@ pub(crate) fn command_steps(
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#nearest-clicked-dialog
 fn nearest_clicked_dialog(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     target: NodeRef,
     client_x: f64,
     client_y: f64,
@@ -832,7 +834,7 @@ fn nearest_clicked_dialog(
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#light-dismiss-open-dialogs
 fn light_dismiss_open_dialogs(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     target: NodeRef,
     event_type: LightDismissEventType,
     client_x: f64,
@@ -900,7 +902,7 @@ fn light_dismiss_open_dialogs(
 
 /// The insertion steps of dialog elements.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#the-dialog-element:html-element-insertion-steps
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
     // The dialog HTML element insertion steps, given insertedNode, are:
 
     // 1. If insertedNode's node document is not fully active, then return.
@@ -917,7 +919,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 /// The removing steps of dialog elements.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#the-dialog-element:html-element-removing-steps
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     removed_node: NodeRef,
     _: IsSubtreeRoot,
     _: NodeRef,
@@ -926,26 +928,26 @@ pub(crate) fn removing_steps(
     // The dialog HTML element removing steps, given removedNode, isSubtreeRoot, and oldAncestor are:
 
     // 1. If removedNode has an open attribute, then run the dialog cleanup steps given removedNode.
-    if has_open_attribute(main_thread, removed_node) {
-        run_dialog_cleanup_steps(main_thread, removed_node);
+    if has_open_attribute(tree, removed_node) {
+        run_dialog_cleanup_steps(tree, removed_node);
     }
 
     // 2. If removedNode's node document's top layer contains removedNode, then remove an element from the top layer
     //    immediately given removedNode.
     if top_layer::is_contained_in_top_layer(removed_node) {
-        top_layer::remove_an_element_from_the_top_layer_immediately(main_thread, removed_node);
+        top_layer::remove_an_element_from_the_top_layer_immediately(tree, removed_node);
     }
 
     // 3. Set is modal of removedNode to false.
     if set_is_modal(removed_node, false) {
-        inertness::update_inertness_after_modal_blocking_change(main_thread, removed_node);
+        inertness::update_inertness_after_modal_blocking_change(tree, removed_node);
     }
 }
 
 /// The attribute change steps of dialog elements.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#the-dialog-element:concept-element-attributes-change-ext
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     old_value: Option<BorrowedString>,
@@ -992,7 +994,7 @@ pub(crate) fn attribute_change_steps(
 /// The closeAction of the close watcher of `dialog`, which is to close the dialog given dialog, dialog's request close
 /// return value, and dialog's request close source element.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#set-the-dialog-close-watcher
-pub(crate) fn close_watcher_close_action(main_thread: &mut MainThread<'_>, dialog: NodeRef) {
+pub(crate) fn close_watcher_close_action(main_thread: &mut MayRunScript<'_>, dialog: NodeRef) {
     let core = dialog_core(&dialog);
     // SAFETY: Nothing writes the request close return value while it is read.
     let request_close_return_value = unsafe { (*core.request_close_return_value.get()).clone() };
@@ -1018,7 +1020,7 @@ pub(crate) fn close_watcher_is_enabled(main_thread: &MainThread<'_>, dialog: Nod
 /// clientX and clientY are `client_x` and `client_y`.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#run-light-dismiss-activities
 pub(super) fn run_light_dismiss_activities(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     target: NodeRef,
     event_type: LightDismissEventType,
     client_x: f64,

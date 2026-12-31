@@ -15,9 +15,11 @@ use super::key_input::{ClipboardAction, EventHandlerRef, KeyScroll};
 use crate::bindings_hooks::bindings_hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
-use crate::stage::MainThread;
+use crate::stage::{MainThread, ScriptHook};
 
 /// None of these runs script.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct PointersHooks {
     /// The active document of the navigable of the event handler.
     pub active_document: fn(EventHandlerRef) -> Option<NonNull<NodeCell>>,
@@ -37,16 +39,18 @@ pub struct PointersHooks {
     pub take_key_kept_by_media_controls: fn(EventHandlerRef, key: u32) -> bool,
     /// Scrolls the active document as the key does where nothing else takes it, which keeps the gesture of each box it
     /// scrolls in progress until the key is released.
-    pub scroll_for_key: fn(EventHandlerRef, document: &NodeCell, key: u32, KeyScroll),
+    pub scroll_for_key: ScriptHook<fn(EventHandlerRef, document: &NodeCell, key: u32, KeyScroll)>,
 }
 
+/// Only a ScriptHook can run script, or update style or layout.
+#[expect(clippy::type_complexity, reason = "the types name the arguments")]
 pub struct ClipboardHooks {
     /// Fires the event of the copy or cut action at `target`, a node of `document`, with a data store of its own. Where
     /// the event is canceled, the script may access the clipboard, and the document is still fully active, writes the
     /// content that the listeners left to the clipboard. Answers whether the event was not canceled. Runs script.
     /// https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
     pub fire_copy_or_cut_event:
-        fn(target: &NodeCell, document: &NodeCell, ClipboardAction, may_access_clipboard: bool) -> bool,
+        ScriptHook<fn(target: &NodeCell, document: &NodeCell, ClipboardAction, may_access_clipboard: bool) -> bool>,
     /// Writes what is selected in the document, which is fully active, to the clipboard, as markup and as text, each
     /// unless it is empty.
     pub write_selected_contents: fn(document: &NodeCell, html: &Utf16String, text: &Utf16String),

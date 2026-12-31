@@ -35,6 +35,7 @@ use super::rooted_nodes::RootedNodes;
 use super::strings::BorrowedString;
 use super::strings::equals_ignoring_ascii_case;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// What an argument of the methods that take nodes and strings is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,7 +91,7 @@ pub enum NodesOrStringsMethod {
 /// nodes it holds as the call starts.
 /// https://dom.spec.whatwg.org/#concept-node-pre-insert
 pub(super) fn pre_insert_collecting(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     parent: NodeRef,
     child: Option<NodeRef>,
@@ -106,7 +107,7 @@ pub(super) fn pre_insert_collecting(
 /// `list` holds the arguments while appending them to a fragment, and the nodes of each insertion. Answers
 /// which DOMException to throw where appending a node to the fragment throws one.
 fn convert_nodes_into_a_node(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     nodes: &[NodeOrString],
     document: NodeRef,
     list: &mut RootedNodes<'_>,
@@ -162,7 +163,7 @@ fn check(validity: PreInsertValidity) -> Result<(), PreInsertValidity> {
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-prepend
 fn prepend(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     this: NodeRef,
     nodes: &[NodeOrString],
     list: &mut RootedNodes<'_>,
@@ -176,7 +177,7 @@ fn prepend(
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-append
 fn append(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     this: NodeRef,
     nodes: &[NodeOrString],
     list: &mut RootedNodes<'_>,
@@ -217,7 +218,7 @@ fn can_transfer_children(source: NodeRef, parent: NodeRef) -> bool {
 /// the arguments as usual.
 /// https://dom.spec.whatwg.org/#convert-nodes-into-a-node
 fn try_replace_without_fragment(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     this: NodeRef,
     nodes: &[NodeOrString],
     list: &mut RootedNodes<'_>,
@@ -286,7 +287,7 @@ fn try_replace_without_fragment(
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-replacechildren
 fn replace_children(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     this: NodeRef,
     nodes: &[NodeOrString],
     list: &mut RootedNodes<'_>,
@@ -316,7 +317,7 @@ fn replace_children(
 
 /// https://dom.spec.whatwg.org/#dom-childnode-before
 fn before(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     this: NodeRef,
     nodes: &[NodeOrString],
     list: &mut RootedNodes<'_>,
@@ -368,7 +369,7 @@ fn viable_next_sibling(this: NodeRef, nodes: &[NodeOrString]) -> Option<NodeRef>
 
 /// https://dom.spec.whatwg.org/#dom-childnode-after
 fn after(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     this: NodeRef,
     nodes: &[NodeOrString],
     list: &mut RootedNodes<'_>,
@@ -397,7 +398,7 @@ fn after(
 
 /// https://dom.spec.whatwg.org/#dom-childnode-replacewith
 fn replace_with(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     this: NodeRef,
     nodes: &[NodeOrString],
     list: &mut RootedNodes<'_>,
@@ -433,7 +434,7 @@ fn replace_with(
 /// Runs `method` on `this` with `nodes`, and answers which DOMException to throw if it throws one. `list` holds the
 /// nodes the method collects.
 pub(super) fn insert_nodes_or_strings(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     this: NodeRef,
     method: NodesOrStringsMethod,
     nodes: &[NodeOrString],
@@ -455,7 +456,7 @@ pub(super) fn insert_nodes_or_strings(
 /// Answers the node it returns, or which DOMException to throw, PreInsertValidity::InvalidAdjacentPosition where `where`
 /// matches no position.
 pub(crate) fn insert_adjacent(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     where_: &BorrowedString,
     node: NodeRef,
@@ -503,7 +504,7 @@ pub(crate) fn insert_adjacent(
 /// throw one.
 /// https://dom.spec.whatwg.org/#dom-element-insertadjacenttext
 pub(crate) fn insert_adjacent_text(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     where_: &BorrowedString,
     data: BorrowedString,

@@ -22,6 +22,8 @@ use crate::css::style::reaction_application::{DisplayListInvalidation, request_d
 use crate::dom::document::observe_intersections_in_layout_in_flight_of;
 use crate::dom::hooks::remove_task;
 use crate::dom::node_ref::NodeRef;
+use crate::stage::MayRunScript;
+use crate::stage::ScriptHook;
 use smallvec::SmallVec;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -142,10 +144,12 @@ impl IntoIterator for HostEffects {
 type StepsWithAnimationRoots<'a> = &'a mut dyn FnMut(AnimationRoots<'_>);
 
 /// What the Rust bindings do for animations.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct AnimationHooks {
     /// Settles a promise of the object that script sees of the animation, or queues a playback event of it, where it
     /// has one.
-    pub perform_object_effect: fn(&AnimationRecordRef, ObjectEffect),
+    pub perform_object_effect: ScriptHook<fn(&AnimationRecordRef, ObjectEffect)>,
     /// Queues a task that runs the finish notification steps of the animation, and has the record note it.
     pub queue_finish_notification_task: fn(&AnimationRecordRef),
     /// Runs the steps with a temporary execution context of the relevant realm of the animation.
@@ -191,12 +195,12 @@ pub(super) fn in_execution_context(animation: &AnimationHandle, run: impl FnOnce
 }
 
 /// Performs `effects`, in order, holding no borrow of any record.
-pub(crate) fn perform_host_effects(effects: HostEffects) {
+pub(crate) fn perform_host_effects(main_thread: &mut MayRunScript<'_>, effects: HostEffects) {
     for (animation, kind) in effects {
         // NB: A procedure may name an animation that is no longer alive to the host, whose record the host only lets go
         //     of as it sweeps.
         if animation.is_alive() {
-            perform(animation, kind);
+            perform(main_thread, animation, kind);
         }
     }
 }
@@ -217,16 +221,14 @@ fn note_plan_change(effect: &AnimationEffectCell) {
     }
 }
 
-fn perform(animation: AnimationHandle, kind: HostEffectKind) {
-    // SAFETY: Procedures run on the main thread.
-    let main_thread = &mut unsafe { main_thread() };
+fn perform(main_thread: &mut MayRunScript<'_>, animation: AnimationHandle, kind: HostEffectKind) {
     // SAFETY: The record of the animation keeps the element alive.
     let element_of = |element: NonNull<c_void>| unsafe { NodeRef::from_cell_unchecked(element.cast()) };
     let effect = animation.borrow().effect().cloned();
     let target = effect.as_deref().and_then(target_of);
     match kind {
         HostEffectKind::Object(effect) => {
-            (hooks().perform_object_effect)(&AnimationRecordRef::from_handle(animation), effect);
+            (hooks().perform_object_effect.get(main_thread))(&AnimationRecordRef::from_handle(animation), effect);
         }
         HostEffectKind::QueueFinishNotificationTask => {
             // NB: The record keeps the task, which is then not queued again.
@@ -267,7 +269,7 @@ fn perform(animation: AnimationHandle, kind: HostEffectKind) {
             };
             // NB: Whether the style update can be skipped is a question about the target's box.
             if let Some(target) = target {
-                observe_intersections_in_layout_in_flight_of(target.document());
+                observe_intersections_in_layout_in_flight_of(main_thread, target.document());
             }
             if can_skip_per_frame_style_update(&effect) {
                 if let Some(target) = target {
@@ -286,7 +288,7 @@ fn perform(animation: AnimationHandle, kind: HostEffectKind) {
         HostEffectKind::RecomputeEffectStyle { effect } => {
             // NB: Sampling the effect looks up its target's box.
             if let Some(target) = target_of(&effect) {
-                observe_intersections_in_layout_in_flight_of(target.document());
+                observe_intersections_in_layout_in_flight_of(main_thread, target.document());
                 recompute_style(main_thread, &effect);
             }
         }
@@ -300,7 +302,7 @@ fn perform(animation: AnimationHandle, kind: HostEffectKind) {
         }
         HostEffectKind::ScheduleWakeup { delay } => {
             if let Some(target) = target {
-                schedule_wakeup(target.document(), delay);
+                schedule_wakeup(main_thread, target.document(), delay);
             }
         }
     }

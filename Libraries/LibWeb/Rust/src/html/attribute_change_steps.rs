@@ -6,17 +6,18 @@
 
 //! The attribute change steps of the HTML elements whose classes have them in Rust, see dom/element_steps.rs.
 
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::dom::list_item_renumbering;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::html::select_rendering;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The attribute change steps of an li element.
 pub(crate) fn li(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -30,7 +31,7 @@ pub(crate) fn li(
 
 /// The attribute change steps of an optgroup element.
 pub(crate) fn optgroup(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -47,6 +48,7 @@ pub(crate) fn optgroup(
     ) {
         return;
     }
+    flush_deferred_style_change_event(main_thread, element.document());
     if let Some(select) = element
         .parent()
         .filter(|parent| parent.class_id().is_a(NodeClassId::HTMLSelectElement))

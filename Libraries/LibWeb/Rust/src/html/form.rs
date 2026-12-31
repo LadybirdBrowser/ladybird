@@ -85,6 +85,8 @@ use crate::html::reflected_token_lists::TokenListAttribute;
 use crate::html::select;
 use crate::html::text_control;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 /// The states of the method attribute, as FormControlInfrastructure.h numbers them.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#attr-fs-method
@@ -269,7 +271,7 @@ pub(crate) fn is_form_control(form: NodeRef, element: NodeRef) -> bool {
 }
 
 /// The insertion steps of form elements.
-pub(crate) fn insertion_steps(_main_thread: &mut MainThread<'_>, form: NodeRef) {
+pub(crate) fn insertion_steps(_main_thread: &mut MayRunScript<'_>, form: NodeRef) {
     if form.is_connected() {
         form.document_core().set_has_form_or_fieldset_element();
     }
@@ -280,7 +282,7 @@ pub(crate) fn insertion_steps(_main_thread: &mut MainThread<'_>, form: NodeRef) 
 
 /// https://html.spec.whatwg.org/multipage/forms.html#the-form-element:html-element-removing-steps
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     removed_node: NodeRef,
     _: IsSubtreeRoot,
     _: NodeRef,
@@ -301,13 +303,13 @@ pub(crate) fn removing_steps(
         }
 
         // 1. Reset the form owner of element.
-        reset_form_owner(main_thread, element);
+        reset_form_owner(tree, element);
     }
 }
 
 /// The attribute change steps of form elements.
 pub(crate) fn attribute_change_steps(
-    _: &mut MainThread<'_>,
+    _: &mut MayRunScript<'_>,
     form: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -322,7 +324,7 @@ pub(crate) fn attribute_change_steps(
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
-pub(crate) fn implicitly_submit_form(main_thread: &mut MainThread<'_>, form: NodeRef, modifiers: u32) {
+pub(crate) fn implicitly_submit_form(main_thread: &mut MayRunScript<'_>, form: NodeRef, modifiers: u32) {
     // If the user agent supports letting the user submit a form implicitly (for example, on some platforms hitting the
     // "enter" key while a text control is focused implicitly submits the form), then doing so for a form, whose default
     // button has activation behavior and is not disabled, must cause the user agent to fire a click event at that
@@ -517,7 +519,7 @@ fn encoding_type_of(main_thread: &MainThread<'_>, form: NodeRef, element: NodeRe
 /// true, and with userInvolvement set to `user_involvement`.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-submit
 pub(crate) fn submit_form(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     form: NodeRef,
     submitter: NodeRef,
     from_submit_binding: bool,
@@ -689,7 +691,7 @@ pub(crate) fn submit_form(
 
 /// The optional value of `element`, a submit button.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
-fn optional_value(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<ak::Utf16String> {
+fn optional_value(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> Option<ak::Utf16String> {
     if element.class_id() == NodeClassId::HTMLInputElement {
         return input_state::optional_value(main_thread, element);
     }
@@ -697,7 +699,7 @@ fn optional_value(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset
-pub(crate) fn reset_form(main_thread: &mut MainThread<'_>, form: NodeRef) {
+pub(crate) fn reset_form(main_thread: &mut MayRunScript<'_>, form: NodeRef) {
     // 1. Let reset be the result of firing an event named reset at form, with the bubbles and cancelable attributes
     //    initialized to true.
     let reset = fire_an_event(main_thread, form, RESET, EVENT_INIT_BUBBLES | EVENT_INIT_CANCELABLE);
@@ -709,7 +711,7 @@ pub(crate) fn reset_form(main_thread: &mut MainThread<'_>, form: NodeRef) {
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-submit
-pub(crate) fn submit(main_thread: &mut MainThread<'_>, form: NodeRef) {
+pub(crate) fn submit(main_thread: &mut MayRunScript<'_>, form: NodeRef) {
     // The submit() method steps are to submit this from this, with submitted from submit() method set to true.
     submit_form(main_thread, form, form, true, UserNavigationInvolvement::None);
 }
@@ -725,7 +727,7 @@ pub enum RequestSubmitError {
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-requestsubmit
 pub(crate) fn request_submit(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     form: NodeRef,
     submitter: Option<NodeRef>,
 ) -> Result<(), RequestSubmitError> {
@@ -753,7 +755,7 @@ pub(crate) fn request_submit(
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-reset
-pub(crate) fn reset(main_thread: &mut MainThread<'_>, form: NodeRef) {
+pub(crate) fn reset(main_thread: &mut MayRunScript<'_>, form: NodeRef) {
     // 1. If the form element is marked as locked for reset, then return.
     if has_flag(form, FORM_LOCKED_FOR_RESET) {
         return;
@@ -773,7 +775,7 @@ pub(crate) fn reset(main_thread: &mut MainThread<'_>, form: NodeRef) {
 /// result is negative.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#statically-validate-the-constraints
 fn statically_validate_constraints(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     form: NodeRef,
     unhandled_invalid_controls: &mut RootedNodes<'_>,
 ) -> bool {
@@ -826,7 +828,7 @@ fn statically_validate_constraints(
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#interactively-validate-the-constraints
-fn interactively_validate_constraints(main_thread: &mut MainThread<'_>, form: NodeRef) -> bool {
+fn interactively_validate_constraints(main_thread: &mut MayRunScript<'_>, form: NodeRef) -> bool {
     // SAFETY: The call is made on the main thread.
     unsafe {
         with_rooted_node_list(|unhandled_invalid_controls| {
@@ -862,7 +864,7 @@ fn interactively_validate_constraints(main_thread: &mut MainThread<'_>, form: No
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-checkvalidity
-pub(crate) fn check_validity(main_thread: &mut MainThread<'_>, form: NodeRef) -> bool {
+pub(crate) fn check_validity(main_thread: &mut MayRunScript<'_>, form: NodeRef) -> bool {
     // The checkValidity() method, when invoked, must run the statically validate the constraints algorithm on the form
     // element, and return true if the constraint validation return a positive result, and false if it returned a
     // negative result.
@@ -871,7 +873,7 @@ pub(crate) fn check_validity(main_thread: &mut MainThread<'_>, form: NodeRef) ->
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-reportvalidity
-pub(crate) fn report_validity(main_thread: &mut MainThread<'_>, form: NodeRef) -> bool {
+pub(crate) fn report_validity(main_thread: &mut MayRunScript<'_>, form: NodeRef) -> bool {
     // The reportValidity() method, when invoked, must run the interactively validate the constraints algorithm on the
     // form element, and return true if the constraint validation return a positive result, and false if it returned a
     // negative result.
@@ -933,7 +935,7 @@ pub(crate) fn action(main_thread: &mut MainThread<'_>, form: NodeRef) -> ak::Utf
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-action
-pub(crate) fn set_action(main_thread: &mut MainThread<'_>, form: NodeRef, value: ak::Utf16String) {
+pub(crate) fn set_action(main_thread: &mut MayRunScript<'_>, form: NodeRef, value: ak::Utf16String) {
     let local_name = ak::fly_string!("action");
     set_an_attribute_value(main_thread, form, BorrowedString::of(&local_name), value, None, None);
 }
@@ -958,7 +960,7 @@ pub(crate) fn form_action(main_thread: &mut MainThread<'_>, element: NodeRef) ->
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction
-pub(crate) fn set_form_action(main_thread: &mut MainThread<'_>, element: NodeRef, value: ak::Utf16String) {
+pub(crate) fn set_form_action(main_thread: &mut MayRunScript<'_>, element: NodeRef, value: ak::Utf16String) {
     let local_name = ak::fly_string!("formaction");
     set_an_attribute_value(main_thread, element, BorrowedString::of(&local_name), value, None, None);
 }

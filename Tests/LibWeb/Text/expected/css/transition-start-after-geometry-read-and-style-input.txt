@@ -1,0 +1,7 @@
+nothing: rgb(255, 0, 0)
+adopted style sheets: rgb(255, 0, 0)
+adopted style sheets of a shadow root: rgb(255, 0, 0)
+length of adopted style sheets: rgb(255, 0, 0)
+table border: rgb(255, 0, 0)
+table cellpadding: rgb(255, 0, 0)
+font from data: rgb(255, 0, 0)

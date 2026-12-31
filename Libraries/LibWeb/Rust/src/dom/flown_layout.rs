@@ -39,8 +39,10 @@ use crate::painting::host::FfiNaturalSize;
 use crate::painting::recording_slot::FlightLicense;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Whether another process hosts the container of the document's navigable, and that is an embed or object element.
     fn web_html_remote_container_is_embed_or_object(document: RawNodeRef) -> bool;
     fn web_html_set_natural_size_for_remote_container(document: RawNodeRef, natural_size: &FfiNaturalSize);
@@ -68,9 +70,9 @@ pub(crate) fn svg_paint_resources_are_as_painted_frame_saw_them(document: NodeRe
 
 /// Runs `body` while the writes the host of `document` queued before it wait behind those made meanwhile.
 fn with_writes_set_aside<R>(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
-    body: impl FnOnce(&mut MainThread<'_>) -> R,
+    body: impl FnOnce(&mut MayRunScript<'_>) -> R,
 ) -> R {
     begin_writes_set_aside(main_thread, document);
     let result = body(main_thread);
@@ -117,11 +119,11 @@ pub extern "C" fn rust_dom_document_end_reading_layout_as_it_flew(document: Entr
 /// takes its reactions in. Answers whether the update flies.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_let_style_update_fly(document: EntryNode<'_>) -> bool {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     if document.document_core().has_flown_style_update() {
         return false;
     }
-    let Some(license) = FlightLicense::of_rendering_update(document) else {
+    let Some(license) = FlightLicense::of_rendering_update(&mut main_thread, document) else {
         return false;
     };
     let flies = style_update::let_style_update_fly(&mut main_thread, document, &license);
@@ -141,8 +143,8 @@ pub extern "C" fn rust_dom_document_let_style_update_fly(document: EntryNode<'_>
 /// list items that wait to be renumbered and the top layer changes first, as the layout update's first round does.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_let_layout_fly(document: EntryNode<'_>) -> bool {
-    let (mut main_thread, document) = document.enter();
-    if FlightLicense::of_rendering_update(document).is_none() {
+    let (mut main_thread, document) = document.enter_to_run_script();
+    if FlightLicense::of_rendering_update(&mut main_thread, document).is_none() {
         return false;
     }
     // The round views the style records the style update leaves it as a layout update does, inside an epoch that spans
@@ -173,14 +175,14 @@ pub enum LayoutOfFlownStyle {
 /// held as they were beside the update, and the others set aside.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_let_layout_of_flown_style_fly(document: EntryNode<'_>) -> LayoutOfFlownStyle {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     let main_thread = &mut main_thread;
     let Some(host) = host_if_made(document) else {
         return LayoutOfFlownStyle::TakesInWritesBeside;
     };
     if !document.document_core().has_flown_style_update()
         || !is_active(document)
-        || FlightLicense::of_rendering_update(document).is_none()
+        || FlightLicense::of_rendering_update(main_thread, document).is_none()
         // NB: A read that waited for the style update but left it undrained had what was written before it applied, all
         //     but the style held for the drain.
         || host.applied_writes_beside_flown_style()
@@ -205,7 +207,11 @@ fn has_changes_taken_in_from_document(document: NodeRef) -> bool {
         || has_stale_list_item_counters(document)
 }
 
-fn lay_out_flown_style(main_thread: &mut MainThread<'_>, document: NodeRef, host: &DocumentHost) -> LayoutOfFlownStyle {
+fn lay_out_flown_style(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    host: &DocumentHost,
+) -> LayoutOfFlownStyle {
     let state = &host.host_tables().flown_layout;
     // NB: The changes script made to the paint resources beside the style update are not the layout's.
     let svg_paint_resource_changes_beside_style =
@@ -219,7 +225,7 @@ fn lay_out_flown_style(main_thread: &mut MainThread<'_>, document: NodeRef, host
     let layout = if let_first_round_fly(main_thread, document) {
         LayoutOfFlownStyle::Flies
     } else {
-        if FlightLicense::of_rendering_update(document).is_none() || !layout_is_up_to_date(document) {
+        if FlightLicense::of_rendering_update(main_thread, document).is_none() || !layout_is_up_to_date(document) {
             return LayoutOfFlownStyle::TakesInWritesBeside;
         }
         state.may_go_on.set(false);
@@ -239,10 +245,11 @@ fn lay_out_flown_style(main_thread: &mut MainThread<'_>, document: NodeRef, host
     layout
 }
 
-fn let_first_round_fly(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+fn let_first_round_fly(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     // The style update may have given the document what keeps its layout in step, such as the first animation that
     // names its timeline.
-    let Some(license) = FlightLicense::of_rendering_update(document).filter(|_| is_active(document)) else {
+    let Some(license) = FlightLicense::of_rendering_update(main_thread, document).filter(|_| is_active(document))
+    else {
         return false;
     };
     let (host, read) = begin_layout_read(document);
@@ -286,7 +293,7 @@ pub extern "C" fn rust_dom_document_take_flown_layout_in(
     document: EntryNode<'_>,
     style_left_nothing_to_lay_out: bool,
 ) -> FlownLayout {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     let main_thread = &mut main_thread;
     if !is_active(document) || host_if_made(document).is_none() {
         return FlownLayout::GoesOn;
@@ -315,7 +322,7 @@ pub extern "C" fn rust_dom_document_take_flown_layout_in(
     // As after a layout update, the scroll offsets follow the layout before intersections are observed in it.
     clamp_viewport_scroll_offset(main_thread, document);
     if core.needs_scroll_container_resnap.get() {
-        (scroll_hooks::hooks().re_snap_scroll_containers)(document.cell());
+        (scroll_hooks::hooks().re_snap_scroll_containers.get(main_thread))(document.cell());
         layout_step(main_thread, document, DocumentLayoutStep::FlushPendingDomMutations);
     }
     match host.host_tables().flown_layout.requested_wanted_font_faces.get() {
@@ -325,8 +332,11 @@ pub extern "C" fn rust_dom_document_take_flown_layout_in(
 }
 
 /// Requests the loads of the web fonts that the layout of the document of `host` wanted.
-pub(crate) fn request_wanted_font_faces(main_thread: &mut MainThread<'_>, host: &DocumentHost) {
-    if (font_computer_hooks(main_thread).request_wanted_pending_faces)() {
+pub(crate) fn request_wanted_font_faces(main_thread: &mut MayRunScript<'_>, host: &DocumentHost) {
+    if (font_computer_hooks(main_thread)
+        .request_wanted_pending_faces
+        .get(main_thread))()
+    {
         host.host_tables().flown_layout.requested_wanted_font_faces.set(true);
     }
 }

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<select id="from">
+    <button><selectedcontent></selectedcontent></button>
+    <option><iframe onload="window.duringMove?.()"></iframe></option>
+    <option id="moved">moved</option>
+</select>
+<select id="to">
+    <option>first</option>
+    <option selected>second</option>
+</select>
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => addEventListener("load", resolve, { once: true }));
+        const [from, moved, to] = ["from", "moved", "to"].map(id => document.getElementById(id));
+        from.selectedIndex = -1;
+        let observer;
+        window.duringMove = () => {
+            window.duringMove = null;
+            to.selectedIndex = -1;
+            observer = new MutationObserver(() => {});
+            observer.observe(to, { childList: true });
+        };
+        to.moveBefore(moved, null);
+        println(`Script ran: ${window.duringMove === null}`);
+        println(`Selected: ${to.selectedIndex}`);
+        println(`Records for an observer that script registered: ${observer.takeRecords().length}`);
+    });
+</script>

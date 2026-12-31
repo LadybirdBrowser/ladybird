@@ -19,8 +19,11 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::trace::fields_without_cells;
 use crate::dom::weak_node::WeakNode;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The event targets are Windows. None of these runs script.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct WindowHooks {
     /// Sets the [[Window]] internal slot value of the WindowProxy of the document's browsing context to the Window.
     pub set_active_window: fn(document: &NodeCell, &EventTargetCell),
@@ -54,7 +57,7 @@ pub struct WindowHooks {
     pub enable_client_message_queue: fn(document: &NodeCell),
 }
 
-type StepsForElement = Box<dyn FnOnce(&mut MainThread<'_>, NodeRef)>;
+type StepsForElement = Box<dyn FnOnce(&mut MayRunScript<'_>, NodeRef)>;
 
 /// What the browser does for an element in an animation frame, unless the element is gone by then.
 pub struct AnimationFrameSteps {
@@ -66,7 +69,7 @@ fields_without_cells!(AnimationFrameSteps);
 
 impl AnimationFrameSteps {
     pub fn run(self, cx: impl OnMainThread) {
-        let mut main_thread = MainThread::of(cx);
+        let mut main_thread = MayRunScript::of(cx);
         if let Some(element) = self.element.get() {
             (self.steps)(&mut main_thread, element);
         }
@@ -77,7 +80,7 @@ impl AnimationFrameSteps {
 pub(crate) fn request_animation_frame(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    steps: impl FnOnce(&mut MainThread<'_>, NodeRef) + 'static,
+    steps: impl FnOnce(&mut MayRunScript<'_>, NodeRef) + 'static,
 ) -> bool {
     let Some(window) = element.relevant_window() else {
         return false;

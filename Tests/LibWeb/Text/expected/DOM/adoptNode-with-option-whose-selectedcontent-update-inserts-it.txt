@@ -1,0 +1,3 @@
+Script ran: true
+Node stays where script put it: true
+The collection follows the change: true

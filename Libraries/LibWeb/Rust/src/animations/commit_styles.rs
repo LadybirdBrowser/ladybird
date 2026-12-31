@@ -31,7 +31,8 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::pseudo_element::associated_shadow_host_pseudo_element;
 use crate::dom::trace::InterfaceObjectRef;
-use crate::stage::{MainThread, OnMainThread};
+use crate::stage::MayRunScript;
+use crate::stage::OnMainThread;
 
 /// Why the styles of an animation cannot be committed.
 pub enum CommitStylesError {
@@ -63,7 +64,7 @@ pub fn commit_computed_styles(
     cx: impl OnMainThread,
     animation: &AnimationRecordRef,
 ) -> Result<Option<CommittedStyles>, CommitStylesError> {
-    let main_thread = &mut MainThread::of(cx);
+    let main_thread = &mut MayRunScript::of(cx);
 
     // 1. Let targets be the set of all effect targets for animation effects associated with animation.
     let Some(effect) = animation.cell().borrow().effect().cloned() else {

@@ -66,6 +66,7 @@ use crate::html::presentational_hints::has_attribute;
 use crate::html::text_control;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use ak::float_format::format_f64;
 use ak::time::civil_from_days;
 use ak::time::days_since_epoch;
@@ -1584,7 +1585,7 @@ pub enum InputException {
 }
 
 /// Sets the value of `input` to `value`, as the value IDL attribute's setter does.
-fn set_value(main_thread: &mut MainThread<'_>, input: NodeRef, value: &str) -> Result<(), InputException> {
+fn set_value(main_thread: &mut MayRunScript<'_>, input: NodeRef, value: &str) -> Result<(), InputException> {
     input_state::set_value(main_thread, input, string(value))
 }
 
@@ -1604,7 +1605,7 @@ pub(crate) fn value_as_number(input: NodeRef) -> f64 {
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasnumber
 pub(crate) fn set_value_as_number(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     value: f64,
 ) -> Result<(), InputException> {
@@ -1651,7 +1652,7 @@ pub(crate) fn value_as_date(input: NodeRef) -> Option<f64> {
 ///
 /// `value` is the time value of the Date object, or none for null.
 pub(crate) fn set_value_as_date(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     value: Option<f64>,
 ) -> Result<(), InputException> {
@@ -1677,7 +1678,7 @@ pub(crate) fn set_value_as_date(
 /// Fires the cancelable beforeinput event for the user stepping the value of `input` to `value`, and answers whether
 /// the stepping goes ahead.
 fn before_stepping_by_user_interaction(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     value: ak::Utf16String,
 ) -> bool {
@@ -1701,7 +1702,7 @@ fn before_stepping_by_user_interaction(
 ///
 /// `user_interaction` is whether the user steps the value, which fires a beforeinput event first.
 pub(crate) fn step_up_or_down(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: NodeRef,
     is_down: bool,
     n: i32,

@@ -13,7 +13,7 @@ use super::scope_sheets::{
     STYLE_SCOPE_USER_STYLE_SHEET_NEEDS_UPDATE, ScopeSheet, field_of, flags_of, for_each_sheet, has_flag,
     invalidate_counter_style_cache, invalidate_style_cache, invalidate_style_caches, set_flag,
 };
-use super::sheet_input::{self, flush_deferred_style_change_event, host_of};
+use super::sheet_input::{self, host_of};
 use super::sheet_parsing::parse_the_rules_of_a_style_sheet;
 use super::tree::TreeScopeID;
 use crate::css::cascaded_properties::CascadeOrigin;
@@ -31,6 +31,7 @@ use crate::html::window::WindowCore;
 use crate::namespace;
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use ak::{Utf16String, Utf16StringBuilder};
 use libgc_api::Trace;
 use std::cell::{Cell, OnceCell, RefCell};
@@ -49,6 +50,7 @@ pub enum FfiUserStyleSource {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Calls `callback` with `context` and each source of the user style sheets of `document`: which one it is, and its
     /// text, a raw string whose reference the callback takes over.
     fn web_css_for_each_user_style_source(
@@ -146,7 +148,7 @@ fn invalidate_user_sheets(document: NodeRef) {
 }
 
 /// Takes in that the sources of the user sheets of `document` changed.
-pub(crate) fn user_style_changed(document: NodeRef) {
+pub(crate) fn user_style_changed(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     invalidate_user_sheets(document);
     // NB: The new user sheet is attached in place of the old one, which restyles the elements the rules of either
     //     match. It is attached now, so a style read before the next style update sees it pending. Its rules
@@ -158,14 +160,14 @@ pub(crate) fn user_style_changed(document: NodeRef) {
     if document.document_core().style_engine_host().is_some()
         && window.is_none_or(|window| WindowCore::of_event_target(&window).associated_document() == Some(document))
     {
-        record_non_author_sheets(document);
+        record_non_author_sheets(main_thread, document);
     }
 }
 
 /// Takes in that the origin of `document`, or the host of its URL, changed, which the user sheets depend on.
-pub(crate) fn document_origin_changed(document: NodeRef) {
+pub(crate) fn document_origin_changed(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     if document.document_core().style_engine_host().is_some() {
-        user_style_changed(document);
+        user_style_changed(main_thread, document);
     }
 }
 
@@ -324,7 +326,7 @@ pub(super) fn non_author_sheets_are_recorded(document: NodeRef) -> bool {
 }
 
 /// Records the user-agent and user sheets of `document` with its style engine in place of those it recorded before.
-pub(crate) fn record_non_author_sheets(document: NodeRef) {
+pub(crate) fn record_non_author_sheets(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     // OPTIMIZATION: The sheets follow from the key, so an unchanged key leaves nothing to collect or compare.
     let key = NonAuthorSheetsKey::of(document);
     let host = host_of(document);
@@ -350,14 +352,17 @@ pub(crate) fn record_non_author_sheets(document: NodeRef) {
         publish_text_selectors(host, content_blocker.map(|(sheet, _)| &**sheet));
     }
     let identities: Vec<u64> = sheets.iter().map(|(sheet, _)| sheet.identity()).collect();
-    let mut attach = |index: usize, successor: u32| {
+    let mut attach = |main_thread: &mut MainThread<'_>, index: usize, successor: u32| {
         let (sheet, origin) = &sheets[index];
-        sheet_input::attach_non_author_sheet(host, document, sheet, *origin, successor)
+        sheet_input::attach_non_author_sheet(main_thread, host, document, sheet, *origin, successor)
     };
-    record(document, host, records, &identities, &mut attach);
+    if !records.match_identities(&identities) {
+        sheet_input::flush_deferred_style_change_event(main_thread, document);
+    }
+    record(main_thread, document, host, records, &identities, &mut attach);
     records.key.set(Some(key));
     if sheets.iter().any(|(_, origin)| *origin == CascadeOrigin::User) {
-        super::scope_sheets::publish_cascade_layer_order(document, None);
+        super::scope_sheets::publish_cascade_layer_order(main_thread, document, None);
     }
 }
 
@@ -389,16 +394,17 @@ fn publish_text_selectors(host: &DocumentHost, content_blocker: Option<&NativeSt
 /// attaches the set again whole. `attach` attaches the sheet at an index before the sheet number given, and answers the
 /// sheet number it took.
 fn record(
+    main_thread: &mut MainThread<'_>,
     document: NodeRef,
     host: &DocumentHost,
     records: &NonAuthorSheets,
     identities: &[u64],
-    attach: &mut dyn FnMut(usize, u32) -> u32,
+    attach: &mut dyn FnMut(&mut MainThread<'_>, usize, u32) -> u32,
 ) {
     if records.match_identities(identities) {
         return;
     }
-    flush_deferred_style_change_event(document);
+    sheet_input::join_deferred_style_change_event_to_next_update(document);
     let mut first_author_sheet = 0;
     for_each_sheet(document, FfiScopeSheets::List, &mut |sheet| {
         if first_author_sheet == 0 {
@@ -442,7 +448,7 @@ fn record(
                 .iter()
                 .find_map(|&next| recorded_index_of(next))
                 .map_or(first_author_sheet, |recorded_index| recorded[recorded_index].sheet);
-            let sheet = attach(index, successor);
+            let sheet = attach(main_thread, index, successor);
             updated.push(RecordedSheet { identity, sheet });
         }
         *records.recorded.borrow_mut() = updated;
@@ -454,7 +460,7 @@ fn record(
     }
     records.recorded.borrow_mut().clear();
     for (index, &identity) in identities.iter().enumerate() {
-        let sheet = attach(index, first_author_sheet);
+        let sheet = attach(main_thread, index, first_author_sheet);
         records.recorded.borrow_mut().push(RecordedSheet { identity, sheet });
     }
 }

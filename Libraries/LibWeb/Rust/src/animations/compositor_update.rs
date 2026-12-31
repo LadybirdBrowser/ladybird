@@ -86,6 +86,7 @@ use crate::painting::visual_animation_builder::{
 use crate::painting::visual_context::dirty::VisualContextUpdateScope;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use libcompositing_rust::easing::Easing;
 use libgfx_rust::FloatMatrix4x4;
 use liburl_rust::url::ExcludeFragment;
@@ -147,6 +148,7 @@ impl TransformObservationQuery for TransformObservation<'_, '_> {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Whether the navigable of the document darkens the colors it paints.
     fn web_animation_force_dark_applies(document: &NodeCell) -> bool;
 }
@@ -1392,7 +1394,7 @@ fn candidates_of(
 
 /// Updates which of the associated animations of `document` the compositor runs, replaces or throttles, and publishes
 /// the ones it runs with the visual context tree.
-pub(crate) fn update_compositor_animations(main_thread: &mut MainThread<'_>, document: NodeRef, read: &BegunRead) {
+pub(crate) fn update_compositor_animations(main_thread: &mut MayRunScript<'_>, document: NodeRef, read: &BegunRead) {
     let document_host = host_of(document);
     let outcome = loop {
         let outcome = with_rooted_nodes(main_thread, |main_thread, nodes| {
@@ -1417,7 +1419,7 @@ pub(crate) fn update_compositor_animations(main_thread: &mut MainThread<'_>, doc
     };
 
     if let Some(delay) = outcome.wakeup_delay {
-        schedule_wakeup(document, delay);
+        schedule_wakeup(main_thread, document, delay);
     }
     set_observes_compositor_animations(document, outcome.has_observation_relevant_compositor_animation);
     if outcome.requested_withdrawn_effect_sample {
@@ -1427,7 +1429,7 @@ pub(crate) fn update_compositor_animations(main_thread: &mut MainThread<'_>, doc
 
 #[unsafe(no_mangle)]
 pub extern "C" fn animations_document_update_compositor_animations(document: EntryNode<'_>, read: &BegunRead) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     update_compositor_animations(&mut main_thread, document, read);
 }
 

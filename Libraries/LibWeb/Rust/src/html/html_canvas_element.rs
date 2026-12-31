@@ -38,8 +38,10 @@ use crate::painting::image_content::ImageContent;
 use crate::painting::paint_changes::{set_canvas_paint_facts, set_element_image_paint_facts};
 use crate::painting::replaced_paint_facts::ImagePaintFacts;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_html_canvas_element_register(canvas: RawNodeRef);
     fn web_html_canvas_element_unregister(canvas: RawNodeRef);
     fn web_html_canvas_element_drop_capture_sources(capture_sources: NonNull<c_void>);
@@ -62,7 +64,7 @@ pub(crate) fn represents_embedded_content(main_thread: &mut MainThread<'_>, canv
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#being-used-as-relevant-canvas-fallback-content
 pub(crate) fn is_being_used_as_relevant_canvas_fallback_content(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
 ) -> bool {
     // An element whose nearest canvas element ancestor is being rendered and represents embedded content is an element
@@ -170,7 +172,7 @@ pub(crate) fn finalize(canvas: NodeRef) {
 }
 
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     canvas: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,

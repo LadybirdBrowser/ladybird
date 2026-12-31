@@ -11,7 +11,7 @@ use core::ptr::NonNull;
 use ak::Utf16FlyString;
 use libcompositing_rust::node_slot_id::NodeSlotId;
 
-use super::bindings::{OnMainThread, main_thread_and_node};
+use super::bindings::{OnMainThread, may_run_script_and_node};
 use super::cssom_view::{document_element, host_of, layout_node};
 use super::document::{UpdateLayoutReason, update_layout};
 use super::element::as_element;
@@ -26,6 +26,7 @@ use crate::css::style::boundary::StyleChange;
 use crate::css::style::computed_style_read::computed_style_value;
 use crate::css::style::{host_atoms, sheet_input};
 use crate::css::style_value::StyleValueData;
+use crate::dom::bindings::main_thread_and_node;
 use crate::html::offset_parent;
 use crate::layout::script_entries::paintable_box_fragment_count;
 use crate::painting::ffi::render_state_has_paintable_row;
@@ -124,7 +125,8 @@ pub fn set_captured_classes(
     document: &NodeCell,
     classes: &[(&Utf16FlyString, &Utf16FlyString)],
 ) {
-    let (_, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
+    sheet_input::flush_deferred_style_change_event(&mut main_thread, document);
     let host = sheet_input::host_of(document);
     // SAFETY: The caller holds the names and the classes.
     let intern = |name: &Utf16FlyString| unsafe { host_atoms::intern(host, name.raw_identity()) };
@@ -137,12 +139,12 @@ pub fn set_captured_classes(
 }
 
 pub fn update_layout_for_capture(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     update_layout(&mut main_thread, document, UpdateLayoutReason::ViewTransitionCapture);
 }
 
 pub fn update_layout_for_pseudo_element_styles(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     let reason = UpdateLayoutReason::ViewTransitionPseudoElementStyles;
     update_layout(&mut main_thread, document, reason);
 }

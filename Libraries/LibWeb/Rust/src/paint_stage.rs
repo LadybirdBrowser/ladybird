@@ -32,6 +32,7 @@ use std::marker::PhantomData;
 use std::sync::OnceLock;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_compositor_create_shared_buffer(size: usize, out: &mut FfiSharedBuffer) -> bool;
     fn web_compositor_shared_buffer_release(owner: *mut c_void);
 }

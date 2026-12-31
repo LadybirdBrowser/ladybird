@@ -75,7 +75,9 @@ use crate::dom::rendering_pending::tell_fonts_environment_changed;
 use crate::dom::visual_viewport::record_initial_viewport_sizes;
 use crate::layout::{tear_down_layout_tree, tear_down_layout_tree_and_release_frames};
 use crate::page;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::script_calls;
+use crate::stage::{MainThread, ScriptHook};
 
 use DocumentLifecycleOperation as Operation;
 use DocumentLifecycleQuery as Query;
@@ -135,32 +137,34 @@ pub fn termination_nesting_level() -> u32 {
 }
 
 /// What the bindings do as a document is hidden, shown, unloaded or destroyed. The steps can run script.
+///
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct DocumentLifecycleHooks {
     /// Has the page translate a nested document that completely finished loading, if the page is being translated.
     pub did_completely_finish_loading: fn(document: &NodeCell),
     /// Has the media elements of the document, which stops being active, leave the media session of the page.
-    pub leave_media_session: fn(document: &NodeCell),
+    pub leave_media_session: ScriptHook<fn(document: &NodeCell)>,
     /// Abandons the notifications that the script of the document, which goes away, created, and has the document
     /// highlight no matches of find-in-page.
-    pub stop_activity: fn(document: &NodeCell),
+    pub stop_activity: ScriptHook<fn(document: &NodeCell)>,
     /// Makes disappear the WebSockets whose relevant global object is the document's Window, and answers whether there
     /// were any.
-    pub make_disappear_all_web_sockets: fn(document: &NodeCell) -> bool,
+    pub make_disappear_all_web_sockets: ScriptHook<fn(document: &NodeCell) -> bool>,
     /// Forcibly closes the EventSources whose relevant global object is the document's Window.
-    pub forcibly_close_all_event_sources: fn(document: &NodeCell),
+    pub forcibly_close_all_event_sources: ScriptHook<fn(document: &NodeCell)>,
     /// Clears the map of active timers of the document's Window.
     pub clear_map_of_active_timers: fn(document: &NodeCell),
     /// Closes the connections to databases and to WebRTC peers.
-    pub close_connections: fn(document: &NodeCell),
+    pub close_connections: ScriptHook<fn(document: &NodeCell)>,
     /// Has the document's Window no longer keep alive the objects that have pending activity.
     pub clear_objects_with_pending_activity: fn(document: &NodeCell),
-    pub run_unloading_cleanup_steps_of_other_specifications: fn(document: &NodeCell),
+    pub run_unloading_cleanup_steps_of_other_specifications: ScriptHook<fn(document: &NodeCell)>,
     /// Disentangles the ports of the document's Window, if it is still the document's.
     pub disentangle_ports: fn(document: &NodeCell),
     pub tell_resize_observers_document_was_destroyed: fn(document: &NodeCell),
     /// https://drafts.csswg.org/css-view-transitions-1/#view-transition-page-visibility-change-steps
-    pub run_view_transition_page_visibility_change_steps: fn(document: &NodeCell),
-    pub run_page_visibility_change_steps_for_timers: fn(document: &NodeCell),
+    pub run_view_transition_page_visibility_change_steps: ScriptHook<fn(document: &NodeCell)>,
+    pub run_page_visibility_change_steps_for_timers: ScriptHook<fn(document: &NodeCell)>,
 }
 
 /// What the bindings do for the lifecycle of documents. The hooks can run script, so nothing borrowed from the tree may
@@ -170,13 +174,8 @@ pub(super) fn hooks(_main_thread: &mut MainThread<'_>) -> &'static DocumentLifec
 }
 
 unsafe extern "C" {
-    /// NB: Can run script.
-    fn web_dom_document_run_lifecycle_operation(document: RawNodeRef, operation: DocumentLifecycleOperation);
+    // None of these runs script, or updates style or layout.
     fn web_dom_document_answer_lifecycle_query(document: RawNodeRef, query: DocumentLifecycleQuery) -> bool;
-    /// Answers whether the fetch was ongoing.
-    fn web_dom_document_cancel_navigation_fetch(document: RawNodeRef) -> bool;
-    /// Answers whether any fetch was ongoing.
-    fn web_dom_document_cancel_other_fetches(document: RawNodeRef) -> bool;
     /// Answers the unsafe shared current time if `new_document` is null.
     fn web_dom_document_unload_event_time(old_document: RawNodeRef, new_document: RawNullableNodeRef) -> f64;
     /// `unload` is an optional DOM::UnloadOfReplacedDocument.
@@ -186,8 +185,6 @@ unsafe extern "C" {
         unload_event_start_time: f64,
         unload_event_end_time: f64,
     );
-    /// `check_id` is an HTML::CrossProcessId.
-    fn web_html_confirm_unload(document: RawNodeRef, check_id: &CrossProcessId) -> bool;
     /// Leaves out the child navigables that another process hosts.
     fn web_html_local_navigable_for_each_child_navigable(
         navigable: RawLocalNavigableRef,
@@ -195,12 +192,23 @@ unsafe extern "C" {
         receive: ReceiveNavigable,
     );
     fn web_html_request_remote_document_abort(document: RawNodeRef, navigable: RawNavigableRef);
+}
+
+script_calls! {
+    /// NB: Can run script.
+    fn web_dom_document_run_lifecycle_operation(document: RawNodeRef, operation: DocumentLifecycleOperation);
+    /// Answers whether the fetch was ongoing.
+    fn web_dom_document_cancel_navigation_fetch(document: RawNodeRef) -> bool;
+    /// Answers whether any fetch was ongoing.
+    fn web_dom_document_cancel_other_fetches(document: RawNodeRef) -> bool;
+    /// `check_id` is an HTML::CrossProcessId.
+    fn web_html_confirm_unload(document: RawNodeRef, check_id: &CrossProcessId) -> bool;
     pub(crate) fn web_html_run_function(function: NonNull<c_void>);
 }
 
-pub(super) fn run(_: &mut MainThread<'_>, document: NodeRef, operation: Operation) {
+pub(super) fn run(main_thread: &mut MayRunScript<'_>, document: NodeRef, operation: Operation) {
     // SAFETY: The document is live.
-    unsafe { web_dom_document_run_lifecycle_operation(document, operation) };
+    unsafe { web_dom_document_run_lifecycle_operation(main_thread, document, operation) };
 }
 
 pub(super) fn query(_: &mut MainThread<'_>, document: NodeRef, query: Query) -> bool {
@@ -233,7 +241,7 @@ pub(super) fn rooted_node(root: &ForeignCellRoot) -> NodeRef {
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#printing-steps
 ///
 /// Can run script, allocate and change the tree.
-pub(crate) fn run_the_printing_steps(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn run_the_printing_steps(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     // 1. The user agent may display a message to the user or return (or both).
 
     // 2. If the active sandboxing flag set of document has the sandboxed modals flag set, then return.
@@ -260,7 +268,7 @@ pub(crate) fn run_the_printing_steps(main_thread: &mut MainThread<'_>, document:
     fire_a_print_event(main_thread, document, ak::fly_string_raw!("afterprint"));
 }
 
-fn fire_a_print_event(main_thread: &mut MainThread<'_>, document: NodeRef, event_type: usize) {
+fn fire_a_print_event(main_thread: &mut MayRunScript<'_>, document: NodeRef, event_type: usize) {
     if let Some(window) = document.relevant_window() {
         fire_an_event(main_thread, window, event_type, 0);
     }
@@ -293,12 +301,14 @@ pub extern "C" fn rust_html_make_document_unsalvageable(document: EntryNode<'_>)
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#set-the-initial-visibility-state
-fn set_the_initial_visibility_state(main_thread: &mut MainThread<'_>, document: NodeRef, visibility_state: u8) {
+fn set_the_initial_visibility_state(main_thread: &mut MayRunScript<'_>, document: NodeRef, visibility_state: u8) {
     // 1. Set document's visibility state to visibilityState.
     document.document_core().set_visibility_state(visibility_state);
     run(main_thread, document, Operation::RenderingPendingDocumentChanged);
     // The Window's timers follow the document's visibility from here on (see Bindings/Rust/src/html/timers.rs).
-    (hooks(main_thread).run_page_visibility_change_steps_for_timers)(document.cell());
+    (hooks(main_thread)
+        .run_page_visibility_change_steps_for_timers
+        .get(main_thread))(document.cell());
 
     // 2. Queue a new VisibilityStateEntry whose visibility state is document's visibility state and whose timestamp
     //    is 0.
@@ -311,13 +321,13 @@ fn set_the_initial_visibility_state(main_thread: &mut MainThread<'_>, document: 
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_set_the_initial_visibility_state(document: EntryNode<'_>, visibility_state: u8) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     set_the_initial_visibility_state(&mut main_thread, document, visibility_state);
 }
 
 /// Can run script.
 /// https://html.spec.whatwg.org/multipage/interaction.html#update-the-visibility-state
-fn update_the_visibility_state(main_thread: &mut MainThread<'_>, document: NodeRef, visibility_state: u8) {
+fn update_the_visibility_state(main_thread: &mut MayRunScript<'_>, document: NodeRef, visibility_state: u8) {
     let core = document.document_core();
 
     // 1. If document's visibility state equals visibilityState, then return.
@@ -336,13 +346,17 @@ fn update_the_visibility_state(main_thread: &mut MainThread<'_>, document: NodeR
     // FIXME: 4. Run the screen orientation change steps with document.
 
     // 5. Run the view transition page visibility change steps with document.
-    (hooks(main_thread).run_view_transition_page_visibility_change_steps)(document.cell());
+    (hooks(main_thread)
+        .run_view_transition_page_visibility_change_steps
+        .get(main_thread))(document.cell());
 
     // 6. Run any page visibility change steps which may be defined in other specifications, with visibility state and
     //    document.
     document_followers::document_visibility_changed(main_thread, document);
     run(main_thread, document, Operation::RunPageVisibilityChangeSteps);
-    (hooks(main_thread).run_page_visibility_change_steps_for_timers)(document.cell());
+    (hooks(main_thread)
+        .run_page_visibility_change_steps_for_timers
+        .get(main_thread))(document.cell());
 
     // 7. Fire an event named visibilitychange at document, with its bubbles attribute initialized to true.
     fire_an_event(
@@ -362,7 +376,7 @@ fn update_the_visibility_state(main_thread: &mut MainThread<'_>, document: NodeR
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_update_the_visibility_state(document: EntryNode<'_>, visibility_state: u8) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     update_the_visibility_state(&mut main_thread, document, visibility_state);
 }
 
@@ -387,7 +401,7 @@ impl UnloadTimingRecipient {
 /// Can run script.
 /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-a-document
 fn unload(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     old_document: NodeRef,
     unload_timing_recipient: Option<UnloadTimingRecipient>,
 ) {
@@ -520,7 +534,7 @@ fn unload(
             });
     }
 
-    (hooks(main_thread).leave_media_session)(old_document.cell());
+    (hooks(main_thread).leave_media_session.get(main_thread))(old_document.cell());
     stop_compositor_animation_timers(old_document);
     tear_down_layout_tree(main_thread, old_document);
     run(
@@ -532,7 +546,7 @@ fn unload(
     tell_observers_document_became_inactive(main_thread, old_document);
 }
 
-fn tell_observers_document_became_inactive(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn tell_observers_document_became_inactive(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     if document
         .document_core()
         .observers_consider_document_fully_active()
@@ -553,7 +567,7 @@ pub unsafe extern "C" fn rust_html_unload_a_document(
     new_document: Option<&NodeCell>,
     unload_of_replaced_document: *mut c_void,
 ) {
-    let (mut main_thread, old_document) = old_document.enter();
+    let (mut main_thread, old_document) = old_document.enter_to_run_script();
     let unload_timing_recipient = match new_document {
         Some(new_document) => {
             let new_document = NodeRef::from_cell(new_document, &main_thread);
@@ -565,12 +579,12 @@ pub unsafe extern "C" fn rust_html_unload_a_document(
 }
 
 /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#unloading-document-cleanup-steps
-fn run_unloading_document_cleanup_steps(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn run_unloading_document_cleanup_steps(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     // 1. Let window be document's relevant global object.
 
     // 2. For each WebSocket object webSocket whose relevant global object is window, make disappear webSocket.
     //    If this affected any WebSocket objects, then make document unsalvageable given document and "websocket".
-    if (hooks(main_thread).make_disappear_all_web_sockets)(document.cell()) {
+    if (hooks(main_thread).make_disappear_all_web_sockets.get(main_thread))(document.cell()) {
         make_document_unsalvageable(document, "websocket");
     }
 
@@ -581,7 +595,7 @@ fn run_unloading_document_cleanup_steps(main_thread: &mut MainThread<'_>, docume
     // 5. If document's salvageable state is false:
     if !is_salvageable(document) {
         // 1. For each EventSource object eventSource whose relevant global object is equal to window, forcibly close eventSource.
-        (hooks(main_thread).forcibly_close_all_event_sources)(document.cell());
+        (hooks(main_thread).forcibly_close_all_event_sources.get(main_thread))(document.cell());
 
         // 2. Clear window's map of active timers.
         (hooks(main_thread).clear_map_of_active_timers)(document.cell());
@@ -594,23 +608,25 @@ fn run_unloading_document_cleanup_steps(main_thread: &mut MainThread<'_>, docume
     //         making LibJS notify us of that would undoubtedly be very costly to performance. All other browsers also
     //         opt not to follow the spec exactly in regards to this, instead letting the connection stay open until
     //         GC collects it. However, we need to be proactive about this when navigating for the sake of test-web.
-    (hooks(main_thread).close_connections)(document.cell());
+    (hooks(main_thread).close_connections.get(main_thread))(document.cell());
 
     // AD-HOC: An unloaded document's objects have no activity left to finish, so the window stops keeping them alive.
     (hooks(main_thread).clear_objects_with_pending_activity)(document.cell());
 
-    (hooks(main_thread).run_unloading_cleanup_steps_of_other_specifications)(document.cell());
+    (hooks(main_thread)
+        .run_unloading_cleanup_steps_of_other_specifications
+        .get(main_thread))(document.cell());
 }
 
 /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document
-fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn destroy(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let core = document.document_core();
 
     // NB: A held parser start of a document that goes away is never released.
     core.parser_start_hold_cap.clear();
     core.parser_start_hold().set(ParserStartHold::None);
 
-    (hooks(main_thread).leave_media_session)(document.cell());
+    (hooks(main_thread).leave_media_session.get(main_thread))(document.cell());
     run(main_thread, document, Operation::TellBrowserDocumentIsGoingAway);
 
     // FIXME: 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
@@ -628,7 +644,7 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // 3. Abort document.
     abort(main_thread, document);
 
-    (hooks(main_thread).stop_activity)(document.cell());
+    (hooks(main_thread).stop_activity.get(main_thread))(document.cell());
     stop_compositor_animation_timers(document);
     core.active_refresh_timer.clear();
 
@@ -692,12 +708,12 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_destroy_a_document(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     destroy(&mut main_thread, document);
 }
 
 // NB: The garbage collector does not trace these, so they must root the cells they capture.
-type AfterAllDestruction = Box<dyn FnOnce(&mut MainThread<'_>)>;
+type AfterAllDestruction = Box<dyn FnOnce(&mut MayRunScript<'_>)>;
 
 const DESTRUCTION_TIMEOUT_MS: i64 = 15000;
 
@@ -734,7 +750,7 @@ impl Destruction {
 }
 
 fn finish_destroying(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     after_all_destruction: Option<AfterAllDestruction>,
 ) {
@@ -749,7 +765,7 @@ fn finish_destroying(
 
 /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document-and-its-descendants
 fn destroy_a_document_and_its_descendants(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     after_all_destruction: Option<AfterAllDestruction>,
 ) {
@@ -806,7 +822,7 @@ fn destroy_a_document_and_its_descendants(
         // 1. Let incrementDestroyed be an algorithm step which increments numberDestroyed.
         let destruction = Rc::clone(&destruction);
         let increment_destroyed =
-            move |main_thread: &mut MainThread<'_>| destruction.increment_number_destroyed(main_thread);
+            move |main_thread: &mut MayRunScript<'_>| destruction.increment_number_destroyed(main_thread);
 
         // A child navigable may have already unloaded its active document (and window) by the time
         // the parent starts destruction. In that case there is no global task target; it is already
@@ -849,12 +865,13 @@ pub unsafe extern "C" fn rust_html_destroy_a_document_and_its_descendants(
     document: EntryNode<'_>,
     after_all_destruction: *mut c_void,
 ) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     let after_all_destruction = NonNull::new(after_all_destruction).map(|function| {
         // SAFETY: The function is live, and tasks are dropped before the heap is destroyed.
         let function = unsafe { ForeignCellRoot::new(function) };
         // SAFETY: The root keeps the function alive.
-        let run: AfterAllDestruction = Box::new(move |_| unsafe { web_html_run_function(function.cell()) });
+        let run: AfterAllDestruction =
+            Box::new(move |main_thread| unsafe { web_html_run_function(main_thread, function.cell()) });
         run
     });
     destroy_a_document_and_its_descendants(&mut main_thread, document, after_all_destruction);
@@ -862,7 +879,7 @@ pub unsafe extern "C" fn rust_html_destroy_a_document_and_its_descendants(
 
 /// Can run script.
 /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document
-fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn abort(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let core = document.document_core();
 
     // FIXME: 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
@@ -873,7 +890,7 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
     //    or any queued tasks or any network data getting discarded,
     //    then make document unsalvageable given document and "fetch".
     // SAFETY: The document is live.
-    let canceled_navigation_fetch = unsafe { web_dom_document_cancel_navigation_fetch(document) };
+    let canceled_navigation_fetch = unsafe { web_dom_document_cancel_navigation_fetch(main_thread, document) };
 
     // NB: An aborted document may never become completely loaded. Its load is over, so the requests it makes from now
     //     on must not use the cache mode of its navigation anymore.
@@ -885,7 +902,7 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
     the_end::stop_sharing_responses(document.cell());
 
     // SAFETY: The document is live.
-    let canceled_other_fetches = unsafe { web_dom_document_cancel_other_fetches(document) };
+    let canceled_other_fetches = unsafe { web_dom_document_cancel_other_fetches(main_thread, document) };
     if canceled_navigation_fetch || canceled_other_fetches {
         make_document_unsalvageable(document, "fetch");
     }
@@ -914,7 +931,7 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // AD-HOC: Step 4 would prevent document.open() from writing replacement contents when it stops a navigation.
     //         Once parsing ends, cancel the pending scripts and load event without marking the parser aborted.
     if !preserve_deferred_scripts && core.parser().is_some() && core.parser_end_state().get().is_some() {
-        the_end::stop_loading_after_parsing(document.cell());
+        the_end::stop_loading_after_parsing(main_thread, document.cell());
     }
     // 4. If document has an active parser:
     else if (parser.is_some() && !preserve_deferred_scripts)
@@ -926,8 +943,8 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
         // 2. Abort that parser with updateReadiness set to true.
         match parser {
             // SAFETY: The document keeps its parser alive.
-            Some(parser) => unsafe { parser.as_ref() }.abort(true),
-            None => xml_parser::abort_parser(document.cell()),
+            Some(parser) => unsafe { parser.as_ref() }.abort(main_thread, true),
+            None => xml_parser::abort_parser(main_thread, document.cell()),
         }
 
         // 3. Make document unsalvageable given document and "parser-aborted".
@@ -942,9 +959,9 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
         core.deferred_parser_start().clear();
         // NB: The parser that the hold kept from starting will not start, so the hold has nothing left to hold.
         release_held_parser_start(main_thread, document);
-        the_end::update_the_current_document_readiness(document.cell(), DocumentReadyState::Interactive);
-        the_end::update_the_current_document_readiness(document.cell(), DocumentReadyState::Complete);
-        the_end::release_service_worker_jobs(document.cell());
+        the_end::update_the_current_document_readiness(main_thread, document.cell(), DocumentReadyState::Interactive);
+        the_end::update_the_current_document_readiness(main_thread, document.cell(), DocumentReadyState::Complete);
+        the_end::release_service_worker_jobs(main_thread, document.cell());
     }
 
     if core.has_loading_flag(DocumentLoadingFlag::ActiveParserWasAborted) {
@@ -959,7 +976,7 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
 }
 
 /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document-and-its-descendants
-pub(super) fn abort_a_document_and_its_descendants(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(super) fn abort_a_document_and_its_descendants(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     // FIXME: 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
 
     // 2. Let descendantNavigables be document's descendant navigables.
@@ -1016,7 +1033,7 @@ pub(super) fn abort_a_document_and_its_descendants(main_thread: &mut MainThread<
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_abort_a_document_and_its_descendants(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     abort_a_document_and_its_descendants(&mut main_thread, document);
 }
 
@@ -1041,7 +1058,7 @@ fn showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless(do
 /// Runs script.
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#steps-to-fire-beforeunload
 pub(super) fn steps_to_fire_beforeunload(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     mut unload_prompt_shown: bool,
     check_id: &CrossProcessId,
@@ -1091,7 +1108,7 @@ pub(super) fn steps_to_fire_beforeunload(
         // 1. Ask the user to confirm that they wish to unload the document, and pause while waiting for the user's
         //    response.
         // SAFETY: The document is live.
-        let confirmed = unsafe { web_html_confirm_unload(document, check_id) };
+        let confirmed = unsafe { web_html_confirm_unload(main_thread, document, check_id) };
 
         // 2. If the user did not confirm the page navigation, then set unloadPromptCanceled to true.
         if !confirmed {

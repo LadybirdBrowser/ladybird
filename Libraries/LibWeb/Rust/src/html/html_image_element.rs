@@ -15,6 +15,7 @@ use crate::css::style::presentational_hints::republish_presentational_hints;
 use crate::dom::dispatch::{ListenerSteps, listen_for_events, mouse_event_facts};
 use crate::dom::event::EventRef;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
+use crate::dom::shadow_root::needs_user_agent_shadow_root;
 use crate::dom::shadow_root::remove_shadow_root;
 
 use crate::css::css_pixels::CssPixelSize;
@@ -23,7 +24,8 @@ use crate::css::property_metadata::property_id;
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::element_facts::ELEMENT_FACTS_BOX_KIND;
 use crate::css::style::element_facts::record_element_facts;
-use crate::dom::bindings::main_thread_and_node;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
+use crate::dom::bindings::may_run_script_and_node;
 use crate::dom::cssom_view::{page_scales, viewport_rect};
 use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
@@ -60,13 +62,16 @@ use crate::html::source::is_picture;
 use crate::html::source_set;
 use crate::html::text_control::set_text_node_data;
 use crate::stage::MainThread;
+use crate::stage::MainThreadToken;
+use crate::stage::MayRunScript;
 use crate::stage::OnMainThread;
+use crate::stage::TreeChange;
 
 /// Runs `steps` for each img element whose node document is `document`, except one that leaves it before its turn.
-fn for_each_image_element_of(
-    main_thread: &mut MainThread<'_>,
+fn for_each_image_element_of<'host, T: MainThreadToken<'host>>(
+    main_thread: &mut T,
     document: NodeRef,
-    mut steps: impl FnMut(&mut MainThread<'_>, NodeRef),
+    mut steps: impl FnMut(&mut T, NodeRef),
 ) {
     for_each_following_element(main_thread, document, |main_thread, element| {
         if element.class_id() == NodeClassId::HTMLImageElement {
@@ -109,15 +114,15 @@ pub(crate) fn finalize(img: NodeRef) {
     document_followers::unfollow(img, img.document());
 }
 
-pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, img: NodeRef, old_document: NodeRef) {
+pub(crate) fn adopting_steps(tree: &mut TreeChange<'_, '_>, img: NodeRef, old_document: NodeRef) {
     image_core(&img).image_document_zoom_level.set(0.0);
     image::forget_associated_map_element(img);
-    document_followers::adopting_steps(main_thread, img, old_document);
-    image::continue_loading_in_new_document(main_thread, img);
+    document_followers::adopting_steps(tree, img, old_document);
+    image::continue_loading_in_new_document(tree, img);
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:html-element-insertion-steps
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
     update_dimension_attribute_source(main_thread, inserted_node);
 
     // 1. If insertedNode's parent is a picture element, then, count this as a relevant mutation for insertedNode.
@@ -137,9 +142,14 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
     }
 }
 
+/// Counts a change to the tree as a relevant mutation for `img`.
+fn relevant_mutation(main_thread: &mut MayRunScript<'_>, img: NodeRef) {
+    update_the_image_data_for_relevant_mutation(main_thread, img, 0);
+}
+
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:html-element-moving-steps
 pub(crate) fn moving_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     moved_node: NodeRef,
     is_subtree_root: IsSubtreeRoot,
     old_ancestor: NodeRef,
@@ -147,15 +157,15 @@ pub(crate) fn moving_steps(
     // 1. If isSubtreeRoot is true and oldAncestor is a picture element, then count this as a relevant mutation for
     //    movedNode.
     if is_subtree_root == IsSubtreeRoot::Yes && is_picture(old_ancestor) {
-        update_the_image_data_for_relevant_mutation(main_thread, moved_node, 0);
+        tree.owe(relevant_mutation, moved_node);
     } else {
-        update_dimension_attribute_source(main_thread, moved_node);
+        update_dimension_attribute_source(tree, moved_node);
     }
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:html-element-removing-steps
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     removed_node: NodeRef,
     is_subtree_root: IsSubtreeRoot,
     old_ancestor: NodeRef,
@@ -167,7 +177,7 @@ pub(crate) fn removing_steps(
     //    removedNode.
     if is_subtree_root == IsSubtreeRoot::Yes && is_picture(old_ancestor) {
         core.set(IMAGE_IS_CHILD_OF_PICTURE, false);
-        update_the_image_data_for_relevant_mutation(main_thread, removed_node, 0);
+        tree.owe(relevant_mutation, removed_node);
     }
 
     // 2. Set removedNode's last auto-sizes width to null.
@@ -237,7 +247,7 @@ fn record_box_kind(main_thread: &mut MainThread<'_>, img: NodeRef) {
     }
 }
 
-fn create_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, img: NodeRef) {
+fn create_alt_text_shadow_tree(main_thread: &mut MayRunScript<'_>, img: NodeRef) {
     assert!(img.shadow_root().is_none());
     let shadow_root = create_user_agent_shadow_root(main_thread, img, false);
 
@@ -253,7 +263,7 @@ fn create_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, img: NodeRef) {
     append(main_thread, shadow_root, wrapper);
 }
 
-pub(super) fn remove_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, img: NodeRef) {
+pub(super) fn remove_alt_text_shadow_tree(main_thread: &mut MayRunScript<'_>, img: NodeRef) {
     // A new request can stop the image rendering as its alternative text, which changes the box it asks for.
     record_box_kind(main_thread, img);
     if alt_text_node(img).is_none() {
@@ -264,7 +274,7 @@ pub(super) fn remove_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, img:
     image_core(&img).alt_text_node.set(None);
 }
 
-pub(super) fn update_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, img: NodeRef) {
+pub(super) fn update_alt_text_shadow_tree(main_thread: &mut MayRunScript<'_>, img: NodeRef) {
     // Whether the image renders as its alternative text decides which box it asks for.
     record_box_kind(main_thread, img);
     if !shows_alternative_text(as_element(main_thread, img)) {
@@ -276,7 +286,8 @@ pub(super) fn update_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, img:
         // OPTIMIZATION: Only a connected image is rendered, so one that is not connected gets its alternative text as it
         //               is prepared for style computation once it connects. An image that the parser or a script gives
         //               an alt attribute before a src attribute, which makes it pending, never needs it then.
-        if img.is_connected() {
+        // NB: Where a style update made the tree, it did so from the text that the image has now.
+        if img.is_connected() && needs_user_agent_shadow_root(main_thread, img) {
             create_alt_text_shadow_tree(main_thread, img);
         }
         return;
@@ -293,7 +304,7 @@ pub(crate) fn needs_preparation_for_style_computation(main_thread: &MainThread<'
 
 /// Makes the shadow tree that shows the alternative text of `img`, if it needs one and has none yet, as the element is
 /// prepared for its style computation.
-pub(crate) fn create_alt_text_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, img: NodeRef) {
+pub(crate) fn create_alt_text_shadow_tree_if_needed(main_thread: &mut MayRunScript<'_>, img: NodeRef) {
     if needs_preparation_for_style_computation(main_thread, img) {
         create_alt_text_shadow_tree(main_thread, img);
     }
@@ -335,7 +346,7 @@ fn image_document_zoom_factor(main_thread: &mut MainThread<'_>, img: NodeRef) ->
 
 /// Has `img`, the img element of an image document, fit the viewport, or shows it at its natural size, whichever it did
 /// not do before the click `event` at it.
-fn image_document_was_clicked(main_thread: &mut MainThread<'_>, img: NodeRef, event: EventRef) {
+fn image_document_was_clicked(main_thread: &mut MayRunScript<'_>, img: NodeRef, event: EventRef) {
     let Some(click) = mouse_event_facts(main_thread, event) else {
         return;
     };
@@ -359,10 +370,10 @@ fn image_document_was_clicked(main_thread: &mut MainThread<'_>, img: NodeRef, ev
     } else {
         (0.0, 0.0)
     };
-    (scroll_hooks::hooks().scroll_window)(window.cell(), x, y, ScrollBehavior::Auto, None, None);
+    (scroll_hooks::hooks().scroll_window.get(main_thread))(window.cell(), x, y, ScrollBehavior::Auto, None, None);
 }
 
-fn update_image_document_zoom(main_thread: &mut MainThread<'_>, img: NodeRef) {
+fn update_image_document_zoom(main_thread: &mut MayRunScript<'_>, img: NodeRef) {
     let core = image_core(&img);
     let zoom_level = page_scales(img.document()).zoom_level;
     core.image_document_zoom_level.set(zoom_level);
@@ -391,7 +402,7 @@ fn update_image_document_zoom(main_thread: &mut MainThread<'_>, img: NodeRef) {
     }
 }
 
-pub(super) fn update_image_document_zoom_if_needed(main_thread: &mut MainThread<'_>, img: NodeRef) {
+pub(super) fn update_image_document_zoom_if_needed(main_thread: &mut MayRunScript<'_>, img: NodeRef) {
     if image_core(&img).image_document_zoom_level.get() != 0.0 {
         update_image_document_zoom(main_thread, img);
     }
@@ -404,7 +415,7 @@ pub fn set_resource_from_navigation_response(
     img: &NodeCell,
     resource: SharedResourceRequestRef,
 ) {
-    let (mut main_thread, img) = main_thread_and_node(cx, img);
+    let (mut main_thread, img) = may_run_script_and_node(cx, img);
     image_core(&img).resource_from_navigation_response.set(resource);
     update_image_document_zoom(&mut main_thread, img);
     listen_for_events(
@@ -418,14 +429,15 @@ pub fn set_resource_from_navigation_response(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_images_did_set_viewport_rect(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     images_did_set_viewport_rect(&mut main_thread, document);
 }
 
 /// Has the images of `document` react to the size and the zoom of its viewport.
-pub(crate) fn images_did_set_viewport_rect(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn images_did_set_viewport_rect(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let document_zoom_level = page_scales(document).zoom_level;
     let size = FfiCssPixelSize::from(viewport_size(document));
+    flush_deferred_style_change_event(main_thread, document);
     for_each_image_element_of(main_thread, document, |main_thread, img| {
         let core = image_core(&img);
         let size_changed = size != core.last_seen_viewport_size.get();
@@ -444,7 +456,8 @@ pub(crate) fn images_did_set_viewport_rect(main_thread: &mut MainThread<'_>, doc
 }
 
 pub fn images_did_evaluate_media_queries(cx: impl OnMainThread, document: &NodeCell) {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
+    flush_deferred_style_change_event(&mut main_thread, document);
     for_each_image_element_of(&mut main_thread, document, |main_thread, img| {
         update_dimension_attribute_source(main_thread, img);
         image::queue_reaction_to_changes_in_the_environment(main_thread, img);

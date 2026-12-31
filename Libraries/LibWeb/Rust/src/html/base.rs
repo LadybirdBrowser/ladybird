@@ -33,8 +33,11 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::domurl;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Whether running Is base allowed for Document? on `base` and `document` returns "Blocked".
     /// https://w3c.github.io/webappsec-csp/#allow-base-for-document
     fn web_dom_document_base_is_blocked(document: RawNodeRef, base: &RustUrl) -> bool;
@@ -71,8 +74,11 @@ fn first_base_elements(main_thread: &MainThread<'_>, document: NodeRef) -> (Opti
 }
 
 /// Updates the first base elements of the node document of `element`, a base element that changed.
-fn first_base_elements_may_have_changed(main_thread: &mut MainThread<'_>, element: NodeRef, href_changed: bool) {
-    let document = element.document();
+fn first_base_elements_may_have_changed(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    element_with_changed_href: Option<NodeRef>,
+) {
     let (with_href, with_target) = first_base_elements(main_thread, document);
     let core = document.document_core();
     core.set_first_base_element_with_target(with_target);
@@ -85,7 +91,7 @@ fn first_base_elements_may_have_changed(main_thread: &mut MainThread<'_>, elemen
     let becomes_the_first = with_href != core.first_base_element_with_href();
     core.set_first_base_element_with_href(with_href);
     match with_href {
-        Some(with_href) if becomes_the_first || (href_changed && with_href == element) => {
+        Some(with_href) if becomes_the_first || element_with_changed_href == Some(with_href) => {
             let old_base_url = document.document_object().base_url();
             set_the_frozen_base_url(main_thread, with_href, &old_base_url);
         }
@@ -98,7 +104,7 @@ fn first_base_elements_may_have_changed(main_thread: &mut MainThread<'_>, elemen
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#set-the-frozen-base-url
-fn set_the_frozen_base_url(main_thread: &mut MainThread<'_>, element: NodeRef, old_base_url: &Url) {
+fn set_the_frozen_base_url(main_thread: &mut MayRunScript<'_>, element: NodeRef, old_base_url: &Url) {
     // 1. Let document be element's node document.
     let document = element.document();
     let document_object = document.document_object();
@@ -143,40 +149,44 @@ fn set_the_frozen_base_url(main_thread: &mut MainThread<'_>, element: NodeRef, o
 }
 
 /// The insertion steps of a base element.
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
     if is_in_a_document_tree(inserted_node) {
-        first_base_elements_may_have_changed(main_thread, inserted_node, false);
+        first_base_elements_may_have_changed(main_thread, inserted_node.document(), None);
     }
+}
+
+fn first_base_elements_left_or_moved(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
+    first_base_elements_may_have_changed(main_thread, document, None);
 }
 
 /// The removing steps of a base element.
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     removed_node: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     _old_ancestor: NodeRef,
     old_root: NodeRef,
 ) {
     if old_root.node_type() == NodeType::DOCUMENT_NODE {
-        first_base_elements_may_have_changed(main_thread, removed_node, false);
+        tree.owe(first_base_elements_left_or_moved, removed_node.document());
     }
 }
 
 /// The moving steps of a base element.
 pub(crate) fn moving_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     moved_node: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     old_ancestor: NodeRef,
 ) {
     if is_in_a_document_tree(moved_node) || is_in_a_document_tree(old_ancestor) {
-        first_base_elements_may_have_changed(main_thread, moved_node, false);
+        tree.owe(first_base_elements_left_or_moved, moved_node.document());
     }
 }
 
 /// The attribute change steps of a base element.
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -185,6 +195,6 @@ pub(crate) fn attribute_change_steps(
     let is_href = name.namespace().is_none() && name.local_name().raw_identity() == ak::fly_string_raw!("href");
     let is_target = name.as_string().raw_identity() == ak::fly_string_raw!("target");
     if (is_href || is_target) && is_in_a_document_tree(element) {
-        first_base_elements_may_have_changed(main_thread, element, is_href);
+        first_base_elements_may_have_changed(main_thread, element.document(), is_href.then_some(element));
     }
 }

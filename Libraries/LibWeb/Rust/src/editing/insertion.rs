@@ -51,13 +51,14 @@ use crate::html::xml_parser::parse_xml_fragment;
 use crate::selection::caret_navigation::deep_equivalent_for_editing;
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
-fn create_br(main_thread: &mut MainThread<'_>, document: NodeRef) -> NodeRef {
+fn create_br(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> NodeRef {
     create_html_element(main_thread, document, "br")
 }
 
 /// Calls insertNode(`node`) on the active range of `document`, if there is one.
-fn insert_node_into_active_range(main_thread: &mut MainThread<'_>, document: NodeRef, node: NodeRef) {
+fn insert_node_into_active_range(main_thread: &mut MayRunScript<'_>, document: NodeRef, node: NodeRef) {
     if let Some(range) = active_range(main_thread, document) {
         // SAFETY: The selection keeps its range alive.
         history::insert_node_into_range(main_thread, unsafe { range.as_ref() }, node);
@@ -72,7 +73,7 @@ fn is_in_plaintext_only_editing_host(main_thread: &MainThread<'_>, node: NodeRef
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-insertlinebreak-command
-pub(crate) fn insert_linebreak_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+pub(crate) fn insert_linebreak_action(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     // 1. Delete the selection, with strip wrappers false.
     delete_the_selection(main_thread, document, true, false, DeletionDirection::Forward);
 
@@ -209,7 +210,7 @@ pub(crate) fn insert_linebreak_action(main_thread: &mut MainThread<'_>, document
 /// Whether `node` is an editable HTML element whose parent is a flex or grid container.
 /// INTEROP: Browsers split a flex or grid item that is not a single-line container, such as a span, instead of the
 ///          flex or grid container.
-fn is_flex_or_grid_item(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+fn is_flex_or_grid_item(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     if !is_html_element(node) || !is_editable(main_thread, node) {
         return false;
     }
@@ -221,7 +222,7 @@ fn is_flex_or_grid_item(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-insertparagraph-command
-pub(crate) fn insert_paragraph_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+pub(crate) fn insert_paragraph_action(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     // 1. Delete the selection.
     let selection_was_collapsed = active_range_points(main_thread, document).is_none_or(|(start, end)| start == end);
     delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
@@ -241,7 +242,7 @@ pub(crate) fn insert_paragraph_action(main_thread: &mut MainThread<'_>, document
 /// The steps of the insertParagraph command from step 2 on, which clear `keeps_overrides` where the new paragraph is of
 /// another kind than the one it splits.
 fn insert_paragraph_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     selection_was_collapsed: bool,
     keeps_overrides: &mut bool,
@@ -562,7 +563,7 @@ fn insert_paragraph_steps(
 }
 
 /// Appends the children of `node` from `offset` on to `new_parent`.
-fn append_children_from(main_thread: &mut MainThread<'_>, (node, offset): BoundaryPoint, new_parent: NodeRef) {
+fn append_children_from(main_thread: &mut MayRunScript<'_>, (node, offset): BoundaryPoint, new_parent: NodeRef) {
     with_rooted_nodes(main_thread, |main_thread, children| {
         node.children()
             .skip(offset as usize)
@@ -575,7 +576,7 @@ fn append_children_from(main_thread: &mut MainThread<'_>, (node, offset): Bounda
 
 /// The steps of the insertParagraph command from step 14 on, which split `container` at the active range.
 fn split_the_paragraph(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     active: NonNull<RangeCell>,
     container: NodeRef,
@@ -792,7 +793,7 @@ fn split_the_paragraph(
 
         // NB: See the INTEROP note at step 14 for the inline ancestors that the br is placed in.
         let append_line_break =
-            |main_thread: &mut MainThread<'_>, parent: NodeRef, line_break: Option<NodeRef>| -> NodeRef {
+            |main_thread: &mut MayRunScript<'_>, parent: NodeRef, line_break: Option<NodeRef>| -> NodeRef {
                 let mut innermost = parent;
                 for index in (0..inline_ancestors_to_clone.len()).rev() {
                     let ancestor = inline_ancestors_to_clone.get(index);
@@ -850,7 +851,7 @@ pub(crate) enum InsertTextContext {
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-inserttext-command
 pub(crate) fn insert_text_action(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     value: Utf16StringUnits<'_>,
 ) -> bool {
@@ -871,7 +872,7 @@ pub(crate) fn insert_text_action(
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-inserttext-command
 fn insert_text(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     value: Utf16StringUnits<'_>,
     context: InsertTextContext,
@@ -1196,7 +1197,7 @@ fn insert_text(
 
 /// Canonicalizes the whitespace at the start and then at the end of the active range of `document`, as the insertText
 /// command does after it replaced the selection.
-fn canonicalize_active_range_boundaries(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn canonicalize_active_range_boundaries(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     if let Some((start, _)) = active_range_points(main_thread, document) {
         canonicalize_whitespace(
             main_thread,
@@ -1214,7 +1215,7 @@ fn canonicalize_active_range_boundaries(main_thread: &mut MainThread<'_>, docume
     clippy::needless_return,
     reason = "the steps after the return are not implemented yet"
 )]
-fn autolink(main_thread: &mut MainThread<'_>, point: BoundaryPoint) {
+fn autolink(main_thread: &mut MayRunScript<'_>, point: BoundaryPoint) {
     // 1. While (node, end offset)'s previous equivalent point is not null, set it to its previous equivalent point.
     let (node, _end_offset) = first_equivalent_point(main_thread, point);
 
@@ -1372,7 +1373,7 @@ fn plain_text_of_fragment(main_thread: &MainThread<'_>, fragment: NodeRef) -> Ve
 ///
 /// Allocates, and can run script, as custom element reactions run once the fragment is made.
 pub(crate) fn create_contextual_fragment(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     range: NonNull<RangeCell>,
     html: &ak::Utf16String,
 ) -> Option<NodeRef> {
@@ -1399,7 +1400,7 @@ pub(crate) fn create_contextual_fragment(
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-inserthtml-command
-pub(crate) fn insert_html(main_thread: &mut MainThread<'_>, document: NodeRef, value: InsertedHtml<'_>) -> bool {
+pub(crate) fn insert_html(main_thread: &mut MayRunScript<'_>, document: NodeRef, value: InsertedHtml<'_>) -> bool {
     // 1. Set value to the result of invoking get trusted types compliant string with TrustedHTML, this's relevant
     //    global object, value, "Document execCommand", and "script".
     // NB: Document::exec_command() does this for a script's value; see the AD-HOC note there. So, the fragments below
@@ -1419,7 +1420,7 @@ pub(crate) fn insert_html(main_thread: &mut MainThread<'_>, document: NodeRef, v
 
     // 4. Let frag be the result of calling createContextualFragment(value) on the active range.
     // NB: A user paste passes the fragment its sanitizer inspected, which is inserted as is.
-    let create_fragment = |main_thread: &mut MainThread<'_>, range| match &value {
+    let create_fragment = |main_thread: &mut MayRunScript<'_>, range| match &value {
         InsertedHtml::Markup(html) => {
             // NB: Parsing the fragment builds detached staging content, whose mutations are not unrecorded edits.
             let _proxy_scope = ProxyMutationScope::new(&document);

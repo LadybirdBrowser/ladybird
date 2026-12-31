@@ -18,8 +18,9 @@ use crate::css::parser::query_parser::{
     SCROLL_STATE_EDGE_BOTTOM, SCROLL_STATE_EDGE_LEFT, SCROLL_STATE_EDGE_RIGHT, SCROLL_STATE_EDGE_TOP,
     SCROLL_STATE_SNAPPED_X, SCROLL_STATE_SNAPPED_Y,
 };
-use crate::css::style::arrivals::request_frame_for_first_recorded_input;
+use crate::css::style::arrivals::request_frame_for_first_non_replayable_input;
 use crate::css::style::boundary::StyleChange;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::box_description::{FfiAsyncScrollNodeStableId, async_scroll_node_stable_id, dom_node_of_row};
 use crate::dom::cssom_view::{PendingScrollEvents, last_relative_scroll_direction, set_last_relative_scroll_direction};
@@ -39,6 +40,7 @@ use crate::painting::paint_read::{PaintRead, PaintRow};
 use crate::painting::style_queries::{self, is_sticky_position};
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost, RenderWait};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The state a scroll-state() query reads. stuck, scrollable and scrolled are sets of physical edges, and snapped is a
 /// set of physical axes, encoded with the SCROLL_STATE_EDGE_* and SCROLL_STATE_SNAPPED_* bits of the query parser.
@@ -300,11 +302,17 @@ fn publish_scroll_state(main_thread: &MainThread<'_>, element: NodeRef, snapshot
     style_node
 }
 
-pub(crate) fn record_size_container_query_dependents(document: NodeRef, container: StyleNodeID) {
+/// Records the elements whose style reads the size of `container` as input of the next style update. A caller that can
+/// update style flushes the style change event that a geometry read deferred before this.
+pub(crate) fn record_size_container_query_dependents(
+    _main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    container: StyleNodeID,
+) {
     let Some(host) = document.document_core().style_engine_host() else {
         return;
     };
-    request_frame_for_first_recorded_input(host, document, true);
+    request_frame_for_first_non_replayable_input(host, document);
     host.queue_change(ArenaChange::Style(StyleChange::RecordSizeContainerQueryDependents {
         container,
     }));
@@ -396,7 +404,7 @@ pub(crate) fn did_scroll_relatively(
 /// Snapshots the scroll state of the containers, or only of those not snapshotted yet, invalidating the styles that
 /// queried a state that changed. Returns whether any did.
 pub(crate) fn snapshot_post_layout_state(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     read: &BegunRead,
     new_containers_only: bool,
@@ -462,7 +470,8 @@ pub(crate) fn snapshot_post_layout_state(
         container.published_style_node_id = publish_scroll_state(main_thread, element, snapshot);
         any_state_changed = true;
         if let Some(style_node) = element.style_node_id() {
-            record_size_container_query_dependents(document, style_node);
+            flush_deferred_style_change_event(main_thread, document);
+            record_size_container_query_dependents(main_thread, document, style_node);
         }
     }
 
@@ -476,7 +485,8 @@ pub(crate) fn snapshot_post_layout_state(
             publish_scroll_state(main_thread, element, ScrollStateSnapshot::default());
             any_state_changed = true;
             if let Some(style_node) = element.style_node_id() {
-                record_size_container_query_dependents(document, style_node);
+                flush_deferred_style_change_event(main_thread, document);
+                record_size_container_query_dependents(main_thread, document, style_node);
             }
         }
     }

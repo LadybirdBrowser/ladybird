@@ -564,7 +564,7 @@ pub extern "C" fn render_state_publish_recording(
     host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
 ) {
-    let (mut main_thread, host) = host.enter();
+    let (mut main_thread, host) = host.enter_to_run_script();
     let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     let mut recording = host.recording();
     if let Some(publication) = recording.take_publication() {
@@ -775,7 +775,7 @@ fn area_to_capture(bounds: libgfx_rust::FloatRect, viewport: libgfx_rust::FloatR
 /// As for [`render_state_record_display_list`].
 #[allow(clippy::too_many_arguments)]
 unsafe fn record_isolated(
-    main_thread: &mut crate::stage::MainThread<'_>,
+    main_thread: &mut crate::stage::MayRunScript<'_>,
     host: &crate::render_state::DocumentHost,
     document: crate::dom::node_ref::NodeRef,
     read: &crate::render_state::BegunRead,
@@ -897,7 +897,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     out_size: &mut crate::layout::used_values::FfiCssPixelSize,
     out_point: &mut crate::layout::used_values::FfiCssPixelPoint,
 ) -> u64 {
-    let (mut main_thread, host) = host.enter();
+    let (mut main_thread, host) = host.enter_to_run_script();
     let element = crate::dom::node_ref::NodeRef::from_cell(element, &main_thread);
     let Some(subtree) = row_of_element(host, read, element) else {
         return 0;
@@ -1046,7 +1046,7 @@ pub unsafe extern "C" fn render_state_capture_view_transition_image(
     use crate::painting::view_transition_image::{
         CapturedRecording, CapturedStillImages, ViewTransitionCapture, ViewTransitionImage,
     };
-    let (mut main_thread, host) = host.enter();
+    let (mut main_thread, host) = host.enter_to_run_script();
     let element = crate::dom::node_ref::NodeRef::from_cell(element, &main_thread);
     let Some(subtree) = row_of_element(host, read, element) else {
         return;
@@ -1175,7 +1175,7 @@ pub unsafe extern "C" fn render_state_capture_view_transition_image(
 /// As for [`render_state_record_display_list`].
 #[allow(clippy::too_many_arguments)]
 unsafe fn record_document_element(
-    main_thread: &mut crate::stage::MainThread<'_>,
+    main_thread: &mut crate::stage::MayRunScript<'_>,
     host: &crate::render_state::DocumentHost,
     document: crate::dom::node_ref::NodeRef,
     read: &crate::render_state::BegunRead,
@@ -1326,7 +1326,7 @@ pub extern "C" fn render_state_render_vector_images(
     host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
 ) {
-    let (mut main_thread, host) = host.enter();
+    let (mut main_thread, host) = host.enter_to_run_script();
     let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
     let (frame, recorder) = host
         .recording()

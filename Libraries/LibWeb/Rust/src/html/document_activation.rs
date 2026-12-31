@@ -28,11 +28,11 @@ use crate::dom::hooks;
 use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_ref::NodeRef;
 use crate::html::document_followers;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::svg::animation::begin_timelines_once_loaded;
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active
-pub(crate) fn make_active(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn make_active(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     // 1. Let window be document's relevant global object.
     let window = document
         .relevant_window()
@@ -86,12 +86,12 @@ pub(crate) fn make_active(main_thread: &mut MainThread<'_>, document: NodeRef) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_make_active(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     make_active(&mut main_thread, document);
 }
 
 /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-finish-loading
-pub(crate) fn completely_finish_loading(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn completely_finish_loading(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let core = document.document_core();
 
     run(main_thread, document, Operation::ForgetNavigationFetch);
@@ -114,7 +114,7 @@ pub(crate) fn completely_finish_loading(main_thread: &mut MainThread<'_>, docume
         the_end::stop_sharing_responses(document.cell());
     }
 
-    begin_timelines_once_loaded(document);
+    begin_timelines_once_loaded(main_thread, document);
 
     let navigable = node_navigable(document);
     core.set_lifecycle_flag(DocumentLifecycleFlag::CompletelyLoadedIsDeferred, navigable.is_none());
@@ -146,6 +146,6 @@ pub(crate) fn completely_finish_loading(main_thread: &mut MainThread<'_>, docume
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_completely_finish_loading(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     completely_finish_loading(&mut main_thread, document);
 }

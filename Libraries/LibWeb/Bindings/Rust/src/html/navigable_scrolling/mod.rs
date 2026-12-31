@@ -25,6 +25,7 @@ pub(crate) mod window_scroll;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::ScriptHook;
 use std::collections::{BTreeMap, HashMap};
 
 use ak::time::{Duration, MonotonicTime};
@@ -86,39 +87,45 @@ impl From<crate::css::css::ScrollBehavior> for ScrollBehavior {
 
 /// The scrolls that libweb_rust asks for.
 pub(crate) const HOOKS: ScrollHooks = ScrollHooks {
-    scroll_into_view: |target, block, inline, scroll_mode| {
+    scroll_into_view: ScriptHook::new(|target, block, inline, scroll_mode| {
         scroll_into_view::scroll_into_view(target, ScrollBehavior::Auto, block, inline, scroll_mode);
-    },
-    scroll_caret_into_view: scroll_into_view::scroll_caret_into_view,
-    store_scroll_offset: |document, id, offset, request| {
+    }),
+    scroll_caret_into_view: ScriptHook::new(scroll_into_view::scroll_caret_into_view),
+    store_viewport_scroll_offset: ScriptHook::new(|document, id, offset, request| {
         if let Some(scrolling) = scrolling_of_document(document) {
             let _call_in = scrolling.call_in();
             scrolling.store_scroll_offset(id, offset, request);
         }
+    }),
+    report_clamped_scroll_offset: |document, id, offset| {
+        if let Some(scrolling) = scrolling_of_document(document) {
+            let _call_in = scrolling.call_in();
+            scrolling.store_scroll_offset(id, offset, CompositorScrollRequest::OffsetReport);
+        }
     },
-    jump_to_scroll_offset: |document, id, offset| {
+    jump_to_scroll_offset: ScriptHook::new(|document, id, offset| {
         if let Some(scrolling) = scrolling_of_document(document)
             && let Some(scrolling_box) = ScrollBox::of(on_main_thread(), document, id, ScrollBoxLookup::Layout)
         {
             let _call_in = scrolling.call_in();
             scrolling.set_scroll_offset(scrolling_box, offset, CompositorScrollRequest::ProgrammaticJump);
         }
-    },
-    re_snap_scroll_containers: |document| {
+    }),
+    re_snap_scroll_containers: ScriptHook::new(|document| {
         if let Some(scrolling) = scrolling_of_document(document) {
             scrolling.re_snap_scroll_containers_after_layout_change();
         }
-    },
-    snap_user_scroll_gestures_that_awaited_layout: |document| {
+    }),
+    snap_user_scroll_gestures_that_awaited_layout: ScriptHook::new(|document| {
         if let Some(scrolling) = scrolling_of_document(document) {
             exports::snap_user_scroll_gestures_that_awaited_layout(&scrolling);
         }
-    },
+    }),
     box_may_leave_its_offset: |document, id| {
         scrolling_of_document(document).is_some_and(|scrolling| scrolling.box_may_leave_its_offset(id))
     },
-    perform_a_scroll: perform_a_scroll_of_element,
-    scroll_window: |window, x, y, behavior, relative_displacement, promise| {
+    perform_a_scroll: ScriptHook::new(perform_a_scroll_of_element),
+    scroll_window: ScriptHook::new(|window, x, y, behavior, relative_displacement, promise| {
         window_scroll::scroll(
             core::ptr::from_ref(window).cast_mut().cast(),
             Some(x),
@@ -127,7 +134,7 @@ pub(crate) const HOOKS: ScrollHooks = ScrollHooks {
             promise.map(StoredPromise::from),
             relative_displacement,
         );
-    },
+    }),
 };
 
 /// Performs a scroll of `element` to `position` with `behavior` where its document has a navigable, as for the

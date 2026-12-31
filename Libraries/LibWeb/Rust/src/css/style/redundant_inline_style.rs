@@ -19,7 +19,7 @@ use crate::dom::cssom_view::{forced_read, host_of};
 use crate::dom::document::{UpdateLayoutReason, update_layout_if_needed_for_node};
 use crate::dom::element::{as_element, inline_style_declarations};
 use crate::dom::node_ref::NodeRef;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use ak::Utf16String;
 
 /// What is left of the inline style of an element once the declarations that repeat what the element computes without
@@ -96,7 +96,7 @@ fn inline_declaration_is_redundant(
 //          fragment. Comparing the two cascades directly gives us the same property-level decision without making
 //          speculative live DOM mutations, which would be observable and would create bogus undo commands.
 pub(crate) fn inline_style_without_redundant_declarations(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
 ) -> InlineStyleRedundancy {
     let Some(inline_style) = inline_style_declarations(main_thread, element) else {

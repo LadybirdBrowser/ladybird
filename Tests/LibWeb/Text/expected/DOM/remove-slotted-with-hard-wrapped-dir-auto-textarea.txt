@@ -1,0 +1,2 @@
+Height of the child: 18
+Other elements that took its style: 0

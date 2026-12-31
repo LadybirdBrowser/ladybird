@@ -23,7 +23,7 @@ macro_rules! shadow_tree {
             /// The host must trace these parts from before construction until they are cleared or dropped.
             $vis unsafe fn build(
                 &self,
-                main_thread: &mut $crate::stage::MainThread<'_>,
+                main_thread: &mut $crate::stage::MayRunScript<'_>,
                 root: $crate::dom::node_ref::NodeRef,
                 $($arg: $ty,)*
             ) {

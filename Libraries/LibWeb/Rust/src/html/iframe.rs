@@ -28,11 +28,12 @@ use super::lazy_loading_element::{
 };
 use super::navigable_container::{
     InitialInsertion, active_document_of_content_navigable, content_navigable, create_new_child_navigable,
-    destroy_the_child_navigable, navigate_an_iframe_or_frame, report_container_state, scrolling_attribute_changed,
+    navigate_an_iframe_or_frame, report_container_state, scrolling_attribute_changed,
     set_potentially_delays_the_load_event, shared_attribute_processing_steps, url_matches_about_blank,
 };
 use super::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use crate::css::style::environment_changes::recompute_style_of_element;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::dom::dispatch::{LOAD, fire_an_event};
 use crate::dom::document::is_fully_active;
 use crate::dom::document_load_event_delayer::anything_is_delaying_the_load_event;
@@ -44,9 +45,14 @@ use crate::dom::node_core::{DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS, DOCUMENT_OPEN
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::{BorrowedString, units_equal};
+use crate::html::navigable_container::destroy_the_child_navigable_left_from_removal;
+use crate::html::navigable_container::destroy_the_child_navigable_of_removed_container;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_html_iframe_element_cross_origin_isolated_capability(iframe: RawNodeRef) -> bool;
     /// Marks resource timing for `iframe`, from `start_time` until now, given `url`, a URL::FFI::RustUrl.
     fn web_html_iframe_element_mark_resource_timing(iframe: RawNodeRef, start_time: f64, url: *const c_void);
@@ -54,7 +60,7 @@ unsafe extern "C" {
 
 /// NB: An IFrameCore traces nothing, so these must not capture a cell. They take the iframe element instead.
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-load-resumption-steps
-type LazyLoadResumptionSteps = Box<dyn FnOnce(&mut MainThread<'_>, NodeRef)>;
+type LazyLoadResumptionSteps = Box<dyn FnOnce(&mut MayRunScript<'_>, NodeRef)>;
 
 /// The state of an iframe element.
 #[derive(Default)]
@@ -122,7 +128,11 @@ pub(crate) fn unset_iframe_fullscreen_flag(node: NodeRef) {
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element:html-element-post-connection-steps
-pub(crate) fn post_connection_steps(main_thread: &mut MainThread<'_>, iframe: NodeRef) {
+pub(crate) fn post_connection_steps(main_thread: &mut MayRunScript<'_>, iframe: NodeRef) {
+    if !destroy_the_child_navigable_left_from_removal(main_thread, iframe) {
+        return;
+    }
+
     // 1. If insertedNode's node document's browsing context is null, then return.
     if !iframe.document_core().has_browsing_context() {
         return;
@@ -151,23 +161,23 @@ pub(crate) fn post_connection_steps(main_thread: &mut MainThread<'_>, iframe: No
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element:html-element-removing-steps
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     iframe: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     _old_ancestor: NodeRef,
     _old_root: NodeRef,
 ) {
-    // AD-HOC: A lazy loading iframe's resumption steps navigate its content navigable, which is about to go. Inserting
-    //         the iframe again, as script that runs below can do, processes its attributes, and lazy loads it anew.
-    stop_lazy_loading(main_thread, iframe);
-
     // The iframe HTML element removing steps, given removedNode, are to destroy a child navigable given removedNode.
-    destroy_the_child_navigable(main_thread, iframe);
+    tree.owe(destroy_the_child_navigable_of_removed_container, iframe);
+
+    // AD-HOC: A lazy loading iframe's resumption steps navigate its content navigable, which is gone now. Inserting
+    //         the iframe again processes its attributes, and lazy loads it anew.
+    stop_lazy_loading(tree, iframe);
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element:html-element-attribute-change-steps
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     iframe: NodeRef,
     name: &QualifiedNameImpl,
     old_value: Option<BorrowedString>,
@@ -182,7 +192,7 @@ pub(crate) fn attribute_change_steps(
         ak::fly_string_raw!("scrolling") => scrolling_attribute_changed(main_thread, iframe),
         ak::fly_string_raw!("width") | ak::fly_string_raw!("height") => {
             // FIXME: This should only invalidate the layout, not the style.
-            recompute_style_of_element(iframe);
+            recompute_style_of_element(main_thread, iframe);
         }
         ak::fly_string_raw!("marginwidth") | ak::fly_string_raw!("marginheight") => {
             // NB: The margins of the body are hints mapped from these.
@@ -190,6 +200,7 @@ pub(crate) fn attribute_change_steps(
                 content_navigable(iframe).and_then(|navigable| navigable.as_local()?.active_document())
                 && let Some(body) = body_element(document)
             {
+                flush_deferred_style_change_event(main_thread, body.document());
                 republish_presentational_hints(main_thread, body);
             }
         }
@@ -254,7 +265,7 @@ pub(crate) fn attribute_change_steps(
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes
 fn process_the_iframe_attributes(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     iframe: NodeRef,
     initial_insertion: InitialInsertion,
 ) {
@@ -264,7 +275,7 @@ fn process_the_iframe_attributes(
 
     // 1. If element's srcdoc attribute is specified:
     if attribute_in_no_namespace(as_element(main_thread, iframe), ak::fly_string_raw!("srcdoc")).is_some() {
-        let navigate_to_the_srcdoc_resource = |main_thread: &mut MainThread<'_>, iframe: NodeRef| {
+        let navigate_to_the_srcdoc_resource = |main_thread: &mut MayRunScript<'_>, iframe: NodeRef| {
             // 3. Navigate to the srcdoc resource: Navigate an iframe or frame given element, about:srcdoc, the empty
             //    string, and the value of element's srcdoc attribute.
             let srcdoc = attribute_in_no_namespace(as_element(main_thread, iframe), ak::fly_string_raw!("srcdoc"))
@@ -328,7 +339,7 @@ fn process_the_iframe_attributes(
                 .map(|value| value.units()),
         );
 
-        let navigate = move |main_thread: &mut MainThread<'_>, iframe: NodeRef| {
+        let navigate = move |main_thread: &mut MayRunScript<'_>, iframe: NodeRef| {
             // 7. Navigate: Navigate an iframe or frame given element, url, referrerPolicy, null, and initialInsertion.
             navigate_an_iframe_or_frame(main_thread, iframe, &url, referrer_policy, None, initial_insertion);
         };
@@ -388,13 +399,13 @@ pub(crate) fn stop_lazy_loading(main_thread: &mut MainThread<'_>, iframe: NodeRe
 }
 
 /// Can run script.
-pub(super) fn invoke_lazy_load_resumption_steps(main_thread: &mut MainThread<'_>, iframe: NodeRef) {
+pub(super) fn invoke_lazy_load_resumption_steps(main_thread: &mut MayRunScript<'_>, iframe: NodeRef) {
     if let Some(resumption_steps) = iframe_core(&iframe).lazy_load_resumption_steps.take() {
         resumption_steps(main_thread, iframe);
     }
 }
 
-fn resume_lazy_loading(main_thread: &mut MainThread<'_>, iframe: NodeRef) {
+fn resume_lazy_loading(main_thread: &mut MayRunScript<'_>, iframe: NodeRef) {
     if let Some(resumption_steps) = take_lazy_load_resumption_steps(main_thread, iframe) {
         resumption_steps(main_thread, iframe);
     }
@@ -423,7 +434,7 @@ pub(super) fn cross_origin_isolated_capability(_: &mut MainThread<'_>, iframe: N
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-event-steps
-pub(crate) fn run_iframe_load_event_steps(main_thread: &mut MainThread<'_>, iframe: NodeRef) {
+pub(crate) fn run_iframe_load_event_steps(main_thread: &mut MayRunScript<'_>, iframe: NodeRef) {
     // 1. Assert: element's content navigable is not null.
     // AD-HOC: The steps run from a queued task, and the iframe can be removed from its document before the task runs,
     //         which destroys its content navigable. There is no load event to fire then.

@@ -19,7 +19,8 @@ use crate::css::css_pixels::{CssPixelSize, CssPixels};
 use crate::css::style::sheet_input::host_if_made;
 use crate::css::style::style_computer::preferred_color_scheme;
 use crate::css::style_value::StyleValueData;
-use crate::dom::bindings::{OnMainThread, main_thread_and_node};
+use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::{OnMainThread, may_run_script_and_node};
 use crate::dom::cssom_view::{forced_read, layout_node, page_scales};
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::node::NodeCell;
@@ -40,7 +41,7 @@ use crate::painting::record::paint::gradient_resolution::resolve_gradient_paint_
 use crate::painting::record::vector_images::render_vector_image;
 use crate::painting::style_queries::handle_value;
 use crate::render_state::{DocumentHost, resolve_predefined_cursor, standard_cursor_for_css_cursor};
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 pub use crate::render_state::{FfiPageCursor, StandardCursor};
 
@@ -57,6 +58,7 @@ pub struct CursorTarget<'a> {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Asks the client of the page of `document` to show the Gfx::DecodedImageFrame as the cursor, unless it shows that.
     fn web_page_show_image_cursor(document: &NodeCell, frame: *const c_void, hotspot_x: i32, hotspot_y: i32);
 }
@@ -108,7 +110,7 @@ pub(crate) struct PaintedCursor {
 /// of an element without one where it is the invalid slot. The image is painted for the box in `painted_for`, or for the
 /// parent of the owner where that is the invalid slot. Answers whether there is an image to show.
 fn show_image_cursor(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     host: &DocumentHost,
     cursor: &ComputedCursor,
@@ -207,7 +209,7 @@ fn show_image_cursor(
 
 /// How to rasterize the image data at `size`.
 fn raster_image_of(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     image_data: DecodedImageDataRef,
     size: IntSize,
     color_scheme: u8,
@@ -264,7 +266,7 @@ fn cursor_list(style: ComputedValuesView<'_>, shows_text: bool) -> CursorList {
 
 /// The predefined cursor of the list, or none where the client shows the image of one of its values.
 fn show_cursor(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     host: &DocumentHost,
     list: CursorList,
@@ -308,7 +310,7 @@ fn is_over_text_control(node: NodeRef) -> bool {
 /// The predefined cursor to show over `target` in the layout of `document`, or none where the client was asked to show an
 /// image instead.
 pub fn cursor_over(cx: impl OnMainThread, document: &NodeCell, target: &CursorTarget<'_>) -> Option<StandardCursor> {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     let Some(host) = host_if_made(document) else {
         return Some(StandardCursor::Arrow);
     };

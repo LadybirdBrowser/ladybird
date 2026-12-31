@@ -27,6 +27,8 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef};
 use crate::html::media::media_core;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 #[repr(u8)]
 #[derive(Clone, Copy)]
@@ -84,7 +86,7 @@ pub(crate) fn creation_steps(_: &mut MainThread<'_>, track: NodeRef) {
 
 /// https://html.spec.whatwg.org/multipage/media.html#sourcing-out-of-band-text-tracks
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     track: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -115,13 +117,13 @@ pub(crate) fn attribute_change_steps(
     (hooks().track_element_attribute_changed)(text_track(track), attribute, value);
 }
 
-pub(crate) fn insertion_steps(_: &mut MainThread<'_>, track: NodeRef) {
+pub(crate) fn insertion_steps(_: &mut MayRunScript<'_>, track: NodeRef) {
     let parent_text_tracks = text_tracks_of_media_element(track.parent());
     (hooks().track_element_inserted)(text_track(track), parent_text_tracks);
 }
 
 pub(crate) fn removing_steps(
-    _: &mut MainThread<'_>,
+    _: &mut TreeChange<'_, '_>,
     track: NodeRef,
     is_subtree_root: IsSubtreeRoot,
     old_ancestor: NodeRef,
@@ -133,7 +135,7 @@ pub(crate) fn removing_steps(
 }
 
 pub(crate) fn moving_steps(
-    _: &mut MainThread<'_>,
+    _: &mut TreeChange<'_, '_>,
     track: NodeRef,
     is_subtree_root: IsSubtreeRoot,
     old_ancestor: NodeRef,
@@ -150,6 +152,6 @@ fn parent_changed(track: NodeRef, old_parent: NodeRef) {
     (hooks().track_element_parent_changed)(text_track(track), old_text_tracks, new_text_tracks);
 }
 
-pub(crate) fn fire_load_or_error_event(main_thread: &mut MainThread<'_>, track: NodeRef, loaded: bool) {
+pub(crate) fn fire_load_or_error_event(main_thread: &mut MayRunScript<'_>, track: NodeRef, loaded: bool) {
     fire_an_event(main_thread, track, if loaded { LOAD } else { ERROR }, 0);
 }

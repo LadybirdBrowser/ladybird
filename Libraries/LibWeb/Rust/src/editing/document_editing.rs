@@ -23,7 +23,7 @@ use core::ffi::c_void;
 
 use libgc_api::{Trace, Visitor};
 
-use crate::dom::bindings::{OnMainThread, main_thread_and_node};
+use crate::dom::bindings::{OnMainThread, may_run_script_and_node};
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::{DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN, DOCUMENT_STYLE_EDITING_FOLLOWS_CARET};
@@ -39,6 +39,7 @@ use crate::html::text_control;
 use crate::page;
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 // The services the editing state uses, a bit each in a services byte.
 
@@ -212,7 +213,7 @@ pub(crate) fn caret_text_position(main_thread: &mut MainThread<'_>, document: No
 /// Runs the global task `task`, one of EDITING_TASK_*, that the editing state of `document` wanted queued, and
 /// answers the tasks it wants queued next.
 pub fn run_task(cx: impl OnMainThread, document: &NodeCell, task: u8) -> u8 {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     let main_thread = &mut main_thread;
     let tasks = match task {
         EDITING_TASK_SPELL_TYPING_CHECK => spelling::run_typing_check(main_thread, document),
@@ -244,7 +245,7 @@ pub(crate) fn did_make_user_edit(main_thread: &mut MainThread<'_>, document: Nod
 
 /// Tells the editing state of `document` that a user edit changed the text of the editable that contains `node`, given
 /// what `services` says of the services it uses, and answers the tasks it wants queued.
-pub(crate) fn did_user_edit(main_thread: &mut MainThread<'_>, document: NodeRef, node: NodeRef, services: u8) -> u8 {
+pub(crate) fn did_user_edit(main_thread: &mut MayRunScript<'_>, document: NodeRef, node: NodeRef, services: u8) -> u8 {
     let tasks = spelling::did_user_edit(main_thread, document, node, services)
         | writing_suggestions::did_user_edit(main_thread, document, services);
     update_follows_caret(document);
@@ -252,7 +253,7 @@ pub(crate) fn did_user_edit(main_thread: &mut MainThread<'_>, document: NodeRef,
 }
 
 /// Tells the editing state of `document` that focus moved to `focused`, or away.
-pub(crate) fn did_focus(main_thread: &mut MainThread<'_>, document: NodeRef, focused: Option<NodeRef>) {
+pub(crate) fn did_focus(main_thread: &mut MayRunScript<'_>, document: NodeRef, focused: Option<NodeRef>) {
     // NB: The spellchecker hears of focus only in a document with a navigable, and the writing suggestion only drops
     //     what shows or is on its way.
     let mut services = page::editing_services(document);

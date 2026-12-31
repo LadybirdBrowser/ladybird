@@ -29,6 +29,7 @@ use crate::editing::algorithms::{
 };
 use crate::html::presentational_hints::{attribute, font_element_presentational_hint};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// A command whose value the algorithms below read.
 /// https://w3c.github.io/editing/docs/execCommand/#inline-formatting-commands
@@ -163,7 +164,7 @@ pub(crate) fn is_indentation_element(main_thread: &mut MainThread<'_>, node: Nod
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#simple-indentation-element
-pub(crate) fn is_simple_indentation_element(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn is_simple_indentation_element(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     // A simple indentation element is an indentation element
     if !is_indentation_element(main_thread, node) {
         return false;
@@ -305,7 +306,7 @@ pub(crate) fn is_simple_modifiable_element(main_thread: &mut MainThread<'_>, nod
 
 /// https://w3c.github.io/editing/docs/execCommand/#specified-command-value
 pub(crate) fn specified_command_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     command: Command,
 ) -> Option<ak::Utf16String> {
@@ -409,7 +410,7 @@ pub(crate) fn specified_command_value(
 
 /// https://w3c.github.io/editing/docs/execCommand/#effective-command-value
 pub(crate) fn effective_command_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     mut node: NodeRef,
     command: Command,
 ) -> Option<ak::Utf16String> {
@@ -512,7 +513,7 @@ pub(crate) fn effective_command_value(
 
 /// https://w3c.github.io/editing/docs/execCommand/#standard-inline-value-command
 pub(crate) fn standard_inline_indeterminate(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     active_range: Option<&RangeCell>,
     command: Command,
 ) -> bool {
@@ -539,7 +540,7 @@ pub(crate) fn standard_inline_indeterminate(
 
 /// https://w3c.github.io/editing/docs/execCommand/#standard-inline-value-command
 pub(crate) fn standard_inline_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     active_range: Option<&RangeCell>,
     command: Command,
 ) -> ak::Utf16String {
@@ -568,7 +569,7 @@ pub(crate) fn standard_inline_value(
 /// https://w3c.github.io/editing/docs/execCommand/#the-subscript-command
 /// NB: The superscript command is indeterminate in the same way, with "superscript" in place of "subscript".
 pub(crate) fn subscript_or_superscript_indeterminate(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     active_range: Option<&RangeCell>,
     command: Command,
 ) -> bool {

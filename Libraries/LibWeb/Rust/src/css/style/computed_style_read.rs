@@ -52,11 +52,13 @@ use crate::fast_hash::FastSet;
 use crate::layout::node_data::NodeSlotId;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::script_calls;
 use ak::{Utf16FlyString, Utf16String};
 use std::cell::RefCell;
 use std::sync::{Arc, LazyLock};
 
-unsafe extern "C" {
+script_calls! {
     fn web_css_prepare_to_take_frame_in(element: &NodeCell);
     fn web_css_prepare_to_disconnect(node: &NodeCell);
     fn web_css_update_view_transition_pseudo_element_styles(document: &NodeCell);
@@ -64,16 +66,16 @@ unsafe extern "C" {
 
 /// Lets the event loop take the layout in flight of the document of `node` in, where it has to before something else
 /// does.
-pub(crate) fn prepare_to_take_frame_in(node: NodeRef) {
+pub(crate) fn prepare_to_take_frame_in(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
     // SAFETY: The node is live.
-    unsafe { web_css_prepare_to_take_frame_in(node.cell()) };
+    unsafe { web_css_prepare_to_take_frame_in(main_thread, node.cell()) };
 }
 
 /// Lets the event loop observe the intersections of the layout in flight of the document of `node` before `node` leaves the
 /// tree, or its children do.
-pub(crate) fn prepare_to_disconnect(node: NodeRef) {
+pub(crate) fn prepare_to_disconnect(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
     // SAFETY: The node is live.
-    unsafe { web_css_prepare_to_disconnect(node.cell()) };
+    unsafe { web_css_prepare_to_disconnect(main_thread, node.cell()) };
 }
 
 /// The computed value of the longhand `property` in the style of `record`, a logical one as the physical one it maps to,
@@ -218,7 +220,7 @@ pub(crate) fn has_inclusive_ancestor_hidden_by_display_none(main_thread: &MainTh
 }
 
 /// Updates the style of `element`, and answers whether it has one, which it does not beneath a display: none element.
-pub(crate) fn update_style_stopping_at_display_none(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+pub(crate) fn update_style_stopping_at_display_none(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> bool {
     update_style_for_element(
         main_thread,
         AbstractElement::of_element(element),
@@ -228,7 +230,7 @@ pub(crate) fn update_style_stopping_at_display_none(main_thread: &mut MainThread
 
 /// A pseudo-element the engine gives no answer for keeps the record it holds.
 fn install_engine_pseudo_element_style(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     host: &DocumentHost,
     read: &BegunRead,
     element: NodeRef,
@@ -307,11 +309,11 @@ impl AbstractElement {
             && has_inclusive_ancestor_hidden_by_display_none(main_thread, self.element)
     }
 
-    fn update_style(self, main_thread: &mut MainThread<'_>, mode: FfiStyleUpdateMode) {
+    fn update_style(self, main_thread: &mut MayRunScript<'_>, mode: FfiStyleUpdateMode) {
         update_style_for_element(main_thread, self, mode);
     }
 
-    fn update_style_for_read(self, main_thread: &mut MainThread<'_>, box_of_read: BoxOfRead) {
+    fn update_style_for_read(self, main_thread: &mut MayRunScript<'_>, box_of_read: BoxOfRead) {
         if self.needs_display_none_style_update(main_thread, box_of_read) {
             self.update_style(main_thread, FfiStyleUpdateMode::Normal);
             return;
@@ -331,7 +333,7 @@ impl AbstractElement {
         )
     }
 
-    fn ensure_pseudo_element_style_for_cssom(self, main_thread: &mut MainThread<'_>) {
+    fn ensure_pseudo_element_style_for_cssom(self, main_thread: &mut MayRunScript<'_>) {
         let Some(pseudo_element) = self.pseudo_element.filter(|_| self.is_synthetic_pseudo_element()) else {
             return;
         };
@@ -535,7 +537,7 @@ impl AbstractElement {
     /// of the box to read used values from, if there is one. None if the element cannot expose computed style at all.
     fn prepare_computed_style_and_layout_for_property(
         self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         property: u16,
         holds_transient_style: impl Fn(&MainThread<'_>) -> bool,
     ) -> Option<Option<NodeSlotId>> {
@@ -544,7 +546,7 @@ impl AbstractElement {
         }
 
         // NB: Looking the row up takes a frame in flight in.
-        prepare_to_take_frame_in(self.element);
+        prepare_to_take_frame_in(main_thread, self.element);
         let mut row = self.row(main_thread);
 
         // Ensure styles are up to date first so we can decide whether this property's computed value actually depends on
@@ -704,7 +706,7 @@ impl ComputedStyleDeclarations {
 
     fn with_custom_property_names<R>(
         &self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         owner: AbstractElement,
         read: impl FnOnce(&[Utf16String]) -> R,
     ) -> R {
@@ -730,7 +732,7 @@ impl ComputedStyleDeclarations {
     // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-length
     pub fn length(&self, cx: impl OnMainThread, element: &NodeCell) -> usize {
         // The length attribute must return the number of CSS declarations in the declarations.
-        let (mut main_thread, element) = bindings::main_thread_and_node(cx, element);
+        let (mut main_thread, element) = bindings::may_run_script_and_node(cx, element);
         let owner = self.owner(element);
         if !owner.exposes_computed_style() {
             return 0;
@@ -742,7 +744,7 @@ impl ComputedStyleDeclarations {
     pub fn item(&self, cx: impl OnMainThread, element: &NodeCell, index: usize) -> Utf16String {
         // The item(index) method must return the property name of the CSS declaration at position index.
         // If there is no indexth object in the collection, then the method must return the empty string.
-        let (mut main_thread, element) = bindings::main_thread_and_node(cx, element);
+        let (mut main_thread, element) = bindings::may_run_script_and_node(cx, element);
         let owner = self.owner(element);
         if !owner.exposes_computed_style() {
             return Utf16String::default();
@@ -764,13 +766,13 @@ impl ComputedStyleDeclarations {
         property: u16,
         name: &Utf16String,
     ) -> Option<RetainedStyleValueData> {
-        let (mut main_thread, element) = bindings::main_thread_and_node(cx, element);
+        let (mut main_thread, element) = bindings::may_run_script_and_node(cx, element);
         self.resolved_value(&mut main_thread, self.owner(element), property, name)
     }
 
     fn resolved_value(
         &self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         owner: AbstractElement,
         property: u16,
         name: &Utf16String,
@@ -874,7 +876,7 @@ impl ComputedStyleDeclarations {
 
     fn direct_property(
         &self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         owner: AbstractElement,
         property: u16,
         name: &Utf16String,
@@ -966,7 +968,7 @@ fn style_change_generation(element: NodeRef) -> u64 {
 
 /// The resolved value of the longhand `property` of `element`.
 pub(crate) fn resolved_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     property: u16,
 ) -> Option<RetainedStyleValueData> {
@@ -986,7 +988,8 @@ pub fn computed_style_declarations(
     elt: &NodeCell,
     pseudo_elt: Option<&Utf16String>,
 ) -> Option<ComputedStyleDeclarations> {
-    let (_main_thread, elt) = bindings::main_thread_and_node(cx, elt);
+    let main_thread = &mut MayRunScript::of(cx);
+    let (_main_thread, elt) = bindings::may_run_script_and_node(cx, elt);
     // 1. Let doc be elt’s node document.
 
     // 2. Let obj be elt.
@@ -1026,7 +1029,7 @@ pub fn computed_style_declarations(
             && crate::dom::cssom_view::document_element(elt.document()) == Some(elt)
         {
             // SAFETY: The document is live.
-            unsafe { web_css_update_view_transition_pseudo_element_styles(elt.document().cell()) };
+            unsafe { web_css_update_view_transition_pseudo_element_styles(main_thread, elt.document().cell()) };
         }
     }
 
@@ -1060,8 +1063,8 @@ pub mod computed_style_map {
     fn element_with_computed_style(
         cx: impl OnMainThread,
         element: &NodeCell,
-    ) -> Option<(MainThread<'static>, AbstractElement)> {
-        let (mut main_thread, element) = bindings::main_thread_and_node(cx, element);
+    ) -> Option<(MayRunScript<'static>, AbstractElement)> {
+        let (mut main_thread, element) = bindings::may_run_script_and_node(cx, element);
         if !element.is_connected() {
             return None;
         }

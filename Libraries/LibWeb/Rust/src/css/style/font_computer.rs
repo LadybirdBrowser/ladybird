@@ -7,7 +7,7 @@
 //! What a font computer publishes for font resolution, and what a change of it does to the cascades resolved so far and
 //! to the styles that name them.
 
-use super::arrivals::request_frame_for_first_recorded_input;
+use super::arrivals::request_frame_for_first_non_replayable_input;
 use super::boundary::{LoadedFontFaceFills, StyleChange};
 use super::engine_calls::{EngineWrite, queue};
 use super::font_cascade::{generic_font_uses_feature_values_for_family, names_any_family};
@@ -29,14 +29,15 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::layout_changes::relayout_users_of_font_lists;
 use crate::render_state::ArenaChange;
-use crate::stage::{MainThread, OnMainThread};
+use crate::stage::{MainThread, OnMainThread, ScriptHook};
 use ak::Utf16FlyString;
 use libgfx_rust::font::{FrozenFontFills, FrozenFontList};
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// What the bindings do with the font computer of a document, which they keep. None of it runs script.
+/// What the bindings do with the font computer of a document, which they keep.
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct FontComputerHooks {
     /// Gives the style engine the table and the cascades, where they moved since it was last given them.
     pub publish: fn(document: &NodeCell),
@@ -49,7 +50,7 @@ pub struct FontComputerHooks {
     /// The generation of the font environment, which moves as what a font resolution would answer changes.
     pub environment_generation: fn(document: &NodeCell) -> u64,
     /// Requests the loads that render passes wanted, once a pass has ended, and answers whether any face was requested.
-    pub request_wanted_pending_faces: fn() -> bool,
+    pub request_wanted_pending_faces: ScriptHook<fn() -> bool>,
 }
 
 pub(crate) fn font_computer_hooks(_main_thread: &mut MainThread<'_>) -> &'static FontComputerHooks {
@@ -211,24 +212,25 @@ impl FontComputerState {
         document: &NodeCell,
         families: &[Utf16FlyString],
     ) {
+        let main_thread = &mut MainThread::of(cx);
         if families.is_empty() {
             return;
         }
         let document = crate::dom::bindings::node(cx, document);
         // NB: A style update resolves fonts, and publishes the feature values for the current font environment
-        //     generation. One that a geometry read deferred runs before anything is forgotten, so that it does not
-        //     publish feature values that are changing for the generation they have changed by.
+        //     generation. One that a geometry read deferred becomes a part of the next one, so that it does not publish
+        //     feature values that are changing for the generation they have changed by.
         if !document.document_core().has_flown_style_update() {
-            super::sheet_input::flush_deferred_style_change_event(document);
+            super::sheet_input::join_deferred_style_change_event_to_next_update(document);
         }
         self.has_published_font_feature_values.set(false);
         for family in families {
-            self.clear_computed_font_cache(document, family);
+            self.clear_computed_font_cache(main_thread, document, family);
         }
     }
 
     /// Forgets the cascades of the requests that name a family, and has the elements that use them resolve again.
-    fn clear_computed_font_cache(&self, document: NodeRef, family: &Utf16FlyString) {
+    fn clear_computed_font_cache(&self, main_thread: &mut MainThread<'_>, document: NodeRef, family: &Utf16FlyString) {
         let generation = self.bump_environment_generation(Some(document));
         // The forgotten cascades of the requests that only name the family through a generic one.
         let mut font_lists = Vec::new();
@@ -240,6 +242,7 @@ impl FontComputerState {
             names_any_family(request, std::slice::from_ref(family))
         });
         self.record_font_input_changes(
+            main_thread,
             document,
             FontInputChanges {
                 families: vec![family.to_utf16().into()],
@@ -264,6 +267,7 @@ impl FontComputerState {
         document: Option<&NodeCell>,
         add_faces: AddFontFaces<'_>,
     ) {
+        let main_thread = &mut MainThread::of(cx);
         let depth = self.font_face_change_batch_depth.get();
         assert!(depth > 0);
         self.font_face_change_batch_depth.set(depth - 1);
@@ -272,7 +276,7 @@ impl FontComputerState {
         }
         let families = self.batched_font_face_change_families.take();
         if !families.is_empty() {
-            self.invalidate_changed_font_cascades(cx, document, &families, add_faces);
+            self.invalidate_changed_font_cascades(main_thread, cx, document, &families, add_faces);
         }
     }
 
@@ -284,6 +288,7 @@ impl FontComputerState {
         family: &Utf16FlyString,
         add_faces: AddFontFaces<'_>,
     ) {
+        let main_thread = &mut MainThread::of(cx);
         if self.is_in_font_face_change_batch() {
             let mut families = self.batched_font_face_change_families.borrow_mut();
             if !families
@@ -294,11 +299,12 @@ impl FontComputerState {
             }
             return;
         }
-        self.invalidate_changed_font_cascades(cx, document, std::slice::from_ref(family), add_faces);
+        self.invalidate_changed_font_cascades(main_thread, cx, document, std::slice::from_ref(family), add_faces);
     }
 
     fn invalidate_changed_font_cascades(
         &self,
+        main_thread: &mut MainThread<'_>,
         cx: impl OnMainThread,
         document: Option<&NodeCell>,
         families: &[Utf16FlyString],
@@ -327,10 +333,11 @@ impl FontComputerState {
             }
         }
         if !loaded_face_fills.is_empty() {
-            self.fill_loaded_font_faces(document, loaded_face_fills);
+            self.fill_loaded_font_faces(main_thread, document, loaded_face_fills);
         }
         if !font_lists.is_empty() {
             self.record_font_input_changes(
+                main_thread,
                 document,
                 FontInputChanges {
                     families: Vec::new(),
@@ -343,7 +350,12 @@ impl FontComputerState {
     // Has the style engine record an input change for every element whose style uses a font that resolves differently
     // now: one whose font-family names one of the families, or whose cascade is one of the font lists. Beside a style
     // transaction that flew, the elements are found once its drain has installed the styles it computed.
-    fn record_font_input_changes(&self, document: NodeRef, mut changes: FontInputChanges) {
+    fn record_font_input_changes(
+        &self,
+        main_thread: &mut MainThread<'_>,
+        document: NodeRef,
+        mut changes: FontInputChanges,
+    ) {
         if document.document_core().has_flown_style_update() {
             let mut beside = self.beside_flown_transaction.borrow_mut();
             let stashed = &mut beside.get_or_insert_default().changes;
@@ -351,7 +363,7 @@ impl FontComputerState {
             stashed.font_lists.append(&mut changes.font_lists);
             return;
         }
-        prepare_font_style_inputs(document);
+        prepare_font_style_inputs(main_thread, document);
         // NB: The engine compares the lists by address only: a record that holds a list keeps it alive.
         host_of(document).queue_change(ArenaChange::Style(StyleChange::RecordFontInputChanges {
             families: changes.families.into(),
@@ -363,7 +375,12 @@ impl FontComputerState {
     // in order with the other changes to the document's render state, and computes again only the styles that read the
     // metrics of a filled cascade's first available font; every other style keeps its record, and the boxes whose text a
     // filled cascade renders lay out again.
-    fn fill_loaded_font_faces(&self, document: NodeRef, mut loaded_face_fills: Vec<LoadedFaceFill>) {
+    fn fill_loaded_font_faces(
+        &self,
+        main_thread: &mut MainThread<'_>,
+        document: NodeRef,
+        mut loaded_face_fills: Vec<LoadedFaceFill>,
+    ) {
         if document.document_core().has_flown_style_update() {
             self.beside_flown_transaction
                 .borrow_mut()
@@ -372,7 +389,7 @@ impl FontComputerState {
                 .append(&mut loaded_face_fills);
             return;
         }
-        prepare_font_style_inputs(document);
+        prepare_font_style_inputs(main_thread, document);
         let host = host_of(document);
         let filled_font_lists: Box<[u64]> = loaded_face_fills
             .iter()
@@ -405,14 +422,16 @@ impl FontComputerState {
         document: &NodeCell,
         add_faces: AddFontFaces<'_>,
     ) {
+        let main_thread = &mut MainThread::of(cx);
         let host = host_of(crate::dom::bindings::node(cx, document));
         if host.engine_memo().published_font_environment_generation.get() != self.environment_generation.get() {
-            self.take_in_resolutions_against_older_tables(cx, document, add_faces);
+            self.take_in_resolutions_against_older_tables(main_thread, cx, document, add_faces);
         }
     }
 
     fn take_in_resolutions_against_older_tables(
         &self,
+        main_thread: &mut MainThread<'_>,
         cx: impl OnMainThread,
         document: &NodeCell,
         add_faces: AddFontFaces<'_>,
@@ -431,6 +450,7 @@ impl FontComputerState {
         let font_lists = memo.adopt_resolutions_against_older_tables(&self.snapshot());
         if !font_lists.is_empty() {
             self.record_font_input_changes(
+                main_thread,
                 document,
                 FontInputChanges {
                     families: Vec::new(),
@@ -442,16 +462,17 @@ impl FontComputerState {
 
     /// Takes in that the style update that flew has been drained, so the styles it computed are the elements' own.
     pub fn did_end_flown_style_drain(&self, cx: impl OnMainThread, document: &NodeCell, add_faces: AddFontFaces<'_>) {
-        self.take_in_resolutions_against_older_tables(cx, document, add_faces);
+        let main_thread = &mut MainThread::of(cx);
+        self.take_in_resolutions_against_older_tables(main_thread, cx, document, add_faces);
         let Some(beside) = self.beside_flown_transaction.take() else {
             return;
         };
         let document = crate::dom::bindings::node(cx, document);
         if !beside.loaded_face_fills.is_empty() {
-            self.fill_loaded_font_faces(document, beside.loaded_face_fills);
+            self.fill_loaded_font_faces(main_thread, document, beside.loaded_face_fills);
         }
         if !beside.changes.is_empty() {
-            self.record_font_input_changes(document, beside.changes);
+            self.record_font_input_changes(main_thread, document, beside.changes);
         }
     }
 }
@@ -460,10 +481,10 @@ fn address_of_font_list(font_list: &Arc<FrozenFontList>) -> u64 {
     Arc::as_ptr(font_list).addr() as u64
 }
 
-// These are style inputs like any other: the transaction a geometry read deferred is flushed before them, and the first
-// one asks for a frame.
-fn prepare_font_style_inputs(document: NodeRef) {
-    request_frame_for_first_recorded_input(host_of(document), document, true);
+// These are style inputs like any other: a caller that can update style flushes the transaction a geometry read deferred
+// before them, and otherwise they join it. The first one asks for a frame.
+fn prepare_font_style_inputs(_main_thread: &mut MainThread<'_>, document: NodeRef) {
+    request_frame_for_first_non_replayable_input(host_of(document), document);
 }
 
 /// What the `@font-feature-values` and `@font-palette-values` rules of the tree scope of `document` declare, and of each

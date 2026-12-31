@@ -12,7 +12,8 @@ use core::ptr::NonNull;
 use ak::{Utf16String, Utf16View};
 
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels};
-use crate::dom::bindings::{OnMainThread, main_thread_and_node};
+use crate::dom::bindings::main_thread_and_node;
+use crate::dom::bindings::{OnMainThread, may_run_script_and_node};
 use crate::dom::box_description::dom_node_of_row;
 use crate::dom::cssom_view::{
     bounding_client_rect_of, document_element, forced_read, range_client_rects_contain_point,
@@ -45,6 +46,7 @@ use crate::layout::node_facts::kind_is_text;
 use crate::painting::paint_read::PaintRead as _;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// Where a context menu opens, if the mouse opened it.
 #[derive(Clone, Copy)]
@@ -72,8 +74,8 @@ pub fn context_menu_target(
     event_target: &NodeCell,
     position: Option<ContextMenuPosition>,
 ) -> Option<ContextMenuTarget> {
-    let (_, event_target) = main_thread_and_node(cx, event_target);
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (_, event_target) = may_run_script_and_node(cx, event_target);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
 
     let (target, mut node) = match position {
         // AD-HOC: Retarget the user-agent context menu now that layout has potentially changed.
@@ -172,7 +174,7 @@ pub fn has_selection(cx: impl OnMainThread, document: &NodeCell, position: Optio
 }
 
 fn has_selection_at(cx: impl OnMainThread, document: NodeRef, position: Option<ContextMenuPosition>) -> bool {
-    let mut main_thread = MainThread::of(cx);
+    let mut main_thread = MayRunScript::of(cx);
     if get_selection(document).is_none_or(|selection| selection.is_composed_collapsed(&main_thread)) {
         return false;
     }
@@ -226,7 +228,7 @@ fn has_own_context_menu(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
 /// the user is pointing at. This looks through such layers for an image, but stops at one that hides what is below it,
 /// and at one whose page may be handling context menus itself.
 fn image_beneath_overlays(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     position: CssPixelPoint,
 ) -> Option<NodeRef> {
@@ -275,7 +277,7 @@ pub fn maybe_open_keyboard_context_menu(
     document: &NodeCell,
     modifiers: u32,
 ) -> Option<NonNull<NodeCell>> {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     let element = focused_area(document)
         .filter(|area| area.is_element())
         .or_else(|| body_element(document))
@@ -292,8 +294,8 @@ pub fn maybe_open_keyboard_context_menu(
 pub fn keyboard_context_menu_position(cx: impl OnMainThread, document: &NodeCell, element: &NodeCell) -> CssPixelPoint {
     let mut visual_viewport = DocumentVisualViewport::of(cx, document);
     let position = visual_viewport.offset();
-    let (_, element) = main_thread_and_node(cx, element);
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let (_, element) = may_run_script_and_node(cx, element);
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     if focused_area(document) != Some(element) {
         return position;
     }

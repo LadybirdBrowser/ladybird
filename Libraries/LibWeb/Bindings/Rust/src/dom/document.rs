@@ -1824,7 +1824,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     // 11. If document has an active parser, then abort that parser.
     // SAFETY: The stack keeps the parser.
     if let Some(active_parser) = unsafe { dom_bindings::document_active_parser(cx, document.cell()) } {
-        active_parser.abort();
+        active_parser.abort(cx);
     } else {
         // AD-HOC: The parser of a document that a navigation loads is created once there's input for it, rather than
         //         along with the document, so it may not exist yet. Abort it before it exists: Drop its pending start,
@@ -1993,7 +1993,7 @@ pub(crate) fn close(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult
 
     // 6. Run the tokenizer, processing resulting tokens as they are emitted, and stopping when the tokenizer reaches
     //    the explicit "EOF" character or spins the event loop.
-    parser.run(false);
+    parser.run(cx, false);
 
     // INTEROP: Running the tokenizer can invoke author code which calls document.open(), replacing the parser.
     //          Blink, WebKit, and Gecko detach or terminate the old parser in this case, so do not attach its
@@ -2010,7 +2010,7 @@ pub(crate) fn close(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult
         return Ok(());
     }
 
-    parser.run_the_end();
+    parser.run_the_end(cx);
     Ok(())
 }
 
@@ -2130,7 +2130,7 @@ fn run_the_document_write_steps_from_step_9(
     //     the insertion point or when the processing of the tokenizer is aborted by the tree construction stage (this
     //     can happen if a script end tag token is emitted by the tokenizer).
     if !dom_bindings::document_has_pending_parsing_blocking_script(cx, document.cell()) {
-        parser.run(true);
+        parser.run(cx, true);
     }
     Ok(())
 }

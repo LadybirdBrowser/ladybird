@@ -9,6 +9,7 @@
 //! cut actions, and calls in here for their events.
 
 use core::ffi::c_void;
+use libweb_rust::dom::bindings::ScriptHook;
 use std::rc::Rc;
 
 use ak::base64;
@@ -65,7 +66,7 @@ fn fire_a_clipboard_event(target: &NodeCell, event_name: &str, store: &Rc<DragDa
 }
 
 pub(crate) const HOOKS: ClipboardHooks = ClipboardHooks {
-    fire_copy_or_cut_event,
+    fire_copy_or_cut_event: ScriptHook::new(fire_copy_or_cut_event),
     write_selected_contents,
 };
 

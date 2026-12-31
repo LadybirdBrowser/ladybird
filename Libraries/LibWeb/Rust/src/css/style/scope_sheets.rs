@@ -38,6 +38,7 @@ use crate::html::base::is_in_a_document_tree;
 use crate::html::presentational_hints::attribute;
 use crate::render_state::BegunRead;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use ak::Utf16View;
 use libgc_api::Trace;
 use std::cell::{Cell, RefCell};
@@ -461,9 +462,9 @@ fn invalidate_rule_cache_after_style_sheet_change(scope: NodeRef, sheet: &Native
     scope_sheet_changed(scope, has_counter_style_rules(sheet));
 }
 
-fn synchronize_css_connected_font_order(scope: NodeRef, sheet: &NativeStyleSheet) {
+fn synchronize_css_connected_font_order(main_thread: &mut MainThread<'_>, scope: NodeRef, sheet: &NativeStyleSheet) {
     if scope.is_document() {
-        sheet_input::sheet_fonts(sheet, Some(scope), FfiSheetFontsChange::ConnectedFontOrder);
+        sheet_input::sheet_fonts(main_thread, sheet, Some(scope), FfiSheetFontsChange::ConnectedFontOrder);
     }
 }
 
@@ -508,7 +509,11 @@ pub(super) fn may_have_layer_order_with(scope: NodeRef, sheet: &NativeStyleSheet
 
 /// Publishes the cascade layer order of `scope`, counting `pending_attachment` as attached: an adopted sheet is
 /// announced before the array stores it, and its layer order crosses the same transaction boundary as its rules.
-pub(super) fn publish_cascade_layer_order(scope: NodeRef, mut pending_attachment: Option<&NativeStyleSheet>) {
+pub(super) fn publish_cascade_layer_order(
+    _main_thread: &mut MainThread<'_>,
+    scope: NodeRef,
+    mut pending_attachment: Option<&NativeStyleSheet>,
+) {
     if pending_attachment.is_some_and(|sheet| !may_have_layer_order_with(scope, sheet)) {
         return;
     }
@@ -552,7 +557,7 @@ pub(super) fn publish_cascade_layer_order(scope: NodeRef, mut pending_attachment
         tree_scope.0,
         previously_had_layers,
         || {
-            sheet_input::flush_deferred_style_change_event(document);
+            sheet_input::join_deferred_style_change_event_to_next_update(document);
         },
     );
     let others = flags.get() & !STYLE_SCOPE_HAS_PUBLISHED_NAMED_LAYER_ORDER;
@@ -585,22 +590,22 @@ fn insert_sheet_in_tree_order(sheets: &mut Vec<ScopeSheet>, sheet: ScopeSheet) {
     sheets.insert(index, sheet);
 }
 
-fn add_sheet(scope: NodeRef, entry: ScopeSheet, record: RecordInEngine) {
+fn add_sheet(main_thread: &mut MainThread<'_>, scope: NodeRef, entry: ScopeSheet, record: RecordInEngine) {
     let sheet = &*entry.0.clone();
-    sheet_input::add_owner(sheet, scope);
+    sheet_input::add_owner(main_thread, sheet, scope);
     insert_sheet_in_tree_order(&mut data_of(scope).sheets.borrow_mut(), entry);
-    synchronize_css_connected_font_order(scope, sheet);
+    synchronize_css_connected_font_order(main_thread, scope, sheet);
     if record == RecordInEngine::Yes {
         let following = following_sheet(scope, sheet);
-        sheet_input::record_stylesheet_attached(sheet, scope, following.as_deref());
+        sheet_input::record_stylesheet_attached(main_thread, sheet, scope, following.as_deref());
     }
     // NOTE: We evaluate media queries immediately when adding a new sheet.
     //       This coalesces the full document style invalidations.
     //       If we don't do this, we invalidate now, and then again when Document updates media rules.
-    sheet_input::evaluate_media_queries(sheet, scope.document());
+    sheet_input::evaluate_media_queries(main_thread, sheet, scope.document());
     // A sheet whose media does not match contributes nothing, so its rules can reach no element.
     if record == RecordInEngine::Yes {
-        sheet_input::record_stylesheet_conditions_in_scope(sheet, scope);
+        sheet_input::record_stylesheet_conditions_in_scope(main_thread, sheet, scope);
     }
     invalidate_rule_cache_after_style_sheet_change(scope, sheet);
 }
@@ -615,23 +620,28 @@ fn take_sheet(scope: NodeRef, sheet: &NativeStyleSheet) -> ScopeSheet {
 }
 
 /// Takes `sheet` out of the list of `scope`, and answers its entry, which keeps its state alive.
-fn remove_sheet(scope: NodeRef, sheet: &NativeStyleSheet, record: RecordInEngine) -> ScopeSheet {
-    sheet_input::remove_owner(sheet, scope);
+fn remove_sheet(
+    main_thread: &mut MainThread<'_>,
+    scope: NodeRef,
+    sheet: &NativeStyleSheet,
+    record: RecordInEngine,
+) -> ScopeSheet {
+    sheet_input::remove_owner(main_thread, sheet, scope);
     let entry = take_sheet(scope, sheet);
-    synchronize_css_connected_font_order(scope, sheet);
+    synchronize_css_connected_font_order(main_thread, scope, sheet);
     if record == RecordInEngine::Yes {
-        sheet_input::record_stylesheet_detached(sheet, scope);
+        sheet_input::record_stylesheet_detached(main_thread, sheet, scope);
     }
     invalidate_rule_cache_after_style_sheet_change(scope, sheet);
     entry
 }
 
 // https://www.w3.org/TR/cssom/#add-a-css-style-sheet
-fn add_a_css_style_sheet(cx: impl OnMainThread, scope: NodeRef, entry: ScopeSheet, record: RecordInEngine) {
+fn add_a_css_style_sheet(main_thread: &mut MainThread<'_>, scope: NodeRef, entry: ScopeSheet, record: RecordInEngine) {
     let sheet = &*entry.0.clone();
     // 1. Add the CSS style sheet to the list of document or shadow root CSS style sheets at the appropriate location.
     //    The remainder of these steps deal with the disabled flag.
-    add_sheet(scope, entry, record);
+    add_sheet(main_thread, scope, entry, record);
 
     // 2. If the disabled flag is set, then return.
     if sheet.flag(NativeStyleSheetFlag::Disabled) {
@@ -664,12 +674,12 @@ fn add_a_css_style_sheet(cx: impl OnMainThread, scope: NodeRef, entry: ScopeShee
             .is_some_and(|preferred| equals_ignoring_ascii_case(title.units(), preferred.as_units()))
     };
     if (title.is_empty() && !alternate) || (!title.is_empty() && matches_preferred()) {
-        sheet_input::set_disabled(cx, sheet, false);
+        sheet_input::change_disabled_flag(main_thread, sheet, false);
         return;
     }
 
     // 5. Set the disabled flag.
-    sheet_input::set_disabled(cx, sheet, true);
+    sheet_input::change_disabled_flag(main_thread, sheet, true);
 }
 
 /// The document or shadow root whose CSS style sheets hold those of `element`.
@@ -689,16 +699,15 @@ fn single_owner(sheet: &NativeStyleSheet) -> NodeRef {
 }
 
 pub(crate) fn initialize_a_css_style_sheet(
-    cx: impl OnMainThread,
+    main_thread: &mut MainThread<'_>,
     owner_node: NodeRef,
     entry: ScopeSheet,
     alternate: bool,
     origin_clean: bool,
     record: RecordInEngine,
 ) {
-    let main_thread = MainThread::of(cx);
     let sheet = &*entry;
-    let element = as_element(&main_thread, owner_node);
+    let element = as_element(main_thread, owner_node);
     let title = if is_in_a_document_tree(owner_node) {
         attribute(element, ak::fly_string_raw!("title")).map(StringField::to_utf16_string)
     } else {
@@ -709,20 +718,25 @@ pub(crate) fn initialize_a_css_style_sheet(
     sheet
         .media()
         .set_media_text(media.map_or(ak::Utf16StringUnits::Ascii(&[]), StringField::units));
-    sheet_input::media_changed(cx, sheet, false);
+    sheet_input::take_in_changed_media(main_thread, sheet, false);
     // SAFETY: Nothing borrows the title of the sheet.
     drop(unsafe { sheet.engine.title.replace(title.unwrap_or_default()) });
     sheet.set_flag(NativeStyleSheetFlag::Alternate, alternate);
     sheet.set_flag(NativeStyleSheetFlag::OriginClean, origin_clean);
 
     // 2. Then run the add a CSS style sheet steps for the newly created CSS style sheet.
-    add_a_css_style_sheet(cx, style_scope_of(owner_node), entry, record);
+    add_a_css_style_sheet(main_thread, style_scope_of(owner_node), entry, record);
 }
 
 // https://www.w3.org/TR/cssom/#remove-a-css-style-sheet
-pub(crate) fn remove_a_css_style_sheet(scope: NodeRef, sheet: &NativeStyleSheet, record: RecordInEngine) -> ScopeSheet {
+pub(crate) fn remove_a_css_style_sheet(
+    main_thread: &mut MainThread<'_>,
+    scope: NodeRef,
+    sheet: &NativeStyleSheet,
+    record: RecordInEngine,
+) -> ScopeSheet {
     // 1. Remove the CSS style sheet from the list of document or shadow root CSS style sheets.
-    let entry = remove_sheet(scope, sheet, record);
+    let entry = remove_sheet(main_thread, scope, sheet, record);
 
     // 2. Set the CSS style sheet’s parent CSS style sheet, owner node and owner CSS rule to null.
     // NB: A sheet of the list has no parent CSS style sheet and no owner CSS rule.
@@ -731,17 +745,17 @@ pub(crate) fn remove_a_css_style_sheet(scope: NodeRef, sheet: &NativeStyleSheet,
 }
 
 /// Removes `sheet`, which has an owner node, from the list that holds it.
-pub(crate) fn remove_from_its_list(sheet: &NativeStyleSheet) {
-    remove_a_css_style_sheet(single_owner(sheet), sheet, RecordInEngine::Yes);
+pub(crate) fn remove_from_its_list(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet) {
+    remove_a_css_style_sheet(main_thread, single_owner(sheet), sheet, RecordInEngine::Yes);
 }
 
 /// Moves `sheet`, whose owner node moved, from the list that holds it to its place in the list of its owner node.
-pub(crate) fn move_sheet(sheet: &NativeStyleSheet) {
+pub(crate) fn move_sheet(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet) {
     let source = single_owner(sheet);
     let destination = style_scope_of(sheet.engine.owner_node().expect("a sheet of a list has an owner node"));
     if source != destination {
-        let entry = remove_sheet(source, sheet, RecordInEngine::Yes);
-        add_sheet(destination, entry, RecordInEngine::Yes);
+        let entry = remove_sheet(main_thread, source, sheet, RecordInEngine::Yes);
+        add_sheet(main_thread, destination, entry, RecordInEngine::Yes);
         return;
     }
     let entry = take_sheet(source, sheet);
@@ -754,27 +768,30 @@ pub(crate) fn move_sheet(sheet: &NativeStyleSheet) {
             .rposition(|existing| is_owned_before(existing, owner_node));
         sheets.insert(previous.map_or(0, |index| index + 1), entry);
     }
-    synchronize_css_connected_font_order(source, sheet);
+    synchronize_css_connected_font_order(main_thread, source, sheet);
     let following = following_sheet(source, sheet);
-    sheet_input::record_stylesheet_attached(sheet, source, following.as_deref());
+    sheet_input::record_stylesheet_attached(main_thread, sheet, source, following.as_deref());
     invalidate_rule_cache_after_style_sheet_change(source, sheet);
 }
 
 /// Removes `sheet`, the associated CSS style sheet of a style element, from the list that holds it. Where the style
 /// engine compiled the sheet for itself alone, it leaves the sheet in the engine for the sheet that replaces it to
 /// take over, and answers the scope, which records its detachment if no sheet does.
-pub(crate) fn style_element_remove_sheet(sheet: &NativeStyleSheet) -> Option<NodeRef> {
+pub(crate) fn style_element_remove_sheet(
+    main_thread: &mut MainThread<'_>,
+    sheet: &NativeStyleSheet,
+) -> Option<NodeRef> {
     let defer = sheet.engine.engine_sheet_id.get() != 0 && !sheet.shares_compiled_style_sheet();
     let scope = single_owner(sheet);
     let record = if defer { RecordInEngine::No } else { RecordInEngine::Yes };
-    remove_a_css_style_sheet(scope, sheet, record);
+    remove_a_css_style_sheet(main_thread, scope, sheet, record);
     defer.then_some(scope)
 }
 
 /// Adds `sheet`, the new associated CSS style sheet of the style element `element`, to its list. It takes over the
 /// style engine's program of `replaced` where that is some, see [`style_element_remove_sheet`].
 pub(crate) fn style_element_add_sheet(
-    cx: impl OnMainThread,
+    main_thread: &mut MainThread<'_>,
     element: NodeRef,
     sheet: &NativeStyleSheet,
     replaced: Option<&NativeStyleSheet>,
@@ -784,15 +801,15 @@ pub(crate) fn style_element_add_sheet(
     } else {
         RecordInEngine::Yes
     };
-    initialize_a_css_style_sheet(cx, element, ScopeSheet::new(sheet), false, true, record);
+    initialize_a_css_style_sheet(main_thread, element, ScopeSheet::new(sheet), false, true, record);
     let Some(replaced) = replaced else {
         return;
     };
     sheet.engine.engine_sheet_id.set(replaced.engine.engine_sheet_id.take());
     sheet.engine.occurrence_id.set(replaced.occurrence_id());
-    sheet_input::record_rules_replaced(sheet);
-    sheet_input::evaluate_media_queries(sheet, element.document());
-    sheet_input::record_stylesheet_conditions_in_scope(sheet, single_owner(sheet));
+    sheet_input::record_rules_replaced(main_thread, sheet);
+    sheet_input::evaluate_media_queries(main_thread, sheet, element.document());
+    sheet_input::record_stylesheet_conditions_in_scope(main_thread, sheet, single_owner(sheet));
 }
 
 /// Calls `callback` with the sheet at `index` of the list of document or shadow root CSS style sheets of `scope`.
@@ -846,7 +863,7 @@ pub fn dump_style_sheets(
 /// Replaces the rules of the view transition sheet of `document` with those `text` is the text of.
 /// https://drafts.csswg.org/css-view-transitions-1/#document-dynamic-view-transition-style-sheet
 pub fn replace_view_transition_sheet_rules(cx: impl OnMainThread, document: &NodeCell, text: &ak::Utf16String) {
-    let (_, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let document = crate::dom::bindings::node(cx, document);
     let sheet = data_of(document)
         .view_transition_sheet
         .borrow()
@@ -867,6 +884,8 @@ pub fn replace_view_transition_sheet_rules(cx: impl OnMainThread, document: &Nod
 /// origin, after the user agent sheets.
 /// https://drafts.csswg.org/css-view-transitions-1/#document-dynamic-view-transition-style-sheet
 pub fn ensure_dynamic_view_transition_style_sheet(cx: impl OnMainThread, document: &NodeCell) {
+    let main_thread = &mut MayRunScript::of(cx);
+    sheet_input::flush_deferred_style_change_event(main_thread, crate::dom::bindings::node(cx, document));
     let document = crate::dom::bindings::node(cx, document);
     let data = field_of(document).ensure();
     if data.view_transition_sheet.borrow().is_some() {
@@ -876,8 +895,8 @@ pub fn ensure_dynamic_view_transition_style_sheet(cx: impl OnMainThread, documen
     let sheet = ScopeSheet::create(None, rules, MediaList::default(), StyleSheetSource::default());
     *data.view_transition_sheet.borrow_mut() = Some(sheet.clone());
     // NB: The document owns the sheet, so that a change to its rules reaches the document.
-    sheet_input::add_owner(&sheet, document);
-    sheet_input::record_view_transition_sheet_attached(&sheet, document);
+    sheet_input::add_owner(main_thread, &sheet, document);
+    sheet_input::record_view_transition_sheet_attached(main_thread, &sheet, document);
 }
 
 /// Parses `text` and adds the sheet to the injected sheets of `document` with `origin`. Returns the handle that removes
@@ -888,6 +907,8 @@ pub fn add_injected_sheet(
     text: ak::Utf16String,
     origin: FfiInjectedOrigin,
 ) -> u64 {
+    let main_thread = &mut MayRunScript::of(cx);
+    sheet_input::flush_deferred_style_change_event(main_thread, crate::dom::bindings::node(cx, document));
     let document = crate::dom::bindings::node(cx, document);
     let rules = parse_the_rules_of_a_style_sheet(Some(document), text.as_units().into(), false);
     let sheet = ScopeSheet::create(Some(document), rules, MediaList::default(), StyleSheetSource::default());
@@ -898,23 +919,25 @@ pub fn add_injected_sheet(
         sheet: sheet.clone(),
     });
     if origin == FfiInjectedOrigin::User {
-        injected_user_sheets_did_change(document);
+        injected_user_sheets_did_change(main_thread, document);
         return sheet.identity();
     }
     // NB: These are the steps of adding a sheet to the list of document CSS style sheets, without the list. As the last
     //     injected author sheet, the sheet follows every other author sheet of the document.
-    sheet_input::add_owner(&sheet, document);
-    synchronize_css_connected_font_order(document, &sheet);
-    sheet_input::record_stylesheet_attached(&sheet, document, None);
-    sheet_input::evaluate_media_queries(&sheet, document);
-    sheet_input::record_stylesheet_conditions_in_scope(&sheet, document);
+    sheet_input::add_owner(main_thread, &sheet, document);
+    synchronize_css_connected_font_order(main_thread, document, &sheet);
+    sheet_input::record_stylesheet_attached(main_thread, &sheet, document, None);
+    sheet_input::evaluate_media_queries(main_thread, &sheet, document);
+    sheet_input::record_stylesheet_conditions_in_scope(main_thread, &sheet, document);
     invalidate_rule_cache_after_style_sheet_change(document, &sheet);
     sheet.identity()
 }
 
 /// Removes the injected sheet of `document` with `handle`, and returns whether there was one.
 pub fn remove_injected_sheet(cx: impl OnMainThread, document: &NodeCell, handle: u64) -> bool {
-    remove_first_injected_sheet(crate::dom::bindings::node(cx, document), |injected| {
+    let main_thread = &mut MayRunScript::of(cx);
+    sheet_input::flush_deferred_style_change_event(main_thread, crate::dom::bindings::node(cx, document));
+    remove_first_injected_sheet(main_thread, crate::dom::bindings::node(cx, document), |injected| {
         injected.sheet.identity() == handle
     })
 }
@@ -927,15 +950,23 @@ pub fn remove_injected_sheets(
     text: &ak::Utf16String,
     origin: FfiInjectedOrigin,
 ) -> bool {
+    let main_thread = &mut MayRunScript::of(cx);
+    sheet_input::flush_deferred_style_change_event(main_thread, crate::dom::bindings::node(cx, document));
     let document = crate::dom::bindings::node(cx, document);
     let mut any = false;
-    while remove_first_injected_sheet(document, |injected| injected.origin == origin && injected.text == *text) {
+    while remove_first_injected_sheet(main_thread, document, |injected| {
+        injected.origin == origin && injected.text == *text
+    }) {
         any = true;
     }
     any
 }
 
-fn remove_first_injected_sheet(document: NodeRef, matches: impl Fn(&InjectedSheet) -> bool) -> bool {
+fn remove_first_injected_sheet(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    matches: impl Fn(&InjectedSheet) -> bool,
+) -> bool {
     let Some(data) = field_of(document).get() else {
         return false;
     };
@@ -947,18 +978,18 @@ fn remove_first_injected_sheet(document: NodeRef, matches: impl Fn(&InjectedShee
         injected.remove(index)
     };
     if injected.origin == FfiInjectedOrigin::User {
-        injected_user_sheets_did_change(document);
+        injected_user_sheets_did_change(main_thread, document);
         return true;
     }
     let sheet = &*injected.sheet;
-    sheet_input::remove_owner(sheet, document);
-    synchronize_css_connected_font_order(document, sheet);
-    sheet_input::record_stylesheet_detached(sheet, document);
+    sheet_input::remove_owner(main_thread, sheet, document);
+    synchronize_css_connected_font_order(main_thread, document, sheet);
+    sheet_input::record_stylesheet_detached(main_thread, sheet, document);
     invalidate_rule_cache_after_style_sheet_change(document, sheet);
     true
 }
 
-fn injected_user_sheets_did_change(document: NodeRef) {
+fn injected_user_sheets_did_change(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     // NB: As with a new user style sheet, the style engine takes the change in when the document's user-agent and user
     //     sheets are recorded, which happens now if the engine tracks the document yet.
     let version = &data_of(document).injected_user_sheets_version;
@@ -966,7 +997,7 @@ fn injected_user_sheets_did_change(document: NodeRef) {
     invalidate_style_cache(document);
     invalidate_counter_style_cache(document);
     if document.document_core().style_engine_host().is_some() {
-        record_non_author_sheets(document);
+        record_non_author_sheets(main_thread, document);
     }
 }
 
@@ -1021,7 +1052,7 @@ pub fn adopted_sheets_changed(
     }
     // The indexed algorithms run before the backing list changes. Font matching needs the resulting sheet order.
     if scope.is_document() {
-        sheet_input::sheet_fonts_of_document(scope, FfiSheetFontsChange::ConnectedFontOrder);
+        sheet_input::sheet_fonts_of_document(&mut MainThread::of(cx), scope, FfiSheetFontsChange::ConnectedFontOrder);
     }
 }
 
@@ -1049,6 +1080,7 @@ pub fn adopted_sheet_attached(
     sheet: &NativeStyleSheet,
     before: Option<&NativeStyleSheet>,
 ) {
+    let main_thread = &mut MainThread::of(cx);
     let scope = crate::dom::bindings::node(cx, scope);
     // The injected author sheets of a document cascade after its adopted sheets.
     let following = match before {
@@ -1056,40 +1088,45 @@ pub fn adopted_sheet_attached(
         None if scope.is_document() => field_of(scope).get().and_then(first_injected_author_sheet),
         None => None,
     };
-    sheet_input::record_stylesheet_attached(sheet, scope, following.as_deref());
-    invalidate_style_after_adopting_style_sheet(scope, sheet);
+    sheet_input::record_stylesheet_attached(main_thread, sheet, scope, following.as_deref());
+    invalidate_style_after_adopting_style_sheet(main_thread, scope, sheet);
 }
 
-fn invalidate_style_after_adopting_style_sheet(scope: NodeRef, sheet: &NativeStyleSheet) {
-    sheet_input::add_owner(sheet, scope);
+fn invalidate_style_after_adopting_style_sheet(
+    main_thread: &mut MainThread<'_>,
+    scope: NodeRef,
+    sheet: &NativeStyleSheet,
+) {
+    sheet_input::add_owner(main_thread, sheet, scope);
     // record_stylesheet_attached() already evaluated constructed sheets. A shadow root's list can also contain a
     // non-constructed sheet put there via Object.defineProperty().
     if !sheet.flag(NativeStyleSheetFlag::Constructed) {
-        sheet_input::evaluate_media_queries(sheet, scope.document());
+        sheet_input::evaluate_media_queries(main_thread, sheet, scope.document());
     }
     invalidate_rule_cache_after_style_sheet_change(scope, sheet);
 }
 
 /// `sheet` left the adopted sheets of `scope`.
 pub fn adopted_sheet_detached(cx: impl OnMainThread, scope: &NodeCell, sheet: &NativeStyleSheet) {
+    let main_thread = &mut MainThread::of(cx);
     let scope = crate::dom::bindings::node(cx, scope);
-    sheet_input::record_stylesheet_detached(sheet, scope);
-    sheet_input::remove_owner(sheet, scope);
+    sheet_input::record_stylesheet_detached(main_thread, sheet, scope);
+    sheet_input::remove_owner(main_thread, sheet, scope);
     invalidate_rule_cache_after_style_sheet_change(scope, sheet);
 }
 
 /// The adopted sheets of `shadow_root`, as it is adopted into another document, leave the engine of its old document
 /// (`attach` false) or join that of its new one.
-pub(crate) fn shadow_root_adopted_sheets_moved(shadow_root: NodeRef, attach: bool) {
+pub(crate) fn shadow_root_adopted_sheets_moved(main_thread: &mut MainThread<'_>, shadow_root: NodeRef, attach: bool) {
     let Some(data) = field_of(shadow_root).get() else {
         return;
     };
     for_each_in(&data.adopted, live, &mut |sheet| {
         if attach {
-            sheet_input::record_stylesheet_attached(sheet, shadow_root, None);
-            invalidate_style_after_adopting_style_sheet(shadow_root, sheet);
+            sheet_input::record_stylesheet_attached(main_thread, sheet, shadow_root, None);
+            invalidate_style_after_adopting_style_sheet(main_thread, shadow_root, sheet);
         } else {
-            sheet_input::record_stylesheet_detached(sheet, shadow_root);
+            sheet_input::record_stylesheet_detached(main_thread, sheet, shadow_root);
         }
     });
 }
@@ -1174,7 +1211,7 @@ fn add_rules_to_rule_cache(scope: NodeRef, cache: &mut StyleRuleCache, origin: u
     }
 }
 
-fn build_rule_cache(scope: NodeRef) {
+fn build_rule_cache(main_thread: &mut MainThread<'_>, scope: NodeRef) {
     let data = field_of(scope).get();
     let has_rule_cache = data.is_some_and(|data| with_cell(&data.rule_cache, |cache| cache.is_some()));
     // OPTIMIZATION: A shadow root's scope holds only its own sheets, so one with no active sheet defines no rule, and
@@ -1209,7 +1246,7 @@ fn build_rule_cache(scope: NodeRef) {
             // happened to leave behind, and `noscript` keeps the UA sheet's `display: none` only by accident.
             for which in [NonAuthorOrigin::UserAgent, NonAuthorOrigin::User] {
                 non_author_sheets(scope, which, &mut |sheet| {
-                    sheet_input::evaluate_media_queries(sheet, scope);
+                    sheet_input::evaluate_media_queries(main_thread, sheet, scope);
                 });
             }
             add_rules_to_rule_cache(scope, &mut cache, USER_ORIGIN);
@@ -1223,7 +1260,7 @@ fn build_rule_cache(scope: NodeRef) {
     }
 
     if !has_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_RULE_CACHE) {
-        publish_cascade_layer_order(scope, None);
+        publish_cascade_layer_order(main_thread, scope, None);
         publish_animation_keyframes(scope, data);
         publish_position_try_rules(scope, data);
         set_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_RULE_CACHE, true);
@@ -1279,16 +1316,20 @@ fn publish_position_try_rules(scope: NodeRef, data: &StyleScopeData) {
     }
 }
 
-fn build_rule_cache_if_needed(scope: NodeRef) {
+fn build_rule_cache_if_needed(main_thread: &mut MainThread<'_>, scope: NodeRef) {
     // NB: Only build_rule_cache() sets this, and whatever makes what it built stale clears it.
     if !has_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_RULE_CACHE) {
-        build_rule_cache(scope);
+        build_rule_cache(main_thread, scope);
     }
 }
 
 /// Calls `read` with what `scope` holds that is about the program rather than about any element, or none.
-pub(super) fn with_rule_cache<R>(scope: NodeRef, read: impl FnOnce(Option<&StyleRuleCache>) -> R) -> R {
-    build_rule_cache_if_needed(scope);
+pub(super) fn with_rule_cache<R>(
+    main_thread: &mut MainThread<'_>,
+    scope: NodeRef,
+    read: impl FnOnce(Option<&StyleRuleCache>) -> R,
+) -> R {
+    build_rule_cache_if_needed(main_thread, scope);
     match field_of(scope).get() {
         Some(data) => with_cell(&data.rule_cache, |cache| read(cache.map(|cache| &**cache))),
         None => read(None),
@@ -1382,12 +1423,12 @@ fn counter_styles_of(scope: NodeRef) -> Option<Arc<RegisteredCounterStyles>> {
         .and_then(|data| with_cell(&data.counter_styles, |styles| styles.cloned()))
 }
 
-fn build_counter_style_cache(scope: NodeRef, read: &BegunRead) {
+fn build_counter_style_cache(main_thread: &mut MainThread<'_>, scope: NodeRef, read: &BegunRead) {
     set_flag(scope, STYLE_SCOPE_IS_DOING_COUNTER_STYLE_CACHE_UPDATE, true);
 
     // Counter styles can be resolved before any keyframe or function lookup builds the rule cache.
     // Publish this scope's layer order before comparing definitions from different layers.
-    build_rule_cache_if_needed(scope);
+    build_rule_cache_if_needed(main_thread, scope);
 
     let is_document = scope.is_document();
     // OPTIMIZATION: A shadow root's scope holds only its own sheets, so one without an active sheet has no rule to
@@ -1453,18 +1494,16 @@ fn build_counter_style_cache(scope: NodeRef, read: &BegunRead) {
             });
         }
         let outer_scopes = parent_style_scope(scope)
-            .map(|parent| counter_style_lookup_chain(parent, read))
+            .map(|parent| counter_style_lookup_chain(main_thread, parent, read))
             .unwrap_or_default();
         let outer_scopes: smallvec::SmallVec<[&RegisteredCounterStyles; 4]> =
             outer_scopes.iter().map(|styles| &**styles).collect();
         let rules = rules
             .as_ref()
             .expect("a scope that registers counter styles collects rules");
-        // SAFETY: The style scopes of a document are only read on the main thread.
-        let mut main_thread = MainThread::of(unsafe { crate::dom::bindings::OnMainThreadByContract::new() });
         let length_context = FfiLengthResolutionContext {
             resolved_viewport_relative_length: &raw mut reads_the_viewport,
-            ..crate::css::style_compute::length_context_of_document(&mut main_thread, document)
+            ..crate::css::style_compute::length_context_of_document(main_thread, document)
         };
         counter_styles = crate::css::counter_style::resolve_counter_styles(
             rules,
@@ -1515,21 +1554,21 @@ fn build_counter_style_cache(scope: NodeRef, read: &BegunRead) {
     set_flag(scope, STYLE_SCOPE_NEEDS_COUNTER_STYLE_CACHE_UPDATE, false);
 }
 
-fn build_counter_style_cache_if_needed(scope: NodeRef, read: &BegunRead) {
+fn build_counter_style_cache_if_needed(main_thread: &mut MainThread<'_>, scope: NodeRef, read: &BegunRead) {
     if has_flag(scope, STYLE_SCOPE_NEEDS_COUNTER_STYLE_CACHE_UPDATE)
         && !has_flag(scope, STYLE_SCOPE_IS_DOING_COUNTER_STYLE_CACHE_UPDATE)
     {
-        build_counter_style_cache(scope, read);
+        build_counter_style_cache(main_thread, scope, read);
     }
 }
 
-fn counter_style_environment_identity(scope: NodeRef, read: &BegunRead) -> u64 {
-    build_counter_style_cache_if_needed(scope, read);
+fn counter_style_environment_identity(main_thread: &mut MainThread<'_>, scope: NodeRef, read: &BegunRead) -> u64 {
+    build_counter_style_cache_if_needed(main_thread, scope, read);
     // NB: This is asked for whenever a style that depends on the counter style environment is published, which is
     //     what the layout tree build and the generated content counter style comparison resolve counter styles
     //     for, against the published registry.
     if !has_flag(scope, STYLE_SCOPE_IS_DOING_COUNTER_STYLE_CACHE_UPDATE) {
-        publish_counter_style_lookup_chain(scope, read);
+        publish_counter_style_lookup_chain(main_thread, scope, read);
     }
     field_of(scope)
         .get()
@@ -1538,13 +1577,14 @@ fn counter_style_environment_identity(scope: NodeRef, read: &BegunRead) -> u64 {
 
 /// The counter styles of every scope a counter style name used in `scope` is looked up in, nearest first.
 fn counter_style_lookup_chain(
+    main_thread: &mut MainThread<'_>,
     scope: NodeRef,
     read: &BegunRead,
 ) -> smallvec::SmallVec<[Arc<RegisteredCounterStyles>; 4]> {
     let mut chain = smallvec::SmallVec::new();
     let mut scope = Some(scope);
     while let Some(current) = scope {
-        build_counter_style_cache_if_needed(current, read);
+        build_counter_style_cache_if_needed(main_thread, current, read);
         if let Some(counter_styles) = counter_styles_of(current) {
             chain.push(counter_styles);
         }
@@ -1556,7 +1596,7 @@ fn counter_style_lookup_chain(
 // Settles every scope a counter style name used in `scope` may be looked up in, and publishes what each registers to
 // the layout node arena, so that the arena answers every lookup the way counter_style_lookup_chain() does.
 // The caller has already built the starting scope's counter styles.
-fn publish_counter_style_lookup_chain(mut scope: NodeRef, read: &BegunRead) {
+fn publish_counter_style_lookup_chain(main_thread: &mut MainThread<'_>, mut scope: NodeRef, read: &BegunRead) {
     loop {
         let parent = parent_style_scope(scope);
         publish_counter_styles_if_changed(scope, parent.map(style_engine_tree_scope));
@@ -1564,7 +1604,7 @@ fn publish_counter_style_lookup_chain(mut scope: NodeRef, read: &BegunRead) {
             break;
         };
         scope = parent;
-        build_counter_style_cache_if_needed(scope, read);
+        build_counter_style_cache_if_needed(main_thread, scope, read);
     }
 }
 
@@ -1695,7 +1735,7 @@ pub(crate) fn shadow_root_left_document(document: NodeRef, shadow_root: NodeRef)
 /// Brings what the style engine holds of the rule caches of the scopes of `document` up to date, for a style update to
 /// look up `@keyframes` in, and for layout to look up `@position-try` in. Gives up what the shadow roots that left
 /// published, and builds the rule cache of every scope.
-pub(super) fn publish_rule_caches_of_document(document: NodeRef) {
+pub(super) fn publish_rule_caches_of_document(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let data = data_of(document);
     sheet_input::host_of(document).engine_memo().has_sheet_input.set(false);
     // OPTIMIZATION: Only a change of the style sheet set invalidates a rule cache, and a shadow root that leaves changes
@@ -1714,8 +1754,8 @@ pub(super) fn publish_rule_caches_of_document(document: NodeRef) {
             give_up_position_try_rules(host, departed.tree_scope);
         }
     }
-    build_rule_cache_if_needed(document);
-    shadow_roots(document).for_each(build_rule_cache_if_needed);
+    build_rule_cache_if_needed(main_thread, document);
+    shadow_roots(document).for_each(|shadow_root| build_rule_cache_if_needed(main_thread, shadow_root));
 }
 
 /// Has `shadow_root` settle its counter style registry in the next style update of `document`.
@@ -1726,14 +1766,14 @@ pub(crate) fn note_counter_style_scope_to_settle(document: NodeRef, shadow_root:
 
 /// Settles the counter style registry of the style scope of `document` and of each shadow root noted since the last
 /// style update, publishing the registry of each scope where it, or the scope its names pass on to, changed.
-pub(super) fn settle_counter_style_scopes(document: NodeRef, read: &BegunRead) {
+pub(super) fn settle_counter_style_scopes(main_thread: &mut MainThread<'_>, document: NodeRef, read: &BegunRead) {
     if !document.document_core().counter_style_scopes_need_update() {
         return;
     }
-    counter_style_environment_identity(document, read);
+    counter_style_environment_identity(main_thread, document, read);
     while let Some(shadow_root) = document_shadow_roots::first(document, ShadowRootList::WithCounterStylesToSettle) {
         document_shadow_roots::remove(document, ShadowRootList::WithCounterStylesToSettle, shadow_root);
-        counter_style_environment_identity(shadow_root, read);
+        counter_style_environment_identity(main_thread, shadow_root, read);
     }
     document.document_core().set_counter_style_scopes_need_update(false);
 }
@@ -1741,11 +1781,12 @@ pub(super) fn settle_counter_style_scopes(document: NodeRef, read: &BegunRead) {
 /// Whether the marker text of a list item in `scope` whose `list-style-type` is `list_style_type` differs between
 /// counter values.
 pub(crate) fn list_style_type_depends_on_counter_value(
+    main_thread: &mut MainThread<'_>,
     scope: NodeRef,
     read: &BegunRead,
     list_style_type: &crate::css::style_value::StyleValueData,
 ) -> bool {
-    let chain = counter_style_lookup_chain(scope, read);
+    let chain = counter_style_lookup_chain(main_thread, scope, read);
     let scopes: smallvec::SmallVec<[&RegisteredCounterStyles; 4]> = chain.iter().map(|styles| &**styles).collect();
     crate::css::counter_representation::list_style_type_depends_on_counter_value(list_style_type, &scopes)
 }

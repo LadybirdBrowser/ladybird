@@ -19,6 +19,7 @@ use crate::dom::user_select::{contains_selection, user_select_used_value};
 use crate::selection::caret_navigation::mouse_paragraph_bounds;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 fn length(main_thread: &MainThread<'_>, node: NodeRef) -> usize {
     node.read(main_thread).length()
@@ -150,7 +151,7 @@ fn edge_of(main_thread: &MainThread<'_>, node: NodeRef, at_end: bool) -> (NodeRe
 /// the place the selection is made is `user_select`, as that value allows.
 /// https://drafts.csswg.org/css-ui/#propdef-user-select
 pub(crate) fn set_user_selection(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     anchor: (NodeRef, usize),
     focus: (NodeRef, usize),
@@ -308,7 +309,7 @@ pub(crate) enum MouseSelectionGranularity {
 /// where the selection started, to (`focus`, `focus_offset`) in a text node, by whole units of the granularity,
 /// where `word` is the word at the focus. None where the focus can't be compared with the origin.
 pub(crate) fn extend_by_granularity(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     origin: &RangeCell,
     granularity: MouseSelectionGranularity,
     focus: (NodeRef, u32),

@@ -19,6 +19,7 @@ use crate::dom::intersection_observation::intersection_observer_hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-loading-attributes
@@ -43,9 +44,12 @@ pub(crate) fn will_lazy_load_element(main_thread: &mut MainThread<'_>, element: 
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#start-intersection-observing-a-lazy-loading-element
-pub(super) fn start_intersection_observing_a_lazy_loading_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
+pub(super) fn start_intersection_observing_a_lazy_loading_element(
+    main_thread: &mut MayRunScript<'_>,
+    element: NodeRef,
+) {
     let hooks = intersection_observer_hooks(main_thread);
-    (hooks.observe_a_lazy_loading_element)(element.document().cell(), element.cell());
+    (hooks.observe_a_lazy_loading_element.get(main_thread))(element.document().cell(), element.cell());
 }
 
 /// `document` is the node document that `element` had as it started being observed.
@@ -70,7 +74,7 @@ pub unsafe fn process_lazy_load_intersection_observer_entry(
     target: &NodeCell,
     is_intersecting: bool,
 ) {
-    let main_thread = &mut MainThread::of(cx);
+    let main_thread = &mut MayRunScript::of(cx);
     let (document, target) = (
         NodeRef::from_cell(document, main_thread),
         NodeRef::from_cell(target, main_thread),

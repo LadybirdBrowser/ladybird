@@ -16,6 +16,7 @@ use crate::html::navigable::{
 use crate::html::navigable_container::{content_navigable, node_navigable};
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_html_document_page_has_system_focus(document: RawNodeRef) -> bool;
     fn web_html_navigable_page_has_system_focus(navigable: RawNavigableRef) -> bool;
     /// The navigable that keyboard input goes to in the tab of `navigable`, which is the top-level traversable until

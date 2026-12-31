@@ -11,14 +11,15 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::html::image::repaint_images_associated_with_area;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 // NB: Which images a map is associated with hangs on its name or id and on where it is in the tree, so inserting or
 //     removing a map, or changing its name or id, can change the areas of the images the document publishes, as can
 //     inserting or removing an area.
 
 /// The insertion steps of a map or area element.
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
+pub(crate) fn insertion_steps(main_thread: &mut MayRunScript<'_>, inserted_node: NodeRef) {
     inserted_node
         .read(main_thread)
         .document_core()
@@ -27,21 +28,21 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 
 /// The removing steps of a map or area element.
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     removed_node: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     _old_ancestor: NodeRef,
     _old_root: NodeRef,
 ) {
     removed_node
-        .read(main_thread)
+        .read(tree)
         .document_core()
         .set_image_map_areas_need_publication();
 }
 
 /// The attribute change steps of a map element.
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -56,7 +57,7 @@ pub(crate) fn attribute_change_steps(
     }
 }
 
-pub(crate) fn area_focus_change_steps(main_thread: &mut MainThread<'_>, area: NodeRef, _has_focus: bool) {
+pub(crate) fn area_focus_change_steps(main_thread: &mut MayRunScript<'_>, area: NodeRef, _has_focus: bool) {
     // NB: The images that use the image map of a focused area element paint its focus outline.
     repaint_images_associated_with_area(main_thread, area);
 }

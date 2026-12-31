@@ -31,7 +31,7 @@ use crate::dom::entry_node::EntryNode;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
 use crate::painting::ffi::render_state_republish_visual_animations;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::svg::animation::update_animation_references;
 
 pub(super) fn pump_animation_frame(document: NodeRef) {
@@ -67,7 +67,7 @@ pub(crate) fn commit_provisional_animation_events(document: NodeRef) {
 }
 
 /// https://www.w3.org/TR/web-animations-1/#update-animations-and-send-events
-pub(crate) fn update_animations_and_send_events(main_thread: &mut MainThread<'_>, document: NodeRef, timestamp: f64) {
+pub(crate) fn update_animations_and_send_events(main_thread: &mut MayRunScript<'_>, document: NodeRef, timestamp: f64) {
     let animations = animations_of(document);
     // SAFETY: The document is live, and the borrow ends here.
     unsafe { &mut *animations }.last_frame_timestamp = Some(timestamp);
@@ -75,22 +75,22 @@ pub(crate) fn update_animations_and_send_events(main_thread: &mut MainThread<'_>
     // AD-HOC: Take the motion paths of animateMotion elements from the elements their mpath children refer to.
     update_animation_references(main_thread, document);
 
-    with_temporary_execution_context(main_thread, document, |_| {
+    with_temporary_execution_context(main_thread, document, |main_thread| {
         // 1. Update the current time of all timelines associated with doc passing now as the timestamp.
         // NB: The animations the timelines update stay alive through it, which can run script.
         AnimationRoots::scope(|roots| {
-            update_timelines_to(animations, timestamp, roots);
+            update_timelines_to(main_thread, animations, timestamp, roots);
         });
 
         AnimationRoots::scope(|roots| {
             // NB: We dispatch events for all animations regardless of whether they have a timeline.
             let provisional = is_in_style_stabilization_epoch(document);
             // SAFETY: The document is live.
-            let queued = unsafe { queue_animation_events(animations, provisional, roots) };
+            let queued = unsafe { queue_animation_events(main_thread, animations, provisional, roots) };
             note_queued_events(queued, provisional);
 
             // 2. Remove replaced animations for doc.
-            remove_replaced_animations(document, roots);
+            remove_replaced_animations(main_thread, document, roots);
         });
 
         // 3. Perform a microtask checkpoint.
@@ -126,7 +126,7 @@ pub(crate) fn update_animations_and_send_events(main_thread: &mut MainThread<'_>
     // SAFETY: The document is live.
     let pump = unsafe { frame_pump(animations) };
     if let Some(delay) = pump.wakeup_delay {
-        schedule_wakeup(document, delay);
+        schedule_wakeup(main_thread, document, delay);
     }
     if pump.request_frame {
         pump_animation_frame(document);
@@ -135,16 +135,16 @@ pub(crate) fn update_animations_and_send_events(main_thread: &mut MainThread<'_>
 
 #[unsafe(no_mangle)]
 pub extern "C" fn animations_document_update_animations_and_send_events(document: EntryNode<'_>, timestamp: f64) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     update_animations_and_send_events(&mut main_thread, document, timestamp);
 }
 
 /// Wakes the throttled and compositor-driven animations of `document` at `timestamp`.
-pub(super) fn service_wakeup(document: NodeRef, timestamp: f64) {
+pub(super) fn service_wakeup(main_thread: &mut MayRunScript<'_>, document: NodeRef, timestamp: f64) {
     // SAFETY: The document is live.
     let outcome = unsafe { service_compositor_animation_wakeup(animations_of(document), timestamp) };
     if let Some(delay) = outcome.next_wakeup_delay {
-        schedule_wakeup(document, delay);
+        schedule_wakeup(main_thread, document, delay);
     }
     if !outcome.reached_wakeup {
         return;

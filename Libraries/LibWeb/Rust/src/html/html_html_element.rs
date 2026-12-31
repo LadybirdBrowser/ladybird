@@ -19,9 +19,10 @@ use crate::dom::layout_invalidation::set_needs_layout_tree_update;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::node_data::NodeFlag;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 pub(crate) fn children_changed_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     html: NodeRef,
     _: ChildrenChangeKind,
     _: Option<NodeRef>,

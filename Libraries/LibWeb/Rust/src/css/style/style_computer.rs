@@ -86,6 +86,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::layout::node_data::NodeSlotId;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use smallvec::{SmallVec, smallvec};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -96,6 +97,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub(crate) const DEFAULT_USER_FONT_SIZE: CssPixels = CssPixels::from_raw(16 * FIXED_POINT_DENOMINATOR);
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     /// Whether the event loop is updating the rendering of `document`, or has an update of it in flight.
     fn web_css_is_in_rendering_update(document: &NodeCell) -> bool;
     fn web_css_preferred_color_scheme(document: &NodeCell) -> u8;
@@ -653,11 +655,15 @@ pub(super) fn record_first_pass_transition_baselines(host: &DocumentHost) {
     style_computer.transition_baselines_recorded.set(true);
 }
 
-pub(super) fn commit_transition_stabilization_epoch(document: NodeRef, host: &DocumentHost) {
+pub(super) fn commit_transition_stabilization_epoch(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    host: &DocumentHost,
+) {
     let style_computer = &host.engine_memo().style_computer;
     drop(style_computer.first_pass_transition_baselines.take());
     // SAFETY: The document is live, and nothing holds a reference to what it knows of animations.
-    unsafe { commit_provisional_transitions(animations_of(document)) };
+    unsafe { commit_provisional_transitions(main_thread, animations_of(document)) };
     if style_computer.transition_baselines_recorded.take() {
         host.queue_change(ArenaChange::Style(StyleChange::ReleaseTransitionBaselines));
     }
@@ -1044,7 +1050,11 @@ pub(crate) fn record_published_style_to_recompute(main_thread: &MainThread<'_>, 
     }
 }
 
-pub(crate) fn apply_settled_animation_plan(main_thread: &MainThread<'_>, read: &BegunRead, target: AbstractElement) {
+pub(crate) fn apply_settled_animation_plan(
+    main_thread: &mut MayRunScript<'_>,
+    read: &BegunRead,
+    target: AbstractElement,
+) {
     let element = target.element;
     // NB: Only the element and its known pseudo-elements have CSS animations to apply.
     let (Some(slot), Some(record)) = (
@@ -1053,9 +1063,10 @@ pub(crate) fn apply_settled_animation_plan(main_thread: &MainThread<'_>, read: &
     ) else {
         return;
     };
-    let Some((host, node)) = host_of(main_thread, element).zip(element.style_node_id()) else {
+    let Some(node) = element.style_node_id() else {
         return;
     };
+    let host = super::sheet_input::host_of(element.document());
     let has_animations = element
         .element_animations()
         .is_some_and(|animations| !animations.css_animations(slot).is_empty());
@@ -1073,6 +1084,7 @@ pub(crate) fn apply_settled_animation_plan(main_thread: &MainThread<'_>, read: &
             //         what the definitions name alive.
             unsafe {
                 apply_css_animation_definitions(
+                    main_thread,
                     owner,
                     animations,
                     slot,
@@ -1091,7 +1103,7 @@ pub(crate) fn apply_settled_animation_plan(main_thread: &MainThread<'_>, read: &
 /// Sampling the installed record can keep the epoch's before-change style, and the record held by then is the
 /// after-change one, so a record that owes the transition step keeps the record it moved away from first.
 pub(crate) fn compose_installed_engine_record(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     read: &BegunRead,
     target: AbstractElement,
     before_change_style: Option<Arc<Record>>,
@@ -1187,7 +1199,7 @@ fn has_rendered_before_change_style(
 /// sample does: the box-type transformation of the values they take adjusts the composition, and the base stays
 /// current.
 pub(super) fn sample_transition_step_for_installed_record(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     host: &DocumentHost,
     read: &BegunRead,
     target: AbstractElement,
@@ -1267,7 +1279,7 @@ pub(super) fn sample_transition_step_for_installed_record(
 ///         screen showed, in place of those its steps ended, as the rendering update that takes them in begins.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_css_adopt_lane_transitions(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+    let (mut main_thread, document) = document.enter_to_run_script();
     let Some(host) = host_if_made(document) else {
         return;
     };
@@ -1295,6 +1307,7 @@ pub extern "C" fn rust_css_adopt_lane_transitions(document: EntryNode<'_>) {
                 //         transitions keep their values alive.
                 unsafe {
                     adopt_lane_transitions(
+                        main_thread,
                         animations,
                         element.as_host_pointer(),
                         host_seen,
@@ -1311,7 +1324,7 @@ pub extern "C" fn rust_css_adopt_lane_transitions(document: EntryNode<'_>) {
 
 /// https://drafts.csswg.org/css-transitions/#starting
 fn start_needed_transitions(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     host: &DocumentHost,
     read: &BegunRead,
     target: AbstractElement,
@@ -1367,9 +1380,9 @@ fn start_needed_transitions(
     AnimationRoots::scope(|roots| {
         // NB: Starting and discarding transitions settles their promises in the document's realm.
         let mut outcome = None;
-        with_temporary_execution_context(main_thread, document, |_| {
+        with_temporary_execution_context(main_thread, document, |main_thread| {
             // SAFETY: The document and the lists of the element are live, and nothing holds a reference to them.
-            outcome = unsafe { run_transition_step(animations_of(document), &step, roots) };
+            outcome = unsafe { run_transition_step(main_thread, animations_of(document), &step, roots) };
         });
         let outcome = outcome?;
 

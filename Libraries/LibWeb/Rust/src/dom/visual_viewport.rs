@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 use libgc_api::Trace;
 use libgfx_rust::{AffineTransform, FloatPoint, FloatRect};
 
-use super::bindings::{OnMainThreadByContract, main_thread_and_node};
+use super::bindings::OnMainThreadByContract;
 use super::cssom_view::{
     PendingScrollEventType, append_pending_scroll_event_at, forced_read, page_scales, viewport_rect,
 };
@@ -32,6 +32,7 @@ use crate::painting::ffi::{render_state_has_visual_context_tree, update_visual_v
 use crate::painting::host::FfiVisualContextTreeInputs;
 use crate::painting::paint_changes::render_state_visual_context_request_full_rebuild;
 use crate::painting::visual_context::dirty::VisualContextUpdateScope;
+use crate::stage::MayRunScript;
 use crate::stage::{MainThread, OnMainThread};
 
 const MIN_ALLOWED_SCALE: f64 = 1.0;
@@ -113,7 +114,7 @@ pub(crate) fn visual_context_tree_inputs(
 /// The visual viewport of a document that the caller keeps alive.
 /// https://drafts.csswg.org/cssom-view/#visualviewport
 pub struct DocumentVisualViewport {
-    main_thread: MainThread<'static>,
+    main_thread: MayRunScript<'static>,
     document: NodeRef,
 }
 
@@ -126,8 +127,10 @@ struct Sizes {
 
 impl DocumentVisualViewport {
     pub fn of(cx: impl OnMainThread, document: &NodeCell) -> Self {
-        let (main_thread, document) = main_thread_and_node(cx, document);
-        Self { main_thread, document }
+        Self {
+            main_thread: MayRunScript::of(cx),
+            document: crate::dom::bindings::node(cx, document),
+        }
     }
 
     fn state(&self) -> &VisualViewportState {

@@ -327,6 +327,7 @@ pub(super) fn note_connected_auto_directionality(main_thread: &MainThread<'_>, n
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     pub(super) fn web_dom_element_run_pointer_lock_removing_steps(element: NonNull<NodeCell>);
 }
 

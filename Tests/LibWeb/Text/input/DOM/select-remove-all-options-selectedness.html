@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body></body>
+<script>
+    test(() => {
+        const removals = {
+            replaceChildren: select => select.replaceChildren(),
+            textContent: select => (select.textContent = ""),
+            innerHTML: select => (select.innerHTML = ""),
+            "one by one": select => {
+                while (select.firstChild) select.firstChild.remove();
+            },
+        };
+        for (const [name, removeAll] of Object.entries(removals)) {
+            for (const connected of [true, false]) {
+                const select = document.createElement("select");
+                select.innerHTML = "<option>a</option> <option>b</option><optgroup><option>c</option></optgroup>";
+                if (connected) document.body.append(select);
+                const options = [...select.options];
+                removeAll(select);
+                println(`${name}, connected ${connected}: ${options.map(option => option.selected)}`);
+                select.remove();
+            }
+        }
+    });
+</script>

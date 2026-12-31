@@ -11,6 +11,8 @@ use ak::Utf16String;
 use crate::bindings_hooks::bindings_hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::stage::MayRunScript;
+use crate::stage::ScriptHook;
 
 /// A picker that the page shows for an input element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,11 +52,12 @@ pub struct SelectPickerItem {
 }
 
 // NB: None of these run script or change the tree.
+/// Only a ScriptHook can run script, or update style or layout.
 pub struct PageHooks {
     /// https://w3c.github.io/webdriver/#dfn-webdriver-active-flag
     pub is_webdriver_active: fn(document: &NodeCell) -> bool,
     /// Shows the picker for the input element. Answers whether it shows, which it does not while another picker does.
-    pub show_picker: fn(input: &NodeCell, InputPicker) -> bool,
+    pub show_picker: ScriptHook<fn(input: &NodeCell, InputPicker) -> bool>,
     /// Closes the color or date picker that shows for the input element, if any, without an answer, and also a file
     /// picker if `even_a_file_picker` says so.
     pub close_input_picker: fn(input: &NodeCell, even_a_file_picker: bool),
@@ -65,16 +68,16 @@ pub struct PageHooks {
     /// Closes the drop-down box of a select or an input element, where one shows, without a choice.
     pub close_select_dropdown: fn(element: &NodeCell),
     /// Makes the element fullscreen without a promise.
-    pub request_fullscreen: fn(element: &NodeCell),
+    pub request_fullscreen: ScriptHook<fn(element: &NodeCell)>,
     /// Runs the steps of exiting fullscreen that run in parallel, without a promise.
-    pub run_remaining_exit_fullscreen_steps: fn(document: &NodeCell, resize: bool),
+    pub run_remaining_exit_fullscreen_steps: ScriptHook<fn(document: &NodeCell, resize: bool)>,
     /// Runs the exit Picture-in-Picture algorithm for the document.
     /// https://w3c.github.io/picture-in-picture/#exit-pip
-    pub exit_picture_in_picture: fn(document: &NodeCell),
+    pub exit_picture_in_picture: ScriptHook<fn(document: &NodeCell)>,
     /// Tells the Picture-in-Picture window that shows the video element, if any, that the size of the video changed.
     pub video_size_did_change: fn(video: &NodeCell, width: u32, height: u32),
     /// See [`clear_active_find_in_page_match`].
-    pub clear_active_find_in_page_match: fn(document: &NodeCell),
+    pub clear_active_find_in_page_match: ScriptHook<fn(document: &NodeCell)>,
     /// See [`did_drop_highlighted_find_in_page_matches`].
     pub did_drop_highlighted_find_in_page_matches: fn(document: &NodeCell),
     /// See [`queue_editing_tasks`].
@@ -89,7 +92,7 @@ pub struct PageHooks {
     pub request_writing_suggestion: fn(document: &NodeCell, request_id: u64, text: &Utf16String, caret_offset: u32),
     /// Asks for a replacement of the word that typing the code point ended in the InputEventsTarget whose node this is,
     /// the active one of its document, if it ended one.
-    pub replace_word_after_typing: fn(typed_into: &NodeCell, typed_code_point: u32),
+    pub replace_word_after_typing: ScriptHook<fn(typed_into: &NodeCell, typed_code_point: u32)>,
     /// Queues a global task on the DOM manipulation task source, given the relevant global object of the document, that
     /// calls translation::rescan() and then sends what is waiting to be translated.
     pub schedule_translation_rescan: fn(document: &NodeCell),
@@ -102,8 +105,8 @@ pub(crate) fn hooks() -> &'static PageHooks {
 }
 
 /// Has the search of the page of `document`, if there is one, have no active match.
-pub(crate) fn clear_active_find_in_page_match(document: NodeRef) {
-    (hooks().clear_active_find_in_page_match)(document.cell());
+pub(crate) fn clear_active_find_in_page_match(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
+    (hooks().clear_active_find_in_page_match.get(main_thread))(document.cell());
 }
 
 /// Tells the page that `document` stopped highlighting the last of its find-in-page matches, which ends the dim of the

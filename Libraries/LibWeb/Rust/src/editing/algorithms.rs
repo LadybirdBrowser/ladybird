@@ -41,6 +41,7 @@ use crate::editing::history;
 use crate::html::directionality::directionality;
 use crate::html::presentational_hints::parse_legacy_font_size;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 pub(crate) fn is_text(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::Text)
@@ -162,7 +163,7 @@ pub(crate) fn has_anchor_ancestor(node: NodeRef) -> bool {
     node.ancestors().any(is_anchor)
 }
 
-pub(crate) fn create_html_element(main_thread: &mut MainThread<'_>, document: NodeRef, local_name: &str) -> NodeRef {
+pub(crate) fn create_html_element(main_thread: &mut MayRunScript<'_>, document: NodeRef, local_name: &str) -> NodeRef {
     create_element_in_html_namespace(main_thread, document, &ak::Utf16FlyString::from_utf8(local_name))
 }
 
@@ -199,7 +200,7 @@ fn nearest_inclusive_ancestor_element(node: NodeRef) -> Option<NodeRef> {
 }
 
 /// The resolved value of the 'display' of the nearest inclusive ancestor of `node` that is an Element.
-pub(crate) fn resolved_display(main_thread: &mut MainThread<'_>, node: NodeRef) -> ResolvedDisplay {
+pub(crate) fn resolved_display(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> ResolvedDisplay {
     nearest_inclusive_ancestor_element(node).map_or_else(ResolvedDisplay::default, |element| {
         hooks::resolved_display(main_thread, element)
     })
@@ -207,14 +208,14 @@ pub(crate) fn resolved_display(main_thread: &mut MainThread<'_>, node: NodeRef) 
 
 /// The keyword that is the resolved value of the property numbered `property` of the nearest inclusive ancestor of
 /// `node` that is an Element, if that value is a keyword.
-pub(crate) fn resolved_keyword(main_thread: &mut MainThread<'_>, node: NodeRef, property: u16) -> Option<u16> {
+pub(crate) fn resolved_keyword(main_thread: &mut MayRunScript<'_>, node: NodeRef, property: u16) -> Option<u16> {
     hooks::resolved_keyword(main_thread, nearest_inclusive_ancestor_element(node)?, property)
 }
 
 /// The resolved value of the property numbered `property` of the nearest inclusive ancestor of `node` that is an
 /// Element. This allows for passing in a Text node.
 pub(crate) fn resolved_value(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     node: NodeRef,
     property: u16,
 ) -> Option<RetainedStyleValueData> {
@@ -269,7 +270,7 @@ pub(crate) fn value_contains_keyword(value: &StyleValueData, keyword: u16) -> bo
 
 /// The size of medium at node, which absolute-size keywords and legacy font sizes scale: 13px where node's font-family
 /// is just monospace, as it is for every font size there, and the default font size otherwise.
-pub(crate) fn medium_font_size_at(main_thread: &mut MainThread<'_>, node: NodeRef) -> CssPixels {
+pub(crate) fn medium_font_size_at(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> CssPixels {
     if resolved_value(main_thread, node, property_id::FONT_FAMILY)
         .is_some_and(|font_family| font_family_is_monospace(font_family.data()))
     {
@@ -288,7 +289,7 @@ pub(crate) fn is_block_display(display: ResolvedDisplay) -> bool {
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#block-node
-pub(crate) fn is_block_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn is_block_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     // A block node is either an Element whose "display" property does not have resolved value
     // "inline" or "inline-block" or "inline-table" or "none", or a document, or a DocumentFragment.
     if matches!(
@@ -302,13 +303,13 @@ pub(crate) fn is_block_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> 
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#inline-node
-pub(crate) fn is_inline_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn is_inline_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     // An inline node is a node that is not a block node.
     !is_block_node(main_thread, node)
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#block-node-of
-pub(crate) fn block_node_of_node(main_thread: &mut MainThread<'_>, input_node: NodeRef) -> Option<NodeRef> {
+pub(crate) fn block_node_of_node(main_thread: &mut MayRunScript<'_>, input_node: NodeRef) -> Option<NodeRef> {
     // 1. While node is an inline node, set node to its parent.
     let mut node = Some(input_node);
     while let Some(current) = node
@@ -329,7 +330,7 @@ pub(crate) fn editing_ignores_content(node: NodeRef) -> bool {
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#whitespace-node
-pub(crate) fn is_whitespace_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn is_whitespace_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     // NOTE: All constraints below check that node is a Text node
     if !is_text(node) {
         return false;
@@ -369,7 +370,7 @@ pub(crate) fn is_whitespace_node(main_thread: &mut MainThread<'_>, node: NodeRef
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#collapsed-whitespace-node
-pub(crate) fn is_collapsed_whitespace_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn is_collapsed_whitespace_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     // 1. If node is not a whitespace node, return false.
     if !is_whitespace_node(main_thread, node) {
         return false;
@@ -450,7 +451,7 @@ pub(crate) fn is_collapsed_whitespace_node(main_thread: &mut MainThread<'_>, nod
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#extraneous-line-break
-pub(crate) fn is_extraneous_line_break(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn is_extraneous_line_break(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     // An extraneous line break is a br
     if !is_br(node) {
         return false;
@@ -488,7 +489,7 @@ pub(crate) fn is_extraneous_line_break(main_thread: &mut MainThread<'_>, node: N
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#visible
-pub(crate) fn is_visible_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn is_visible_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     // excluding any node with an inclusive ancestor Element whose "display" property has resolved
     // value "none".
     // NB: Only Elements have a display of their own; on any other node, resolved_display() answers
@@ -537,17 +538,17 @@ pub(crate) fn is_visible_node(main_thread: &mut MainThread<'_>, node: NodeRef) -
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#invisible
-pub(crate) fn is_invisible_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn is_invisible_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     // Something is invisible if it is a node that is not visible.
     !is_visible_node(main_thread, node)
 }
 
-pub(crate) fn has_visible_children(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn has_visible_children(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     node.children().any(|child| is_visible_node(main_thread, child))
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#collapsed-line-break
-pub(crate) fn is_collapsed_line_break(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn is_collapsed_line_break(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     // A collapsed line break is a br
     if !is_br(node) {
         return false;
@@ -587,7 +588,7 @@ pub(crate) fn is_collapsed_line_break(main_thread: &mut MainThread<'_>, node: No
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#collapsed-block-prop
-pub(crate) fn is_collapsed_block_prop(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn is_collapsed_block_prop(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     // A collapsed block prop is either a collapsed line break that is not an extraneous line break,
     if is_collapsed_line_break(main_thread, node) && !is_extraneous_line_break(main_thread, node) {
         return true;
@@ -613,7 +614,7 @@ pub(crate) fn is_collapsed_block_prop(main_thread: &mut MainThread<'_>, node: No
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#block-start-point
-pub(crate) fn is_block_start_point(main_thread: &mut MainThread<'_>, node: NodeRef, offset: u32) -> bool {
+pub(crate) fn is_block_start_point(main_thread: &mut MayRunScript<'_>, node: NodeRef, offset: u32) -> bool {
     // A boundary point (node, offset) is a block start point if either node's parent is null and offset is zero;
     if node.parent().is_none() && offset == 0 {
         return true;
@@ -629,7 +630,7 @@ pub(crate) fn is_block_start_point(main_thread: &mut MainThread<'_>, node: NodeR
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#block-end-point
-pub(crate) fn is_block_end_point(main_thread: &mut MainThread<'_>, node: NodeRef, offset: u32) -> bool {
+pub(crate) fn is_block_end_point(main_thread: &mut MayRunScript<'_>, node: NodeRef, offset: u32) -> bool {
     // A boundary point (node, offset) is a block end point if either node's parent is null and offset is node's length;
     if node.parent().is_none() && offset as usize == node.read(main_thread).length() {
         return true;
@@ -643,13 +644,13 @@ pub(crate) fn is_block_end_point(main_thread: &mut MainThread<'_>, node: NodeRef
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#block-boundary-point
-pub(crate) fn is_block_boundary_point(main_thread: &mut MainThread<'_>, node: NodeRef, offset: u32) -> bool {
+pub(crate) fn is_block_boundary_point(main_thread: &mut MayRunScript<'_>, node: NodeRef, offset: u32) -> bool {
     // A boundary point is a block boundary point if it is either a block start point or a block end point.
     is_block_start_point(main_thread, node, offset) || is_block_end_point(main_thread, node, offset)
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#formattable-node
-pub(crate) fn is_formattable_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn is_formattable_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     // A formattable node is an editable visible node that is either a Text node, an img, or a br.
     // OPTIMIZATION: Test the kind of node first, so that no style is resolved for nodes that cannot match.
     (is_text(node) || is_img(node) || is_br(node))
@@ -1107,7 +1108,7 @@ pub(crate) fn length_of(main_thread: &MainThread<'_>, node: NodeRef) -> u32 {
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#follows-a-line-break
-pub(crate) fn follows_a_line_break(main_thread: &mut MainThread<'_>, mut node: NodeRef) -> bool {
+pub(crate) fn follows_a_line_break(main_thread: &mut MayRunScript<'_>, mut node: NodeRef) -> bool {
     // 1. Let offset be zero.
     let mut offset = 0u32;
 
@@ -1141,7 +1142,7 @@ pub(crate) fn follows_a_line_break(main_thread: &mut MainThread<'_>, mut node: N
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#precedes-a-line-break
-pub(crate) fn precedes_a_line_break(main_thread: &mut MainThread<'_>, mut node: NodeRef) -> bool {
+pub(crate) fn precedes_a_line_break(main_thread: &mut MayRunScript<'_>, mut node: NodeRef) -> bool {
     // 1. Let offset be node's length.
     let mut offset = length_of(main_thread, node);
 
@@ -1175,7 +1176,7 @@ pub(crate) fn precedes_a_line_break(main_thread: &mut MainThread<'_>, mut node: 
 
 /// https://w3c.github.io/editing/docs/execCommand/#previous-equivalent-point
 pub(crate) fn previous_equivalent_point(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     (node, offset): BoundaryPoint,
 ) -> Option<BoundaryPoint> {
     // 1. If node's length is zero, return null.
@@ -1212,7 +1213,7 @@ pub(crate) fn previous_equivalent_point(
 
 /// https://w3c.github.io/editing/docs/execCommand/#next-equivalent-point
 pub(crate) fn next_equivalent_point(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     (node, offset): BoundaryPoint,
 ) -> Option<BoundaryPoint> {
     // 1. If node's length is zero, return null.
@@ -1247,7 +1248,7 @@ pub(crate) fn next_equivalent_point(
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#first-equivalent-point
-pub(crate) fn first_equivalent_point(main_thread: &mut MainThread<'_>, mut point: BoundaryPoint) -> BoundaryPoint {
+pub(crate) fn first_equivalent_point(main_thread: &mut MayRunScript<'_>, mut point: BoundaryPoint) -> BoundaryPoint {
     // 1. While (node, offset)'s previous equivalent point is not null, set (node, offset) to its previous equivalent
     //    point.
     while let Some(previous_point) = previous_equivalent_point(main_thread, point) {
@@ -1259,7 +1260,7 @@ pub(crate) fn first_equivalent_point(main_thread: &mut MainThread<'_>, mut point
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#last-equivalent-point
-pub(crate) fn last_equivalent_point(main_thread: &mut MainThread<'_>, mut point: BoundaryPoint) -> BoundaryPoint {
+pub(crate) fn last_equivalent_point(main_thread: &mut MayRunScript<'_>, mut point: BoundaryPoint) -> BoundaryPoint {
     // 1. While (node, offset)'s next equivalent point is not null, set (node, offset) to its next equivalent point.
     while let Some(next_point) = next_equivalent_point(main_thread, point) {
         point = next_point;
@@ -1296,7 +1297,7 @@ pub(crate) fn end_boundary_of_node(main_thread: &MainThread<'_>, mut node: NodeR
 
 /// https://w3c.github.io/editing/docs/execCommand/#block-extend
 pub(crate) fn block_extend_a_range(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     (mut start_node, mut start_offset): BoundaryPoint,
     (mut end_node, mut end_offset): BoundaryPoint,
 ) -> (BoundaryPoint, BoundaryPoint) {
@@ -1388,7 +1389,7 @@ pub(crate) fn block_extend_a_range(
 
 /// The paragraph around (`text`, `offset`), for spellchecking. A paragraph is delimited by block nodes or <br> elements.
 pub(crate) fn paragraph_bounds_containing(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text: NodeRef,
     offset: u32,
 ) -> (BoundaryPoint, BoundaryPoint) {
@@ -1541,7 +1542,7 @@ fn is_space_or_non_breaking_space(code_unit: u16) -> bool {
 }
 
 /// Whether the spaces in `text` are preserved, so that they do not collapse.
-pub(crate) fn text_preserves_spaces(main_thread: &mut MainThread<'_>, text: NodeRef) -> bool {
+pub(crate) fn text_preserves_spaces(main_thread: &mut MayRunScript<'_>, text: NodeRef) -> bool {
     text.parent().is_some_and(|parent| {
         matches!(
             resolved_keyword(main_thread, parent, property_id::WHITE_SPACE_COLLAPSE),
@@ -1569,7 +1570,7 @@ pub enum CanonicalizeWhitespaceMode {
 
 /// https://w3c.github.io/editing/docs/execCommand/#canonicalize-whitespace
 pub(crate) fn canonicalize_whitespace(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     (node, offset): BoundaryPoint,
     mode: CanonicalizeWhitespaceMode,
 ) {
@@ -1599,7 +1600,7 @@ pub(crate) fn canonicalize_whitespace(
 }
 
 fn canonicalize_whitespace_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     (node, offset): BoundaryPoint,
     fix_collapsed_space: bool,
     preserve_leading_space: bool,
@@ -1901,7 +1902,7 @@ fn whitespace_run_around(data: &Utf16StringUnits<'_>, offset: usize) -> (usize, 
 /// The length of `text`, and the start and the end of the run of spaces and non-breaking spaces around `offset` in it,
 /// if `text` is an editable Text node with a parent whose spaces collapse and the run is not empty.
 fn collapsible_whitespace_run_around(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text: NodeRef,
     offset: usize,
 ) -> Option<(usize, usize, usize)> {
@@ -1925,7 +1926,7 @@ fn collapsible_whitespace_run_around(
 ///          rendered: the spaces that follow another space, and the spaces at the start or the end of a line. This does
 ///          this for the whitespace sequence around offset in text, and returns the offsets of the removed spaces.
 pub(crate) fn remove_collapsed_spaces_in_text_node(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text: NodeRef,
     offset: usize,
 ) -> Vec<usize> {
@@ -1971,7 +1972,7 @@ pub(crate) fn remove_collapsed_spaces_in_text_node(
 
 /// Whether the whitespace sequence at the start of `text` follows a collapsible space in a preceding Text node of the
 /// same line.
-fn follows_collapsible_space(main_thread: &mut MainThread<'_>, text: NodeRef) -> bool {
+fn follows_collapsible_space(main_thread: &mut MayRunScript<'_>, text: NodeRef) -> bool {
     let block = block_node_of_node(main_thread, text);
     let mut node = previous_in_pre_order(text);
     while let Some(current) = node
@@ -2002,7 +2003,7 @@ fn follows_collapsible_space(main_thread: &mut MainThread<'_>, text: NodeRef) ->
 /// Removes the collapsed spaces around `offset` in `text`, see remove_collapsed_spaces_in_text_node(), and answers what
 /// `offset` becomes. Where `other_offset` is given, it becomes what it is once the spaces are removed too.
 pub(crate) fn remove_collapsed_spaces_in_text_node_at(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     text: NodeRef,
     offset: u32,
     other_offset: Option<&mut u32>,
@@ -2028,7 +2029,7 @@ fn offset_after_removing(removed_offsets: &[usize], offset: u32) -> u32 {
 ///          non-breaking spaces and spaces, a sequence of two or more starts with a non-breaking space, and there is a
 ///          non-breaking space at the start of the Text node and at its end, unless a sibling Text node that starts with
 ///          visible text follows it.
-pub(crate) fn rebalance_whitespace_in_text_node(main_thread: &mut MainThread<'_>, text: NodeRef, offset: usize) {
+pub(crate) fn rebalance_whitespace_in_text_node(main_thread: &mut MayRunScript<'_>, text: NodeRef, offset: usize) {
     let Some((length, upstream, downstream)) = collapsible_whitespace_run_around(main_thread, text, offset) else {
         return;
     };
@@ -2075,10 +2076,13 @@ pub enum JustifyAlignment {
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#alignment-value
-pub(crate) fn alignment_value_of_node(main_thread: &mut MainThread<'_>, mut node: Option<NodeRef>) -> JustifyAlignment {
+pub(crate) fn alignment_value_of_node(
+    main_thread: &mut MayRunScript<'_>,
+    mut node: Option<NodeRef>,
+) -> JustifyAlignment {
     // 1. While node is neither null nor an Element, or it is an Element but its "display" property has resolved value
     //    "inline" or "none", set node to its parent.
-    let is_display_inline_or_none = |main_thread: &mut MainThread<'_>, node: NodeRef| {
+    let is_display_inline_or_none = |main_thread: &mut MayRunScript<'_>, node: NodeRef| {
         let display = resolved_display(main_thread, node);
         display.has_value && ((display.is_inline_outside && display.is_flow_inside) || display.is_none)
     };
@@ -2122,7 +2126,7 @@ pub(crate) fn alignment_value_of_node(main_thread: &mut MainThread<'_>, mut node
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#remove-extraneous-line-breaks-at-the-end-of
-pub(crate) fn remove_extraneous_line_breaks_at_the_end_of_node(main_thread: &mut MainThread<'_>, node: NodeRef) {
+pub(crate) fn remove_extraneous_line_breaks_at_the_end_of_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
     // 1. Let ref be node.
     let mut reference = node;
 
@@ -2156,7 +2160,7 @@ pub(crate) fn remove_extraneous_line_breaks_at_the_end_of_node(main_thread: &mut
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#remove-extraneous-line-breaks-before
-pub(crate) fn remove_extraneous_line_breaks_before_node(main_thread: &mut MainThread<'_>, node: NodeRef) {
+pub(crate) fn remove_extraneous_line_breaks_before_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
     // 1. Let ref be the previousSibling of node.
     // 2. If ref is null, abort these steps.
     let Some(mut reference) = node.previous_sibling() else {
@@ -2246,7 +2250,7 @@ pub enum EffectivelyContainedFilter {
 }
 
 impl EffectivelyContainedFilter {
-    fn matches(self, main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+    fn matches(self, main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
         match self {
             Self::Any => true,
             Self::Formattable => is_formattable_node(main_thread, node),
@@ -2260,9 +2264,9 @@ impl EffectivelyContainedFilter {
 /// Runs `callback` on each formattable node that is effectively contained in `range`, in tree order, until it returns
 /// false.
 pub(crate) fn for_each_formattable_node_effectively_contained(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     range: &RangeCell,
-    callback: impl FnMut(&mut MainThread<'_>, NodeRef) -> bool,
+    callback: impl FnMut(&mut MayRunScript<'_>, NodeRef) -> bool,
 ) {
     for_each_node_effectively_contained(main_thread, range, EffectivelyContainedFilter::Formattable, callback);
 }
@@ -2270,10 +2274,10 @@ pub(crate) fn for_each_formattable_node_effectively_contained(
 /// Runs `callback` on each node that is effectively contained in `range` and matches `filter`, in tree order, until it
 /// returns false.
 pub(crate) fn for_each_node_effectively_contained(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     range: &RangeCell,
     filter: EffectivelyContainedFilter,
-    mut callback: impl FnMut(&mut MainThread<'_>, NodeRef) -> bool,
+    mut callback: impl FnMut(&mut MayRunScript<'_>, NodeRef) -> bool,
 ) {
     // A node can still be "effectively contained" in range even if it's not actually contained within the range; so we
     // need to traverse the highest effectively contained ancestor of the common ancestor container.
@@ -2384,7 +2388,7 @@ pub(crate) fn legacy_font_size(pixel_size: i32, medium_font_size: CssPixels) -> 
 /// it is none, as the one-code unit string of its digit.
 /// https://w3c.github.io/editing/docs/execCommand/#legacy-font-size-for
 pub(crate) fn legacy_font_size_for(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     font_size: &[u16],
     node: Option<NodeRef>,
 ) -> ak::Utf16String {
@@ -2395,7 +2399,7 @@ pub(crate) fn legacy_font_size_for(
 }
 
 /// Whether the white-space of `node` preserves line breaks.
-fn preserves_line_breaks(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+fn preserves_line_breaks(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> bool {
     matches!(
         resolved_keyword(main_thread, node, property_id::WHITE_SPACE_COLLAPSE),
         Some(keyword::PRESERVE | keyword::PRESERVE_BREAKS | keyword::BREAK_SPACES)
@@ -2404,8 +2408,8 @@ fn preserves_line_breaks(main_thread: &mut MainThread<'_>, node: NodeRef) -> boo
 
 /// Whether nothing visible precedes `point` on its line, i.e. whether `point` is at the start of a block, or follows a
 /// br or a preserved newline.
-pub(crate) fn is_at_start_of_line(main_thread: &mut MainThread<'_>, point: BoundaryPoint) -> bool {
-    let ends_with_preserved_newline = |main_thread: &mut MainThread<'_>, node: NodeRef| {
+pub(crate) fn is_at_start_of_line(main_thread: &mut MayRunScript<'_>, point: BoundaryPoint) -> bool {
+    let ends_with_preserved_newline = |main_thread: &mut MayRunScript<'_>, node: NodeRef| {
         if !is_text(node) {
             return false;
         }
@@ -2478,7 +2482,7 @@ struct PreservedRange {
 ///
 /// `active_range` is the active range of the node document of `node`, which the caller looked up.
 pub(crate) fn move_node_preserving_ranges(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     active_range: Option<NonNull<RangeCell>>,
     node: NodeRef,
     new_parent: NodeRef,
@@ -2587,7 +2591,7 @@ pub(crate) fn move_node_preserving_ranges(
 /// Sets the start of `range` to `start` and then its end to `end`, as setStart() and setEnd() do, neither of which may
 /// throw.
 fn set_the_start_and_end(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     range: NonNull<RangeCell>,
     start: BoundaryPoint,
     end: BoundaryPoint,
@@ -2605,7 +2609,7 @@ fn set_the_start_and_end(
 
 /// Moves the children of `node` into its parent before it, preserving ranges, then removes `node`.
 pub(crate) fn unwrap_node_preserving_ranges(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     active_range: Option<NonNull<RangeCell>>,
     node: NodeRef,
 ) {
@@ -2619,7 +2623,7 @@ pub(crate) fn unwrap_node_preserving_ranges(
 
 /// https://w3c.github.io/editing/docs/execCommand/#preserving-its-descendants
 pub(crate) fn remove_node_preserving_its_descendants(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     active_range: Option<NonNull<RangeCell>>,
     node: NodeRef,
 ) {
@@ -2642,7 +2646,7 @@ pub(crate) fn remove_node_preserving_its_descendants(
 ///
 /// The caller roots the nodes of `node_list`.
 pub(crate) fn split_the_parent_of_nodes(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     active_range: Option<NonNull<RangeCell>>,
     node_list: &[NodeRef],
 ) {
@@ -2810,7 +2814,7 @@ pub(crate) fn is_list(node: NodeRef) -> bool {
 
 /// https://w3c.github.io/editing/docs/execCommand/#normalize-sublists
 pub(crate) fn normalize_sublists_in_node(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     active_range: Option<NonNull<RangeCell>>,
     item: NodeRef,
 ) {
@@ -2872,7 +2876,7 @@ pub(crate) fn normalize_sublists_in_node(
 /// The index of the size attribute of a font element whose font size is the pixel size of `quantity`, for the medium
 /// font size at `node`, if there is one.
 pub(crate) fn legacy_font_size_index_of(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     quantity: &[u16],
     node: NodeRef,
 ) -> Option<usize> {

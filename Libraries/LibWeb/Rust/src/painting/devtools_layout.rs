@@ -18,6 +18,7 @@ use crate::html::navigable_container::content_document_of;
 use crate::layout::{formatting_context, grid_formatting_context};
 use crate::painting::paintable_geometry::{committed_flex_layout_data, committed_grid_layout_data};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 use serde_json::{Value, json};
 
@@ -203,7 +204,7 @@ fn flex_layout_of(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<Val
     }))
 }
 
-fn append_grid_layouts(main_thread: &mut MainThread<'_>, root: NodeRef, grid_layouts: &mut Vec<Value>) {
+fn append_grid_layouts(main_thread: &mut MayRunScript<'_>, root: NodeRef, grid_layouts: &mut Vec<Value>) {
     update_layout(main_thread, root.document(), UpdateLayoutReason::Debugging);
     for node in root.inclusive_descendants() {
         grid_layouts.extend(grid_layout_of(main_thread, node));
@@ -221,7 +222,7 @@ fn into_raw_json(value: Option<Value>) -> usize {
 /// The array of the grid containers at and below `root`, those in the frames below it included, as JSON.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_devtools_inspect_grid_layouts(root: EntryNode<'_>) -> usize {
-    let (mut main_thread, root) = root.enter();
+    let (mut main_thread, root) = root.enter_to_run_script();
     let mut grid_layouts = Vec::new();
     append_grid_layouts(&mut main_thread, root, &mut grid_layouts);
     into_raw_json(Some(grid_layouts.into()))
@@ -230,7 +231,7 @@ pub extern "C" fn rust_devtools_inspect_grid_layouts(root: EntryNode<'_>) -> usi
 /// The grid container that `node` is, or that is the closest one around it, as JSON, or null.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_devtools_inspect_current_grid(node: EntryNode<'_>) -> usize {
-    let (mut main_thread, node) = node.enter();
+    let (mut main_thread, node) = node.enter_to_run_script();
     update_layout(&mut main_thread, node.document(), UpdateLayoutReason::Debugging);
     let mut ancestors = core::iter::successors(Some(node), |node| node.parent_or_shadow_host());
     into_raw_json(ancestors.find_map(|node| grid_layout_of(&mut main_thread, node)))
@@ -240,7 +241,7 @@ pub extern "C" fn rust_devtools_inspect_current_grid(node: EntryNode<'_>) -> usi
 /// null.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_devtools_inspect_current_flexbox(node: EntryNode<'_>, only_look_at_parents: bool) -> usize {
-    let (mut main_thread, node) = node.enter();
+    let (mut main_thread, node) = node.enter_to_run_script();
     update_layout(&mut main_thread, node.document(), UpdateLayoutReason::Debugging);
     let mut ancestors =
         core::iter::successors(Some(node), |node| node.parent_or_shadow_host()).skip(usize::from(only_look_at_parents));

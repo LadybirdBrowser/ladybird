@@ -10,19 +10,25 @@
 use super::frameset;
 use super::image::referrer_policy_attribute_state;
 use super::navigable_container::{
-    InitialInsertion, content_navigable, create_new_child_navigable, destroy_the_child_navigable,
-    navigate_an_iframe_or_frame, scrolling_attribute_changed, shared_attribute_processing_steps,
-    url_matches_about_blank,
+    InitialInsertion, content_navigable, create_new_child_navigable, navigate_an_iframe_or_frame,
+    scrolling_attribute_changed, shared_attribute_processing_steps, url_matches_about_blank,
 };
 use crate::dom::dispatch::{LOAD, fire_an_event};
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
-use crate::stage::MainThread;
+use crate::html::navigable_container::destroy_the_child_navigable_left_from_removal;
+use crate::html::navigable_container::destroy_the_child_navigable_of_removed_container;
+use crate::stage::MayRunScript;
+use crate::stage::TreeChange;
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#frames:html-element-post-connection-steps
-pub(crate) fn post_connection_steps(main_thread: &mut MainThread<'_>, frame: NodeRef) {
+pub(crate) fn post_connection_steps(main_thread: &mut MayRunScript<'_>, frame: NodeRef) {
+    if !destroy_the_child_navigable_left_from_removal(main_thread, frame) {
+        return;
+    }
+
     // 1. If insertedNode's node document's browsing context is null, then return.
     if !frame.document_core().has_browsing_context() {
         return;
@@ -37,19 +43,19 @@ pub(crate) fn post_connection_steps(main_thread: &mut MainThread<'_>, frame: Nod
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#frames:html-element-removing-steps
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    tree: &mut TreeChange<'_, '_>,
     frame: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     _old_ancestor: NodeRef,
     _old_root: NodeRef,
 ) {
     // The frame HTML element removing steps, given removedNode, are to destroy a child navigable given removedNode.
-    destroy_the_child_navigable(main_thread, frame);
+    tree.owe(destroy_the_child_navigable_of_removed_container, frame);
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#frames:html-element-attribute-change-steps
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     frame: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -76,7 +82,11 @@ pub(crate) fn attribute_change_steps(
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#process-the-frame-attributes
-fn process_the_frame_attributes(main_thread: &mut MainThread<'_>, frame: NodeRef, initial_insertion: InitialInsertion) {
+fn process_the_frame_attributes(
+    main_thread: &mut MayRunScript<'_>,
+    frame: NodeRef,
+    initial_insertion: InitialInsertion,
+) {
     // 1. Let url be the result of running the shared attribute processing steps for iframe and frame elements given
     //    element and initialInsertion.
     let url = shared_attribute_processing_steps(main_thread, frame, initial_insertion);

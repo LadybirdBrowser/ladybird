@@ -12,6 +12,7 @@ use liburl_rust::url::{BlobUrlEntry, UrlInput, UrlRef};
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_url_resolve_a_blob_url(url: &RustUrl) -> Option<BlobUrlEntry>;
 }
 

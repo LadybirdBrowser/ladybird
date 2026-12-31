@@ -56,7 +56,8 @@ use crate::html::parser::HtmlParser;
 use crate::html::script;
 use crate::html::window::fire_a_page_transition_event;
 use crate::html::window_hooks;
-use crate::stage::MainThread;
+use crate::stage::MayRunScript;
+use crate::stage::script_calls;
 
 /// The phases of the steps that spin the event loop.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -82,7 +83,7 @@ const DOM_CONTENT_LOADED: usize = ak::fly_string_raw!("DOMContentLoaded");
 /// The raw word of the interned string "readystatechange".
 const READY_STATE_CHANGE: usize = ak::fly_string_raw!("readystatechange");
 
-/// The operations C++ runs on the Document, see web_html_the_end_run().
+/// The operations C++ runs on the Document, see web_html_the_end_run(main_thread).
 /// NB: Laid out as C++'s TheEndOperation.
 #[repr(u8)]
 #[derive(Clone, Copy)]
@@ -97,7 +98,7 @@ enum Operation {
     InvokeWebDriverBiDiLoadComplete,
 }
 
-unsafe extern "C" {
+script_calls! {
     fn web_html_the_end_force_load_at_top(document: &NodeCell) -> bool;
     /// NB: Can run script.
     fn web_html_the_end_run(document: &NodeCell, operation: Operation);
@@ -175,9 +176,9 @@ unsafe impl Trace for EndStateField {
     }
 }
 
-fn run(document: &NodeCell, operation: Operation) {
+fn run(main_thread: &mut MayRunScript<'_>, document: &NodeCell, operation: Operation) {
     // SAFETY: The document is live.
-    unsafe { web_html_the_end_run(document, operation) }
+    unsafe { web_html_the_end_run(main_thread, document, operation) }
 }
 
 fn node_of(document: &NodeCell) -> NodeRef {
@@ -199,7 +200,7 @@ fn update_load_timing_info(document: NodeRef, update: impl FnOnce(&mut DocumentL
     core.set_load_timing_info(timing_info);
 }
 
-fn update_layout_if_container_is_rendered(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn update_layout_if_container_is_rendered(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     if let Some(container) = container_of_node_navigable(document) {
         let container = AbstractElement::of_element(container);
         if !update_style_for_element(main_thread, container, FfiStyleUpdateMode::StopAtDisplayNone) {
@@ -215,9 +216,12 @@ fn has_browsing_context(document: &NodeCell) -> bool {
 
 /// https://html.spec.whatwg.org/multipage/dom.html#update-the-current-document-readiness
 /// NB: Can run script.
-pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readiness: DocumentReadyState) {
-    // SAFETY: The document is live, and its readiness is only updated on the main thread.
-    let (mut main_thread, document_ref) = unsafe { main_thread_and_node(document) };
+pub(crate) fn update_the_current_document_readiness(
+    main_thread: &mut MayRunScript<'_>,
+    document: &NodeCell,
+    readiness: DocumentReadyState,
+) {
+    let document_ref = NodeRef::from_cell(document, main_thread);
 
     // 1. If document's current document readiness equals readinessValue, then return.
     if document_ref.document_core().readiness() == readiness {
@@ -235,7 +239,7 @@ pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readine
 
     // NB: The expect links of a document only block its rendering while it is loading, see link.rs. Whatever stops the
     //     parser before it pops its stack of open elements leaves them blocking otherwise.
-    crate::html::link::process_internal_resource_links(&mut main_thread, document_ref);
+    crate::html::link::process_internal_resource_links(main_thread, document_ref);
 
     readiness_changed(document_ref);
 
@@ -256,23 +260,23 @@ pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readine
     }
 
     // 4. Fire an event named readystatechange at document.
-    dispatch::fire_an_event(&mut main_thread, document_ref, READY_STATE_CHANGE, 0);
+    dispatch::fire_an_event(main_thread, document_ref, READY_STATE_CHANGE, 0);
 
     if readiness == DocumentReadyState::Complete {
-        run(document, Operation::ReportFinishedLoading);
+        run(main_thread, document, Operation::ReportFinishedLoading);
     }
 
     // NB: A readystatechange listener can have updated the readiness again, and this tells of the current one.
     if node_of(document).document_core().readiness() == DocumentReadyState::Interactive {
-        crate::svg::use_element::document_became_interactive(&mut main_thread, node_of(document));
+        crate::svg::use_element::document_became_interactive(main_thread, node_of(document));
     }
     if node_of(document).document_core().readiness() != DocumentReadyState::Complete {
         content_blocker::refresh_removals(node_of(document));
     }
-    run(document, Operation::NotifyOfReadiness);
-    content_blocker::apply_removals(&mut main_thread, node_of(document));
+    run(main_thread, document, Operation::NotifyOfReadiness);
+    content_blocker::apply_removals(main_thread, node_of(document));
     // AD-HOC: The content scripts of extensions that run once the document is interactive, or complete, run now.
-    run_content_scripts_whose_time_came(node_of(document));
+    run_content_scripts_whose_time_came(main_thread, node_of(document));
 }
 
 /// Discards the fetches the speculative HTML parser of the Document's parser started.
@@ -287,18 +291,18 @@ pub(crate) fn stop_sharing_responses(document: &NodeCell) {
 
 /// Run Job holds a document's service worker jobs until it has dispatched DOMContentLoaded, which a document whose parser
 /// was aborted never does.
-pub(crate) fn release_service_worker_jobs(document: &NodeCell) {
+pub(crate) fn release_service_worker_jobs(main_thread: &mut MayRunScript<'_>, document: &NodeCell) {
     if node_of(document)
         .document_core()
         .has_service_worker_jobs_waiting_for_dom_content_loaded()
     {
-        run(document, Operation::ReleaseServiceWorkerJobs);
+        run(main_thread, document, Operation::ReleaseServiceWorkerJobs);
     }
 }
 
 /// Fires load at each svg element in the shadow-including tree of `document`, each one after the svg elements inside
 /// it, until a listener replaces the document's parser, which changes its generation from `generation`.
-fn fire_load_event_at_svg_elements(document: &NodeCell, generation: u64) {
+fn fire_load_event_at_svg_elements(main_thread: &mut MayRunScript<'_>, document: &NodeCell, generation: u64) {
     // NB: A shadow root comes first among its host's children, and is followed by the host's own children.
     let first_child = |node: NodeRef| node.shadow_root().or_else(|| node.first_child());
     let shadow_root_host = |node: NodeRef| match node.is_shadow_root() {
@@ -344,7 +348,7 @@ fn fire_load_event_at_svg_elements(document: &NodeCell, generation: u64) {
                 {
                     continue;
                 }
-                dispatch::fire_an_event(&mut main_thread(), svg, ak::fly_string_raw!("load"), 0);
+                dispatch::fire_an_event(main_thread, svg, ak::fly_string_raw!("load"), 0);
             }
         });
     }
@@ -363,18 +367,18 @@ fn parser_was_replaced_or_aborted(document: &NodeCell, parser: Option<NonNull<Ht
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#restricting-scroll-on-load
-pub(crate) fn force_load_at_top(document: NodeRef) -> bool {
+pub(crate) fn force_load_at_top(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     // SAFETY: The document is live.
-    unsafe { web_html_the_end_force_load_at_top(document.cell()) }
+    unsafe { web_html_the_end_force_load_at_top(main_thread, document.cell()) }
 }
 
-fn scroll_to_the_pending_text_directive(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn scroll_to_the_pending_text_directive(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     let allow_text_directive_scroll = pending_text_directive_scroll_is_allowed(document);
     scroll_to_the_fragment(main_thread, document, allow_text_directive_scroll);
 }
 
 /// The element that is the indicated part of `document`, or none.
-fn indicated_element(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<NonNull<NodeCell>> {
+fn indicated_element(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> Option<NonNull<NodeCell>> {
     match determine_the_indicated_part(main_thread, document) {
         IndicatedPart::Element(element) => Some(NonNull::from(element.cell())),
         _ => None,
@@ -409,8 +413,8 @@ impl EndState {
     // NB: The steps hold a weak reference, as nothing visits the cells of a state that its document no longer has.
     fn steps_unless_replaced(
         self: &Rc<Self>,
-        steps: fn(&Rc<EndState>, &mut MainThread<'_>, NodeRef),
-    ) -> impl FnOnce(&mut MainThread<'_>, NodeRef) + use<> {
+        steps: fn(&Rc<EndState>, &mut MayRunScript<'_>, NodeRef),
+    ) -> impl FnOnce(&mut MayRunScript<'_>, NodeRef) + use<> {
         let expected_state = Rc::downgrade(self);
         move |main_thread, document| {
             if let Some(state) = document.document_core().parser_end_state().get()
@@ -431,20 +435,22 @@ impl EndState {
         // SAFETY: The document is live, and the steps run on the main thread.
         let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
         // NB: This performs a microtask checkpoint even if the document has another state by then.
-        let check_progress = self.steps_unless_replaced(|state, _, document| {
-            state.check_progress(document.cell());
+        let check_progress = self.steps_unless_replaced(|state, main_thread, document| {
+            state.check_progress(main_thread, document.cell());
             state.check_pending.set(false);
         });
         defer_steps_of_document(&mut main_thread, document, |main_thread, document| {
             // Perform a microtask checkpoint matching spin_until's pre-check semantics: pending microtasks (e.g. image
             // load-event delayer creation from update_the_image_data step 8) must be drained before checking parser
             // progress.
-            (microtask_hooks(main_thread).perform_a_checkpoint_outside_of_script)();
+            (microtask_hooks(main_thread)
+                .perform_a_checkpoint_outside_of_script
+                .get(main_thread))();
             check_progress(main_thread, document);
         });
     }
 
-    fn check_progress(self: &Rc<Self>, document: &NodeCell) {
+    fn check_progress(self: &Rc<Self>, main_thread: &mut MayRunScript<'_>, document: &NodeCell) {
         if self.is_cancelled() {
             return;
         }
@@ -455,15 +461,14 @@ impl EndState {
             return;
         }
 
-        // SAFETY: The document is live, and the steps run on the main thread.
-        let (mut main_thread, document_ref) = unsafe { main_thread_and_node(document) };
+        let document_ref = NodeRef::from_cell(document, main_thread);
 
         if let Some(target) = self.fragment_target_awaiting_style_sheets.get()
             && !script::has_a_style_sheet_that_is_blocking_scripts(document_ref)
         {
             self.fragment_target_awaiting_style_sheets.set(None);
-            if indicated_element(&mut main_thread, document_ref) == Some(target) {
-                scroll_to_the_fragment(&mut main_thread, document_ref, false);
+            if indicated_element(main_thread, document_ref) == Some(target) {
+                scroll_to_the_fragment(main_thread, document_ref, false);
                 if self.is_cancelled() {
                     return;
                 }
@@ -477,7 +482,7 @@ impl EndState {
                     // 1. Spin the event loop until the first script in the list of scripts that will execute when the
                     //    document has finished parsing has its "ready to be parser-executed" flag set and the parser's
                     //    Document has no style sheet that is blocking scripts.
-                    if !script::is_ready_to_be_parser_executed(&mut main_thread, first_script)
+                    if !script::is_ready_to_be_parser_executed(main_thread, first_script)
                         || script::has_a_style_sheet_that_is_blocking_scripts(document_ref)
                     {
                         return;
@@ -485,7 +490,7 @@ impl EndState {
 
                     // 2. Execute the first script in the list of scripts that will execute when the document has
                     //    finished parsing.
-                    script::execute_script(&mut main_thread, first_script);
+                    script::execute_script(main_thread, first_script);
 
                     // INTEROP: The script may have called document.open(), cancelling this parser's completion and
                     //          clearing its list of deferred scripts. Blink, WebKit, and Gecko detach or terminate the
@@ -499,7 +504,7 @@ impl EndState {
                     script::remove_first_script_to_execute_when_parsing_has_finished(document_ref);
                 }
 
-                self.advance_to_dom_content_loaded_phase(&mut main_thread, document_ref);
+                self.advance_to_dom_content_loaded_phase(main_thread, document_ref);
             }
             Phase::WaitingForDOMContentLoaded => {
                 // NB: The task queued by advance_to_dom_content_loaded_phase() advances the state once it has run.
@@ -507,7 +512,7 @@ impl EndState {
             Phase::WaitingForASAPScripts | Phase::WaitingForLoadEventDelay | Phase::Completed => {
                 if self.phase.get() == Phase::WaitingForASAPScripts {
                     // NB: The parser and the scripts that execute when parsing has finished are done.
-                    script::execute_scripts_waiting_for_parsing(&mut main_thread, document_ref);
+                    script::execute_scripts_waiting_for_parsing(main_thread, document_ref);
                     if self.is_cancelled() {
                         return;
                     }
@@ -522,7 +527,7 @@ impl EndState {
 
                     // AD-HOC: Update layout on entering this phase so the fetches that layout starts do not wait for
                     //         other delays.
-                    update_layout_if_container_is_rendered(&mut main_thread, document_ref);
+                    update_layout_if_container_is_rendered(main_thread, document_ref);
                 }
 
                 if self.phase.get() == Phase::WaitingForLoadEventDelay {
@@ -538,14 +543,14 @@ impl EndState {
         }
     }
 
-    fn advance_to_dom_content_loaded_phase(self: &Rc<Self>, main_thread: &mut MainThread<'_>, document: NodeRef) {
+    fn advance_to_dom_content_loaded_phase(self: &Rc<Self>, main_thread: &mut MayRunScript<'_>, document: NodeRef) {
         // AD-HOC: We need to scroll to the fragment on page load somewhere.
         // But a script that ran in step 5 above may have scrolled the page already,
         // so only do this if there is an actual fragment to avoid resetting the scroll position unexpectedly.
         // Spec bug: https://github.com/whatwg/html/issues/10914
         // https://wicg.github.io/scroll-to-text-fragment/#restricting-scroll-on-load
         // https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
-        if !force_load_at_top(document) {
+        if !force_load_at_top(main_thread, document) {
             if has_pending_text_directives(document) {
                 scroll_to_the_pending_text_directive(main_thread, document);
             } else if let Some(indicated_element) = indicated_element(main_thread, document) {
@@ -568,7 +573,7 @@ impl EndState {
     }
 
     // NB: The substeps of the task of step 6.
-    fn fire_dom_content_loaded(self: &Rc<Self>, main_thread: &mut MainThread<'_>, document: &NodeCell) {
+    fn fire_dom_content_loaded(self: &Rc<Self>, main_thread: &mut MayRunScript<'_>, document: &NodeCell) {
         if self.phase.get() != Phase::WaitingForDOMContentLoaded {
             return;
         }
@@ -580,7 +585,7 @@ impl EndState {
             timing_info.dom_content_loaded_event_start_time = now;
         });
 
-        run(document, Operation::LogDOMContentLoadedStatsEvent);
+        run(main_thread, document, Operation::LogDOMContentLoadedStatsEvent);
 
         // 2. Fire an event named DOMContentLoaded at the Document object, with its bubbles attribute initialized to
         //    true.
@@ -591,7 +596,7 @@ impl EndState {
         // AD-HOC: Retain unmatched directives through the rest of the loading lifecycle. A load handler or
         //         load-delaying resource can make additional searchable content available, and the load-completion
         //         pass below performs the final search.
-        if has_pending_text_directives(document_ref) && !force_load_at_top(document_ref) {
+        if has_pending_text_directives(document_ref) && !force_load_at_top(main_thread, document_ref) {
             scroll_to_the_pending_text_directive(main_thread, document_ref);
         }
 
@@ -600,10 +605,10 @@ impl EndState {
         update_load_timing_info(document_ref, |timing_info, now| {
             timing_info.dom_content_loaded_event_end_time = now;
         });
-        run(document, Operation::QueueIdleContentScripts);
+        run(main_thread, document, Operation::QueueIdleContentScripts);
 
         // NB: Run Job delays the service worker jobs that the document scheduled before this.
-        release_service_worker_jobs(document);
+        release_service_worker_jobs(main_thread, document);
 
         // 4. Enable the client message queue of the ServiceWorkerContainer object whose associated service worker
         //    client is the Document object's relevant settings object.
@@ -619,7 +624,7 @@ impl EndState {
         //    status is "pending", and url is the Document object's URL.
         // NB: The initial about:blank document of a navigable is not loaded by a navigation.
         if !has_loading_flag(document, DocumentLoadingFlag::IsInitialAboutBlank) {
-            run(document, Operation::InvokeWebDriverBiDiDOMContentLoaded);
+            run(main_thread, document, Operation::InvokeWebDriverBiDiDOMContentLoaded);
         }
 
         // NB: Only advance the state after this task has run, so that anything the DOMContentLoaded event handlers did
@@ -639,14 +644,16 @@ impl EndState {
         //    the following steps:
         // SAFETY: The document is live, and the steps run on the main thread.
         let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-        let steps = self.steps_unless_replaced(|state, _, document| state.complete_loading(document.cell()));
+        let steps = self.steps_unless_replaced(|state, main_thread, document| {
+            state.complete_loading(main_thread, document.cell());
+        });
         queue_a_global_task(&mut main_thread, document, TaskSource::DOMManipulation, steps);
 
         // NB: Step 11 (the Document is now ready for post-load tasks) runs inside the task queued above; see there.
     }
 
     // NB: The steps of the task of step 9.
-    fn complete_loading(self: &Rc<Self>, document: &NodeCell) {
+    fn complete_loading(self: &Rc<Self>, main_thread: &mut MayRunScript<'_>, document: &NodeCell) {
         if self.phase.get() != Phase::Completed {
             return;
         }
@@ -665,9 +672,7 @@ impl EndState {
         // AD-HOC: Update layout first so font loads selected by text shaping can delay the load event.
         // INTEROP: Gecko also flushes layout before firing the load event — so lazily-started font loads hold it back.
         if is_fully_active(node_of(document)) {
-            // SAFETY: The document is live, and the steps run on the main thread.
-            let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-            update_layout_if_container_is_rendered(&mut main_thread, document);
+            update_layout_if_container_is_rendered(main_thread, node_of(document));
         }
         if is_fully_active(node_of(document)) && anything_is_delaying_the_load_event(node_of(document)) {
             self.phase.set(Phase::WaitingForLoadEventDelay);
@@ -679,11 +684,11 @@ impl EndState {
         // NB: The caller keeps the state alive.
         node_of(document).document_core().parser_end_state().set(None);
 
-        self.finish_loading(document);
+        self.finish_loading(main_thread, document);
     }
 
     // NB: The steps of the task of step 9 that run while the load event is delayed.
-    fn finish_loading(&self, document: &NodeCell) {
+    fn finish_loading(&self, main_thread: &mut MayRunScript<'_>, document: &NodeCell) {
         let (parser, generation) = (self.parser, self.parser_generation);
 
         // Becoming ready reports this document's state to a container in another process, so delay the load event
@@ -700,7 +705,7 @@ impl EndState {
         set_ready_for_post_load_tasks(node_of(document), true);
 
         // 1. Update the current document readiness to "complete".
-        update_the_current_document_readiness(document, DocumentReadyState::Complete);
+        update_the_current_document_readiness(main_thread, document, DocumentReadyState::Complete);
 
         // INTEROP: Step 1 can run a readystatechange event handler which calls document.open(), so recheck after it
         //          returns.
@@ -727,9 +732,8 @@ impl EndState {
         //         layout otherwise wait for the next rendering update, and a load handler that
         //         changes style would fold its change into the document's very first style pass,
         //         where a transition it expects to start has no before-change style to start from.
-        // SAFETY: The document is live, and the steps run on the main thread.
-        let (mut main_thread, document_ref) = unsafe { main_thread_and_node(document) };
-        update_layout_if_container_is_rendered(&mut main_thread, document_ref);
+        let document_ref = NodeRef::from_cell(document, main_thread);
+        update_layout_if_container_is_rendered(main_thread, document_ref);
 
         // 3. Let window be the Document's relevant global object.
         // NB: C++ finds the window for each operation below that takes it.
@@ -739,7 +743,7 @@ impl EndState {
         //         when all resources in the document have been completely loaded."
         //         The HTML spec has no step for it, so fire it here, at each svg element the document has, the
         //         innermost first, right before the window's, whose timing starts after them.
-        fire_load_event_at_svg_elements(document, generation);
+        fire_load_event_at_svg_elements(main_thread, document, generation);
         if parser_generation(document) != generation {
             return;
         }
@@ -748,10 +752,10 @@ impl EndState {
         //    window.
         update_load_timing_info(document_ref, |timing_info, now| timing_info.load_event_start_time = now);
 
-        run(document, Operation::LogLoadStatsEvent);
+        run(main_thread, document, Operation::LogLoadStatsEvent);
 
         // 5. Fire an event named load at window, with legacy target override flag set.
-        dispatch::fire_an_event_at_the_window(&mut main_thread, document_ref, ak::fly_string_raw!("load"));
+        dispatch::fire_an_event_at_the_window(main_thread, document_ref, ak::fly_string_raw!("load"));
 
         // INTEROP: A load event handler can call document.open(), which associates a replacement parser after the old
         //          parser was detached above. Do not let this completion continue into the replacement document.
@@ -765,9 +769,9 @@ impl EndState {
         //         CSS scroll anchoring.
         // https://drafts.csswg.org/css-scroll-anchoring/
         if has_pending_text_directives(document_ref) {
-            let scrolling_blocked_in_new_document = force_load_at_top(document_ref);
+            let scrolling_blocked_in_new_document = force_load_at_top(main_thread, document_ref);
             if !scrolling_blocked_in_new_document {
-                scroll_to_the_pending_text_directive(&mut main_thread, document_ref);
+                scroll_to_the_pending_text_directive(main_thread, document_ref);
             }
 
             let text_fragment_was_found = has_text_fragment_ranges(document_ref);
@@ -775,7 +779,7 @@ impl EndState {
             // https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
             // 1. If pending text directives is not null, then:
             // 1. Set pending text directives to null.
-            clear_pending_text_directives(&mut main_thread, document_ref);
+            clear_pending_text_directives(main_thread, document_ref);
 
             if !scrolling_blocked_in_new_document
                 && (!text_fragment_was_found || !pending_text_directive_scroll_is_allowed(document_ref))
@@ -783,12 +787,12 @@ impl EndState {
                 // https://wicg.github.io/scroll-to-text-fragment/#scroll-on-navigation
                 // If a UA chooses not to scroll automatically, it must scroll a fallback element-id
                 // into view, if provided, regardless of whether a text fragment was matched.
-                scroll_to_the_fragment(&mut main_thread, document_ref, false);
+                scroll_to_the_fragment(main_thread, document_ref, false);
             }
         }
 
-        if !force_load_at_top(document_ref) {
-            scroll_to_the_element_fragment_again_if_nothing_scrolled_since(&mut main_thread, document_ref);
+        if !force_load_at_top(main_thread, document_ref) {
+            scroll_to_the_element_fragment_again_if_nothing_scrolled_since(main_thread, document_ref);
         }
 
         // 6. Invoke WebDriver BiDi load complete with the Document's browsing context, and a new WebDriver BiDi
@@ -796,7 +800,7 @@ impl EndState {
         //    status is "complete", and url is the Document object's URL.
         // NB: The initial about:blank document of a navigable is not loaded by a navigation.
         if !has_loading_flag(document, DocumentLoadingFlag::IsInitialAboutBlank) {
-            run(document, Operation::InvokeWebDriverBiDiLoadComplete);
+            run(main_thread, document, Operation::InvokeWebDriverBiDiLoadComplete);
         }
 
         // 7. Set the Document object's during-loading navigation ID for WebDriver BiDi to null.
@@ -818,7 +822,7 @@ impl EndState {
         let window = document_ref
             .relevant_window()
             .expect("a document with a browsing context has a Window");
-        fire_a_page_transition_event(&mut main_thread, window, ak::fly_string_raw!("pageshow"), false);
+        fire_a_page_transition_event(main_thread, window, ak::fly_string_raw!("pageshow"), false);
 
         // INTEROP: Step 11 can run a pageshow event handler which calls document.open(). As with the load event above,
         //          do not let this completion continue into the replacement document contents.
@@ -827,15 +831,15 @@ impl EndState {
         }
 
         // 12. Completely finish loading the Document.
-        completely_finish_loading(&mut main_thread, document_ref);
+        completely_finish_loading(main_thread, document_ref);
 
         // 13. Queue the navigation timing entry for the Document.
-        (window_hooks::hooks(&mut main_thread).queue_navigation_timing_entry)(document);
+        (window_hooks::hooks(main_thread).queue_navigation_timing_entry)(document);
 
         // 10. If the Document's print when loaded flag is set, then run the printing steps.
         // NB: This runs inside the task queued above, like step 11; see there.
         if has_loading_flag(document, DocumentLoadingFlag::PrintWhenLoaded) {
-            run_the_printing_steps(&mut main_thread, document_ref);
+            run_the_printing_steps(main_thread, document_ref);
         }
     }
 }
@@ -843,7 +847,12 @@ impl EndState {
 /// https://html.spec.whatwg.org/multipage/parsing.html#the-end
 /// NB: Runs for the parser that stopped parsing `document`, or for none if the user agent acts as if it had stopped
 ///     parsing it, with the generation of the Document's parser from when that happened.
-fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: u64) {
+fn the_end(
+    main_thread: &mut MayRunScript<'_>,
+    document: &NodeCell,
+    parser: Option<&HtmlParser>,
+    parser_generation: u64,
+) {
     // Once the user agent stops parsing the document, the user agent must run the following steps:
 
     // The entirety of "the end" should be a no-op for HTML fragment parsers. Fragment parsing does not complete its
@@ -862,7 +871,7 @@ fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: 
         // 8. Repeatedly pop the current node off the stack of open elements until it is empty.
         // NB: This still runs for fragments, so that the elements left open at the end of the input get the steps that
         //     run when they're popped, such as a media element's blocked-on-parser flag being unset.
-        parser.pop_all_open_elements();
+        parser.pop_all_open_elements(main_thread);
         return;
     }
 
@@ -893,7 +902,7 @@ fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: 
     discard_speculative_preloads(document);
 
     // 3. Update the current document readiness to "interactive".
-    update_the_current_document_readiness(document, DocumentReadyState::Interactive);
+    update_the_current_document_readiness(main_thread, document, DocumentReadyState::Interactive);
 
     // INTEROP: Step 3 can run a readystatechange event handler which calls document.open(), so recheck after it returns.
     if parser_was_replaced_or_aborted(document, document_parser, parser_generation) {
@@ -903,7 +912,7 @@ fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: 
     // 4. Pop all the nodes off the stack of open elements.
     // NB: The parser is still the Document's, which keeps it alive.
     if let Some(parser) = parser {
-        parser.pop_all_open_elements();
+        parser.pop_all_open_elements(main_thread);
     }
 
     // AD-HOC: Skip remaining steps when there's no browsing context.
@@ -911,7 +920,7 @@ fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: 
     // Note: This diverges from the spec, which expects more steps to follow.
     if !has_browsing_context(document) {
         // Parsed via DOMParser, no need to wait for load events.
-        update_the_current_document_readiness(document, DocumentReadyState::Complete);
+        update_the_current_document_readiness(main_thread, document, DocumentReadyState::Complete);
         return;
     }
 
@@ -933,13 +942,13 @@ fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: 
 }
 
 /// Runs "the end" for `document`, which `parser` stopped parsing.
-pub(crate) fn run_the_end(document: &NodeCell, parser: &HtmlParser) {
-    the_end(document, Some(parser), parser_generation(document));
+pub(crate) fn run_the_end(main_thread: &mut MayRunScript<'_>, document: &NodeCell, parser: &HtmlParser) {
+    the_end(main_thread, document, Some(parser), parser_generation(document));
 }
 
 /// Runs "the end" for `document`, which a parser that is no HTML parser stopped parsing.
-pub(crate) fn run_the_end_without_an_html_parser(document: &NodeCell) {
-    the_end(document, None, parser_generation(document));
+pub(crate) fn run_the_end_without_an_html_parser(main_thread: &mut MayRunScript<'_>, document: &NodeCell) {
+    the_end(main_thread, document, None, parser_generation(document));
 }
 
 /// Runs "the end" for `document`, which `parser` stopped parsing, or which the user agent acts as if it had stopped
@@ -953,7 +962,9 @@ pub unsafe extern "C" fn rust_html_the_end(document: &NodeCell, parser: Option<&
     if let Some(parser) = parser {
         assert!(parser.document() == node_of(document));
     }
-    the_end(document, parser, parser_generation);
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { may_run_script() };
+    the_end(&mut main_thread, document, parser, parser_generation);
 }
 
 /// Has `document` see whether its parser or "the end" of its parser can go on once the current task is done, now that
@@ -1001,18 +1012,17 @@ pub extern "C" fn rust_html_the_end_has_dispatched_dom_content_loaded(document: 
     })
 }
 
-pub(super) fn stop_loading_after_parsing(document: &NodeCell) {
+pub(super) fn stop_loading_after_parsing(main_thread: &mut MayRunScript<'_>, document: &NodeCell) {
     if let Some(state) = node_of(document).document_core().parser_end_state().get() {
-        abort(document);
-        release_service_worker_jobs(document);
-        state.finish_loading(document);
+        abort(main_thread, document);
+        release_service_worker_jobs(main_thread, document);
+        state.finish_loading(main_thread, document);
     }
 }
 
-pub(crate) fn abort(document: &NodeCell) {
+pub(crate) fn abort(main_thread: &mut MayRunScript<'_>, document: &NodeCell) {
     cancel(document);
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    script::discard_pending_parser_scripts(&mut main_thread, document);
+    script::discard_pending_parser_scripts(main_thread, node_of(document));
 }
 
 /// Cancels the parser end state of `document`, if it has one, which the Document then no longer has.

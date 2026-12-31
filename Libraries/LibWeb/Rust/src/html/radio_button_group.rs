@@ -51,6 +51,7 @@ use crate::html::text_control::INPUT_INDETERMINATE;
 use crate::html::text_control::INPUT_INDETERMINATE_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The radio button group an input element is registered with.
 #[derive(Trace)]
@@ -583,7 +584,7 @@ pub(crate) fn set_indeterminateness(main_thread: &mut MainThread<'_>, input: Nod
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#the-input-element:legacy-pre-activation-behavior
-pub(crate) fn legacy_pre_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn legacy_pre_activation_behavior(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let core = text_control_core(&input);
     core.set(
         INPUT_CHECKED_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR,
@@ -619,7 +620,7 @@ pub(crate) fn legacy_pre_activation_behavior(main_thread: &mut MainThread<'_>, i
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#the-input-element:legacy-canceled-activation-behavior
-pub(crate) fn legacy_canceled_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn legacy_canceled_activation_behavior(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     // 1. If the element's type attribute is in the Checkbox state, then set the element's checkedness and the
     //    element's indeterminateness back to the values they had before the legacy-pre-activation behavior was run.
     if type_state(input) == INPUT_TYPE_STATE_CHECKBOX {

@@ -14,6 +14,7 @@ use super::used_values::FfiCssPixelSize;
 use crate::css::scroll_state::{forget_snapped_areas, record_size_container_query_dependents};
 use crate::css::style::document_style::note_size_container_moved_in_stabilization_epoch;
 use crate::css::style::reaction_application::FfiStyleUpdateMode;
+use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::style_update::update_style_for_element;
 use crate::dom::abstract_element::AbstractElement;
@@ -32,12 +33,49 @@ use crate::html::navigable_container::{
 use crate::painting::paintable_geometry::content_navigable_rect_or_default;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
+use crate::stage::MainThreadToken;
+use crate::stage::MayRunScript;
 use crate::svg::svg_element::register_resource_box_referencing_element;
+
+/// The token that layout's messages are applied with.
+///
+/// A layout update can update style as it applies them. A tear down of the layout tree can't, as it also runs from
+/// finalizers. It leaves the style to the next update, and the viewports to the next layout, which commits them again.
+pub(crate) trait MessageToken<'host>: MainThreadToken<'host> {
+    /// Comes before a style input of `document` is recorded.
+    fn before_style_input(&mut self, document: NodeRef);
+    /// Gives `element` a style, which layout found to have none.
+    fn update_style_of_unstyled_element(&mut self, element: AbstractElement);
+    /// Gives the content navigable of `container` the size that the box of `container` has for it.
+    fn set_viewport_size_of_content_navigable(&mut self, container: NodeRef, size: FfiCssPixelSize);
+}
+
+impl<'host> MessageToken<'host> for MayRunScript<'host> {
+    fn before_style_input(&mut self, document: NodeRef) {
+        flush_deferred_style_change_event(self, document);
+    }
+
+    fn update_style_of_unstyled_element(&mut self, element: AbstractElement) {
+        update_style_for_element(self, element, FfiStyleUpdateMode::Normal);
+    }
+
+    fn set_viewport_size_of_content_navigable(&mut self, container: NodeRef, size: FfiCssPixelSize) {
+        set_viewport_size_of_content_navigable(self, container, size);
+    }
+}
+
+impl<'host> MessageToken<'host> for MainThread<'host> {
+    fn before_style_input(&mut self, _: NodeRef) {}
+
+    fn update_style_of_unstyled_element(&mut self, _: AbstractElement) {}
+
+    fn set_viewport_size_of_content_navigable(&mut self, _: NodeRef, _: FfiCssPixelSize) {}
+}
 
 /// Applies `messages` to `document` in the order layout produced them. The pass that produced them reads back what they
 /// change before it ends.
-pub(super) fn apply(
-    main_thread: &mut MainThread<'_>,
+pub(super) fn apply<'host, T: MessageToken<'host>>(
+    token: &mut T,
     document: NodeRef,
     host: &DocumentHost,
     read: &BegunRead,
@@ -52,15 +90,15 @@ pub(super) fn apply(
         //     container.
         let element_of = |style_node| node_for_style_node(document, style_node).filter(|node| node.is_element());
         if let Some(element) = element_of(message.style_node) {
-            apply_to_element(main_thread, host, read, element, message.kind, || {
+            apply_to_element(token, host, read, element, message.kind, || {
                 element_of(message.other_style_node)
             });
         }
     }
 }
 
-fn apply_to_element(
-    main_thread: &mut MainThread<'_>,
+fn apply_to_element<'host, T: MessageToken<'host>>(
+    token: &mut T,
     host: &DocumentHost,
     read: &BegunRead,
     element: NodeRef,
@@ -68,6 +106,7 @@ fn apply_to_element(
     other_element: impl FnOnce() -> Option<NodeRef>,
 ) {
     let document = element.document();
+    let main_thread = token.main_thread();
     match kind {
         CommitMessageKind::BackgroundGeometryChanged => unreachable!("the message is about the document"),
         CommitMessageKind::ContentSizeChangedForContainerQueries => {
@@ -77,14 +116,15 @@ fn apply_to_element(
                 && is_size_query_container(element)
                 && note_size_container_moved_in_stabilization_epoch(element, style_node)
             {
-                record_size_container_query_dependents(document, style_node);
+                token.before_style_input(document);
+                record_size_container_query_dependents(token.main_thread(), document, style_node);
             }
         }
         CommitMessageKind::NavigableContainerViewportCommitted => {
             if element.class_id().is_a(NodeClassId::NavigableContainer)
                 && let Some(size) = committed_viewport_size(host, read, element)
             {
-                set_viewport_size_of_content_navigable(main_thread, element, size);
+                token.set_viewport_size_of_content_navigable(element, size);
             }
         }
         CommitMessageKind::ListItemCounterValueRendered => did_render_list_item_counter_value(element),
@@ -108,9 +148,9 @@ fn apply_to_element(
             }
             let target = AbstractElement::of_element(element);
             if target.installed_style(main_thread).is_none() {
-                update_style_for_element(main_thread, target, FfiStyleUpdateMode::Normal);
+                token.update_style_of_unstyled_element(target);
             }
-            set_needs_layout_tree_update(main_thread, element, LayoutTreeUpdateReason::StyleChange);
+            set_needs_layout_tree_update(token.main_thread(), element, LayoutTreeUpdateReason::StyleChange);
         }
         CommitMessageKind::StyleDependsOnSizeContainerQuery => {
             set_style_depends_on_size_container_query(main_thread, element);

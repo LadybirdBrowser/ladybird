@@ -18,7 +18,7 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{CompositingAndBlendingOperator, FloatRect, IntSize, InterpolationColorSpace};
 
 use crate::css::style::style_update::update_style;
-use crate::dom::bindings::{OnMainThread, main_thread_and_node};
+use crate::dom::bindings::{OnMainThread, may_run_script_and_node};
 use crate::dom::node::NodeCell;
 use crate::layout::svg_formatting_context::FfiSvgNumberPercentage;
 use crate::painting::host::visual_context::{
@@ -38,7 +38,7 @@ pub fn build_canvas_filter(
     primitives_used: &mut usize,
     origin_clean: &mut bool,
 ) -> Option<(Option<Filter>, Vec<ImageFrameHandle>)> {
-    let (mut main_thread, canvas) = main_thread_and_node(cx, canvas);
+    let (mut main_thread, canvas) = may_run_script_and_node(cx, canvas);
     update_style(&mut main_thread, canvas.document());
     let size_in_pixels = (size.width, size.height);
     let published = resolve_canvas_filter_reference(

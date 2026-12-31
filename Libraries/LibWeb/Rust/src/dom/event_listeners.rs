@@ -57,6 +57,7 @@ use crate::html::navigable::LocalNavigableRef;
 use crate::html::navigable_container::node_navigable;
 use crate::html::window::WindowCore;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The offset of the JavaScript object in a WebIDL::CallbackType, which the bindings check against the cell that they
 /// allocate.
@@ -410,6 +411,7 @@ pub(super) fn default_passive_value_of_type(event_type: usize, event_target: Eve
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_page_keyboard_scroll_event_path_changed(document: RawNodeRef, target: RawEventTargetRef);
     fn web_page_invalidate_compositor_wheel_event_listener_state(document: RawNodeRef);
     fn web_page_update_needs_beforeunload_check(document: RawNodeRef);
@@ -441,6 +443,15 @@ fn invalidate_compositor_wheel_event_listener_state(
     hooks::request_frame_for_pending_repaint(main_thread, document);
 }
 
+/// The node document of `target`, a node, or the associated document of a window.
+fn document_of_event_target(target: EventTargetRef) -> Option<NodeRef> {
+    if target.is_window() {
+        WindowCore::of_event_target(&target).associated_document()
+    } else {
+        target.as_node().map(NodeRef::document)
+    }
+}
+
 /// Runs no script.
 pub(super) fn event_listener_list_changed(
     main_thread: &mut MainThread<'_>,
@@ -454,12 +465,7 @@ pub(super) fn event_listener_list_changed(
     }
     let node = target.as_node();
     let is_window = target.is_window();
-    let document = if is_window {
-        WindowCore::of_event_target(&target).associated_document()
-    } else {
-        node.map(NodeRef::document)
-    };
-    let Some(document) = document else {
+    let Some(document) = document_of_event_target(target) else {
         return;
     };
     let fields = listener.fields();
@@ -485,7 +491,6 @@ pub(super) fn event_listener_list_changed(
         | fly_string_raw!("webkitAnimationStart")
             if added =>
         {
-            prepare_to_observe_css_animation_events(document);
             request_rendering_update(document);
         }
         fly_string_raw!("beforeunload") if is_window => {
@@ -662,7 +667,7 @@ pub(super) fn with_cloned_listeners(
 /// Appends `listener`, which `target`'s event listener list has no match for, and runs the steps that follow.
 /// https://dom.spec.whatwg.org/#add-an-event-listener
 pub(super) fn append_event_listener(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     target: EventTargetRef,
     listener: EventListenerRef,
 ) {
@@ -681,6 +686,21 @@ pub(super) fn append_event_listener(
         false => core.set_listener_types(core.capture_listener_types(), core.bubble_listener_types() | bit),
     }
     event_listener_list_changed(main_thread, target, listener, true);
+
+    if matches!(
+        type_raw,
+        fly_string_raw!("animationcancel")
+            | fly_string_raw!("animationend")
+            | fly_string_raw!("animationiteration")
+            | fly_string_raw!("animationstart")
+            | fly_string_raw!("webkitAnimationEnd")
+            | fly_string_raw!("webkitAnimationIteration")
+            | fly_string_raw!("webkitAnimationStart")
+    ) && RustEventTargetCore::of_event_target(&target).is_none()
+        && let Some(document) = document_of_event_target(target)
+    {
+        prepare_to_observe_css_animation_events(main_thread, document);
+    }
 }
 
 /// https://dom.spec.whatwg.org/#remove-all-event-listeners

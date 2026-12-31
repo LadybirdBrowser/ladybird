@@ -57,6 +57,7 @@ use crate::layout::layout_changes::render_state_relayout_element_after_style_cha
 use crate::layout::node_style::{apply_animated_style_to_box, box_of, schedule_accumulated_visual_context_update};
 use crate::render_state::{BegunRead, DocumentHost, RenderWait};
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::svg::svg_element;
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -123,6 +124,7 @@ pub(super) struct StyleReactionCounts {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn web_css_set_needs_to_record_display_list(document: RawNodeRef, invalidate: DisplayListInvalidation);
 }
 
@@ -290,7 +292,7 @@ impl Application<'_> {
 
     pub(crate) fn sample_transition_step(
         self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         target: AbstractElement,
         before_change: Option<Arc<Record>>,
     ) {
@@ -368,7 +370,7 @@ impl Application<'_> {
     /// answers that input, and the host runs a style update first.
     fn demand(
         self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         node: StyleNodeID,
         invalidation: &mut StyleInvalidation,
     ) -> Result<bool, PendingDemandInput> {
@@ -394,7 +396,7 @@ struct StyleSwapsInOrder<'a> {
 
 impl StyleSwapsInOrder<'_> {
     /// Swaps in the styles up to the swap `end`, each element's at once.
-    fn swap_in_until(&mut self, main_thread: &mut MainThread<'_>, end: usize, mut first_element: Option<NodeRef>) {
+    fn swap_in_until(&mut self, main_thread: &mut MayRunScript<'_>, end: usize, mut first_element: Option<NodeRef>) {
         let swaps = &self.installation.swaps[..end];
         while let Some(swap) = swaps.get(self.next_swap) {
             let style_node = swap.style_node;
@@ -480,7 +482,7 @@ impl Application<'_> {
     /// which they name too, and whose swaps come after them. What the moves damage is merged into `invalidation`.
     fn install_styles(
         self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         installation: &StyleInstallation,
         invalidation: &mut StyleInvalidation,
     ) {
@@ -504,7 +506,11 @@ impl Application<'_> {
     /// This writes style attributes and can create elements, which are the input of the next style update. So it waits
     /// until the whole installation is in: The starting style of an element installed later is read with none of that
     /// pending.
-    fn update_shadow_trees_of_form_controls(self, main_thread: &mut MainThread<'_>, installation: &StyleInstallation) {
+    fn update_shadow_trees_of_form_controls(
+        self,
+        main_thread: &mut MayRunScript<'_>,
+        installation: &StyleInstallation,
+    ) {
         for effects in &installation.effects {
             if !effects.effects.intersects(MainEffects::FORM_CONTROL) {
                 continue;
@@ -527,7 +533,7 @@ impl Application<'_> {
 
     fn swap_in_styles_and_perform_effects(
         self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         installation: &StyleInstallation,
         invalidation: &mut StyleInvalidation,
     ) {
@@ -782,7 +788,7 @@ impl Application<'_> {
 /// reactions, closed over the elements they inherit through, and the consequences produced while applying them become
 /// the next transaction.
 pub(super) fn update_style(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     read: &BegunRead,
     drains_flown_transaction: bool,
@@ -966,7 +972,7 @@ impl Application<'_> {
     /// rootmost element on the chain that has to compute its style back down to the element.
     fn update_style_for_inheritance_chain(
         self,
-        main_thread: &mut MainThread<'_>,
+        main_thread: &mut MayRunScript<'_>,
         first: ChainElement,
         mode: FfiStyleUpdateMode,
         embedding_document_layout_was_stale: bool,
@@ -1064,7 +1070,7 @@ pub(super) fn read_settled_inheritance_chain(
 /// the next transaction has yet to take. Answers what the update damages of the document as well, packed as
 /// `FfiStyleInvalidationField` names it.
 pub(super) fn update_style_for_inheritance_chain(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     read: &BegunRead,
     first: ChainElement,

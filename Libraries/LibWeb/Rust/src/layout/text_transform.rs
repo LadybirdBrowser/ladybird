@@ -82,6 +82,7 @@ impl TransformedText {
 
 // This sink lends Rust-owned buffers to the Unicode library for one synchronous
 // transform. The library does not know about layout nodes, styles, or the arena.
+/// Only a ScriptHook can run script, or update style or layout.
 #[repr(C)]
 struct UnicodeTextMappingOutput {
     context: *mut c_void,
@@ -90,6 +91,7 @@ struct UnicodeTextMappingOutput {
 }
 
 unsafe extern "C" {
+    // None of these runs script, or updates style or layout.
     fn unicode_apply_case_mapping(
         text: *const u16,
         length: usize,

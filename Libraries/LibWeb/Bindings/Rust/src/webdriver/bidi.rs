@@ -2457,7 +2457,9 @@ impl Command<'_> {
                     };
                     // SAFETY: The context node is live, and its tree keeps the nodes of the outcome alive while they
                     //         are pushed to the marked list.
-                    let nodes = match unsafe { expression.evaluate(context_node.cell(), ORDERED_NODE_SNAPSHOT_TYPE) } {
+                    let nodes = match unsafe {
+                        expression.evaluate(on_main_thread(self.vm), context_node.cell(), ORDERED_NODE_SNAPSHOT_TYPE)
+                    } {
                         Ok(Outcome::Nodes { nodes, .. }) => nodes,
                         Ok(_) => unreachable!("a node result type selects nodes"),
                         Err(EvaluateError::NotANodeSet) => {

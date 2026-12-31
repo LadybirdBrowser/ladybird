@@ -26,6 +26,7 @@ use crate::layout::svg_formatting_context::{
 };
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 use crate::svg::attribute_parser::parse_svg_number_percentage;
 use crate::svg::paint_servers::referenced_id;
 use crate::svg::path_parser::parse_utf16_path;
@@ -226,7 +227,7 @@ pub(crate) fn write_text_facts(
 
 /// The attribute change steps of an SVG text content element.
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,

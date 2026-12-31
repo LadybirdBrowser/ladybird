@@ -1,0 +1,2 @@
+moveBefore() threw HierarchyRequestError
+Node and its parent agree on isConnected: true

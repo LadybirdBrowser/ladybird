@@ -25,6 +25,7 @@ use crate::html::accessibility_data::{
 use crate::html::accessibility_tree::{self, KeptDataUse, accessible_text, build_tree_change, node_data_of_tree};
 use crate::html::accessible_name::TextSources;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// The accessibility tree as change_tracking_mismatches() last left it, built up from changes alone.
 #[derive(Default)]
@@ -34,7 +35,7 @@ pub(crate) struct TrackedTree {
     last_change_size: String,
 }
 
-fn update_layout(main_thread: &mut MainThread<'_>, document: NodeRef) {
+fn update_layout(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
     document::update_layout(main_thread, document, UpdateLayoutReason::InspectAccessibilityTree);
 }
 
@@ -47,13 +48,13 @@ fn role_of(node: &NodeData) -> &'static str {
 }
 
 /// The accessibility tree of `document`, as JSON.
-pub(crate) fn dump_tree(main_thread: &mut MainThread<'_>, document: NodeRef) -> Utf16String {
+pub(crate) fn dump_tree(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> Utf16String {
     update_layout(main_thread, document);
     accessibility_tree::tree_as_json(main_thread, document)
 }
 
 /// The position where each character of `node` starts, as the node data reports it.
-pub(crate) fn character_offsets(main_thread: &mut MainThread<'_>, node: NodeRef) -> String {
+pub(crate) fn character_offsets(main_thread: &mut MayRunScript<'_>, node: NodeRef) -> String {
     let document = node.document();
     update_layout(main_thread, document);
     let id = unique_id(main_thread, node);
@@ -85,7 +86,7 @@ fn quoted(string: &Utf16String) -> String {
 /// The node data of `root` and its subtree, in a form that stays the same from run to run: node IDs become labels in
 /// tree order (n0 is `root`), a reference to a node outside the subtree prints as "outside", and only the fields that
 /// differ from their defaults print. So a test can compare the data the UI process receives before and after a change.
-pub(crate) fn dump_node_data(main_thread: &mut MainThread<'_>, root: NodeRef) -> String {
+pub(crate) fn dump_node_data(main_thread: &mut MayRunScript<'_>, root: NodeRef) -> String {
     let document = root.document();
     update_layout(main_thread, document);
     let mut nodes = node_data_of_tree(main_thread, document, KeptDataUse::WhileConsumed);
@@ -309,7 +310,7 @@ fn sorted_lines(mut lines: Vec<String>) -> String {
 }
 
 /// Each name or description that `document` keeps that differs from what computing it again gives.
-pub(crate) fn kept_text_mismatches(main_thread: &mut MainThread<'_>, document: NodeRef) -> String {
+pub(crate) fn kept_text_mismatches(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> String {
     update_layout(main_thread, document);
     let Some(accessibility) = document.document_core().accessibility().get() else {
         return String::new();
@@ -347,7 +348,7 @@ fn local_name(main_thread: &MainThread<'_>, element: NodeRef) -> String {
 }
 
 /// Each node whose kept data differs from what computing it again gives.
-pub(crate) fn kept_record_mismatches(main_thread: &mut MainThread<'_>, document: NodeRef) -> String {
+pub(crate) fn kept_record_mismatches(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> String {
     update_layout(main_thread, document);
     let Some(accessibility) = document.document_core().accessibility().get() else {
         return String::new();
@@ -378,7 +379,7 @@ pub(crate) fn kept_record_mismatches(main_thread: &mut MainThread<'_>, document:
 }
 
 /// Each text node whose kept geometry differs from what computing it again gives.
-pub(crate) fn kept_geometry_mismatches(main_thread: &mut MainThread<'_>, document: NodeRef) -> String {
+pub(crate) fn kept_geometry_mismatches(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> String {
     update_layout(main_thread, document);
     if document.document_core().accessibility().get().is_none() {
         return String::new();
@@ -406,7 +407,7 @@ pub(crate) fn kept_geometry_mismatches(main_thread: &mut MainThread<'_>, documen
 
 /// Applies what changed in the accessibility tree since the last call to the tree as it stood then, as the UI process
 /// does with what WebContent sends it, and answers where the result differs from the whole tree built again.
-pub(crate) fn change_tracking_mismatches(main_thread: &mut MainThread<'_>, document: NodeRef) -> String {
+pub(crate) fn change_tracking_mismatches(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> String {
     update_layout(main_thread, document);
     let mut tracked = document
         .document_core()

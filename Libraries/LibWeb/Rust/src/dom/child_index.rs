@@ -205,6 +205,7 @@ mod tests {
     use super::super::test_tree;
     use super::*;
     use crate::stage::MainThread;
+    use crate::stage::MayRunScript;
 
     fn element(main_thread: &MainThread<'_>, local_name: &str) -> NodeRef {
         NodeRef::from(
@@ -227,7 +228,7 @@ mod tests {
 
     #[test]
     fn elements_are_counted_among_their_element_siblings() {
-        let mut main_thread = MainThread::for_test();
+        let mut main_thread = MayRunScript::for_test();
         let parent = element(&main_thread, "div");
         let children = [
             element(&main_thread, "p"),
@@ -236,7 +237,7 @@ mod tests {
             element(&main_thread, "p"),
         ];
         for child in children {
-            insert_child(&mut main_thread, parent, child, None);
+            main_thread.change_tree(|tree| insert_child(tree, parent, child, None));
         }
         assert_eq!(
             indices(&main_thread, parent, ChildIndexAmong::Siblings),
@@ -253,31 +254,31 @@ mod tests {
 
     #[test]
     fn indices_follow_insertions_and_removals() {
-        let mut main_thread = MainThread::for_test();
+        let mut main_thread = MayRunScript::for_test();
         let parent = element(&main_thread, "ul");
         let [a, b, c, d] = core::array::from_fn(|_| element(&main_thread, "li"));
-        insert_child(&mut main_thread, parent, a, None);
-        insert_child(&mut main_thread, parent, c, None);
+        main_thread.change_tree(|tree| insert_child(tree, parent, a, None));
+        main_thread.change_tree(|tree| insert_child(tree, parent, c, None));
         assert_eq!(
             indices(&main_thread, parent, ChildIndexAmong::Siblings),
             [(1, 2), (2, 1)]
         );
 
-        insert_child(&mut main_thread, parent, b, Some(c));
-        insert_child(&mut main_thread, parent, d, None);
+        main_thread.change_tree(|tree| insert_child(tree, parent, b, Some(c)));
+        main_thread.change_tree(|tree| insert_child(tree, parent, d, None));
         assert_eq!(
             indices(&main_thread, parent, ChildIndexAmong::Siblings),
             [(1, 4), (2, 3), (3, 2), (4, 1)]
         );
 
-        remove_child(&mut main_thread, parent, a);
+        main_thread.change_tree(|tree| remove_child(tree, parent, a));
         assert_eq!(
             indices(&main_thread, parent, ChildIndexAmong::SiblingsOfType),
             [(1, 3), (2, 2), (3, 1)]
         );
 
         // NB: The removed element counts among the siblings of its next parent, not with what it remembered.
-        insert_child(&mut main_thread, parent, a, None);
+        main_thread.change_tree(|tree| insert_child(tree, parent, a, None));
         assert_eq!(
             indices(&main_thread, parent, ChildIndexAmong::Siblings),
             [(1, 4), (2, 3), (3, 2), (4, 1)]
@@ -286,14 +287,14 @@ mod tests {
 
     #[test]
     fn indices_are_forgotten_when_the_generations_start_over() {
-        let mut main_thread = MainThread::for_test();
+        let mut main_thread = MayRunScript::for_test();
         let parent = element(&main_thread, "div");
         let [a, b] = core::array::from_fn(|_| element(&main_thread, "div"));
-        insert_child(&mut main_thread, parent, b, None);
+        main_thread.change_tree(|tree| insert_child(tree, parent, b, None));
         assert_eq!(indices(&main_thread, parent, ChildIndexAmong::Siblings), [(1, 1)]);
 
         parent.core().child_index_generation().skip_to_last_for_test();
-        insert_child(&mut main_thread, parent, a, Some(b));
+        main_thread.change_tree(|tree| insert_child(tree, parent, a, Some(b)));
         assert_eq!(
             indices(&main_thread, parent, ChildIndexAmong::Siblings),
             [(1, 2), (2, 1)]

@@ -15,6 +15,7 @@
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
+use libweb_rust::dom::bindings::ScriptHook;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::NAMES;
@@ -772,9 +773,9 @@ pub(crate) const HOOKS: engine::CustomElementHooks = engine::CustomElementHooks 
             .map(CallbackFunction::handle)
     },
     definition_observes_attribute,
-    upgrade_an_element_and_report,
+    upgrade_an_element_and_report: ScriptHook::new(upgrade_an_element_and_report),
     construct_autonomous_custom_element_and_report,
-    invoke_callback_reaction,
+    invoke_callback_reaction: ScriptHook::new(invoke_callback_reaction),
 };
 
 /// See [`engine::CustomElementHooks::append_scoped_document`].

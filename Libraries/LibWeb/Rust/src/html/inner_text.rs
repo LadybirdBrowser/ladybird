@@ -41,9 +41,10 @@ use crate::painting::paint_read::{GeometryRead, PaintRead, PaintRow, PaintSource
 use crate::painting::style_queries::display;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// Appends `node`, a new node, to `fragment`, a new DocumentFragment node.
-fn append_to_fragment(main_thread: &mut MainThread<'_>, node: NodeRef, fragment: NodeRef) {
+fn append_to_fragment(main_thread: &mut MayRunScript<'_>, node: NodeRef, fragment: NodeRef) {
     let validity = pre_insert(main_thread, node, fragment, None, &[node]);
     debug_assert!(
         validity == PreInsertValidity::Valid,
@@ -52,7 +53,11 @@ fn append_to_fragment(main_thread: &mut MainThread<'_>, node: NodeRef, fragment:
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#rendered-text-fragment
-fn rendered_text_fragment(main_thread: &mut MainThread<'_>, input: Utf16StringUnits<'_>, document: NodeRef) -> NodeRef {
+fn rendered_text_fragment(
+    main_thread: &mut MayRunScript<'_>,
+    input: Utf16StringUnits<'_>,
+    document: NodeRef,
+) -> NodeRef {
     match input {
         Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
             rendered_text_fragment_of(main_thread, units, document, ak::Utf16String::from_latin1)
@@ -66,7 +71,7 @@ fn rendered_text_fragment(main_thread: &mut MainThread<'_>, input: Utf16StringUn
 /// The rendered text fragment for `input`, whose code units are of type T, which `string_of` makes a string of.
 /// https://html.spec.whatwg.org/multipage/dom.html#rendered-text-fragment
 fn rendered_text_fragment_of<T: Copy + Into<u16>>(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     input: &[T],
     document: NodeRef,
     string_of: fn(&[T]) -> ak::Utf16String,
@@ -122,7 +127,7 @@ fn rendered_text_fragment_of<T: Copy + Into<u16>>(
 
 /// https://html.spec.whatwg.org/multipage/dom.html#set-the-inner-text-steps
 pub(crate) fn set_the_inner_text_steps(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     element: NodeRef,
     value: Utf16StringUnits<'_>,
 ) {
@@ -137,7 +142,7 @@ pub(crate) fn set_the_inner_text_steps(
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#merge-with-the-next-text-node
-fn merge_with_the_next_text_node(main_thread: &mut MainThread<'_>, node: NodeRef) {
+fn merge_with_the_next_text_node(main_thread: &mut MayRunScript<'_>, node: NodeRef) {
     // 1. Let next be node's next sibling.
     let next = node.next_sibling();
 
@@ -168,7 +173,7 @@ pub enum OuterTextException {
 
 /// https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute:dom-outertext-2
 pub(crate) fn set_outer_text(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     this: NodeRef,
     value: Utf16StringUnits<'_>,
 ) -> Result<(), OuterTextException> {
@@ -806,12 +811,12 @@ fn finish_rendered_text_collection_steps(
 
 /// https://html.spec.whatwg.org/multipage/dom.html#get-the-text-steps
 pub fn get_the_text_steps(cx: impl OnMainThread, element: &NodeCell) -> ak::Utf16String {
-    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    let (mut main_thread, element) = crate::dom::bindings::may_run_script_and_node(cx, element);
     get_the_text_steps_of(&mut main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#get-the-text-steps
-fn get_the_text_steps_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> ak::Utf16String {
+fn get_the_text_steps_of(main_thread: &mut MayRunScript<'_>, element: NodeRef) -> ak::Utf16String {
     // 1. If element is not being rendered or if the user agent is a non-CSS user agent, then return element's
     //    descendant text content.
     let document = element.document();
@@ -904,6 +909,6 @@ fn get_the_text_steps_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
 /// Returns the raw word of the text that the get the text steps give for `element`, owned.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_get_the_text_steps(element: EntryNode<'_>) -> usize {
-    let (mut main_thread, element) = element.enter();
+    let (mut main_thread, element) = element.enter_to_run_script();
     get_the_text_steps_of(&mut main_thread, element).into_raw()
 }

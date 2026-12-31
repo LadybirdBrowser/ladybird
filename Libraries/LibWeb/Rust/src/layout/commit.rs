@@ -100,9 +100,9 @@ impl CommitNotifications {
 
     /// Tells the host of a viewport reset and the commit's messages, which it answers synchronously, while no mutable arena
     /// borrow is active.
-    pub(crate) fn notify_host(
+    pub(crate) fn notify_host<'host, T: super::commit_messages::MessageToken<'host>>(
         self,
-        main_thread: &mut crate::stage::MainThread,
+        token: &mut T,
         document: crate::dom::node_ref::NodeRef,
         document_host: &crate::render_state::DocumentHost,
         read: &crate::render_state::BegunRead,
@@ -110,7 +110,7 @@ impl CommitNotifications {
         if self.viewport_recommitted {
             crate::painting::ffi::viewport_row_was_reset(document_host);
         }
-        super::commit_messages::apply(main_thread, document, document_host, read, &self.messages);
+        super::commit_messages::apply(token, document, document_host, read, &self.messages);
     }
 }
 

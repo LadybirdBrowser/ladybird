@@ -46,6 +46,7 @@ use crate::editing::insertion::{
 use crate::html::body::body_element;
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
+use crate::stage::MayRunScript;
 
 /// A command of the editing specification that execCommand() and the queryCommand*() methods support.
 #[repr(u8)]
@@ -235,7 +236,7 @@ fn default_paragraph_separator_action(document: NodeRef, value: Utf16StringUnits
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-formatblock-command
-fn format_block_action(main_thread: &mut MainThread<'_>, document: NodeRef, value: Utf16StringUnits<'_>) -> bool {
+fn format_block_action(main_thread: &mut MayRunScript<'_>, document: NodeRef, value: Utf16StringUnits<'_>) -> bool {
     // 1. If value begins with a "<" character and ends with a ">" character, remove the first and last characters from
     //    it.
     let mut range = 0..value.len();
@@ -394,7 +395,7 @@ fn format_block_action(main_thread: &mut MainThread<'_>, document: NodeRef, valu
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-formatblock-command
-fn format_block_indeterminate(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+fn format_block_indeterminate(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     // 1. If the active range is null, return the empty string.
     // AD-HOC: We're returning false instead. See https://github.com/w3c/editing/issues/474
     // 2. Block-extend the active range, and let new range be the result.
@@ -439,7 +440,7 @@ fn format_block_indeterminate(main_thread: &mut MainThread<'_>, document: NodeRe
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-formatblock-command
-fn format_block_value(main_thread: &mut MainThread<'_>, document: NodeRef) -> ak::Utf16String {
+fn format_block_value(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> ak::Utf16String {
     // 1. If the active range is null, return the empty string.
     // 2. Block-extend the active range, and let new range be the result.
     // 3. Let node be the first visible editable node that is contained in new range and has no children. If there is no
@@ -471,7 +472,7 @@ fn format_block_value(main_thread: &mut MainThread<'_>, document: NodeRef) -> ak
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-selectall-command
-fn select_all_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+fn select_all_action(main_thread: &mut MayRunScript<'_>, document: NodeRef) -> bool {
     // NOTE: The spec mentions "This is totally broken". So fair warning :^)
 
     // INTEROP: When the selection is inside an editing host, Chromium selects that host's contents rather than the
@@ -503,7 +504,7 @@ fn select_all_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> boo
 
 /// https://w3c.github.io/editing/docs/execCommand/#take-the-action
 pub(super) fn take_the_action(
-    main_thread: &mut MainThread<'_>,
+    main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     command: EditingCommand,
     value: &ak::Utf16String,
@@ -585,7 +586,7 @@ pub(super) fn take_the_action(
 
 /// Whether `command` is indeterminate. A command without indeterminacy is not.
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandindeterm()
-pub(super) fn is_indeterminate(main_thread: &mut MainThread<'_>, document: NodeRef, command: EditingCommand) -> bool {
+pub(super) fn is_indeterminate(main_thread: &mut MayRunScript<'_>, document: NodeRef, command: EditingCommand) -> bool {
     if let Some(command) = command.inline_formatting_command() {
         return query_command_indeterm(main_thread, document, command);
     }
@@ -612,7 +613,7 @@ pub(super) fn is_indeterminate(main_thread: &mut MainThread<'_>, document: NodeR
 
 /// The state of `command`. A command without a state has none that is true.
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandstate()
-pub(super) fn state(main_thread: &mut MainThread<'_>, document: NodeRef, command: EditingCommand) -> bool {
+pub(super) fn state(main_thread: &mut MayRunScript<'_>, document: NodeRef, command: EditingCommand) -> bool {
     if let Some(command) = command.inline_formatting_command() {
         return query_command_state(main_thread, document, command);
     }
@@ -635,7 +636,7 @@ pub(super) fn state(main_thread: &mut MainThread<'_>, document: NodeRef, command
 
 /// The value of `command`. A command without a value has the empty string.
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandvalue()
-pub(super) fn value(main_thread: &mut MainThread<'_>, document: NodeRef, command: EditingCommand) -> ak::Utf16String {
+pub(super) fn value(main_thread: &mut MayRunScript<'_>, document: NodeRef, command: EditingCommand) -> ak::Utf16String {
     if let Some(command) = command.inline_formatting_command() {
         return query_command_value(main_thread, document, command);
     }
