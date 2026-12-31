@@ -1701,9 +1701,13 @@ impl<'pass> NodeFacts<'pass> {
     }
 
     /// A text entry input that lays out its text control content as an ordinary box: one without its native
-    /// appearance, or one sized to its content with `field-sizing: content`.
+    /// appearance, one sized to its content with `field-sizing: content`, or a date or time input.
     pub(crate) fn lays_out_text_input_content_as_ordinary_box(&self) -> bool {
-        self.is_html_input_element() && self.replaced_content().text_entry_content_is_ordinary_box
+        if !self.is_html_input_element() {
+            return false;
+        }
+        let content = self.replaced_content();
+        content.text_entry_content_is_ordinary_box || content.is_sized_by_its_fields
     }
 
     /// A text entry input, with or without its native appearance.
