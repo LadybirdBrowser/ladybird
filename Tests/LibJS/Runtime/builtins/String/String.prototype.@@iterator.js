@@ -140,3 +140,21 @@ test("collect every Latin-1 character in fresh arrays", () => {
     expect(points.join("")).toBe(input);
     expect(units.join("")).toBe(input);
 });
+
+test("spread a string after existing elements", () => {
+    const input = "aé月😃\udc00".repeat(256);
+    const values = [42, ...input, "tail", ..."é\ud800", ...""];
+    gc();
+    expect(values.length).toBe(1284);
+    expect(values[0]).toBe(42);
+    expect(values.slice(1, -3).join("")).toBe(input);
+    expect(values.slice(-3)).toEqual(["tail", "é", "\ud800"]);
+
+    const withHole = [0, , ..."😃abc"];
+    expect(1 in withHole).toBeFalse();
+    expect(withHole.slice(2)).toEqual(["😃", "a", "b", "c"]);
+    const onlyHoles = [, , ..."ñ"];
+    expect(0 in onlyHoles).toBeFalse();
+    expect(1 in onlyHoles).toBeFalse();
+    expect(onlyHoles[2]).toBe("ñ");
+});
