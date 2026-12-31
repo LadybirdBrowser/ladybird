@@ -63,31 +63,6 @@ static constexpr auto FIRST_START_KEY = "firstStart"sv;
 static constexpr auto LAST_CHECK_KEY = "lastCheck"sv;
 static constexpr auto SKIPPED_VERSION_KEY = "skippedVersion"sv;
 
-#    if defined(AK_OS_WINDOWS)
-// GetVersionEx reports an older version of Windows to an application that does not declare in its manifest that it
-// supports the newer one. RtlGetVersion always reports the version that runs.
-static Optional<String> current_windows_version()
-{
-    using RtlGetVersionFunction = NTSTATUS(WINAPI*)(PRTL_OSVERSIONINFOW);
-
-    auto* ntdll = GetModuleHandleW(L"ntdll.dll");
-    if (!ntdll)
-        return {};
-#        pragma clang diagnostic push
-#        pragma clang diagnostic ignored "-Wcast-function-type-mismatch"
-    auto rtl_get_version = reinterpret_cast<RtlGetVersionFunction>(GetProcAddress(ntdll, "RtlGetVersion"));
-#        pragma clang diagnostic pop
-    if (!rtl_get_version)
-        return {};
-
-    RTL_OSVERSIONINFOW info {};
-    info.dwOSVersionInfoSize = sizeof(info);
-    if (rtl_get_version(&info) != STATUS_SUCCESS)
-        return {};
-    return MUST(String::formatted("{}.{}.{}", info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber));
-}
-#    endif
-
 AK::Duration time_until_next_update_check(UnixDateTime last_check, UnixDateTime now, AK::Duration interval)
 {
     auto elapsed = now - last_check;
