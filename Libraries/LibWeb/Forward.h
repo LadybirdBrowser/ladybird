@@ -556,7 +556,6 @@ struct NotificationData;
 
 namespace Web::Painting {
 
-class BoxViewRepaintAccess;
 
 }
 

@@ -23,6 +23,7 @@ use liburl_rust::origin::Origin;
 
 use crate::css::state_invalidation::invalidate_after_pseudo_class_state_change;
 use crate::css::style::input_types::StateFact;
+use crate::css::style::reaction_application::{DisplayListInvalidation, set_needs_to_record_display_list};
 use crate::dom::bindings;
 use crate::dom::cssom_view::{snap_align_positions, viewport_and_page_facts};
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, fire_an_event};
@@ -61,8 +62,6 @@ use crate::html::the_end;
 use crate::stage::{MainThread, OnMainThread};
 
 unsafe extern "C" {
-    /// Has `document` record its display list again, but not its hit test items.
-    fn web_dom_document_set_needs_to_record_display_list(document: RawNodeRef);
     /// https://drafts.csswg.org/cssom-view-1/#scroll-to-the-beginning-of-the-document
     fn web_dom_document_scroll_to_the_beginning(document: RawNodeRef);
     /// https://wicg.github.io/scroll-to-text-fragment/#urls-in-ua-features
@@ -170,8 +169,7 @@ fn set_target_element(main_thread: &mut MainThread<'_>, document: NodeRef, eleme
 
     invalidate_after_pseudo_class_state_change(main_thread, StateFact::Target, old_target_element, element);
     document.document_core().set_target_element(element);
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_set_needs_to_record_display_list(document) };
+    set_needs_to_record_display_list(main_thread, document, DisplayListInvalidation::PaintCommands);
     hooks::request_frame_for_pending_repaint(main_thread, document);
 }
 

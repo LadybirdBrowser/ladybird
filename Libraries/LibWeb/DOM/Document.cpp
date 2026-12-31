@@ -1158,16 +1158,6 @@ Optional<URL::URL> Document::generate_text_fragment_url(Range const& range, URL:
     return result;
 }
 
-void RustFFI::web_dom_document_set_needs_to_record_display_list(Node* document)
-{
-    as<Document>(*document).set_needs_to_record_display_list_keeping_hit_test_items_on_screen();
-}
-
-void RustFFI::web_dom_document_set_needs_to_record_display_list_and_hit_test(Node* document)
-{
-    as<Document>(*document).set_needs_to_record_display_list();
-}
-
 // https://drafts.csswg.org/cssom-view-1/#scroll-to-the-beginning-of-the-document
 void RustFFI::web_dom_document_scroll_to_the_beginning(Node* document)
 {
@@ -2144,17 +2134,7 @@ void Document::node_navigable_did_change(GC::Ptr<HTML::Navigable> previous_navig
 
 void Document::set_needs_repaint(InvalidateDisplayList should_invalidate_display_list)
 {
-    switch (should_invalidate_display_list) {
-    case InvalidateDisplayList::No:
-        break;
-    case InvalidateDisplayList::PaintCommands:
-        set_needs_to_record_display_list_keeping_hit_test_items_on_screen();
-        break;
-    case InvalidateDisplayList::PaintCommandsAndHitTestList:
-        set_needs_to_record_display_list();
-        break;
-    }
-
+    set_needs_to_record_display_list(should_invalidate_display_list);
     request_frame_for_pending_repaint();
 }
 
@@ -2236,14 +2216,12 @@ Vector<Compositing::RustFFI::NodeSlotId> Document::collect_scroll_snap_container
     return snap_containers;
 }
 
-void Document::set_needs_to_record_display_list()
+void Document::set_needs_to_record_display_list(InvalidateDisplayList invalidate)
 {
-    m_hit_test_items_on_screen = {};
-    set_needs_to_record_display_list_keeping_hit_test_items_on_screen();
-}
-
-void Document::set_needs_to_record_display_list_keeping_hit_test_items_on_screen()
-{
+    if (invalidate == InvalidateDisplayList::No)
+        return;
+    if (invalidate == InvalidateDisplayList::PaintCommandsAndHitTestList)
+        m_hit_test_items_on_screen = {};
     if (auto navigable = this->navigable())
         navigable->set_needs_to_record_display_list();
 }

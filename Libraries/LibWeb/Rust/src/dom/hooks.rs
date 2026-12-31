@@ -179,7 +179,6 @@ pub struct ElementStepHooks {
     pub enforce_meta_content_security_policy: unsafe extern "C" fn(document: RawNodeRef, input: usize),
     pub appropriate_template_contents_owner_document: extern "C" fn(document: RawNodeRef) -> RawNodeRef,
     pub accessibility_tree_changed: extern "C" fn(node: RawNodeRef),
-    pub repaint_images_associated_with_area: extern "C" fn(area: RawNodeRef),
     pub format_date_time_parts: unsafe extern "C" fn(
         pattern: u8,
         epoch_milliseconds: *const f64,
@@ -668,13 +667,6 @@ pub(crate) fn remove_task(main_thread: &mut MainThread<'_>, task_id: u64) {
 /// The task_generation() of the main thread's event loop.
 pub(crate) fn main_thread_task_generation(main_thread: &mut MainThread<'_>) -> u64 {
     (hooks(main_thread).element_steps.main_thread_task_generation)()
-}
-
-/// Has the images that use the image map of `area`, an area element, repaint the focus outline of the area.
-///
-/// Runs no script, and leaves the tree as it is.
-pub(crate) fn repaint_images_associated_with_area(main_thread: &mut MainThread<'_>, area: NodeRef) {
-    (hooks(main_thread).element_steps.repaint_images_associated_with_area)(area);
 }
 
 /// The appropriate template contents owner document of `document`, which this makes, and keeps, the first time it is

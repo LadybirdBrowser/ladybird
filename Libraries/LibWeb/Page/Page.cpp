@@ -356,7 +356,7 @@ void Page::update_focused_navigable(GC::Ptr<HTML::Navigable> navigable)
     for (auto navigable_whose_focus_changed : { previously_focused_navigable, navigable }) {
         auto* local_navigable = navigable_whose_focus_changed ? as_if<HTML::LocalNavigable>(*navigable_whose_focus_changed) : nullptr;
         if (auto document = local_navigable ? local_navigable->active_document() : nullptr)
-            Painting::request_document_repaint(*document, InvalidateDisplayList::PaintCommands);
+            document->set_needs_repaint(Badge<Page> {}, InvalidateDisplayList::PaintCommands);
     }
 }
 

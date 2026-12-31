@@ -25,7 +25,4 @@ Utf16String image_current_src(HTMLImageElement const&);
 
 ResourceRequestSettings image_request_settings(HTMLImageElement const&);
 
-// Repaints the img elements that use the image map the area element `area` belongs to.
-void repaint_images_associated_with_area(HTMLElement const& area);
-
 }

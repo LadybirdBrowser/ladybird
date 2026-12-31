@@ -2359,7 +2359,7 @@ void web_navigable_scrolling_facts(LocalNavigable& navigable, FfiNavigableFacts*
 void web_navigable_scrolling_request_frame(LocalNavigable& navigable, DOM::Document* document_needing_repaint, bool wants_frame, bool marks_document_box)
 {
     if (document_needing_repaint && marks_document_box)
-        static_cast<DOM::Node&>(*document_needing_repaint).set_needs_repaint(InvalidateDisplayList::PaintCommands);
+        DOM::RustFFI::rust_dom_set_needs_repaint(document_needing_repaint);
     else if (document_needing_repaint)
         document_needing_repaint->set_needs_repaint(NavigableScrollingHooks::badge(), InvalidateDisplayList::No);
     if (wants_frame)

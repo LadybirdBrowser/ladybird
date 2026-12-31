@@ -17,7 +17,7 @@
 use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
 use crate::dom::entry_node::EntryNode;
-use crate::dom::layout_invalidation::mark_box;
+use crate::dom::layout_invalidation::{mark_box, set_needs_repaint_and_hit_test};
 use crate::layout::tree_update_marks::FfiBoxMarks;
 use crate::stage::OnMainThread;
 use core::cell::{Cell, RefCell};
@@ -2314,56 +2314,28 @@ fn map_of_area(area: NodeRef) -> Option<NodeRef> {
         .find(|node| node.class_id() == NodeClassId::HTMLMapElement)
 }
 
-/// The first img element after `after`, or from `root` where that is none, in tree order in the tree of `root`, that is
-/// associated with the map element `map`, or none.
-fn next_image_associated_with_map(
-    main_thread: &MainThread<'_>,
-    map: NodeRef,
-    root: NodeRef,
-    after: Option<NodeRef>,
-) -> Option<NodeRef> {
-    let mut node = match after {
-        Some(after) => after.next_in_subtree(root),
-        None => Some(root),
-    };
-    while let Some(current) = node {
-        if current.class_id() == NodeClassId::HTMLImageElement
-            && associated_map_element(main_thread, current) == Some(map)
-        {
-            return Some(current);
-        }
-        node = current.next_in_subtree(root);
-    }
-    None
-}
-
-/// The first img element in the tree of the map element that is an ancestor of the area element `area`, in tree order,
-/// that is associated with that map element and for which `predicate` holds, or none.
-pub(crate) fn first_image_associated_with_area(
+/// The first img element after `after`, or of all where that is none, in tree order in the tree of the map element that
+/// is an ancestor of the area element `area`, that is associated with that map element, or none.
+pub(crate) fn next_image_associated_with_area(
     main_thread: &MainThread<'_>,
     area: NodeRef,
-    mut predicate: impl FnMut(NodeRef) -> bool,
+    after: Option<NodeRef>,
 ) -> Option<NodeRef> {
     let map = map_of_area(area)?;
     let root = map.root();
-    let mut image = next_image_associated_with_map(main_thread, map, root, None);
-    while let Some(current) = image {
-        if predicate(current) {
-            return Some(current);
-        }
-        image = next_image_associated_with_map(main_thread, map, root, Some(current));
-    }
-    None
+    let first = match after {
+        Some(after) => after.next_in_subtree(root),
+        None => Some(root),
+    };
+    core::iter::successors(first, |node| node.next_in_subtree(root)).find(|&node| {
+        node.class_id() == NodeClassId::HTMLImageElement && associated_map_element(main_thread, node) == Some(map)
+    })
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
 pub(crate) fn area_has_rendered_associated_image(main_thread: &mut MainThread<'_>, area: NodeRef) -> bool {
-    let Some(map) = map_of_area(area) else {
-        return false;
-    };
-    let root = map.root();
-    let mut image = next_image_associated_with_map(main_thread, map, root, None);
-    while let Some(current) = image {
+    let mut image = None;
+    while let Some(current) = next_image_associated_with_area(main_thread, area, image) {
         // The shapes of area elements in an image map associated with an img element that is being rendered and is
         // not inert.
         // NB: Elements whose boxes are not visible cannot be focused, and neither can the shapes over them.
@@ -2373,52 +2345,16 @@ pub(crate) fn area_has_rendered_associated_image(main_thread: &mut MainThread<'_
         {
             return true;
         }
-        image = next_image_associated_with_map(main_thread, map, root, Some(current));
+        image = Some(current);
     }
     false
 }
 
-/// No img element is associated with the map of the area element, or the document has no layout node arena.
-pub const AREA_IMAGES_NONE: u8 = 0;
-/// The document repaints, and records its display list again for none of the img elements.
-pub const AREA_IMAGES_REPAINT_DOCUMENT: u8 = 1;
-/// The document repaints, and records its paint commands and hit test list again.
-pub const AREA_IMAGES_RECORD_DISPLAY_LIST: u8 = 2;
-
-/// Marks the box of each img element associated with the map element that is an ancestor of the area element `area`
-/// to paint and be hit-tested again, in the document whose layout node arena has the host `host`, and answers how the
-/// document repaints for them: an AREA_IMAGES_* value.
-///
-/// # Safety
-///
-/// The area element must be live, `host` must be the host of the layout node arena of its document, and the call must
-/// be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_mark_boxes_of_images_associated_with_area(
-    area: EntryNode<'_>,
-    host: &crate::render_state::DocumentHost,
-) -> u8 {
-    let (main_thread, area) = area.enter();
-    let marks = crate::layout::tree_update_marks::FfiBoxMarks {
-        repaint: true,
-        repaint_hit_testing: true,
-        ..Default::default()
-    };
-    let mut repaint = AREA_IMAGES_NONE;
-    first_image_associated_with_area(&main_thread, area, |img| {
-        // NB: An img element the style mirror has not named has no box to mark.
-        let core = img.read(&main_thread).core();
-        let Some(style_node) = core.style_node_id() else {
-            return false;
-        };
-        // The node is marked whether or not the host knows of a box for it: a frame in flight may have built one.
-        crate::layout::tree_update_marks::render_state_mark_node_box(host, style_node.raw(), marks);
-        repaint = repaint.max(if core.has_layout_box() {
-            AREA_IMAGES_RECORD_DISPLAY_LIST
-        } else {
-            AREA_IMAGES_REPAINT_DOCUMENT
-        });
-        false
-    });
-    repaint
+/// Has the images that use the image map of `area`, an area element, repaint the focus outline of the area.
+pub(crate) fn repaint_images_associated_with_area(main_thread: &mut MainThread<'_>, area: NodeRef) {
+    let mut image = None;
+    while let Some(current) = next_image_associated_with_area(main_thread, area, image) {
+        set_needs_repaint_and_hit_test(main_thread, current);
+        image = Some(current);
+    }
 }

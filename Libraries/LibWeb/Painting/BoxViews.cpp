@@ -164,27 +164,6 @@ DOM::NodeIdentity node_identity_of(Layout::RustFFI::FfiNodeIdentity identity)
     return DOM::NodeIdentity::of_style_node(CSS::StyleNodeID { identity.style_node });
 }
 
-class BoxViewRepaintAccess {
-public:
-    static void set_document_needs_repaint(DOM::Document& document, InvalidateDisplayList should_invalidate_display_list)
-    {
-        document.set_needs_repaint(Badge<BoxViewRepaintAccess> {}, should_invalidate_display_list);
-    }
-};
-
-Layout::RustFFI::FfiBoxMarks repaint_marks(InvalidateDisplayList should_invalidate_display_list)
-{
-    Layout::RustFFI::FfiBoxMarks marks {};
-    marks.repaint = should_invalidate_display_list != InvalidateDisplayList::No;
-    marks.repaint_hit_testing = should_invalidate_display_list == InvalidateDisplayList::PaintCommandsAndHitTestList;
-    return marks;
-}
-
-void request_document_repaint(DOM::Document const& document, InvalidateDisplayList should_invalidate_display_list)
-{
-    BoxViewRepaintAccess::set_document_needs_repaint(const_cast<DOM::Document&>(document), should_invalidate_display_list);
-}
-
 CSSPixelRect bounding_client_rect(Layout::Node const& node, Layout::RustFFI::FfiViewportMapping const& viewport_mapping)
 {
     CSSPixelRect rect;

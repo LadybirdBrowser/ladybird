@@ -23,10 +23,13 @@ use super::engine_calls::{
     style_engine_has_recorded_input, unpublished_writes_may_affect_chain,
 };
 use super::non_author_sheets::{non_author_sheets_are_recorded, record_non_author_sheets};
-use super::reaction_application::{self, FfiStyleUpdateMode, TargetedStyleAnswer, first_element_of_inheritance_chain};
+use super::reaction_application::{
+    self, FfiStyleUpdateMode, TargetedStyleAnswer, first_element_of_inheritance_chain, set_needs_to_record_display_list,
+};
 use super::scope_sheets::{layout_node_arena_host, settle_counter_style_scopes};
 use super::sheet_input::host_of;
 use super::style_computer::{style_engine_begin_style_record_view_epoch, style_engine_end_style_record_view_epoch};
+use super::style_invalidation::StyleInvalidation;
 use super::style_job;
 use super::transaction;
 use crate::animations::animated_style_updates::{
@@ -50,8 +53,8 @@ use crate::dom::element::as_element;
 use crate::dom::element_style::style_depends_on_size_container_query;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::highlight_styles::{needs_highlight_style_update, update_styles_of_moved_highlights};
-use crate::dom::node::NodeCell;
 use crate::dom::node_core::CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING;
+use crate::dom::node_core::PageDarkness;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::pseudo_element::referenced_element;
 use crate::dom::slots::{
@@ -65,11 +68,6 @@ use crate::render_state::BegunRead;
 use crate::stage::MainThread;
 use smallvec::SmallVec;
 use std::time::Instant;
-
-unsafe extern "C" {
-    /// Has what `document` shows follow what a style update damaged of it, packed as FfiStyleInvalidationField names it.
-    fn web_css_apply_document_style_invalidation(document: &NodeCell, invalidation: u32);
-}
 
 /// These only attribute time and never choose style work, but for the pass guard hits.
 #[derive(Clone, Copy, Default)]
@@ -152,9 +150,18 @@ fn in_stabilization_epoch<R>(
     result
 }
 
-fn apply_document_style_invalidation(_: &mut MainThread<'_>, document: NodeRef, invalidation: u32) {
-    // SAFETY: The document is live, and the call is made on the main thread.
-    unsafe { web_css_apply_document_style_invalidation(document.cell(), invalidation) };
+/// Has what `document` shows follow what a style update damaged of it, packed as [`FfiStyleInvalidationField`] names
+/// it.
+fn apply_document_style_invalidation(main_thread: &mut MainThread<'_>, document: NodeRef, invalidation: u32) {
+    let invalidation = StyleInvalidation::unpack(invalidation);
+    let core = document.document_core();
+    if invalidation.cursor_changed {
+        core.cursor_may_be_stale.set(true);
+    }
+    if invalidation.background_visibility_changed {
+        core.page_darkness.set(PageDarkness::Unknown);
+    }
+    set_needs_to_record_display_list(main_thread, document, invalidation.display_list_invalidation());
 }
 
 fn current_viewport_rect(document: NodeRef) -> FfiCssPixelRect {
@@ -1029,12 +1036,4 @@ fn read_style(
         round += 1;
     }
     has_style_after_read(main_thread, target, answer)
-}
-
-#[cfg(test)]
-mod ffi_test_stubs {
-    use super::*;
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_apply_document_style_invalidation(_: &NodeCell, _: u32) {}
 }

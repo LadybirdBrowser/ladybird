@@ -377,8 +377,7 @@ public:
     bool take_layout_step(RustFFI::DocumentLayoutStep);
     void clear_devtools_layout_inspection_data();
     bool needs_animated_style_update() const;
-    void set_cursor_may_be_stale() { m_cursor_may_be_stale = true; }
-    [[nodiscard]] bool take_cursor_may_be_stale() { return exchange(m_cursor_may_be_stale, false); }
+    [[nodiscard]] bool take_cursor_may_be_stale() { return exchange(m_document_core.cursor_may_be_stale, false); }
     [[nodiscard]] bool is_running_update_layout() const;
 
     // Writes the selection and find-in-page match states left stale to the paint state.
@@ -769,7 +768,7 @@ public:
     void set_navigable(GC::Ptr<HTML::LocalNavigable>);
     void node_navigable_did_change(GC::Ptr<HTML::Navigable> previous_navigable, GC::Ptr<HTML::Navigable>);
 
-    void set_needs_repaint(Badge<Node, Painting::BoxViewRepaintAccess, HTML::LocalNavigable, Web::EventHandler>, InvalidateDisplayList should_invalidate_display_list = InvalidateDisplayList::PaintCommandsAndHitTestList)
+    void set_needs_repaint(Badge<Page, HTML::LocalNavigable, Web::EventHandler>, InvalidateDisplayList should_invalidate_display_list = InvalidateDisplayList::PaintCommandsAndHitTestList)
     {
         set_needs_repaint(should_invalidate_display_list);
     }
@@ -798,8 +797,7 @@ public:
     RenderingStats* rendering_stats() const { return m_rendering_stats.ptr(); }
     RenderingStats& ensure_rendering_stats() const;
 
-    void set_needs_to_record_display_list();
-    void set_needs_to_record_display_list_keeping_hit_test_items_on_screen();
+    void set_needs_to_record_display_list(InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
 
     RustFFI::StepsToFireBeforeunloadResult steps_to_fire_beforeunload(bool unload_prompt_shown, HTML::CrossProcessId check_id);
 
@@ -961,7 +959,6 @@ private:
 
     bool m_is_pdf_viewer { false };
 
-    bool m_cursor_may_be_stale { false };
     bool m_reads_layout_as_it_flew { false };
     bool m_flown_layout_may_go_on { false };
     bool m_focus_fixup_rule_may_apply_after_flown_layout { false };

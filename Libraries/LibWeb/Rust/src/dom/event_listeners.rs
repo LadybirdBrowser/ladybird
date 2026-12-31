@@ -43,7 +43,6 @@ use super::event_target::RawEventTargetRef;
 use super::event_target::RustEventTargetCore;
 use super::hooks;
 use super::layout_invalidation::set_needs_repaint_and_hit_test;
-use super::layout_invalidation::set_needs_to_record_display_list_and_hit_test;
 use super::node::NodeCell;
 use super::node::compress;
 use super::node::decompress;
@@ -52,6 +51,7 @@ use super::node_core::DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER;
 use super::node_core::NodePointer;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
+use crate::css::style::reaction_application::{DisplayListInvalidation, set_needs_to_record_display_list};
 use crate::html::body::body_element;
 use crate::html::window::WindowCore;
 use crate::stage::MainThread;
@@ -439,7 +439,11 @@ fn invalidate_compositor_wheel_event_listener_state(
     unsafe { web_page_invalidate_compositor_wheel_event_listener_state(document) };
     // The compositor holds back wheel steps until it gets a display list recorded after this. So, ask for one here: a
     // node without a box doesn't, and nothing else might for as long as the page stays the same.
-    set_needs_to_record_display_list_and_hit_test(main_thread, document);
+    set_needs_to_record_display_list(
+        main_thread,
+        document,
+        DisplayListInvalidation::PaintCommandsAndHitTestList,
+    );
     hooks::request_frame_for_pending_repaint(main_thread, document);
 }
 

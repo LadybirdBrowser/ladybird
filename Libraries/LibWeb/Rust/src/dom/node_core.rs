@@ -1285,6 +1285,8 @@ pub struct DocumentCore {
     /// Whether the page is dark as it is, as force dark last saw it.
     #[gc(untraced = "a darkness holds no cells")]
     pub(crate) page_darkness: Cell<PageDarkness>,
+    /// Whether the cursor over the page may differ from the one shown, as a style update changed that of some box.
+    pub(crate) cursor_may_be_stale: Cell<bool>,
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
     #[gc(untraced = "an origin holds no cells")]
     pub(crate) internal_ancestor_origin_objects_list: OptionalOriginListField,
@@ -1452,6 +1454,7 @@ impl DocumentCore {
             style_update_flags: Cell::new(0),
             invalidated_viewport_axes: Cell::new(0),
             page_darkness: Cell::new(PageDarkness::Unknown),
+            cursor_may_be_stale: Cell::new(false),
             may_have_scroll_snap_areas: Cell::new(false),
             has_paint_state: Cell::new(false),
             owed_image_arrived: Cell::new(false),

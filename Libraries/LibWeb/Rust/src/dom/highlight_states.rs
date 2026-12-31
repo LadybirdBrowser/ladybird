@@ -24,6 +24,7 @@ use crate::css::style::host_atoms::intern;
 use crate::editing::spelling::for_each_spelling_marked_text;
 use crate::html::focus::{focused_area, is_inert};
 use crate::html::fragment_scrolling::{for_each_text_fragment_range, has_text_fragment_ranges};
+use crate::html::image::next_image_associated_with_area;
 use crate::html::text_control::{is_text_control, text_control_core, text_node};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::row_reads::{RowIdentities, RowSnapshot};
@@ -458,10 +459,14 @@ pub(crate) fn document_recording_facts(
                     .row_of(img)
                     .filter(|&row| render_state_has_paintable_row(host, row))
             };
-            let image = crate::html::image::first_image_associated_with_area(main_thread, area, |img| {
-                image_row(img).is_some() && !is_inert(img)
-            })
-            .and_then(image_row)?;
+            // OPTIMIZATION: The rest of the tree is only searched for another image where this one does not do.
+            let mut img = next_image_associated_with_area(main_thread, area, None)?;
+            let image = loop {
+                if let Some(row) = image_row(img).filter(|_| !is_inert(img)) {
+                    break row;
+                }
+                img = next_image_associated_with_area(main_thread, area, Some(img))?;
+            };
             Some(FocusedAreaOutline {
                 image,
                 area: area_element.core().style_node_id()?.raw(),
