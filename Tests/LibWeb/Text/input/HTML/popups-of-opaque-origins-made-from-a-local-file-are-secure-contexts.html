@@ -1,0 +1,29 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const opener = `<script>const popup = window.open(); top.postMessage(popup.isSecureContext, "*"); popup.close();<\/script>`;
+        const isPopupSecureContext = attributes =>
+            new Promise(resolve => {
+                const iframe = document.createElement("iframe");
+                for (const [name, value] of Object.entries(attributes)) {
+                    iframe.setAttribute(name, value);
+                }
+                addEventListener(
+                    "message",
+                    event => {
+                        iframe.remove();
+                        resolve(event.data);
+                    },
+                    { once: true }
+                );
+                document.body.append(iframe);
+            });
+
+        println(`page: ${location.protocol} ${isSecureContext}`);
+        const dataUrl = "data:text/html," + encodeURIComponent(opener);
+        println(`popup of a data: iframe: ${await isPopupSecureContext({ src: dataUrl })}`);
+        const sandbox = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
+        println(`popup of a sandboxed srcdoc iframe: ${await isPopupSecureContext({ sandbox, srcdoc: opener })}`);
+    });
+</script>

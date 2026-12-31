@@ -97,7 +97,7 @@ PersistedOrigin encode_origin(Optional<URL::Origin> const& origin)
     };
 }
 
-static ErrorOr<Optional<URL::Origin>> decode_tuple_origin(PersistedOrigin const& persisted)
+static ErrorOr<URL::Origin::Tuple> decode_tuple_origin(PersistedOrigin const& persisted)
 {
     if (!persisted.scheme.has_value() || persisted.scheme->is_empty())
         return Error::from_string_literal("Persisted tuple origin has an empty scheme");
@@ -115,6 +115,9 @@ static ErrorOr<Optional<URL::Origin>> decode_tuple_origin(PersistedOrigin const&
     if (!url.has_value())
         return Error::from_string_literal("Persisted tuple origin is not the origin of a URL");
     auto url_origin = url->origin();
+    // NB: The origin of a file: URL is opaque, and has the tuple origin as its precursor.
+    if (persisted.kind != to_underlying(OriginKind::Tuple) && url_origin.is_opaque_file_origin())
+        url_origin = *url_origin.precursor_origin();
     if (url_origin.is_opaque()
         || url_origin.scheme() != persisted.scheme
         || url_origin.host().serialize() != *persisted.host
@@ -137,7 +140,7 @@ static ErrorOr<Optional<URL::Origin>> decode_tuple_origin(PersistedOrigin const&
         domain = parsed_domain.release_value();
     }
 
-    return Optional<URL::Origin> { URL::Origin { url_origin.scheme(), url_origin.host(), url_origin.port(), move(domain) } };
+    return URL::Origin::Tuple { url_origin.scheme(), url_origin.host(), url_origin.port(), move(domain) };
 }
 
 static ErrorOr<Optional<URL::Origin>> decode_opaque_origin(PersistedOrigin const& persisted, URL::Origin::OpaqueData::Type type)
@@ -146,7 +149,7 @@ static ErrorOr<Optional<URL::Origin>> decode_opaque_origin(PersistedOrigin const
         return Error::from_string_literal("Persisted opaque origin has no nonce");
     Optional<URL::Origin::Tuple> precursor;
     if (persisted.scheme.has_value())
-        precursor = TRY(decode_tuple_origin(persisted))->tuple();
+        precursor = TRY(decode_tuple_origin(persisted));
     return Optional<URL::Origin> { URL::Origin { URL::Origin::OpaqueData { .nonce = *persisted.nonce, .type = type, .precursor = move(precursor) } } };
 }
 
@@ -166,7 +169,7 @@ ErrorOr<Optional<URL::Origin>> decode_origin(PersistedOrigin const& persisted)
     case OriginKind::OpaqueSandboxedFile:
         return decode_opaque_origin(persisted, URL::Origin::OpaqueData::Type::SandboxedFile);
     case OriginKind::Tuple:
-        return decode_tuple_origin(persisted);
+        return Optional<URL::Origin> { URL::Origin { TRY(decode_tuple_origin(persisted)) } };
     }
     VERIFY_NOT_REACHED();
 }
