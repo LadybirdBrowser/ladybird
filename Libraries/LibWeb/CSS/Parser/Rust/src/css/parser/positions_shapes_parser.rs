@@ -1558,7 +1558,11 @@ fn parse_shape_outside(context: &ParseContext, property: u16, values: &[Componen
             box_value = Some(shape_box(tokens.consume_a_token())?);
         }
     }
-    match (shape, box_value) {
+    // https://drafts.csswg.org/css-shapes-1/#shape-outside-property
+    // NB: margin-box is the box of a shape that names none, so it is left out like other default values.
+    let names_default_box = shape.is_some()
+        && matches!(&box_value, Some(StyleValueData::Keyword { keyword }) if *keyword == keyword::MARGIN_BOX);
+    match (shape, box_value.filter(|_| !names_default_box)) {
         (Some(shape), Some(box_value)) => Some(StyleValueData::ValueList {
             values: RetainedStyleValueDataList::from_retained_values(vec![retained(shape), retained(box_value)]),
             separator: 0,
