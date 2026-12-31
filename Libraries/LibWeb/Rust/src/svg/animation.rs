@@ -101,15 +101,6 @@ struct AnimationElementState {
     referenced_motion_path_vertices: RefCell<Option<Vec<PathVertex>>>,
 }
 
-impl Drop for AnimationElementState {
-    fn drop(&mut self) {
-        if let Some((animation, time_container)) = self.animation.get_mut().take() {
-            time_container.remove_animation(&animation);
-            animation.note_smil_holder(SmilHolder::AnimationElement, false);
-        }
-    }
-}
-
 #[derive(Default)]
 struct DocumentState {
     time_containers_to_begin: RefCell<Vec<Rc<TimeContainer>>>,
@@ -163,6 +154,18 @@ fn element_state<'a>(element: NodeRef) -> Option<&'a AnimationElementState> {
     match smil(element)? {
         Smil::AnimationElement(state) => Some(state),
         _ => None,
+    }
+}
+
+/// Takes the animation of `element` out of its time container, as the element is finalized.
+pub(crate) fn finalize(element: NodeRef) {
+    let Some(state) = element_state(element) else {
+        return;
+    };
+    let animation = state.animation.borrow_mut().take();
+    if let Some((animation, time_container)) = animation {
+        time_container.remove_animation(&animation);
+        animation.note_smil_holder(SmilHolder::AnimationElement, false);
     }
 }
 

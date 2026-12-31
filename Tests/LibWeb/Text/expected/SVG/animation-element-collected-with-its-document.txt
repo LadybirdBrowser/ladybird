@@ -1,0 +1,2 @@
+The remaining animation still sends its events
+Events of other elements: 0
