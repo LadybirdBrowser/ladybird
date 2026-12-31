@@ -1,0 +1,66 @@
+append, no change: script ran: true
+  node is in: parent
+  children of parent: i div
+  one document: true
+  range is in: parent at 1
+  records of added nodes: 1
+append, node inserted elsewhere: script ran: true
+  node is in: elsewhere
+  children of parent: i
+  one document: true
+  range is in: parent at 1
+  records of added nodes: 0
+append, node adopted: script ran: true
+  node is in: parent
+  children of parent: i div
+  one document: true
+  range is in: parent at 1
+  records of added nodes: 1
+append, parent adopted: script ran: true
+  node is in: parent
+  children of parent: i div
+  one document: true
+  range is in: container at 1
+  records of added nodes: 1
+append, parent moved into node: script ran: true
+  node is in: none
+  children of parent: i
+  one document: true
+  range is in: container at 1
+  records of added nodes: 0
+insertBefore, child removed: script ran: true
+  node is in: none
+  children of parent: 
+  one document: true
+  range is in: parent at 0
+  records of added nodes: 0
+insertBefore, node inserted elsewhere: script ran: true
+  node is in: elsewhere
+  children of parent: i
+  one document: true
+  range is in: parent at 1
+  records of added nodes: 0
+insertBefore the first of two, node inserted elsewhere: script ran: true
+  node is in: elsewhere
+  children of parent: i u
+  one document: true
+  range is in: parent at 1
+  records of added nodes: 1
+replaceChild, child removed: script ran: true
+  node is in: parent
+  children of parent: div
+  one document: true
+  range is in: parent at 0
+  records of added nodes: 1
+replaceChild, parent moved into node: script ran: true
+  node is in: none
+  children of parent: 
+  one document: true
+  range is in: container at 1
+  records of added nodes: 0
+adoptNode, node inserted elsewhere: script ran: true
+  node is in: elsewhere
+  children of parent: i
+  one document: true
+  range is in: parent at 1
+  records of added nodes: 0
