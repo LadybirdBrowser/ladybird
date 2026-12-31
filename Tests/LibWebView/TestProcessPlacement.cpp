@@ -195,3 +195,33 @@ TEST_CASE(a_data_url_page_keeps_the_process_of_the_page_that_opens_it_without_an
 
     EXPECT_EQ(process_displaying(open_without_opener(fixture, data_url), data_url), opener_process);
 }
+
+TEST_CASE(the_error_page_of_a_frame_goes_with_the_site_that_failed)
+{
+    Fixture fixture;
+    Test::PageServer frame { [](StringView) -> Test::PageResponse {
+        return { .headers = "X-Frame-Options: DENY\r\n"sv, .body = "<!DOCTYPE html>"sv };
+    } };
+    auto body = ByteString::formatted("<!DOCTYPE html><iframe src='{}'></iframe>", frame.url("127.0.0.1"sv, "/"sv));
+    Test::PageServer page { [&](StringView) -> Test::PageResponse { return { .body = body }; } };
+
+    auto error_page_shares_the_process_of_a_page_of = [&](StringView host) {
+        auto page_process = load(*fixture.view, page.url(host, "/"sv));
+        auto const& document = fixture.view->traversable().children().first()->active_document();
+        EXPECT_EQ(document.creation_url(), URL::about_error());
+        return document.host()->client().pid() == page_process;
+    };
+    EXPECT(!error_page_shares_the_process_of_a_page_of("localhost"sv));
+    EXPECT(error_page_shares_the_process_of_a_page_of("127.0.0.1"sv));
+}
+
+TEST_CASE(an_error_page_leaves_the_process_of_another_site_that_opens_it_without_an_opener)
+{
+    Fixture fixture;
+    Test::PageServer page { respond_with_page };
+    auto opener_process = load(*fixture.view, page.url("localhost"sv, "/"sv));
+    // NB: Fetches of this port are blocked.
+    auto unreachable = URL::Parser::basic_parse("http://127.0.0.1:1/"sv).release_value();
+
+    EXPECT_NE(process_displaying(open_without_opener(fixture, unreachable), URL::about_error()), opener_process);
+}

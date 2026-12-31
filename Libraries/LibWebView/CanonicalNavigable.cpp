@@ -1183,10 +1183,10 @@ static RefPtr<WebContentClient> lowest_process_hosting_only_tabs_like(CanonicalD
 }
 
 // NB: A blob: URL's creator may differ from the navigation's initiator.
-static Optional<URL::Origin> creator_origin_of(CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin)
+static Optional<URL::Origin> creator_origin_of(CanonicalDocument const& document, Optional<URL::Origin> const& fallback_creator_origin)
 {
     auto const& url = document.creation_url();
-    return url.scheme() == "blob"sv ? Optional<URL::Origin> { url.origin() } : initiator_origin;
+    return url.scheme() == "blob"sv ? Optional<URL::Origin> { url.origin() } : fallback_creator_origin;
 }
 
 static RefPtr<WebContentClient> process_hosting_creator_of(CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin)
@@ -1460,7 +1460,7 @@ ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host_i
     return page;
 }
 
-ErrorOr<CanonicalNavigable::PlacedDocument> CanonicalNavigable::place_document(CanonicalDocumentState& state, NavigationLoader::DocumentToPlace const& to_place, WebContentPage& population_page)
+ErrorOr<CanonicalNavigable::PlacedDocument> CanonicalNavigable::place_document(CanonicalDocumentState& state, NavigationLoader::DocumentToPlace const& to_place)
 {
     NonnullRefPtr document_state = state;
     auto document_id = Application::the().allocate_ui_process_cross_process_id();
@@ -1481,13 +1481,13 @@ ErrorOr<CanonicalNavigable::PlacedDocument> CanonicalNavigable::place_document(C
 
     auto determine_isolation_key = [&] {
         initialized.document->determine_whether_it_is_local_file_content(blob_url_store(), to_place.resource_origin);
-        return isolation_key_for(*initialized.document, to_place.initiator_origin);
+        return isolation_key_for(*initialized.document, to_place.fallback_creator_origin);
     };
     auto isolation_key = determine_isolation_key();
 
     // A new process cannot reuse the displayed window, even if the documents' origins permit it.
     if (initialized.initialization.window.has<Web::HTML::ReusedWindow>()
-        && process_to_host(*initialized.document, to_place.initiator_origin, isolation_key) != &active_host->client()) {
+        && process_to_host(*initialized.document, to_place.fallback_creator_origin, isolation_key) != &active_host->client()) {
         initialized = create_and_initialize_a_document(to_place.navigation_params, document_id, ReuseInitialWindow::No);
         isolation_key = determine_isolation_key();
     }
@@ -1495,20 +1495,16 @@ ErrorOr<CanonicalNavigable::PlacedDocument> CanonicalNavigable::place_document(C
     auto document = move(initialized.document);
     populate_document(document_state, document);
 
-    // The population page hosts a child navigable's error document.
-    NonnullRefPtr<WebContentPage> host = population_page;
-    if (!to_place.is_navigation_error || is_top_level_traversable()) {
-        auto host_or_error = obtain_page_to_host(*document, to_place.initiator_origin, isolation_key);
-        if (host_or_error.is_error()) {
-            abandon_populated_document(document_state, *document);
-            return host_or_error.release_error();
-        }
-        host = host_or_error.release_value();
-
-        // Obtaining the page can replace the tab's process, whose change callbacks can abandon the document.
-        if (document_state->populated_document != document)
-            return Error::from_string_literal("The populated document was abandoned");
+    auto host_or_error = obtain_page_to_host(*document, to_place.fallback_creator_origin, isolation_key);
+    if (host_or_error.is_error()) {
+        abandon_populated_document(document_state, *document);
+        return host_or_error.release_error();
     }
+    auto host = host_or_error.release_value();
+
+    // Obtaining the page can replace the tab's process, whose change callbacks can abandon the document.
+    if (document_state->populated_document != document)
+        return Error::from_string_literal("The populated document was abandoned");
 
     // The host takes the navigable over when the document is activated, after the displayed document is unloaded.
     place_populated_document(*document, *host);

@@ -104,17 +104,32 @@ NavigationLoader::DocumentToPlace NavigationLoader::choose_the_document(Web::HTM
     // 5.4.1. Set entry's document state's document to the result of creating a document for inline content that
     //        doesn't have a DOM, given navigable, null, navTimingType, and userInvolvement.
     //        The inline content should indicate to the user the sort of error that occurred.
-    if (content.has<Web::HTML::NavigationErrorPage>()) {
+    if (auto const* error_page = content.get_pointer<Web::HTML::NavigationErrorPage>()) {
+        // NB: The page shows the failed URL, which the initiator must not learn if a redirect led there.
+        Optional<URL::Origin> creator_origin;
+        if (auto failed_origin = error_page->failed_url.origin(); !failed_origin.is_opaque())
+            creator_origin = move(failed_origin);
+        else if (error_page->failed_url == m_requested_url)
+            creator_origin = initiator_origin;
+
         m_document_content = move(content);
-        m_inline_document_params = create_navigation_params_for_inline_content(URL::about_error(), {}, {});
-        return { *m_inline_document_params, m_inline_document_params->origin, initiator_origin, true };
+        m_inline_document_params = create_navigation_params_for_inline_content(URL::about_error(), {}, creator_origin);
+        return {
+            .navigation_params = *m_inline_document_params,
+            .resource_origin = m_inline_document_params->origin,
+            .fallback_creator_origin = move(creator_origin),
+        };
     }
 
     auto const& fetched_navigation_params = m_result->navigation_params.get<NavigationParams>();
     auto const& document_type = content.get<Web::HTML::NavigationResponseLoadsADocument>();
     if (document_type.algorithm != Web::HTML::DocumentLoadingAlgorithm::PDF) {
         m_document_content = move(content);
-        return { fetched_navigation_params, fetched_navigation_params.origin, initiator_origin };
+        return {
+            .navigation_params = fetched_navigation_params,
+            .resource_origin = fetched_navigation_params.origin,
+            .fallback_creator_origin = initiator_origin,
+        };
     }
 
     // NB: The viewer displays the PDF's final URL and keeps the target's sandboxing flags.
@@ -124,7 +139,11 @@ NavigationLoader::DocumentToPlace NavigationLoader::choose_the_document(Web::HTM
     m_inline_document_params->iframe_element_referrer_policy = fetched_navigation_params.iframe_element_referrer_policy;
     m_inline_document_params->fetch_timing_info = fetched_navigation_params.fetch_timing_info;
     // NB: A file-backed PDF is placed with local file content, even though its viewer has a new opaque origin.
-    return { *m_inline_document_params, fetched_navigation_params.origin, {} };
+    return {
+        .navigation_params = *m_inline_document_params,
+        .resource_origin = fetched_navigation_params.origin,
+        .fallback_creator_origin = {},
+    };
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#loading-a-document
@@ -596,13 +615,12 @@ static Vector<URL::URL> favicon_redirect_sources(URL::URL const& requested_url, 
 void NavigationLoader::populate_document(Web::HTML::NavigationDocumentContent content, IsNavigationFailure is_navigation_failure)
 {
     auto& navigable = *m_navigable;
-    auto& population_page = *m_population_page;
     if (is_navigation_failure == IsNavigationFailure::Yes && (!m_population_completion_steps || !m_navigable)) {
         report_navigation_failed(content.get<Web::HTML::NavigationErrorPage>().failed_url);
         return;
     }
     m_document_state = m_entry->document_state;
-    auto placed_or_error = navigable.place_document(*m_document_state, choose_the_document(move(content), is_navigation_failure), population_page);
+    auto placed_or_error = navigable.place_document(*m_document_state, choose_the_document(move(content), is_navigation_failure));
     if (!placed_or_error.is_error()) {
         m_populated_document = placed_or_error.value().document;
         if (!m_document_content->has<Web::HTML::NavigationResponseLoadsADocument>())
