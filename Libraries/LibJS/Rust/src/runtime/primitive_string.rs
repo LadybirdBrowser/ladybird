@@ -66,6 +66,7 @@ pub union StringStorage {
     resolved: ManuallyDrop<Utf16String>,
     rope: ManuallyDrop<RopeParts>,
     substring: ManuallyDrop<SubstringParts>,
+    repeated: ManuallyDrop<Member<PrimitiveString>>,
     inline: u64,
 }
 
@@ -77,6 +78,7 @@ const _: () = {
 enum DeferredString {
     Rope(RopeParts),
     Substring(SubstringParts),
+    Repeated(Member<PrimitiveString>),
     Inline(DeferredKind),
 }
 
@@ -90,7 +92,7 @@ impl Drop for PrimitiveString {
 }
 
 // SAFETY: The tag selects the active field. The collector visits the two halves of an unresolved
-//         rope or the source of a substring. Resolving the string drops both kinds of edges.
+//         rope, the source of a substring or the repeated pattern. Resolving a string drops its edges.
 unsafe impl Trace for PrimitiveString {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         match self.deferred_kind() {
@@ -103,6 +105,10 @@ unsafe impl Trace for PrimitiveString {
             DeferredKind::Substring => {
                 // SAFETY: As above, the tag and contents cannot change during marking.
                 unsafe { &(*self.storage.get()).substring }.source.trace(visitor);
+            }
+            DeferredKind::Repeated => {
+                // SAFETY: As above, the tag and contents cannot change during marking.
+                unsafe { &(*self.storage.get()).repeated }.trace(visitor);
             }
             DeferredKind::None | DeferredKind::Inline | DeferredKind::InlineLatin1 | DeferredKind::InlineUtf16 => {}
         }
@@ -629,6 +635,41 @@ impl PrimitiveString {
         vm.heap().allocate(|_| RopeString::new(lhs, rhs)).upcast()
     }
 
+    /// Repeating a non-empty string at least twice, with the total length already checked.
+    pub(crate) fn create_repeated(vm: &Vm, pattern: Gc<PrimitiveString>, count: usize) -> Gc<PrimitiveString> {
+        let length = pattern.length_in_utf16_code_units() * count;
+        // OPTIMIZATION: Defer a large allocation until a contiguous view is needed. A length
+        //               check or an indexed read needs only the pattern and the total length.
+        if length < MIN_COUNTED_STORAGE_SIZE {
+            return Self::create(vm, pattern.utf16_string_in_place().repeat(count));
+        }
+
+        // NB: Keep the pattern flat so alternating concatenation and repetition cannot
+        //     build a chain that would have to be resolved recursively.
+        let pattern = match pattern.deferred_kind() {
+            DeferredKind::Repeated => pattern.repeated_pattern(),
+            DeferredKind::Rope | DeferredKind::Substring => {
+                pattern.resolve();
+                pattern
+            }
+            _ => pattern,
+        };
+        vm.heap()
+            .allocate(|_| Self::new_deferred(Self::CLASS, DeferredString::Repeated(Member::new(pattern)), length))
+    }
+
+    fn repeated_pattern(&self) -> Gc<PrimitiveString> {
+        assert!(self.has_deferred_kind(DeferredKind::Repeated));
+        // SAFETY: The tag selects the repeated pattern. Copy it before the storage can change.
+        unsafe { &(*self.storage.get()).repeated }.get()
+    }
+
+    fn materialize_repetition(&self) -> Utf16String {
+        let pattern = self.repeated_pattern();
+        let count = self.length_in_utf16_code_units() / pattern.length_in_utf16_code_units();
+        pattern.utf16_string_in_place().repeat(count)
+    }
+
     pub fn create_from_substring(
         vm: &Vm,
         string: Gc<PrimitiveString>,
@@ -709,6 +750,12 @@ impl PrimitiveString {
                 DeferredKind::Substring,
                 StringStorage {
                     substring: ManuallyDrop::new(parts),
+                },
+            ),
+            DeferredString::Repeated(pattern) => (
+                DeferredKind::Repeated,
+                StringStorage {
+                    repeated: ManuallyDrop::new(pattern),
                 },
             ),
             DeferredString::Inline(kind) => {
@@ -839,6 +886,12 @@ impl PrimitiveString {
                 string = right;
                 index -= left_length;
             }
+        }
+        if string.has_deferred_kind(DeferredKind::Repeated) && string.note_deferred_access() {
+            let pattern = string.repeated_pattern();
+            return pattern
+                .utf16_string_view()
+                .code_unit_at(index % pattern.length_in_utf16_code_units());
         }
         string.utf16_string_view().code_unit_at(index)
     }
@@ -972,6 +1025,7 @@ impl PrimitiveString {
             DeferredKind::None => {}
             DeferredKind::Rope => self.as_rope_string().resolve(),
             DeferredKind::Substring => self.as_substring().resolve(),
+            DeferredKind::Repeated => self.set_resolved_utf16_string(self.materialize_repetition()),
             DeferredKind::Inline | DeferredKind::InlineLatin1 | DeferredKind::InlineUtf16 => {
                 self.set_resolved_utf16_string(InlineString::view(self).to_utf16_string());
             }
@@ -1005,6 +1059,7 @@ impl PrimitiveString {
             None => match self.deferred_kind() {
                 DeferredKind::None => unreachable!("only deferred strings are resolved"),
                 DeferredKind::Rope => to_utf16_fly_string(&self.as_rope_string().concatenation()),
+                DeferredKind::Repeated => to_utf16_fly_string(&self.materialize_repetition()),
                 DeferredKind::Substring => to_utf16_fly_string(&self.utf16_string_view().to_utf16_string()),
                 DeferredKind::Inline | DeferredKind::InlineLatin1 | DeferredKind::InlineUtf16 => {
                     self.utf16_string_view().to_utf16_fly_string()
@@ -1080,7 +1135,7 @@ impl PrimitiveString {
                 Utf16View::Ascii(characters) | Utf16View::Latin1(characters) => Some(characters),
                 Utf16View::Utf16(_) => None,
             },
-            DeferredKind::Rope | DeferredKind::Substring | DeferredKind::InlineUtf16 => None,
+            DeferredKind::Rope | DeferredKind::Substring | DeferredKind::Repeated | DeferredKind::InlineUtf16 => None,
         }
     }
 
@@ -1115,6 +1170,7 @@ impl PrimitiveString {
             3 => DeferredKind::Inline,
             4 => DeferredKind::InlineLatin1,
             5 => DeferredKind::InlineUtf16,
+            6 => DeferredKind::Repeated,
             _ => unreachable!("a string has a valid deferred kind"),
         }
     }

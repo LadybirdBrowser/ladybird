@@ -59,3 +59,32 @@ test("many counts", () => {
         }
     }
 });
+
+test("repeated strings around the inline storage limits", () => {
+    for (const pattern of ["x", "é", "øa", "abc", "あ", "\ud800", "🙂"]) {
+        let expected = "";
+        for (let count = 0; count <= 34; ++count) {
+            expect(pattern.repeat(count)).toBe(expected);
+            expected += pattern;
+        }
+    }
+});
+
+test("long repetitions retain the pattern through indexed reads and flattening", () => {
+    for (const pattern of ["x", "é", "abc", "あ雪", "😀", "\ud800", "A".repeat(32).concat("!", "B".repeat(32))]) {
+        const expected = Array(2050).fill(pattern).join("");
+        for (const index of [0, 1, 1024, expected.length - 1]) {
+            const string = pattern.repeat(1025).repeat(2);
+            expect(string.length).toBe(expected.length);
+            expect(string.charCodeAt(index)).toBe(expected.charCodeAt(index));
+            expect(string.charCodeAt(index)).toBe(expected.charCodeAt(index));
+            expect(string).toBe(expected);
+        }
+
+        const repeated = pattern.repeat(2050);
+        const object = { [repeated]: 42 };
+        expect(object[expected]).toBe(42);
+        expect(pattern.repeat(2050).slice(3, -1)).toBe(expected.slice(3, -1));
+        expect(pattern.repeat(2050).concat("!")).toBe(expected + "!");
+    }
+});

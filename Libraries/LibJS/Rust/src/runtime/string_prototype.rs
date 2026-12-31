@@ -34,7 +34,7 @@ use crate::runtime::intl::collator::Collator;
 use crate::runtime::intl::collator_compare_function::compare_strings;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{NewElements, define_object_class};
-use crate::runtime::primitive_string::PrimitiveString;
+use crate::runtime::primitive_string::{INLINE_STRING_CAPACITY, PrimitiveString};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
@@ -1145,7 +1145,7 @@ impl StringPrototype {
         }
 
         let count = n as usize;
-        checked_js_string_length_product(
+        let length = checked_js_string_length_product(
             vm,
             string.length_in_utf16_code_units(),
             count,
@@ -1156,10 +1156,24 @@ impl StringPrototype {
         if count == 1 {
             return Ok(Value::from_string(string));
         }
-        Ok(Value::from_utf16_string(
-            vm,
-            string.utf16_string_in_place().repeat(count),
-        ))
+        // OPTIMIZATION: Keep small Latin-1 results in the string cell when they outgrow AK's short string.
+        if (size_of::<usize>()..=INLINE_STRING_CAPACITY).contains(&length)
+            && let Utf16View::Ascii(pattern) | Utf16View::Latin1(pattern) = string.utf16_string_view()
+        {
+            let mut bytes = [0; INLINE_STRING_CAPACITY];
+            if let &[byte] = pattern {
+                bytes.fill(byte);
+            } else {
+                for chunk in bytes[..length].chunks_exact_mut(pattern.len()) {
+                    chunk.copy_from_slice(pattern);
+                }
+            }
+            return Ok(Value::from_string(PrimitiveString::create_from_latin1(
+                vm,
+                &bytes[..length],
+            )));
+        }
+        Ok(Value::from_string(PrimitiveString::create_repeated(vm, string, count)))
     }
 
     // 22.1.3.19 String.prototype.replace ( searchValue, replaceValue ), https://tc39.es/ecma262/#sec-string.prototype.replace

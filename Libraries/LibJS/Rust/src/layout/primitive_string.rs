@@ -22,6 +22,8 @@ pub enum DeferredKind {
     InlineLatin1,
     /// Native UTF-16 code units stored after the header.
     InlineUtf16,
+    /// Repetitions of a non-empty flat pattern, with the total length in the string header.
+    Repeated,
 }
 
 /// The bits of PrimitiveString::deferred_kind_and_flags that hold its DeferredKind.
@@ -34,7 +36,7 @@ pub const INTERNED_FLAG: u8 = 1 << 7;
 /// The string was read or compared without resolving it. Resolve it on repeated access.
 pub const ACCESSED_WHILE_DEFERRED_FLAG: u8 = 1 << 6;
 
-/// A string value. Ropes, substrings and inline strings resolve into a UTF-16 string on first use.
+/// A string value. Deferred strings resolve into a UTF-16 string when their contents are needed.
 #[repr(C)]
 pub struct PrimitiveString {
     /// LibGC leaves the first word of the cell to the string. Its DeferredKind selects the active field.
