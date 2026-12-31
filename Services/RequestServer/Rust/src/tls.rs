@@ -7,14 +7,13 @@
 //! What the service offers in its TLS handshakes, and how it has libcurl verify the certificates of servers.
 
 use core::ffi::{CStr, c_int, c_void};
-#[cfg(any(windows, test))]
 use std::collections::HashSet;
 use std::ffi::CString;
 use std::rc::Rc;
 #[cfg(windows)]
 use std::sync::Mutex;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 #[cfg(windows)]
 use crate::aia::apply_verification_without_aia;
@@ -397,6 +396,7 @@ impl WindowsCertificates {
         SystemIntermediates {
             leading_to_root,
             others,
+            disallowed: Some(Arc::new(signed_parts(self.disallowed.iter()))),
         }
     }
 
@@ -417,6 +417,42 @@ pub(crate) struct SystemIntermediates {
     leading_to_root: Vec<Certificate>,
     /// Those that can lead to a root only along with a certificate that isn't among them.
     others: Vec<Certificate>,
+    /// The signed parts of the certificates that no chain may have.
+    disallowed: Option<Arc<HashSet<Vec<u8>>>>,
+}
+
+/// The part of a DER-encoded certificate that its issuer signed, which is the first element in it. One certificate can
+/// have several valid signatures, so only this part tells which certificate it is.
+fn signed_part(certificate: &[u8]) -> Option<&[u8]> {
+    // Returns how long the header of an element is, and the whole element.
+    let lengths_of = |element: &[u8]| {
+        let (header_length, content_length) = match *element.get(1)? {
+            length @ 0..=0x7f => (2, usize::from(length)),
+            count @ 0x81..=0x84 => {
+                let header_length = 2 + usize::from(count & 0x7f);
+                let length = element.get(2..header_length)?;
+                (
+                    header_length,
+                    length.iter().fold(0, |length, &byte| length << 8 | usize::from(byte)),
+                )
+            }
+            _ => return None,
+        };
+        Some((header_length, header_length.checked_add(content_length)?))
+    };
+    let (header_length, length) = lengths_of(certificate)?;
+    let content = certificate.get(header_length..length)?;
+    let (_, length) = lengths_of(content)?;
+    content.get(..length)
+}
+
+#[cfg(any(windows, test))]
+fn signed_parts<'a>(certificates: impl IntoIterator<Item = &'a Vec<u8>>) -> HashSet<Vec<u8>> {
+    certificates
+        .into_iter()
+        .filter_map(|certificate| signed_part(certificate))
+        .map(<[u8]>::to_vec)
+        .collect()
 }
 
 impl SystemIntermediates {
@@ -424,7 +460,18 @@ impl SystemIntermediates {
         Self {
             leading_to_root: Vec::new(),
             others: Vec::new(),
+            disallowed: None,
         }
+    }
+
+    fn is_disallowed(&self, certificate: CertificateRef<'_>) -> bool {
+        // One that can't be encoded can't be looked up either, so it counts as disallowed.
+        self.disallowed.as_ref().is_some_and(|disallowed| {
+            !disallowed.is_empty()
+                && certificate
+                    .to_der()
+                    .is_none_or(|der| signed_part(&der).is_none_or(|signed_part| disallowed.contains(signed_part)))
+        })
     }
 
     /// Verifies the certificate of a server with these and with the `fetched` ones. Calls `finish` with the result, while
@@ -437,6 +484,7 @@ impl SystemIntermediates {
         fetched: &[Certificate],
         finish: impl Fn(&mut VerificationContext<'_>, c_int) -> R,
     ) -> (R, Vec<String>) {
+        let is_disallowed = |certificate: CertificateRef<'_>| self.is_disallowed(certificate);
         // A server can send an intermediate that leads nowhere, so first come those that are known to lead to a root.
         let known_first = [fetched, &self.others].concat();
         let known_last = [fetched, &self.leading_to_root, &self.others].concat();
@@ -446,10 +494,10 @@ impl SystemIntermediates {
         ];
         let mut issuer_urls = Vec::new();
         for (before, after) in attempts.into_iter().flatten() {
-            let finished = context.with_untrusted(before, after, |context| {
-                let result = context.verify();
+            let finished = context.with_untrusted(before, after, is_disallowed, |context| {
+                let result = context.verify_unless(is_disallowed);
                 issuer_urls.extend(missing_issuer_urls(context));
-                (result > 0 || Self::fails_with_any_chain(context)).then(|| finish(context, result))
+                (result > 0 || self.fails_with_any_chain(context)).then(|| finish(context, result))
             });
             if let Some(finished) = finished {
                 return (finished, issuer_urls);
@@ -460,15 +508,21 @@ impl SystemIntermediates {
         // Whatever verifies without the system's intermediates also has to verify with them, and what's missing from a
         // chain has to be fetched just the same. OpenSSL never goes back to try another issuer, so only an attempt
         // without them ensures that.
-        context.with_untrusted(&[], fetched, |context| {
-            let result = context.verify();
+        context.with_untrusted(&[], fetched, is_disallowed, |context| {
+            let result = context.verify_unless(is_disallowed);
             let issuer_urls = [missing_issuer_urls(context), issuer_urls].concat();
             (finish(context, result), issuer_urls)
         })
     }
 
     /// Whether the verification failed because of the certificate of the server itself.
-    fn fails_with_any_chain(context: &VerificationContext<'_>) -> bool {
+    fn fails_with_any_chain(&self, context: &VerificationContext<'_>) -> bool {
+        if context
+            .certificate()
+            .is_some_and(|certificate| self.is_disallowed(certificate))
+        {
+            return true;
+        }
         context.error_depth() == 0
             && matches!(
                 context.error(),
@@ -899,9 +953,12 @@ mod tests {
             X509_VERIFY_PARAM_set_time(parameters, time);
             X509_VERIFY_PARAM_set_auth_level(parameters, SSL_CTX_get_security_level(context.0));
             let mut verification = VerificationContext::from_ptr(raw).unwrap();
-            let (result, issuer_urls) = verification.with_untrusted(&sent, &[], |verification| {
-                trust.intermediates.verify(verification, &fetched, |_, result| result)
-            });
+            let (result, issuer_urls) = verification.with_untrusted(
+                &sent,
+                &[],
+                |_| false,
+                |verification| trust.intermediates.verify(verification, &fetched, |_, result| result),
+            );
             let error = verification.error();
             assert_eq!(result == 1, error == X509_V_OK);
             X509_STORE_CTX_free(raw);
@@ -1050,6 +1107,7 @@ mod tests {
     const FIRST_ROOT: &str = "MIIBLDCB0qADAgECAgEBMAoGCCqGSM49BAMCMBQxEjAQBgNVBAMMCVRlc3QgUm9vdDAgFw0yMDAxMDEwMDAwMDBaGA8yMDUwMDEwMTAwMDAwMFowFDESMBAGA1UEAwwJVGVzdCBSb290MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQUwLjhY60mMsd8kxXpgiuYZJt14M/Qp3KYjY+7IvEAKyB/SeFnwwsrm8Z5vSDgfKoVd1g/VFsRZyhs0/VrcEMKMTMBEwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEAqOzZN4ikwkOH4hJGJJnzAm3Vv/re8qSZTZsPsdguTvECIQCxUX15oDxD21ZSDx9gj4doWv9Lw8yANN4TynGiRrYcpg==";
     const SECOND_ROOT: &str = "MIIBKzCB1KADAgECAgECMAoGCCqGSM49BAMCMBUxEzARBgNVBAMMCk90aGVyIFJvb3QwIBcNMjAwMTAxMDAwMDAwWhgPMjA1MDAxMDEwMDAwMDBaMBUxEzARBgNVBAMMCk90aGVyIFJvb3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQXkH7Qftx78OFRrgssij9hfNW30WFWrWyTs6ugUb/COqPSmaIm3LvioiJ22O03GiQC7gvTyJhDlllWUGUE9gPdoxMwETAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0YAMEMCHxmtmotuA/lC0U1ze95rbuzaD4wyatVqpZWi1IlYbigCID2CZxWTvrrph9avnPPpsGvJEQ1x+qi1LkWmHS9NUnmn";
     const INTERMEDIATE: &str = "MIIBMjCB2qADAgECAgEDMAoGCCqGSM49BAMCMBQxEjAQBgNVBAMMCVRlc3QgUm9vdDAgFw0yMDAxMDEwMDAwMDBaGA8yMDUwMDEwMTAwMDAwMFowHDEaMBgGA1UEAwwRVGVzdCBJbnRlcm1lZGlhdGUwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASP1o47scYn92mEAWTKg/OPXWS/CieBvql+pt5HIAReeVu76WlPho5IdKITBEfEVrHAgp7Tj+txmvVPNOccsB6AoxMwETAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0cAMEQCIAMeNi4HFyO/zPm8r0EKE1iZvaYBPVRQyVxi/3BPQs8qAiAM/ETgW9lHw8r7mfd1HlHt/LgR8I44xfOSUKUJwSuDCw==";
+    const INTERMEDIATE_WITH_ANOTHER_SIGNATURE: &str = "MIIBMzCB2qADAgECAgEDMAoGCCqGSM49BAMCMBQxEjAQBgNVBAMMCVRlc3QgUm9vdDAgFw0yMDAxMDEwMDAwMDBaGA8yMDUwMDEwMTAwMDAwMFowHDEaMBgGA1UEAwwRVGVzdCBJbnRlcm1lZGlhdGUwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASP1o47scYn92mEAWTKg/OPXWS/CieBvql+pt5HIAReeVu76WlPho5IdKITBEfEVrHAgp7Tj+txmvVPNOccsB6AoxMwETAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0gAMEUCIAMeNi4HFyO/zPm8r0EKE1iZvaYBPVRQyVxi/3BPQs8qAiEA8wO7HqQmuD01BGYIiuGuEcAu6L0Y3tiRYWkluTs3okY=";
     const INTERMEDIATE_OF_SECOND_ROOT: &str = "MIIBNTCB26ADAgECAgEEMAoGCCqGSM49BAMCMBUxEzARBgNVBAMMCk90aGVyIFJvb3QwIBcNMjAwMTAxMDAwMDAwWhgPMjA1MDAxMDEwMDAwMDBaMBwxGjAYBgNVBAMMEVRlc3QgSW50ZXJtZWRpYXRlMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEj9aOO7HGJ/dphAFkyoPzj11kvwongb6pfqbeRyAEXnlbu+lpT4aOSHSiEwRHxFaxwIKe04/rcZr1TzTnHLAegKMTMBEwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNJADBGAiEAirF1XKbS0bd3ADKOg1g2E3kvphZmsXos9fR4vJ0o4DsCIQDXK5zlvlX/TC77KWoPdVBDlj0Kv/WKlaeuEnaLNEyu7A==";
     const FIRST_ROOT_SIGNED_BY_SECOND_ROOT: &str = "MIIBKzCB06ADAgECAgEFMAoGCCqGSM49BAMCMBUxEzARBgNVBAMMCk90aGVyIFJvb3QwIBcNMjAwMTAxMDAwMDAwWhgPMjA1MDAxMDEwMDAwMDBaMBQxEjAQBgNVBAMMCVRlc3QgUm9vdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABEFMC44WOtJjLHfJMV6YIrmGSbdeDP0KdymI2PuyLxACsgf0nhZ8MLK5vGeb0g4HyqFXdYP1RbEWcobNP1a3BDCjEzARMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDRwAwRAIgS+MK2O1t3P9Gd3/66eCH517/KUSJbG039RlP+A1Bl2oCIH3k2Dl/AKkDhc0NahUA1ojFBdMB1qod1Pk/uG/P8x0q";
     const SECOND_ROOT_SIGNED_BY_FIRST_ROOT: &str = "MIIBdTCCARqgAwIBAgIBBzAKBggqhkjOPQQDAjAUMRIwEAYDVQQDDAlUZXN0IFJvb3QwIBcNMjAwMTAxMDAwMDAwWhgPMjA1MDAxMDEwMDAwMDBaMBUxEzARBgNVBAMMCk90aGVyIFJvb3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQXkH7Qftx78OFRrgssij9hfNW30WFWrWyTs6ugUb/COqPSmaIm3LvioiJ22O03GiQC7gvTyJhDlllWUGUE9gPdo1owWDAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBTFlr3pSPKCr/Y/xV+qEDLLcwzVhDAmBgNVHSMEHzAdoRikFjAUMRIwEAYDVQQDDAlUZXN0IFJvb3SCAQEwCgYIKoZIzj0EAwIDSQAwRgIhANwUqNdfnv802KIkim6ZncWnrsuYorSoL20WtBan4fhfAiEA3ktjcNspHMBJrqV16ECmrfqbQnxAPLcsm+4AN7CYw4s=";
@@ -1104,7 +1162,7 @@ mod tests {
         assert_eq!(verify_site(&windows, &[]), X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
         assert_eq!(
             verify_site(&windows, &[INTERMEDIATE, FIRST_ROOT]),
-            X509_V_ERR_SELF_SIGNED_CERT_IN_CHAIN
+            X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY
         );
     }
 
@@ -1124,6 +1182,61 @@ mod tests {
             .intermediates
             .push((decode(FIRST_ROOT_SIGNED_BY_SECOND_ROOT), true));
         assert_eq!(verify_site(&windows, &[]), X509_V_OK);
+    }
+
+    #[test]
+    fn disallowed_intermediate_is_in_no_chain() {
+        let mut windows = WindowsCertificates::new();
+        windows.roots.push((decode(FIRST_ROOT), true));
+        windows.roots.push((decode(SECOND_ROOT), true));
+        windows.intermediates.push((decode(INTERMEDIATE), true));
+        windows.disallowed.insert(decode(INTERMEDIATE));
+        assert_eq!(verify_site(&windows, &[]), X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+        assert_eq!(
+            verify_site(&windows, &[INTERMEDIATE]),
+            X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY
+        );
+        assert_eq!(
+            verify_site(&windows, &[INTERMEDIATE, INTERMEDIATE_OF_SECOND_ROOT]),
+            X509_V_OK
+        );
+
+        windows.intermediates.push((decode(INTERMEDIATE_OF_SECOND_ROOT), true));
+        assert_eq!(verify_site(&windows, &[INTERMEDIATE]), X509_V_OK);
+    }
+
+    #[test]
+    fn disallowed_intermediate_is_known_by_its_signed_part() {
+        let mut windows = WindowsCertificates::new();
+        windows.roots.push((decode(FIRST_ROOT), true));
+        for certificate in [INTERMEDIATE, INTERMEDIATE_WITH_ANOTHER_SIGNATURE] {
+            windows.disallowed.clear();
+            assert_eq!(verify_site(&windows, &[certificate]), X509_V_OK);
+            windows.disallowed.insert(decode(INTERMEDIATE));
+            assert_eq!(
+                verify_site(&windows, &[certificate]),
+                X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY
+            );
+        }
+    }
+
+    #[test]
+    fn disallowed_certificate_that_is_trusted_already_is_rejected() {
+        let mut windows = WindowsCertificates::new();
+        windows.roots.push((decode(FIRST_ROOT), true));
+        for intermediates in [vec![], vec![(decode(INTERMEDIATE), true)]] {
+            windows.intermediates = intermediates;
+            assert_eq!(verify_site(&windows, &[INTERMEDIATE]), X509_V_OK);
+            for certificate in [SITE, FIRST_ROOT] {
+                let mut trust = windows.parse([]);
+                trust.intermediates.disallowed = Some(Arc::new(signed_parts(&[decode(certificate)])));
+                let host = Some(c"server.test");
+                assert_eq!(
+                    verify_with(&mut trust, SITE, &[INTERMEDIATE], host, VALID_TIME),
+                    X509_V_ERR_CERT_REJECTED
+                );
+            }
+        }
     }
 
     #[test]
