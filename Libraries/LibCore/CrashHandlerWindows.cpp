@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/LexicalPath.h>
 #include <LibCore/CrashHandler.h>
 #include <LibCore/CrashHandlerPlatform.h>
 #include <LibCore/CrashReportDataWindows.h>
@@ -21,6 +22,9 @@ static CONTEXT s_abort_context;
 static CONTEXT s_unwind_context;
 static bool s_context_follows_a_call;
 static ReportFrame s_frame;
+static Array<char, 256> s_executable_name;
+static Array<void const*, maximum_module_files> s_recorded_modules;
+static u64 s_recorded_module_count;
 
 bool CrashHandler::write_record(void const* data, size_t size, u64 offset)
 {
@@ -39,6 +43,26 @@ bool CrashHandler::write_record(void const* data, size_t size, u64 offset)
     return true;
 }
 
+// Frames are only described by the thread that has claimed the backtrace, so no two threads record a module at once.
+NEVER_INLINE static void record_module_file(void const* base)
+{
+    for (size_t i = 0; i < s_recorded_module_count; i++) {
+        if (s_recorded_modules[i] == base)
+            return;
+    }
+    if (s_recorded_module_count == s_recorded_modules.size())
+        return;
+
+    auto file = module_file_at_base(base);
+    if (!file.path[0] && base == GetModuleHandleW(nullptr))
+        file.path = s_executable_name;
+    if (!CrashHandler::write_record(&file, sizeof(file), module_files_offset + s_recorded_module_count * sizeof(file)))
+        return;
+    s_recorded_modules[s_recorded_module_count] = base;
+    s_recorded_module_count++;
+    CrashHandler::write_record(&s_recorded_module_count, sizeof(s_recorded_module_count), module_file_count_offset);
+}
+
 NEVER_INLINE static void describe_address(FlatPtr address, ReportFrame& frame)
 {
     void* base = nullptr;
@@ -49,6 +73,11 @@ NEVER_INLINE static void describe_address(FlatPtr address, ReportFrame& frame)
         return;
     frame.binary = image.binary;
     frame.address = address - image.relocation;
+    // A stack is worth more than the names of its modules, so a part of an image that cannot be read must not end it.
+    __try {
+        record_module_file(base);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
 }
 
 ReportFrame CrashHandler::frame_for_address(FlatPtr address)
@@ -148,6 +177,15 @@ static void handle_abort(int)
     TerminateProcess(GetCurrentProcess(), CrashHandler::abort_exit_code);
 }
 
+static void remember_executable_name()
+{
+    auto path = System::current_executable_path();
+    if (path.is_error())
+        return;
+    auto name = LexicalPath::basename(path.value());
+    (void)name.view().copy_characters_to_buffer(s_executable_name.data(), s_executable_name.size());
+}
+
 ErrorOr<void> CrashHandler::initialize(Handle const& report)
 {
     TRY(Core::System::set_close_on_exec(report, true));
@@ -156,6 +194,7 @@ ErrorOr<void> CrashHandler::initialize(Handle const& report)
     Image executable;
     if (image_at_base(GetModuleHandleW(nullptr), executable))
         set_executable(executable.binary);
+    remember_executable_name();
 
     OVERLAPPED overlapped {};
     DWORD written = 0;

@@ -92,11 +92,18 @@ constexpr u64 build_description_offset = process_description_offset;
 constexpr size_t maximum_build_description_length = 16 * KiB;
 constexpr u64 signal_context_offset = build_description_offset + sizeof(u32) + maximum_build_description_length;
 
-// On Linux, the files of the binaries a process has loaded, which a report names its binaries by. A process records
-// them when it lists its binaries, not when it crashes.
+// The files that a report names its binaries by. On Linux, a process records those of the binaries it has loaded when it
+// lists them, not when it crashes. On Windows, it records the binaries that a stack is in as it writes the stack, and
+// gives only their file names.
 struct ModuleFile {
     BinaryID binary;
     Array<char, 256> path {};
+#if defined(AK_OS_WINDOWS)
+    // Symbol servers index a PDB by its name and GUID, and the binary itself by its name, timestamp and size.
+    Array<char, 256> pdb_name {};
+    u32 timestamp { 0 };
+    u32 image_size { 0 };
+#endif
 };
 constexpr size_t maximum_module_files = 512;
 constexpr u64 module_file_count_offset = signal_context_offset + sizeof(SignalContext);
