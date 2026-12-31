@@ -17,6 +17,7 @@ use std::rc::Rc;
 use ak::Utf16FlyString;
 use ak::time::Duration;
 use libgc_api::ForeignCellRoot;
+use libgfx_rust::IntSize;
 use liburl_rust::Url;
 use liburl_rust::origin::Origin;
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
@@ -224,6 +225,7 @@ use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree::shadow_including_inclusive_descendants;
 pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
+use crate::compositor::connection::CompositorConnection;
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::document::is_active;
 use crate::dom::editability;
@@ -283,7 +285,7 @@ pub use crate::html::form_submission::FormDataError;
 use crate::html::fragment_fast_path;
 use crate::html::fragment_scrolling;
 use crate::html::gauges;
-pub use crate::html::html_canvas_element::{CanvasContextMode, CanvasPresentation};
+pub use crate::html::html_canvas_element::{CanvasContextMode, CanvasPresentation, ShownCanvas};
 use crate::html::html_element;
 pub use crate::html::html_element::HTMLElementBooleanMember;
 pub use crate::html::html_element::HTMLElementStringMember;
@@ -4281,6 +4283,34 @@ pub fn canvas_context(cx: impl OnMainThread, this: &NodeCell) -> (CanvasContextM
 pub fn canvas_presentation(cx: impl OnMainThread, this: &NodeCell) -> &CanvasPresentation {
     let (mut main_thread, canvas) = main_thread_and_node(cx, this);
     crate::html::html_canvas_element::presentation(&mut main_thread, canvas)
+}
+
+/// Has the box of the canvas element, if it has one, paint what the element shows now.
+pub fn push_canvas_paint_facts(cx: impl OnMainThread, this: &NodeCell) {
+    let (main_thread, canvas) = main_thread_and_node(cx, this);
+    crate::html::html_canvas_element::push_paint_facts(&main_thread, canvas);
+}
+
+/// Has the page and the captures of the canvas element show the content of its bitmap, which changed.
+pub fn canvas_content_changed(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, canvas) = main_thread_and_node(cx, this);
+    crate::html::html_canvas_element::content_changed(&mut main_thread, canvas);
+}
+
+/// Notes that the canvas element has backing storage in the Compositor behind the connection, if its page has one.
+pub fn canvas_did_create_backing_storage(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    connection: Option<&CompositorConnection>,
+) {
+    let (mut main_thread, canvas) = main_thread_and_node(cx, this);
+    crate::html::html_canvas_element::did_create_backing_storage(&mut main_thread, canvas, connection);
+}
+
+/// Has the placeholder canvas element take the size of a frame that its OffscreenCanvas committed.
+pub fn placeholder_canvas_frame_committed(cx: impl OnMainThread, this: &NodeCell, size: IntSize) {
+    let (mut main_thread, canvas) = main_thread_and_node(cx, this);
+    crate::html::html_canvas_element::placeholder_frame_committed(&mut main_thread, canvas, size);
 }
 
 /// Sets the canvas context mode of the canvas element, whose mode is none, and binds the context of that mode to it.

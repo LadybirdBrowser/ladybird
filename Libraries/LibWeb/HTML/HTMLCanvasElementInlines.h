@@ -56,11 +56,6 @@ inline Gfx::DecodedImageFrame const* canvas_bitmap_renderer_frame(HTMLCanvasElem
 
 Optional<Compositing::CanvasId> compositor_canvas_id(HTMLCanvasElement const&);
 Compositor::CompositorConnection* canvas_compositor(HTMLCanvasElement const&);
-Optional<Gfx::IntSize> canvas_surface_content_size(HTMLCanvasElement const&);
-
-void canvas_content_changed(HTMLCanvasElement&);
-void did_create_canvas_backing_storage(HTMLCanvasElement&);
-void placeholder_canvas_frame_committed(Compositing::CanvasId, Gfx::IntSize, bool origin_clean);
 
 inline void prepare_canvas_for_compositing(HTMLCanvasElement& canvas)
 {

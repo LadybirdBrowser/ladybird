@@ -70,7 +70,7 @@ use crate::dom::adopted_style_sheets::clear_adopted_style_sheets;
 use crate::dom::collection::new_collection;
 use crate::dom::dom_token_list::{create_dom_token_list, dom_token_list_attribute_changed};
 use crate::html::environments::agent_data;
-use crate::html::html_canvas_element::{canvas_dimensions_changed, finalize_canvas};
+use crate::html::html_canvas_element::{canvas_dimensions_changed, finalize_canvas, shown_canvas};
 use crate::html::text_track::{
     create_text_track_of_element, track_element_attribute_changed, track_element_inserted, track_element_parent_changed,
 };
@@ -199,6 +199,7 @@ pub(crate) const HOOKS: NodeObjectHooks = NodeObjectHooks {
     track_element_parent_changed,
     clear_adopted_style_sheets,
     canvas_dimensions_changed,
+    shown_canvas,
     finalize_canvas,
     with_temporary_execution_context: |node, steps| {
         with_temporary_execution_context(realm_of_node_document(node), steps);

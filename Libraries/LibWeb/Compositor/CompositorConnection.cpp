@@ -16,10 +16,12 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Canvas/PredefinedColorSpace.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
+
+// Defined in Bindings/Rust/src/html/html_canvas_element.rs.
+extern "C" void web_html_placeholder_canvas_frame_committed(u64 canvas_id, Gfx::IntSize, bool origin_clean);
 
 namespace Web::Compositor {
 
@@ -116,7 +118,7 @@ ErrorOr<NonnullRefPtr<CompositorConnection>> CompositorConnection::create(IPC::C
         .animated_content_moved_under_pointer = animated_content_moved_under_pointer,
         .overlay_scrollbar_visibility_changed = overlay_scrollbar_visibility_changed,
         .paint_contexts_for_screenshot = paint_contexts_for_screenshot,
-        .placeholder_canvas_committed = [](u64 canvas_id, Gfx::IntSize size, bool origin_clean) { HTML::placeholder_canvas_frame_committed(canvas_id, size, origin_clean); },
+        .placeholder_canvas_committed = web_html_placeholder_canvas_frame_committed,
     };
     CompositorConnection const* connection = nullptr;
     TRY(end.handle().hand_over_to_rust([&](auto handle) { connection = RustFFI::compositor_connection_create(handle, host); }));

@@ -5,7 +5,6 @@
  */
 
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
@@ -17,53 +16,6 @@
 #include <LibWeb/Painting/PaintFacts.h>
 
 namespace Web::Painting {
-
-// The facts read off an element are queued for the box bound to it, which the render state finds as it applies them. A
-// node the style mirror has not named, or one of a document with no boxes, has no box.
-template<typename Queue>
-static void queue_element_paint_facts(DOM::Element const& element, Queue queue)
-{
-    auto identity = DOM::NodeIdentity::of(element);
-    auto* arena = element.document().layout_node_arena_if_created();
-    if (identity && arena)
-        queue(arena->host(), identity.style_node().value());
-}
-
-static void queue_canvas_paint_facts(HTML::HTMLCanvasElement const& canvas)
-{
-    // NB: The output bitmap of an ImageBitmapRenderingContext is painted as the image of the canvas.
-    using ContextMode = HTML::CanvasContextMode;
-    auto context_mode = HTML::canvas_context_mode(canvas);
-    if (context_mode == ContextMode::BitmapRenderer) {
-        Layout::RustFFI::FfiReplacedImagePaintFacts image_facts {};
-        image_facts.natural.width = CSSPixels(DOM::RustFFI::rust_html_canvas_width(&canvas));
-        image_facts.natural.height = CSSPixels(DOM::RustFFI::rust_html_canvas_height(&canvas));
-        image_facts.frame = HTML::canvas_bitmap_renderer_frame(canvas);
-        queue_element_paint_facts(canvas, [&](auto* host, u32 element) {
-            Layout::RustFFI::render_state_set_element_image_paint_facts(host, element, image_facts);
-        });
-        return;
-    }
-
-    Layout::RustFFI::FfiCanvasPaintFacts facts {};
-    facts.has_context = context_mode != ContextMode::None && context_mode != ContextMode::Placeholder;
-    if (auto content_size = HTML::canvas_surface_content_size(canvas); content_size.has_value()) {
-        facts.has_content = true;
-        facts.content_width = content_size->width();
-        facts.content_height = content_size->height();
-        facts.canvas_id = HTML::compositor_canvas_id(canvas).value().value();
-    }
-    // Where the facts changed, the canvas's paint cache goes with them.
-    queue_element_paint_facts(canvas, [&](auto* host, u32 element) {
-        Layout::RustFFI::render_state_set_canvas_paint_facts(host, element, facts);
-    });
-}
-
-void push_canvas_paint_facts(HTML::HTMLCanvasElement const& canvas)
-{
-    if (canvas.has_layout_box())
-        queue_canvas_paint_facts(canvas);
-}
 
 static Optional<u64> composited_context_id_for_navigable_container(HTML::NavigableContainer const& navigable_container)
 {
@@ -132,7 +84,7 @@ void push_paint_facts_after_style_attach(Layout::NodeWithStyle& layout_node, DOM
         break;
     case Layout::RustFFI::NodeKind::CanvasBox:
         if (dom_node)
-            queue_canvas_paint_facts(as<HTML::HTMLCanvasElement>(*dom_node));
+            DOM::RustFFI::rust_html_canvas_queue_paint_facts(dom_node);
         break;
     case Layout::RustFFI::NodeKind::ImageBox:
     case Layout::RustFFI::NodeKind::SVGImageBox:

@@ -8,10 +8,7 @@
 //! user scrolled, what is selected, and the state of the chrome the host draws.
 
 use super::ffi::ScrollDirection;
-use super::host::{
-    FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiNaturalSize, FfiNavigableContainerPaintFacts,
-    FfiReplacedImagePaintFacts,
-};
+use super::host::{FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiNaturalSize, FfiNavigableContainerPaintFacts};
 use super::image_map_areas::PublishedImageMapArea;
 use super::layer_image_paint_facts::LayerImagePaintFactsEntry;
 use super::paint_read::GeometryRead;
@@ -448,24 +445,19 @@ fn queue_replaced_paint_facts(host: &DocumentHost, target: MarkedBox, facts: Rep
     queue(host, PaintChange::SetReplacedPaintFacts { target, facts });
 }
 
-/// Queues `facts`, read off the element with `element`, for the box bound to it, which the render state finds as it
-/// applies them: the element may change beside a frame in flight, which holds the boxes.
-fn queue_element_paint_facts(host: &DocumentHost, element: u32, facts: ReplacedPaintFacts) {
-    if let Some(element) = StyleNodeID::from_raw(element) {
-        queue_replaced_paint_facts(host, MarkedBox::Node(Some(element)), facts);
-    }
-}
-
 /// The checkbox or radio button with `element` paints by `facts` now.
-pub(crate) fn set_form_control_paint_facts(host: &DocumentHost, element: u32, facts: FfiFormControlPaintFacts) {
-    queue_element_paint_facts(host, element, ReplacedPaintFacts::FormControl(facts));
+pub(crate) fn set_form_control_paint_facts(host: &DocumentHost, element: StyleNodeID, facts: FfiFormControlPaintFacts) {
+    queue_replaced_paint_facts(
+        host,
+        MarkedBox::Node(Some(element)),
+        ReplacedPaintFacts::FormControl(facts),
+    );
 }
 
 /// The canvas paints its surface's content of this size and generation now: where that changed, so does what its box
 /// paints.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_canvas_paint_facts(host: &DocumentHost, element: u32, facts: FfiCanvasPaintFacts) {
-    queue_element_paint_facts(host, element, ReplacedPaintFacts::Canvas(facts));
+pub(crate) fn set_canvas_paint_facts(host: &DocumentHost, element: StyleNodeID, facts: FfiCanvasPaintFacts) {
+    queue_replaced_paint_facts(host, MarkedBox::Node(Some(element)), ReplacedPaintFacts::Canvas(facts));
 }
 
 /// The navigable container paints the compositor context of its content, if it has one: where that changed, so does
@@ -478,23 +470,6 @@ pub extern "C" fn render_state_set_navigable_container_paint_facts(
 ) {
     let facts = ReplacedPaintFacts::NavigableContainer(facts);
     queue_replaced_paint_facts(host, MarkedBox::Row(node), facts);
-}
-
-/// The image of the element with `element` is the one `facts` describes, which its box shows unless the box owns the
-/// provider of an image of its own.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on the document's thread, and the image `facts` names must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_set_element_image_paint_facts(
-    host: &DocumentHost,
-    element: u32,
-    facts: FfiReplacedImagePaintFacts,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let facts = unsafe { ImagePaintFacts::from_ffi(&facts) };
-    queue_element_paint_facts(host, element, ReplacedPaintFacts::Image(facts));
 }
 
 /// The element with `element` shows the image that `facts` describes in its image box now.
@@ -613,7 +588,7 @@ pub extern "C" fn rust_html_element_shown_image(
 
 /// The video with `element` paints by `facts` now.
 pub(crate) fn set_video_paint_facts(host: &DocumentHost, element: StyleNodeID, facts: VideoPaintFacts) {
-    queue_element_paint_facts(host, element.raw(), ReplacedPaintFacts::Video(facts));
+    queue_replaced_paint_facts(host, MarkedBox::Node(Some(element)), ReplacedPaintFacts::Video(facts));
 }
 
 /// Publishes `areas`, the areas of the image map the image `node` is associated with.

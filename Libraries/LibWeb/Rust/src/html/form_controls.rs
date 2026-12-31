@@ -347,7 +347,7 @@ fn queue_form_control_paint_facts(main_thread: &MainThread<'_>, input: NodeRef) 
         indeterminate: radio_button_group::is_indeterminate(input),
         being_activated: is_being_activated(input),
     };
-    set_form_control_paint_facts(host, style_node.raw(), facts);
+    set_form_control_paint_facts(host, style_node, facts);
 }
 
 /// See [`queue_form_control_paint_facts`], for C++.

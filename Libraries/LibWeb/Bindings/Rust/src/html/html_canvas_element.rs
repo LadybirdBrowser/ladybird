@@ -25,7 +25,7 @@ use libgfx_rust::{IntRect, IntSize};
 use libjs_rust::api::{ThrowCompletionOr, Trace, Value, Vm};
 use libweb_rust::compositor::connection::CompositorConnection;
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, CanvasContextMode, CanvasPresentation, OnMainThread, ReflectedAttribute,
+    self as dom_bindings, CanvasContextMode, CanvasPresentation, OnMainThread, ReflectedAttribute, ShownCanvas,
 };
 use libweb_rust::dom::cssom_view::has_layout_box;
 use libweb_rust::dom::node::NodeCell;
@@ -69,9 +69,6 @@ unsafe extern "C" {
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),
     );
-
-    /// Tells the painting of the canvas element what the element shows.
-    fn web_html_canvas_element_push_paint_facts(canvas: *mut c_void);
 
     /// The MediaStream of a new capture of the canvas element at the frame request rate, if it has one, or null if
     /// the bitmap of the canvas element is not origin-clean.
@@ -348,8 +345,7 @@ fn presentation(canvas: &NodeCell) -> &CanvasPresentation {
 }
 
 fn push_paint_facts(this: &DomNode) {
-    // SAFETY: The node is a live canvas element.
-    unsafe { web_html_canvas_element_push_paint_facts(this.as_ptr()) };
+    dom_bindings::push_canvas_paint_facts(main_thread(), this.cell());
 }
 
 /// The connection of the page of the canvas element to the Compositor, if it has one.
@@ -361,6 +357,13 @@ fn compositor_connection(this: &DomNode) -> Option<&CompositorConnection> {
 /// Notes that the context of the canvas element drew something.
 pub(crate) fn did_change_content(canvas: &NodeCell) {
     presentation(canvas).has_unpresented_content.set(true);
+    dom_bindings::canvas_content_changed(main_thread(), canvas);
+}
+
+pub(crate) fn did_create_backing_storage(canvas: &NodeCell) {
+    let connection = element_from(canvas);
+    let connection = compositor_connection(&connection);
+    dom_bindings::canvas_did_create_backing_storage(main_thread(), canvas, connection);
 }
 
 /// Whether the canvas element already has content that the next frame which shows it presents, and nothing captures the
@@ -457,15 +460,29 @@ pub extern "C" fn web_html_canvas_element_frame(canvas: &NodeCell) -> *mut c_voi
         .map_or(core::ptr::null_mut(), |frame| frame.hand_over_copy())
 }
 
+/// The id of the canvas in the Compositor that the canvas element shows, if it shows one.
+fn shown_canvas_id(this: &DomNode) -> Option<u64> {
+    match context_of(this).0 {
+        CanvasContextMode::None => None,
+        CanvasContextMode::Placeholder => presentation(this.cell()).placeholder_canvas_id.get(),
+        _ => canvas_id(this),
+    }
+}
+
+/// What the canvas element shows.
+pub(crate) fn shown_canvas(canvas: &NodeCell) -> ShownCanvas {
+    let this = element_from(canvas);
+    if let Some(RenderingContext::ImageBitmapRenderingContext(context)) = context_of(&this).1 {
+        return ShownCanvas::Frame(context.raw_frame());
+    }
+    let content = shown_canvas_id(&this).map(|canvas_id| (canvas_id, bitmap_size(&this)));
+    ShownCanvas::InCompositor(content.filter(|(_, size)| !size.is_empty()))
+}
+
 /// Whether the canvas element shows a canvas in the Compositor, whose id is written.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_canvas_element_canvas_id(canvas: &NodeCell, out_canvas_id: &mut u64) -> bool {
-    let this = element_from(canvas);
-    let canvas_id = match context_of(&this).0 {
-        CanvasContextMode::None => None,
-        CanvasContextMode::Placeholder => presentation(canvas).placeholder_canvas_id.get(),
-        _ => canvas_id(&this),
-    };
+    let canvas_id = shown_canvas_id(&element_from(canvas));
     *out_canvas_id = canvas_id.unwrap_or_default();
     canvas_id.is_some()
 }
@@ -474,9 +491,9 @@ pub extern "C" fn web_html_canvas_element_canvas_id(canvas: &NodeCell, out_canva
 /// changes, or null if the canvas element has none.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_canvas_element_bitmap_renderer_frame(canvas: &NodeCell) -> *const c_void {
-    match context_of(&element_from(canvas)).1 {
-        Some(RenderingContext::ImageBitmapRenderingContext(context)) => context.raw_frame(),
-        _ => core::ptr::null(),
+    match shown_canvas(canvas) {
+        ShownCanvas::Frame(frame) => frame,
+        ShownCanvas::InCompositor(_) => core::ptr::null(),
     }
 }
 
@@ -539,19 +556,18 @@ pub(crate) fn finalize_canvas(canvas: &NodeCell) {
     }
 }
 
-/// Notes whether the frame committed to the placeholder canvas with the id is origin-clean, and returns the canvas
-/// element that shows it, or null if it is gone.
+/// Tells the canvas element that shows the placeholder canvas with the id, unless it is gone, of a frame that was
+/// committed to it.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_html_canvas_element_of_placeholder_canvas(canvas_id: u64, origin_clean: bool) -> *mut c_void {
+pub extern "C" fn web_html_placeholder_canvas_frame_committed(canvas_id: u64, size: IntSize, origin_clean: bool) {
     let cell = PLACEHOLDER_CANVAS_ELEMENTS.with_borrow(|elements| elements.get(&canvas_id).and_then(WeakImpl::cell));
     let Some(cell) = cell else {
-        return core::ptr::null_mut();
+        return;
     };
     // SAFETY: The weak reference names a live canvas element.
-    presentation(unsafe { cell.cast().as_ref() })
-        .placeholder_frame_is_tainted
-        .set(!origin_clean);
-    cell.as_ptr().cast()
+    let canvas = unsafe { cell.cast().as_ref() };
+    presentation(canvas).placeholder_frame_is_tainted.set(!origin_clean);
+    dom_bindings::placeholder_canvas_frame_committed(main_thread(), canvas, size);
 }
 
 #[unsafe(no_mangle)]
