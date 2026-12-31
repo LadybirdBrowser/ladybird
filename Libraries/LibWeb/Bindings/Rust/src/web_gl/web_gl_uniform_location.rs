@@ -6,6 +6,7 @@
 
 //! https://registry.khronos.org/webgl/specs/latest/1.0/#5.10
 
+use ak::Generation;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use super::web_gl_object::InvalidOperation;
@@ -19,7 +20,7 @@ pub(crate) struct WebGLUniformLocation {
     program: Ref<WebGLProgram>,
     /// The link of the program that the location is from.
     #[gc(untraced)]
-    link_count: u32,
+    link_generation: Generation,
 }
 
 impl Wrappable for WebGLUniformLocation {
@@ -33,7 +34,7 @@ impl WebGLUniformLocation {
         allocate(vm, |_| Self {
             handle,
             program,
-            link_count: program.link_count(),
+            link_generation: program.link_generation(),
         })
     }
 
@@ -43,7 +44,7 @@ impl WebGLUniformLocation {
     }
 
     fn is_from_last_link(&self) -> bool {
-        self.link_count == self.program.link_count()
+        self.link_generation == self.program.link_generation()
     }
 
     pub(crate) fn handle(&self, current_program: Option<Ref<WebGLProgram>>) -> Result<i32, InvalidOperation> {

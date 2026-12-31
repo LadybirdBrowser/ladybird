@@ -12,6 +12,7 @@
 
 use crate::dom::entry_node::EntryNode;
 use crate::html::media_controls::{self, MediaControls};
+use ak::{Generation, GenerationCounter};
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::RefCell;
@@ -138,9 +139,10 @@ pub struct MediaCore {
     pub playback_manager: PlaybackManagerField,
     /// The MEDIA_* flags of the element.
     pub flags: Cell<u32>,
-    /// How many times the resource selection algorithm of the element reached its waiting step, or started over, which
-    /// tells one wait from the next. NB: Only compared for equality, with a wait whose task is still queued.
-    pub source_selection_wait_count: Cell<u32>,
+    /// Moves on as the resource selection algorithm of the element reaches its waiting step, or starts over, which tells
+    /// one wait from the next.
+    #[gc(untraced)]
+    pub source_selection_wait: GenerationCounter,
     /// The candidate of the resource selection algorithm of the element in its children mode, a source element child
     /// of the element, or null.
     /// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
@@ -150,7 +152,8 @@ pub struct MediaCore {
     pub node_before_pointer: NodeMember,
     /// Which run of the resource selection algorithm of the element in its children mode is the one that goes on,
     /// where MEDIA_HAS_SOURCE_SELECTION says that one does.
-    pub source_selection: Cell<u32>,
+    #[gc(untraced)]
+    pub source_selection: GenerationCounter,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-networkstate
     pub network_state: Cell<u8>,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-readystate
@@ -201,10 +204,10 @@ impl RustPayload for MediaCore {
                 generation: Cell::new(0),
             },
             flags: Cell::new(MEDIA_INITIAL_FLAGS),
-            source_selection_wait_count: Cell::new(0),
+            source_selection_wait: GenerationCounter::new(),
             source_candidate: NodeMember::null(),
             node_before_pointer: NodeMember::null(),
-            source_selection: Cell::new(0),
+            source_selection: GenerationCounter::new(),
             network_state: Cell::new(NETWORK_EMPTY),
             ready_state: Cell::new(HAVE_NOTHING),
             error_code: Cell::new(MEDIA_ERROR_NONE),
@@ -244,7 +247,7 @@ pub(crate) struct MediaElementState {
     play_promises_held_for_kept_tasks: RefCell<HashMap<u64, Vec<PromiseMember>>>,
     next_held_play_promises_id: Cell<u64>,
     pub(super) remote_fetch_data: RefCell<Option<Rc<RemoteFetchData>>>,
-    pub(super) current_fetch_generation: Cell<u32>,
+    pub(super) current_fetch_generation: GenerationCounter,
     /// The steps that a failure of the resource fetch algorithm returns to, until one has.
     pub(super) failure_steps: Cell<Option<FailureSteps>>,
     pub(crate) selected_video_track: InterfaceObjectMember,
@@ -2421,13 +2424,11 @@ fn select_resource_in_stable_state(main_thread: &mut MainThread<'_>, element: No
             //     insertions and removals of the node after pointer need nothing more. Removals of the node before
             //     pointer are reported to source_element_child_removed().
             let core = media_core(&element);
-            let selection = core.source_selection.get().wrapping_add(1);
-            core.source_selection.set(selection);
+            core.source_selection.advance();
             core.set(MEDIA_HAS_SOURCE_SELECTION, true);
             core.set(MEDIA_SOURCE_SELECTION_IS_WAITING, false);
             // NB: So that no wait of an earlier run of the algorithm is taken for one of this run.
-            core.source_selection_wait_count
-                .set(core.source_selection_wait_count.get().wrapping_add(1));
+            core.source_selection_wait.advance();
             core.source_candidate.set(Some(candidate.pointer()));
             core.node_before_pointer.set(Some(candidate.pointer()));
             process_candidate(main_thread, element);
@@ -2528,9 +2529,9 @@ fn node_after_pointer(element: NodeRef) -> Option<NodeRef> {
 
 /// Whether `selection` names the run of the resource selection algorithm of `element` in its children mode that goes
 /// on, which a later run of the media element load algorithm replaces.
-fn is_current_source_selection(element: &NodeRef, selection: u32) -> bool {
+fn is_current_source_selection(element: &NodeRef, selection: Generation) -> bool {
     let core = media_core(element);
-    core.has(MEDIA_HAS_SOURCE_SELECTION) && core.source_selection.get() == selection
+    core.has(MEDIA_HAS_SOURCE_SELECTION) && core.source_selection.current() == selection
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-navigator-canplaytype
@@ -2569,7 +2570,7 @@ pub(crate) fn can_play_type(r#type: Utf16StringUnits<'_>) -> MediaSupport {
 /// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
 fn process_candidate(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let candidate = source_candidate(&element).expect("the resource selection algorithm processes a candidate");
-    let selection = media_core(&element).source_selection.get();
+    let selection = media_core(&element).source_selection.current();
 
     // 2. ⌛ Process candidate: If candidate does not have a src attribute, or if its src attribute's value is the empty
     //    string, then end the synchronous section, and jump down to the failed with elements step below.
@@ -2618,7 +2619,7 @@ fn process_candidate(main_thread: &mut MainThread<'_>, element: NodeRef) {
 /// The failed with elements step of the resource selection algorithm of `element`, for the run of the algorithm that
 /// `selection` names.
 /// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
-pub(super) fn failed_with_elements(main_thread: &mut MainThread<'_>, element: NodeRef, selection: u32) {
+pub(super) fn failed_with_elements(main_thread: &mut MainThread<'_>, element: NodeRef, selection: Generation) {
     // 9. Failed with elements: If candidate is not null, then queue a media element task given the media element to
     //    fire an event named error at candidate.
     // NB: The steps after this one run in that same task (see the FIXME in continue_after_failure()), so it's queued
@@ -2723,8 +2724,8 @@ fn waiting(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // NB: Only if this same wait still goes on when the task runs: Once it ends, the fetch it went on to start
     //     delays the load event, and a later wait queues a task of its own.
     let core = media_core(&element);
-    let wait = core.source_selection_wait_count.get().wrapping_add(1);
-    core.source_selection_wait_count.set(wait);
+    core.source_selection_wait.advance();
+    let wait = core.source_selection_wait.current();
     queue_a_media_element_task(
         main_thread,
         element,
@@ -2733,7 +2734,7 @@ fn waiting(main_thread: &mut MainThread<'_>, element: NodeRef) {
             let core = media_core(&element);
             if core.has(MEDIA_HAS_SOURCE_SELECTION)
                 && core.has(MEDIA_SOURCE_SELECTION_IS_WAITING)
-                && core.source_selection_wait_count.get() == wait
+                && core.source_selection_wait.current() == wait
             {
                 set_delaying_the_load_event(main_thread, element, false);
             }
@@ -2783,7 +2784,7 @@ pub(super) fn process_next_candidate(main_thread: &mut MainThread<'_>, element: 
 
     // NB: The pointer itself is still kept in place synchronously, by source_element_child_removed(). Each change
     //     queues a task of its own, and once one task has resumed the selection, the rest find it no longer waiting.
-    let selection = media_core(&element).source_selection.get();
+    let selection = media_core(&element).source_selection.current();
     queue_a_media_element_task(
         main_thread,
         element,

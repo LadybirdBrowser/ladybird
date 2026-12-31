@@ -30,7 +30,8 @@ rename_types = "PascalCase"
 # An ak::Span is laid out as an AK ReadonlySpan, which C++ passes it as.
 "Span" = "AK::ReadonlySpan"
 "SpanMut" = "AK::Span"
-# The generations of child lists are counted in 32 bits, which C++ only makes room for.
+# C++ only makes room for the counters of generations.
+"GenerationCounter" = "uint64_t"
 "SmallGeneration" = "uint32_t"
 "SmallGenerationCounter" = "uint32_t"
 # The kind of an async scroll node is laid out as a Web::AsyncScrollNodeKind.

@@ -10,7 +10,7 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::{Utf16FlyString, Utf16String};
+use ak::{Generation, Utf16FlyString, Utf16String};
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute};
 use libweb_rust::dom::cssom_view::LayoutMetric;
@@ -148,7 +148,8 @@ struct DecodeWaiter {
     ///     detached img element that nothing else refers to still settles it.
     image: CppCell,
     /// The serial of the current request that the call waits for.
-    expected_request: u32,
+    #[gc(untraced)]
+    expected_request: Generation,
     promise: StoredPromise,
     /// The realm of the relevant global object of the img element as the call started waiting.
     global_realm: Gc<Realm>,

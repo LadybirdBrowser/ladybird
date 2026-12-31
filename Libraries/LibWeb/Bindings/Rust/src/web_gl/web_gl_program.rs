@@ -8,6 +8,7 @@
 
 use core::cell::Cell;
 
+use ak::{Generation, GenerationCounter};
 use libjs_rust::api::{Gc, Realm, RecordedCell, Trace, Vm};
 
 use super::object_memory::ObjectKind;
@@ -22,10 +23,12 @@ pub(crate) struct WebGLProgram {
     object: WebGLObject,
     pub(crate) attached_vertex_shader: RecordedCell<Option<Ref<WebGLShader>>>,
     pub(crate) attached_fragment_shader: RecordedCell<Option<Ref<WebGLShader>>>,
-    /// How many times the program has been linked. A link assigns the program's uniforms their locations anew, so a
+    /// Moves on with each link of the program. A link assigns the program's uniforms their locations anew, so a
     /// location from before the last one names nothing in it.
     #[gc(untraced)]
-    link_count: Cell<u32>,
+    link_generation: GenerationCounter,
+    #[gc(untraced)]
+    was_linked: Cell<bool>,
     /// The flush that publishes the last link of the program.
     #[gc(untraced)]
     flush_with_last_link: Cell<u64>,
@@ -57,13 +60,18 @@ impl WebGLProgram {
             object: WebGLObject::new(context, handle),
             attached_vertex_shader: RecordedCell::new(None),
             attached_fragment_shader: RecordedCell::new(None),
-            link_count: Cell::new(0),
+            link_generation: GenerationCounter::new(),
+            was_linked: Cell::new(false),
             flush_with_last_link: Cell::new(0),
         })
     }
 
-    pub(crate) fn link_count(&self) -> u32 {
-        self.link_count.get()
+    pub(crate) fn link_generation(&self) -> Generation {
+        self.link_generation.current()
+    }
+
+    pub(crate) fn was_linked(&self) -> bool {
+        self.was_linked.get()
     }
 
     pub(crate) fn flush_with_last_link(&self) -> u64 {
@@ -71,7 +79,8 @@ impl WebGLProgram {
     }
 
     pub(crate) fn note_link(&self, flush_publishing_it: u64) {
-        self.link_count.set(self.link_count.get().wrapping_add(1));
+        self.link_generation.advance();
+        self.was_linked.set(true);
         self.flush_with_last_link.set(flush_publishing_it);
     }
 }
