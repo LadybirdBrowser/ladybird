@@ -27,6 +27,7 @@
 #include <netinet/udp.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
@@ -297,6 +298,20 @@ TEST_CASE(runtime_policy_allows_thread_self_signals)
             VERIFY(pthread_kill(pthread_self(), SIGUSR1) == 0);
             return nullptr; }, nullptr) == 0);
         VERIFY(pthread_join(thread, nullptr) == 0);
+    };
+    auto status = run_with_policy([](auto&) { }, body);
+    EXPECT(WIFEXITED(status));
+    if (WIFEXITED(status))
+        EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
+TEST_CASE(runtime_policy_answers_scheduling_queries_and_refuses_changes)
+{
+    auto body = [] {
+        int policy = -1;
+        sched_param parameters {};
+        VERIFY(pthread_getschedparam(pthread_self(), &policy, &parameters) == 0);
+        VERIFY(pthread_setschedparam(pthread_self(), policy | SCHED_RESET_ON_FORK, &parameters) == EPERM);
     };
     auto status = run_with_policy([](auto&) { }, body);
     EXPECT(WIFEXITED(status));
