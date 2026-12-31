@@ -154,7 +154,7 @@ pub(super) fn contributes_to_layout_tree(main_thread: &MainThread<'_>, node: Nod
 }
 
 /// Whether `node` is an element whose installed style has `display: contents`.
-pub(super) fn has_display_contents(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
+pub(crate) fn has_display_contents(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     node.read(main_thread)
         .as_element()
         .and_then(Element::installed_style)

@@ -250,13 +250,13 @@ pub(crate) struct HoverLinkReporter {
 }
 
 impl HoverLinkReporter {
-    /// References to `page` and `links`, or none where either is null.
+    /// References to `page` and `links`, or none where `page` is null.
     ///
     /// # Safety
     ///
-    /// Each must be null, or be held by a live page and by a live document.
-    pub(crate) unsafe fn retained(page: *const PageHoverLink, links: *const DocumentHoverLinks) -> Option<Self> {
-        if page.is_null() || links.is_null() {
+    /// `page` must be null or be held by a live page, and `links` by a live document.
+    pub(crate) unsafe fn retained(page: *const PageHoverLink, links: &DocumentHoverLinks) -> Option<Self> {
+        if page.is_null() {
             return None;
         }
         // SAFETY: The page and the document each hold a reference, which this adds another to.
@@ -338,18 +338,20 @@ pub(crate) fn style_node_changed(
     update_hover_link(main_thread, element);
 }
 
-/// The links of `document`, which it holds, for a hover that resolves them as the document does now.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_document_hover_links(document: EntryNode<'_>) -> *const DocumentHoverLinks {
-    let (mut main_thread, document) = document.enter();
+/// The links of `document`, for a hover that resolves them as the document does now.
+pub(crate) fn hover_links_of_document<'a>(
+    main_thread: &mut MainThread<'_>,
+    document: &'a NodeRef,
+) -> &'a DocumentHoverLinks {
     let encoding = document.document_object().encoding_or_default();
     let base_url = document.document_object().borrow_base_url();
-    let hover_links = hover_links(&mut main_thread, &document);
+    let hover_links = hover_links(main_thread, document);
     let mut links = lock(&hover_links.links);
     links.encoding = encoding;
     if links.base_url.as_str() != base_url.as_str() {
         links.base_url = Url::from(base_url).into_url_without_blob_url_entry();
     }
+    drop(links);
     hover_links
 }
 

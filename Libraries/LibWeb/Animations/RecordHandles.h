@@ -95,12 +95,6 @@ public:
 
     // https://www.w3.org/TR/web-animations-1/#animation-associated-effect
     Optional<EffectRef> effect() const;
-
-    // https://www.w3.org/TR/web-animations-1/#play-states
-    RustFFI::AnimationPlayState play_state() const { return RustFFI::animations_animation_play_state(&record()); }
-
-    // https://www.w3.org/TR/web-animations-1/#playback-rate
-    double playback_rate() const { return RustFFI::animations_animation_playback_rate(&record()); }
 };
 
 // A reference to the record of an animation effect.
@@ -112,8 +106,6 @@ public:
     // one, that element. A holder the GC traces visits this.
     void visit_edges(GC::Cell::Visitor&) const;
 
-    RustFFI::AnimationEffectId id() const { return RustFFI::animations_effect_id(&record()); }
-
     // https://www.w3.org/TR/web-animations-1/#animation-associated-effect
     // The animation whose associated effect this effect is.
     Optional<AnimationRef> associated_animation() const;
@@ -124,9 +116,6 @@ public:
 
     // The keyframes the effect runs, which the effect holds until they change.
     RustFFI::KeyframeSet const* keyframe_set() const { return RustFFI::animations_effect_keyframe_set(&record()); }
-    bool has_flag(RustFFI::EffectFlag flag) const { return RustFFI::animations_effect_has_flag(&record(), flag); }
-    bool is_compositor_driven() const { return has_flag(RustFFI::EffectFlag::CompositorDriven); }
-    bool is_compositor_replaced() const { return has_flag(RustFFI::EffectFlag::CompositorReplaced); }
 
     bool can_skip_per_frame_style_update() const { return RustFFI::animations_effect_can_skip_per_frame_style_update(&record()); }
 };
@@ -164,122 +153,5 @@ HTML::EnvironmentSettingsObject& relevant_settings_object_of(AnimationRef const&
 // settling the promises of the animation and queueing its playback events need its object, and an animation that has
 // none has nothing to settle them for or to dispatch them at. Bindings/Rust/src/animations calls it too.
 extern "C" void web_animation_perform_host_effect(RustFFI::FfiHostEffect const*);
-
-// A view of the record of a timeline associated with a document, which the document keeps alive for as long as it
-// lives.
-class TimelineView {
-public:
-    explicit TimelineView(RustFFI::TimelineCell const& record)
-        : m_record(&record)
-    {
-    }
-
-    RustFFI::TimelineCell const& record() const { return *m_record; }
-
-    RustFFI::FfiTimeline read() const { return RustFFI::animations_timeline_read(m_record); }
-    Optional<RustFFI::TimeValue> current_time() const
-    {
-        auto current_time = read().current_time;
-        if (!current_time.has_value)
-            return {};
-        return current_time.value;
-    }
-    // A scroll timeline, or a view timeline, which is one.
-    bool is_scroll_timeline() const
-    {
-        auto kind = read().kind;
-        return kind == RustFFI::FfiTimelineKind::Scroll || kind == RustFFI::FfiTimelineKind::View;
-    }
-
-    bool operator==(TimelineView const& other) const { return m_record == other.m_record; }
-
-private:
-    RustFFI::TimelineCell const* m_record { nullptr };
-};
-
-// A set of animation records that keeps none of them alive, which Rust owns. The record of an animation that dies
-// leaves the set as the set is next enumerated.
-class WeakAnimationSetView {
-public:
-    explicit WeakAnimationSetView(RustFFI::WeakAnimationSet& set)
-        : m_set(&set)
-    {
-    }
-
-    struct EndIterator { };
-
-    class Iterator {
-    public:
-        AnimationRef const& operator*() const { return *m_current; }
-        AnimationRef const* operator->() const { return &*m_current; }
-
-        Iterator& operator++()
-        {
-            ++m_index;
-            settle();
-            return *this;
-        }
-
-        bool operator==(EndIterator) const { return !m_current.has_value(); }
-
-    private:
-        friend class WeakAnimationSetView;
-
-        explicit Iterator(RustFFI::WeakAnimationSet const* set)
-            : m_set(set)
-        {
-            settle();
-        }
-
-        // Moves on to the first entry from the current one whose animation is alive.
-        void settle()
-        {
-            m_current.clear();
-            for (; m_index < RustFFI::animations_weak_animation_set_entry_count(m_set); ++m_index) {
-                if (auto const* record = RustFFI::animations_weak_animation_set_get(m_set, m_index)) {
-                    m_current = AnimationRef::adopt(*record);
-                    return;
-                }
-            }
-        }
-
-        RustFFI::WeakAnimationSet const* m_set { nullptr };
-        size_t m_index { 0 };
-        Optional<AnimationRef> m_current;
-    };
-
-    Iterator begin() const
-    {
-        RustFFI::animations_weak_animation_set_prune(m_set);
-        return Iterator { m_set };
-    }
-    EndIterator end() const { return {}; }
-
-    bool contains(AnimationRef const& animation) const { return RustFFI::animations_weak_animation_set_contains(m_set, &animation.record()); }
-
-protected:
-    RustFFI::WeakAnimationSet* m_set { nullptr };
-};
-
-// NB: The animations associated with a timeline, none of which it keeps alive.
-inline WeakAnimationSetView associated_animations_of(TimelineView timeline)
-{
-    return WeakAnimationSetView { *RustFFI::animations_timeline_associated_animations(&timeline.record()) };
-}
-
-// NB: The animations associated with a timeline that an update of its current time may change, none of which it keeps
-//     alive. The others have finished on a monotonically increasing timeline and have no pending task. This includes
-//     every running animation of the timeline, and may include some that are no longer associated with it, until the
-//     timeline next updates.
-inline WeakAnimationSetView animations_needing_update_of(TimelineView timeline)
-{
-    return WeakAnimationSetView { *RustFFI::animations_timeline_animations_needing_update(&timeline.record()) };
-}
-
-// NB: The animations associated with the elements of a document, none of which it keeps alive.
-inline WeakAnimationSetView associated_animations_of(RustFFI::DocumentAnimations& animations)
-{
-    return WeakAnimationSetView { *RustFFI::animations_document_associated_animations(&animations) };
-}
 
 }
