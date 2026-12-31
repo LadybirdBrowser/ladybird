@@ -84,14 +84,16 @@ void StyleEngineFFI::web_css_note_matching_dark_color_scheme_query(DOM::Node con
     document_of(document).did_match_dark_color_scheme_query();
 }
 
-void StyleEngineFFI::web_css_enter_style_stabilization_epoch(DOM::Node const* document)
+void StyleEngineFFI::web_css_enter_style_stabilization_epoch(DOM::Node const*)
 {
-    document_of(document).did_enter_style_stabilization_epoch();
+    HTML::ForbidScript::begin(HTML::main_thread_event_loop());
+    HTML::main_thread_event_loop().defer_microtask_checkpoints();
 }
 
-void StyleEngineFFI::web_css_leave_style_stabilization_epoch(DOM::Node const* document)
+void StyleEngineFFI::web_css_leave_style_stabilization_epoch(DOM::Node const*)
 {
-    document_of(document).did_leave_style_stabilization_epoch();
+    HTML::main_thread_event_loop().resume_microtask_checkpoints();
+    HTML::ForbidScript::end(HTML::main_thread_event_loop());
 }
 
 bool StyleEngineFFI::web_css_streams_rule_writes(DOM::Node const* document_node)

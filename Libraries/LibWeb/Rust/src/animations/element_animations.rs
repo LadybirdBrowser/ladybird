@@ -9,9 +9,7 @@
 //! publish what the style engine reads of them to the engine the host names as it changes them.
 //! https://www.w3.org/TR/web-animations-1/#the-animatable-interface-mixin
 
-use super::animation::{
-    AnimationCell, AnimationHandle, AnimationRecord, HostCellKind, SmilHolder, WeakAnimationHandle,
-};
+use super::animation::{AnimationCell, AnimationHandle, AnimationRecord, SmilHolder, WeakAnimationHandle};
 use super::composite_order::{TreeOrder, composite_order};
 use super::keyframes::KeyframeSet;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
@@ -50,8 +48,8 @@ impl AnimationOwnerSlot {
     }
 }
 
-/// The field of an element that holds its lists of its animations, or null until the element first holds one, laid out as
-/// the pointer C++ sees it as.
+/// The field of an element that holds its lists of its animations, or null until the element first holds one, laid out
+/// as the pointer C++ sees it as.
 #[repr(transparent)]
 pub struct ElementAnimationsField(Cell<*mut c_void>);
 
@@ -92,8 +90,8 @@ impl ElementAnimationsField {
     }
 }
 
-// SAFETY: Visits the cells that keep alive what the animations in the lists name. LibGC traces an element that has lists on
-//         the thread that owns its heap, see traced_on_owner_thread() in dom/element_objects.rs.
+// SAFETY: Visits the cells that keep alive what the animations in the lists name. LibGC traces an element that has
+//         lists on the thread that owns its heap, see traced_on_owner_thread() in dom/element_objects.rs.
 unsafe impl Trace for ElementAnimationsField {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
@@ -107,12 +105,13 @@ unsafe impl Trace for ElementAnimationsField {
             libgc_api::member::remember(self);
             animations
                 .as_ref()
-                .for_each_host_cell(|cell, _| visitor.visit_foreign_cell(cell));
+                .for_each_host_cell(|cell| visitor.visit_foreign_cell(cell));
         }
     }
 
     fn edge_stores() -> EdgeStores {
-        // SAFETY: trace() dirties the field while the element has lists, so every minor collection visits such an element.
+        // SAFETY: trace() dirties the field while the element has lists, so every minor collection visits such an
+        //         element.
         unsafe { EdgeStores::assume_recorded() }
     }
 }
@@ -461,7 +460,7 @@ impl ElementAnimations {
     }
 
     /// Calls `visit` with each GC cell of the host that keeps alive what an animation in the lists names.
-    pub(crate) fn for_each_host_cell(&self, mut visit: impl FnMut(NonNull<c_void>, HostCellKind)) {
+    pub(crate) fn for_each_host_cell(&self, mut visit: impl FnMut(NonNull<c_void>)) {
         let owned = self
             .owners
             .iter()

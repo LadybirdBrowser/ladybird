@@ -37,8 +37,6 @@ pub struct FfiDocumentClock {
 }
 
 unsafe extern "C" {
-    /// What the host's `DOM::Document` `document` knows of animations.
-    fn web_animation_document_animations(document: NonNull<c_void>) -> NonNull<c_void>;
     /// The clock of the host's `DOM::Document` `document`.
     fn web_animation_document_clock(document: NonNull<c_void>) -> FfiDocumentClock;
     fn web_animation_prepare_to_take_frame_in(document: NonNull<c_void>);
@@ -51,8 +49,10 @@ unsafe extern "C" {
 pub(crate) unsafe fn document_animations<'a>(document: NonNull<c_void>) -> &'a mut DocumentAnimations {
     // SAFETY: Guaranteed by the caller.
     unsafe {
-        web_animation_document_animations(document)
-            .cast::<DocumentAnimations>()
+        NodeRef::from_cell_unchecked(document.cast())
+            .document_core()
+            .animations()
+            .get()
             .as_mut()
     }
 }
@@ -396,11 +396,6 @@ pub(crate) fn update_timelines_to(animations: *mut DocumentAnimations, timestamp
 #[cfg(test)]
 mod ffi_test_stubs {
     use super::*;
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_animation_document_animations(_document: NonNull<c_void>) -> NonNull<c_void> {
-        unreachable!("the tests associate no timelines with documents")
-    }
 
     #[unsafe(no_mangle)]
     extern "C" fn web_animation_document_clock(_document: NonNull<c_void>) -> FfiDocumentClock {

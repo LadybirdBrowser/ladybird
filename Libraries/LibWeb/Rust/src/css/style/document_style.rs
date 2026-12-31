@@ -13,6 +13,8 @@ use super::sheet_input::{MediaEnvironmentReaders, flush_deferred_style_change_ev
 use super::style_computer::{commit_transition_stabilization_epoch, record_first_pass_transition_baselines};
 use super::style_update::StyleUpdateStatistics;
 use super::tree::StyleNodeID;
+use crate::animations::animated_style_updates::animations_of;
+use crate::animations::animation_frame::commit_provisional_animation_events;
 use crate::animations::rendering_trace::note_rendering_trace_event;
 use crate::css::custom_properties::CustomPropertyRegistry;
 use crate::css::custom_property_registration::CustomPropertyRegistration;
@@ -35,7 +37,7 @@ use std::ffi::c_void;
 use std::sync::Arc;
 
 unsafe extern "C" {
-    /// Holds back scripts, microtasks and animation events until the epoch ends.
+    /// Holds back scripts and microtasks until the epoch ends.
     fn web_css_enter_style_stabilization_epoch(document: &NodeCell);
     fn web_css_leave_style_stabilization_epoch(document: &NodeCell);
     /// Repaints `document` where its dark colors are forced.
@@ -73,6 +75,8 @@ pub(crate) struct DocumentStyle {
 
     style_stabilization_epoch_depth: Cell<u64>,
     style_stabilization_pass_count: Cell<u64>,
+    /// https://drafts.csswg.org/css-transitions-2/#current-transition-generation
+    transition_generation: Cell<u64>,
     style_stabilization_has_style_reactions: Cell<bool>,
     animated_custom_property_changes_in_stabilization_epoch: RefCell<FastMap<u32, u64>>,
     animated_custom_property_moves_in_stabilization_epoch: Cell<u64>,
@@ -102,6 +106,7 @@ impl Default for DocumentStyle {
             elements_with_unreported_style_attributes: RefCell::default(),
             style_stabilization_epoch_depth: Cell::default(),
             style_stabilization_pass_count: Cell::default(),
+            transition_generation: Cell::default(),
             style_stabilization_has_style_reactions: Cell::default(),
             animated_custom_property_changes_in_stabilization_epoch: RefCell::default(),
             animated_custom_property_moves_in_stabilization_epoch: Cell::default(),
@@ -427,6 +432,11 @@ pub(super) fn note_style_stabilization_has_style_reactions(document: NodeRef) {
     style_of(&document).style_stabilization_has_style_reactions.set(true);
 }
 
+/// https://drafts.csswg.org/css-transitions-2/#current-transition-generation
+pub(super) fn transition_generation(document: NodeRef) -> u64 {
+    style_of(&document).transition_generation.get()
+}
+
 pub(crate) fn begin_style_stabilization_epoch(document: NodeRef) {
     let style = style_of(&document);
     let depth = style.style_stabilization_epoch_depth.get();
@@ -437,6 +447,9 @@ pub(crate) fn begin_style_stabilization_epoch(document: NodeRef) {
 
     // SAFETY: The document is live.
     unsafe { web_css_enter_style_stabilization_epoch(document.cell()) };
+    // SAFETY: The document is live, and the borrow ends here.
+    unsafe { &mut *animations_of(document) }.begin_style_stabilization_epoch();
+    style.transition_generation.set(style.transition_generation.get() + 1);
     style.style_stabilization_pass_count.set(0);
     style.style_stabilization_has_style_reactions.set(false);
     style
@@ -459,6 +472,7 @@ pub(crate) fn end_style_stabilization_epoch(document: NodeRef) {
     }
     style.style_stabilization_epoch_depth.set(depth - 1);
     if depth == 1 {
+        commit_provisional_animation_events(document);
         // SAFETY: The document is live.
         unsafe { web_css_leave_style_stabilization_epoch(document.cell()) };
     }

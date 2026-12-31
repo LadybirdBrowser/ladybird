@@ -8,7 +8,7 @@
 //! https://www.w3.org/TR/web-animations-1/#timelines
 
 use super::animation::{
-    AnimationHandle, AttachmentInterval, AttachmentRangeEdge, AttachmentRangeEdgeOffset, HostCellKind, WeakAnimationSet,
+    AnimationHandle, AttachmentInterval, AttachmentRangeEdge, AttachmentRangeEdgeOffset, WeakAnimationSet,
 };
 use super::snapshot::{TimelineClock, TimelineClockSource};
 use super::timeline_state::TimelineState;
@@ -1202,12 +1202,12 @@ impl TimelineCell {
     /// Calls `visit` with each GC cell of the host the record names: the document the timeline is associated with, and
     /// the element a scroll timeline finds its scroller from, if any, which the object script sees of the timeline
     /// visits.
-    pub(crate) fn for_each_host_cell(&self, mut visit: impl FnMut(NonNull<c_void>, HostCellKind)) {
+    pub(crate) fn for_each_host_cell(&self, mut visit: impl FnMut(NonNull<c_void>)) {
         let record = self.borrow();
-        visit(record.document, HostCellKind::Cell);
+        visit(record.document);
         match record.scroll().map(|scroll| scroll.source) {
-            Some(ScrollTimelineSource::Element(Some(element))) => visit(element, HostCellKind::Element),
-            Some(ScrollTimelineSource::Anonymous { target, .. }) => visit(target, HostCellKind::Element),
+            Some(ScrollTimelineSource::Element(Some(element))) => visit(element),
+            Some(ScrollTimelineSource::Anonymous { target, .. }) => visit(target),
             Some(ScrollTimelineSource::Element(None)) | None => {}
         }
     }
@@ -1215,9 +1215,9 @@ impl TimelineCell {
     /// Calls `visit` with each GC cell of the host that keeps alive what the record names: the object script sees of
     /// the timeline, or, for a timeline that has none, the cells the record names. A holder of the record the GC traces
     /// visits these.
-    pub(crate) fn for_each_holder_cell(&self, mut visit: impl FnMut(NonNull<c_void>, HostCellKind)) {
+    pub(crate) fn for_each_holder_cell(&self, mut visit: impl FnMut(NonNull<c_void>)) {
         if let Some(object_cell) = self.object_cell() {
-            visit(object_cell, HostCellKind::Cell);
+            visit(object_cell);
             return;
         }
         self.for_each_host_cell(visit);

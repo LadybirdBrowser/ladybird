@@ -6,8 +6,12 @@
 
 //! What a document knows of the animations associated with it.
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
+use std::ffi::c_void;
+use std::ptr::NonNull;
 use std::rc::Rc;
+
+use libgc_api::{Trace, Visitor};
 
 use super::animated_style_updates::AnimatedStyleUpdates;
 use super::animation::{AnimationCell, AnimationHandle, AnimationKind, WaitsForUpdate, WeakAnimationSet};
@@ -18,6 +22,54 @@ use super::pending_animation_events::PendingAnimationEvents;
 use super::provisional_transitions::ProvisionalTransitions;
 use super::throttling::is_held_in_skipped_contents;
 use super::timeline::TimelineHandle;
+
+/// The field of a document's core that owns what the document knows of animations.
+#[repr(transparent)]
+pub struct DocumentAnimationsField(Cell<*mut c_void>);
+
+impl DocumentAnimationsField {
+    pub(crate) fn new() -> Self {
+        Self(Cell::new(Box::into_raw(Box::<DocumentAnimations>::default()).cast()))
+    }
+
+    #[inline(always)]
+    pub(crate) fn get(&self) -> NonNull<DocumentAnimations> {
+        NonNull::new(self.0.get().cast()).expect("a document has its animations until it is destroyed")
+    }
+
+    /// Frees what the document knows of animations, as it is destroyed.
+    ///
+    /// # Safety
+    ///
+    /// Nothing may read what the document knows of animations after this.
+    pub(crate) unsafe fn release(&self) {
+        let animations = self.get();
+        self.0.set(std::ptr::null_mut());
+        // SAFETY: new() made the box, which nothing reads anymore.
+        drop(unsafe { Box::from_raw(animations.as_ptr()) });
+    }
+}
+
+// SAFETY: Visits live cells, on the thread that owns the heap of the document, which alone traces documents. The
+//         allocators of documents have no write barriers, so every collection traces them.
+unsafe impl Trace for DocumentAnimationsField {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        // SAFETY: Nothing changes what the document knows of animations while the collector traces it.
+        let animations = unsafe { self.get().as_ref() };
+        // SAFETY: The records name live cells.
+        let mut visit = |cell| unsafe { visitor.visit_foreign_cell(cell) };
+        animations.pending_events.for_each_host_cell(&mut visit);
+        // NB: The document keeps alive the elements and transitions its provisional transition actions decide over.
+        animations.provisional_transitions.for_each_host_cell(&mut visit);
+        // NB: The document keeps the timelines associated with it alive, and the objects script sees of them.
+        for timeline in &animations.timelines {
+            timeline.for_each_holder_cell(&mut visit);
+        }
+        if let Some(named_timelines) = &animations.named_timelines {
+            named_timelines.borrow().for_each_element(&mut visit);
+        }
+    }
+}
 
 /// The animations a document knows of, none of which it keeps alive, and the timelines associated with it, which it
 /// does.

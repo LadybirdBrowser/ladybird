@@ -25,20 +25,6 @@
 
 namespace Web::Animations {
 
-void visit_host_cell(void* visitor, void* cell, RustFFI::HostCellKind kind)
-{
-    auto& cell_visitor = *static_cast<GC::Cell::Visitor*>(visitor);
-    switch (kind) {
-    case RustFFI::HostCellKind::Cell:
-        cell_visitor.visit(static_cast<GC::Cell*>(cell));
-        return;
-    case RustFFI::HostCellKind::Element:
-        cell_visitor.visit(static_cast<DOM::Element*>(cell));
-        return;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 extern "C" {
 
 // What Bindings/Rust/src/animations asks of the host.
@@ -99,17 +85,11 @@ void web_animation_update_style_of_element(DOM::Node* node, bool has_pseudo_elem
 extern "C" {
 
 // Declared in Rust/src/animations.
-RustFFI::DocumentAnimations* web_animation_document_animations(DOM::Document*);
 bool web_animation_document_is_in_hidden_navigable(DOM::Document*);
 void web_animation_request_rendering_update(DOM::Document*);
 void web_animation_schedule_wakeup(DOM::Document*, double delay_ms);
 RustFFI::FfiDocumentClock web_animation_document_clock(DOM::Document*);
 void web_animation_prepare_to_take_frame_in(DOM::Document*);
-}
-
-RustFFI::DocumentAnimations* web_animation_document_animations(DOM::Document* document)
-{
-    return &document->document_animations();
 }
 
 bool web_animation_document_is_in_hidden_navigable(DOM::Document* document)

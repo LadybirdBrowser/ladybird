@@ -197,14 +197,10 @@ u64 StyleEngineFFI::web_css_timeline_declarations_generation(DOM::Node const* do
     return as<DOM::Document>(*document).timeline_declarations_generation();
 }
 
-StyleEngineFFI::FfiTransitionStepFacts StyleEngineFFI::web_css_transition_step_facts(DOM::Node const* document_node)
+bool StyleEngineFFI::web_css_is_in_rendering_update(DOM::Node const* document)
 {
-    auto const& document = as<DOM::Document>(*document_node);
     auto const& event_loop = HTML::main_thread_event_loop();
-    return {
-        .transition_generation = document.transition_generation(),
-        .is_in_rendering_update = event_loop.running_rendering_task() || event_loop.has_rendering_update_in_flight_of(document),
-    };
+    return event_loop.running_rendering_task() || event_loop.has_rendering_update_in_flight_of(as<DOM::Document>(*document));
 }
 
 JsonValue StyleComputer::collect_devtools_applied_style_rules(Layout::BegunRead const& read, DOM::AbstractElement abstract_element, bool include_inherited, bool include_user_agent_styles)

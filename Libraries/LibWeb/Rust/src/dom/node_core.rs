@@ -46,6 +46,7 @@ use super::trace::ForeignCellMember;
 use super::trace::WrappableMember;
 use super::visual_viewport::VisualViewportState;
 use super::weak_cells::WeakCoreListField;
+use crate::animations::document_animations::DocumentAnimationsField;
 use crate::css::style::document_style::DocumentStyleField;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style::tree::TreeScopeID;
@@ -1047,6 +1048,8 @@ pub struct DocumentCore {
     heap: usize,
     /// The document's editing history, spellchecker and writing suggestions, see editing/document_editing.rs.
     editing: DocumentEditingField,
+    /// What the document knows of the animations associated with its elements.
+    animations: DocumentAnimationsField,
     /// The state of the steps of "the end" that run for the document, see html/the_end.rs.
     parser_end_state: EndStateField,
     /// The selection associated with the document, which C++ makes as it initializes the document, and which never
@@ -1287,7 +1290,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 832);
+const _: () = assert!(size_of::<DocumentCore>() == 840);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1318,6 +1321,7 @@ impl DocumentCore {
             style_engine_host: StyleEngineHostField::null(),
             heap: heap.expose_provenance(),
             editing: DocumentEditingField::null(),
+            animations: DocumentAnimationsField::new(),
             parser_end_state: EndStateField::null(),
             selection: SelectionMember(WrappableMember::null()),
             custom_element_registry: CustomElementRegistryMember::null(),
@@ -1729,6 +1733,9 @@ impl DocumentCore {
         self.element_tree_positions.release();
         // SAFETY: Nothing reads the editing state of a document that is being destroyed.
         unsafe { self.editing.release() };
+        // SAFETY: Nothing reads what a document that is being destroyed knows of animations. A finalizer of another
+        //         dead cell can still have done so, before the collection swept the document.
+        unsafe { self.animations.release() };
         self.parser_end_state.set(None);
         self.render_blocking_elements.free();
         self.elements_whose_assigned_slot_changed.free();
@@ -1852,6 +1859,12 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn editing(&self) -> &DocumentEditingField {
         &self.editing
+    }
+
+    /// The field that owns what the document knows of animations.
+    #[inline(always)]
+    pub(crate) fn animations(&self) -> &DocumentAnimationsField {
+        &self.animations
     }
 
     /// The state of the steps of "the end" that run for the document.

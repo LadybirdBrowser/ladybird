@@ -126,7 +126,7 @@ unsafe impl Trace for SmilField {
         match self.0.get().map(|smil| &**smil) {
             Some(Smil::AnimationElement(state)) => {
                 if let Some((animation, _)) = &*state.animation.borrow() {
-                    animation.for_each_host_cell(|cell, _| {
+                    animation.for_each_host_cell(|cell| {
                         // SAFETY: The record of the animation names live cells.
                         unsafe { visitor.visit_foreign_cell(cell) };
                     });

@@ -740,8 +740,9 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("RareDataField", "void*"),
         // NB: C++ only checks whether the field is null.
         ("EndStateField", "void const*"),
-        // NB: Only Rust reads the field.
+        // NB: Only Rust reads the fields.
         ("ElementAnimationsField", "void*"),
+        ("DocumentAnimationsField", "void*"),
         ("HoverLinksField", "void const*"),
         ("WeakNavigableMember", "GC::WeakImpl const*"),
         // NB: Only Rust reads the field.
@@ -1736,7 +1737,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .push("web_animation_note_rendering_trace_event".to_string());
     // The host defines what the timelines associated with a document ask of it.
     for name in [
-        "web_animation_document_animations",
         "web_animation_document_clock",
         "web_animation_document_is_in_hidden_navigable",
         "web_animation_request_rendering_update",

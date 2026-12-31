@@ -222,7 +222,7 @@ unsafe impl Trace for Animation {
         visitor.visit(self.realm);
         self.current_ready_promise.trace(visitor);
         self.current_finished_promise.trace(visitor);
-        self.record.for_each_named_cell(|cell, _| {
+        self.record.for_each_named_cell(|cell| {
             // SAFETY: The record names live cells of the host, which the animation keeps alive.
             visitor.visit(unsafe { Gc::from_non_null(cell) });
         });
