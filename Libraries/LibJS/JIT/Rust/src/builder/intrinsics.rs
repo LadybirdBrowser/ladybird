@@ -2471,7 +2471,13 @@ impl<'a> GraphBuilder<'a, '_> {
                 }
                 (Some(operand), HelperOperand::Int32 { .. }) => {
                     let value = self.inline_value(operand)?;
-                    self.int32_or_slow_path(&mut slow_paths, value)
+                    if call.receiver == HelperOperand::String
+                        && let Some(constant) = self.int32_constant_of(value)
+                    {
+                        self.int32_constant(constant)
+                    } else {
+                        self.int32_or_slow_path(&mut slow_paths, value)
+                    }
                 }
                 (None, HelperOperand::Int32 { absent: Some(absent) }) => self.int32_constant(absent),
                 (None, HelperOperand::OptionalValue) => self.constant(value::EMPTY),
@@ -2479,6 +2485,10 @@ impl<'a> GraphBuilder<'a, '_> {
                 (None, _) => unreachable!("calls pass the required arguments"),
             };
             inputs.push(input);
+        }
+        if let Some(result) = self.known_string_result(called, &inputs) {
+            self.release_node_list(inputs);
+            return self.finish(slow_paths, result, *dst).map(Some);
         }
         let result = if intrinsic == Intrinsic::ObjectIs {
             self.emit(Op::SameValue, &inputs[1..], Some(Repr::Bool))
@@ -2519,6 +2529,43 @@ impl<'a> GraphBuilder<'a, '_> {
             }
         };
         self.finish(slow_paths, result, *dst).map(Some)
+    }
+
+    /// After checking the builtin, receiver and arguments, some string calls
+    /// return the receiver or the empty string for every possible input length.
+    /// The slow paths still perform any observable conversions.
+    fn known_string_result(&mut self, intrinsic: Intrinsic, inputs: &[NodeId]) -> Option<NodeId> {
+        let empty = self.runtime.layout.empty_string;
+        let result_is_empty = match intrinsic {
+            Intrinsic::StringPrototypeSlice
+            | Intrinsic::StringPrototypeSubstring
+            | Intrinsic::StringPrototypeSubstr => {
+                let start = self.graph.int32_constant(inputs[1]);
+                let end = self.graph.int32_constant(inputs[2]);
+                if start == Some(0) && end == Some(i32::MAX) {
+                    return Some(inputs[0]);
+                }
+                if intrinsic == Intrinsic::StringPrototypeSubstr {
+                    end.is_some_and(|length| length <= 0)
+                } else {
+                    start.is_some() && start == end
+                }
+            }
+            Intrinsic::StringPrototypeRepeat => match self.graph.int32_constant(inputs[1]) {
+                Some(1) => return Some(inputs[0]),
+                Some(0) => true,
+                _ => false,
+            },
+            Intrinsic::StringPrototypePadStart | Intrinsic::StringPrototypePadEnd => {
+                return self
+                    .graph
+                    .int32_constant(inputs[1])
+                    .is_some_and(|length| length <= 0)
+                    .then_some(inputs[0]);
+            }
+            _ => return None,
+        };
+        (result_is_empty && empty != 0).then(|| self.constant(empty))
     }
 
     /// Compute Object.keys(obj).length without allocating the array when the length

@@ -496,3 +496,38 @@ console.log(
         codePointAt: argumentCount,
     }).join(":")
 );
+
+function unchangedString(s) {
+    return s.slice(0).substring().substr(0).padStart(0).padEnd(-1).repeat(1);
+}
+function emptyParts(s) {
+    return s.slice(-1, -1) + s.substring(3, 3) + s.substr(2, 0) + s.repeat(0);
+}
+for (const s of ["", "abc", "😀", "長い".repeat(1024)]) {
+    for (let i = 0; i < 1024; ++i) {
+        if (unchangedString(s) !== s || emptyParts(s) !== "") throw new Error("string range");
+    }
+}
+console.log(
+    unchangedString({
+        slice() {
+            return "custom";
+        },
+    })
+);
+console.log(
+    emptyParts({
+        slice() {
+            return "a";
+        },
+        substring() {
+            return "b";
+        },
+        substr() {
+            return "c";
+        },
+        repeat() {
+            return "d";
+        },
+    })
+);
