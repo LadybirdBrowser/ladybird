@@ -34,7 +34,7 @@ use crate::runtime::intl::collator::Collator;
 use crate::runtime::intl::collator_compare_function::compare_strings;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{NewElements, define_object_class};
-use crate::runtime::primitive_string::{DeferredKind, INLINE_STRING_CAPACITY, PrimitiveString};
+use crate::runtime::primitive_string::{INLINE_STRING_CAPACITY, PrimitiveString};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
@@ -110,7 +110,7 @@ fn substring_value(vm: &Vm, string: Gc<PrimitiveString>, code_unit_offset: usize
 //               allocate contiguous storage for a rope or a repeated string.
 #[inline]
 fn find_in_string<const REVERSE: bool>(string: &PrimitiveString, needle: Utf16View<'_>, start: usize) -> Option<usize> {
-    if matches!(string.deferred_kind(), DeferredKind::Rope | DeferredKind::Repeated)
+    if string.is_rope_or_repetition()
         && needle.length_in_code_units() == 1
         && start
             == if REVERSE {
@@ -393,6 +393,7 @@ impl StringPrototype {
 
     /// `S.indexOf(searchString, position)` of the string `S`, a string
     /// `searchString` and an integral `position`, which runs no code.
+    #[inline]
     pub fn index_of_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, position: i32) -> Value {
         // 6. Let len be the length of S.
         // 7. Let start be the result of clamping pos between 0 and len.
@@ -650,6 +651,7 @@ impl StringPrototype {
     }
 
     /// `S.endsWith(searchStr, pos)` of the string `S`, a string `searchStr` and an integral `pos`, which runs no code.
+    #[inline]
     pub fn ends_with_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, position: i32) -> bool {
         // 6. Let len be the length of S.
         let string_length = string.length_in_utf16_code_units();
@@ -701,6 +703,7 @@ impl StringPrototype {
     }
 
     /// `S.includes(searchStr, pos)` of the string `S`, a string `searchStr` and an integral `pos`, which runs no code.
+    #[inline]
     pub fn includes_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, position: i32) -> bool {
         // 8. Let len be the length of S.
         // 9. Let start be the result of clamping pos between 0 and len.
@@ -768,6 +771,7 @@ impl StringPrototype {
 
     /// `S.lastIndexOf(searchStr, pos)` of the string `S`, a string `searchStr` and an integral `pos`,
     /// which runs no code.
+    #[inline]
     pub fn last_index_of_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, pos: i32) -> Value {
         // 8. Let len be the length of S.
         let string_length = string.length_in_utf16_code_units();
@@ -2128,6 +2132,7 @@ impl StringPrototype {
 
     /// `S.startsWith(searchStr, pos)` of the string `S`, a string `searchStr` and an integral `pos`,
     /// which runs no code.
+    #[inline]
     pub fn starts_with_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, position: i32) -> bool {
         // 6. Let len be the length of S.
         let string_length = string.length_in_utf16_code_units();
