@@ -67,8 +67,7 @@ public:
     };
     StartedWorkerAgent start_worker_agent(WebContentClient&, Web::PageId page_id, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest);
 
-    void register_dedicated_worker(WebContentClient&, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::ChannelEnd<WebWorkerClientEndpoint> end);
-    void register_dedicated_worker(WebWorkerClient&, CanonicalWorkerEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::ChannelEnd<WebWorkerClientEndpoint> end);
+    void register_dedicated_worker(WebContentClient& host, RequestServerSiteBindings const& owner_bindings, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::ChannelEnd<WebWorkerClientEndpoint> end);
 
     // A service worker runs on a thread of a WebContent process of its own, which has no pages.
     struct ServiceWorkerAgent {
@@ -127,20 +126,12 @@ private:
         Web::HTML::WorkerAgentOwnerToken token { 0 };
     };
 
-    struct DedicatedWorkerOwner {
-        IsPrivate is_private { IsPrivate::No };
-        WebContentClient& process;
-        RequestServerSiteBindings const& request_server_site_bindings;
-        bool may_read_local_files { false };
-    };
-    void register_dedicated_worker(DedicatedWorkerOwner const&, CanonicalEnvironmentSettingsObject const& outside_settings, Web::HTML::WorkerAgentStartRequest, IPC::ChannelEnd<WebWorkerClientEndpoint> end);
-
     static bool owner_process_may_host_shared_worker(Owner const&, CanonicalEnvironmentSettingsObject const& outside_settings);
     bool has_reached_worker_limit(IsPrivate, CanonicalEnvironmentSettingsObject const& outside_settings) const;
     bool has_reached_worker_limit(IsPrivate, Optional<URL::Origin> const& top_level_origin) const;
     ErrorOr<NonnullRefPtr<WebWorkerClient>> create_worker_client(IPC::ChannelEnd<WebWorkerClientEndpoint> const&, Web::HTML::WorkerAgentId, Web::HTML::AgentType, WebContentClient& host, Function<void(RequestServerSiteBindings&)> const& bind_sites);
     static NonnullOwnPtr<CanonicalWorkerEnvironmentSettingsObject> set_up_a_worker_environment_settings_object(Web::HTML::WorkerAgentStartRequest const&, CanonicalEnvironmentSettingsObject const& outside_settings);
-    static void set_up_worker(WebWorkerClient&, Web::HTML::WorkerAgentStartRequest&, CanonicalEnvironmentSettingsObject const& outside_settings, bool owner_may_read_local_files);
+    static void set_up_worker(WebWorkerClient&, Web::HTML::WorkerAgentStartRequest&, CanonicalEnvironmentSettingsObject const& outside_settings);
     static void start_worker(WebWorkerClient&, Web::HTML::WorkerAgentStartRequest, Web::HTML::SerializedEnvironmentSettingsObject const& outside_settings, bool has_process_to_itself, Web::HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, Optional<Web::HTML::WorkerScriptResponse>);
 
     void notify_worker_script_load_failure(Owner const&);
