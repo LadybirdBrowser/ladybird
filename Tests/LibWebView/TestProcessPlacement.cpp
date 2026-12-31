@@ -183,3 +183,29 @@ TEST_CASE(a_blank_page_of_a_local_file_shares_no_process_with_a_site)
     EXPECT_NE(process_displaying(*fixture.view, URL::about_blank()), site_process);
     EXPECT(fixture.view->traversable().active_document().origin().is_file_origin());
 }
+
+TEST_CASE(a_viewer_keeps_the_process_of_a_viewer_of_the_same_origin)
+{
+    Fixture fixture;
+    auto first_process = load(*fixture.view, fixture.pdf);
+
+    EXPECT_EQ(load(*fixture.view, fixture.pdf.complete_url("other.pdf"sv).release_value()), first_process);
+}
+
+TEST_CASE(a_data_url_page_of_unknown_origin_leaves_the_process_of_a_viewer)
+{
+    Fixture fixture;
+    auto viewer_process = load(*fixture.view, fixture.pdf);
+
+    EXPECT_NE(load(*fixture.view, URL::Parser::basic_parse("data:text/html,page"sv).release_value()), viewer_process);
+}
+
+TEST_CASE(a_data_url_page_keeps_the_process_of_the_page_that_opens_it_without_an_opener)
+{
+    Fixture fixture;
+    Server page { "Content-Type: text/html\r\n"sv, "<!DOCTYPE html>"sv };
+    auto opener_process = load(*fixture.view, page.url("localhost"sv));
+    auto data_url = URL::Parser::basic_parse("data:text/html,page"sv).release_value();
+
+    EXPECT_EQ(process_displaying(open_without_opener(fixture, data_url), data_url), opener_process);
+}
