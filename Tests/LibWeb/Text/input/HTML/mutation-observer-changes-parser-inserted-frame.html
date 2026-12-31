@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<body>
+<script src="../include.js"></script>
+<script>
+    const loaded = [];
+    addEventListener("message", event => loaded.push(event.data));
+    new MutationObserver(records => {
+        for (const node of records.flatMap(record => [...record.addedNodes])) {
+            if (node.id === "src")
+                node.src = `data:text/html,<script>parent.postMessage("new src", "*")<\/script>`;
+            else if (node.id === "srcdoc")
+                node.srcdoc = `<script>parent.postMessage("new srcdoc", "*")<\/script>`;
+            else if (node.id === "removed")
+                node.remove();
+        }
+    }).observe(document.body, { childList: true, subtree: true });
+</script>
+<iframe id="src" src='data:text/html,<script>parent.postMessage("old src", "*")</script>'></iframe>
+<iframe id="srcdoc" srcdoc='<script>parent.postMessage("old srcdoc", "*")</script>'></iframe>
+<iframe id="removed" src='data:text/html,<script>parent.postMessage("removed", "*")</script>'></iframe>
+<iframe id="last" src='data:text/html,<script>parent.postMessage("last", "*")</script>'></iframe>
+<script>
+    asyncTest(done => {
+        addEventListener("load", async () => {
+            while (loaded.length < 3)
+                await new Promise(resolve => setTimeout(resolve, 10));
+            for (const name of loaded.sort())
+                println(name);
+            println(`frames: ${frames.length}`);
+            done();
+        });
+    });
+</script>

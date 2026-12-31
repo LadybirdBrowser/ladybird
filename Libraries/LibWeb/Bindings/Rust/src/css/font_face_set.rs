@@ -27,8 +27,7 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
-    Ref, Wrappable, allocate, implementation_of, with_temporary_execution_context,
-    with_temporary_execution_context_and_callbacks,
+    Ref, Wrappable, allocate, implementation_of, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::{TaskSource, get_promise_for_wait_for_all, queue_a_task};
 use crate::bindings::setlike::with_context_of_set;
@@ -113,11 +112,7 @@ impl FontFaceSet {
         });
         object.this.set(Some(object));
         object.event_target.set_owner(object);
-        object
-            .ready_promise
-            .set(Some(with_temporary_execution_context(realm, || {
-                StoredPromise::create(vm, realm)
-            })));
+        object.ready_promise.set(Some(StoredPromise::create(vm, realm)));
         object
     }
 
@@ -658,10 +653,7 @@ impl FontFaceSet {
         // AD-HOC: A promise that was resolved with a set whose "then" lookup may run script is fulfilled later, so
         //         we check whether the promise was resolved instead.
         if self.ready_promise_is_resolved.replace(false) {
-            let realm = self.realm;
-            self.ready_promise.set(Some(with_temporary_execution_context(realm, || {
-                StoredPromise::create(vm, realm)
-            })));
+            self.ready_promise.set(Some(StoredPromise::create(vm, self.realm)));
         }
 
         // 4. Queue a task to fire a font load event named loading at font face set.

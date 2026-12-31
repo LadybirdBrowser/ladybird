@@ -538,10 +538,16 @@ impl CppNavigable {
             return;
         };
 
-        with_temporary_execution_context(active_window.realm(), || {
-            // 2. Let navigation be navigable's active window's navigation API.
-            let navigation = active_window.state().navigation(vm);
+        // 2. Let navigation be navigable's active window's navigation API.
+        let navigation = active_window.state().navigation(vm);
 
+        // NB: The end of the execution context below performs a microtask checkpoint if no script runs. Without a
+        //     navigate event to abort, these steps run no script, so they must not perform one either.
+        if !navigation.has_ongoing_navigate_event() {
+            return;
+        }
+
+        with_temporary_execution_context(active_window.realm(), || {
             // 3. While navigation's ongoing navigate event is not null:
             // NOTE: This is a loop, since abort the ongoing navigation can run JavaScript (e.g., via the navigateerror
             //       event), which might start a new navigation. Since such a newly-started navigation will be superseded

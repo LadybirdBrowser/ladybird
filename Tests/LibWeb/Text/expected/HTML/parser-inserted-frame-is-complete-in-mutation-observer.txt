@@ -1,0 +1,12 @@
+blank: contentWindow set
+inserted-before-blank: contentWindow set
+named: contentWindow set
+inserted-before-named: contentWindow set
+srcdoc: contentWindow set
+inserted-before-srcdoc: contentWindow set
+script-url: contentWindow set
+inserted-before-script-url: contentWindow set
+data-url: contentWindow set
+inserted-before-data-url: contentWindow set
+script after the frames: 10 frames
+inserted-before-blank, blank, inserted-before-named, named, inserted-before-srcdoc, srcdoc, inserted-before-script-url, script-url, inserted-before-data-url, data-url
