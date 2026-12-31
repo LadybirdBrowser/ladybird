@@ -80,6 +80,17 @@ bool IsolationKey::allows_hosting(Optional<IsolationKey> const& key_of_process, 
     return !key_of_process.has_value() || !key_of_process->is_privileged() || Web::HTML::url_matches_about_blank(document.creation_url());
 }
 
+Optional<Utf16String> IsolationKey::site_for_image_decoder() const
+{
+    if (auto const* site = owner.get_pointer<URL::Site>())
+        return Utf16String::from_utf8(site->serialize());
+    if (auto const* origin = owner.get_pointer<URL::Origin>())
+        return URL::Site::serialize_for_partitioning(*origin);
+    if (owner.has<LocalFiles>())
+        return "file://"_utf16;
+    return {};
+}
+
 bool IsolationKey::is_privileged() const
 {
     return may_read_local_files() || is_for_a_web_ui_or_extension(*this);

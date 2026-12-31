@@ -20,7 +20,6 @@
 #include <LibIPC/Transport.h>
 #include <LibRequests/Request.h>
 #include <LibURL/Parser.h>
-#include <LibURL/Site.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/WebDriver/Error.h>
@@ -365,8 +364,6 @@ void WebContentClient::did_host_document(CanonicalDocument const& document)
 
     // The process makes the document's requests through the RequestServer of the document's top-level site.
     m_request_server_site_bindings.bind_sites_of(document);
-    if (auto site = URL::Site::serialize_for_partitioning(document.origin()); site.has_value())
-        did_host_document_of_site(site.release_value());
 
     if (m_tab_sharing.has<CannotShareTabs>() || Web::HTML::url_matches_about_blank(document.creation_url()))
         return;
@@ -2517,24 +2514,16 @@ void WebContentClient::request_webrtc_client_connection(IPC::ChannelEnd<WebRTCCl
     did_change_activity();
 }
 
-void WebContentClient::did_host_document_of_site(Utf16String site)
+Optional<Utf16String> WebContentClient::site_for_image_decoder() const
 {
-    if (m_has_hosted_documents_of_several_sites)
-        return;
-    if (m_site_of_hosted_documents.has_value() && *m_site_of_hosted_documents != site) {
-        m_has_hosted_documents_of_several_sites = true;
-        m_site_of_hosted_documents.clear();
-        // Only the processes of one site may share a decoder, so this one asks for its own when it next needs one.
-        if (ImageDecoderManager::the().remove_client_from_decoder_of_site(child_id()))
-            async_disconnect_from_image_decoder();
-        return;
-    }
-    m_site_of_hosted_documents = move(site);
+    if (!m_isolation_key.has_value())
+        return {};
+    return m_isolation_key->site_for_image_decoder();
 }
 
 void WebContentClient::connect_new_image_decoder_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> client, Optional<u64>& client_generation)
 {
-    ImageDecoderManager::the().connect_requesting_process(child_id(), m_session, m_site_of_hosted_documents, move(client), client_generation);
+    ImageDecoderManager::the().connect_requesting_process(child_id(), m_session, site_for_image_decoder(), move(client), client_generation);
 }
 
 void WebContentClient::request_image_decoder_connection(IPC::ChannelEnd<ImageDecoderServerEndpoint> client)

@@ -84,7 +84,6 @@
 #include <LibWeb/PermissionsAPI/PermissionStore.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/FontPlugin.h>
-#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
@@ -629,12 +628,6 @@ void ConnectionFromClient::connect_to_web_ui(Web::PageId page_id, IPC::ChannelEn
         if (auto result = page->connect_to_web_ui(end); result.is_error())
             dbgln("Unable to connect to the WebUI host: {}", result.error());
     }
-}
-
-void ConnectionFromClient::disconnect_from_image_decoder()
-{
-    Web::Platform::disconnect_image_decoder();
-    WebWorker::post_to_worker_threads(Web::Platform::disconnect_image_decoder);
 }
 
 void ConnectionFromClient::connect_to_compositor_process(IPC::ChannelEnd<CompositorWebContentClientEndpoint> end, IPC::ChannelEnd<RenderClockClientEndpoint> render_clock_end, u64 last_keyboard_dispatch_id)

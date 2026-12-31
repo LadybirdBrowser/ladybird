@@ -179,9 +179,7 @@ public:
     void set_site_compatibility_data_for_testing(NonnullRefPtr<Web::SharedSiteCompatibilityData const> data) { m_site_compatibility_data_for_testing = move(data); }
     void did_host_document(CanonicalDocument const&);
 
-    // Documents with no site, such as those of an opaque origin, come with whatever made them, so they do not count.
-    void did_host_document_of_site(Utf16String site);
-
+    Optional<Utf16String> site_for_image_decoder() const;
     // Connects a client to the ImageDecoder of this process, for its main thread or for a worker on a thread of it.
     void connect_new_image_decoder_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> client, Optional<u64>& client_generation);
 
@@ -381,10 +379,7 @@ private:
     bool m_rejected_ipc { false };
     RefPtr<Web::SharedSiteCompatibilityData const> m_site_compatibility_data_for_testing;
     bool m_exceeded_memory_limit { false };
-    // The site of the documents this process hosts, if it has only hosted those of one.
-    Optional<Utf16String> m_site_of_hosted_documents;
     Optional<u64> m_image_decoder_client_generation;
-    bool m_has_hosted_documents_of_several_sites { false };
 
     bool can_host(CanonicalDocument const&, ProcessUse) const;
     void take_isolation_key(IsolationKey const&);

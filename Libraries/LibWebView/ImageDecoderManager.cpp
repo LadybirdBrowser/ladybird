@@ -75,20 +75,6 @@ void ImageDecoderManager::did_lose_decoder(Instance const& instance)
         ++m_client_generations.ensure(client_child_id, [] { return 0uz; });
 }
 
-bool ImageDecoderManager::remove_client_from_decoder_of_site(u64 client_child_id)
-{
-    bool was_removed = false;
-    m_instances.remove_all_matching([&](auto& instance) {
-        if (!instance.site.has_value() || !instance.client_counts.remove(client_child_id))
-            return false;
-        was_removed = true;
-        return instance.client_counts.is_empty();
-    });
-    if (was_removed)
-        ++m_client_generations.ensure(client_child_id, [] { return 0uz; });
-    return was_removed;
-}
-
 void ImageDecoderManager::process_did_release_decoder(u64 client_child_id, u64 client_generation)
 {
     if (client_generation == this->client_generation(client_child_id))

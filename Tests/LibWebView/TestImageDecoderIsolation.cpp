@@ -5,6 +5,7 @@
  */
 
 #include "HeadlessTest.h"
+#include "PageServer.h"
 #include <AK/Base64.h>
 #include <AK/HashTable.h>
 #include <AK/LexicalPath.h>
@@ -153,20 +154,17 @@ TEST_CASE(renderers_of_a_site_share_an_image_decoder)
     auto decoders = processes_of_type(WebView::ProcessType::ImageDecoder);
     VERIFY(decoders.size() == 1);
 
-    // A renderer that comes to host a second site leaves the decoder, which stays with the renderer that has only the one.
-    first_view->page().client().did_host_document_of_site("https://other.example"_utf16);
-    first_view->load_from_browser_ui(page_url);
-    Core::EventLoop::current().spin_until([&] { return first_view_loads >= 3; });
+    Test::PageServer server { [](StringView) -> Test::PageResponse { return { .body = page_with_image }; } };
+    auto first_renderer = first_view->web_content_pid();
+    first_view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+    VERIFY(Test::spin_until([&] { return first_view_loads >= 3; }));
+    EXPECT_NE(first_view->web_content_pid(), first_renderer);
+    auto decoders_after_navigation = processes_of_type(WebView::ProcessType::ImageDecoder);
+    EXPECT_EQ(decoders_after_navigation.size(), 2uz);
+    EXPECT(decoders_after_navigation.contains(*decoders.begin()));
 
-    auto decoders_after_second_site = processes_of_type(WebView::ProcessType::ImageDecoder);
-    VERIFY(decoders_after_second_site.size() == 2);
-    VERIFY(decoders_after_second_site.contains(*decoders.begin()));
-
-    outln("PASS: the renderers of a site share one image decoder, which a renderer leaves when it hosts a second site");
+    outln("PASS: renderers of one site share an image decoder and a navigation to another site gets a different one");
 }
-
-// The PDF viewer has an origin of its own, but it only shows what the site of its process gave it. A renderer that hosts it
-// has not come to host a second site, so it stays with the decoder of its site.
 
 TEST_CASE(pdf_viewer_does_not_make_a_renderer_leave_the_image_decoder_of_its_site)
 {
@@ -280,11 +278,6 @@ TEST_CASE(image_decoder_sharing_rules)
     connect(1'000'010, nullptr, site_a);
     VERIFY(decoder_count() == 7);
 
-    // Only a process served by the decoder of a site has one to leave.
-    VERIFY(manager.remove_client_from_decoder_of_site(1'000'002));
-    VERIFY(!manager.remove_client_from_decoder_of_site(1'000'002));
-    VERIFY(!manager.remove_client_from_decoder_of_site(1'000'005));
-
     // A site that loses its decoder gets a new one, and no other site notices.
     auto decoder_of_a = decoder_of_site("a.example"sv);
     auto crashed_decoder = decoder_of_site("b.example"sv);
@@ -346,19 +339,6 @@ TEST_CASE(image_decoders_end_once_released)
     client_of_same_site.clear();
     manager.process_did_release_decoder(2'000'004);
     manager.process_did_release_decoder(2'000'005);
-    Core::EventLoop::current().spin_until([&] { return decoder_count() == 0; });
-
-    // A worker that still holds a client when its process leaves the decoder has no say over the next one.
-    Optional<IPC::ChannelEnd<ImageDecoderClientEndpoint>> client_of_old_decoder = connect_new_client(2'000'006, session, site);
-    auto generation_of_old_decoder = manager.client_generation(2'000'006);
-    VERIFY(manager.remove_client_from_decoder_of_site(2'000'006));
-    client_of_old_decoder.clear();
-    Core::EventLoop::current().spin_until([&] { return decoder_count() == 0; });
-    Optional<IPC::ChannelEnd<ImageDecoderClientEndpoint>> client_of_new_decoder = connect_new_client(2'000'006, session, site);
-    manager.process_did_release_decoder(2'000'006, generation_of_old_decoder);
-    VERIFY(decoder_count() == 1);
-    client_of_new_decoder.clear();
-    manager.process_did_release_decoder(2'000'006, manager.client_generation(2'000'006));
     Core::EventLoop::current().spin_until([&] { return decoder_count() == 0; });
 
     // A client that was lost without a release counts as one, once the same renderer or worker connects again.

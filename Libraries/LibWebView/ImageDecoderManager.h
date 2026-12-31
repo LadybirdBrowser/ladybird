@@ -24,13 +24,7 @@ namespace WebView {
 // Launches ImageDecoders as processes first ask for them, and ends each once each process it serves is gone or has let go
 // of it.
 //
-// A decoder sees the images of every process it serves, so a malicious image that takes one over gets at those images. The
-// processes of a site may share a decoder, because under site isolation they hold nothing of any other site's that they
-// could not fetch for themselves. The site is that of the documents a process hosts, not their top-level site: a frame
-// embedded in another site never shares a decoder with its embedder, unless it has an opaque origin, which keeps it in the
-// process of the document that made it. Each browsing session has decoders of its own.
-// Without site isolation a process may host anything, as may a process that has no site or has hosted several, so each of
-// those gets a decoder of its own, and a process that comes to host a second site leaves the decoder of the first.
+// A compromised decoder sees all its clients' images, so sharing stays within one site and browsing session.
 class WEBVIEW_API ImageDecoderManager {
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -56,16 +50,10 @@ public:
     // `client_generation`; see below.
     void connect_requesting_process(u64 client_child_id, RefPtr<BrowsingSession> const&, Optional<Utf16String> site, IPC::ChannelEnd<ImageDecoderServerEndpoint> client, Optional<u64>& client_generation);
 
-    // Returns whether the process was served by the decoder of a site, and so has to disconnect from it.
-    bool remove_client_from_decoder_of_site(u64 client_child_id);
-
     // Lets go of one client that a process connected to its decoder, which ends once no process has a client left.
     void process_did_release_decoder(u64 client_child_id);
 
-    // A client can be let go of long after its process left the decoder of that client, or lost it. So a renderer or
-    // worker notes the generation of its process as it connects, and a release from an older generation is about a
-    // decoder the process has left. One that connects again has lost its last client without saying so, which counts
-    // as a release.
+    // NB: Releasing a client of a decoder that died must not count against its replacement.
     u64 client_generation(u64 client_child_id) const { return m_client_generations.get(client_child_id).value_or(0); }
     void note_connected_client(u64 client_child_id, Optional<u64>& client_generation);
     void process_did_release_decoder(u64 client_child_id, u64 client_generation);
