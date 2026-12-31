@@ -871,31 +871,6 @@ pub(crate) fn text_caret_move(
     })
 }
 
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_paintable_grid_layout_json(
-    host: &DocumentHost,
-    paintable: NodeSlotId,
-    container_node_id: i64,
-    context: *mut c_void,
-    consume: unsafe extern "C" fn(*mut c_void, *const u8, usize),
-) {
-    let data = {
-        read_arena(host, node_read(), paintable, |arena, paintable| {
-            if !arena.paintable_row_is_populated(paintable) {
-                return None;
-            }
-            crate::painting::paintable_geometry::committed_grid_layout_data(arena, paintable)
-        })
-    };
-    if let Some(data) = data {
-        let json = crate::painting::devtools_layout::serialize_grid_layout(&data, container_node_id);
-        unsafe { consume(context, json.as_ptr(), json.len()) };
-    }
-}
-
 /// The tracks of the grid container in the row `paintable` along one axis, as the used value of its property.
 pub(crate) fn used_grid_tracks(
     host: &DocumentHost,

@@ -79,7 +79,7 @@ impl Json {
 }
 
 /// The box of `node`, if it has one that is up to date.
-fn box_of<'a>(
+pub(crate) fn box_of<'a>(
     main_thread: &MainThread<'_>,
     document: &'a NodeRef,
     node: NodeRef,
@@ -278,8 +278,8 @@ pub extern "C" fn rust_devtools_serialize_dom_tree(node: EntryNode<'_>) -> usize
     serialize(&mut main_thread, node)
 }
 
-/// As [`rust_devtools_serialize_dom_tree`], with the layout it reads brought up to date: that of `document`, and of each
-/// nested navigable in this process, every parent before its children.
+/// As [`rust_devtools_serialize_dom_tree`], with the layout it reads brought up to date: that of `document`, and of
+/// each nested navigable in this process, every parent before its children.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_devtools_inspect_dom_tree(document: EntryNode<'_>) -> usize {
     let (mut main_thread, document) = document.enter();

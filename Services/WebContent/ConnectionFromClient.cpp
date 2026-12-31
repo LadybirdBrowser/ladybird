@@ -78,7 +78,6 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/PermissionsAPI/PermissionStore.h>
@@ -1793,70 +1792,6 @@ void ConnectionFromClient::inspect_dom_node(Web::PageId page_id, WebView::DOMNod
     reply(Web::inspect_element(element, pseudo_element, property_type, include_inherited_rules, include_user_agent_rules));
 }
 
-static Optional<JsonObject> flex_layout_for_node(Web::DOM::Node const& node)
-{
-    Web::Layout::ForcedReadScope read { node.document() };
-    auto const* layout_node = node.layout_node(read);
-    if (!layout_node || !Web::Painting::has_committed_box(*layout_node))
-        return {};
-
-    auto serialized_layout = Web::Painting::flex_layout_json(*layout_node, node.unique_id());
-    if (!serialized_layout.has_value())
-        return {};
-
-    auto layout = MUST(JsonValue::from_string(*serialized_layout));
-    VERIFY(layout.is_object());
-    return move(layout.as_object());
-}
-
-static Optional<JsonObject> grid_layout_for_node(Web::DOM::Node const& node)
-{
-    Web::Layout::ForcedReadScope read { node.document() };
-    auto const* layout_node = node.layout_node(read);
-    if (!layout_node || !Web::Painting::has_committed_box(*layout_node))
-        return {};
-
-    auto serialized_layout = Web::Painting::grid_layout_json(*layout_node, node.unique_id());
-    if (!serialized_layout.has_value())
-        return {};
-
-    auto layout = MUST(JsonValue::from_string(*serialized_layout));
-    VERIFY(layout.is_object());
-    return move(layout.as_object());
-}
-
-static void append_grid_layouts_for_node_and_frame_descendants(Web::DOM::Node& root_node, JsonArray& grid_layouts)
-{
-    root_node.for_each_in_inclusive_subtree([&](Web::DOM::Node& node) {
-        if (auto grid_layout = grid_layout_for_node(node); grid_layout.has_value())
-            grid_layouts.must_append(grid_layout.release_value());
-
-        auto* navigable_container = as_if<Web::HTML::NavigableContainer>(node);
-        if (!navigable_container)
-            return Web::TraversalDecision::Continue;
-
-        auto content_navigable = Web::HTML::content_navigable(*navigable_container);
-        if (!content_navigable)
-            return Web::TraversalDecision::Continue;
-
-        // A cross-site frame's document lives in another process, so its grids can't be inspected from here.
-        auto* local_content_navigable = as_if<Web::HTML::LocalNavigable>(*content_navigable);
-        if (!local_content_navigable)
-            return Web::TraversalDecision::Continue;
-
-        auto content_document = local_content_navigable->active_document();
-        if (!content_document)
-            return Web::TraversalDecision::Continue;
-
-        if (!content_document->origin().is_same_origin_domain(navigable_container->document().origin()))
-            return Web::TraversalDecision::Continue;
-
-        content_document->update_layout(Web::DOM::UpdateLayoutReason::Debugging);
-        append_grid_layouts_for_node_and_frame_descendants(*content_document, grid_layouts);
-        return Web::TraversalDecision::Continue;
-    });
-}
-
 void ConnectionFromClient::inspect_grid_layouts(Web::PageId page_id, Web::UniqueNodeID root_node_id, IPC::Reply<JsonValue> reply)
 {
     auto page = this->page(page_id);
@@ -1869,12 +1804,7 @@ void ConnectionFromClient::inspect_grid_layouts(Web::PageId page_id, Web::Unique
         return;
     }
 
-    root_node->document().update_layout(Web::DOM::UpdateLayoutReason::Debugging);
-
-    JsonArray grid_layouts;
-    append_grid_layouts_for_node_and_frame_descendants(*root_node, grid_layouts);
-
-    reply(move(grid_layouts));
+    reply(Web::inspect_grid_layouts(*root_node));
 }
 
 void ConnectionFromClient::inspect_current_grid(Web::PageId page_id, Web::UniqueNodeID node_id, IPC::Reply<JsonValue> reply)
@@ -1889,16 +1819,7 @@ void ConnectionFromClient::inspect_current_grid(Web::PageId page_id, Web::Unique
         return;
     }
 
-    node->document().update_layout(Web::DOM::UpdateLayoutReason::Debugging);
-
-    for (auto const* current = node; current; current = current->parent_or_shadow_host_node()) {
-        if (auto grid_layout = grid_layout_for_node(*current); grid_layout.has_value()) {
-            reply(grid_layout.release_value());
-            return;
-        }
-    }
-
-    reply({});
+    reply(Web::inspect_current_grid(*node));
 }
 
 void ConnectionFromClient::inspect_current_flexbox(Web::PageId page_id, Web::UniqueNodeID node_id, bool only_look_at_parents, IPC::Reply<JsonValue> reply)
@@ -1913,16 +1834,7 @@ void ConnectionFromClient::inspect_current_flexbox(Web::PageId page_id, Web::Uni
         return;
     }
 
-    node->document().update_layout(Web::DOM::UpdateLayoutReason::Debugging);
-
-    for (auto const* current = only_look_at_parents ? node->parent_or_shadow_host_node() : node; current; current = current->parent_or_shadow_host_node()) {
-        if (auto flex_layout = flex_layout_for_node(*current); flex_layout.has_value()) {
-            reply(flex_layout.release_value());
-            return;
-        }
-    }
-
-    reply({});
+    reply(Web::inspect_current_flexbox(*node, only_look_at_parents));
 }
 
 void ConnectionFromClient::inspect_indexed_databases(Web::PageId page_id, Web::IndexedDB::InspectionRequest request, String host, JsonValue names, JsonValue options, IPC::Reply<JsonValue> reply)

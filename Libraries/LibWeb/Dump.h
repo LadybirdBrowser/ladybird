@@ -35,4 +35,9 @@ WEB_API bool dom_tree_layout_is_up_to_date(DOM::Node const&);
 // The document as serialize_dom_tree() has it, with the layout that reads brought up to date.
 WEB_API Utf16String inspect_dom_tree(DOM::Document const&);
 
+// The grid and flex containers that the layout inspector of DevTools asks for, with layout brought up to date.
+WEB_API JsonValue inspect_grid_layouts(DOM::Node const& root);
+WEB_API JsonValue inspect_current_grid(DOM::Node const&);
+WEB_API JsonValue inspect_current_flexbox(DOM::Node const&, bool only_look_at_parents);
+
 }

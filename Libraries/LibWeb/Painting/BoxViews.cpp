@@ -79,26 +79,6 @@ Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const& docume
     return mapping;
 }
 
-Optional<String> grid_layout_json(Layout::Node const& node, UniqueNodeID container_node_id)
-{
-    Optional<String> result;
-    Layout::RustFFI::render_state_paintable_grid_layout_json(node.document_host(), committed_row_slot(node), container_node_id.value(), &result,
-        [](void* context, u8 const* bytes, size_t length) {
-            *static_cast<Optional<String>*>(context) = MUST(String::from_utf8(StringView { bytes, length }));
-        });
-    return result;
-}
-
-Optional<String> flex_layout_json(Layout::Node const& node, UniqueNodeID container_node_id)
-{
-    Optional<String> result;
-    Layout::RustFFI::render_state_paintable_flex_layout_json(&node.document(), node.document_host(), committed_row_slot(node), container_node_id.value(), &result,
-        [](void* context, u8 const* bytes, size_t length) {
-            *static_cast<Optional<String>*>(context) = MUST(String::from_utf8(StringView { bytes, length }));
-        });
-    return result;
-}
-
 DOM::NodeIdentity node_identity_of(Layout::RustFFI::FfiNodeIdentity identity)
 {
     if (identity.is_document)

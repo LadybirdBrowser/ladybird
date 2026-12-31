@@ -65,8 +65,8 @@ unsafe extern "C" {
     fn web_html_navigable_container_report_rendering_displayed(container: RawNodeRef, displayed: bool, changed: bool);
     /// Reports `viewport` of the content navigable of `container` to the UI process.
     fn web_html_navigable_container_report_viewport(container: RawNodeRef, viewport: &ReportedContentNavigableViewport);
-    /// Writes the ID of the compositor context that the content navigable of `container` paints into to `context_id`, and
-    /// returns whether it has one with something to show.
+    /// Writes the ID of the compositor context that the content navigable of `container` paints into to `context_id`,
+    /// and returns whether it has one with something to show.
     fn web_html_composited_context_of_content_navigable(container: RawNodeRef, context_id: &mut u64) -> bool;
     /// Returns a new navigable, initialized given a new document state and `parent`. `target_name` is the raw
     /// word of the navigable target name, or 0 for null.
@@ -711,7 +711,7 @@ pub(crate) fn active_document_of_content_navigable(container: NodeRef) -> Option
 }
 
 /// https://html.spec.whatwg.org/multipage/browsers.html#concept-bcc-content-document
-fn content_document_of(container: NodeRef) -> Option<NodeRef> {
+pub(crate) fn content_document_of(container: NodeRef) -> Option<NodeRef> {
     // 1. If container's content navigable is null, then return null.
     content_navigable(container)?;
 
