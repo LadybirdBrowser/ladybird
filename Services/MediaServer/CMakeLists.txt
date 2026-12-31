@@ -11,7 +11,7 @@ if (WIN32)
     set(mediaserver_test_environment ENVIRONMENT "LADYBIRD_LINKS_AK=1")
 endif()
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME mediaserver_service FEATURES test-support DEPENDS LibAudio
-    ${mediaserver_test_environment})
+    DELAY_LOAD mfplat.dll ${mediaserver_test_environment})
 # The unit tests call into the C++ decoders, and so link what the executable does.
 add_rust_test_dependencies(mediaserver_service LibCore LibIPC LibMediaCodecs)
 
@@ -29,6 +29,7 @@ target_link_libraries(MediaServer PRIVATE mediaserver_service LibCore LibMain Li
 
 if (WIN32)
     ladybird_windows_bin(MediaServer CONSOLE)
+    ladybird_delay_load(MediaServer mfplat.dll)
 endif()
 
 set_target_properties(MediaServer PROPERTIES OUTPUT_NAME ladybird-media)

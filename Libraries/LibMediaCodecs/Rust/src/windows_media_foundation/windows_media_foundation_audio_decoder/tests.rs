@@ -12,42 +12,50 @@ const DECODER: PlatformAACDecoder = PlatformAACDecoder {
     outputs_a_packet_once_it_has_the_next: true,
 };
 
+fn with_decoder(test: fn(PlatformAACDecoder)) {
+    if !crate::windows_media_foundation::ladybird_media_load_mfplat() {
+        crate::tests::skip_unless_decoders_are_required("Media Foundation is unavailable");
+        return;
+    }
+    test(DECODER);
+}
+
 #[test]
 fn decodes_aac_lc() {
-    platform_aac_decoding::decodes_aac_lc(DECODER);
+    with_decoder(platform_aac_decoding::decodes_aac_lc);
 }
 
 #[test]
 fn discarded_output_is_dropped() {
-    platform_aac_decoding::discarded_output_is_dropped(DECODER);
+    with_decoder(platform_aac_decoding::discarded_output_is_dropped);
 }
 
 #[test]
 fn he_aac_output_stays_contiguous_across_the_frames_that_sbr_delays() {
-    platform_aac_decoding::he_aac_output_stays_contiguous_across_the_frames_that_sbr_delays(DECODER);
+    with_decoder(platform_aac_decoding::he_aac_output_stays_contiguous_across_the_frames_that_sbr_delays);
 }
 
 #[test]
 fn flushing_restarts_output_at_the_next_packet() {
-    platform_aac_decoding::flushing_restarts_output_at_the_next_packet(DECODER);
+    with_decoder(platform_aac_decoding::flushing_restarts_output_at_the_next_packet);
 }
 
 #[test]
 fn a_new_configuration_takes_over_once_the_previous_output_is_written() {
-    platform_aac_decoding::a_new_configuration_takes_over_once_the_previous_output_is_written(DECODER);
+    with_decoder(platform_aac_decoding::a_new_configuration_takes_over_once_the_previous_output_is_written);
 }
 
 #[test]
 fn surround_channels_are_written_in_the_order_of_their_channel_map() {
-    platform_aac_decoding::surround_channels_are_written_in_the_order_of_their_channel_map(DECODER);
+    with_decoder(platform_aac_decoding::surround_channels_are_written_in_the_order_of_their_channel_map);
 }
 
 #[test]
 fn aac_without_a_configuration_is_left_to_another_decoder() {
-    platform_aac_decoding::aac_without_a_configuration_is_left_to_another_decoder(DECODER);
+    with_decoder(platform_aac_decoding::aac_without_a_configuration_is_left_to_another_decoder);
 }
 
 #[test]
 fn input_after_the_end_of_stream_is_rejected_until_flushed() {
-    platform_aac_decoding::input_after_the_end_of_stream_is_rejected_until_flushed(DECODER);
+    with_decoder(platform_aac_decoding::input_after_the_end_of_stream_is_rejected_until_flushed);
 }

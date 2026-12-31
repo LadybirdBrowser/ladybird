@@ -113,6 +113,7 @@ target_link_libraries(LibMediaCodecs PRIVATE LibAudio LibCore LibGfx LibIPC LibP
 
 # The decoders that the MediaServer and the VideoDecoderServer share are the crate, which their archives hold.
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libmediadecoders_rust IN libmedia_test_demuxer FEATURES test-support
+    DELAY_LOAD mfplat.dll
     # Only the tests read it.
     ENVIRONMENT
         "LADYBIRD_BUNDLED_LIBAVCODEC=${LADYBIRD_BUNDLED_AVCODEC_SONAME}")
