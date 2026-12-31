@@ -1,0 +1,12 @@
+sandboxed iframe navigates itself to data:, shares the page's process: false
+sandboxed iframe navigates itself to data:, stays in its process: true
+sandboxed srcdoc in a data: iframe, shares the page's process: false
+sandboxed srcdoc in a data: iframe, shares its supplier's process: true
+ancestor navigates a sandboxed iframe to data:, shares the page's process: false
+ancestor navigates a sandboxed iframe to data:, shares its supplier's process: true
+sandboxed srcdoc in an ancestor's about:blank, shares the page's process: false
+sandboxed srcdoc in an ancestor's about:blank, shares its supplier's process: true
+opener navigates a sandboxed iframe to data:, shares the page's process: false
+opener navigates a sandboxed iframe to data:, shares its supplier's process: true
+sandboxed srcdoc in a local file's data: iframe, shares the file's process: false
+sandboxed srcdoc in a local file's data: iframe, shares its supplier's process: true

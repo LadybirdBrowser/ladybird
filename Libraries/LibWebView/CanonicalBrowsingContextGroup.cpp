@@ -8,6 +8,7 @@
 #include <AK/Random.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalBrowsingContextGroup.h>
+#include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/WebContentClient.h>
 
 namespace WebView {
@@ -174,18 +175,24 @@ RefPtr<CanonicalSimilarOriginWindowAgent> CanonicalBrowsingContextGroup::similar
     return agent_cluster->similar_origin_window_agent;
 }
 
-RefPtr<WebContentClient> CanonicalBrowsingContextGroup::process_hosting_sandboxed_documents_of_origin(String const& origin) const
+RefPtr<WebContentClient> CanonicalBrowsingContextGroup::process_hosting_sandboxed_documents_like(CanonicalDocument const& document) const
 {
-    auto process = m_processes_hosting_sandboxed_documents.get(origin);
+    auto precursor = document.sandboxed_document_precursor();
+    if (!precursor.has_value())
+        return nullptr;
+    auto process = m_processes_hosting_sandboxed_documents.get(*precursor);
     if (!process.has_value())
         return nullptr;
     return process_able_to_host(*process);
 }
 
-void CanonicalBrowsingContextGroup::set_process_hosting_sandboxed_documents_of_origin(String const& origin, WebContentClient& process)
+void CanonicalBrowsingContextGroup::register_process_hosting_sandboxed_document(CanonicalDocument const& document, WebContentClient& process)
 {
+    auto precursor = document.sandboxed_document_precursor();
+    if (!precursor.has_value())
+        return;
     m_processes_hosting_sandboxed_documents.remove_all_matching([](auto const&, auto const& hosting_process) { return hosting_process.is_null(); });
-    m_processes_hosting_sandboxed_documents.set(origin, process.make_weak_ptr<WebContentClient>());
+    m_processes_hosting_sandboxed_documents.set(precursor.release_value(), process.make_weak_ptr<WebContentClient>());
 }
 
 }
