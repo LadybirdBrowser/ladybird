@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 9 tests
 
-8 Pass
-1 Fail
+9 Pass
 Pass	Negative co-ordinates
 Pass	co-ordinates larger than the viewport
 Pass	co-ordinates larger than the viewport from in iframe
@@ -12,4 +11,4 @@ Pass	First element to get mouse events with pointer-events css
 Pass	SVG element at x,y
 Pass	transformed element at x,y
 Pass	no hit target at x,y
-Fail	No viewport available
+Pass	No viewport available

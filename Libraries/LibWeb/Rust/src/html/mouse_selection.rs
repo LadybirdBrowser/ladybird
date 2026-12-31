@@ -1819,6 +1819,10 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
 
     /// The point (`x`, `y`), unless either is negative or it is beyond the size of the viewport.
     fn point_in_viewport(&self, x: f64, y: f64) -> Option<CssPixelPoint> {
+        // NB: Only a document in a browsing context has a viewport.
+        if !self.document.document_core().has_browsing_context() {
+            return None;
+        }
         let position = CssPixelPoint {
             x: CssPixels::nearest_value_for(x),
             y: CssPixels::nearest_value_for(y),
