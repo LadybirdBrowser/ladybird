@@ -266,16 +266,21 @@ impl Pointers {
         }
     }
 
-    /// Forgets what the pointers are over and are captured by in the active document, which is being replaced, without
-    /// dispatching events into it.
+    /// Forgets what the pointers are over and are captured by in the active document, which is being replaced, and ends
+    /// what input began there, without dispatching events into it.
     // NB: The pointer did not move: The document under it is going away. A capture in it ends with it.
     pub(super) fn forget_active_document(&self, vm: &Vm) {
-        self.drop_drag_feedback();
+        self.leave_document_of_drag_and_drop();
+        self.end_press_elsewhere();
+        self.resize_capture_document.set(None);
+        self.set_keyboard_activation_target(vm, None);
+        self.container_under_mouse.set(vm, None);
         self.legacy_mouse.reset();
         self.mouse.pending_capture_target.set(None);
         self.mouse.capture_target.set(None);
         self.mouse.buttons.set(0);
-        self.press.released_into_context_menu.set(None);
+        self.mouse.prevents_mouse_events.set(false);
+        self.mouse.kept_presses.reset();
         self.for_each_pointer(|pointer| {
             pointer.end_media_controls_slider_drag(vm);
             pointer.slider_drag.replace(None);

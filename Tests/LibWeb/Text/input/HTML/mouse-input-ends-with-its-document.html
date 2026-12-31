@@ -1,0 +1,117 @@
+<!doctype html>
+<style>
+    body {
+        margin: 0;
+    }
+    iframe {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 300px;
+        height: 200px;
+        border: none;
+    }
+</style>
+<script src="../include.js"></script>
+<script>
+    const load = (frame, content) =>
+        new Promise(resolve => {
+            frame.addEventListener("load", resolve, { once: true });
+            frame.srcdoc = `<!DOCTYPE html><body style="margin: 0; font: 20px/40px monospace">${content}`;
+            if (!frame.isConnected) document.body.append(frame);
+        });
+
+    const nextDocument = "<div>First line of the next document</div><div>Second line of it</div>";
+
+    const testReplacement = async (title, content, begin, describe) => {
+        const frame = document.createElement("iframe");
+        await load(frame, content);
+        const oldDocument = frame.contentDocument;
+        begin(oldDocument);
+        println(`${title}:`);
+
+        await load(frame, nextDocument);
+        let movesInNewDocument = 0;
+        frame.contentDocument.addEventListener("mousemove", () => ++movesInNewDocument);
+        internals.mouseMove(100, 60, 0, 1);
+        internals.mouseMove(180, 60, 0, 1);
+        internals.mouseUp(180, 60);
+        println(`    Moves in the next document: ${movesInNewDocument}`);
+        println(`    Selected in the next document: "${frame.contentWindow.getSelection()}"`);
+        if (describe) println(`    ${describe(oldDocument)}`);
+        frame.remove();
+    };
+
+    promiseTest(async () => {
+        const source = `<div id="source" draggable="true" style="height: 40px">Source</div><div style="height: 100px">Target</div>`;
+        await testReplacement("Drag and drop", source, () => {
+            internals.mouseDown(20, 20);
+            internals.mouseMove(40, 20, 0, 1);
+            internals.mouseMove(40, 80, 0, 1);
+        });
+        const events = [];
+        let movedSource;
+        await testReplacement(
+            "Drag and drop whose source moved to this document",
+            source,
+            oldDocument => {
+                internals.mouseDown(20, 20);
+                internals.mouseMove(40, 20, 0, 1);
+                internals.mouseMove(40, 80, 0, 1);
+                movedSource = oldDocument.getElementById("source");
+                document.body.append(movedSource);
+                for (const type of ["drag", "dragenter", "dragleave", "dragover", "dragend"])
+                    movedSource.addEventListener(type, event => events.push(type));
+            },
+            () => `Events at the source: ${events.join(", ") || "none"}`
+        );
+        movedSource.remove();
+        await testReplacement(
+            "Press whose pointerdown is canceled",
+            `<div style="height: 100px" onpointerdown="event.preventDefault()"></div>`,
+            () => {
+                internals.mouseDown(20, 20);
+            }
+        );
+        await testReplacement("Press that may start a drag and drop", source, () => {
+            internals.mouseDown(20, 20);
+        });
+        await testReplacement("Selection", "<div>Text of the first document</div>", () => {
+            internals.mouseDown(20, 20);
+            internals.mouseMove(80, 20, 0, 1);
+        });
+        await testReplacement(
+            "Resize",
+            `<div style="resize: both; overflow: hidden; width: 100px; height: 100px"></div>`,
+            () => {
+                internals.mouseDown(97, 97);
+                internals.mouseMove(107, 107, 0, 1);
+            },
+            oldDocument => `Width of the resized element: ${oldDocument.querySelector("div").style.width}`
+        );
+
+        println("File dragged from outside the page:");
+        const frame = document.createElement("iframe");
+        await load(frame, nextDocument);
+        internals.simulateDragStart(20, 20, "file.txt", "contents");
+        internals.simulateDragMove(40, 20);
+        const oldTarget = frame.contentDocument.querySelector("div");
+        const eventsAtOldTarget = [];
+        document.body.append(oldTarget);
+        for (const type of ["dragenter", "dragleave", "dragover", "drop"])
+            oldTarget.addEventListener(type, () => eventsAtOldTarget.push(type));
+        await load(frame, nextDocument);
+        for (const type of ["dragenter", "dragleave", "dragover", "drop"]) {
+            frame.contentDocument.addEventListener(type, event => {
+                event.preventDefault();
+                const files = Array.from(event.dataTransfer.files, file => file.name).join(", ");
+                println(`    ${type}, related target: ${event.relatedTarget}, files: ${files || "none"}`);
+            });
+        }
+        internals.simulateDragMove(40, 20);
+        internals.simulateDrop(40, 20);
+        println(`    Events at the old target: ${eventsAtOldTarget.join(", ") || "none"}`);
+        oldTarget.remove();
+        frame.remove();
+    });
+</script>
