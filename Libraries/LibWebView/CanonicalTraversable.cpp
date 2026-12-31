@@ -383,12 +383,13 @@ void CanonicalTraversable::represent_group_in(WebContentClient& client)
         if (!navigable)
             continue;
         auto& traversable = navigable->top_level_traversable();
-        if (client.page_id_for_traversable(traversable).has_value())
+        if (client.page_for_traversable(traversable))
             continue;
         auto page_id = Application::the().allocate_page_id();
         client.async_create_representing_page(page_id, traversable.remote_navigable_graph());
-        client.register_embedded_page(page_id, traversable);
-        traversable.m_representing_pages.append(*client.page(page_id));
+        auto page = client.register_embedded_page(page_id, traversable);
+        page->view().initialize_page(page);
+        traversable.m_representing_pages.append(move(page));
     }
 }
 
@@ -580,28 +581,31 @@ ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalTraversable::obtain_page_to_host
     if (host && display_page && display_page->is_open() && host == &display_page->client())
         return display_page.release_nonnull();
 
-    auto current_entry_descriptor = m_session_history.entry_descriptor(m_session_history.current_entry());
-
-    Web::PageId page_id;
-    if (host && host->page_id_for_traversable(*this).has_value()) {
-        page_id = *host->page_id_for_traversable(*this);
-        host->async_begin_hosting_navigable(page_id, id(), current_entry_descriptor, system_visibility_state());
-    } else if (host) {
-        page_id = Application::the().allocate_page_id();
-        host->async_create_embedded_page(page_id, remote_navigable_graph(), id(), current_entry_descriptor, system_visibility_state());
-        host->register_embedded_page(page_id, *this);
-        represent_group_in(*host);
-    } else {
-        auto process = TRY(Application::the().launch_child_frame_web_content_process(view->is_private(), remote_navigable_graph(), id(), current_entry_descriptor, system_visibility_state()));
-        host = move(process.client);
-        page_id = process.page_id;
-        host->register_embedded_page(page_id, *this);
-        represent_group_in(*host);
-    }
-    auto& page = *host->page(page_id);
+    auto current_entry = m_session_history.entry_descriptor(m_session_history.current_entry());
+    auto page = TRY(obtain_page_for_navigable(*this, move(host), move(current_entry), view->is_private()));
     give_stand_in_its_opener(page);
     view->prepare_page_for_tab(page);
     return page;
+}
+
+ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalTraversable::obtain_page_for_navigable(CanonicalNavigable& navigable, RefPtr<WebContentClient> host, Web::HTML::SessionHistoryEntryDescriptor current_entry, IsPrivate is_private)
+{
+    RefPtr<WebContentPage> page;
+    if (host) {
+        page = host->page_for_traversable(*this);
+        if (page) {
+            page->async_begin_hosting_navigable(navigable.id(), move(current_entry), system_visibility_state());
+            return page.release_nonnull();
+        }
+        auto page_id = Application::the().allocate_page_id();
+        host->async_create_embedded_page(page_id, remote_navigable_graph(), navigable.id(), move(current_entry), system_visibility_state());
+        page = host->register_embedded_page(page_id, *this);
+    } else {
+        page = TRY(Application::the().open_page_for_navigable_in_new_process(navigable, move(current_entry), is_private));
+    }
+
+    represent_group_in(page->client());
+    return page.release_nonnull();
 }
 
 Optional<CanonicalNavigable&> CanonicalTraversable::find(Web::HTML::CrossProcessId navigable_id)

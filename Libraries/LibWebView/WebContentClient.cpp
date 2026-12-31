@@ -842,30 +842,23 @@ void WebContentClient::close_page_of_closed_tab(Web::PageId page_id)
     close_server_if_unused();
 }
 
-void WebContentClient::register_embedded_page(Web::PageId page_id, CanonicalTraversable& traversable)
+NonnullRefPtr<WebContentPage> WebContentClient::register_embedded_page(Web::PageId page_id, CanonicalTraversable& traversable)
 {
-    auto& page = open_page(page_id, traversable);
+    NonnullRefPtr page = open_page(page_id, traversable);
     if (m_unassigned_initial_page_id == page_id)
         m_unassigned_initial_page_id.clear();
     Application::process_manager().cancel_forced_exit(child_id());
 
-    page.view().send_preferences_to_page(page);
-    page.view().send_force_dark_to_embedded_page(page);
-    if (Application::browser_options().webdriver_browser_endpoint.has_value())
-        Application::the().push_webdriver_session_config(page);
-    page.async_set_has_focus(traversable.has_system_focus());
-    page.async_set_viewport_is_fullscreen(page.view().is_fullscreen());
-    if (auto focused_navigable_id = traversable.focused_navigable_id(); focused_navigable_id.has_value())
-        page.async_set_focused_navigable(*focused_navigable_id);
+    return page;
 }
 
-Optional<Web::PageId> WebContentClient::page_id_for_traversable(CanonicalTraversable const& traversable) const
+RefPtr<WebContentPage> WebContentClient::page_for_traversable(CanonicalTraversable const& traversable) const
 {
-    for (auto const& [page_id, page] : m_pages) {
+    for (auto const& [_, page] : m_pages) {
         if (page->is_open() && &page->traversable() == &traversable)
-            return page_id;
+            return page;
     }
-    return {};
+    return nullptr;
 }
 
 void WebContentClient::unregister_embedded_page(Web::PageId page_id)

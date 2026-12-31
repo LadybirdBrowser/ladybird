@@ -1316,26 +1316,7 @@ ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host_i
     if (host && has_remote_host() && host == &remote_host().client())
         return remote_host();
 
-    // A process holds one page per tab, with the tab's whole graph: the process displaying the tab hosts a document
-    // in the view's page, another process in the page it has for the tab, or in a page created for it.
-    Web::PageId page_id;
-    if (host && host->page_id_for_traversable(traversable).has_value()) {
-        page_id = *host->page_id_for_traversable(traversable);
-        host->async_begin_hosting_navigable(page_id, id(), current_entry_descriptor(), traversable.system_visibility_state());
-    } else if (host) {
-        page_id = Application::the().allocate_page_id();
-        host->async_create_embedded_page(page_id, traversable.remote_navigable_graph(), id(), current_entry_descriptor(), traversable.system_visibility_state());
-        host->register_embedded_page(page_id, traversable);
-        traversable.represent_group_in(*host);
-    } else {
-        auto process = TRY(Application::the().launch_child_frame_web_content_process(reporting_page()->client().is_private(), traversable.remote_navigable_graph(), id(), current_entry_descriptor(), traversable.system_visibility_state()));
-        host = move(process.client);
-        page_id = process.page_id;
-        host->register_embedded_page(page_id, traversable);
-        traversable.represent_group_in(*host);
-    }
-
-    auto& page = *host->page(page_id);
+    auto page = TRY(traversable.obtain_page_for_navigable(*this, move(host), current_entry_descriptor(), reporting_page()->client().is_private()));
     if (auto view = traversable.view(); view.has_value())
         view->prepare_page_for_navigable(page);
     return page;
@@ -1389,7 +1370,13 @@ ErrorOr<CanonicalNavigable::PlacedDocument> CanonicalNavigable::place_document(C
         return Error::from_string_literal("The populated document was abandoned");
 
     // The host takes the navigable over when the document is activated, after the displayed document is unloaded.
-    place_populated_document(*document, *host);
+    document->set_host(*host);
+    // A provisional host snapshots its container before population. Refresh it before giving that host a viewport.
+    if (m_container.has_value())
+        host->async_update_local_root_container_state(id(), m_container->replicated_state());
+    if (auto* bidi = WebDriverBiDi::the())
+        bidi->push_session_state_for_client(host->client());
+    send_viewport_to_host();
     return PlacedDocument { move(host), move(document), move(initialized.initialization) };
 }
 
@@ -1473,17 +1460,6 @@ void CanonicalNavigable::abandon_populated_document(NonnullRefPtr<CanonicalDocum
     host->async_discard_provisional_navigable(id());
     top_level_traversable().end_history_jobs(*this, document.ptr());
     top_level_traversable().release_page_if_unused(host.release_nonnull());
-}
-
-void CanonicalNavigable::place_populated_document(CanonicalDocument& document, WebContentPage& page)
-{
-    document.set_host(page);
-    // A provisional host snapshots its container before population. Refresh it before giving that host a viewport.
-    if (m_container.has_value())
-        page.async_update_local_root_container_state(id(), m_container->replicated_state());
-    if (auto* bidi = WebDriverBiDi::the())
-        bidi->push_session_state_for_client(page.client());
-    send_viewport_to_host();
 }
 
 bool CanonicalNavigable::pending_host_matches(WebContentPage const& page) const
