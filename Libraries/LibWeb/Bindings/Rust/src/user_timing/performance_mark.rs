@@ -7,8 +7,6 @@
 
 //! PerformanceMark, https://w3c.github.io/user-timing/#performancemark
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Object, Realm, Trace, Value, utf16_formatted};
 
@@ -21,10 +19,6 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::html::window_or_worker_global_scope::structured_clone;
 use crate::navigation_timing::performance_timing::is_performance_timing_attribute;
 use crate::performance_timeline::performance_entry::{AnyPerformanceEntry, PerformanceEntry};
-
-unsafe extern "C" {
-    fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
-}
 
 // https://w3c.github.io/user-timing/#dictdef-performancemarkoptions
 pub(crate) struct PerformanceMarkOptions {
@@ -107,12 +101,7 @@ pub(crate) fn run_the_performance_mark_constructor(
     }
     // 2. Otherwise, set it to the value that would be returned by the Performance object's now() method.
     else {
-        // SAFETY: The current global object is live.
-        unsafe {
-            web_high_resolution_time_current_high_resolution_time(
-                relevant_settings_object(current_global_object).as_ptr(),
-            )
-        }
+        relevant_settings_object(current_global_object).current_high_resolution_time()
     };
 
     // 6. Set entry's duration attribute to 0.

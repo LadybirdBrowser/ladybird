@@ -13,6 +13,7 @@ use libjs_rust::api::{
 
 use crate::bindings::Exception;
 use crate::bindings::callback::CallbackFunction;
+use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::with_call_context;
@@ -148,7 +149,7 @@ fn csi(vm: &Vm) -> ThrowCompletionOr<Value> {
         NavigationTimingType::BackForward => 6,
         NavigationTimingType::Navigate => 15,
     };
-    let page_time = crate::bindings::event_target::current_high_resolution_time(realm);
+    let page_time = relevant_settings_object(realm.global_object()).current_high_resolution_time();
     let object = plain_object(
         vm,
         realm,

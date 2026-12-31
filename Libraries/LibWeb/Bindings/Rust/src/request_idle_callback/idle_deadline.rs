@@ -18,7 +18,6 @@ use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
-    fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
     fn web_request_idle_callback_idle_deadline_deadline(settings_object: *mut c_void) -> f64;
 }
 
@@ -42,9 +41,7 @@ impl IdleDeadline {
 
         // 1. Let now be a DOMHighResTimeStamp representing current high resolution time in milliseconds.
         let global = cx.realm().global_object();
-        // SAFETY: The global object is live.
-        let now =
-            unsafe { web_high_resolution_time_current_high_resolution_time(relevant_settings_object(global).as_ptr()) };
+        let now = relevant_settings_object(global).current_high_resolution_time();
 
         // 2. Let deadline be the result of calling IdleDeadline's get deadline time algorithm.
         // SAFETY: The global object is live.
