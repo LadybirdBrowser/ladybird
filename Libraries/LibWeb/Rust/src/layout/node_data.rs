@@ -37,8 +37,8 @@ pub(crate) const fn pseudo_kind_of(generated_for: u8) -> u8 {
 }
 
 /// The style a row is laid out by: the groups at the front of the style record the row pins, of an
-/// anonymous box's style or of an animation overlay. A copy counts no reference: whoever made the
-/// row's style keeps it alive while the row holds it.
+/// anonymous box's style or of an animation overlay. A copy counts no reference: The row's pin
+/// keeps the record alive while the row shows it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(transparent)]
 pub(crate) struct LayoutStyleRef(std::ptr::NonNull<crate::css::computed_value_views::StyleRecordGroups>);
@@ -57,6 +57,10 @@ impl LayoutStyleRef {
 
     pub(crate) fn of_groups(groups: &crate::css::computed_values::StyleGroups) -> Self {
         Self::of(crate::css::computed_value_views::StyleRecordGroups::of(groups))
+    }
+
+    pub(crate) fn as_ptr(self) -> *const crate::css::computed_value_views::StyleRecordGroups {
+        self.0.as_ptr()
     }
 
     /// The style's computed values.

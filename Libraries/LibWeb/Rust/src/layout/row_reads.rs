@@ -227,7 +227,7 @@ impl RowSnapshot {
     }
 }
 
-/// The style record each row of a document's layout has, and the payloads it keeps, read from published rows, which
+/// The payloads of the style each row of a document's layout has, read from published rows, which
 /// the host reads from rows published before the writes it made since that give no row a style record (see
 /// [`crate::render_state::DocumentHost::row_styles_of`]), and nothing else of those rows.
 pub(crate) struct RowStyles(Rc<RowSnapshot>);
@@ -235,10 +235,6 @@ pub(crate) struct RowStyles(Rc<RowSnapshot>);
 impl RowStyles {
     pub(crate) fn of(rows: Rc<RowSnapshot>) -> Self {
         Self(rows)
-    }
-
-    pub(crate) fn style_record(&self, id: NodeSlotId) -> u64 {
-        self.0.style_record(id)
     }
 
     pub(crate) fn style(&self, id: NodeSlotId) -> Option<LayoutStyleRef> {

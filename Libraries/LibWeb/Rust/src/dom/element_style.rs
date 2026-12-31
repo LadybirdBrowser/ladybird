@@ -71,7 +71,7 @@ use crate::dom::element::has_custom_highlight_styles;
 use crate::html::document_accessibility;
 use crate::layout::layout_changes::render_state_record_partial_relayout_escape;
 use crate::layout::node_style::{
-    apply_style_to_box, attach_images_of_box, box_of, pin_style_of_box, repaint_box_subtree, take_installed_style,
+    apply_style_to_box, attach_images_of_box, box_of, keep_style_of_box, repaint_box_subtree, take_installed_style,
 };
 use crate::layout::render_state_reinherit_display_contents_text;
 use crate::layout::tree_update_marks::{
@@ -1213,7 +1213,7 @@ pub(crate) fn clear_computed_style_below_display_none(
 
     // The layout tree is torn down after the style update. Keep its style alive until then without
     // retaining the record as the descendant's current computed style.
-    pin_style_of_box(main_thread, read, AbstractElement::of_element(element));
+    keep_style_of_box(main_thread, read, AbstractElement::of_element(element));
     let held_before = replace_held_style_of_element(main_thread, element, None);
     let document = element.document();
     if !is_svg_element(element) && may_name_svg_resource(held_before.as_ref()) {
@@ -1499,7 +1499,7 @@ fn clear_synthetic_pseudo_element_style(
     let Some(installed_style) = pseudo_element::installed_style(element, pseudo_element) else {
         return;
     };
-    pin_style_of_box(
+    keep_style_of_box(
         main_thread,
         read,
         AbstractElement::of_pseudo_element(element, pseudo_element),
