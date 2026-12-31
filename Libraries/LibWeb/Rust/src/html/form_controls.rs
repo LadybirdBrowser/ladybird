@@ -171,11 +171,13 @@ pub(crate) fn is_submit_button(main_thread: &MainThread<'_>, element: NodeRef) -
             match core.class_state() {
                 // - the type attribute is in the Auto state, both the command and commandfor content attributes are not
                 //   present, and the parent node is not a select element; or
-                // FIXME: Check that the parent node is not a select element.
                 BUTTON_TYPE_STATE_AUTO => {
                     let button = as_element(main_thread, element);
                     !has_attribute(button, ak::fly_string_raw!("command"))
                         && !has_attribute(button, ak::fly_string_raw!("commandfor"))
+                        && element
+                            .parent()
+                            .is_none_or(|parent| !parent.class_id().is_a(NodeClassId::HTMLSelectElement))
                 }
                 // - the type attribute is in the Submit Button state.
                 BUTTON_TYPE_STATE_SUBMIT => true,

@@ -1,0 +1,7 @@
+In a select: false
+Moved out of the select: true
+Moved back into the select: false
+Default of two buttons: true, false
+Color of the next button: rgb(0, 0, 0)
+After moving the default one into the select: false, true
+Color of the next button: rgb(0, 128, 0)

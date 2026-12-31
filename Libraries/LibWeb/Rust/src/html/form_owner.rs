@@ -530,10 +530,12 @@ fn reset_form_owner_during(
     // 5. If element's form owner is newForm, then return.
     let old_form = form_owner(element);
     if old_form == new_form {
-        // NB: The element may have become or stopped being the first submit button of its form.
+        // NB: The element may have become or stopped being the first submit button of its form, also because it is now
+        //     in a select element or no longer in one.
         if let Some(form) = old_form
-            && is_submit_button(main_thread, element)
+            && may_have_changed_default_button(main_thread, element)
         {
+            submit_button_state_changed(main_thread, element);
             crate::html::form::default_button_state_maybe_changed(main_thread, form, None, false);
         }
         return;
@@ -553,11 +555,17 @@ fn reset_form_owner_during(
     }
 
     // NB: The element may have been the default button of its old form, and may be that of its new one.
-    if is_submit_button(main_thread, element) {
+    if may_have_changed_default_button(main_thread, element) {
         for form in [old_form, new_form].into_iter().flatten() {
             crate::html::form::default_button_state_maybe_changed(main_thread, form, None, false);
         }
     }
+}
+
+/// Whether `element`, whose place changed, may be or have been the default button of its form: a button in a select
+/// element is no submit button, but was one if it was not in there before.
+fn may_have_changed_default_button(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    element.class_id() == NodeClassId::HTMLButtonElement || is_submit_button(main_thread, element)
 }
 
 /// Whether `element` has a form owner that is not in its tree.

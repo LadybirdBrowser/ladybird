@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    :default { color: green; }
+</style>
+<form id="form"></form>
+<div id="container"></div>
+<script>
+    test(() => {
+        const select = document.createElement("select");
+        const button = document.createElement("button");
+        button.setAttribute("form", "form");
+        select.append(button);
+        document.body.append(select);
+        println(`In a select: ${button.matches(":default")}`);
+        container.moveBefore(button, null);
+        println(`Moved out of the select: ${button.matches(":default")}`);
+        select.moveBefore(button, null);
+        println(`Moved back into the select: ${button.matches(":default")}`);
+        const nextButton = document.createElement("button");
+        form.append(document.createElement("input"), nextButton);
+        document.body.prepend(button);
+        println(`Default of two buttons: ${button.matches(":default")}, ${nextButton.matches(":default")}`);
+        println(`Color of the next button: ${getComputedStyle(nextButton).color}`);
+        select.moveBefore(button, null);
+        println(`After moving the default one into the select: ${button.matches(":default")}, ${nextButton.matches(":default")}`);
+        println(`Color of the next button: ${getComputedStyle(nextButton).color}`);
+        select.remove();
+    });
+</script>
