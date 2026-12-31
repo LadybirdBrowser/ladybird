@@ -10,6 +10,7 @@
     <rect id="percentage" width="10" height="10"><animateMotion from="0,0" to="100,0" dur="1s" repeatCount="200%"/></rect>
     <rect id="too-large" width="10" height="10"><animateMotion from="0,0" to="100,0" dur="1s" repeatCount="1e+309"/></rect>
     <rect id="changed" width="10" height="10"><animateMotion from="0,0" to="100,0" dur="1s" repeatCount="indefinite"/></rect>
+    <rect id="invalid-with-duration" width="10" height="10"><animateMotion from="0,0" to="100,0" dur="1s" repeatDur="2.5s" repeatCount="invalid"/></rect>
 </svg>
 <script>
     asyncTest(async done => {

@@ -554,6 +554,7 @@ pub(crate) fn animation_attribute_change_steps(
         ak::fly_string_raw!("dur"),
         ak::fly_string_raw!("fill"),
         ak::fly_string_raw!("repeatCount"),
+        ak::fly_string_raw!("repeatDur"),
     ]
     .iter()
     .chain(class_names)
@@ -658,10 +659,22 @@ fn simple_duration(main_thread: &MainThread<'_>, element: NodeRef) -> f64 {
 
 // https://svgwg.org/specs/animations/#RepeatCountAttribute
 fn repeat_count(main_thread: &MainThread<'_>, element: NodeRef) -> f64 {
+    // NB: SMIL Animation ignores a value with any error in its syntax. Without a valid value, there is a single
+    //     iteration, unless a repeatDur attribute repeats the animation function for as long as it says.
+    attribute_value(main_thread, element, ak::fly_string_raw!("repeatCount"))
+        .and_then(parse_repeat_count)
+        .unwrap_or_else(|| {
+            if repeat_duration(main_thread, element).is_some() {
+                f64::INFINITY
+            } else {
+                1.0
+            }
+        })
+}
+
+// https://svgwg.org/specs/animations/#RepeatCountAttribute
+fn parse_repeat_count(repeat_count: Utf16StringUnits<'_>) -> Option<f64> {
     // Specifies the number of iterations of the animation function. It can have the following attribute values:
-    let Some(repeat_count) = attribute_value(main_thread, element, ak::fly_string_raw!("repeatCount")) else {
-        return 1.0;
-    };
 
     // <number>
     //     This is a (base 10) "floating point" numeric value that specifies the number of iterations. It can include
@@ -671,17 +684,28 @@ fn repeat_count(main_thread: &MainThread<'_>, element: NodeRef) -> f64 {
         && count > 0.0
         && count.is_finite()
     {
-        return f64::from(count);
+        return Some(f64::from(count));
     }
 
     // indefinite
     //     The animation is defined to repeat indefinitely (i.e. until the document ends).
-    if units_equal_ascii(repeat_count, "indefinite") {
-        return f64::INFINITY;
+    units_equal_ascii(repeat_count, "indefinite").then_some(f64::INFINITY)
+}
+
+// https://svgwg.org/specs/animations/#RepeatDurAttribute
+fn repeat_duration(main_thread: &MainThread<'_>, element: NodeRef) -> Option<f64> {
+    // Specifies the total duration for repeat. It can have the following attribute values:
+    let repeat_duration = attribute_value(main_thread, element, ak::fly_string_raw!("repeatDur"))?;
+
+    // "indefinite"
+    //     The animation is defined to repeat indefinitely (i.e. until the document ends).
+    if units_equal_ascii(repeat_duration, "indefinite") {
+        return Some(f64::INFINITY);
     }
 
-    // NB: SMIL Animation ignores a value with any error in its syntax, which leaves a single iteration.
-    1.0
+    // Clock-value
+    //     Specifies the duration in presentation time to repeat the animation function f(t).
+    parse_svg_clock_value_in_milliseconds(repeat_duration).filter(|duration| *duration > 0.0)
 }
 
 // https://svgwg.org/specs/animations/#FillAttribute
@@ -776,6 +800,9 @@ fn is_active_at(main_thread: &MainThread<'_>, element: NodeRef, time: f64) -> bo
     let mut active_end = begin_time + simple_duration(main_thread, element) * repeat_count(main_thread, element);
     if let Some(end_time) = interval_end_time(main_thread, element) {
         active_end = active_end.min(end_time);
+    }
+    if let Some(repeat_duration) = repeat_duration(main_thread, element) {
+        active_end = active_end.min(begin_time + repeat_duration);
     }
     time < active_end
 }
@@ -920,18 +947,20 @@ fn update_animation(main_thread: &mut MainThread<'_>, element: NodeRef) {
     };
     let mut timing_function = None;
 
-    // NB: An end time cuts the active duration short. With an indefinite simple duration, the animation holds the
-    //     value at its start for the active duration that remains.
-    if let Some(end_time) = interval_end_time(main_thread, element) {
-        let active_duration = end_time - begin_time;
+    // NB: An end time or a repeat duration cuts the active duration short. With an indefinite simple duration, the
+    //     animation holds the value at its start for the active duration that remains.
+    let active_duration_limit = interval_end_time(main_thread, element)
+        .map_or(f64::INFINITY, |end_time| end_time - begin_time)
+        .min(repeat_duration(main_thread, element).unwrap_or(f64::INFINITY));
+    if active_duration_limit.is_finite() {
         if timing.iteration_duration.milliseconds.is_infinite() {
-            timing.iteration_duration.milliseconds = active_duration;
+            timing.iteration_duration.milliseconds = active_duration_limit;
             timing.iteration_count = 1.0;
             timing_function = parse_easing_function(&ak::Utf16String::from_utf8("linear(0, 0)"));
         } else {
             timing.iteration_count = timing
                 .iteration_count
-                .min(active_duration / timing.iteration_duration.milliseconds);
+                .min(active_duration_limit / timing.iteration_duration.milliseconds);
         }
     }
 

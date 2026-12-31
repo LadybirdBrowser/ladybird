@@ -1,0 +1,25 @@
+Harness status: OK
+
+Found 20 tests
+
+20 Pass
+Pass	closed polyline, 2 iterations, no rotate
+Pass	closed polyline, 2 iterations, rotate="auto"
+Pass	closed polyline, 2 iterations, rotate="auto-reverse"
+Pass	closed polyline, 2 iterations, rotate="60"
+Pass	closed polyline, 3 iterations, no rotate
+Pass	closed polyline, 3 iterations, rotate="auto"
+Pass	closed polyline, 3 iterations, rotate="auto-reverse"
+Pass	closed polyline, 3 iterations, rotate="60"
+Pass	closed polyline, 4 iterations, no rotate
+Pass	closed polyline, 4 iterations, rotate="auto"
+Pass	closed polyline, 4 iterations, rotate="auto-reverse"
+Pass	closed polyline, 4 iterations, rotate="60"
+Pass	open curve, 2 iterations, no rotate
+Pass	open curve, 2 iterations, rotate="auto"
+Pass	open curve, 2 iterations, rotate="auto-reverse"
+Pass	open curve, 2 iterations, rotate="60"
+Pass	open curve, 3 iterations, no rotate
+Pass	open curve, 3 iterations, rotate="auto"
+Pass	open curve, 3 iterations, rotate="auto-reverse"
+Pass	open curve, 3 iterations, rotate="60"
