@@ -31,13 +31,13 @@ class WEBVIEW_API BlobURLStore : public Weakable<BlobURLStore> {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    Web::FileAPI::AddedBlobURLEntry add_an_entry(Web::FileAPI::SerializedBlobURLEntry, URL::Origin const& settings_origin, BlobURLEntryOwner added_by, AddedByLocalFileContent = AddedByLocalFileContent::No, String content_script_precursor = {});
+    Web::FileAPI::AddedBlobURLEntry add_an_entry(Web::FileAPI::SerializedBlobURLEntry, URL::Origin const& settings_origin, BlobURLEntryOwner added_by, AddedByLocalFileContent = AddedByLocalFileContent::No);
     void remove_entries(Vector<Utf16String> const& urls, URL::Origin const& environment_origin, BlobURLEntryOwner const& removed_by);
     void remove_entries_added_by(BlobURLEntryOwner const&);
     void remove_entries_added_by(Vector<Utf16String> const& urls, BlobURLEntryOwner const&);
 
-    Optional<Web::FileAPI::SerializedBlobURLEntry> resolve(URL::URL const&, String* content_script_precursor = nullptr) const;
-    Optional<Web::FileAPI::SerializedBlobURLEntry> resolve(Utf16String const& url_string, Optional<URL::BlobURLEntry::Token>, String* content_script_precursor = nullptr) const;
+    Optional<Web::FileAPI::SerializedBlobURLEntry> resolve(URL::URL const&) const;
+    Optional<Web::FileAPI::SerializedBlobURLEntry> resolve(Utf16String const& url_string, Optional<URL::BlobURLEntry::Token>) const;
 
     Optional<URL::Origin> origin_of_entry(URL::BlobURLEntry::Token) const;
 
@@ -53,7 +53,6 @@ private:
         Web::FileAPI::SerializedBlobURLEntry entry;
         BlobURLEntryOwner added_by;
         AddedByLocalFileContent added_by_local_file_content { AddedByLocalFileContent::No };
-        String content_script_precursor;
         bool revoked { false };
         size_t handles { 0 };
     };
@@ -66,7 +65,7 @@ private:
 };
 
 // NB: A renderer-supplied blob URL entry may have an incorrect origin.
-WEBVIEW_API Optional<Web::FileAPI::SerializedBlobURLEntry> rebind_blob_url_entry(BlobURLStore const*, URL::URL& url, String* content_script_precursor = nullptr);
+WEBVIEW_API Optional<Web::FileAPI::SerializedBlobURLEntry> rebind_blob_url_entry(BlobURLStore const*, URL::URL& url);
 
 // Rebinds a URL that a process named. The token it names the entry by, which can be of a revoked entry, counts only where
 // `may_have_entries_of` says that the process may have the entries of the entry's origin.

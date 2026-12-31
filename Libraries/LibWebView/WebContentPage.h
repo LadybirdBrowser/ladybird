@@ -96,7 +96,6 @@ public:
         Web::PageId page_id;
         NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_context;
         Optional<URL::URL> inherited_url;
-        String content_script_precursor;
         // https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
         Web::HTML::SandboxingFlagSet active_sandboxing_flag_set;
         Web::HTML::EmbedderPolicy embedder_policy;

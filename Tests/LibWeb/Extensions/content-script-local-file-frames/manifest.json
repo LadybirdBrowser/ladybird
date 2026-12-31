@@ -1,0 +1,14 @@
+{
+    "manifest_version": 2,
+    "name": "content-script-local-file-frames",
+    "version": "1.0",
+    "content_scripts": [
+        {
+            "matches": ["file:///*"],
+            "all_frames": true,
+            "match_origin_as_fallback": true,
+            "run_at": "document_start",
+            "js": ["content.js"]
+        }
+    ]
+}

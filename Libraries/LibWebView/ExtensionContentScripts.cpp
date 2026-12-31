@@ -50,21 +50,13 @@ static bool may_put_content_into(Extension const& extension, WebContentPage cons
     return extension.may_run_in(page.client().is_private()) && !document.is_the_browsers_own();
 }
 
-static String fallback_origin(NavigationLoader const& loader, Web::HTML::DocumentInitialization const& document)
+// The origin that supplied the content of a document whose URL does not name it.
+static Optional<URL::Origin> fallback_origin(Web::HTML::DocumentInitialization const& document)
 {
     auto const& url = document.creation_url;
-    if (url.scheme() == "blob"sv)
-        return loader.result().blob_content_script_origin;
-    auto is_blank = Web::HTML::url_matches_about_blank(url) || Web::HTML::url_matches_about_srcdoc(url);
-    if (url.scheme() == "data"sv || (document.origin.is_opaque() && is_blank)) {
-        auto const& creator = loader.creator_origin();
-        if (creator.has_value())
-            return creator->is_opaque() ? loader.creator_content_script_precursor() : creator->serialize();
+    if (!url.scheme().is_one_of("blob"sv, "data"sv) && !Web::HTML::url_matches_about_blank(url) && !Web::HTML::url_matches_about_srcdoc(url))
         return {};
-    }
-    if (is_blank)
-        return document.origin.serialize();
-    return {};
+    return document.origin.is_opaque() ? document.origin.precursor_origin() : document.origin;
 }
 
 void add_to_population(WebContentPage& page, NavigationLoader const& loader, CanonicalDocument* populated_document, Web::HTML::NavigationPopulation& population)
@@ -75,14 +67,6 @@ void add_to_population(WebContentPage& page, NavigationLoader const& loader, Can
     if (populated_document->is_the_browsers_own())
         return;
     auto& initialization = document.initialization;
-    auto fallback_url = fallback_origin(loader, initialization);
-    if (initialization.origin.is_opaque()) {
-        auto const& url = initialization.creation_url;
-        if (has_flag(initialization.sandboxing_flags, Web::HTML::SandboxingFlagSet::SandboxedOrigin) && url.scheme().is_one_of("http"sv, "https"sv))
-            populated_document->set_content_script_precursor(url.origin().serialize());
-        else
-            populated_document->set_content_script_precursor(fallback_url);
-    }
 
     auto const& extensions = Application::extension_registry().extensions();
     if (extensions.is_empty())
@@ -95,6 +79,7 @@ void add_to_population(WebContentPage& page, NavigationLoader const& loader, Can
     if (!navigable->parent() && Web::HTML::url_matches_about_blank(initialization.creation_url)
         && !initialization.origin.is_opaque() && loader.creator_origin() == initialization.origin)
         principal_url = URL::Parser::basic_parse(initialization.origin.serialize());
+    auto fallback_url = fallback_origin(initialization).map([](auto const& origin) { return origin.serialize(); }).value_or(String {});
     HashTable<u64> extensions_with_content_scripts;
     for (auto const& extension : extensions) {
         if (!may_put_content_into(*extension, page, *populated_document))

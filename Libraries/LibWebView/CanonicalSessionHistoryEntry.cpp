@@ -55,7 +55,6 @@ NonnullRefPtr<CanonicalDocumentState> CanonicalDocumentState::copy_with_id(Web::
     copy->request_referrer = request_referrer;
     copy->request_referrer_policy = request_referrer_policy;
     copy->initiator_origin = initiator_origin;
-    copy->initiator_content_script_precursor = initiator_content_script_precursor;
     copy->origin = origin;
     copy->about_base_url = about_base_url;
     copy->resource = resource;
