@@ -1269,6 +1269,8 @@ pub struct DocumentCore {
     video_frame_request_callback_identifier: Cell<u32>,
     /// Whether the document had a body element as the children of its html element last changed.
     had_body_element: Cell<bool>,
+    /// Whether a scroll container of the document snapped its scroll, so that there may be snap areas. Never cleared.
+    pub(crate) may_have_scroll_snap_areas: Cell<bool>,
     /// The DOCUMENT_STYLE_UPDATE_* flags.
     style_update_flags: Cell<u8>,
     /// The viewport axes whose readers were invalidated since the last style update, as StyleEnvironmentChange.
@@ -1303,7 +1305,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 848);
+const _: () = assert!(size_of::<DocumentCore>() == 856);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1443,6 +1445,7 @@ impl DocumentCore {
             style_update_flags: Cell::new(0),
             invalidated_viewport_axes: Cell::new(0),
             page_darkness: Cell::new(PageDarkness::Unknown),
+            may_have_scroll_snap_areas: Cell::new(false),
             internal_ancestor_origin_objects_list: OptionalOriginListField::default(),
             node_navigable: WeakNavigableMember::null(),
             navigable_awaiting_activation: WeakNavigableMember::null(),

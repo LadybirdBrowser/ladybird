@@ -269,7 +269,7 @@ bool Document::layout_may_move_scroll_offsets() const
     auto navigable = this->navigable();
     if (!navigable || !m_layout_node_arena)
         return false;
-    return m_may_have_scroll_snap_areas || !navigable->viewport_scroll_offset().is_zero()
+    return may_have_scroll_snap_areas() || !navigable->viewport_scroll_offset().is_zero()
         || Layout::RustFFI::document_host_may_have_scrolled_boxes(m_layout_node_arena->host());
 }
 

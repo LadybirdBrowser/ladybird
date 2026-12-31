@@ -142,15 +142,6 @@ void StyleEngine::note_staged_first_input()
     request_frame_for_staged_first_input(*this, m_style_computer, true);
 }
 
-void StyleEngine::record_size_container_query_dependents(StyleNodeID container)
-{
-    if (container == 0)
-        return;
-    flush_deferred_geometry_transaction_before_non_replayable_input(m_style_computer);
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    StyleEngineFFI::style_engine_record_size_container_query_dependents(host(), container);
-}
-
 void StyleEngine::evaluate_size_containers_needing_evaluation_after_layout(Layout::BegunRead const& read)
 {
     if (!StyleEngineFFI::style_engine_has_size_containers_needing_evaluation_after_layout(host(), &read))

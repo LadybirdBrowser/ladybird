@@ -8,9 +8,10 @@
 //! answer geometry queries or paint. The steps that touch the DOM stay on the C++ host and
 //! answer through a callback table registered once per arena.
 
-use super::commit::{CommitNotifications, FfiCommitMessageKind};
+use super::commit::{CommitMessageKind, CommitNotifications};
+use super::commit_messages;
 use super::committed_layout_reads::CommittedRect;
-use super::formatting_context::{FfiLayoutHostCallbacks, LayoutStageFacts, lay_out_boundaries, lay_out_root};
+use super::formatting_context::{LayoutStageFacts, lay_out_boundaries, lay_out_root};
 use super::host_tables::ShellFacts;
 use super::layout_changes::{LayoutChange, LayoutWrite};
 use super::layout_node_arena::{OwedImageResources, sync_enrolled_content_for_layout};
@@ -564,7 +565,7 @@ impl StabilizationTrace {
         };
         for report in &built.reports {
             match report.kind {
-                FfiCommitMessageKind::UnstyledElementReached => self.unstyled_elements_reached += 1,
+                CommitMessageKind::UnstyledElementReached => self.unstyled_elements_reached += 1,
                 _ => self.other_build_reports += 1,
             }
         }
@@ -827,7 +828,7 @@ impl FlownRound {
     }
 
     /// Pays what the round owes `host` in `read`, where no layout update goes on from it.
-    pub(crate) fn pay(mut self, main_thread: &MainThread, host: &DocumentHost, read: &BegunRead) {
+    pub(crate) fn pay(mut self, main_thread: &mut MainThread, host: &DocumentHost, read: &BegunRead) {
         self.answer.pay(main_thread, host, read);
     }
 }
@@ -1196,9 +1197,13 @@ impl LayoutRoundAnswer {
     /// gained and lost and the host calls the round owes come first, then a build's commit messages
     /// and styled scroll containers, after which the tree the build replaced is retired; then what
     /// the layout stages owe, and the scroll offsets the round's preparation clamped.
-    pub(crate) fn pay(&mut self, main_thread: &MainThread, document_host: &DocumentHost, read: &BegunRead) {
+    pub(crate) fn pay(&mut self, main_thread: &mut MainThread, document_host: &DocumentHost, read: &BegunRead) {
         let host = layout_update_host(document_host);
-        let layout_host = FfiLayoutHostCallbacks::of(main_thread);
+        let document = document_host
+            .host_tables()
+            .document
+            .get()
+            .expect("the host of a layout arena has a document");
         document_host
             .host_tables()
             .owed_images
@@ -1206,8 +1211,14 @@ impl LayoutRoundAnswer {
             .append(&mut self.owed_images);
         std::mem::take(&mut self.work).pay(main_thread);
         if let Some((replaced_viewport, built)) = self.build.take() {
-            layout_host.deliver_commit_messages(main_thread, read, &built.reports);
-            layout_host.take_built_scroll_containers(main_thread, read, &built.built_scroll_containers);
+            commit_messages::apply(main_thread, document, document_host, read, &built.reports);
+            commit_messages::take_built_scroll_containers(
+                main_thread,
+                document,
+                document_host,
+                read,
+                &built.built_scroll_containers,
+            );
             let replaced_tree = replaced_viewport != built.outcome.viewport;
             if replaced_tree && !replaced_viewport.is_invalid() {
                 let retire = LayoutWrite::RetireSubtree {
@@ -1227,7 +1238,7 @@ impl LayoutRoundAnswer {
             return;
         }
         for commit in self.commits.drain(..) {
-            commit.notify_host(main_thread, read, &layout_host);
+            commit.notify_host(main_thread, document, document_host, read);
         }
         super::trace::name_layout_trace_owners(main_thread, read);
         if let Some(geometry_host) = document_host.host_tables().geometry_host.get() {
@@ -1340,7 +1351,7 @@ fn fly_first_round(
 ///
 /// A read that waited for the frame since may have paid the round, or had it skipped. The document then is laid out as of
 /// that read: by the read's own layout update, or by the round, which runs here where it needs no tree build.
-fn take_flown_layout_in(main_thread: &MainThread, document_host: &DocumentHost, read: &BegunRead) -> bool {
+fn take_flown_layout_in(main_thread: &mut MainThread, document_host: &DocumentHost, read: &BegunRead) -> bool {
     let host = layout_update_host(document_host);
     document_host.take_frame_in_with(read);
     let (mut answer, rebuilds_tree) = match document_host.take_flown_round() {
@@ -1381,7 +1392,7 @@ fn take_flown_layout_in(main_thread: &MainThread, document_host: &DocumentHost, 
 }
 
 fn update_layout(
-    main_thread: &MainThread,
+    main_thread: &mut MainThread,
     document_host: &DocumentHost,
     read: &BegunRead,
     inputs: &FfiLayoutUpdateInputs,

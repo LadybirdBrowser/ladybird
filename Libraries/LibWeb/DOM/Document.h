@@ -405,8 +405,6 @@ public:
 
     // Writes the selection and find-in-page match states left stale to the paint state.
     void update_highlight_states_if_needed(Layout::BegunRead const&);
-    // What layout has told this document and the document has not acted on yet.
-    [[nodiscard]] CommitMessages& commit_messages() { return *m_commit_messages; }
 
     void invalidate_layout_tree(InvalidateLayoutTreeReason);
 
@@ -600,7 +598,6 @@ public:
     // asks for the flush as it mutates the tree.
     bool may_have_deferred_style_change_event() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT; }
     void set_needs_registered_properties_cache_update() { set_extra_flag(RustFFI::DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE, true); }
-    void set_needs_container_query_evaluation_after_layout(Element const& query_container);
     [[nodiscard]] bool has_size_containers_needing_evaluation_after_layout(Layout::BegunRead const& read) const;
 
     void set_needs_full_layout_tree_update();
@@ -751,8 +748,8 @@ public:
     void schedule_scroll_container_resnap() { m_needs_scroll_container_resnap = true; }
     void cancel_scheduled_scroll_container_resnap() { m_needs_scroll_container_resnap = false; }
     [[nodiscard]] bool needs_scroll_container_resnap() const { return m_needs_scroll_container_resnap; }
-    void set_may_have_scroll_snap_areas() { m_may_have_scroll_snap_areas = true; }
-    [[nodiscard]] bool may_have_scroll_snap_areas() const { return m_may_have_scroll_snap_areas; }
+    void set_may_have_scroll_snap_areas() { m_document_core.may_have_scroll_snap_areas = true; }
+    [[nodiscard]] bool may_have_scroll_snap_areas() const { return m_document_core.may_have_scroll_snap_areas; }
 
     // Whether a layout may move a scroll offset: it clamps those of what is scrolled, and snaps scroll containers.
     [[nodiscard]] bool layout_may_move_scroll_offsets() const;
@@ -782,10 +779,6 @@ public:
     // NB: libweb_rust keeps the top layer, see Rust/src/dom/top_layer.rs.
     bool has_top_layer_elements() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS; }
     // NB: The removal of a node of the document then tells its event handler, see EventHandler::did_remove_nodes_from().
-
-    // Whether the dependents of a size container whose box moved are computed again, as they are for its first few
-    // moves in a style stabilization epoch.
-    [[nodiscard]] bool note_size_container_moved_in_stabilization_epoch(CSS::StyleNodeID);
 
     // Does document represent an embedded svg img
     [[nodiscard]] bool is_decoded_svg() const { return m_document_core.is_decoded_svg; }
@@ -997,7 +990,6 @@ private:
     GC::Ref<DOM::EventTarget> m_relevant_global_event_target;
 
     RefPtr<Layout::NodeArena> m_layout_node_arena;
-    NonnullOwnPtr<CommitMessages> m_commit_messages;
     // Whether the document has built a layout tree since it last tore one down.
     bool m_has_paint_state { false };
     mutable OwnPtr<RenderingStats> m_rendering_stats;
@@ -1053,7 +1045,6 @@ private:
     bool m_owed_image_provider_arrived_with_image { false };
     // Whether a layout update requested web faces its layout wanted, which may have resolved at once.
     bool m_requested_wanted_font_faces { false };
-    bool m_may_have_scroll_snap_areas { false };
     u64 m_wheel_event_listener_state_generation { 0 };
 
     // The hit-test items of the frame the document adopted last: their generation as the frame landed, and the

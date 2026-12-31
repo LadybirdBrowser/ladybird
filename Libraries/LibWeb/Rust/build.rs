@@ -1878,7 +1878,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         layout_config,
         &[
             manifest_dir.join("src/layout/used_values.rs"),
-            manifest_dir.join("src/layout/commit.rs"),
+            manifest_dir.join("src/layout/host_tables.rs"),
             manifest_dir.join("src/layout/geometry.rs"),
             manifest_dir.join("src/layout/style_values.rs"),
             manifest_dir.join("src/layout/node_facts.rs"),

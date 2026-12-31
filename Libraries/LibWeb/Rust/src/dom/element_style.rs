@@ -622,16 +622,10 @@ pub(crate) fn style_depends_on_size_container_query(node: NodeRef) -> bool {
         .is_some_and(|core| core.style_flags() & ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY != 0)
 }
 
-fn set_style_depends_on_size_container_query(main_thread: &MainThread<'_>, element: NodeRef) {
+pub(crate) fn set_style_depends_on_size_container_query(main_thread: &MainThread<'_>, element: NodeRef) {
     if set_style_flag(element, ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY) {
         publish_size_container_query_facts(main_thread, element);
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_set_style_depends_on_size_container_query(element: EntryNode<'_>) {
-    let (main_thread, element) = element.enter();
-    set_style_depends_on_size_container_query(&main_thread, element);
 }
 
 // Set on the element a container query selected as its query container, so a change on it knows
@@ -642,16 +636,26 @@ fn set_is_style_query_container(element: NodeRef) {
     set_style_flag(element, ELEMENT_STYLE_IS_STYLE_QUERY_CONTAINER);
 }
 
-fn set_is_size_query_container(main_thread: &MainThread<'_>, element: NodeRef) {
-    if set_style_flag(element, ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER) {
-        publish_size_container_query_facts(main_thread, element);
+pub(crate) fn is_size_query_container(element: NodeRef) -> bool {
+    let core = element.element_core().expect("the node is an element");
+    core.style_flags() & ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER != 0
+}
+
+/// The style engine keeps the containers, and records their dependents once a full layout has committed their boxes.
+pub(crate) fn set_needs_container_query_evaluation_after_layout(main_thread: &MainThread<'_>, container: NodeRef) {
+    if let Some(node) = container.style_node_id() {
+        queue_style_change(
+            main_thread,
+            container,
+            StyleChange::NoteSizeContainerNeedsEvaluationAfterLayout { node },
+        );
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_set_is_size_query_container(element: EntryNode<'_>) {
-    let (main_thread, element) = element.enter();
-    set_is_size_query_container(&main_thread, element);
+pub(crate) fn set_is_size_query_container(main_thread: &MainThread<'_>, element: NodeRef) {
+    if set_style_flag(element, ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER) {
+        publish_size_container_query_facts(main_thread, element);
+    }
 }
 
 fn set_style_depends_on_viewport_metrics(main_thread: &mut MainThread<'_>, element: NodeRef) {
@@ -793,15 +797,6 @@ pub(crate) fn record_engine_container_query_effects(
     let taken = {
         let host = host_of(main_thread, element).expect("a document with style nodes has a style engine");
         take_container_effects(host, read, style_node)
-    };
-    let set_needs_container_query_evaluation_after_layout = |main_thread: &MainThread<'_>, container: NodeRef| {
-        queue_style_change(
-            main_thread,
-            element,
-            StyleChange::NoteSizeContainerNeedsEvaluationAfterLayout {
-                node: container.style_node_id(),
-            },
-        );
     };
     for &(node, kind) in &taken.effects {
         let Some(container) = node_for_style_node(document, node.raw()).filter(|node| node.is_element()) else {

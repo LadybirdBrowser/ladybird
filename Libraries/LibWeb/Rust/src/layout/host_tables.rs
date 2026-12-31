@@ -10,13 +10,14 @@
 //! holds. Code that borrows the arena and is not handed a token cannot reach a callback.
 
 use super::LayoutNodeArena;
-use super::formatting_context::FfiLayoutHostCallbacks;
 use super::generated_image::GeneratedImage;
 use super::layout_node_arena::{FfiStyleRecordHostCallbacks, ShellFactory};
 use super::node_data::{NodeKind, NodeSlotId};
 use super::style_images::StyleImages;
 use super::update_layout::FfiLayoutUpdateHostCallbacks;
 use crate::css::style::fast_hash::{FastMap as HashMap, FastSet as HashSet};
+use crate::dom::entry_node::EntryNode;
+use crate::dom::node_ref::NodeRef;
 use crate::dom::weak_node::WeakNode;
 use crate::painting::host::{FfiGeometryHostCallbacks, FfiPaintPreparationHostCallbacks};
 use std::cell::Cell;
@@ -33,7 +34,8 @@ pub(crate) struct ShellFacts {
 
 #[derive(Default)]
 pub(crate) struct HostTables {
-    pub(super) layout_host: Cell<Option<FfiLayoutHostCallbacks>>,
+    /// The document of the host, once it made its layout arena.
+    pub(super) document: Cell<Option<NodeRef>>,
     pub(super) layout_update_host: Cell<Option<FfiLayoutUpdateHostCallbacks>>,
     /// Makes the shell of an anonymous row the first time something asks for it.
     pub(super) shell_factory: Cell<Option<ShellFactory>>,
@@ -84,6 +86,13 @@ pub(crate) struct HostTables {
     pub(crate) resize_action: RefCell<Option<crate::dom::cssom_view::ResizeAction>>,
 }
 
+/// Tells `host` its document, which owns the host, as it makes its layout arena.
+#[unsafe(no_mangle)]
+pub extern "C" fn document_host_set_document(host: &crate::render_state::DocumentHost, document: EntryNode<'_>) {
+    let (_, document) = document.enter();
+    host.host_tables().document.set(Some(document));
+}
+
 impl HostTables {
     /// Notes that the box in `slot` is a scroll snap container, for the next re-snap to snap.
     pub(crate) fn register_scroll_snap_container(&self, slot: NodeSlotId) {
@@ -99,7 +108,7 @@ impl HostTables {
     }
 
     pub(super) fn clear_callbacks(&self) {
-        self.layout_host.set(None);
+        self.document.set(None);
         self.layout_update_host.set(None);
         self.shell_factory.set(None);
         self.style_record_host.set(None);

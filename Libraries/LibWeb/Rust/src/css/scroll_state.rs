@@ -313,17 +313,14 @@ fn publish_scroll_state(main_thread: &MainThread<'_>, element: NodeRef, snapshot
     style_node
 }
 
-fn record_size_container_query_dependents(document: NodeRef, container: u32) {
-    let (Some(container), Some(host)) = (
-        StyleNodeID::from_raw(container),
-        document.document_core().style_engine_host(),
-    ) else {
+pub(crate) fn record_size_container_query_dependents(document: NodeRef, container: StyleNodeID) {
+    let Some(host) = document.document_core().style_engine_host() else {
         return;
     };
     // SAFETY: The document is live.
     unsafe { web_css_request_frame_for_first_recorded_input(document.cell(), true) };
     host.queue_change(ArenaChange::Style(StyleChange::RecordSizeContainerQueryDependents {
-        container: Some(container),
+        container,
     }));
 }
 
@@ -494,7 +491,9 @@ pub(crate) fn snapshot_post_layout_state(
         container.snapshot = snapshot;
         container.published_style_node_id = publish_scroll_state(main_thread, element, snapshot);
         any_state_changed = true;
-        record_size_container_query_dependents(document, style_node_id(main_thread, element));
+        if let Some(style_node) = element.style_node_id() {
+            record_size_container_query_dependents(document, style_node);
+        }
     }
 
     for key in containers_to_forget {
@@ -506,7 +505,9 @@ pub(crate) fn snapshot_post_layout_state(
         if container.snapshot != ScrollStateSnapshot::default() && element.is_connected() {
             publish_scroll_state(main_thread, element, ScrollStateSnapshot::default());
             any_state_changed = true;
-            record_size_container_query_dependents(document, style_node_id(main_thread, element));
+            if let Some(style_node) = element.style_node_id() {
+                record_size_container_query_dependents(document, style_node);
+            }
         }
     }
     any_state_changed
@@ -560,6 +561,17 @@ pub unsafe extern "C" fn rust_css_forget_snapped_areas(
     row: NodeSlotId,
 ) {
     let (mut main_thread, document) = document.enter();
+    forget_snapped_areas(&mut main_thread, document, host, read, row);
+}
+
+/// Forgets the snap areas that the scroll container in `row` is snapped to.
+pub(crate) fn forget_snapped_areas(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    host: &DocumentHost,
+    read: &BegunRead,
+    row: NodeSlotId,
+) {
     let Some(state) = scroll_state(document) else {
         return;
     };
@@ -568,7 +580,7 @@ pub unsafe extern "C" fn rust_css_forget_snapped_areas(
     if map().is_empty() {
         return;
     }
-    if let Some(id) = async_scroll_node_stable_id(&mut main_thread, document, host, read, row) {
+    if let Some(id) = async_scroll_node_stable_id(main_thread, document, host, read, row) {
         map().remove(&key(&id));
     }
 }

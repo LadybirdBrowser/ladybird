@@ -352,9 +352,7 @@ pub extern "C" fn rust_dom_document_process_pending_list_item_renumbers(document
     process_pending_list_item_renumbers(&mut main_thread, document, read);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_did_render_list_item_counter_value(element: EntryNode<'_>) {
-    let (_, element) = element.enter();
+pub(crate) fn did_render_list_item_counter_value(element: NodeRef) {
     let Some(renumbers) = list_item_renumbers(element.document()) else {
         return;
     };
@@ -372,10 +370,8 @@ pub extern "C" fn rust_dom_did_render_list_item_counter_value(element: EntryNode
 
 /// A tree build that kept the boxes of a list whose `list-item` values a change moved left them with the values they
 /// had, as none of them showed one. A box built later that shows one inside the list is built from those.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_did_leave_list_item_counters_stale(list_owner: EntryNode<'_>) {
-    let (mut main_thread, list_owner) = list_owner.enter();
-    ensure_list_item_renumbers(&mut main_thread, list_owner.document())
+pub(crate) fn did_leave_list_item_counters_stale(main_thread: &mut MainThread<'_>, list_owner: NodeRef) {
+    ensure_list_item_renumbers(main_thread, list_owner.document())
         .stale
         .borrow_mut()
         .insert(list_owner.pointer());

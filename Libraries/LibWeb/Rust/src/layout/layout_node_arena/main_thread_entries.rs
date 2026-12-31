@@ -200,7 +200,7 @@ pub unsafe extern "C" fn render_state_tear_down_layout_tree(
         host.take_frame_in_with(read);
         if let Some(round) = host.take_flown_round() {
             // SAFETY: Guaranteed by the caller.
-            round.pay(&unsafe { main_thread(host) }, host, read);
+            round.pay(&mut unsafe { main_thread(host) }, host, read);
         }
         let root = read_arena(host, read, (), |arena, ()| arena.layout_root());
         if render_state_node_is_live(host, read, root) {

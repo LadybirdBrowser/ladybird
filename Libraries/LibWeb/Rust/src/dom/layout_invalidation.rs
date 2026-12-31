@@ -289,12 +289,6 @@ pub(crate) fn set_needs_layout_tree_update(
     //     DOM made with this one.
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_set_needs_layout_tree_update(node: EntryNode<'_>, reason: LayoutTreeUpdateReason) {
-    let (mut main_thread, node) = node.enter();
-    set_needs_layout_tree_update(&mut main_thread, node, reason);
-}
-
 fn log_layout_tree_update(node: NodeRef, reason: LayoutTreeUpdateReason) {
     let document = node.document();
     // NOTE: We check some conditions here to avoid debug spam in documents that don't do layout.

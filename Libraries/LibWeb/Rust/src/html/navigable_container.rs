@@ -49,12 +49,15 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
+use crate::layout::used_values::FfiCssPixelSize;
 use crate::painting::host::FfiNaturalSize;
 use crate::stage::{MainThread, OnMainThread};
 
 unsafe extern "C" {
     /// Lays the content document of `container` out again, and reports the state of `container` to the UI process.
     fn web_html_navigable_container_viewport_scrolling_changed(container: RawNodeRef);
+    /// Gives the content navigable of `container` a viewport of `size`, if it has one in this process.
+    fn web_html_set_viewport_size_of_content_navigable(container: RawNodeRef, size: &FfiCssPixelSize);
     /// Reports the state of `container`, which has a content navigable, to the UI process.
     fn web_html_navigable_container_report_state(container: RawNodeRef);
     /// Returns a new navigable, initialized given a new document state and `parent`. `target_name` is the raw
@@ -219,6 +222,17 @@ pub unsafe extern "C" fn rust_html_for_each_navigable_container(
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#content-navigable
 pub(crate) fn content_navigable(container: NodeRef) -> Option<NavigableRef> {
     state(container)?.content_navigable.get()
+}
+
+/// Gives the content navigable of `container` a viewport of `size`. A navigable another process hosts learns its
+/// viewport from the UI process, which the container tells of the viewport's rect when its document is painted.
+pub(crate) fn set_viewport_size_of_content_navigable(
+    _: &mut MainThread<'_>,
+    container: NodeRef,
+    size: FfiCssPixelSize,
+) {
+    // SAFETY: The container is live.
+    unsafe { web_html_set_viewport_size_of_content_navigable(container, &size) };
 }
 
 /// Updates what `container` paints, for a change of its content navigable or of what stands for its document.
