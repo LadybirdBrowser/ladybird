@@ -124,30 +124,97 @@ fn create_an_internal_representation(
         }
     }
 
-    // NB: Step easing keywords are custom identifiers outside the property parser. Store the parsed iteration so
-    //     multi-value set() and append() use the easing representation expected by style computation.
-    if internal_representation.is_custom_ident()
-        && matches!(
-            property_name.as_str(),
-            "animation-timing-function" | "transition-timing-function"
-        )
+    Ok(stored_iteration(property, &property_name, internal_representation))
+}
+
+/// The internal representations of `value`: one for each iteration of a string for a list-valued property, and
+/// otherwise a single one.
+///
+/// INTEROP: The specification only uses the first iteration of a string, but other engines use all of them.
+fn create_internal_representations(
+    vm: &Vm,
+    property: &Property,
+    destination_name: &Utf16String,
+    value: &CSSStyleValueOrUSVString,
+) -> WebIdlResult<Vec<RetainedStyleValue>> {
+    let CSSStyleValueOrUSVString::USVString(css_text) = value else {
+        return Ok(vec![create_an_internal_representation(
+            vm,
+            property,
+            destination_name,
+            value,
+        )?]);
+    };
+    if !is_list_valued(property) {
+        return Ok(vec![create_an_internal_representation(
+            vm,
+            property,
+            destination_name,
+            value,
+        )?]);
+    }
+    let property_name = to_rust_string(&property.name);
+    parse_values(vm, destination_name.clone(), css_text.clone().into_utf16_string())?
+        .values()
+        .iter()
+        .map(|value| {
+            let internal_representation =
+                value.create_an_internal_representation(vm, property.id, destination_name, PerformTypeCheck::Yes)?;
+            Ok(stored_iteration(property, &property_name, internal_representation))
+        })
+        .collect()
+}
+
+/// `internal_representation` as style computation expects it.
+fn stored_iteration(
+    property: &Property,
+    property_name: &str,
+    internal_representation: RetainedStyleValue,
+) -> RetainedStyleValue {
+    // NB: An identifier of a list-valued property can be another value to the property parser, such as an easing
+    //     function, a background size or a font family, which is what style computation and painting expect.
+    if is_list_valued(property)
+        && (internal_representation.is_custom_ident()
+            || (internal_representation.is_keyword() && !internal_representation.is_css_wide_keyword()))
     {
         let serialized_value = internal_representation.serialize(SERIALIZATION_MODE_NORMAL);
-        if let Some(items) = libweb_rust::typed_om::parse_value_for_property(property.id, &serialized_value)
-            .and_then(|parsed_value| parsed_value.value_list_items())
-            && let [item] = items.as_slice()
-        {
-            return Ok(item.clone());
+        if let Some(parsed_value) = libweb_rust::typed_om::parse_value_for_property(property.id, &serialized_value) {
+            return match parsed_value.value_list_items().as_deref() {
+                Some([item]) => item.clone(),
+                Some(_) => internal_representation,
+                None => parsed_value,
+            };
         }
     }
 
     // AD-HOC: Our parser represents a text-indent that is just a length-percentage as a text-indent value, and style
     //         computation expects that.
     if property_name == "text-indent" && internal_representation.is_length_percentage() {
-        return Ok(internal_representation.into_text_indent());
+        return internal_representation.into_text_indent();
     }
 
-    Ok(internal_representation)
+    internal_representation
+}
+
+/// The list of `values`, the iterations of the property.
+fn list_of_iterations(property: &Property, values: Vec<RetainedStyleValue>) -> WebIdlResult<RetainedStyleValue> {
+    let has_several_values = values.len() > 1;
+    let list = comma_separated_style_value_list(values)?;
+
+    // https://drafts.css-houdini.org/css-typed-om-1/#create-an-internal-representation
+    // If value does not match the grammar of a list-valued property iteration of property, throw a TypeError.
+    // NB: Each value is one of the property, but some, such as none, may not be in a list.
+    if has_several_values && !is_custom_property(property) {
+        let serialized_list = list.serialize(SERIALIZATION_MODE_NORMAL_FOR_REPARSE);
+        if libweb_rust::typed_om::parse_value_for_property(property.id, &serialized_list).is_none() {
+            return Err(Exception::type_error(&format!(
+                "Property '{}' does not accept the value '{}'",
+                to_rust_string(&property.name),
+                to_rust_string(&serialized_list)
+            )));
+        }
+    }
+    Ok(list)
 }
 
 fn normalize_overflow_clip_margin_internal_representation(
@@ -279,6 +346,27 @@ impl StylePropertyMap {
                 to_rust_string(&value.serialize(SERIALIZATION_MODE_NORMAL))
             )));
         }
+
+        // NB: Style computation sets the longhands of a shorthand from the value that the parser makes of it.
+        let value = if property_is_shorthand(property.id)
+            && !value.is_shorthand()
+            && !value.is_unresolved()
+            && !value.is_pending_substitution()
+            && !value.is_guaranteed_invalid()
+            && !value.is_css_wide_keyword()
+        {
+            let serialized_value = value.serialize(SERIALIZATION_MODE_NORMAL_FOR_REPARSE);
+            libweb_rust::typed_om::parse_value_for_property(property.id, &serialized_value).ok_or_else(|| {
+                Exception::type_error(&format!(
+                    "Property '{}' does not accept the value '{}'",
+                    to_rust_string(&property.name),
+                    to_rust_string(&serialized_value)
+                ))
+            })?
+        } else {
+            value
+        };
+
         self.read_only.declared().change_declarations(|block| {
             block.cssom_append(property.id, &property.name, value);
             true
@@ -355,18 +443,19 @@ impl StylePropertyMap {
         //    to values to set.
         for value in values.iter() {
             // AD-HOC: Step 5 is done here, see above.
-            let internal_representation =
-                create_an_internal_representation(cx.vm(), &property, destination_name, value)?;
-            let internal_representation =
-                normalize_overflow_clip_margin_internal_representation(props, &property, internal_representation)?;
+            for internal_representation in create_internal_representations(cx.vm(), &property, destination_name, value)?
+            {
+                let internal_representation =
+                    normalize_overflow_clip_margin_internal_representation(props, &property, internal_representation)?;
 
-            if values.len() >= 2 && internal_representation.is_unresolved() {
-                return Err(Exception::type_error(
-                    "Cannot provide multiple values if one is an CSSUnparsedValue or CSSVariableReferenceValue",
-                ));
+                if values.len() >= 2 && internal_representation.is_unresolved() {
+                    return Err(Exception::type_error(
+                        "Cannot provide multiple values if one is an CSSUnparsedValue or CSSVariableReferenceValue",
+                    ));
+                }
+
+                values_to_set.push(internal_representation);
             }
-
-            values_to_set.push(internal_representation);
         }
 
         // 7. If props[property] exists, remove it.
@@ -389,7 +478,7 @@ impl StylePropertyMap {
         {
             return self.set_property_style_value(&property, value.clone());
         }
-        self.set_property_style_value(&property, comma_separated_style_value_list(values_to_set)?)
+        self.set_property_style_value(&property, list_of_iterations(&property, values_to_set)?)
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymap-append
@@ -470,20 +559,26 @@ impl StylePropertyMap {
         //     returned value to temp values.
         for value in values.iter() {
             // AD-HOC: Step 5 is done here, see above.
-            let internal_representation = create_an_internal_representation(cx.vm(), &property, &property.name, value)?;
+            for internal_representation in create_internal_representations(cx.vm(), &property, &property.name, value)? {
+                if internal_representation.is_unresolved() {
+                    return Err(Exception::type_error(
+                        "Cannot append a CSSUnparsedValue or CSSVariableReferenceValue",
+                    ));
+                }
 
-            if internal_representation.is_unresolved() {
-                return Err(Exception::type_error(
-                    "Cannot append a CSSUnparsedValue or CSSVariableReferenceValue",
-                ));
+                value_list.push(internal_representation);
             }
-
-            value_list.push(internal_representation);
         }
 
         // 11. Append the entries of temp values to props[property].
         // NB: StyleValues are immutable, so we create a new one instead.
-        self.set_property_style_value(&property, comma_separated_style_value_list(value_list)?)
+        if let [value] = value_list.as_slice()
+            && let Some(parsed_value) =
+                parsed_identifier_value(self.read_only.declared(), &property, &property.name, value)
+        {
+            return self.set_property_style_value(&property, parsed_value);
+        }
+        self.set_property_style_value(&property, list_of_iterations(&property, value_list)?)
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymap-delete
