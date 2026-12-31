@@ -34,10 +34,12 @@ use crate::runtime::object::ShouldThrowExceptions;
 use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::set::Set;
 use crate::runtime::set_iterator::set_iteration_is_unobservable;
 use crate::runtime::static_properties::{getter, intrinsic, length, method, prototype, static_property_table, string};
+use crate::runtime::string_iterator::StringIterator;
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 
 pub(crate) static IS_ARRAY_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayConstructor::is_array);
@@ -199,6 +201,21 @@ impl ArrayConstructor {
         }
 
         // 4. Let usingIterator be ? GetMethod(items, @@iterator).
+        let constructor_is_intrinsic_array = constructor.is_object()
+            && constructor.as_object() == realm.intrinsics().array_constructor(vm).upcast::<Object>();
+
+        // OPTIMIZATION: With the builtin methods and no mapper, stepping a
+        //               string and creating the indexed properties run no JS.
+        if items.is_string()
+            && constructor_is_intrinsic_array
+            && mapfn.is_none()
+            && realm_watchpoints::strings_are_iterated_with_builtin_iterators(vm, realm)
+        {
+            return Ok(Value::from_object(Array::create_with_elements(vm, realm, |defer_gc| {
+                StringIterator::elements(vm, defer_gc, items.as_string(), 0)
+            })));
+        }
+
         let using_iterator = items.get_method_with_cache(
             vm,
             &PropertyKey::from(vm.well_known_symbols().iterator),
@@ -210,9 +227,6 @@ impl ArrayConstructor {
             // OPTIMIZATION: If C is %Array%, then Construct(C) is ArrayCreate(0) with %Array.prototype%, which is not
             //               observable. The new array is also unreachable from user code until we return it, so
             //               appending to its indexed storage is equivalent to CreateDataPropertyOrThrow.
-            let constructor_is_intrinsic_array = constructor.is_object()
-                && constructor.as_object() == realm.intrinsics().array_constructor(vm).upcast::<Object>();
-
             if constructor_is_intrinsic_array
                 && mapfn.is_none()
                 && items.is_object()

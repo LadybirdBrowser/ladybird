@@ -62,7 +62,7 @@ use crate::runtime::static_properties::{StaticPropertyTable, StaticPropertyValue
 use crate::runtime::symbol::Symbol;
 use crate::runtime::value::{PreferredType, same_value};
 use crate::runtime::value_storage;
-use crate::utf16::to_utf16_fly_string;
+use crate::utf16::{Utf16View, to_utf16_fly_string};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrivateElementKind {
@@ -708,6 +708,30 @@ impl NewElements {
             }
             IndexedStorageKind::Packed
         })
+    }
+
+    /// One string per code unit. The caller has either requested code units
+    /// or ruled out surrogate pairs. Load the Latin-1 table once per array.
+    pub(crate) fn from_code_units(vm: &Vm, defer_gc: &DeferGc<'_>, view: Utf16View<'_>) -> Self {
+        match view {
+            Utf16View::Ascii(bytes) | Utf16View::Latin1(bytes) => {
+                let characters = vm.single_latin1_character_strings();
+                Self::from_values(
+                    vm,
+                    defer_gc,
+                    bytes
+                        .iter()
+                        .map(|&byte| Value::from_string(characters[usize::from(byte)])),
+                )
+            }
+            Utf16View::Utf16(units) => Self::from_values(
+                vm,
+                defer_gc,
+                units
+                    .iter()
+                    .map(|&unit| Value::from_string(PrimitiveString::create_from_code_unit(vm, unit))),
+            ),
+        }
     }
 
     /// The values of an iterator that runs no code, where the empty value is a hole.
@@ -5706,6 +5730,17 @@ impl Object {
         self.indexed_storage_kind.set(elements.kind);
         self.indexed_array_like_size.set(elements.count);
         self.indexed_elements.set(elements.values);
+    }
+
+    /// Adopt freshly filled storage on an object that is already in the
+    /// heap. Installing the buffer records the write to the owner.
+    pub(crate) fn replace_indexed_elements(&self, elements: NewElements) {
+        self.free_indexed_elements();
+        if elements.count != 0 {
+            self.indexed_storage_kind.set(elements.kind);
+            self.set_indexed_array_like_size_field(elements.count);
+            self.adopt_indexed_elements(elements.values);
+        }
     }
 
     fn copy_indexed_property_elements(&self, values: &[Value]) {

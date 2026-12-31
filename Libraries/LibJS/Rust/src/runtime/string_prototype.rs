@@ -2074,10 +2074,7 @@ impl StringPrototype {
             //               character strings for Latin-1. The view stays valid while collections are deferred.
             return Value::from_object(Array::create_with_elements(vm, realm, |defer_gc| {
                 let head = string.utf16_string_view().substring_view(0, out_length);
-                let code_units = head
-                    .code_units()
-                    .map(|unit| Value::from_string(PrimitiveString::create_from_code_unit(vm, unit)));
-                NewElements::from_values(vm, defer_gc, code_units)
+                NewElements::from_code_units(vm, defer_gc, head)
             }));
         }
 

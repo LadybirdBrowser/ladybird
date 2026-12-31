@@ -2542,19 +2542,21 @@ impl Vm {
         *self.empty_realm.get_or_init(|| Realm::create_empty(self))
     }
 
-    pub fn single_latin1_character_string(&self, character: u8) -> Gc<PrimitiveString> {
+    pub(crate) fn single_latin1_character_strings(
+        &self,
+    ) -> &[Gc<PrimitiveString>; SINGLE_LATIN1_CHARACTER_STRING_COUNT] {
         self.single_latin1_character_strings
             .get()
-            .expect("the VM allocates the single Latin-1 character strings")[usize::from(character)]
+            .expect("the VM allocates the single Latin-1 character strings")
+    }
+
+    pub fn single_latin1_character_string(&self, character: u8) -> Gc<PrimitiveString> {
+        self.single_latin1_character_strings()[usize::from(character)]
     }
 
     /// The address of the strings of the Latin-1 characters, indexed by character, for JIT code.
     pub fn single_latin1_character_strings_address(&self) -> u64 {
-        self.single_latin1_character_strings
-            .get()
-            .expect("the VM allocates the single Latin-1 character strings")
-            .as_ptr()
-            .expose_provenance() as u64
+        self.single_latin1_character_strings().as_ptr().expose_provenance() as u64
     }
 
     pub fn regex_cache(&self) -> &RegexCache {
