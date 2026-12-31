@@ -29,3 +29,32 @@ test("is unscopable", () => {
         }).toThrowWithMessage(ReferenceError, "'at' is not defined");
     }
 });
+
+test("reads data properties and accessors after index conversion", () => {
+    const array = [1, 2];
+    let reads = 0;
+    Object.defineProperty(array, 0, {
+        get() {
+            ++reads;
+            return this[1];
+        },
+    });
+    expect(array.at(1)).toBe(2);
+    expect(array.at(0)).toBe(2);
+    expect(reads).toBe(1);
+    expect(
+        array.at({
+            valueOf() {
+                array.length = 1;
+                Object.setPrototypeOf(array, { __proto__: Array.prototype, 1: "inherited" });
+                return -1;
+            },
+        })
+    ).toBe("inherited");
+});
+
+test("indices starting at 2^32 - 1 are named properties", () => {
+    const object = { length: 2 ** 32 + 1, 0: "zero", 4294967295: "max", 4294967296: "next" };
+    expect(Array.prototype.at.call(object, -2)).toBe("max");
+    expect(Array.prototype.at.call(object, -1)).toBe("next");
+});

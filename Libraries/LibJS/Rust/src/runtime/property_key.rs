@@ -101,13 +101,17 @@ impl PropertyKey {
 
     /// Mirrors the PropertyKey constructor from an integer: indices below u32::MAX are numbers, and larger ones are
     /// strings, since they cannot be array indices.
+    #[inline]
     pub fn from_number(index: u64) -> Self {
-        if index >= u64::from(u32::MAX) {
-            return Self::from_fly_string_without_number_check(Utf16FlyString::from_utf8(
-                DecimalDigits::new(index).as_str(),
-            ));
+        if index < u64::from(u32::MAX) {
+            Self::from_array_index(index as u32)
+        } else {
+            Self::from_large_index(index)
         }
-        Self::from_array_index(index as u32)
+    }
+
+    fn from_large_index(index: u64) -> Self {
+        Self::from_fly_string_without_number_check(Utf16FlyString::from_utf8(DecimalDigits::new(index).as_str()))
     }
 
     pub fn from_fly_string(string: Utf16FlyString, string_may_be_number: StringMayBeNumber) -> Self {
