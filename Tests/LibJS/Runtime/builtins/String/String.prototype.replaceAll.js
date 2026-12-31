@@ -46,6 +46,44 @@ test("single code unit replacements across storage widths", () => {
     expect("a\0b\0".replaceAll("\0", "\ud800")).toBe("a\ud800b\ud800");
 });
 
+test("non-overlapping replacements across block boundaries", () => {
+    for (const separator of [",", "\u0100", "aa"]) {
+        const fields = ["", "b".repeat(62), "", "c".repeat(64), "", "end", ""];
+        const input = fields.join(separator);
+        for (const replacement of ["", "longer", "雪!", "$$"]) {
+            expect(input.replaceAll(separator, replacement)).toBe(
+                fields.join(replacement === "$$" ? "$" : replacement)
+            );
+        }
+        const positions = [];
+        expect(
+            input.replaceAll(separator, (match, index) => {
+                positions.push(index);
+                return ":";
+            })
+        ).toBe(fields.join(":"));
+        let offset = 0;
+        const expected = fields.slice(0, -1).map(field => {
+            const position = offset + field.length;
+            offset = position + separator.length;
+            return position;
+        });
+        expect(positions).toEqual(expected);
+    }
+    expect("aaaaa".replaceAll("aa", "x")).toBe("xxa");
+    expect("😀".replaceAll("", "-")).toBe("-\ud83d-\ude00-");
+});
+
+test("substitution templates with and without surrounding text", () => {
+    const input = "a,b,".repeat(65);
+    expect(input.replaceAll(",", "[$&$$$1]")).toBe("a[,$$1]b[,$$1]".repeat(65));
+    expect(input.replaceAll("", "-")).toBe("-" + "a-,-b-,-".repeat(65));
+    expect("ababa".replaceAll("b", "<$`:$'>")).toBe("a<a:aba>a<aba:a>a");
+    expect("abc".replaceAll("", "<$`>")).toBe("<>a<a>b<ab>c<abc>");
+    expect("abc".replaceAll("", "$&")).toBe("abc");
+    expect("abc".replaceAll("", (_, index) => index)).toBe("0a1b2c3");
+});
+
 test("functional string replacement", () => {
     expect(
         "aba".replaceAll("a", function () {

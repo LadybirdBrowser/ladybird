@@ -7,6 +7,7 @@
 use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
 use libjs_abi::Builtin;
+use smallvec::SmallVec;
 
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
 use crate::gc::class::{GcCell, define_cell};
@@ -1554,99 +1555,116 @@ impl StringPrototype {
             ));
         }
 
-        // 8. Let advanceBy be max(1, searchLength).
-        let advance_by = search_length.max(1);
-
-        // 9. Let matchPositions be a new empty List.
-        let mut match_positions = Vec::new();
-
-        // 10. Let position be StringIndexOf(string, searchString, 0).
-        let mut position = string_index_of(string.utf16_string_view(), search_string.utf16_string_view(), 0);
-        let Some(first_position) = position else {
+        // OPTIMIZATION: Each substitution of "$&" produces exactly the matched text.
+        if let Some(replacement) = replace_primitive_string
+            && replacement.length_in_utf16_code_units() == 2
+            && replacement.utf16_string_view() == "$&"
+        {
             return Ok(Value::from_string(string));
-        };
-        match_positions.push(first_position);
-        position = string_index_of(
-            string.utf16_string_view(),
-            search_string.utf16_string_view(),
-            first_position + advance_by,
-        );
-
-        // 11. Repeat, while position ≠ -1,
-        while let Some(match_position) = position {
-            // a. Append position to matchPositions.
-            match_positions.push(match_position);
-
-            // b. Set position to StringIndexOf(string, searchString, position + advanceBy).
-            position = string_index_of(
-                string.utf16_string_view(),
-                search_string.utf16_string_view(),
-                match_position + advance_by,
-            );
         }
 
-        if let Some(replace_primitive_string) = replace_primitive_string {
-            let string_view = string.utf16_string_view();
-            let replace_view = replace_primitive_string.utf16_string_view();
-            if !replace_view.contains_code_unit(u16::from(b'$')) {
-                let string_length = string_view.length_in_code_units();
-                let preserved_length = string_length - match_positions.len() * search_length;
-                let added_length = checked_js_string_length_product(
-                    vm,
-                    replace_view.length_in_code_units(),
-                    match_positions.len(),
-                    ErrorType::StringSizeMustNotOverflow,
-                )?;
-                checked_js_string_length_sum(vm, preserved_length, added_length, ErrorType::StringSizeMustNotOverflow)?;
-                if match_positions.len() == 1 {
-                    let pos = match_positions[0];
-                    let preceding = string_view.substring_view(0, pos);
-                    let following_start = pos + search_length;
-                    let following = string_view.substring_view(following_start, string_length - following_start);
-                    return Ok(Value::from_string(PrimitiveString::create_from_views(
-                        vm,
-                        &[preceding, replace_view, following],
-                    )));
-                }
-                if preserved_length + added_length == 0 {
-                    return Ok(Value::from_string(vm.empty_string()));
-                }
-                // NB: The pieces are made from the match positions as they are needed, since a list of them would take
-                //     far more memory than the string when there are many matches.
-                let end_of_last_match = match_positions[match_positions.len() - 1] + search_length;
-                let pieces = match_positions
-                    .iter()
-                    .enumerate()
-                    .flat_map(|(index, &pos)| {
-                        let end_of_previous_match = match index {
-                            0 => 0,
-                            _ => match_positions[index - 1] + search_length,
-                        };
-                        let preserved = string_view.substring_view(end_of_previous_match, pos - end_of_previous_match);
-                        [preserved.as_units(), replace_view.as_units()]
-                    })
-                    .chain(core::iter::once(
-                        string_view
-                            .substring_view(end_of_last_match, string_length - end_of_last_match)
-                            .as_units(),
-                    ));
+        let string_view = string.utf16_string_view();
+        let search_view = search_string.utf16_string_view();
+
+        // 8. Let advanceBy be max(1, searchLength).
+        // 9. Let matchPositions be a new empty List.
+        // OPTIMIZATION: The empty search string matches at every boundary. Represent these positions as a
+        //               range, so even a short replacement doesn't require a list larger than the input.
+        let string_length = string_view.length_in_code_units();
+        let mut positions = SmallVec::new();
+        let count = if search_length == 0 {
+            string_length + 1
+        } else {
+            collect_string_matches(string_view, search_view, u32::MAX, &mut positions);
+            if positions.is_empty() {
+                return Ok(Value::from_string(string));
+            }
+            positions.len()
+        };
+        let positions = positions.as_slice();
+        let match_positions = (0..count).map(|i| if search_length == 0 { i } else { positions[i] as usize });
+
+        if let Some(replacement) = replace_primitive_string {
+            let mut replace_view = replacement.utf16_string_view();
+            let substitution;
+            let has_substitutions = replace_view.contains_code_unit(u16::from(b'$'));
+            // OPTIMIZATION: String searches have no captures and always match the same text.
+            //               Unless the template references the prefix or suffix, expand it only once.
+            if has_substitutions
+                && count > 1
+                && !replace_view.contains_code_unit(u16::from(b'`'))
+                && !replace_view.contains_code_unit(u16::from(b'\''))
+            {
+                let matched = TemplateMatch {
+                    start: 0,
+                    end: search_length,
+                    capture_slots: &[],
+                };
+                substitution = replace_with_template(vm, search_view, replace_view, core::iter::once(matched))?;
+                replace_view = Utf16View::of_string(&substitution);
+            } else if has_substitutions {
+                let matches = match_positions.map(|position| TemplateMatch {
+                    start: position,
+                    end: position + search_length,
+                    capture_slots: &[],
+                });
                 return Ok(Value::from_utf16_string(
                     vm,
-                    Utf16String::from_units_concatenation(pieces),
+                    replace_with_template(vm, string_view, replace_view, matches)?,
                 ));
             }
 
-            // OPTIMIZATION: A string replacement can read the preserved text and all substitutions directly from
-            //               the input in steps 12 to 16.
-            let matches = match_positions.iter().map(|&position| TemplateMatch {
-                start: position,
-                end: position + search_length,
-                capture_slots: &[],
-            });
-            return Ok(Value::from_utf16_string(
+            if search_view == replace_view {
+                return Ok(Value::from_string(string));
+            }
+            let preserved_length = string_length - count * search_length;
+            let added_length = checked_js_string_length_product(
                 vm,
-                replace_with_template(vm, string_view, replace_view, matches)?,
-            ));
+                replace_view.length_in_code_units(),
+                count,
+                ErrorType::StringSizeMustNotOverflow,
+            )?;
+            let length =
+                checked_js_string_length_sum(vm, preserved_length, added_length, ErrorType::StringSizeMustNotOverflow)?;
+            if length == 0 {
+                return Ok(Value::from_string(vm.empty_string()));
+            }
+            if count == 1 {
+                let position = positions.first().copied().unwrap_or(0) as usize;
+                let preceding = string_view.substring_view(0, position);
+                let following_start = position + search_length;
+                let following = string_view.substring_view(following_start, string_length - following_start);
+                return Ok(Value::from_string(PrimitiveString::create_from_views(
+                    vm,
+                    &[preceding, replace_view, following],
+                )));
+            }
+            if let (Utf16View::Ascii(input), Utf16View::Ascii(replacement)) = (string_view, replace_view) {
+                let result = replace_ascii_matches(input, search_length, replacement, match_positions, length);
+                return Ok(Value::from_utf16_string(vm, result));
+            }
+            let mut result =
+                if matches!(string_view, Utf16View::Utf16(_)) || matches!(replace_view, Utf16View::Utf16(_)) {
+                    Utf16StringBuilder::with_utf16_capacity(length)
+                } else {
+                    Utf16StringBuilder::with_capacity(length)
+                };
+            if search_length == 0 {
+                result.append(replace_view);
+                for unit in string_view.code_units() {
+                    result.append_code_unit(unit);
+                    result.append(replace_view);
+                }
+                return Ok(Value::from_string(PrimitiveString::create_from_builder(vm, result)));
+            }
+            let mut end_of_last_match = 0;
+            for position in match_positions {
+                result.append(string_view.substring_view(end_of_last_match, position - end_of_last_match));
+                result.append(replace_view);
+                end_of_last_match = position + search_length;
+            }
+            result.append(string_view.substring_view(end_of_last_match, string_length - end_of_last_match));
+            return Ok(Value::from_string(PrimitiveString::create_from_builder(vm, result)));
         }
 
         let string_data = string.utf16_string();
@@ -1903,14 +1921,16 @@ impl StringPrototype {
         separator: Option<Gc<PrimitiveString>>,
         limit: u32,
     ) -> Value {
-        // 12. Let substrings be a new empty List.
-        // NB: The list is made before the steps that need it, since the ones before them return lists of their own.
-        let mut substrings = SubstringList::new(vm);
+        let array_from = |values: &[Value]| {
+            Value::from_object(Array::create_with_elements(vm, realm, |defer_gc| {
+                NewElements::packed(vm, defer_gc, &[values])
+            }))
+        };
 
         // 7. If lim = 0, then
         if limit == 0 {
             // a. Return CreateArrayFromList(« »).
-            return substrings.into_array(vm, realm);
+            return array_from(&[]);
         }
 
         let string_length = string.length_in_utf16_code_units();
@@ -1918,8 +1938,7 @@ impl StringPrototype {
         // 8. If separator is undefined, then
         let Some(separator) = separator else {
             // a. Return CreateArrayFromList(« S »).
-            substrings.push(string);
-            return substrings.into_array(vm, realm);
+            return array_from(&[Value::from_string(string)]);
         };
 
         // 9. Let separatorLength be the length of separatorStr.
@@ -1934,62 +1953,71 @@ impl StringPrototype {
             // c. Let head be the substring of str from 0 to outLen.
             // d. Let codeUnits be a List consisting of the sequence of code units that are the elements of head.
             // e. Return CreateArrayFromList(codeUnits).
-            for index in 0..out_length {
-                substrings.push(PrimitiveString::create_from_substring(vm, string, index, 1));
-            }
-            return substrings.into_array(vm, realm);
+            // OPTIMIZATION: The number of elements is already known. Fill the array directly, reusing the VM's
+            //               character strings for ASCII. The view stays valid while collections are deferred.
+            return Value::from_object(Array::create_with_elements(vm, realm, |defer_gc| {
+                let head = string.utf16_string_view().substring_view(0, out_length);
+                let code_units = head.code_units().map(|unit| {
+                    if unit < 0x80 {
+                        Value::from_string(vm.single_ascii_character_string(unit as u8))
+                    } else {
+                        Value::from_utf16_string(vm, Utf16String::from_utf16(&[unit]))
+                    }
+                });
+                NewElements::from_values(vm, defer_gc, code_units)
+            }));
         }
 
         // 11. If str is the empty String, return CreateArrayFromList(« str »).
         if string_length == 0 {
-            substrings.push(string);
-            return substrings.into_array(vm, realm);
+            return array_from(&[Value::from_string(string)]);
         }
 
-        // NB: Neither view changes while substrings of the string are made, since resolved strings never change.
-        let string_view = string.resolved_utf16_string_view();
-        let separator_view = separator.resolved_utf16_string_view();
+        // 12. Let substrings be a new empty List.
+        // OPTIMIZATION: Keep just the end offsets until we know the exact length of the result array.
+        let mut ends = SmallVec::new();
 
         // 13. Let searchStart be 0.
         let mut search_start = 0;
 
         // 14. Let matchIndex be StringIndexOf(str, separatorStr, 0).
-        let mut match_index = string_view.find_code_unit_offset(separator_view, search_start);
-
         // 15. Repeat, while matchIndex is not not-found
-        while let Some(index) = match_index {
-            // a. Let substring be the substring of str from searchStart to matchIndex.
-            // b. Append substring to substrings.
-            substrings.push(PrimitiveString::create_from_substring(
-                vm,
-                string,
-                search_start,
-                index - search_start,
-            ));
-
-            // c. If the number of elements in substrings is lim, return CreateArrayFromList(substrings).
-            if substrings.len() == limit as usize {
-                return substrings.into_array(vm, realm);
-            }
-
-            // d. Set searchStart to matchIndex + separatorLength.
-            search_start = index + separator_length;
-
-            // e. Set matchIndex to StringIndexOf(str, separatorStr, searchStart).
-            match_index = string_view.find_code_unit_offset(separator_view, search_start);
-        }
+        // a. Let substring be the substring of str from searchStart to matchIndex.
+        // b. Append substring to substrings.
+        // c. If the number of elements in substrings is lim, return CreateArrayFromList(substrings).
+        // d. Set searchStart to matchIndex + separatorLength.
+        // e. Set matchIndex to StringIndexOf(str, separatorStr, searchStart).
+        collect_string_matches(
+            string.utf16_string_view(),
+            separator.utf16_string_view(),
+            limit,
+            &mut ends,
+        );
 
         // 16. Let substring be the substring of str from searchStart.
         // 17. Append substring to substrings.
-        substrings.push(PrimitiveString::create_from_substring(
-            vm,
-            string,
-            search_start,
-            string_length - search_start,
-        ));
+        if ends.is_empty() {
+            return array_from(&[Value::from_string(string)]);
+        }
+        if ends.len() < limit as usize {
+            ends.push(string_length as u32);
+        }
 
         // 18. Return CreateArrayFromList(substrings).
-        substrings.into_array(vm, realm)
+        Value::from_object(Array::create_with_elements(vm, realm, |defer_gc| {
+            let string_view = string.utf16_string_view();
+            let substrings = ends.iter().map(|&end| {
+                let length = end as usize - search_start;
+                let substring = if length == 1 && string_view.code_unit_at(search_start) < 0x80 {
+                    vm.single_ascii_character_string(string_view.code_unit_at(search_start) as u8)
+                } else {
+                    PrimitiveString::create_from_substring(vm, string, search_start, length)
+                };
+                search_start = end as usize + separator_length;
+                Value::from_string(substring)
+            });
+            NewElements::from_values(vm, defer_gc, substrings)
+        }))
     }
 
     // 22.1.3.24 String.prototype.startsWith ( searchString [ , position ] ), https://tc39.es/ecma262/#sec-string.prototype.startswith
@@ -2615,6 +2643,120 @@ pub fn trim_primitive_string(vm: &Vm, string: Gc<PrimitiveString>, where_: TrimM
     substring_value(vm, string, range.start, range.len())
 }
 
+/// Non-overlapping occurrences of a nonempty string, as used by String.prototype.replaceAll and String.prototype.split.
+fn collect_string_matches(
+    string: Utf16View<'_>,
+    search_string: Utf16View<'_>,
+    limit: u32,
+    positions: &mut SmallVec<[u32; 8]>,
+) {
+    let search_length = search_string.length_in_code_units();
+    debug_assert!(search_length != 0 && limit != 0);
+
+    // 10. Let position be StringIndexOf(string, searchString, 0).
+    let Some(first) = string.find_code_unit_offset(search_string, 0) else {
+        return;
+    };
+
+    // NB: Every position fits in u32 since the length of a JS string does.
+    positions.push(first as u32);
+    if limit == 1 {
+        return;
+    }
+
+    let mut start = first + search_length;
+    let length = string.length_in_code_units();
+    if search_length <= 16 && length - start >= 64 {
+        // OPTIMIZATION: Extract all matching lanes in each comparison. For short needles, filter by the
+        //               first code unit and check the remaining units at each non-overlapping candidate.
+        let target = search_string.code_unit_at(0);
+        let suffix = string.as_ak_view().slice(start..length - search_length + 1);
+        let mut candidates = suffix.matching_positions(|unit| unit == target);
+        if search_length == 1 {
+            positions.extend(
+                candidates
+                    .take(limit as usize - 1)
+                    .map(|offset| (start + offset) as u32),
+            );
+            return;
+        }
+
+        let mut next = 0;
+        let mut misses = 0;
+        loop {
+            let Some(offset) = candidates.next() else {
+                return;
+            };
+            if offset < next {
+                continue;
+            }
+
+            let position = start + offset;
+            if string.substring_view(position, search_length) != search_string {
+                // NB: Switch to AK's full substring search when the first code unit is a poor filter.
+                misses += 1;
+                if misses == 8 {
+                    start = position + 1;
+                    break;
+                }
+                continue;
+            }
+            positions.push(position as u32);
+            if positions.len() == limit as usize {
+                return;
+            }
+            next = offset + search_length;
+        }
+    }
+
+    // 11. Repeat, while position ≠ -1,
+    while let Some(position) = string.find_code_unit_offset(search_string, start) {
+        // a. Append position to matchPositions.
+        positions.push(position as u32);
+        if positions.len() == limit as usize {
+            return;
+        }
+
+        // b. Set position to StringIndexOf(string, searchString, position + advanceBy).
+        start = position + search_length;
+    }
+}
+
+/// The positions are ordered and non-overlapping. The caller has checked the exact result length.
+fn replace_ascii_matches(
+    input: &[u8],
+    search_length: usize,
+    replacement: &[u8],
+    match_positions: impl Iterator<Item = usize>,
+    length: usize,
+) -> Utf16String {
+    Utf16String::from_ascii_with(length, |output| {
+        // OPTIMIZATION: Interleave the bytes and the separator in parallel.
+        if search_length == 0
+            && let [unit] = *replacement
+        {
+            output[0] = unit;
+            for (&byte, pair) in input.iter().zip(output[1..].as_chunks_mut::<2>().0) {
+                *pair = [byte, unit];
+            }
+            return;
+        }
+        let mut start = 0;
+        let mut written = 0;
+        for position in match_positions {
+            let preserved = &input[start..position];
+            output[written..][..preserved.len()].copy_from_slice(preserved);
+            written += preserved.len();
+            if !replacement.is_empty() {
+                output[written..][..replacement.len()].copy_from_slice(replacement);
+                written += replacement.len();
+            }
+            start = position + search_length;
+        }
+        output[written..].copy_from_slice(&input[start..]);
+    })
+}
+
 // B.2.2.2.1 CreateHTML ( string, tag, attribute, value ), https://tc39.es/ecma262/#sec-createhtml
 fn create_html(vm: &Vm, string: Value, tag: &str, attribute: &str, value: Value) -> ThrowCompletionOr<Value> {
     // 1. Let str be ? RequireObjectCoercible(string).
@@ -2704,10 +2846,6 @@ impl<'vm> SubstringList<'vm> {
             last_substrings: [Value::UNDEFINED; Self::STACK_CAPACITY],
             last_substring_count: 0,
         }
-    }
-
-    fn len(&self) -> usize {
-        self.earlier_substrings.len() + self.last_substring_count
     }
 
     pub(super) fn push(&mut self, substring: Gc<PrimitiveString>) {
