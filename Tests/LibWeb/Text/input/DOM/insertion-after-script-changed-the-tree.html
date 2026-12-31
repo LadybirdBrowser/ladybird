@@ -1,0 +1,89 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        // Moving "node" removes its iframe, which aborts a navigation. "changeTree" runs in the abort event.
+        async function runCase(name, move, changeTree) {
+            const container = document.body.appendChild(document.createElement("div"));
+            container.innerHTML =
+                "<section><div id=node><b></b></div></section><article id=parent><i></i></article><aside></aside>";
+            const [source, parent, elsewhere] = container.children;
+            const node = source.firstChild;
+            const child = parent.firstChild;
+            const other = document.implementation.createHTMLDocument();
+            const nodes = { node, parent, child, elsewhere, other };
+
+            const iframe = document.createElement("iframe");
+            iframe.src = "../../data/blank.html";
+            await new Promise(resolve => {
+                iframe.onload = resolve;
+                node.append(iframe);
+            });
+            const navigation = iframe.contentWindow.navigation;
+            let signal;
+            navigation.addEventListener("navigate", event => {
+                signal = event.signal;
+                event.intercept({ handler: () => new Promise(() => {}) });
+            });
+            navigation.navigate("#pending");
+            let ran = false;
+            AbortSignal.any([signal]).addEventListener("abort", () => {
+                ran = true;
+                changeTree(nodes);
+            });
+
+            const range = new Range();
+            range.setStart(parent, parent.childNodes.length);
+            const observer = new MutationObserver(() => {});
+            observer.observe(parent, { childList: true });
+            move(nodes);
+            const added = observer.takeRecords().flatMap(record => [...record.addedNodes]);
+
+            const names = new Map([
+                [container, "container"],
+                [parent, "parent"],
+                [elsewhere, "elsewhere"],
+                [source, "source"],
+                [null, "none"],
+            ]);
+            const descendants = [...node.querySelectorAll("*")];
+            println(`${name}: script ran: ${ran}`);
+            println(`  node is in: ${names.get(node.parentNode)}`);
+            println(`  children of parent: ${[...parent.children].map(element => element.localName).join(" ")}`);
+            println(
+                `  one document: ${[...descendants, ...(node.parentNode ? [node.parentNode] : [])].every(other => other.ownerDocument === node.ownerDocument)}`
+            );
+            println(`  range is in: ${names.get(range.startContainer)} at ${range.startOffset}`);
+            println(`  records of added nodes: ${added.length}`);
+            container.remove();
+        }
+
+        const append = ({ node, parent }) => parent.append(node);
+        const insertBefore = ({ node, parent, child }) => parent.insertBefore(node, child);
+        const insertBeforeFirst = ({ node, parent, child }) => {
+            parent.append(document.createElement("u"));
+            parent.insertBefore(node, child);
+        };
+        const replaceChild = ({ node, parent, child }) => parent.replaceChild(node, child);
+        const adopt = ({ node, other }) => other.adoptNode(node);
+
+        await runCase("append, no change", append, () => {});
+        await runCase("append, node inserted elsewhere", append, ({ node, elsewhere }) => elsewhere.append(node));
+        await runCase("append, node adopted", append, ({ node, other }) => other.adoptNode(node));
+        await runCase("append, parent adopted", append, ({ parent, other }) => other.adoptNode(parent));
+        await runCase("append, parent moved into node", append, ({ node, parent }) => node.append(parent));
+        await runCase("insertBefore, child removed", insertBefore, ({ child }) => child.remove());
+        await runCase("insertBefore, node inserted elsewhere", insertBefore, ({ node, elsewhere }) =>
+            elsewhere.append(node)
+        );
+        await runCase(
+            "insertBefore the first of two, node inserted elsewhere",
+            insertBeforeFirst,
+            ({ node, elsewhere }) => elsewhere.append(node)
+        );
+        await runCase("replaceChild, child removed", replaceChild, ({ child }) => child.remove());
+        await runCase("replaceChild, parent moved into node", replaceChild, ({ node, parent }) => node.append(parent));
+        await runCase("adoptNode, node inserted elsewhere", adopt, ({ node, elsewhere }) => elsewhere.append(node));
+        done();
+    });
+</script>

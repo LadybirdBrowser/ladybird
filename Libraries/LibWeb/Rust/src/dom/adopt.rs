@@ -69,13 +69,19 @@ pub(crate) fn adopt(main_thread: &mut MainThread<'_>, node: NodeRef, document: N
 
     // To adopt a node node into a document document:
 
-    // 1. Let oldDocument be node’s node document.
-    let old_document = node.document();
-
     // 2. If node’s parent is non-null, then remove node.
     if node.parent().is_some() {
         remove(main_thread, node, false);
+
+        // AD-HOC: The removal can run script that inserts node again. Node then stays where that script put it.
+        if node.parent().is_some() {
+            return;
+        }
     }
+
+    // 1. Let oldDocument be node’s node document.
+    // AD-HOC: This comes after step 2, since the script that step 2 can run can also adopt node.
+    let old_document = node.document();
 
     // 3. If document is not oldDocument, then:
     if document != old_document {

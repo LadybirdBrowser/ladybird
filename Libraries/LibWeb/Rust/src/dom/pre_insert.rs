@@ -199,6 +199,34 @@ pub(crate) fn ensure_pre_insert_validity_of(
     }
 }
 
+/// Whether `node`, which was valid to insert into `parent` before `child`, can still go there.
+///
+/// AD-HOC: The steps between the validity checks and the insertion can run script, such as when they remove an iframe,
+///         and that script can change the tree. The spec inserts the node all the same.
+pub(super) fn can_still_insert(
+    main_thread: &MainThread<'_>,
+    node: NodeRef,
+    parent: NodeRef,
+    child: Option<NodeRef>,
+) -> bool {
+    if node.parent().is_some() || child.is_some_and(|child| child.parent() != Some(parent)) {
+        return false;
+    }
+    // NB: A document takes one document element and one doctype, in that order, so script can have used up the place.
+    if parent.node_type() == NodeType::DOCUMENT_NODE
+        && ensure_pre_insert_validity_of(main_thread, node, parent, child, ChildrenToExclude::Nothing)
+            != PreInsertValidity::Valid
+    {
+        return false;
+    }
+    // SAFETY: The nodes are live, and the shared borrow of the main thread token keeps anything from changing the DOM
+    //         while the check reads it.
+    unsafe {
+        !Node::from_cell(node.cell(), main_thread)
+            .is_host_including_inclusive_ancestor_of(Node::from_cell(parent.cell(), main_thread))
+    }
+}
+
 /// https://dom.spec.whatwg.org/#concept-node-pre-insert
 ///
 /// `nodes` are the nodes of step 1 of inserting, which the caller collects with with_nodes_to_insert(). Answers which

@@ -80,22 +80,27 @@ pub(crate) fn replace(
 
     // AD-HOC: Since removing the child may have executed arbitrary code, we have to verify the sanity of inserting
     //         node before referenceChild again, as well as child not being reinserted elsewhere.
-    if reference_child
+    let inserted = if reference_child
         .is_none_or(|reference_child| reference_child.parent() == Some(parent) && child.parent().is_none())
     {
         // 9. Insert node into parent before referenceChild with suppressObservers set to true.
-        insert(main_thread, node, nodes, parent, reference_child, true);
-    }
+        insert(main_thread, node, nodes, parent, reference_child, true)
+    } else {
+        Some(Vec::new())
+    };
+    let nodes = inserted.as_deref().unwrap_or(nodes);
 
     // 10. Queue a tree mutation record for parent with nodes, removedNodes, previousSibling, and referenceChild.
-    queue_a_tree_mutation_record(
-        main_thread,
-        parent,
-        nodes,
-        removed_nodes,
-        previous_sibling,
-        reference_child,
-    );
+    if !nodes.is_empty() || !removed_nodes.is_empty() {
+        queue_a_tree_mutation_record(
+            main_thread,
+            parent,
+            nodes,
+            removed_nodes,
+            previous_sibling,
+            reference_child,
+        );
+    }
 
     // 11. Return child.
     PreInsertValidity::Valid
@@ -129,10 +134,14 @@ pub(super) fn replace_all(
     remove_all_children_with_steps(main_thread, parent, true, descendants);
 
     // 6. If node is non-null, then insert node into parent before null with suppressObservers set to true.
-    match node {
+    let inserted = match node {
         Some(node) => insert(main_thread, node, added_nodes, parent, None, true),
-        None => insert_as_children_of_unobservable_fragment(main_thread, added_nodes, parent),
-    }
+        None => {
+            insert_as_children_of_unobservable_fragment(main_thread, added_nodes, parent);
+            None
+        }
+    };
+    let added_nodes = inserted.as_deref().unwrap_or(added_nodes);
 
     // 7. If either addedNodes or removedNodes is not empty, then queue a tree mutation record for parent with
     //    addedNodes, removedNodes, null, and null.
