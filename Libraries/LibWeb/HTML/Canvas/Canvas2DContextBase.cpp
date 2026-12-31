@@ -97,8 +97,6 @@ static_assert(sizeof(Gfx::IntRect) == 4 * sizeof(int));
 extern "C" {
 
 // What the Rust implementation asks of LibWeb, declared in Bindings/Rust/src/canvas_2d/canvas.rs.
-void web_canvas_2d_canvas_did_change_content(void* canvas);
-void web_canvas_2d_canvas_did_create_backing_storage(void* canvas);
 bool web_canvas_2d_create_transport(EnvironmentSettingsObject&, Compositor::CompositorHost::Canvas2DTransport* out_transport);
 void web_canvas_2d_canvas_font_environment(void* canvas, bool update_layout, CanvasFontEnvironment&);
 void web_canvas_2d_canvas_environment(void* canvas, bool with_color_style, double* out_viewport_width, double* out_viewport_height, CSS::StyleValueFFI::FfiColorResolutionStyle* out_color_style);
@@ -111,16 +109,6 @@ bool web_canvas_2d_video_transport(void* source, Compositor::CompositorHost::Can
 static HTMLCanvasElement& canvas_from(void* canvas)
 {
     return *static_cast<HTMLCanvasElement*>(static_cast<GC::Cell*>(canvas));
-}
-
-void web_canvas_2d_canvas_did_change_content(void* canvas)
-{
-    canvas_content_changed(canvas_from(canvas));
-}
-
-void web_canvas_2d_canvas_did_create_backing_storage(void* canvas)
-{
-    did_create_canvas_backing_storage(canvas_from(canvas));
 }
 
 static bool transport_for(Page& page, Compositor::CompositorHost::Canvas2DTransport* out_transport)

@@ -7,14 +7,20 @@
 
 //! The canvas element, https://html.spec.whatwg.org/multipage/canvas.html#the-canvas-element
 
-use crate::dom::element_visibility::is_being_rendered;
-use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use libcompositing_rust::css_pixels::CssPixels;
+use libgfx_rust::IntSize;
+
+use crate::compositor::connection::CompositorConnection;
+use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
+use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::dom::element_visibility::is_being_rendered;
+use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
-use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
+use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update, set_needs_repaint};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_object_hooks;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
@@ -22,15 +28,28 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
+use crate::html::event_loop::task::{TaskSource, queue_an_element_task};
+use crate::html::html_element::set_attribute_value;
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
+use crate::layout::replaced_sizing::SizeWithAspectRatio;
+use crate::painting::host::FfiCanvasPaintFacts;
+use crate::painting::image_content::ImageContent;
+use crate::painting::paint_changes::{set_canvas_paint_facts, set_element_image_paint_facts};
+use crate::painting::replaced_paint_facts::ImagePaintFacts;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
     fn web_html_canvas_element_register(canvas: RawNodeRef);
     fn web_html_canvas_element_unregister(canvas: RawNodeRef);
-    fn web_html_canvas_element_push_paint_facts(canvas: RawNodeRef);
     fn web_html_canvas_element_drop_capture_sources(capture_sources: NonNull<c_void>);
+    /// Has the CanvasCaptureSources capture the canvas, whose content changed.
+    fn web_html_canvas_element_captured_content_changed(capture_sources: NonNull<c_void>);
+    /// Tells the CanvasCaptureSources that the canvas has backing storage behind the CompositorConnection.
+    fn web_html_canvas_element_captured_backing_storage_created(
+        capture_sources: NonNull<c_void>,
+        connection: NonNull<c_void>,
+    );
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#the-canvas-element
@@ -160,15 +179,74 @@ pub(crate) fn attribute_change_steps(
     let name = name.local_name().raw_identity();
     if name == ak::fly_string_raw!("width") || name == ak::fly_string_raw!("height") {
         (node_object_hooks::hooks().canvas_dimensions_changed)(canvas.cell());
-        // SAFETY: The element is live.
-        unsafe { web_html_canvas_element_push_paint_facts(canvas) };
+        push_paint_facts(main_thread, canvas);
         set_needs_layout_update(main_thread, canvas, LayoutUpdateReason::CanvasWidthOrHeightChange);
     }
 }
 
+/// What a canvas element shows.
+pub enum ShownCanvas {
+    /// The `Gfx::DecodedImageFrame` of the output bitmap of an ImageBitmapRenderingContext, which stays valid until the
+    /// output bitmap changes, or null for a blank one.
+    Frame(*const c_void),
+    /// The canvas in the Compositor with this id, which has content of this size, if any.
+    InCompositor(Option<(u64, IntSize)>),
+}
+
+/// Has the box of `canvas` paint what the element shows now. The render state finds the box as it applies this.
+pub(crate) fn queue_paint_facts(main_thread: &MainThread<'_>, canvas: NodeRef) {
+    // NB: A node the style mirror has not named, or one of a document with no boxes, has no box.
+    let Some(style_node) = canvas.style_node_id() else {
+        return;
+    };
+    let Some(host) = layout_node_arena_host(canvas.document(), false) else {
+        return;
+    };
+    match (node_object_hooks::hooks().shown_canvas)(canvas.cell()) {
+        // NB: The output bitmap of an ImageBitmapRenderingContext is painted as the image of the canvas.
+        ShownCanvas::Frame(frame) => {
+            let facts = ImagePaintFacts {
+                natural: SizeWithAspectRatio {
+                    width: Some(CssPixels::from_integer(width(main_thread, canvas).into())),
+                    height: Some(CssPixels::from_integer(height(main_thread, canvas).into())),
+                    aspect_ratio: None,
+                },
+                // SAFETY: The output bitmap does not change here.
+                content: unsafe { ImageContent::of_frame(frame) },
+                ..ImagePaintFacts::default()
+            };
+            set_element_image_paint_facts(host, style_node, facts);
+        }
+        ShownCanvas::InCompositor(content) => {
+            let mode = context(canvas).0;
+            let (canvas_id, size) = content.unwrap_or_default();
+            let facts = FfiCanvasPaintFacts {
+                has_content: content.is_some(),
+                has_context: mode != CanvasContextMode::None && mode != CanvasContextMode::Placeholder,
+                content_width: size.width,
+                content_height: size.height,
+                canvas_id,
+            };
+            set_canvas_paint_facts(host, style_node, facts);
+        }
+    }
+}
+
+/// See [`queue_paint_facts`], for C++.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_canvas_capture_sources(canvas: EntryNode<'_>) -> Option<NonNull<c_void>> {
-    let (_, canvas) = canvas.enter();
+pub extern "C" fn rust_html_canvas_queue_paint_facts(canvas: EntryNode<'_>) {
+    let (main_thread, canvas) = canvas.enter();
+    queue_paint_facts(&main_thread, canvas);
+}
+
+/// Has the box of `canvas`, if it has one, paint what the element shows now.
+pub(crate) fn push_paint_facts(main_thread: &MainThread<'_>, canvas: NodeRef) {
+    if canvas.cpp_flags().has_layout_box() {
+        queue_paint_facts(main_thread, canvas);
+    }
+}
+
+fn capture_sources(canvas: NodeRef) -> Option<NonNull<c_void>> {
     rare_extras(canvas)?
         .rarer()?
         .canvas_context
@@ -177,9 +255,89 @@ pub extern "C" fn rust_html_canvas_capture_sources(canvas: EntryNode<'_>) -> Opt
         .get()
 }
 
+fn captured_content_changed(canvas: NodeRef) {
+    if let Some(capture_sources) = capture_sources(canvas) {
+        // SAFETY: The canvas element holds the live capture sources.
+        unsafe { web_html_canvas_element_captured_content_changed(capture_sources) };
+    }
+}
+
+/// Has the page and the captures of `canvas` show the content of its bitmap, which changed.
+pub(crate) fn content_changed(main_thread: &mut MainThread<'_>, canvas: NodeRef) {
+    captured_content_changed(canvas);
+
+    // NB: The output bitmap of an ImageBitmapRenderingContext reaches the Compositor in the paint facts of the canvas,
+    //     so the display list has to record the canvas again.
+    if context(canvas).0 == CanvasContextMode::BitmapRenderer {
+        push_paint_facts(main_thread, canvas);
+        set_needs_repaint(main_thread, canvas);
+        return;
+    }
+
+    // NB: Don't request a display list recording here: the new content reaches the compositor through the canvas
+    //     surface registry when the canvas is presented.
+    let document = canvas.document();
+    if canvas.style_node_id().is_some() && layout_node_arena_host(document, false).is_some() {
+        request_document_repaint(main_thread, document, DisplayListInvalidation::No);
+    }
+}
+
+/// Notes that `canvas` has backing storage in the Compositor behind `connection`, if its page has a Compositor.
+pub(crate) fn did_create_backing_storage(
+    main_thread: &mut MainThread<'_>,
+    canvas: NodeRef,
+    connection: Option<&CompositorConnection>,
+) {
+    if let Some(connection) = connection {
+        presentation(main_thread, canvas)
+            .connection_serial
+            .set(Some(connection.serial()));
+        if let Some(capture_sources) = capture_sources(canvas) {
+            // SAFETY: The canvas element holds the live capture sources.
+            unsafe {
+                web_html_canvas_element_captured_backing_storage_created(
+                    capture_sources,
+                    NonNull::from(connection).cast(),
+                );
+            }
+        }
+    }
+
+    // The canvas has content to paint from now on, which a layout that reached it before has to hear of.
+    push_paint_facts(main_thread, canvas);
+    set_needs_repaint(main_thread, canvas);
+}
+
+/// Has the placeholder canvas element `canvas` take the size of a frame that its OffscreenCanvas committed.
+pub(crate) fn placeholder_frame_committed(main_thread: &mut MainThread<'_>, canvas: NodeRef, size: IntSize) {
+    captured_content_changed(canvas);
+
+    queue_an_element_task(
+        main_thread,
+        canvas,
+        TaskSource::DOMManipulation,
+        move |main_thread, canvas| {
+            if width(main_thread, canvas) != size.width.cast_unsigned() {
+                let value = ak::Utf16String::from_ascii(size.width.to_string().as_bytes());
+                set_attribute_value(main_thread, canvas, const { BorrowedString::constant("width") }, value);
+            }
+            if height(main_thread, canvas) != size.height.cast_unsigned() {
+                let value = ak::Utf16String::from_ascii(size.height.to_string().as_bytes());
+                set_attribute_value(main_thread, canvas, const { BorrowedString::constant("height") }, value);
+            }
+        },
+    );
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_canvas_capture_sources(canvas: EntryNode<'_>) -> Option<NonNull<c_void>> {
+    let (_, canvas) = canvas.enter();
+    capture_sources(canvas)
+}
+
 /// # Safety
 ///
-/// As for [`rust_html_canvas_width`]. `capture_sources` must be a CanvasCaptureSources that nothing else frees.
+/// `capture_sources` must be a CanvasCaptureSources that nothing else frees.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_canvas_set_capture_sources(canvas: EntryNode<'_>, capture_sources: NonNull<c_void>) {
     let (mut main_thread, canvas) = canvas.enter();
@@ -195,14 +353,6 @@ pub extern "C" fn rust_html_canvas_has_connection_serial(canvas: EntryNode<'_>, 
     rare_extras(canvas)
         .and_then(|extras| extras.rarer())
         .is_some_and(|rarer| rarer.canvas_context.presentation.connection_serial.get() == Some(serial))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_canvas_set_connection_serial(canvas: EntryNode<'_>, serial: u64) {
-    let (mut main_thread, canvas) = canvas.enter();
-    presentation(&mut main_thread, canvas)
-        .connection_serial
-        .set(Some(serial));
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-context-mode
@@ -239,20 +389,6 @@ pub(crate) fn height(main_thread: &MainThread<'_>, canvas: NodeRef) -> u32 {
     // The width and height IDL attributes must reflect the respective content attributes of the same name, with the
     // same defaults.
     obtain_numeric_value(main_thread, canvas, ak::fly_string_raw!("height"), 150)
-}
-
-/// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-width
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_canvas_width(canvas: EntryNode<'_>) -> u32 {
-    let (main_thread, canvas) = canvas.enter();
-    width(&main_thread, canvas)
-}
-
-/// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-height
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_canvas_height(canvas: EntryNode<'_>) -> u32 {
-    let (main_thread, canvas) = canvas.enter();
-    height(&main_thread, canvas)
 }
 
 #[cfg(test)]

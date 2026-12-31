@@ -8,7 +8,6 @@ use crate::layout::svg_formatting_context::FfiSvgNumberPercentage;
 use crate::layout::used_values;
 use crate::painting::display_list::commands::OptionalColor;
 use libgfx_rust::{AffineTransform, Color, IntRect, InterpolationColorSpace};
-use std::ffi::c_void;
 
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -192,16 +191,6 @@ pub struct FfiNaturalSize {
     pub has_aspect_ratio: bool,
     pub aspect_ratio_numerator: crate::css::css_pixels::CssPixels,
     pub aspect_ratio_denominator: crate::css::css_pixels::CssPixels,
-}
-
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct FfiReplacedImagePaintFacts {
-    pub natural: FfiNaturalSize,
-    /// The `Gfx::DecodedImageFrame` the image is drawn with, or null.
-    pub frame: *const c_void,
-    pub preserve_aspect_ratio_align: u8,
-    pub preserve_aspect_ratio_meet_or_slice: u8,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

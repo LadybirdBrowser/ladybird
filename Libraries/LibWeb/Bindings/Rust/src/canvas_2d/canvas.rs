@@ -56,8 +56,6 @@ use crate::html::predefined_color_space::PredefinedColorSpace;
 use crate::web_gl::web_gl_rendering_context_base::HTMLCanvasElementOrOffscreenCanvas;
 
 unsafe extern "C" {
-    fn web_canvas_2d_canvas_did_change_content(canvas: *mut c_void);
-    fn web_canvas_2d_canvas_did_create_backing_storage(canvas: *mut c_void);
     #[expect(improper_ctypes, reason = "C++ holds the connection opaque, by pointer")]
     fn web_canvas_2d_create_transport(settings_object: *mut c_void, out_transport: *mut TransportAbi) -> bool;
     fn web_canvas_2d_canvas_font_environment(
@@ -272,17 +270,14 @@ impl Canvas {
 
     pub(crate) fn did_change_content(self) {
         match self {
-            Self::Element(cell) => unsafe {
-                html_canvas_element::did_change_content(cell.cast().as_ref());
-                web_canvas_2d_canvas_did_change_content(cell.as_ptr());
-            },
+            Self::Element(cell) => html_canvas_element::did_change_content(unsafe { cell.cast().as_ref() }),
             Self::Offscreen(canvas) => OffscreenCanvas::did_change_canvas_content(canvas),
         }
     }
 
     pub(crate) fn did_create_backing_storage(self) {
         if let Self::Element(cell) = self {
-            unsafe { web_canvas_2d_canvas_did_create_backing_storage(cell.as_ptr()) };
+            html_canvas_element::did_create_backing_storage(unsafe { cell.cast().as_ref() });
         }
     }
 

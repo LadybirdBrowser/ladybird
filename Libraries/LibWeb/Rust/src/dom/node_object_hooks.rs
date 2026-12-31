@@ -15,6 +15,7 @@ use super::node_ref::NodeRef;
 use super::trace::InterfaceObjectRef;
 use crate::bindings_hooks::bindings_hooks;
 use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
+use crate::html::html_canvas_element::ShownCanvas;
 use crate::html::html_track_element::TrackElementAttribute;
 use crate::html::reflected_token_lists::TokenListAttribute;
 use crate::stage::MainThread;
@@ -64,6 +65,7 @@ pub struct NodeObjectHooks {
     pub clear_adopted_style_sheets: fn(shadow_root: &NodeCell),
     /// Gives the bitmap of the canvas the size that its dimensions have now, and resets its context.
     pub canvas_dimensions_changed: fn(canvas: &NodeCell),
+    pub shown_canvas: fn(canvas: &NodeCell) -> ShownCanvas,
     /// Gives up the canvas of the canvas element in the Compositor, as the collector finalizes the element.
     pub finalize_canvas: fn(canvas: &NodeCell),
     /// Runs the steps with a temporary execution context of the relevant realm of the node document of the node.

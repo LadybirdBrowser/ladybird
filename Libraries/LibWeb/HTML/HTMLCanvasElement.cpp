@@ -13,19 +13,16 @@
 #include <LibWeb/MediaCapture/CanvasCaptureMediaStreamTrack.h>
 #include <LibWeb/MediaCapture/MediaStream.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Painting/PaintFacts.h>
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/html_canvas_element.rs.
 void web_html_canvas_element_bitmap_size(Web::DOM::Node const*, Gfx::IntSize* out_size);
 bool web_html_canvas_element_canvas_id(Web::DOM::Node const*, u64* out_canvas_id);
 Gfx::DecodedImageFrame* web_html_canvas_element_frame(Web::DOM::Node const*);
-Web::DOM::Node* web_html_canvas_element_of_placeholder_canvas(u64 canvas_id, bool origin_clean);
 
 // Declared in Bindings/Rust/src/html/html_canvas_element.rs.
 Web::Compositor::CompositorConnection* web_html_canvas_element_compositor_connection(Web::DOM::Node*);
 void web_html_canvas_element_queue_blob_serialization_task(Web::DOM::Node*, GC::Cell*, void (*steps)(void*));
-void web_html_canvas_element_push_paint_facts(Web::DOM::Node*);
 Web::Bindings::RustInterfaceCell* web_html_canvas_element_capture_stream(Web::DOM::Node*, bool has_frame_request_rate, double frame_request_rate);
 }
 
@@ -65,48 +62,6 @@ static GC::Ref<MediaCapture::MediaStream> capture_stream(HTMLCanvasElement& canv
     return stream;
 }
 
-static void notify_capture_sources_about_changed_content(HTMLCanvasElement& canvas)
-{
-    auto* capture_sources = canvas_capture_sources(canvas);
-    if (!capture_sources)
-        return;
-    capture_sources->sources.remove_all_matching([](auto const& source) { return !source->has_tracks(); });
-    for (auto const& source : capture_sources->sources)
-        source->canvas_content_changed();
-}
-
-void canvas_content_changed(HTMLCanvasElement& canvas)
-{
-    notify_capture_sources_about_changed_content(canvas);
-
-    // NB: The output bitmap of an ImageBitmapRenderingContext reaches the Compositor in the paint facts of the canvas,
-    //     so the display list has to record the canvas again.
-    if (canvas_context_mode(canvas) == CanvasContextMode::BitmapRenderer) {
-        Painting::push_canvas_paint_facts(canvas);
-        canvas.set_needs_repaint(InvalidateDisplayList::PaintCommands);
-        return;
-    }
-
-    // NB: Don't request a display list recording here: the new content reaches the compositor through the canvas
-    // surface registry when the canvas is presented.
-    canvas.set_needs_repaint(InvalidateDisplayList::No);
-}
-
-void did_create_canvas_backing_storage(HTMLCanvasElement& canvas)
-{
-    if (auto* connection = web_html_canvas_element_compositor_connection(&canvas)) {
-        DOM::RustFFI::rust_html_canvas_set_connection_serial(&canvas, Compositor::RustFFI::compositor_connection_serial(connection));
-        if (auto* capture_sources = canvas_capture_sources(canvas)) {
-            for (auto& source : capture_sources->sources)
-                source->did_create_backing_storage(*connection);
-        }
-    }
-
-    // The canvas has content to paint from now on, which a layout that reached it before has to hear of.
-    Painting::push_canvas_paint_facts(canvas);
-    canvas.set_needs_repaint(InvalidateDisplayList::PaintCommands);
-}
-
 Gfx::IntSize canvas_bitmap_size(HTMLCanvasElement const& canvas)
 {
     Gfx::IntSize size;
@@ -129,33 +84,6 @@ Optional<Compositing::CanvasId> compositor_canvas_id(HTMLCanvasElement const& ca
     if (!web_html_canvas_element_canvas_id(&canvas, &canvas_id))
         return {};
     return Compositing::CanvasId { canvas_id };
-}
-
-Optional<Gfx::IntSize> canvas_surface_content_size(HTMLCanvasElement const& canvas)
-{
-    if (!compositor_canvas_id(canvas).has_value())
-        return {};
-
-    auto size = canvas_bitmap_size(canvas);
-    if (size.is_empty())
-        return {};
-    return size;
-}
-
-void placeholder_canvas_frame_committed(Compositing::CanvasId canvas_id, Gfx::IntSize size, bool origin_clean)
-{
-    auto* node = web_html_canvas_element_of_placeholder_canvas(canvas_id.value(), origin_clean);
-    if (!node)
-        return;
-    auto& canvas = as<HTMLCanvasElement>(*node);
-    notify_capture_sources_about_changed_content(canvas);
-
-    canvas.queue_an_element_task(Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(canvas, size.width(), size.height()), [](auto& canvas, auto& width, auto& height) {
-        if (DOM::RustFFI::rust_html_canvas_width(&canvas) != static_cast<WebIDL::UnsignedLong>(width))
-            canvas.set_attribute_value(HTML::AttributeNames::width, Utf16String::number(width));
-        if (DOM::RustFFI::rust_html_canvas_height(&canvas) != static_cast<WebIDL::UnsignedLong>(height))
-            canvas.set_attribute_value(HTML::AttributeNames::height, Utf16String::number(height));
-    }));
 }
 
 Optional<Gfx::DecodedImageFrame> canvas_frame(HTMLCanvasElement const& canvas)
@@ -185,6 +113,20 @@ void RustFFI::web_html_canvas_element_drop_capture_sources(void* capture_sources
     (void)adopt_own(*static_cast<HTML::CanvasCaptureSources*>(capture_sources));
 }
 
+void RustFFI::web_html_canvas_element_captured_content_changed(void* capture_sources)
+{
+    auto& sources = static_cast<HTML::CanvasCaptureSources*>(capture_sources)->sources;
+    sources.remove_all_matching([](auto const& source) { return !source->has_tracks(); });
+    for (auto const& source : sources)
+        source->canvas_content_changed();
+}
+
+void RustFFI::web_html_canvas_element_captured_backing_storage_created(void* capture_sources, void* connection)
+{
+    for (auto& source : static_cast<HTML::CanvasCaptureSources*>(capture_sources)->sources)
+        source->did_create_backing_storage(*static_cast<Compositor::CompositorConnection*>(connection));
+}
+
 }
 
 Web::Compositor::CompositorConnection* web_html_canvas_element_compositor_connection(Web::DOM::Node* node)
@@ -207,9 +149,4 @@ Web::Bindings::RustInterfaceCell* web_html_canvas_element_capture_stream(Web::DO
     if (!Web::HTML::is_canvas_origin_clean(canvas))
         return nullptr;
     return Web::HTML::capture_stream(canvas, has_frame_request_rate ? Optional<double> { frame_request_rate } : Optional<double> {}).ptr();
-}
-
-void web_html_canvas_element_push_paint_facts(Web::DOM::Node* node)
-{
-    Web::Painting::push_canvas_paint_facts(static_cast<Web::HTML::HTMLCanvasElement&>(*node));
 }

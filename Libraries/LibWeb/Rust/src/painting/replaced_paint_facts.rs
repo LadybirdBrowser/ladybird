@@ -5,9 +5,7 @@
  */
 
 use crate::layout::replaced_sizing::SizeWithAspectRatio;
-use crate::painting::host::{
-    FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiNavigableContainerPaintFacts, FfiReplacedImagePaintFacts,
-};
+use crate::painting::host::{FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiNavigableContainerPaintFacts};
 use crate::painting::image_content::ImageContent;
 use crate::painting::record::change_ticks::RowPaintChange;
 
@@ -48,20 +46,6 @@ impl Default for ImagePaintFacts {
             content: ImageContent::default(),
             preserve_aspect_ratio_align: crate::layout::svg_formatting_context::PRESERVE_ASPECT_RATIO_X_MID_Y_MID,
             preserve_aspect_ratio_meet_or_slice: crate::layout::svg_formatting_context::MEET_OR_SLICE_MEET,
-        }
-    }
-}
-
-impl ImagePaintFacts {
-    /// # Safety
-    ///
-    /// `facts.frame` must be null or point to a live `Gfx::DecodedImageFrame`.
-    pub(crate) unsafe fn from_ffi(facts: &FfiReplacedImagePaintFacts) -> Self {
-        Self {
-            natural: SizeWithAspectRatio::from_ffi(&facts.natural),
-            content: unsafe { ImageContent::of_frame(facts.frame) },
-            preserve_aspect_ratio_align: facts.preserve_aspect_ratio_align,
-            preserve_aspect_ratio_meet_or_slice: facts.preserve_aspect_ratio_meet_or_slice,
         }
     }
 }
