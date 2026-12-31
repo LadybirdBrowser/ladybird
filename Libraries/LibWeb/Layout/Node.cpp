@@ -18,7 +18,6 @@
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/Painting/ScrollSnap.h>
 
 #ifndef NDEBUG
 #    define LIBWEB_CHECK_RENDER_STATE_INSTALLS 1
@@ -287,16 +286,6 @@ void NodeWithStyle::release_pinned_style_record()
     m_style_record_pinned_for_cxx_consumers = false;
 }
 
-static Node const* scroll_snap_container_of(NodeWithStyle const& node, DOM::Element const* element)
-{
-    // The scroll snap properties specified on the root element apply to the viewport rather than to its own box.
-    if (node.is_viewport() || (element && element->is_document_element()))
-        return node.document().unsafe_layout_node(node.held_read());
-    if (!node.is_scroll_container())
-        return nullptr;
-    return &node;
-}
-
 void NodeWithStyle::publish_style_record_to_node_data(CSS::InstalledStyle const& style)
 {
     // A row the render side styled is never published with another record behind its back.
@@ -319,26 +308,7 @@ void NodeWithStyle::adopt_style_record_installed_by_render_state(CSS::InstalledS
 
 void NodeWithStyle::did_update_style_record(DOM::Element const* element)
 {
-    if (element && (element->has_style(CSS::PseudoElement::Selection) || element->has_style(CSS::PseudoElement::SearchText) || element->has_style(CSS::PseudoElement::SearchTextCurrent) || element->has_style(CSS::PseudoElement::SpellingError) || element->has_custom_highlight_styles()))
-        DOM::RustFFI::rust_dom_element_push_highlight_pseudo_styles(element);
-
-    if (style_group<CSS::ComputedValues::MiscInteractionValues>().scroll_snap_strictness_value() != CSS::ScrollSnapStrictness::None)
-        document().set_may_have_scroll_snap_areas();
-
-    // NB: The root element's style can be published before the layout tree gives the document a viewport to snap
-    //     with, and is published again once building the layout tree binds this node's style record.
-    auto const* snap_container = scroll_snap_container_of(*this, element);
-    if (!snap_container)
-        return;
-
-    // A style change can make a box a snap container without the paint tree being built again, so the box registers
-    // itself here as well as when it is built.
-    if (Painting::is_scroll_snap_container(*snap_container, Painting::RegisterScrollSnapContainer::Yes))
-        return;
-
-    // A box that does not snap is snapped to no snap areas, so that a scroll it is given while it does not snap is not
-    // undone by a re-snap once it snaps again.
-    DOM::RustFFI::rust_css_forget_snapped_areas(&document(), snap_container->document_host(), &snap_container->held_read(), slot_id(snap_container));
+    RustFFI::layout_did_update_style_of_box(document_host(), slot_id(this), kind(), m_style_record, element);
 }
 
 bool NodeWithStyle::is_scroll_container() const

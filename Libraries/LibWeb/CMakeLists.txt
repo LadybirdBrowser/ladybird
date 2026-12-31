@@ -214,7 +214,6 @@ set(SOURCES
     Painting/DocumentPaintState.cpp
     Painting/PaintingRustBridge.cpp
     Painting/Scrolling.cpp
-    Painting/ScrollSnap.cpp
     PermissionsAPI/Permissions.cpp
     PermissionsAPI/PermissionStore.cpp
     PointerLock/PointerLock.cpp

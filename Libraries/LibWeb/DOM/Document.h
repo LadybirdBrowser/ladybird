@@ -49,7 +49,6 @@
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Painting/DisplayListRecording.h>
 #include <LibWeb/Painting/Forward.h>
-#include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/ValueParserRustFFI.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/Bindings/Document.h>
@@ -730,7 +729,6 @@ public:
     void schedule_scroll_container_resnap() { m_needs_scroll_container_resnap = true; }
     void cancel_scheduled_scroll_container_resnap() { m_needs_scroll_container_resnap = false; }
     [[nodiscard]] bool needs_scroll_container_resnap() const { return m_needs_scroll_container_resnap; }
-    void set_may_have_scroll_snap_areas() { m_document_core.may_have_scroll_snap_areas = true; }
     [[nodiscard]] bool may_have_scroll_snap_areas() const { return m_document_core.may_have_scroll_snap_areas; }
 
     // Whether a layout may move a scroll offset: it clamps those of what is scrolled, and snaps scroll containers.

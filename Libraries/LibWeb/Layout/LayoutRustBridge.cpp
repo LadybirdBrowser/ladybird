@@ -9,7 +9,6 @@
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
-#include <LibWeb/Painting/ScrollSnap.h>
 
 namespace Web::Layout {
 

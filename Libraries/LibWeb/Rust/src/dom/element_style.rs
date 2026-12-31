@@ -68,6 +68,7 @@ use crate::css::style::style_invalidation::StyleInvalidation;
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_compute::{declare_timelines, timeline_declarations_equal};
+use crate::dom::element::has_custom_highlight_styles;
 use crate::html::document_accessibility;
 use crate::layout::layout_changes::render_state_record_partial_relayout_escape;
 use crate::layout::render_state_reinherit_display_contents_text;
@@ -581,10 +582,21 @@ fn push_highlight_pseudo_styles(main_thread: &MainThread<'_>, element: NodeRef) 
     sync_custom_highlight_styles(element);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_push_highlight_pseudo_styles(element: EntryNode<'_>) {
-    let (main_thread, element) = element.enter();
-    push_highlight_pseudo_styles(&main_thread, element);
+/// Has the boxes of `element` paint highlights in its highlight styles, if it has any.
+pub(crate) fn push_highlight_pseudo_styles_if_any(main_thread: &MainThread<'_>, element: NodeRef) {
+    let has_style = |pseudo_element: PseudoElementType| {
+        AbstractElement::of_pseudo_element(element, pseudo_element as u8)
+            .installed_style(main_thread)
+            .is_some()
+    };
+    if has_style(PseudoElementType::Selection)
+        || has_style(PseudoElementType::SearchText)
+        || has_style(PseudoElementType::SearchTextCurrent)
+        || has_style(PseudoElementType::SpellingError)
+        || has_custom_highlight_styles(element)
+    {
+        push_highlight_pseudo_styles(main_thread, element);
+    }
 }
 
 /// Answers whether `flag` was not set before.

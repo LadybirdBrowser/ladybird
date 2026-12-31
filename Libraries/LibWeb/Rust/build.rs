@@ -1888,6 +1888,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/layout/formatting_context.rs"),
             manifest_dir.join("src/layout/layout_changes.rs"),
             manifest_dir.join("src/layout/generated_image.rs"),
+            manifest_dir.join("src/layout/node_style.rs"),
             manifest_dir.join("src/layout/style_images.rs"),
             manifest_dir.join("src/layout/paint_timing.rs"),
             manifest_dir.join("src/layout/viewport_propagation.rs"),

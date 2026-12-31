@@ -129,8 +129,6 @@ public:
     bool has_class(Utf16FlyString const&, CaseSensitivity = CaseSensitivity::CaseSensitive) const;
     ReadonlySpan<Utf16FlyString> class_names() const { return m_element_core.data.classes().span(); }
 
-    [[nodiscard]] bool has_custom_highlight_styles() const;
-
     Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element() const;
 
     Layout::NodeWithStyle* layout_node(Layout::BegunRead const& read);

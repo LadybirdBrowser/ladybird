@@ -82,7 +82,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/AttributeNames.h>
@@ -354,11 +353,6 @@ static void repaint_layout_node_after_style_change(Layout::NodeWithStyle const& 
 u64 Element::animation_style_generation() const
 {
     return RustFFI::rust_dom_element_animation_style_generation(this);
-}
-
-bool Element::has_custom_highlight_styles() const
-{
-    return rare_data() && RustFFI::rust_dom_element_has_custom_highlight_styles(this);
 }
 
 extern "C" {

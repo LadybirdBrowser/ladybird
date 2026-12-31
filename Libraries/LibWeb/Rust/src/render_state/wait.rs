@@ -255,6 +255,7 @@ macro_rules! held_node_entry {
 }
 
 // The modules whose host entries read or write the row of a layout node the host holds.
+held_node_entry!(crate::layout::node_style::HeldNode);
 held_node_entry!(crate::layout::shell_reads::HeldNode);
 held_node_entry!(crate::layout::ArenaHeldNode);
 held_node_entry!(crate::layout::text_queries::HeldNode);
