@@ -9,6 +9,7 @@
 
 use crate::css::css_pixels::CssPixels;
 use crate::css::property_metadata::property_id;
+use crate::css::style::element_facts::is_document_element;
 use crate::css::style_compute::absolutize_length;
 use crate::css::style_value::StyleValueData;
 use crate::dom::bindings::main_thread_and_node as bindings_main_thread_and_node;
@@ -37,7 +38,7 @@ use ak::Utf16StringUnits;
 use core::cell::Cell;
 
 /// The active SVG view of an svg element, its fallback view box for when it is used as an image, and its current
-/// translate, which the SVG extras of the element hold once it has had any of them.
+/// translate and scale, which the SVG extras of the element hold once it has had any of them.
 pub(crate) struct ActiveSvgView {
     /// The view element of the active SVG view, if a view element gives it.
     pub(crate) view_element: NodeMember,
@@ -47,6 +48,7 @@ pub(crate) struct ActiveSvgView {
     fallback_view_box_for_svg_as_image: Cell<Option<FfiSvgViewBox>>,
     /// The x and y coordinates of the current translate point object.
     current_translate: Cell<(f32, f32)>,
+    current_scale: Cell<f32>,
 }
 
 impl Default for ActiveSvgView {
@@ -56,6 +58,7 @@ impl Default for ActiveSvgView {
             view_specification_view_box: Cell::new(None),
             fallback_view_box_for_svg_as_image: Cell::new(None),
             current_translate: Cell::new((0.0, 0.0)),
+            current_scale: Cell::new(1.0),
         }
     }
 }
@@ -227,6 +230,13 @@ pub(crate) fn write_viewport_facts(main_thread: &MainThread<'_>, element: NodeRe
         let facts = facts.rarer_mut();
         (facts.current_translate_x, facts.current_translate_y) = view.current_translate.get();
     }
+    // INTEROP: The current scale of an svg element in an HTML document has no effect in other engines.
+    if is_document_element(element)
+        && let Some(view) = svg_svg_state(element)
+        && view.current_scale.get() != 1.0
+    {
+        facts.rarer_mut().current_scale = view.current_scale.get();
+    }
 }
 
 /// https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentTranslate
@@ -248,8 +258,13 @@ pub fn set_current_translate(cx: impl OnMainThread, svg: &NodeCell, x: f32, y: f
     ensure_svg_svg_state(&mut main_thread, svg)
         .current_translate
         .set((x, y));
-    republish_attribute_facts(&mut main_thread, svg);
-    // NB: Layout makes the translate part of the viewport transform of the svg element's box.
+    current_view_changed(&mut main_thread, svg);
+}
+
+/// Has the layout of the svg element `svg` follow a change to its current translate or its current scale.
+fn current_view_changed(main_thread: &mut MainThread<'_>, svg: NodeRef) {
+    republish_attribute_facts(main_thread, svg);
+    // NB: Layout makes the translate and the scale part of the viewport transform of the svg element's box.
     if let Some(style_node) = svg.style_node_id()
         && let Some(host) = svg.document_core().style_engine_host()
     {
@@ -263,6 +278,30 @@ pub fn set_current_translate(cx: impl OnMainThread, svg: &NodeCell, x: f32, y: f
             marks,
         );
     }
+}
+
+/// https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentScale
+/// The current scale of the svg element `svg`, which is 1 for any but the outermost svg element.
+pub fn current_scale(cx: impl OnMainThread, svg: &NodeCell) -> f32 {
+    let (_, svg) = bindings_main_thread_and_node(cx, svg);
+    if !has_current_scale(svg) {
+        return 1.0;
+    }
+    svg_svg_state(svg).map_or(1.0, |view| view.current_scale.get())
+}
+
+/// https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentScale
+pub fn set_current_scale(cx: impl OnMainThread, svg: &NodeCell, scale: f32) {
+    let (mut main_thread, svg) = bindings_main_thread_and_node(cx, svg);
+    if !has_current_scale(svg) || svg_svg_state(svg).map_or(1.0, |view| view.current_scale.get()) == scale {
+        return;
+    }
+    ensure_svg_svg_state(&mut main_thread, svg).current_scale.set(scale);
+    current_view_changed(&mut main_thread, svg);
+}
+
+fn has_current_scale(svg: NodeRef) -> bool {
+    svg.is_connected() && crate::dom::svg_graphics_element::owner_svg_element(svg).is_none()
 }
 
 // NB: The active view is the one input to the published attribute facts that no attribute of this element names, so

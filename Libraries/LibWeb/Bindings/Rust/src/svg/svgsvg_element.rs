@@ -110,14 +110,13 @@ fn empty_node_list(cx: &BrandedCallContext<'_>) -> Ref<NodeList> {
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentScale
-pub(crate) fn current_scale(_: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
-    // FIXME: Implement the current scale of the outermost svg element.
-    Ok(1.0)
+pub(crate) fn current_scale(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
+    Ok(libweb_rust::svg_current_scale(cx, this.cell()))
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentScale
-pub(crate) fn set_current_scale(_: &DomNode, _: &BrandedCallContext<'_>, _: f32) -> WebIdlResult<()> {
-    // FIXME: Implement the current scale of the outermost svg element.
+pub(crate) fn set_current_scale(this: &DomNode, cx: &BrandedCallContext<'_>, scale: f32) -> WebIdlResult<()> {
+    libweb_rust::svg_set_current_scale(cx, this.cell(), scale);
     Ok(())
 }
 

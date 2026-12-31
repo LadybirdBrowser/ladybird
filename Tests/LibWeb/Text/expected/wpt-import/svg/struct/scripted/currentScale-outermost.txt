@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	currentScale round-trips on an HTML-body-child outermost svg element
+Pass	currentScale round-trips on an outermost svg element inside a foreignObject
+Pass	currentScale is inert on a non-outermost (nested) svg element

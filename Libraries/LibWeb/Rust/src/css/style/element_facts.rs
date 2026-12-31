@@ -60,7 +60,7 @@ fn has_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: usize) ->
     crate::html::presentational_hints::has_attribute(element, name)
 }
 
-fn is_document_element(element: NodeRef) -> bool {
+pub(crate) fn is_document_element(element: NodeRef) -> bool {
     element
         .parent()
         .is_some_and(|parent| parent.node_type() == NodeType::DOCUMENT_NODE)

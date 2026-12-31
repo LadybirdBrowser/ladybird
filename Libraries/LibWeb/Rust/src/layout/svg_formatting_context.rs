@@ -480,6 +480,8 @@ pub(crate) struct RarerSvgAttributeFacts {
     /// The current translate of an `<svg>`, which pans the content of an outermost svg element.
     pub current_translate_x: f32,
     pub current_translate_y: f32,
+    /// The current scale of an `<svg>` that is the document element, which magnifies its content.
+    pub current_scale: f32,
     pub marker: SvgMarkerAttributes,
 }
 
@@ -622,6 +624,7 @@ static DEFAULT_RARER_SVG_ATTRIBUTE_FACTS: RarerSvgAttributeFacts = RarerSvgAttri
     view_box_aspect_ratio_denominator: CssPixels::from_raw(0),
     current_translate_x: 0.0,
     current_translate_y: 0.0,
+    current_scale: 1.0,
     marker: {
         const NO_LENGTH: FfiSvgLengthValue = FfiSvgLengthValue {
             value: 0.0,
@@ -3879,8 +3882,18 @@ impl<'pass> SvgFormattingContext<'pass> {
                 },
             );
             // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentTranslate
-            // The current translate pans the content of the outermost svg element, after its viewBox transform.
+            // The current translate pans the content of the outermost svg element, after its viewBox transform and the
+            // current scale.
             if formatting_context::is_outermost_svg_box(&self.run.pass, self.run.box_) {
+                let current_scale = attributes.rarer().current_scale;
+                viewport_transform = FfiAffineTransform {
+                    a: viewport_transform.a * current_scale,
+                    b: viewport_transform.b * current_scale,
+                    c: viewport_transform.c * current_scale,
+                    d: viewport_transform.d * current_scale,
+                    e: viewport_transform.e * current_scale,
+                    f: viewport_transform.f * current_scale,
+                };
                 viewport_transform.e += attributes.rarer().current_translate_x;
                 viewport_transform.f += attributes.rarer().current_translate_y;
             }
