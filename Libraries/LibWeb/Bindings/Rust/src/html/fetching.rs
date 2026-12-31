@@ -89,10 +89,9 @@ unsafe extern "C" {
         process_response_consume_body: *mut c_void,
     );
 
-    /// Spins the event loop of the settings object, or else pauses it, until `condition` is true for the cell.
-    fn web_html_wait_until(
+    /// Pauses the event loop of the settings object until `condition` is true for the cell.
+    fn web_html_pause_until(
         settings_object: *mut c_void,
-        spin: bool,
         cell: *mut c_void,
         condition: unsafe extern "C" fn(*mut c_void) -> bool,
     );
@@ -1241,13 +1240,7 @@ pub(crate) fn fetch_a_classic_worker_imported_script(
     );
 
     // 5. Pause until response is not null.
-    // AD-HOC: The event loop is spun rather than paused if performFetch was given, since a perform the fetch hook may
-    //         queue tasks on it.
-    let wait = match perform_fetch {
-        Some(_) => Wait::Spin,
-        None => Wait::Pause,
-    };
-    wait_until_over(settings_object, wait, fetch);
+    pause_until_over(settings_object, fetch);
     let body_bytes = fetch.body_bytes.take();
 
     // NB: The event loop gives up on an aborted script before the response comes.
@@ -1315,38 +1308,21 @@ impl Awaited for ClassicWorkerImportedScriptFetch {
     }
 }
 
-/// How an algorithm waits on an event loop.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Wait {
-    /// https://html.spec.whatwg.org/multipage/webappapis.html#spin-the-event-loop
-    Spin,
-    /// https://html.spec.whatwg.org/multipage/webappapis.html#pause
-    Pause,
-}
-
 /// What an algorithm waits for.
 pub(crate) trait Awaited: EmbedderValue {
     fn is_over(&self) -> bool;
 }
 
-/// Waits on the responsible event loop of the settings object until what the cell holds is over.
-pub(crate) fn wait_until_over<T: Awaited>(
-    settings_object: &CppEnvironmentSettingsObject,
-    wait: Wait,
-    cell: Gc<EmbedderCell<T>>,
-) {
+/// Pauses the responsible event loop of the settings object until what the cell holds is over,
+/// https://html.spec.whatwg.org/multipage/webappapis.html#pause
+pub(crate) fn pause_until_over<T: Awaited>(settings_object: &CppEnvironmentSettingsObject, cell: Gc<EmbedderCell<T>>) {
     unsafe extern "C" fn is_over<T: Awaited>(cell: *mut c_void) -> bool {
-        // SAFETY: The event loop lends the condition the cell of wait_until_over(), which it keeps alive for the wait.
+        // SAFETY: The event loop lends the condition the cell of pause_until_over(), which it keeps alive for the wait.
         unsafe { Gc::from_non_null(NonNull::new_unchecked(cell.cast::<EmbedderCell<T>>())) }.is_over()
     }
     // SAFETY: The settings object and the cell are live.
     unsafe {
-        web_html_wait_until(
-            settings_object.as_ptr(),
-            wait == Wait::Spin,
-            cell.as_ptr().cast(),
-            is_over::<T>,
-        );
+        web_html_pause_until(settings_object.as_ptr(), cell.as_ptr().cast(), is_over::<T>);
     }
 }
 

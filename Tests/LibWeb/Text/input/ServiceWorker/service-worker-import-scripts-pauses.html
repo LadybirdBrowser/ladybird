@@ -1,0 +1,40 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const defineScript = (path, body) => server.createEcho("GET", path, {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body,
+        });
+        await defineScript("/import-scripts-pauses/first.js", "self.firstRan = true;");
+        await defineScript("/import-scripts-pauses/second.js", "self.secondRan = true;");
+        const script = await defineScript("/import-scripts-pauses/worker.js", `
+            const log = [];
+            setTimeout(() => log.push("timer"), 0);
+            Promise.resolve().then(() => log.push("promise reaction"));
+            importScripts("first.js");
+            const ranDuringCall = log.join(", ") || "(nothing)";
+
+            self.oninstall = event => event.waitUntil(Promise.resolve().then(() => importScripts("second.js")));
+            self.onmessage = event => event.source.postMessage([
+                "First script ran: " + self.firstRan,
+                "Ran during importScripts(): " + ranDuringCall,
+                "Script imported from a promise reaction ran: " + self.secondRan,
+            ]);
+        `);
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const reply = new Promise(resolve => {
+            navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+        });
+        worker.postMessage(null);
+        for (const line of await reply) {
+            println(line);
+        }
+        await registration.unregister();
+    });
+</script>
