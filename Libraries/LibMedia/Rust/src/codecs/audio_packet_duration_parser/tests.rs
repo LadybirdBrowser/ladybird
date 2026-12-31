@@ -89,3 +89,20 @@ fn creation_refuses_codec_initialization_data_that_lacks_the_headers() {
         );
     }
 }
+
+#[test]
+fn packet_duration_for_aac_mp3_and_pcm() {
+    let mut aac = AudioPacketDurationParser::create(CodecID::AAC, &[0x12, 0x10]).unwrap();
+    assert_eq!(aac.parse_duration_in_samples_of_packet(&[0]).unwrap(), 1024);
+    let mut mp3 = AudioPacketDurationParser::create(CodecID::MP3, &[]).unwrap();
+    assert_eq!(
+        mp3.parse_duration_in_samples_of_packet(&[0xff, 0xfb, 0x50, 0xc4])
+            .unwrap(),
+        1152
+    );
+    assert_eq!(mp3.samples_per_second(), 44100);
+    assert!(mp3.parse_duration_in_samples_of_packet(&[0xff]).is_err());
+    let mut pcm = AudioPacketDurationParser::pcm(6, 48000);
+    assert_eq!(pcm.parse_duration_in_samples_of_packet(&[0; 18]).unwrap(), 3);
+    assert!(pcm.parse_duration_in_samples_of_packet(&[0; 17]).is_err());
+}

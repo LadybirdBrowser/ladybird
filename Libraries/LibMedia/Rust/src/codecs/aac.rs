@@ -97,6 +97,43 @@ pub fn parse_configuration_record(audio_specific_config: &[u8], object_type_indi
     })
 }
 
+pub fn packet_samples_and_rate(audio_specific_config: &[u8]) -> Option<(u32, u32)> {
+    let mut reader = BitReader::new(audio_specific_config);
+    let mut object_type = read_audio_object_type(&mut reader);
+    let sample_rate = read_sample_rate(&mut reader)?;
+    reader.skip_bits(4); // channelConfiguration
+    if matches!(
+        object_type,
+        SPECTRAL_BAND_REPLICATION_AUDIO_OBJECT_TYPE | PARAMETRIC_STEREO_AUDIO_OBJECT_TYPE
+    ) {
+        // SBR scales both the sample count and the rate, so use the core rate.
+        read_sample_rate(&mut reader)?;
+        object_type = read_audio_object_type(&mut reader);
+    }
+    let short_frame = reader.read_bit();
+    if reader.has_overrun() || audio_sample_rate_is_outside_limits(u64::from(sample_rate)) {
+        return None;
+    }
+    let samples = match object_type {
+        MAIN_AUDIO_OBJECT_TYPE..=LONG_TERM_PREDICTION_AUDIO_OBJECT_TYPE => {
+            if short_frame {
+                960
+            } else {
+                1024
+            }
+        }
+        LOW_DELAY_AUDIO_OBJECT_TYPE | ENHANCED_LOW_DELAY_AUDIO_OBJECT_TYPE => {
+            if short_frame {
+                480
+            } else {
+                512
+            }
+        }
+        _ => return None,
+    };
+    Some((samples, sample_rate))
+}
+
 fn channel_count_from_configuration(channel_configuration: u8) -> Option<u8> {
     match channel_configuration {
         1..=6 => Some(channel_configuration),
