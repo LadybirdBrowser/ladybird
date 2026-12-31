@@ -1,0 +1,53 @@
+<!doctype html>
+<script>
+    let template;
+    customElements.define(
+        "kept-template",
+        class extends HTMLTemplateElement {
+            constructor() {
+                super();
+                template = this;
+            }
+        },
+        { extends: "template" }
+    );
+</script>
+<div id="host"></div>
+<div id="declarative-host">
+    <template is="kept-template" shadowrootmode="open"><p></p></template>
+</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const otherDocumentWithPlaceholder = () => {
+            const other = document.implementation.createHTMLDocument();
+            other.body.append(other.createElement("i"));
+            return other;
+        };
+
+        const host = document.getElementById("host");
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = "<p></p><p></p>";
+        const children = [...root.childNodes];
+        const other = otherDocumentWithPlaceholder();
+        other.body.replaceChild(root, other.body.firstChild);
+        println(`shadow root is in the document of its host: ${root.ownerDocument === document}`);
+        println(`shadow root still has its host: ${root.host === host}`);
+        println(
+            `children moved: ${children.every(child => child.parentNode === other.body && child.ownerDocument === other)}`
+        );
+        root.append(document.createElement("b"));
+        println(`later child is in the document of the host: ${root.firstChild.ownerDocument === document}`);
+
+        document.implementation.createHTMLDocument().adoptNode(host);
+        println(`shadow root moves along with its host: ${root.ownerDocument === host.ownerDocument}`);
+
+        const declarativeHost = document.getElementById("declarative-host");
+        const declarativeRoot = declarativeHost.shadowRoot;
+        println(`declarative shadow root and its template: ${declarativeRoot !== null} ${template !== undefined}`);
+        document.implementation.createHTMLDocument().adoptNode(template);
+        println(
+            `declarative shadow root is in the document of its host: ${declarativeRoot.ownerDocument === document}`
+        );
+    });
+</script>
