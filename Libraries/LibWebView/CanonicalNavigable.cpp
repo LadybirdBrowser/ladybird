@@ -1219,7 +1219,7 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host_for_site_isolation(
 
     // Any other opaque origin keys an agent cluster of its own, which nothing but the documents it was created from can
     // address: it goes with the initiator's agent. A traversable's document of an opaque origin that no such agent
-    // hosts, as a file's opened from the browser's UI is, keeps the process of a document of an opaque origin.
+    // hosts keeps the process of a document of an opaque origin.
     // NB: The document of a blob: URL was created from what the origin of the URL's entry holds, whoever navigates to it,
     //     so it goes with the agent of that origin instead, or to a process of its own.
     if (document.origin().is_opaque() && !document.is_sandboxed_with_content()) {
@@ -1233,7 +1233,8 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host_for_site_isolation(
         }
         if (is_from_blob_url)
             return nullptr;
-        if (!parent() && active_document().origin().is_opaque())
+        // NB: A known precursor says whose content the document may hold, which need not be that of the process.
+        if (!parent() && active_document().origin().is_opaque() && !document.origin().precursor_origin().has_value())
             return process_holding_navigable;
     }
 
@@ -1295,8 +1296,13 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host(CanonicalDocument c
             return host && host->extension_of_hosted_sandboxed_documents() == extension ? host : nullptr;
         }
     }
-    if (document.is_local_file_content())
-        return process_has_hosted_local_file_content ? process : nullptr;
+    if (document.is_local_file_content()) {
+        if (!process && !parent()) {
+            if (auto page = top_level_traversable().page_hosting(*this))
+                process = &page->client();
+        }
+        return process && process->has_hosted_local_file_content() ? process : nullptr;
+    }
     if (!process_has_hosted_local_file_content && !process_has_hosted_web_ui && !process_has_hosted_extension && !process_has_hosted_sandboxed_documents_of_an_extension)
         return process;
     if (process_has_hosted_local_file_content && document.origin().is_file_origin())
