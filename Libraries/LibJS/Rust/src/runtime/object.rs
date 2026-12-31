@@ -5864,7 +5864,8 @@ impl Object {
     }
 
     /// Move the tail of a dense array and insert items from outside its storage.
-    /// The caller has ruled out observable property operations.
+    /// The caller has ruled out observable property operations. Iterating over items must not run JS or collect.
+    #[inline]
     pub(crate) fn splice_indexed_elements(
         &self,
         start: u32,
@@ -5881,27 +5882,33 @@ impl Object {
         }
         assert_ne!(self.indexed_storage_kind(), IndexedStorageKind::Dictionary);
         let old_size = self.indexed_array_like_size();
-        assert_eq!(self.indexed_packed_element_count(), old_size);
+        let capacity = self.indexed_elements_capacity();
+        assert!(old_size <= capacity);
         assert!(start <= old_size && delete_count <= old_size - start);
         let item_count = items.len();
         let new_size = u32::try_from(u64::from(old_size - delete_count) + item_count as u64)
             .expect("the caller checked the new array length");
-        self.ensure_indexed_elements(new_size);
-        let elements = self.indexed_elements.get();
-        // SAFETY: Packed storage holds all old_size elements, and growing it
-        // above made room for new_size. Both ranges are in that storage and
-        // may overlap. The inserted values do not alias the storage.
-        unsafe {
-            core::ptr::copy(
-                elements.add((start + delete_count) as usize),
-                elements.add(start as usize + item_count),
-                (old_size - start - delete_count) as usize,
-            );
-            for (index, item) in items.take(item_count).enumerate() {
-                elements.add(start as usize + index).write(item);
-            }
-            value_storage::remember_range(elements.add(start as usize), (new_size - start) as usize);
+        if new_size > capacity {
+            self.resize_indexed_elements(new_size);
         }
+        let elements = self.indexed_elements.get();
+        // SAFETY: The storage is initialized to capacity. The items come from the caller,
+        //         and no other code accesses the elements while we move and replace them.
+        let values = unsafe { ak::slice_from_raw_parts_mut(elements, old_size.max(new_size) as usize) };
+        let start = start as usize;
+        // OPTIMIZATION: Replacing as many elements as we remove leaves the tail and its GC cards untouched.
+        let end = if new_size == old_size {
+            start + item_count
+        } else {
+            values.copy_within(start + delete_count as usize..old_size as usize, start + item_count);
+            new_size as usize
+        };
+        let changed = &mut values[start..end];
+        for (slot, item) in changed.iter_mut().zip(items) {
+            *slot = item;
+        }
+        // SAFETY: All writes are within the changed range.
+        unsafe { value_storage::remember_range(changed.as_ptr(), changed.len()) };
         if new_size < old_size {
             self.truncate_indexed_elements(new_size);
         } else {
