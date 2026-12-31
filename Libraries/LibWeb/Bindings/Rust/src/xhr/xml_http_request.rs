@@ -82,7 +82,7 @@ use crate::fetch::infrastructure::http::response_view::{CppResponseView, Respons
 use crate::fetch::infrastructure::http::responses::BodyBytes;
 use crate::file_api::blob::{AnyBlob, Blob};
 use crate::html::fetch_client::FetchClient;
-use crate::html::fetching::{Awaited, Wait, wait_until_over};
+use crate::html::fetching::{Awaited, pause_until_over};
 use crate::html::html_insertion::{fragment_serializing_algorithm_steps, is_in_xml_document};
 use crate::platform::timer::CppTimer;
 use libhttp_rust::header::is_forbidden_request_header;
@@ -1700,7 +1700,7 @@ impl XMLHttpRequest {
             //     paused; see the sync XHR body path in fetch_response_handover(), and the direct delivery in
             //     BodyStreamPullSource::push_while_paused().
             SYNCHRONOUS_REQUESTS.with_borrow_mut(|requests| requests.push(request));
-            wait_until_over(&settings_object, Wait::Pause, sync_send);
+            pause_until_over(&settings_object, sync_send);
             SYNCHRONOUS_REQUESTS.with_borrow_mut(Vec::pop);
 
             this.stop_timeout_timer();
