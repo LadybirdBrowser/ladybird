@@ -306,7 +306,25 @@ impl IndexedDictionary {
 
     /// Removing indices in descending order stops at the highest non-configurable element.
     /// Return the length that leaves, which can be greater than the requested length.
-    pub fn truncate(&self, mut length: u32) -> u32 {
+    pub fn truncate(&self, old_length: u32, mut length: u32) -> u32 {
+        if self.count.get() == 0 {
+            return length;
+        }
+        // OPTIMIZATION: Visit the smaller of the removed range and the dictionary.
+        //               A pop normally only has to check one index, already deleted.
+        if old_length - length <= self.count.get() {
+            for index in (length..old_length).rev() {
+                if let Some(entry) = self.find(index) {
+                    let (_, attributes) = decode_index(self.index_word(entry));
+                    if !attributes.is_configurable() {
+                        return index + 1;
+                    }
+                    self.remove_entry(entry);
+                }
+            }
+            return length;
+        }
+
         if !self.all_have_default_attributes() {
             self.for_each(|index, element| {
                 if index >= length && !element.attributes.is_configurable() {
