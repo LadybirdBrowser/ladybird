@@ -487,69 +487,6 @@ impl ResolvedFont {
     }
 }
 
-/// A synchronous borrowed view of one final style record.
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct FfiStyleRecordView {
-    /// The record's groups, a `StyleGroups`, composed with its animation overlay where it carries
-    /// one, which the host reads through `CSS::style_record_group`.
-    pub groups: *const crate::css::computed_value_views::StyleRecordGroups,
-    /// The style record that makes a table for each reader asking for one, which holds the
-    /// payloads beneath the animation overlay where the view carries one.
-    pub longhand_table_record: *const super::pipeline::Record,
-    /// The record's animation overlay, which only the record of an element animating carries.
-    pub animated_overlay: *const c_void,
-    pub dependency_flags: u8,
-    pub present: bool,
-}
-
-// NB: Every styled element and pseudo-element holds one of these.
-const _: () = assert!(size_of::<FfiStyleRecordView>() == 32);
-
-impl FfiStyleRecordView {
-    /// The view of `record`, a record the host holds: an installed record, or the sample of the
-    /// animations over one, whose view reads the longhands of the base.
-    pub(super) fn of_record(record: &super::pipeline::Record) -> Self {
-        match record.sample_of_animations() {
-            Some(sample) => Self {
-                groups: crate::css::computed_value_views::StyleRecordGroups::of(&record.payloads),
-                longhand_table_record: std::sync::Arc::as_ptr(&sample.base),
-                animated_overlay: std::sync::Arc::as_ptr(&sample.animated_overlay).cast(),
-                dependency_flags: sample.dependency_flags,
-                present: true,
-            },
-            None => Self {
-                groups: crate::css::computed_value_views::StyleRecordGroups::of(&record.payloads),
-                longhand_table_record: std::ptr::from_ref(record),
-                animated_overlay: std::ptr::null(),
-                dependency_flags: record.view_dependency_flags(),
-                present: true,
-            },
-        }
-    }
-
-    /// The group payloads beneath the record's animation overlay, which are its own payloads where
-    /// it carries none, or null where the view is missing.
-    ///
-    /// # Safety
-    ///
-    /// The view must name a record that stays live for as long as the borrow.
-    pub(crate) unsafe fn base_groups(&self) -> Option<&crate::css::computed_values::StyleGroups> {
-        // SAFETY: Guaranteed by the caller.
-        match unsafe { self.longhand_table_record.as_ref() } {
-            Some(record) => Some(&record.payloads),
-            // SAFETY: Guaranteed by the caller.
-            None => unsafe { self.groups().as_ref() },
-        }
-    }
-
-    /// The record's groups, composed with its animation overlay where it carries one, or null
-    /// where the view is missing.
-    pub(crate) fn groups(&self) -> *const crate::css::computed_values::StyleGroups {
-        self.groups.cast()
-    }
-}
-
 /// The tree relations of one style node on one side of a mutation. Zero means "no such relation".
 #[derive(Clone, Copy)]
 #[repr(C)]

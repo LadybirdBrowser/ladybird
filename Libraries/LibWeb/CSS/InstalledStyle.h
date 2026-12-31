@@ -12,8 +12,6 @@
 
 namespace Web::CSS {
 
-enum class StyleRecordDependencyFlag : u8;
-
 // The computed style an element or a pseudo-element installed: a counted reference to the record the engine installed
 // for it, or to the sample of its animations over that record. Records never change, so reading the installed style
 // reads the record and asks nothing of the engine, which may be in a frame in flight.
@@ -65,13 +63,9 @@ public:
     }
 
     StyleRecordID record() const { return m_record ? StyleRecordID { StyleEngineFFI::style_engine_record_identity(m_record) } : StyleRecordID {}; }
-    StyleEngineFFI::FfiStyleRecordView view() const { return m_record ? StyleEngineFFI::style_engine_record_view(m_record) : StyleEngineFFI::FfiStyleRecordView {}; }
     explicit operator bool() const { return m_record; }
     // Whether both hold the same record, which no other record shares the identity of.
     bool operator==(InstalledStyle const& other) const { return m_record == other.m_record; }
-
-    // What the record's values depend on, or nothing where nothing is installed.
-    StyleRecordDependencyFlag dependency_flags() const { return static_cast<StyleRecordDependencyFlag>(view().dependency_flags); }
 
     // The record's groups, which `CSS::style_record_group` reads, or null where nothing is installed. NB: A record's
     // groups are at its head.

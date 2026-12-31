@@ -16,7 +16,6 @@ set(SOURCES
     CookieStore/CookieStore.cpp
     Crypto/CryptoKey.cpp
     CSS/ColorResolutionStyle.cpp
-    CSS/ComputedValues.cpp
     CSS/ProcessStyleData.cpp
     CSS/MediaList.cpp
     CSS/Screen.cpp

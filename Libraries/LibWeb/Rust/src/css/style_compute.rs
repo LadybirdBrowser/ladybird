@@ -6481,18 +6481,6 @@ mod working_set;
 pub(crate) use adjustments::*;
 pub use working_set::AnimationWorkingSet;
 
-/// The computed value of `property` that the style `record` holds, or null, borrowed while the
-/// record lives.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_record_longhand(
-    record: &crate::css::style::pipeline::Record,
-    property: u16,
-) -> *const StyleValueData {
-    crate::css::style::ViewLonghands::of_record(record)
-        .handle(property)
-        .map_or(std::ptr::null(), |value| value.pointer())
-}
-
 /// Whether the style records `first` and `second` compute `property` to the same value, without their animations.
 pub(crate) fn style_records_compute_alike(
     first: &crate::css::style::pipeline::Record,
@@ -6509,14 +6497,6 @@ pub(crate) fn style_records_compute_alike(
     value(first)
         .zip(value(second))
         .is_some_and(|(first, second)| crate::css::transition::values_equal(first, second))
-}
-
-/// One bit per longhand of the style `record`: whether its value is important.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_record_importance_bits(record: &crate::css::style::pipeline::Record) -> *const u8 {
-    crate::css::style::ViewLonghands::of_record(record)
-        .importance_bits()
-        .as_ptr()
 }
 
 /// Computes the font-weight property from its absolutized value.

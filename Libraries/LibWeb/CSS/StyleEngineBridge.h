@@ -37,8 +37,6 @@ using Layout::RustFFI::DocumentHost;
 
 namespace Web::CSS {
 
-enum class StyleRecordDependencyFlag : u8;
-
 class StyleComputer;
 
 // Owns one document's StyleEngine. The engine itself lives entirely on the Rust side: selector

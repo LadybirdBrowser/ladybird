@@ -148,10 +148,6 @@ public:
     template<typename T>
     bool fast_is() const = delete;
 
-    // The arena finds the containing block by walking up the layout tree; it is always a Box or null.
-    [[nodiscard]] NodeWithStyle const* containing_block() const;
-    [[nodiscard]] NodeWithStyle* containing_block();
-
     CSS::ComputedValuesFFI::FfiFontOfStyle first_available_font() const;
 
     NodeWithStyle* parent();
@@ -187,11 +183,6 @@ private:
         return static_cast<Node*>(RustFFI::layout_row_link_shell(document_host(), m_slot, link));
     }
 
-    Node* containing_block_node_if_live() const
-    {
-        return static_cast<Node*>(RustFFI::layout_row_containing_block_shell_if_live(document_host(), m_slot));
-    }
-
     u8 generated_for() const { return RustFFI::layout_row_generated_for(document_host(), m_slot); }
 
     NonnullRefPtr<NodeArena> m_arena;
@@ -224,40 +215,18 @@ public:
 
     CSS::Display display() const { return CSS::Display { style_group<CSS::ComputedValues::BoxValues>().display }; }
     CSS::ComputedValuesFFI::ResetBits reset_bits() const { return CSS::style_record_reset_bits(m_style_record); }
-    CSS::Positioning position() const { return CSS::position_from_reset_bits(reset_bits()); }
     CSS::Overflow overflow_x() const { return CSS::overflow_x_from_reset_bits(reset_bits()); }
-    CSS::Overflow overflow_y() const { return CSS::overflow_y_from_reset_bits(reset_bits()); }
-    CSS::ContentVisibility content_visibility() const { return static_cast<CSS::ContentVisibility>(style_group<CSS::ComputedValues::MiscLayoutValues>().content_visibility); }
-    CSS::Direction direction() const { return CSS::direction_from_inherited_bits(inherited_set_values().bits); }
-    CSS::WritingMode writing_mode() const { return CSS::writing_mode_from_inherited_bits(inherited_set_values().bits); }
     CSS::Visibility visibility() const { return CSS::visibility_from_inherited_bits(inherited_set_values().bits); }
-    // https://drafts.csswg.org/css-ui-4/#caret-color
-    // auto: "User agents should use currentColor." It computes to auto, so the box's own color is read here.
-    Color caret_color() const
-    {
-        return style_group<CSS::ComputedValues::InheritedUIValues>().caret_color_value(color());
-    }
     CSS::PreferredColorScheme color_scheme() const { return style_group<CSS::ComputedValues::InheritedUIValues>().color_scheme_value(); }
-    ReadonlySpan<Utf16FlyString> color_schemes() const { return style_group<CSS::ComputedValues::InheritedUIValues>().color_schemes_span(); }
-    bool color_scheme_only() const { return style_group<CSS::ComputedValues::InheritedUIValues>().color_scheme_only; }
     ReadonlySpan<CSS::ComputedValuesFFI::ComputedCursor> cursor() const { return style_group<CSS::ComputedValues::InheritedUIValues>().cursor_span(); }
     // One value per cursor, null where the cursor is a keyword.
     ReadonlySpan<RefPtr<CSS::CursorStyleValue const>> cursor_style_values() const;
-    CSS::PointerEvents pointer_events() const { return CSS::pointer_events_from_inherited_bits(inherited_set_values().bits); }
-    Color background_color() const { return style_group<CSS::ComputedValues::BackgroundValues>().background_color_value(color()); }
-    bool has_background_image() const { return style_group<CSS::ComputedValues::BackgroundValues>().has_background_image(); }
-    CSS::MixBlendMode mix_blend_mode() const { return style_group<CSS::ComputedValues::EffectsValues>().mix_blend_mode_value(); }
     float opacity() const { return style_group<CSS::ComputedValues::EffectsValues>().opacity; }
     Color color() const { return style_group<CSS::ComputedValues::InheritedTextValues>().color_value(); }
-
-    bool is_positioned() const;
-    bool is_fixed_position() const;
 
     void apply_style(CSS::InstalledStyle const&);
     void apply_animated_style(CSS::InstalledStyle const&, CSS::StyleEngineFFI::FfiAnimationInvalidation const&);
     void attach_style_resources();
-
-    bool is_scroll_container() const;
 
     // Takes the record its DOM target installed, where it followed the target's record. The target still holds the
     // record it held before until the engine takes the new one in, so the render state compares the two.

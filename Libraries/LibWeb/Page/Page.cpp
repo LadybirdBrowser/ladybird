@@ -1578,11 +1578,9 @@ void Page::color_picker_update(u64 request_id, Optional<Color> picked_color, HTM
     web_page_color_picker_update(m_state, request_id, color.has_value() ? &color.value() : nullptr, state == HTML::ColorPickerUpdateState::Closed);
 }
 
-CSSPixelRect Page::request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::SelectItem> items, u64 request_id)
+CSSPixelRect Page::request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::SelectItem> items, CSSPixelRect target_rect, CSSPixels item_font_size, u64 request_id)
 {
     auto navigable = target.document().navigable();
-    CSSPixelRect rect;
-    DOM::RustFFI::rust_dom_element_bounding_client_rect(&target, &rect);
 
     GC::Ptr<GC::Function<void(Optional<u32>)>> on_close;
     if (request_id) {
@@ -1590,9 +1588,7 @@ CSSPixelRect Page::request_select_dropdown(HTML::HTMLElement& target, Vector<HTM
             web_page_select_dropdown_closed(page.m_state, id, item.has_value() ? &item.value() : nullptr);
         });
     }
-    auto style = target.computed_style();
-    auto item_font_size = style ? style->font_size() : CSS::InitialValues::font_size();
-    auto select_rect = navigable->to_page_rect(rect);
+    auto select_rect = navigable->to_page_rect(target_rect);
     DevicePixelRect device_rect;
     if (is<HTML::HTMLInputElement>(target)) {
         device_rect = Gfx::enclosing_int_rect(select_rect.to_type<float>() * client().device_pixels_per_css_pixel()).to_type<DevicePixels>();

@@ -8,10 +8,7 @@
 //!
 //! Every style group defines its payload layout and lifecycle here. Rust owns
 //! allocation and reference counting; the atomic header is placed immediately
-//! before the payload, which the C++ side reads and updates inline so that
-//! sharing never crosses the FFI boundary.
-//!
-//! Layout contract with the C++ side (StyleStructRef):
+//! before the payload.
 //!
 //!   [ ArcHeader | payload ]
 //!               ^-- pointers exchanged over FFI point at the payload
@@ -965,7 +962,7 @@ pub(crate) fn group_payload_allocation_bytes(group_index: usize, payload: *const
     allocation_layout(group_index).size()
 }
 
-/// Retains one reference to a payload, mirroring StyleStructRef::ref().
+/// Retains one reference to a payload.
 pub(crate) fn retain_group_payload(group_index: usize, payload: *const c_void) {
     refcount_of(payload, payload_align(group_index)).fetch_add(1, Ordering::Relaxed);
 }
@@ -1218,6 +1215,8 @@ const _: () = {
     assert!(crate::css::computed_value_types::STYLE_GROUP_RARE_SET_START == RARE_SET_GROUPS[0]);
     assert!(crate::css::computed_value_types::STYLE_GROUP_VISUAL_SET_START == VISUAL_SET_GROUPS[0]);
     assert!(crate::css::computed_value_types::STYLE_GROUP_ROOT_START == ROOT_GROUPS[0]);
+    // NB: The host counts the groups of the root up to the box group.
+    assert!(group_index::BOX + 1 == group_index::COUNT);
 };
 
 /// The place of each group, by group index.
@@ -2285,19 +2284,6 @@ pub(crate) unsafe fn clone_group_payload(group_index: usize, source: *const c_vo
         values_of_mut(group_index, payload).clone_from_slice(values_of(group_index, source));
     }
     payload
-}
-
-/// Destroys and deallocates a payload whose reference count has reached zero.
-///
-/// # Safety
-/// `payload` must be a payload of the given group type with no remaining
-/// references, and must not be a static default payload.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_group_free(group_index: usize, payload: *mut c_void) {
-    unsafe {
-        debug_assert!(refcount_of(payload, payload_align(group_index)).load(Ordering::Relaxed) == 0);
-        destroy_allocation(group_index, payload);
-    };
 }
 
 pub(crate) fn release_group_payload(group_index: usize, payload: *const c_void) {
@@ -6343,23 +6329,6 @@ pub extern "C" fn rust_font_group_first_available_font(font: &FontValues) -> Ffi
     FfiFontOfStyle::new(fonts.live_first_available_font())
 }
 
-/// Calls `visit` with each font of the cascade that is not a face waiting on its load.
-///
-/// # Safety
-/// `visit` must take the context.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_font_group_visit_fonts(
-    font: &FontValues,
-    context: *mut c_void,
-    visit: unsafe extern "C" fn(*mut c_void, &FfiFontOfStyle),
-) {
-    let fonts = font.frozen_font_list.list().expect("the style of a document has fonts");
-    for font in fonts.own_fonts() {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { visit(context, &FfiFontOfStyle::new(font)) };
-    }
-}
-
 impl InheritedListTableValues {
     fn initial() -> Self {
         use crate::css::property_metadata::property_id;
@@ -7245,9 +7214,7 @@ mod tests {
             let clone = unsafe { clone_group_payload(group_index, default) };
             // SAFETY: The payloads are live defaults and clones of this group.
             assert!(unsafe { style_group_payloads_equal(group_index, default, clone) });
-            refcount_of(clone, payload_align(group_index)).store(0, Ordering::Relaxed);
-            // SAFETY: The clone holds the last reference and is a payload of this group.
-            unsafe { rust_style_group_free(group_index, clone) };
+            release_group_payload(group_index, clone);
         }
 
         let table_default = defaults.groups()[group_index::INHERITED_LIST_TABLE].as_ptr();
@@ -7259,9 +7226,7 @@ mod tests {
         assert!(!unsafe {
             style_group_payloads_equal(group_index::INHERITED_LIST_TABLE, table_default, changed_payload)
         });
-        refcount_of(changed_payload, payload_align(group_index::INHERITED_LIST_TABLE)).store(0, Ordering::Relaxed);
-        // SAFETY: The clone holds the last reference and is a payload of this group.
-        unsafe { rust_style_group_free(group_index::INHERITED_LIST_TABLE, changed_payload) };
+        release_group_payload(group_index::INHERITED_LIST_TABLE, changed_payload);
     }
 }
 

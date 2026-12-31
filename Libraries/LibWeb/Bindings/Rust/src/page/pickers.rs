@@ -12,8 +12,10 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Span, Utf16FlyString, Utf16String};
+use libcompositing_rust::css_pixels::FfiCssPixelRect;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::cssom_view::element_bounding_client_rect;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::pickers;
 use libweb_rust::page::{InputPicker, SelectPickerItem, SelectPickerItemKind};
@@ -25,11 +27,14 @@ use crate::bindings::world::on_main_thread;
 use crate::dom::document::{CppDocument, WeakCppDocument, document_of};
 
 unsafe extern "C" {
-    /// Has the client show the items below the element, and answers where, in CSS pixels. The client answers with the
-    /// ID of the request, or shows the items in the drop-down box that already shows if the ID is 0.
+    /// Has the client show the items below the element in text of the font size, and answers where, in CSS pixels. The
+    /// client answers with the ID of the request, or shows the items in the drop-down box that already shows if the ID
+    /// is 0.
     fn web_page_client_request_select_dropdown(
         element: *mut c_void,
         items: Span<'_, SelectPickerItem>,
+        element_rect: &FfiCssPixelRect,
+        item_font_size_raw: i32,
         request_id: u64,
         anchor: &mut [f64; 4],
     );
@@ -209,9 +214,18 @@ impl PageState {
         };
         pickers.set_shown(vm, Picker::Select, element);
         let mut anchor = [0.0; 4];
+        let element_rect = element_bounding_client_rect(on_main_thread(vm), element.cell()).into();
+        let font_size = pickers::font_size(on_main_thread(vm), element.cell()).raw_value();
         // SAFETY: The element is live, and the items live for the call.
         unsafe {
-            web_page_client_request_select_dropdown(element.as_ptr(), Span::new(&items), request_id, &mut anchor);
+            web_page_client_request_select_dropdown(
+                element.as_ptr(),
+                Span::new(&items),
+                &element_rect,
+                font_size,
+                request_id,
+                &mut anchor,
+            );
         };
         pickers.select_items.replace(items);
         pickers.select_anchor.set(anchor);

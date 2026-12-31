@@ -25,7 +25,6 @@
 #include <LibURL/RustIntegration.h>
 #include <LibUnicode/Locale.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -653,16 +652,6 @@ ReadonlySpan<Element::Attribute> Element::attribute_list() const
 {
     synchronize_all_attributes();
     return m_element_core.data.span();
-}
-
-CSS::ComputedStyleRecordView Element::computed_style(Optional<CSS::PseudoElement> pseudo_element_type) const
-{
-    // NB: An element that was never styled has no record to view, which keeps a document that styles nothing from
-    //     needing a style computer.
-    auto const& style = installed_style(pseudo_element_type);
-    if (!style)
-        return {};
-    return document().style_computer().computed_style_record_view(style);
 }
 
 CSS::InstalledStyle const& Element::installed_style(Optional<CSS::PseudoElement> pseudo_element_type) const

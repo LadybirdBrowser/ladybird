@@ -58,27 +58,6 @@ RustFFI::DocumentHost* Node::document_host() const
     return m_arena->host();
 }
 
-NodeWithStyle const* Node::containing_block() const
-{
-    return static_cast<NodeWithStyle const*>(containing_block_node_if_live());
-}
-
-NodeWithStyle* Node::containing_block()
-{
-    return static_cast<NodeWithStyle*>(containing_block_node_if_live());
-}
-
-bool NodeWithStyle::is_positioned() const
-{
-    return position() != CSS::Positioning::Static;
-}
-
-bool NodeWithStyle::is_fixed_position() const
-{
-    auto position = this->position();
-    return position == CSS::Positioning::Fixed;
-}
-
 // The build stamped the row with its style, which this layout node reads off the row, and told the document what that
 // style asks for. A layout node is made whenever something first asks for it, so it does nothing but bind.
 NodeWithStyle::NodeWithStyle(DOM::Document& document, BindToPreparedArenaSlot bind, Compositing::RustFFI::NodeSlotId slot, RustFFI::NodeKind kind)
@@ -309,18 +288,6 @@ void NodeWithStyle::adopt_style_record_installed_by_render_state(CSS::InstalledS
 void NodeWithStyle::did_update_style_record(DOM::Element const* element)
 {
     RustFFI::layout_did_update_style_of_box(document_host(), slot_id(this), kind(), m_style_record, element);
-}
-
-bool NodeWithStyle::is_scroll_container() const
-{
-    // NOTE: This isn't in the spec, but we want the viewport to behave like a scroll container.
-    if (is_viewport())
-        return true;
-
-    auto makes_scroll_container = [](CSS::Overflow overflow) {
-        return (RustFFI::SCROLL_CONTAINER_OVERFLOW_KEYWORDS & (1u << to_underlying(overflow))) != 0;
-    };
-    return makes_scroll_container(overflow_x()) || makes_scroll_container(overflow_y());
 }
 
 DOM::Node const* Node::dom_node() const

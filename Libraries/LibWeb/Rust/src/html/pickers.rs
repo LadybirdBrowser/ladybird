@@ -6,7 +6,10 @@
 
 //! What the page, which shows the pickers of input and select elements, asks of the elements and tells them.
 
+use crate::css::css_pixels::CssPixels;
+use crate::css::style::style_computer::DEFAULT_USER_FONT_SIZE;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
+use crate::dom::element::as_element;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -21,6 +24,14 @@ pub fn color(cx: impl OnMainThread, input: &NodeCell) -> u32 {
     let (_, input) = main_thread_and_node(cx, input);
     let [red, green, blue, alpha] = color_well::value_as_color(input);
     u32::from_be_bytes([alpha, red, green, blue])
+}
+
+/// The font size that a picker below the element shows its items in.
+pub fn font_size(cx: impl OnMainThread, element: &NodeCell) -> CssPixels {
+    let (main_thread, element) = main_thread_and_node(cx, element);
+    as_element(&main_thread, element)
+        .installed_style()
+        .map_or(DEFAULT_USER_FONT_SIZE, |style| style.computed_values().font().font_size)
 }
 
 /// The keyword of the type attribute state of the input element.

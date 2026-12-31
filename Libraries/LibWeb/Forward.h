@@ -165,8 +165,6 @@ class SubtleCrypto;
 
 namespace Web::CSS {
 
-class ComputedValues;
-class ComputedStyleRecordView;
 class CursorStyleValue;
 class Display;
 class PropertyNameAndID;

@@ -132,7 +132,6 @@ public:
     Layout::NodeWithStyle* unsafe_layout_node(Layout::BegunRead const& read);
     Layout::NodeWithStyle const* unsafe_layout_node(Layout::BegunRead const& read) const;
 
-    [[nodiscard]] CSS::ComputedStyleRecordView computed_style(Optional<CSS::PseudoElement> = {}) const;
     // The style the element or one of its pseudo-elements installed last, which reading asks nothing of the engine.
     [[nodiscard]] CSS::InstalledStyle const& installed_style(Optional<CSS::PseudoElement> = {}) const;
     [[nodiscard]] CSS::StyleRecordID style_record_identity(Optional<CSS::PseudoElement> pseudo_element = {}) const { return installed_style(pseudo_element).record(); }
@@ -149,14 +148,6 @@ public:
         if (!groups)
             return nullptr;
         return &CSS::style_record_group<StyleGroup>(groups);
-    }
-    // The properties that do not inherit the style holds as bits, where it has a style.
-    Optional<CSS::ComputedValuesFFI::ResetBits> style_reset_bits(Optional<CSS::PseudoElement> pseudo_element = {}) const
-    {
-        auto const* groups = style_record_groups(pseudo_element);
-        if (!groups)
-            return {};
-        return CSS::style_record_reset_bits(groups);
     }
     // The inherited longhands the style holds as bits, and its effective zoom, where it has a style.
     CSS::ComputedValuesFFI::InheritedSetValues const* style_inherited_set_values(Optional<CSS::PseudoElement> pseudo_element = {}) const
@@ -199,9 +190,6 @@ public:
 
     // https://dom.spec.whatwg.org/#slotable-assigned-slot, which the element keeps in its core.
     Element* assigned_slot_in_core() const { return m_element_core.assigned_slot.ptr(); }
-
-    // Publish the environment the element's custom-property data moved to on its record, so the
-    // engine reads the environment the element holds.
 
     bool style_depends_on_size_container_query() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY); }
     bool is_size_query_container() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER); }

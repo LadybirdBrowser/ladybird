@@ -6,8 +6,7 @@
 
 use crate::css::style_value::StyleValueData;
 
-/// The style groups' indices, which `computed_value_types` exports to the host: the C++
-/// StyleGroupIndex numbering, which the host static-asserts these against.
+/// The style groups' indices, which `computed_value_types` exports to the host.
 pub mod group_index {
     pub const INHERITED_LIST_TABLE: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_INHERITED_LIST_TABLE;
     pub const INHERITED_UI: usize = crate::css::computed_value_types::STYLE_GROUP_INDEX_INHERITED_UI;
