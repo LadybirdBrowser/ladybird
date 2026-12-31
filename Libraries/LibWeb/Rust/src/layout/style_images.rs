@@ -204,8 +204,8 @@ impl Drop for StyleImages {
     }
 }
 
-/// Drops the client set `client_set` of the CSS image resources `resources`, unless they are gone, which collects the
-/// client sets that are left along with them.
+/// Drops the client set `client_set` of the CSS image resources `resources`. Resources that are gone dropped all of
+/// their client sets as they were finalized.
 pub(super) fn drop_image_client_set(main_thread: &mut MainThread<'_>, resources: Option<&WeakImpl>, client_set: u64) {
     if let Some(resources) = resources.and_then(WeakImpl::cell) {
         // SAFETY: The resources are live.

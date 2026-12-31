@@ -191,7 +191,16 @@ unsafe impl Trace for CssImageResources {
     }
 }
 
-static CSS_IMAGE_RESOURCES_CLASS: EmbedderClass<CssImageResources> = EmbedderClass::new("CssImageResources");
+unsafe extern "C" fn finalize(cell: *mut c_void) {
+    // SAFETY: LibGC passes a cell of the class that it found dead, while it is still intact.
+    let resources = unsafe { &*cell.cast::<EmbedderCell<CssImageResources>>() };
+    // NB: Finalizers run in no fixed order, so the registrations end here, rather than as the resources are dropped.
+    // SAFETY: Nothing borrows the state of a dead cell.
+    unsafe { resources.stop_notifying_clients() };
+}
+
+static CSS_IMAGE_RESOURCES_CLASS: EmbedderClass<CssImageResources> =
+    EmbedderClass::new("CssImageResources").with_finalize(finalize);
 
 impl EmbedderValue for CssImageResources {
     const CLASS: &'static EmbedderClass<Self> = &CSS_IMAGE_RESOURCES_CLASS;
@@ -322,6 +331,22 @@ impl CssImageResources {
         if removed_any {
             // SAFETY: The document is live.
             unsafe { web_html_shared_resource_request_prune_image_resource_caches(self.document.as_ptr()) };
+        }
+    }
+
+    /// Drops every client set, and ends the registrations of the resources with their image data.
+    ///
+    /// # Safety
+    /// The resources are being finalized, and nothing borrows their slots.
+    unsafe fn stop_notifying_clients(&self) {
+        // SAFETY: Guaranteed by the caller. No collection may be deferred here, as borrow_mut() would.
+        for slot in unsafe { &mut *self.slots.as_ptr() } {
+            if let Some(resource) = &mut slot.resource {
+                resource.image_data_registration = None;
+            }
+        }
+        for slot in self.client_sets.borrow_mut().iter_mut() {
+            slot.set = None;
         }
     }
 
