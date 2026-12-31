@@ -1,4 +1,4 @@
-// Array.prototype.slice of simple packed arrays calls its runtime helper, without a native frame, with or without a
+// Array.prototype.slice of simple dense arrays calls its runtime helper, without a native frame, with or without a
 // start and an end, also through Function.prototype.call. Other receivers take the slow path of the call and leave the
 // site its fast path.
 
@@ -9,11 +9,11 @@ jit.prepare(slices);
 for (let i = 0; i < 10; ++i) slices([1, 2, 3, 4], i & 1);
 jit.compile(slices);
 
-// Holey arrays and arrays with named properties, like an own constructor, take the slow path before the call.
+// The helper checks the receiver, including its shape and storage.
 // CHECK-FUNCTION: slices
 // CHECK-PASS: frame initialization
-// CHECK: BranchElementsKind Packed
-// CHECK: BranchArrayWithRealmArrayPrototypeAndNoNamedProperties
+// CHECK-NOT: BranchElementsKind
+// CHECK-NOT: BranchArrayWithRealmArrayPrototypeAndNoNamedProperties
 // CHECK: CallIntrinsic ArrayPrototypeSlice ({{v[0-9]+}}, #i32:0, #i32:2147483647)
 // CHECK: CallIntrinsic ArrayPrototypeSlice ({{v[0-9]+}}, {{v[0-9]+}}, #i32:2147483647)
 // CHECK: CallIntrinsic ArrayPrototypeSlice ({{v[0-9]+}}, {{v[0-9]+}}, {{v[0-9]+}})
@@ -28,8 +28,7 @@ if (
 )
     throw new Error("wrong holey slices");
 
-// Function.prototype.call forwards to the builtin with any receiver: other receivers than simple packed arrays take the
-// slow path of the call.
+// Function.prototype.call forwards arbitrary receivers. The helper can decline without an exit.
 const slice = Array.prototype.slice;
 function sliceCall(receiver, i) {
     return slice.call(receiver, i);

@@ -682,7 +682,7 @@ define_ops! {
         CallIntrinsic {
             intrinsic: Intrinsic,
         },
-        /// Splices a plain packed array through the runtime, or returns the
+        /// Splices a plain dense array through the runtime, or returns the
         /// empty value without observable effects. Inputs: the tagged receiver,
         /// int32 start and delete count, and the tagged values to insert.
         /// The output is the array of the removed elements, or undefined
@@ -1464,7 +1464,7 @@ define_ops! {
         // Arrays.
         /// Exits with `ExitKind::SlowPath` unless input 0 is an array that
         /// `Array.prototype.push` appends to without any observable step: an
-        /// extensible array with a writable length, no proxy target, with packed
+        /// extensible array with a writable length, no proxy target, with dense
         /// indexed storage or none yet, whose prototype is the realm's
         /// `%Array.prototype%`. The code depends on arrays inheriting no
         /// elements from there. Input 1 is the `CellAddress` of input 0. The
@@ -1485,11 +1485,11 @@ define_ops! {
         /// `Repr::Int32`.
         AppendElement,
         /// Takes the last element of the object at the `Repr::Pointer` input 0,
-        /// whose packed elements number one more than the `Repr::Int32` input 1,
+        /// whose dense elements number one more than the `Repr::Int32` input 1,
         /// which is below their capacity: stores the empty value in its place
         /// and counts the elements as input 1, like the runtime does where it
         /// keeps the elements (see `Object::truncate_indexed_elements()`). The
-        /// node's value is the element, as a tagged value.
+        /// node's value is the element or the empty value for a hole.
         PopElement,
         /// `Array.prototype.push` of the tagged input 1 to the array input 0, of
         /// a kind `CheckAppendableArray` accepts, through

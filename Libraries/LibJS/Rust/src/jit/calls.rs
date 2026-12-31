@@ -1501,13 +1501,11 @@ pub unsafe extern "C" fn libjs_jit_prepare_call_environment(
 /// `u64 libjs_jit_array_push(Array*, u64 value)`: appends `value` to the array, which Array.prototype.push would
 /// append it to without any observable step, and returns the new length as a value.
 ///
-/// JIT code calls this with a live array whose elements are packed.
+/// The first append to a sparse array can switch to a dictionary. The remaining
+/// appends in the same push still run no code.
 #[jit_abi]
 pub extern "C" fn libjs_jit_array_push(array: &Array, value: u64) -> u64 {
-    assert!(matches!(
-        array.indexed_storage_kind(),
-        IndexedStorageKind::None | IndexedStorageKind::Packed
-    ));
+    assert!(array.indexed_array_like_size() < u32::MAX);
     array.indexed_append(Value::from_bits(value), DEFAULT_ATTRIBUTES);
     Value::from_f64(f64::from(array.indexed_array_like_size())).0
 }

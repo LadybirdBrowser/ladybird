@@ -1,4 +1,4 @@
-// Array.prototype.pop of a packed array takes its last element inline, and calls the builtin where the elements would
+// Array.prototype.pop of a dense array takes its last element inline, and calls the builtin where the elements would
 // give memory back.
 
 function drain(array) {
@@ -23,5 +23,6 @@ if (jit.exitCount(drain) !== 0) throw new Error("the pops exited");
 // CHECK: [[CAPACITY:v[0-9]+]]:int32 = LoadElementsCapacity
 // CHECK: BranchIndexInBounds ([[INDEX]], [[CAPACITY]])
 // CHECK: BranchInt32LessThanEquals ([[CAPACITY]], #i32:1024)
-// CHECK: PopElement ({{v[0-9]+}}, [[INDEX]])
+// CHECK: [[LAST:v[0-9]+]] = PopElement ({{v[0-9]+}}, [[INDEX]])
+// CHECK: EmptyToUndefined ([[LAST]])
 // CHECK: CallSlowPath Call

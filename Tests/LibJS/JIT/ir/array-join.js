@@ -1,4 +1,4 @@
-// Array.prototype.join calls the runtime's join of simple packed arrays
+// Array.prototype.join calls the runtime's join of simple dense arrays
 // without a native frame, also for calls that pass no separator, whose
 // empty value the helper reads as undefined.
 

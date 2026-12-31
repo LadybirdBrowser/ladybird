@@ -1077,31 +1077,22 @@ intrinsics! {
     /// `Array.prototype.push`.
     ArrayPrototypePush;
     /// `Array.prototype.includes`.
-    // NB: The helpers decline for receivers that are neither empty arrays nor simple packed arrays, whose
-    //     elements a search may read through getters and proxies.
-    ArrayPrototypeIncludes: helper(Value; [Value, Int32 { absent: Some(0) }] => Value, reads(ELEMENTS_AND_COUNTS));
+    // NB: Searching an array with holes also depends on the prototypes having no indexed properties.
+    ArrayPrototypeIncludes: helper(Value; [Value, Int32 { absent: Some(0) }] => Value, reads(SHAPES | ELEMENTS_AND_COUNTS));
     /// `Array.prototype.indexOf`.
     ArrayPrototypeIndexOf: like(ArrayPrototypeIncludes);
     /// `Array.prototype.join`.
-    // NB: The helper declines for receivers that are neither empty nor simple packed arrays, for elements
-    //     whose ToString may run code or throw, for separators that are neither undefined nor strings, and
-    //     for results longer than a string can be.
-    ArrayPrototypeJoin: helper(Value; [OptionalValue] => Value, reads(ELEMENTS_AND_COUNTS));
+    // NB: The helper checks that reading and converting the elements runs no code.
+    ArrayPrototypeJoin: helper(Value; [OptionalValue] => Value, reads(NAMED | ELEMENTS_AND_COUNTS));
     /// `Array.prototype.pop`.
     ArrayPrototypePop;
     /// `Array.prototype.shift`.
     ArrayPrototypeShift: helper(Value; [] => Value, reads(ELEMENTS_AND_COUNTS | SHAPES), writes(ELEMENTS_AND_COUNTS));
     /// `Array.prototype.slice`.
-    // NB: The helper declines for receivers that are no simple
-    //     packed arrays, whose elements a slice may read through
-    //     getters and proxies, and where the realm does not know
-    //     yet that ArraySpeciesCreate makes a plain array, which the
-    //     builtin finds out. Holey arrays, arrays with named
-    //     properties like an own constructor and other objects take
-    //     the slow path before the call. An end of i32::MAX is the
-    //     length of every array it takes, as an absent end is.
+    // NB: The helper checks the array shape, storage and species. It declines for
+    //     lengths above i32::MAX, which stands for an absent end.
     ArrayPrototypeSlice: helper(
-        PackedArrayWithoutNamedProperties; [START, Int32 { absent: Some(i32::MAX) }] => Value,
+        Value; [START, Int32 { absent: Some(i32::MAX) }] => Value,
         reads(NAMED | ELEMENTS_AND_COUNTS),
     );
     /// `Array.prototype.splice`.
@@ -1115,9 +1106,8 @@ intrinsics! {
         facts(extra_arguments_are_observable),
     );
     /// `Array.prototype.reverse`.
-    // NB: The helper declines for receivers that are no simple packed or empty arrays, whose Gets, Sets and
-    //     Deletes of elements may be observable or throw. It reverses the elements in place.
-    ArrayPrototypeReverse: helper(PackedElements; [] => Value, reads(ELEMENTS_AND_COUNTS), writes(ELEMENTS));
+    // NB: The helper reverses the elements in place if all reads, writes and deletes are unobservable.
+    ArrayPrototypeReverse: helper(Value; [] => Value, reads(SHAPES | ELEMENTS_AND_COUNTS), writes(ELEMENTS));
     /// `ArraySpeciesCreate(originalArray, length)` of the builtins written
     /// in JavaScript, like `Array.prototype.map`.
     // NB: The helper asks whether @@species is unchanged. The first
@@ -1846,8 +1836,6 @@ impl From<HelperOperand> for crate::code::Repr {
             | HelperOperand::OptionalValue
             | HelperOperand::String
             | HelperOperand::Primitive
-            | HelperOperand::PackedElements
-            | HelperOperand::PackedArrayWithoutNamedProperties
             | HelperOperand::Values => Self::Tagged,
             HelperOperand::Int32 { .. } => Self::Int32,
         }
@@ -2090,11 +2078,11 @@ pub struct RuntimeInfo {
     pub inlined_raw_native_exception: u64,
     /// `u64 libjs_jit_array_push(Array*, u64 value)`: appends `value` to the
     /// array, which `Array.prototype.push` would append it to without any
-    /// observable step, growing its packed elements, and returns the new
+    /// observable step, growing its elements, and returns the new
     /// length as a value.
     pub array_push: u64,
     /// `u64 (VM*, u64 receiver, i32 start, i32 delete_count, Value* items,
-    /// u32 item_count)`: splices a plain packed array without running code,
+    /// u32 item_count)`: splices a plain dense array without running code,
     /// or returns the empty value without observable effects.
     pub array_splice: u64,
     /// Like `array_splice`, but returns undefined instead of an array of the
