@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/translucent-block-image-in-inline-box-ref.html">
+<style>
+    body { margin: 0; }
+    div { position: absolute; top: 0; font-size: 0; }
+    img, canvas, .generated::before { display: block; width: 50px; height: 50px; }
+    .generated::before { content: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='50' height='50'><rect width='50' height='50' fill-opacity='.5'/></svg>"); }
+</style>
+<div><span><img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='50' height='50'><rect width='50' height='50' fill-opacity='.5'/></svg>"></span></div>
+<div style="left: 60px"><span><canvas id="canvas" width="50" height="50"></canvas></span></div>
+<div style="left: 120px"><span class="generated"></span></div>
+<script>
+    const context = canvas.getContext("2d");
+    context.fillStyle = "rgb(0 0 0 / 50%)";
+    context.fillRect(0, 0, 50, 50);
+</script>
