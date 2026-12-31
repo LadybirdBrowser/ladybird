@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/JsonValue.h>
 #include <AK/StringBuilder.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/DOM/Document.h>
@@ -168,6 +169,26 @@ bool dom_tree_layout_is_up_to_date(DOM::Node const& node)
 Utf16String inspect_dom_tree(DOM::Document const& document)
 {
     return Utf16String::adopt_raw(DOM::RustFFI::rust_devtools_inspect_dom_tree(&document));
+}
+
+static JsonValue parse_raw_json(size_t raw)
+{
+    return MUST(JsonValue::from_string(Utf16String::adopt_raw(raw).to_utf8()));
+}
+
+JsonValue inspect_grid_layouts(DOM::Node const& root)
+{
+    return parse_raw_json(DOM::RustFFI::rust_devtools_inspect_grid_layouts(&root));
+}
+
+JsonValue inspect_current_grid(DOM::Node const& node)
+{
+    return parse_raw_json(DOM::RustFFI::rust_devtools_inspect_current_grid(&node));
+}
+
+JsonValue inspect_current_flexbox(DOM::Node const& node, bool only_look_at_parents)
+{
+    return parse_raw_json(DOM::RustFFI::rust_devtools_inspect_current_flexbox(&node, only_look_at_parents));
 }
 
 }

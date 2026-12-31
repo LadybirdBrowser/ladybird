@@ -4,8 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+//! The grid and flex containers of a document as JSON, for the layout inspector of DevTools.
+
+use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::tree::StyleNodeID;
+use crate::dom::cssom_view::forced_read;
+use crate::dom::devtools_tree::box_of;
+use crate::dom::document::{UpdateLayoutReason, update_layout};
+use crate::dom::entry_node::EntryNode;
+use crate::dom::node_directory::unique_id;
+use crate::dom::node_ref::NodeRef;
+use crate::html::navigable_container::content_document_of;
 use crate::layout::{formatting_context, grid_formatting_context};
+use crate::painting::paintable_geometry::{committed_flex_layout_data, committed_grid_layout_data};
+use crate::stage::MainThread;
 
 use serde_json::{Value, json};
 
@@ -70,15 +82,14 @@ fn serialize_grid_fragment(fragment: &grid_formatting_context::GridLayoutFragmen
     })
 }
 
-pub(crate) fn serialize_grid_layout(data: &grid_formatting_context::GridLayoutData, container_node_id: i64) -> Vec<u8> {
-    serde_json::to_vec(&json!({
+fn serialize_grid_layout(data: &grid_formatting_context::GridLayoutData, container_node_id: i64) -> Value {
+    json!({
         "containerNodeId": container_node_id,
         "direction": crate::css::css_enums::direction::NAMES[data.direction as usize],
         "gridFragments": data.fragments.iter().map(serialize_grid_fragment).collect::<Vec<_>>(),
         "isSubgrid": data.is_subgrid,
         "writingMode": crate::css::css_enums::writing_mode::NAMES[data.writing_mode as usize],
-    }))
-    .expect("grid layout data serializes to JSON")
+    })
 }
 
 fn flex_layout_growth_state_name(state: formatting_context::FlexLayoutGrowthState) -> &'static str {
@@ -106,11 +117,11 @@ fn axis_direction_name(direction: u8) -> &'static str {
     }
 }
 
-pub(crate) fn serialize_flex_layout(
+fn serialize_flex_layout(
     data: &formatting_context::FlexLayoutData,
     container_node_id: i64,
-    resolve_node_id: impl Fn(StyleNodeID) -> Option<i64>,
-) -> Vec<u8> {
+    mut resolve_node_id: impl FnMut(StyleNodeID) -> Option<i64>,
+) -> Value {
     let main_axis_direction = axis_direction_name(data.main_axis_direction);
     let cross_axis_direction = axis_direction_name(data.cross_axis_direction);
     let main_size_property_name = if data.main_axis_direction <= 1 {
@@ -121,48 +132,47 @@ pub(crate) fn serialize_flex_layout(
     let items = data
         .lines
         .iter()
-        .flat_map(|line| {
-            line.items.iter().filter_map(|item| {
-                let node_id = resolve_node_id(item.style_node?)?;
-                let sizing = json!({
-                    "clampState": flex_layout_clamp_state_name(item.clamp_state),
-                    "crossAxisDirection": cross_axis_direction,
-                    "crossMaxSize": item.cross_max_size.to_double(),
-                    "crossMinSize": item.cross_min_size.to_double(),
-                    "lineGrowthState": flex_layout_growth_state_name(line.growth_state),
-                    "mainAxisDirection": main_axis_direction,
-                    "mainBaseSize": item.main_base_size.to_double(),
-                    "mainDeltaSize": item.main_delta_size.to_double(),
-                    "mainMaxSize": item.main_max_size.to_double(),
-                    "mainMinSize": item.main_min_size.to_double(),
-                });
-                let mut properties = serde_json::Map::new();
-                properties.insert("flex-basis".into(), item.flex_basis.clone().into());
-                properties.insert("flex-grow".into(), item.flex_grow.into());
-                properties.insert("flex-shrink".into(), item.flex_shrink.into());
-                properties.insert(main_size_property_name.into(), item.main_size_property.clone().into());
-                properties.insert(
-                    format!("min-{main_size_property_name}"),
-                    item.main_min_size_property.clone().into(),
-                );
-                properties.insert(
-                    format!("max-{main_size_property_name}"),
-                    item.main_max_size_property.clone().into(),
-                );
-                Some(json!({
-                    "nodeId": node_id,
-                    "flexItemSizing": sizing,
-                    "properties": properties,
-                    "computedStyle": {
-                        "flexGrow": item.flex_grow,
-                        "flexShrink": item.flex_shrink,
-                    },
-                }))
-            })
+        .flat_map(|line| line.items.iter().map(move |item| (line, item)))
+        .filter_map(|(line, item)| {
+            let node_id = resolve_node_id(item.style_node?)?;
+            let sizing = json!({
+                "clampState": flex_layout_clamp_state_name(item.clamp_state),
+                "crossAxisDirection": cross_axis_direction,
+                "crossMaxSize": item.cross_max_size.to_double(),
+                "crossMinSize": item.cross_min_size.to_double(),
+                "lineGrowthState": flex_layout_growth_state_name(line.growth_state),
+                "mainAxisDirection": main_axis_direction,
+                "mainBaseSize": item.main_base_size.to_double(),
+                "mainDeltaSize": item.main_delta_size.to_double(),
+                "mainMaxSize": item.main_max_size.to_double(),
+                "mainMinSize": item.main_min_size.to_double(),
+            });
+            let mut properties = serde_json::Map::new();
+            properties.insert("flex-basis".into(), item.flex_basis.clone().into());
+            properties.insert("flex-grow".into(), item.flex_grow.into());
+            properties.insert("flex-shrink".into(), item.flex_shrink.into());
+            properties.insert(main_size_property_name.into(), item.main_size_property.clone().into());
+            properties.insert(
+                format!("min-{main_size_property_name}"),
+                item.main_min_size_property.clone().into(),
+            );
+            properties.insert(
+                format!("max-{main_size_property_name}"),
+                item.main_max_size_property.clone().into(),
+            );
+            Some(json!({
+                "nodeId": node_id,
+                "flexItemSizing": sizing,
+                "properties": properties,
+                "computedStyle": {
+                    "flexGrow": item.flex_grow,
+                    "flexShrink": item.flex_shrink,
+                },
+            }))
         })
         .collect::<Vec<_>>();
 
-    serde_json::to_vec(&json!({
+    json!({
         "containerNodeId": container_node_id,
         "properties": {
             "align-content": crate::css::css_enums::align_content::NAMES[data.align_content as usize],
@@ -172,6 +182,67 @@ pub(crate) fn serialize_flex_layout(
             "justify-content": crate::css::css_enums::justify_content::NAMES[data.justify_content as usize],
         },
         "items": items,
+    })
+}
+
+fn grid_layout_of(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<Value> {
+    let document = node.document();
+    let (host, row) = box_of(main_thread, &document, node)?;
+    let data = host.read_rows(forced_read(), false, |rows| committed_grid_layout_data(rows, row))?;
+    Some(serialize_grid_layout(&data, unique_id(main_thread, node)))
+}
+
+fn flex_layout_of(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<Value> {
+    let document = node.document();
+    let (host, row) = box_of(main_thread, &document, node)?;
+    let data = host.read_rows(forced_read(), false, |rows| committed_flex_layout_data(rows, row))?;
+    let container_node_id = unique_id(main_thread, node);
+    // NB: The row that laid a flex item out names it by its style node.
+    Some(serialize_flex_layout(&data, container_node_id, |style_node| {
+        Some(unique_id(main_thread, node_for_style_node(document, style_node.raw())?))
     }))
-    .expect("flex layout data serializes to JSON")
+}
+
+fn append_grid_layouts(main_thread: &mut MainThread<'_>, root: NodeRef, grid_layouts: &mut Vec<Value>) {
+    update_layout(main_thread, root.document(), UpdateLayoutReason::Debugging);
+    for node in root.inclusive_descendants() {
+        grid_layouts.extend(grid_layout_of(main_thread, node));
+        if let Some(content_document) = content_document_of(node) {
+            append_grid_layouts(main_thread, content_document, grid_layouts);
+        }
+    }
+}
+
+/// The raw word of a reference to the string of `value`, which passes to the caller.
+fn into_raw_json(value: Option<Value>) -> usize {
+    ak::Utf16String::from_utf8(&value.unwrap_or_default().to_string()).into_raw()
+}
+
+/// The array of the grid containers at and below `root`, those in the frames below it included, as JSON.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_devtools_inspect_grid_layouts(root: EntryNode<'_>) -> usize {
+    let (mut main_thread, root) = root.enter();
+    let mut grid_layouts = Vec::new();
+    append_grid_layouts(&mut main_thread, root, &mut grid_layouts);
+    into_raw_json(Some(grid_layouts.into()))
+}
+
+/// The grid container that `node` is, or that is the closest one around it, as JSON, or null.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_devtools_inspect_current_grid(node: EntryNode<'_>) -> usize {
+    let (mut main_thread, node) = node.enter();
+    update_layout(&mut main_thread, node.document(), UpdateLayoutReason::Debugging);
+    let mut ancestors = core::iter::successors(Some(node), |node| node.parent_or_shadow_host());
+    into_raw_json(ancestors.find_map(|node| grid_layout_of(&mut main_thread, node)))
+}
+
+/// The flex container that `node` is, unless `only_look_at_parents`, or that is the closest one around it, as JSON, or
+/// null.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_devtools_inspect_current_flexbox(node: EntryNode<'_>, only_look_at_parents: bool) -> usize {
+    let (mut main_thread, node) = node.enter();
+    update_layout(&mut main_thread, node.document(), UpdateLayoutReason::Debugging);
+    let mut ancestors =
+        core::iter::successors(Some(node), |node| node.parent_or_shadow_host()).skip(usize::from(only_look_at_parents));
+    into_raw_json(ancestors.find_map(|node| flex_layout_of(&mut main_thread, node)))
 }

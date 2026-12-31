@@ -33,9 +33,6 @@ WEB_API Optional<CSSPixelRect> scrollable_overflow_rect(Layout::Node const&);
 // committed viewport box maps nothing.
 WEB_API Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const&);
 
-WEB_API Optional<String> grid_layout_json(Layout::Node const&, UniqueNodeID);
-WEB_API Optional<String> flex_layout_json(Layout::Node const&, UniqueNodeID);
-
 // The node a layout row stands for, as the arena names it.
 WEB_API DOM::NodeIdentity node_identity_of(Layout::RustFFI::FfiNodeIdentity);
 
