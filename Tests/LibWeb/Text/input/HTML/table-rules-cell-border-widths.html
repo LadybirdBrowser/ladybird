@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>td { border-style: solid; }</style>
+<div id="container"></div>
+<script>
+    test(() => {
+        for (const rules of ["none", "groups", "rows", "cols", "all"]) {
+            container.innerHTML = `<table border="1" rules="${rules}"><td>x</td></table>`;
+            println(`${rules}: ${getComputedStyle(container.querySelector("td")).borderWidth}`);
+        }
+    });
+</script>

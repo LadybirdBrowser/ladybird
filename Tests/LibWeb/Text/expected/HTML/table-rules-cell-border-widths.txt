@@ -1,0 +1,5 @@
+none: 1px
+groups: 1px
+rows: 1px
+cols: 1px
+all: 1px

@@ -17,7 +17,7 @@ use super::dom_tree_relations::PreviousSiblings;
 use super::element_facts::{ELEMENT_FACTS_ADJUSTMENT, ELEMENT_FACTS_BOX_KIND, record_element_facts};
 use super::element_parts;
 use super::engine_calls::EngineWrite;
-use super::presentational_hints::republish_presentational_hints;
+use super::presentational_hints::{is_table_part, republish_presentational_hints};
 use super::tree::StyleNodeID;
 use crate::css::state_invalidation::record_style_to_recompute;
 use crate::css::style::arrivals::request_frame_for_first_recorded_input;
@@ -51,8 +51,8 @@ fn republish_context_of_moved_subtree(main_thread: &mut MainThread<'_>, element:
             );
             record_style_to_recompute(descendant);
         }
-        // A table cell's hints come from the table it is now under.
-        if class.is_a(NodeClassId::HTMLTableCellElement) && descendant.style_node_id().is_some() {
+        // The hints of a part of a table come from the table it is now under.
+        if is_table_part(class) && descendant.style_node_id().is_some() {
             republish_presentational_hints(main_thread, descendant);
         }
     }

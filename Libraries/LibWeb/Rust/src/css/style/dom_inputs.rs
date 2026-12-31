@@ -19,7 +19,7 @@ use super::engine_calls::EngineWrite;
 use super::host_atoms;
 use super::index::{AttributeFact, StyleAtomID};
 use super::input_types::StateFact;
-use super::presentational_hints::republish_presentational_hints;
+use super::presentational_hints::{is_table_part, republish_presentational_hints};
 use super::projection_writes::ElementArrivalFacts;
 use super::tree::StyleNodeID;
 use super::{arrival_walk, arrivals, departure_walk, element_facts};
@@ -531,13 +531,18 @@ pub(crate) fn record_element_attribute_changed(
         super::replaced_content::record_replaced_content_input(main_thread, element);
     }
 
-    // A table's border and cellpadding attributes move its cells' border and padding hints.
-    if named(&[ak::fly_string_raw!("border"), ak::fly_string_raw!("cellpadding")])
-        && element.class_id() == NodeClassId::HTMLTableElement
+    // A table's border, cellpadding and rules attributes move the border and padding hints of its parts.
+    if named(&[
+        ak::fly_string_raw!("border"),
+        ak::fly_string_raw!("cellpadding"),
+        ak::fly_string_raw!("rules"),
+    ]) && element.class_id() == NodeClassId::HTMLTableElement
     {
-        for cell in element.descendants() {
-            if cell.class_id() == NodeClassId::HTMLTableCellElement {
-                republish_presentational_hints(main_thread, cell);
+        let changes_only_cells = !named(&[ak::fly_string_raw!("rules")]);
+        for part in element.descendants() {
+            let class = part.class_id();
+            if class == NodeClassId::HTMLTableCellElement || (!changes_only_cells && is_table_part(class)) {
+                republish_presentational_hints(main_thread, part);
             }
         }
     }

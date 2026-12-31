@@ -7,7 +7,7 @@
 //! The take-in of the subtrees waiting to arrive: every node in them takes its style node identity, every element
 //! records its arrival, and a publication writes the features an element arrives with in the same row.
 
-use crate::css::style::presentational_hints::publish_presentational_hints;
+use crate::css::style::presentational_hints::{is_table_part, publish_presentational_hints};
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::cssom_view::host_of;
 use crate::dom::element::as_element;
@@ -15,7 +15,7 @@ use crate::dom::element::inline_style_declarations;
 use crate::fast_hash::{FastMap, FastSet};
 use crate::html::body::has_link_color_hints;
 use crate::html::navigable_container::container_of_node_navigable;
-use crate::html::presentational_hints::has_attribute;
+use crate::html::presentational_hints::{has_attribute, has_table_rules_hints};
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
 
@@ -89,6 +89,10 @@ fn has_presentational_hints_from_context(main_thread: &MainThread<'_>, element: 
         || class == NodeClassId::HTMLImageElement
     {
         return true;
+    }
+    // The other parts of a table take hints from its rules attribute.
+    if is_table_part(class) {
+        return has_table_rules_hints(element.read(main_thread));
     }
     // A body takes its margins from its frame's marginwidth and marginheight.
     if class == NodeClassId::HTMLBodyElement

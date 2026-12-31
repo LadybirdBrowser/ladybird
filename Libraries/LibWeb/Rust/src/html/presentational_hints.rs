@@ -49,6 +49,7 @@ use crate::css::style_value_arc::StyleValueArc;
 use crate::dom::element::Element;
 use crate::dom::element_steps::ElementSteps;
 use crate::dom::element_steps::PresentationalHints;
+use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::StringField;
@@ -606,6 +607,13 @@ fn table_col_presentational_hints(element: Element<'_>, hints: &mut Presentation
             _ => {}
         }
     }
+
+    // https://html.spec.whatwg.org/multipage/rendering.html#tables-2
+    if units_equal_ascii(element.local_name().units(), "colgroup")
+        && nearest_table(element.node()).and_then(table_rules) == Some(TableRules::Groups)
+    {
+        table_rules_line_hints(hints, INLINE_BORDERS);
+    }
 }
 
 pub(crate) const TEXT_AREA: ElementSteps = ElementSteps {
@@ -819,6 +827,123 @@ fn parse_table_border(value: Utf16StringUnits<'_>) -> u32 {
     parse_non_negative_integer_units(value).unwrap_or(1)
 }
 
+/// Which lines the rules attribute of a table draws, where it has one with a known value.
+/// https://html.spec.whatwg.org/multipage/rendering.html#tables-2
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TableRules {
+    None,
+    Groups,
+    Rows,
+    Cols,
+    All,
+}
+
+fn table_rules(table: Element<'_>) -> Option<TableRules> {
+    let rules = attribute(table, ak::fly_string_raw!("rules"))?;
+    [
+        ("none", TableRules::None),
+        ("groups", TableRules::Groups),
+        ("rows", TableRules::Rows),
+        ("cols", TableRules::Cols),
+        ("all", TableRules::All),
+    ]
+    .into_iter()
+    .find_map(|(value, table_rules)| rules.units().eq_ignore_ascii_case(value).then_some(table_rules))
+}
+
+fn has_table_border(table: Element<'_>) -> bool {
+    attribute(table, ak::fly_string_raw!("border")).is_some_and(|border| parse_table_border(border.units()) != 0)
+}
+
+fn nearest_table(node: Node<'_>) -> Option<Element<'_>> {
+    let mut ancestor = node.parent();
+    while let Some(node) = ancestor {
+        if node.class_id() == NodeClassId::HTMLTableElement {
+            return node.as_element();
+        }
+        ancestor = node.parent();
+    }
+    None
+}
+
+/// Whether `node`, a part of a table, takes hints from the rules attribute of the table.
+pub(crate) fn has_table_rules_hints(node: Node<'_>) -> bool {
+    nearest_table(node).is_some_and(|table| table_rules(table).is_some())
+}
+
+const BLOCK_BORDERS: [(u16, u16); 2] = [
+    (
+        property_id::BORDER_BLOCK_START_STYLE,
+        property_id::BORDER_BLOCK_START_WIDTH,
+    ),
+    (property_id::BORDER_BLOCK_END_STYLE, property_id::BORDER_BLOCK_END_WIDTH),
+];
+const INLINE_BORDERS: [(u16, u16); 2] = [
+    (
+        property_id::BORDER_INLINE_START_STYLE,
+        property_id::BORDER_INLINE_START_WIDTH,
+    ),
+    (
+        property_id::BORDER_INLINE_END_STYLE,
+        property_id::BORDER_INLINE_END_WIDTH,
+    ),
+];
+
+fn table_rules_line_hints(hints: &mut PresentationalHints, borders: [(u16, u16); 2]) {
+    for (style_property, width_property) in borders {
+        hints.set(style_property, keyword_value(keyword::SOLID));
+        hints.set(width_property, px_value(1.0));
+    }
+}
+
+fn table_frame_and_rules_hints(table: Element<'_>, hints: &mut PresentationalHints) {
+    // https://html.spec.whatwg.org/multipage/rendering.html#tables-2
+    let styles = [
+        property_id::BORDER_TOP_STYLE,
+        property_id::BORDER_RIGHT_STYLE,
+        property_id::BORDER_BOTTOM_STYLE,
+        property_id::BORDER_LEFT_STYLE,
+    ];
+    if table_rules(table).is_some() {
+        hints.set(property_id::BORDER_COLLAPSE, keyword_value(keyword::COLLAPSE));
+        if !has_table_border(table) {
+            for property in styles {
+                hints.set(property, keyword_value(keyword::HIDDEN));
+            }
+        }
+    }
+
+    let Some(frame) = attribute(table, ak::fly_string_raw!("frame")) else {
+        return;
+    };
+    let sides = [
+        ("void", [false, false, false, false]),
+        ("above", [true, false, false, false]),
+        ("below", [false, false, true, false]),
+        ("hsides", [true, false, true, false]),
+        ("lhs", [false, false, false, true]),
+        ("rhs", [false, true, false, false]),
+        ("vsides", [false, true, false, true]),
+        ("box", [true, true, true, true]),
+        ("border", [true, true, true, true]),
+    ]
+    .into_iter()
+    .find_map(|(value, sides)| frame.units().eq_ignore_ascii_case(value).then_some(sides));
+    let Some(sides) = sides else {
+        return;
+    };
+    for (property, is_visible) in styles.into_iter().zip(sides) {
+        let style = if is_visible { keyword::OUTSET } else { keyword::HIDDEN };
+        hints.set(property, keyword_value(style));
+    }
+    // INTEROP: The specification sets no width, but other engines draw a thin border.
+    if !has_table_border(table) {
+        for property in BORDER_WIDTHS {
+            hints.set(property, px_value(1.0));
+        }
+    }
+}
+
 pub(crate) const TABLE: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| {
         matches!(
@@ -830,7 +955,9 @@ pub(crate) const TABLE: ElementSteps = ElementSteps {
                 | ak::fly_string_raw!("bordercolor")
                 | ak::fly_string_raw!("cellpadding")
                 | ak::fly_string_raw!("cellspacing")
+                | ak::fly_string_raw!("frame")
                 | ak::fly_string_raw!("height")
+                | ak::fly_string_raw!("rules")
                 | ak::fly_string_raw!("valign")
                 | ak::fly_string_raw!("width")
         )
@@ -909,6 +1036,7 @@ fn table_presentational_hints(element: Element<'_>, hints: &mut PresentationalHi
             _ => {}
         }
     }
+    table_frame_and_rules_hints(element, hints);
 }
 
 /// The steps of thead, tbody and tfoot elements, and of tr elements, which map the same attributes.
@@ -952,6 +1080,16 @@ fn table_section_or_row_presentational_hints(element: Element<'_>, hints: &mut P
             }
             _ => {}
         }
+    }
+
+    // https://html.spec.whatwg.org/multipage/rendering.html#tables-2
+    let drawn_by = if element.node().class_id() == NodeClassId::HTMLTableRowElement {
+        TableRules::Rows
+    } else {
+        TableRules::Groups
+    };
+    if nearest_table(element.node()).and_then(table_rules) == Some(drawn_by) {
+        table_rules_line_hints(hints, BLOCK_BORDERS);
     }
 }
 
@@ -1003,17 +1141,10 @@ fn table_cell_presentational_hints(element: Element<'_>, hints: &mut Presentatio
         }
     }
 
-    // NB: The cellpadding and border attributes of the table a cell is in, its nearest table ancestor, map to hints on
-    //     the cell.
-    let mut ancestor = element.node().parent();
-    let table = loop {
-        let Some(node) = ancestor else {
-            return;
-        };
-        if node.class_id() == NodeClassId::HTMLTableElement {
-            break node.as_element().expect("a table is an element");
-        }
-        ancestor = node.parent();
+    // NB: The cellpadding, border and rules attributes of the table a cell is in, its nearest table ancestor, map to
+    //     hints on the cell.
+    let Some(table) = nearest_table(element.node()) else {
+        return;
     };
 
     // https://html.spec.whatwg.org/multipage/rendering.html#tables-2
@@ -1037,11 +1168,31 @@ fn table_cell_presentational_hints(element: Element<'_>, hints: &mut Presentatio
         }
     }
 
-    if attribute(table, ak::fly_string_raw!("border")).is_none_or(|border| parse_table_border(border.units()) == 0) {
+    // INTEROP: Like other browsers, a bordered table's cells inherit their border color, which the table's sections
+    //          and rows inherit from the table in turn.
+    let rules = table_rules(table);
+    let style = match rules {
+        Some(TableRules::Cols | TableRules::All) => keyword::SOLID,
+        // NB: The hinted style, none, is the initial one.
+        Some(TableRules::None | TableRules::Groups | TableRules::Rows) => {
+            for property in BORDER_WIDTHS {
+                hints.set(property, px_value(1.0));
+            }
+            return;
+        }
+        None if has_table_border(table) => keyword::INSET,
+        None => return,
+    };
+    if rules == Some(TableRules::Cols) {
+        table_rules_line_hints(hints, INLINE_BORDERS);
+        for (_, width_property) in BLOCK_BORDERS {
+            hints.set(width_property, px_value(1.0));
+        }
+        for property in BORDER_COLORS {
+            hints.set(property, keyword_value(keyword::INHERIT));
+        }
         return;
     }
-    // INTEROP: Like other browsers, a bordered table's cells inherit their border colour, which the table's sections
-    //          and rows inherit from the table in turn.
     let width = px_value(1.0);
     for (style_property, width_property, color_property) in [
         (
@@ -1065,7 +1216,7 @@ fn table_cell_presentational_hints(element: Element<'_>, hints: &mut Presentatio
             property_id::BORDER_BOTTOM_COLOR,
         ),
     ] {
-        hints.set(style_property, keyword_value(keyword::INSET));
+        hints.set(style_property, keyword_value(style));
         hints.set(width_property, width.clone());
         hints.set(color_property, keyword_value(keyword::INHERIT));
     }
