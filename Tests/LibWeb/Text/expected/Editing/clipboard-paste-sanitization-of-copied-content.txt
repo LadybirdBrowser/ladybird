@@ -1,0 +1,45 @@
+one option
+  text: "atexttextb"
+  active elements: 0
+  unsafe attributes: 0
+two options
+  text: "atexttexttextb"
+  active elements: 0
+  unsafe attributes: 0
+undo
+  text: "ab"
+  active elements: 0
+  unsafe attributes: 0
+redo
+  text: "atexttexttextb"
+  active elements: 0
+  unsafe attributes: 0
+option in an active element
+  text: "atexttextb"
+  active elements: 0
+  unsafe attributes: 0
+nested select
+  text: "atexttexttextb"
+  active elements: 0
+  unsafe attributes: 0
+SVG and MathML
+  text: "axb"
+  active elements: 0
+  unsafe attributes: 0
+table
+  text: "acellb"
+  active elements: 0
+  unsafe attributes: 0
+misplaced in a table
+  text: "atextcellb"
+  active elements: 0
+  unsafe attributes: 0
+in a table cell
+  text: "text"
+  active elements: 0
+  unsafe attributes: 0
+custom element
+  custom element saw: title
+  text: "atextb"
+  active elements: 0
+  unsafe attributes: 0
