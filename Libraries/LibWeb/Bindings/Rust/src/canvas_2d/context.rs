@@ -682,7 +682,9 @@ impl ContextState {
     }
 
     /// Sets the font of the current drawing state, unless the value is not a CSS font.
-    pub(crate) fn assign_font(&self, vm: &Vm, font: &Utf16String) {
+    ///
+    /// Returns whether the value is a font.
+    pub(crate) fn assign_font(&self, vm: &Vm, font: &Utf16String) -> bool {
         let font_selection = FontSelection::of(&self.drawing_state());
 
         // OPTIMIZATION: Text renderers often assign the font before every glyph, and alternate between a few fonts.
@@ -716,7 +718,7 @@ impl ContextState {
             }
         };
         let Some(parsed_value) = parsed_value else {
-            return;
+            return false;
         };
 
         // NB: A font is only as good as the font environment that chose it, and the text drawing styles it was
@@ -730,12 +732,12 @@ impl ContextState {
                 }
             } else if resolved_font_selection == font_selection {
                 self.drawing_state_mut(vm).font = Some(resolved_font);
-                return;
+                return true;
             }
         }
 
         let Some(resolved_font) = self.canvas.resolve_font(&parsed_value, font_selection) else {
-            return;
+            return false;
         };
         if resolved_font.is_context_independent
             && let Some(entry) = self.font_cache.borrow_mut().last_mut()
@@ -744,6 +746,7 @@ impl ContextState {
             entry.resolved_font = Some((font_selection, resolved_font.clone()));
         }
         self.drawing_state_mut(vm).font = Some(resolved_font);
+        true
     }
 
     /// Whether the direction of text is 'rtl', as step 7 of the text preparation algorithm determines it,
