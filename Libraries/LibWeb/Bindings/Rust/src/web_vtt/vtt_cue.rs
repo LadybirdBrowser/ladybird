@@ -19,16 +19,17 @@ use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::html::text_track_cue::TextTrackCue;
+use crate::web_vtt::settings::CueSettings;
 use crate::web_vtt::vtt_region::VTTRegion;
 
 /// The enumeration AutoKeyword of WebVTT/VTTCue.idl.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AutoKeyword {
     Auto,
 }
 
 /// The union LineAndPositionSetting of WebVTT/VTTCue.idl, whose members the bindings convert.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum LineAndPositionSetting {
     Double(f64),
     AutoKeyword(AutoKeyword),
@@ -43,7 +44,7 @@ pub(crate) enum DirectionSetting {
 }
 
 /// The enumeration LineAlignSetting of WebVTT/VTTCue.idl.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LineAlignSetting {
     Start,
     Center,
@@ -51,7 +52,7 @@ pub(crate) enum LineAlignSetting {
 }
 
 /// The enumeration PositionAlignSetting of WebVTT/VTTCue.idl.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PositionAlignSetting {
     LineLeft,
     Center,
@@ -60,7 +61,7 @@ pub(crate) enum PositionAlignSetting {
 }
 
 /// The enumeration AlignSetting of WebVTT/VTTCue.idl.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AlignSetting {
     Start,
     Center,
@@ -69,8 +70,9 @@ pub(crate) enum AlignSetting {
     Right,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum WritingDirection {
+/// https://w3c.github.io/webvtt/#webvtt-cue-writing-direction
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WritingDirection {
     // https://w3c.github.io/webvtt/#webvtt-cue-horizontal-writing-direction
     Horizontal,
 
@@ -197,6 +199,19 @@ impl VTTCue {
         text: Utf16String,
     ) -> WebIdlResult<Ref<VTTCue>> {
         Self::create(cx.vm(), start_time, end_time, text)
+    }
+
+    /// Gives a cue that the parser collected its settings, and the region that they name.
+    pub(crate) fn apply_settings(&self, settings: &CueSettings, region: Option<Ref<VTTRegion>>) {
+        self.region.set(region);
+        self.writing_direction.set(settings.writing_direction);
+        self.snap_to_lines.set(settings.snap_to_lines);
+        self.line.set(settings.line);
+        self.line_alignment.set(settings.line_alignment);
+        self.position.set(settings.position);
+        self.position_alignment.set(settings.position_alignment);
+        self.size.set(settings.size);
+        self.text_alignment.set(settings.text_alignment);
     }
 
     // https://w3c.github.io/webvtt/#dom-vttcue-region

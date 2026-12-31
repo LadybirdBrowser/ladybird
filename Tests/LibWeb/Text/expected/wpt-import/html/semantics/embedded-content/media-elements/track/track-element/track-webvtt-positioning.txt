@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Check cues from resources/positioning.vtt
+Pass	Check cues from resources/positioning-ltr.vtt
+Pass	Check cues from resources/positioning-bad.vtt

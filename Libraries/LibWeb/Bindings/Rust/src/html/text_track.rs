@@ -18,7 +18,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libfetch_rust::infrastructure::http::request::{InitiatorType, Mode};
-use libjs_rust::api::{GcRefCell, RecordedCell, Trace, Vm};
+use libjs_rust::api::{GcRefCell, MarkedVec, RecordedCell, Trace, Vm};
 use liburl_rust::{BasicParseOptions, basic_parse};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::{InterfaceObjectRef, TimeMarchesOnReason, TrackElementAttribute};
@@ -50,8 +50,9 @@ use crate::html::fetching::create_a_potential_cors_request;
 use crate::html::text_track_cue::AnyTextTrackCue;
 use crate::html::text_track_cue_list::TextTrackCueList;
 use crate::html::text_track_list::TextTrackList;
-use crate::web_vtt::parser::{ParsedCue, parse_webvtt_file};
+use crate::web_vtt::parser::{ParsedFile, parse_webvtt_file};
 use crate::web_vtt::vtt_cue::VTTCue;
+use crate::web_vtt::vtt_region::VTTRegion;
 
 // https://html.spec.whatwg.org/multipage/media.html#texttrackkind
 #[repr(u8)]
@@ -843,7 +844,7 @@ impl TextTrack {
         // queued on the networking task source in which the aforementioned problem is found must change the text track
         // readiness state to failed to load and fire an event named error at the track element.
         // FIXME: Support text track formats other than WebVTT, and parse the file incrementally as it is received.
-        let Some(cues) = parse_webvtt_file(body) else {
+        let Some(file) = parse_webvtt_file(body) else {
             self.track_failed_to_load(vm);
             return;
         };
@@ -854,7 +855,7 @@ impl TextTrack {
         let loaded = LoadedCues {
             track: self.this(),
             src_generation,
-            cues: std::rc::Rc::new(cues),
+            file: std::rc::Rc::new(file),
         };
         queue_an_element_task(
             vm,
@@ -867,13 +868,19 @@ impl TextTrack {
                     return;
                 }
                 if loaded.src_generation == track.src_generation.get() {
-                    for parsed_cue in loaded.cues.iter() {
+                    let regions = MarkedVec::with_capacity(vm, loaded.file.regions.len());
+                    for region in &loaded.file.regions {
+                        regions.push(allocate(vm, |_| VTTRegion::from_parsed(region)));
+                    }
+                    for parsed_cue in &loaded.file.cues {
                         let Ok(cue) =
                             VTTCue::create(vm, parsed_cue.start_time, parsed_cue.end_time, parsed_cue.text.clone())
                         else {
                             unreachable!("the parser makes cues whose end time is neither negative infinity nor NaN");
                         };
                         cue.set_identifier(parsed_cue.identifier.clone());
+                        let settings = &parsed_cue.settings;
+                        cue.apply_settings(settings, settings.region.and_then(|index| regions.get(index)));
                         track.add_cue_to_list(vm, AnyTextTrackCue::VTTCue(cue));
                     }
                 }
@@ -896,8 +903,8 @@ struct LoadedCues {
     track: Ref<TextTrack>,
     #[gc(untraced = "a number holds no cells")]
     src_generation: u64,
-    #[gc(untraced = "parsed cues hold no cells")]
-    cues: std::rc::Rc<Vec<ParsedCue>>,
+    #[gc(untraced = "parsed cues and regions hold no cells")]
+    file: std::rc::Rc<ParsedFile>,
 }
 
 /// A new TextTrack of the track element.

@@ -10,6 +10,8 @@ use ak::character_types::is_ascii_digit;
 use ak::{GenericLexer, Utf16String};
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
+use super::settings::{CueSettings, ParsedRegion, collect_webvtt_region_settings, parse_the_webvtt_cue_settings};
+
 const LINE_FEED: u16 = b'\n' as u16;
 const CARRIAGE_RETURN: u16 = b'\r' as u16;
 const REPLACEMENT_CHARACTER: u16 = 0xFFFD;
@@ -20,6 +22,19 @@ pub(crate) struct ParsedCue {
     pub(crate) start_time: f64,
     pub(crate) end_time: f64,
     pub(crate) text: Utf16String,
+    pub(crate) settings: CueSettings,
+}
+
+/// What the parser collected from a file.
+#[derive(Default)]
+pub(crate) struct ParsedFile {
+    pub(crate) cues: Vec<ParsedCue>,
+    pub(crate) regions: Vec<ParsedRegion>,
+}
+
+enum Block {
+    Cue(ParsedCue),
+    Region(ParsedRegion),
 }
 
 fn contains(haystack: &[u16], needle: &[u16]) -> bool {
@@ -149,7 +164,7 @@ pub(super) fn collect_a_webvtt_timestamp(lexer: &mut GenericLexer<'_, u16>) -> O
 }
 
 // https://w3c.github.io/webvtt/#collect-webvtt-cue-timings-and-settings
-fn collect_webvtt_cue_timings_and_settings(input: &[u16], cue: &mut ParsedCue) -> bool {
+fn collect_webvtt_cue_timings_and_settings(input: &[u16], regions: &[ParsedRegion], cue: &mut ParsedCue) -> bool {
     // 1. Let input be the string being parsed.
     // 2. Let position be a pointer into input, initially pointing at the start of the string.
     let mut lexer = GenericLexer::new(input);
@@ -190,8 +205,11 @@ fn collect_webvtt_cue_timings_and_settings(input: &[u16], cue: &mut ParsedCue) -
     };
     cue.end_time = end_time;
 
-    // FIXME: 11. Let remainder be the trailing substring of input starting at position.
-    // FIXME: 12. Parse the WebVTT cue settings from remainder using regions for cue.
+    // 11. Let remainder be the trailing substring of input starting at position.
+    let remainder = &input[lexer.tell()..];
+
+    // 12. Parse the WebVTT cue settings from remainder using regions for cue.
+    cue.settings = parse_the_webvtt_cue_settings(remainder, regions);
     true
 }
 
@@ -207,6 +225,7 @@ struct Parser<'a> {
     input: &'a [u16],
     lexer: GenericLexer<'a, u16>,
     seen_cue: bool,
+    regions: Vec<ParsedRegion>,
 }
 
 impl<'a> Parser<'a> {
@@ -215,6 +234,7 @@ impl<'a> Parser<'a> {
             input,
             lexer: GenericLexer::new(input),
             seen_cue: false,
+            regions: Vec::new(),
         }
     }
 
@@ -227,7 +247,7 @@ impl<'a> Parser<'a> {
     }
 
     // https://w3c.github.io/webvtt/#collect-a-webvtt-block
-    fn collect_a_webvtt_block(&mut self, in_header: bool) -> Option<ParsedCue> {
+    fn collect_a_webvtt_block(&mut self, in_header: bool) -> Option<Block> {
         // 1. Let input, position, seen cue and regions be the same variables as those of the same name in the algorithm
         //    that invoked these steps.
 
@@ -251,7 +271,9 @@ impl<'a> Parser<'a> {
         let mut cue: Option<ParsedCue> = None;
 
         // FIXME: 9. Let stylesheet be null.
-        // FIXME: 10. Let region be null.
+
+        // 10. Let region be null.
+        let mut region: Option<ParsedRegion> = None;
 
         let arrow = utf16("-->");
 
@@ -288,17 +310,17 @@ impl<'a> Parser<'a> {
 
                     // 3. Cue creation: Let cue be a new WebVTT cue and initialize it as follows:
                     //    Let cue's text track cue identifier be buffer.
-                    //    FIXME: Initialize the remaining cue fields once cue settings are supported.
                     let mut new_cue = ParsedCue {
                         identifier: Utf16String::from_utf16(&buffer),
                         start_time: 0.0,
                         end_time: 0.0,
                         text: Utf16String::from_utf8(""),
+                        settings: CueSettings::default(),
                     };
 
                     // 4. Collect WebVTT cue timings and settings from line using regions for cue. If that fails, let
                     //    cue be null. Otherwise, let buffer be the empty string and let seen cue be true.
-                    if collect_webvtt_cue_timings_and_settings(line, &mut new_cue) {
+                    if collect_webvtt_cue_timings_and_settings(line, &self.regions, &mut new_cue) {
                         cue = Some(new_cue);
                         buffer.clear();
                         self.seen_cue = true;
@@ -328,9 +350,13 @@ impl<'a> Parser<'a> {
                     //    CAPITAL LETTER R, U+0045 LATIN CAPITAL LETTER E, U+0047 LATIN CAPITAL LETTER G, U+0049 LATIN
                     //    CAPITAL LETTER I, U+004F LATIN CAPITAL LETTER O, U+004E LATIN CAPITAL LETTER N), and the
                     //    remaining characters in buffer (if any) are all ASCII whitespace, then run these substeps:
-                    if !self.seen_cue && (is_block_keyword(&buffer, "STYLE") || is_block_keyword(&buffer, "REGION")) {
-                        // FIXME: Create the CSS style sheet or WebVTT region.
+                    if !self.seen_cue && is_block_keyword(&buffer, "STYLE") {
+                        // FIXME: Create the CSS style sheet.
                         // Let buffer be the empty string.
+                        buffer.clear();
+                    } else if !self.seen_cue && is_block_keyword(&buffer, "REGION") {
+                        region = Some(ParsedRegion::default());
+                        // 8. Let buffer be the empty string.
                         buffer.clear();
                     }
                 }
@@ -356,21 +382,26 @@ impl<'a> Parser<'a> {
         // 12. If cue is not null, let the cue text of cue be buffer, and return cue.
         if let Some(mut cue) = cue {
             cue.text = Utf16String::from_utf16(&buffer);
-            return Some(cue);
+            return Some(Block::Cue(cue));
         }
 
         // FIXME: 13. Otherwise, if stylesheet is not null, then Parse a stylesheet from buffer. If it returned a list of
         //            rules, assign the list as stylesheet's CSS rules; otherwise, set stylesheet's CSS rules to an
         //            empty list. Finally, return stylesheet.
-        // FIXME: 14. Otherwise, if region is not null, then collect WebVTT region settings from buffer using region for
-        //            the results. Construct a WebVTT Region Object from region, and return it.
+
+        // 14. Otherwise, if region is not null, then collect WebVTT region settings from buffer using region for the
+        //     results. Construct a WebVTT Region Object from region, and return it.
+        if let Some(mut region) = region {
+            collect_webvtt_region_settings(&buffer, &mut region);
+            return Some(Block::Region(region));
+        }
 
         // 15. Otherwise, return null.
         None
     }
 
     // https://w3c.github.io/webvtt/#webvtt-parser-algorithm
-    fn parse(&mut self) -> Option<Vec<ParsedCue>> {
+    fn parse(mut self) -> Option<ParsedFile> {
         let mut output = Vec::new();
 
         // 2. Let position be a pointer into input, initially pointing at the start of the string.
@@ -401,7 +432,7 @@ impl<'a> Parser<'a> {
         // 8. If position is past the end of input, then abort these steps. The file was successfully processed, but it
         //    contains no useful data and so no WebVTT cues were added to output.
         if self.lexer.is_eof() {
-            return Some(output);
+            return Some(ParsedFile::default());
         }
 
         // 9. The character indicated by position is a U+000A LINE FEED (LF) character. Advance position to the next
@@ -411,7 +442,7 @@ impl<'a> Parser<'a> {
         // 10. If position is past the end of input, then abort these steps. The file was successfully processed, but it
         //     contains no useful data and so no WebVTT cues were added to output.
         if self.lexer.is_eof() {
-            return Some(output);
+            return Some(ParsedFile::default());
         }
 
         // 11. Header: If the character indicated by position is not a U+000A LINE FEED (LF) character, then collect a
@@ -425,20 +456,24 @@ impl<'a> Parser<'a> {
         // 12. Collect a sequence of code points that are U+000A LINE FEED (LF) characters.
         self.collect_a_sequence_of_line_feeds();
 
-        // FIXME: 13. Let regions be an empty text track list of regions.
+        // 13. Let regions be an empty text track list of regions.
 
         // 14. Block loop: While position doesn't point past the end of input:
         while !self.lexer.is_eof() {
             // 1. Collect a WebVTT block, and let block be the returned value.
             let block = self.collect_a_webvtt_block(false);
 
-            // 2. If block is a WebVTT cue, add block to the text track list of cues output.
-            if let Some(block) = block {
-                output.push(block);
-            }
+            match block {
+                // 2. If block is a WebVTT cue, add block to the text track list of cues output.
+                Some(Block::Cue(cue)) => output.push(cue),
 
-            // FIXME: 3. Otherwise, if block is a CSS style sheet, add block to stylesheets.
-            // FIXME: 4. Otherwise, if block is a WebVTT region object, add block to regions.
+                // FIXME: 3. Otherwise, if block is a CSS style sheet, add block to stylesheets.
+
+                // 4. Otherwise, if block is a WebVTT region object, add block to regions.
+                Some(Block::Region(region)) => self.regions.push(region),
+
+                None => {}
+            }
 
             // 5. Collect a sequence of code points that are U+000A LINE FEED (LF) characters.
             self.collect_a_sequence_of_line_feeds();
@@ -446,14 +481,17 @@ impl<'a> Parser<'a> {
 
         // 15. End: The file has ended. Abort these steps. The WebVTT parser has finished. The file was successfully
         //     processed.
-        Some(output)
+        Some(ParsedFile {
+            cues: output,
+            regions: self.regions,
+        })
     }
 }
 
 /// https://w3c.github.io/webvtt/#webvtt-parser
 ///
 /// Returns None if the file does not start with the WebVTT file signature.
-pub(crate) fn parse_webvtt_file(bytes: &[u8]) -> Option<Vec<ParsedCue>> {
+pub(crate) fn parse_webvtt_file(bytes: &[u8]) -> Option<ParsedFile> {
     // A WebVTT parser, given an input byte stream, a text track list of cues output, and a collection of CSS style
     // sheets stylesheets, must decode the byte stream using the UTF-8 decode algorithm, and then must parse the
     // resulting string according to the WebVTT parser algorithm below.
