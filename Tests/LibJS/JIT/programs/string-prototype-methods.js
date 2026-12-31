@@ -743,3 +743,33 @@ try {
 } finally {
     String.prototype.charCodeAt = savedCodeUnitMethod;
 }
+
+function firstAndRest(string) {
+    const [first, , ...rest] = string;
+    return [first, rest.join("|")];
+}
+function firstThenClose(string, action) {
+    for (const first of string) {
+        action(first);
+        break;
+    }
+}
+const iteratorPrototype = Object.getPrototypeOf(""[Symbol.iterator]());
+const doNothing = () => {};
+for (let i = 0; i < 512; ++i) {
+    const [first, rest] = firstAndRest(i & 1 ? "x😃yz" : "x\udfffyz");
+    if (first !== "x" || rest !== "y|z") throw new Error("string iterator destructuring");
+    firstThenClose("abc", doNothing);
+}
+let closedIterator;
+try {
+    firstThenClose("😃xy", () => {
+        iteratorPrototype.return = function () {
+            closedIterator = this;
+            return {};
+        };
+    });
+} finally {
+    delete iteratorPrototype.return;
+}
+if (closedIterator.next().value !== "x" || closedIterator.next().value !== "y") throw new Error("iterator close index");

@@ -6266,6 +6266,12 @@ asm_handler_IteratorClose:
     shr r11, 48
     cmp r11w, 32762
     jne .Lasm_IteratorClose.ssa_block_3
+    movzx eax, BYTE PTR [r14 + r13 + 2]
+    mov rax, QWORD PTR [rbx + rax * 8]
+    mov r11, rax
+    shr r11, 48
+    cmp r11w, 65529
+    jne .Lasm_IteratorClose.ssa_block_1
     mov rax, QWORD PTR [rbp - 48]
     mov rax, QWORD PTR [rax + 208]
     mov rax, QWORD PTR [rax + 72]

@@ -4218,9 +4218,9 @@ handler IteratorClose(
     # An iterator without a return method closes without doing anything. After a close for an exception, the next
     # instruction throws it.
 
-    # In fast array mode, the iterator register holds a number. A watchpoint set of the realm tells if array
-    # iterators have a return method.
+    # In indexed mode the next register holds the iterable. Only the array case can use this watchpoint.
     if extract_tag(load(iterator_object)) == INT32_TAG {
+        guard load(iterator_next) is Value<Object> else slow;
         let watchpoint_vm = current_vm();
         let return_watchpoint_set = watchpoint_vm.current_realm.array_iterator_return_watchpoint_set;
         guard return_watchpoint_set != 0 else slow;

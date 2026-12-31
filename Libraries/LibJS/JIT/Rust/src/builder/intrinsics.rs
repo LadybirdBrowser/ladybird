@@ -959,7 +959,7 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// Reuse a Latin-1 string from the VM table or look up a wider character
     /// without repeating the indexed read in the slow path.
-    fn character_string(&mut self, slow_paths: &mut SlowPaths<'a>, code_unit: NodeId) -> NodeId {
+    pub(super) fn character_string(&mut self, slow_paths: &mut SlowPaths<'a>, code_unit: NodeId) -> NodeId {
         let limit = self.int32_constant(0x100);
         let latin1 = BranchCondition::Int32(Comparison::LessThan);
         let inputs = &[code_unit, limit];
