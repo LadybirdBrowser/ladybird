@@ -79,7 +79,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
@@ -562,10 +561,6 @@ GC::Ptr<Document> Node::owner_document() const
     return static_cast<Document*>(const_cast<Node*>(RustFFI::rust_dom_owner_document(this)));
 }
 
-// This function tells us whether a node is interesting enough to show up
-// in the DOM inspector. This hides two things:
-// - Non-rendered whitespace
-// - Rendered whitespace between block-level elements
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-n-script
 bool Node::is_scripting_enabled() const
 {

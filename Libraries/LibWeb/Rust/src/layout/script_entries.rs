@@ -27,7 +27,7 @@ use crate::painting::host::FfiCaretPaintKind;
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintSource};
 use crate::painting::space::{PageRect, PlacedContext};
 use crate::painting::text_fragment::{CaretMatch, caret_match, for_each_unelided_fragment_of_nodes};
-use crate::painting::viewport_mapping::{FfiViewportMapping, ResolvedViewportMapping, ViewportMapping, ViewportSpace};
+use crate::painting::viewport_mapping::{ResolvedViewportMapping, ViewportMapping, ViewportSpace};
 use crate::render_state::{DocumentHost, ScriptForcedRead};
 use crate::stage::MainThread;
 use core::cmp::Ordering;
@@ -43,19 +43,6 @@ const SCRIPT_ENTRY: ScriptEntry = ScriptEntry { _private: () };
 /// forced read. Every entry here is called with a live document host, on its document's thread.
 fn read_rows<R>(host: &DocumentHost, read: impl FnOnce(&PaintSource<'_>) -> R) -> R {
     host.read_rows(ScriptForcedRead::at_script_entry(&SCRIPT_ENTRY), false, read)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_bounding_client_rect(
-    host: &DocumentHost,
-    layout_node: NodeSlotId,
-    viewport_mapping: FfiViewportMapping<'_>,
-    out: &mut FfiCssPixelRect,
-) {
-    let viewport_mapping = viewport_mapping.resolve();
-    *out = read_rows(host, |arena| {
-        crate::painting::client_rects::bounding_client_rect(arena, layout_node, &viewport_mapping.mapping()).into()
-    });
 }
 
 /// The part of a text node that a range selects, see [`text_range_rects`].
@@ -354,39 +341,6 @@ pub(crate) fn page_padding_box_rect(host: &DocumentHost, slot: NodeSlotId) -> Pa
         }
         crate::painting::paintable_geometry::page_first_fragment_padding_box_rect(rows, slot)
     })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_paintable_absolute_border_box_rect(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    out: &mut FfiCssPixelRect,
-) {
-    *out = read_rows(host, |arena| {
-        let paintable_rows = arena;
-        if !paintable_rows.paintable_row_is_populated(slot) {
-            return FfiCssPixelRect::default();
-        }
-        crate::painting::paintable_geometry::page_first_fragment_border_box_rect(paintable_rows, slot)
-            .on_page()
-            .into()
-    });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_paintable_border_box_rect_of_fragments(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    out: &mut FfiCssPixelRect,
-) {
-    *out = read_rows(host, |arena| {
-        if !arena.paintable_row_is_populated(slot) {
-            return FfiCssPixelRect::default();
-        }
-        crate::painting::client_rects::border_box_rect_of_fragments(arena, slot)
-            .on_page()
-            .into()
-    });
 }
 
 pub(crate) fn paintable_box_fragment_count(host: &DocumentHost, slot: NodeSlotId) -> usize {

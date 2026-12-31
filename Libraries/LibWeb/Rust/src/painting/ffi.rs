@@ -92,8 +92,7 @@ pub(crate) fn render_state_row_has_stacking_context(host: &DocumentHost, slot: N
 }
 
 /// Whether the row in `slot` is populated, which the host answers without asking where it knows.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_has_paintable_row(host: &DocumentHost, slot: NodeSlotId) -> bool {
+pub(crate) fn render_state_has_paintable_row(host: &DocumentHost, slot: NodeSlotId) -> bool {
     if let Some(populated) = host.known_paintable_row_is_populated(slot) {
         return populated;
     }
@@ -143,8 +142,7 @@ pub(crate) fn reset_paint_state(host: &DocumentHost) {
     host.host_tables().recording_traces.borrow_mut().clear();
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_paintable_scrollable_overflow(
+pub(crate) fn render_state_paintable_scrollable_overflow(
     host: &DocumentHost,
     slot: NodeSlotId,
     out: &mut FfiOptionalOverflowData,

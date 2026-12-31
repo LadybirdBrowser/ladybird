@@ -13,7 +13,6 @@
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
-#include <LibWeb/Painting/BoxViews.h>
 #include <LibWebCommon/HTML/CORSSettingAttribute.h>
 
 namespace Web::HTML {

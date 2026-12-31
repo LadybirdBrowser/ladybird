@@ -47,7 +47,7 @@
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/MediaCapture/ScreenCaptureStream.h>
 #include <LibWeb/MediaClient/Client.h>
-#include <LibWeb/Painting/BoxViews.h>
+#include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/WebAudio/AudioServerConnection.h>

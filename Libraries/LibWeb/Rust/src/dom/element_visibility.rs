@@ -653,9 +653,7 @@ pub extern "C" fn rust_dom_determine_content_visibility(
 /// Has the next layout of `document`, whose layout is up to date, lay out the contents of every element with
 /// content-visibility: auto, for a screenshot of more than the viewport, or for an SVG image. The next rendering update of
 /// a document that has any determines which are relevant to the user again.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_show_contents_of_auto_content_visibility(document: EntryNode<'_>) {
-    let (main_thread, document) = document.enter();
+pub(super) fn show_contents_of_auto_content_visibility(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let Some(host) = document.document_core().style_engine_host() else {
         return;
     };
@@ -666,13 +664,20 @@ pub extern "C" fn rust_dom_show_contents_of_auto_content_visibility(document: En
     let read = host.begun_read_of_script_call(forced_read());
     let relevance = boxes
         .into_iter()
-        .filter_map(|slot| dom_node_of_row(&main_thread, document, &host.fresh_rows(read), slot)?.style_node_id())
+        .filter_map(|slot| dom_node_of_row(main_thread, document, &host.fresh_rows(read), slot)?.style_node_id())
         .map(|style_node| (style_node, true))
         .collect();
     crate::layout::layout_changes::set_elements_relevant_to_the_user(host, relevance);
     if !document.document_core().is_decoded_svg() {
         request_rendering_update(document);
     }
+}
+
+/// See [`show_contents_of_auto_content_visibility`], for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_show_contents_of_auto_content_visibility(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    show_contents_of_auto_content_visibility(&mut main_thread, document);
 }
 
 /// Whether a contentvisibilityautostatechange event was fired at the element, of its CONTENT_VISIBILITY_AUTO_* flags.

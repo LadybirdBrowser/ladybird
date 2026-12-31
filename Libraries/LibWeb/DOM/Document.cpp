@@ -125,7 +125,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
@@ -2359,7 +2358,7 @@ Layout::Node const* Document::prepare_to_record_element(Layout::BegunRead const&
         return nullptr;
 
     auto const* layout_node = element.layout_node(read);
-    if (!layout_node || !Painting::has_committed_box(*layout_node))
+    if (!layout_node || !element.is_rendered())
         return nullptr;
 
     update_highlight_states_if_needed(read);

@@ -55,7 +55,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
@@ -381,14 +380,6 @@ void Page::queue_screenshot_task(Compositing::ScreenshotRequestId request_id, Op
 // The Browser hears from the compositor whether the screenshot was taken.
 static void ignore_screenshot_result(Compositor::ScreenshotResult) { }
 
-// NB: What is outside the viewport may have skipped its contents, which the screenshot shows.
-static void update_layout_for_screenshot_beyond_viewport(DOM::Document& document)
-{
-    document.update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
-    DOM::RustFFI::rust_dom_show_contents_of_auto_content_visibility(&document);
-    document.update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
-}
-
 void Page::process_screenshot_requests()
 {
     // Screenshots are of the tab as the view displays it.
@@ -407,35 +398,21 @@ void Page::process_screenshot_requests()
     while (!m_screenshot_tasks.is_empty()) {
         auto task = m_screenshot_tasks.dequeue();
         if (task.node_id.has_value()) {
-            auto const* layout_node = [&]() -> Layout::Node const* {
-                auto* dom_node = DOM::Node::from_unique_id(*task.node_id);
-                if (!dom_node)
-                    return nullptr;
-                // The screenshot reads the node's box as the page's own read of its document's render state.
-                Layout::ForcedReadScope read { dom_node->document() };
-                update_layout_for_screenshot_beyond_viewport(dom_node->document());
-                return dom_node->layout_node(read);
-            }();
-            if (!layout_node || !Painting::has_committed_box(*layout_node)) {
+            auto* node = DOM::Node::from_unique_id(*task.node_id);
+            CSSPixelRect border_box;
+            CSSPixelRect client_rect;
+            if (!node || !DOM::RustFFI::rust_dom_node_rects_for_screenshot(node, &border_box, &client_rect)) {
                 cancel_screenshot(task.request_id);
                 continue;
             }
-            CSSPixelRect border_box_rect_of_fragments;
-            Layout::RustFFI::layout_script_paintable_border_box_rect_of_fragments(layout_node->document_host(), Layout::Node::slot_id(layout_node), &border_box_rect_of_fragments);
-            auto rect = enclosing_device_rect(border_box_rect_of_fragments);
-            // The box's client rect is where it shows in the viewport, past every scroll that moves it (or none, for a
-            // fixed box).
-            auto client_rect = Painting::bounding_client_rect(*layout_node, Painting::viewport_mapping(layout_node->document()));
+            auto rect = enclosing_device_rect(border_box);
             auto origin = enclosing_device_rect(client_rect).location().to_type<int>();
             HTML::PaintConfig paint_config { .canvas_fill_rect = rect.to_type<int>() };
             navigable->render_screenshot(task.request_id, screenshot_size(rect), paint_config, ignore_screenshot_result, origin);
         } else {
-            Layout::ForcedReadScope read { *navigable->active_document() };
-            update_layout_for_screenshot_beyond_viewport(*navigable->active_document());
-            auto const* layout_node = navigable->active_document()->layout_node(read);
-            VERIFY(layout_node && Painting::has_committed_box(*layout_node));
-            auto scrollable_overflow_rect = Painting::scrollable_overflow_rect(*layout_node);
-            auto rect = enclosing_device_rect(scrollable_overflow_rect.value());
+            CSSPixelRect document_rect;
+            DOM::RustFFI::rust_dom_document_rect_for_screenshot(navigable->active_document().ptr(), &document_rect);
+            auto rect = enclosing_device_rect(document_rect);
             auto origin = task.origin == ScreenshotOrigin::Viewport ? Gfx::IntPoint {} : screenshot_origin(rect);
             HTML::PaintConfig paint_config { .paint_overlay = true, .canvas_fill_rect = rect.to_type<int>() };
             navigable->render_screenshot(task.request_id, screenshot_size(rect), paint_config, ignore_screenshot_result, origin);
