@@ -29,11 +29,13 @@ use crate::layout::svg_formatting_context::{
     SVG_LENGTH_KIND_PERCENTAGE, SvgAttributeFacts,
 };
 use crate::stage::{MainThread, OnMainThread};
-use crate::svg::attribute_parser::parse_view_specification;
+use crate::svg::attribute_parser::{
+    SpatialFragment, ViewSpecification, parse_spatial_fragment, parse_view_specification,
+};
 use crate::svg::geometry::republish_attribute_facts;
 use crate::svg::svg_element::shared_presentation_attribute_value;
 use crate::svg::use_element::{decode_fragment_identifier, ensure_svg_svg_state, svg_svg_state};
-use crate::svg::view_box::view_box_attribute;
+use crate::svg::view_box::{specified_preserve_aspect_ratio, view_box_attribute, view_box_from};
 use ak::Utf16StringUnits;
 use core::cell::Cell;
 
@@ -42,8 +44,8 @@ use core::cell::Cell;
 pub(crate) struct ActiveSvgView {
     /// The view element of the active SVG view, if a view element gives it.
     pub(crate) view_element: NodeMember,
-    /// The view box of the active SVG view, if a view specification gives it.
-    view_specification_view_box: Cell<Option<FfiSvgViewBox>>,
+    /// What the fragment of the document's URL sets of the active SVG view without a view element.
+    view_specification: Cell<ViewSpecification>,
     /// The fallback view box, as the width and height attributes resolved when they last changed.
     fallback_view_box_for_svg_as_image: Cell<Option<FfiSvgViewBox>>,
     /// The x and y coordinates of the current translate point object.
@@ -55,7 +57,7 @@ impl Default for ActiveSvgView {
     fn default() -> Self {
         Self {
             view_element: NodeMember::null(),
-            view_specification_view_box: Cell::new(None),
+            view_specification: Cell::default(),
             fallback_view_box_for_svg_as_image: Cell::new(None),
             current_translate: Cell::new((0.0, 0.0)),
             current_scale: Cell::new(1.0),
@@ -85,15 +87,82 @@ fn length_attribute(element: Element<'_>, name: usize, property: u16) -> Option<
     (length.kind == SVG_LENGTH_KIND_LENGTH).then_some((length.value, length.unit))
 }
 
+/// Whether the view element `view` gives the active SVG view of `svg`.
+pub(crate) fn is_active_view_of(view: NodeRef, svg: NodeRef) -> bool {
+    // SAFETY: The member is a field of the rare data of a live node, which keeps the node it names alive.
+    svg_svg_state(svg).and_then(|state| unsafe { NodeRef::from_member(&state.view_element) }) == Some(view)
+}
+
+/// The view specification of the active SVG view of `svg`. Only a document element has one, not an svg element that was
+/// one and has moved.
+fn active_view_specification(svg: NodeRef) -> ViewSpecification {
+    svg_svg_state(svg)
+        .filter(|_| svg.parent().is_some_and(NodeRef::is_document))
+        .map_or_else(ViewSpecification::default, |view| view.view_specification.get())
+}
+
 /// The view box of the active SVG view of `svg`, which a view element or a view specification gives.
 fn active_view_box_of_svg_view(main_thread: &MainThread<'_>, svg: NodeRef) -> Option<FfiSvgViewBox> {
     let view = svg_svg_state(svg)?;
-    if let Some(view_box) = view.view_specification_view_box.get() {
-        return Some(view_box);
+    if let Some(view_box) = active_view_specification(svg).view_box {
+        return Some(view_box_from(view_box));
     }
     // SAFETY: The member is a field of the rare data of a live node, which keeps the node it names alive.
     let view_element = unsafe { NodeRef::from_member(&view.view_element) }?;
     view_box_attribute(as_element(main_thread, view_element))
+}
+
+/// The alignment and meet-or-slice value of the active SVG view of `svg`, if it sets them.
+fn preserve_aspect_ratio_of_svg_view(main_thread: &MainThread<'_>, svg: NodeRef) -> Option<(u8, u8)> {
+    let view = svg_svg_state(svg)?;
+    // SAFETY: The member is a field of the rare data of a live node, which keeps the node it names alive.
+    if let Some(view_element) = unsafe { NodeRef::from_member(&view.view_element) } {
+        return specified_preserve_aspect_ratio(as_element(main_thread, view_element));
+    }
+    active_view_specification(svg).preserve_aspect_ratio
+}
+
+/// The view box that shows the area of the image that `fragment` selects, unless it lies outside of the image.
+/// https://www.w3.org/TR/media-frags/#error-media-spatial
+fn view_box_of_spatial_fragment(
+    main_thread: &mut MainThread<'_>,
+    svg: NodeRef,
+    fragment: SpatialFragment,
+) -> Option<[f64; 4]> {
+    let element = as_element(main_thread, svg);
+    let width = length_attribute(element, ak::fly_string_raw!("width"), property_id::WIDTH);
+    let height = length_attribute(element, ak::fly_string_raw!("height"), property_id::HEIGHT);
+    let ratio = view_box_attribute(element)
+        .filter(|view_box| view_box.width > 0.0 && view_box.height > 0.0)
+        .map(|view_box| view_box.width / view_box.height);
+    let own_width = width.and_then(|width| document_length_to_px(main_thread, svg.document(), width));
+    let own_height = height.and_then(|height| document_length_to_px(main_thread, svg.document(), height));
+    let size = match (own_width, own_height, ratio) {
+        (Some(width), Some(height), _) => Some((width, height)),
+        (Some(width), None, Some(ratio)) => Some((width, width / ratio)),
+        (None, Some(height), Some(ratio)) => Some((height * ratio, height)),
+        _ => None,
+    };
+    let [x, y, width, height] = fragment.area;
+    if fragment.is_percentage {
+        // https://drafts.csswg.org/css-images-3/#default-sizing
+        // NB: An image without a size of its own has the default object size, or the largest one with its aspect ratio
+        //     that fits into that. One that only has a width or a height takes the other one from the default object
+        //     size.
+        let (image_width, image_height) = size.unwrap_or_else(|| match ratio {
+            Some(ratio) if ratio > 2.0 => (300.0, 300.0 / ratio),
+            Some(ratio) => (150.0 * ratio, 150.0),
+            None => (own_width.unwrap_or(300.0), own_height.unwrap_or(150.0)),
+        });
+        let (x_scale, y_scale) = (image_width / 100.0, image_height / 100.0);
+        return Some([x * x_scale, y * y_scale, width * x_scale, height * y_scale]);
+    }
+    // NB: An axis in which the image has no size of its own has no bounds.
+    let (image_width, image_height) =
+        size.map_or((own_width, own_height), |(width, height)| (Some(width), Some(height)));
+    let bound = |size: Option<f64>| size.filter(|size| *size > 0.0).unwrap_or(f64::INFINITY);
+    let (image_width, image_height) = (bound(image_width), bound(image_height));
+    (x < image_width && y < image_height).then(|| [x, y, width.min(image_width - x), height.min(image_height - y)])
 }
 
 /// The length that `length` resolves to in pixels where nothing but the document gives it a context.
@@ -130,6 +199,14 @@ pub(crate) fn attribute_change_steps(
     let local_name = name.local_name().units();
     if local_name.eq_ignore_ascii_case("width") || local_name.eq_ignore_ascii_case("height") {
         update_fallback_view_box_for_svg_as_image(main_thread, svg);
+    }
+    // NB: The area that a media fragment selects depends on the size of the image.
+    if matches!(
+        name.local_name().raw_identity(),
+        ak::fly_string_raw!("width") | ak::fly_string_raw!("height") | ak::fly_string_raw!("viewBox")
+    ) && svg.parent().is_some_and(NodeRef::is_document)
+    {
+        update_active_view(main_thread, svg);
     }
 }
 
@@ -219,6 +296,10 @@ pub(crate) fn write_viewport_facts(main_thread: &MainThread<'_>, element: NodeRe
         facts.rarer_mut().has_view_box_aspect_ratio = true;
         facts.rarer_mut().view_box_aspect_ratio_numerator = numerator;
         facts.rarer_mut().view_box_aspect_ratio_denominator = denominator;
+    }
+    if let Some((align, meet_or_slice)) = preserve_aspect_ratio_of_svg_view(main_thread, element) {
+        facts.preserve_aspect_ratio_align = align;
+        facts.preserve_aspect_ratio_meet_or_slice = meet_or_slice;
     }
     if let Some(active_view_box) = active_view_box(main_thread, element) {
         facts.rarer_mut().has_active_view_box = true;
@@ -310,21 +391,21 @@ fn set_active_view(
     main_thread: &mut MainThread<'_>,
     svg: NodeRef,
     view_element: Option<NodeRef>,
-    view_specification_view_box: Option<FfiSvgViewBox>,
+    view_specification: ViewSpecification,
 ) {
-    let (current_view_element, current_view_box) = svg_svg_state(svg).map_or((None, None), |view| {
+    let (current_view_element, current_view_specification) = svg_svg_state(svg).map_or_else(Default::default, |view| {
         // SAFETY: The member is a field of the rare data of a live node, which keeps the node it names alive.
         (
             unsafe { NodeRef::from_member(&view.view_element) },
-            view.view_specification_view_box.get(),
+            view.view_specification.get(),
         )
     });
-    if current_view_element == view_element && current_view_box == view_specification_view_box {
+    if current_view_element == view_element && current_view_specification == view_specification {
         return;
     }
     let view = ensure_svg_svg_state(main_thread, svg);
     view.view_element.set(view_element.map(NodeRef::pointer));
-    view.view_specification_view_box.set(view_specification_view_box);
+    view.view_specification.set(view_specification);
     republish_attribute_facts(main_thread, svg);
 }
 
@@ -335,28 +416,45 @@ pub(crate) fn children_changed_steps(
     _: Option<NodeRef>,
     _: Option<NodeRef>,
 ) {
-    // FIXME: Add support for the other types of SVG fragment identifier, and for the preserveAspectRatio, transform
-    //        and zoomAndPan of a view specification.
+    update_active_view(main_thread, svg);
+}
+
+/// Makes the view that the fragment of the document's URL gives the active SVG view of `svg`.
+fn update_active_view(main_thread: &mut MainThread<'_>, svg: NodeRef) {
+    // FIXME: Add support for the transform and zoomAndPan of a view specification.
     //        See: https://svgwg.org/svg2-draft/linking.html#LinksIntoSVG
     let url = svg.document().document_core().url.get();
     let Some(fragment) = url.fragment() else {
+        set_active_view(main_thread, svg, None, ViewSpecification::default());
         return;
     };
-    let fragment = decode_fragment_identifier(fragment);
-    if let Some(view_box) = parse_view_specification(&fragment) {
-        let view_box = view_box.map(|[min_x, min_y, width, height]| FfiSvgViewBox {
-            min_x,
-            min_y,
-            width,
-            height,
-        });
-        set_active_view(main_thread, svg, None, view_box);
+    // NB: Only a view element can set the view of an svg element inside of another.
+    let is_document_element = svg.parent().is_some_and(NodeRef::is_document);
+    let decoded_fragment = decode_fragment_identifier(fragment);
+    if is_document_element
+        && let Some(spatial_fragment) = parse_spatial_fragment(fragment)
+        && !decoded_fragment
+            .iter()
+            .copied()
+            .take(8)
+            .eq(b"svgView(".iter().copied().map(u16::from))
+        && let Some(view_box) = view_box_of_spatial_fragment(main_thread, svg, spatial_fragment)
+    {
+        let view_specification = ViewSpecification {
+            view_box: Some(view_box),
+            preserve_aspect_ratio: None,
+        };
+        set_active_view(main_thread, svg, None, view_specification);
         return;
     }
-    let referenced_element = get_an_element_by_id(svg, Utf16StringUnits::Utf16(&fragment));
+    if is_document_element && let Some(view_specification) = parse_view_specification(&decoded_fragment) {
+        set_active_view(main_thread, svg, None, view_specification);
+        return;
+    }
+    let referenced_element = get_an_element_by_id(svg, Utf16StringUnits::Utf16(&decoded_fragment));
     if let Some(view_element) = referenced_element.filter(|node| node.class_id() == NodeClassId::SVGViewElement) {
-        set_active_view(main_thread, svg, Some(view_element), None);
+        set_active_view(main_thread, svg, Some(view_element), ViewSpecification::default());
         return;
     }
-    set_active_view(main_thread, svg, None, None);
+    set_active_view(main_thread, svg, None, ViewSpecification::default());
 }
