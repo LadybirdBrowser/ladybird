@@ -1,0 +1,54 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    function startWrite(name, representations) {
+        internals.dispatchUserActivatedEvent(document.body, new Event("mousedown"));
+        return navigator.clipboard.write([new ClipboardItem(representations)]).then(
+            () => println(`${name} write() resolved`),
+            error => println(`${name} write() rejected with ${error.name}: ${error.message}`)
+        );
+    }
+
+    // The task of writeText() is queued after those of the writes before it.
+    function previousWritesStarted() {
+        return navigator.clipboard.writeText("");
+    }
+
+    async function printClipboard() {
+        const [item] = await readClipboardFromPaste(document.body, clipboard => clipboard.read());
+        for (const type of item.types) {
+            println(`${type}: ${await (await item.getType(type)).text()}`);
+        }
+    }
+
+    promiseTest(async () => {
+        const plain = Promise.withResolvers();
+        const html = Promise.withResolvers();
+        const first = startWrite("First", { "text/plain": plain.promise, "text/html": html.promise });
+        await previousWritesStarted();
+
+        const pending = Promise.withResolvers();
+        const second = startWrite("Second", { "text/plain": pending.promise });
+        await previousWritesStarted();
+
+        // The first write finishes while the second one still waits, and keeps the order of its representations.
+        html.resolve("<b>first</b>");
+        plain.resolve("first");
+        await first;
+        await printClipboard();
+
+        pending.resolve("second");
+        await second;
+        await printClipboard();
+
+        // A rejected representation fails the write, whatever becomes of the others.
+        const late = Promise.withResolvers();
+        await startWrite("Third", {
+            "text/plain": late.promise,
+            "text/html": Promise.reject(new Error("no data")),
+        });
+        late.resolve("third");
+        await timeout(0);
+        await printClipboard();
+    });
+</script>

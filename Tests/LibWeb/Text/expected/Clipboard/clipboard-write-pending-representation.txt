@@ -1,0 +1,7 @@
+First write() resolved
+text/plain: first
+text/html: <b>first</b>
+Second write() resolved
+text/plain: second
+Third write() rejected with NotAllowedError: Writing to the clipboard failed: [object Error]
+text/plain: second
