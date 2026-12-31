@@ -20,6 +20,7 @@ use crate::host::WebContentClientId;
 thread_local! {
     static CALLS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static NEXT_NAME: Cell<u32> = const { Cell::new(1) };
+    static SCRATCH_CANNOT_GROW: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn record(call: String) {
@@ -34,9 +35,18 @@ pub fn next_name() -> u32 {
     NEXT_NAME.replace(NEXT_NAME.get() + 1)
 }
 
+pub fn scratch_cannot_grow() -> bool {
+    SCRATCH_CANNOT_GROW.get()
+}
+
+pub fn set_scratch_cannot_grow(cannot_grow: bool) {
+    SCRATCH_CANNOT_GROW.set(cannot_grow);
+}
+
 pub fn reset() {
     take_calls();
     NEXT_NAME.set(1);
+    SCRATCH_CANNOT_GROW.set(false);
 }
 
 pub struct TestMemory {
