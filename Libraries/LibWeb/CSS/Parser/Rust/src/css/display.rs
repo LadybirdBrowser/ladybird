@@ -34,7 +34,7 @@ const DISPLAY_OUTSIDE_INLINE: u8 = display_outside::INLINE;
 
 /// A CSS `display` value. The fields that its `tag` does not use are zero, so equality is field-wise.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FfiDisplay {
     /// One of the `DISPLAY_TAG` constants.
     pub tag: u8,

@@ -35,6 +35,7 @@ use crate::css::style::engine_calls::{
     may_have_styles_decided_by_size_containers, with_engine,
 };
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
+use crate::css::style::style_computer::intern_document_style;
 use crate::css::style::style_update::update_style;
 use crate::css::style::transaction;
 use crate::css::style::tree::StyleNodeID;
@@ -185,11 +186,8 @@ fn committed_layout_answers_read(
 }
 
 // NB: Each of these may run the layout update of another document, so the loop holds no arena borrow across a call.
-#[expect(improper_ctypes, reason = "C++ holds the read opaque, by pointer")]
 unsafe extern "C" {
     fn web_dom_document_layout_update_host_facts(document: RawNodeRef) -> FfiLayoutUpdateHostFacts;
-    /// The style of the document, interned as a record.
-    fn web_dom_document_intern_style(document: RawNodeRef, read: &BegunRead) -> u64;
 }
 
 /// What the loop needs to know of the navigable and the page of the document at one point in time.
@@ -257,7 +255,7 @@ impl DocumentFacts {
 /// Readies the document of `host` for a layout tree build, and answers its style, interned as a record, where the build
 /// may build the viewport.
 fn prepare_layout_tree_build(
-    _: &MainThread,
+    main_thread: &mut MainThread,
     host: &DocumentHost,
     read: &BegunRead,
     may_create_viewport: bool,
@@ -265,18 +263,15 @@ fn prepare_layout_tree_build(
     let document = document_of(host);
     // The viewport's style is the document's, which the style computer makes rather than publishes, so a build that may
     // build the viewport is handed it before it starts.
-    let record = if may_create_viewport {
-        // SAFETY: The document is live.
-        unsafe { web_dom_document_intern_style(document, read) }
-    } else {
-        0
-    };
+    let record = may_create_viewport
+        .then(|| intern_document_style(main_thread, host, read, document))
+        .flatten();
     // The viewport's row holds what the navigable has scrolled the viewport to, which the navigable publishes as it
     // scrolls. A new document has not heard from it yet.
     if node_navigable(document).is_some() {
         render_state_set_viewport_scroll_offset(host, viewport_scroll_offset(document).into());
     }
-    (record != 0).then_some(record)
+    record
 }
 
 /// Refreshes every structure derived from committed layout results, shared by the partial and full layout paths so
@@ -1157,7 +1152,7 @@ enum NextRound {
 /// tree build where the tree needs one, handed the document's style where `with_document_style` says. Only a build that
 /// builds the viewport needs it, which the round finds out itself.
 fn next_round(
-    main_thread: &MainThread,
+    main_thread: &mut MainThread,
     document_host: &DocumentHost,
     read: &BegunRead,
     facts: DocumentFacts,

@@ -803,12 +803,6 @@ StringView Document::serialized_url() const
     return { serialization.data, serialization.length };
 }
 
-StringView Document::serialized_base_url() const
-{
-    auto serialization = RustFFI::rust_dom_document_base_url(this).serialization;
-    return { serialization.data, serialization.length };
-}
-
 Optional<URL::URL> Document::encoding_parse_url(Utf16View url) const
 {
     URL::URL result;

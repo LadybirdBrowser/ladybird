@@ -19,13 +19,14 @@ use super::computed_style_read::{display_is_none, has_animated_overlay, is_in_di
 use super::custom_property_environments::environment_identity;
 use super::document_style::{
     is_in_style_stabilization_epoch, is_in_style_stabilization_feedback_epoch,
-    note_animated_custom_properties_moved_in_stabilization_epoch, transition_generation,
+    note_animated_custom_properties_moved_in_stabilization_epoch, supported_color_scheme_codes, transition_generation,
 };
 use super::engine_calls::{
     EngineWrite, answer_element_record_demand, answer_pseudo_element_record_demand,
     element_custom_property_environments, queue, with_engine,
 };
 use super::fast_hash::FastMap;
+use super::font_computer::font_computer_hooks;
 use super::index::StyleAtomID;
 use super::input_types::{STYLE_REACTION_PUBLISHED_STYLE, STYLE_REACTION_RECOMPUTE_STYLE};
 use super::pipeline::Record;
@@ -60,16 +61,16 @@ use crate::css::media_features::{FfiViewportSize, MediaFeatureEnvironment};
 use crate::css::property_metadata::property_id;
 use crate::css::style::effect_descriptions::PublishedEffect;
 use crate::css::style_compute::{
-    self, AnimationSampleInput, AnimationWorkingSet, CssKeyframeValues, FfiStyleComputationEnvironment,
-    HostAnimationSampleOutcome, HostAnimationSampleResult, HostSampledEffects, SUBSTITUTION_MARK_ATTR,
-    SUBSTITUTION_MARK_CUSTOM_FUNCTION, SUBSTITUTION_MARK_IF, finalize_animated_box_type_of,
+    self, AnimationSampleInput, AnimationWorkingSet, CssKeyframeValues, FfiEffectiveColorSchemeInput,
+    FfiStyleComputationEnvironment, HostAnimationSampleOutcome, HostAnimationSampleResult, HostSampledEffects,
+    SUBSTITUTION_MARK_ATTR, SUBSTITUTION_MARK_CUSTOM_FUNCTION, SUBSTITUTION_MARK_IF, finalize_animated_box_type_of,
     style_records_compute_alike, working_set_current_color,
 };
 use crate::css::style_value::RetainedStyleValueData;
 use crate::css::transition::{FfiTransitionInput, has_matching_transition_entries};
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::cssom_view::{document_element, forced_read, host_of};
-use crate::dom::document::current_high_resolution_time;
+use crate::dom::document::{current_high_resolution_time, device_pixels_per_css_pixel_for_style};
 use crate::dom::element_style::{
     invalidate_descendant_styles_depending_on_style_container_query, record_engine_container_query_effects,
     set_style_uses_attr_css_function, set_style_uses_custom_function, set_style_uses_if_css_function,
@@ -96,32 +97,60 @@ unsafe extern "C" {
     fn web_css_timeline_declarations_generation(document: &NodeCell) -> u64;
     /// Whether the event loop is updating the rendering of `document`, or has an update of it in flight.
     fn web_css_is_in_rendering_update(document: &NodeCell) -> bool;
-    /// Runs `run` with the document's side of the environment that styles compute in, which lives for the call.
-    fn web_css_with_style_computation_environment(
-        document: &NodeCell,
-        context: *mut c_void,
-        run: unsafe extern "C" fn(context: *mut c_void, environment: &FfiStyleComputationEnvironment),
-    );
+    fn web_css_preferred_color_scheme(document: &NodeCell) -> u8;
 }
 
-fn with_style_computation_environment<R, F: FnOnce(&FfiStyleComputationEnvironment) -> R>(
+/// The PreferredColorScheme code of the color scheme that the page of `document` prefers.
+pub(super) fn preferred_color_scheme(document: NodeRef) -> u8 {
+    // SAFETY: The document is live.
+    unsafe { web_css_preferred_color_scheme(document.cell()) }
+}
+
+/// Runs `run` with the document's side of the environment that styles compute in.
+fn with_style_computation_environment<R>(
     document: NodeRef,
-    run: F,
+    run: impl FnOnce(&FfiStyleComputationEnvironment) -> R,
 ) -> R {
-    unsafe extern "C" fn run_once<R, F: FnOnce(&FfiStyleComputationEnvironment) -> R>(
-        context: *mut c_void,
-        environment: &FfiStyleComputationEnvironment,
-    ) {
-        // SAFETY: The context is the closure and the result below, which outlive the call.
-        let (run, result) = unsafe { &mut *context.cast::<(Option<F>, Option<R>)>() };
-        *result = Some((run.take().expect("the environment is lent once"))(environment));
-    }
-    let mut context = (Some(run), None);
-    // SAFETY: The document is live, and C++ runs `run_once` with the context before it returns.
-    unsafe {
-        web_css_with_style_computation_environment(document.cell(), (&raw mut context).cast(), run_once::<R, F>);
-    }
-    context.1.expect("the environment was lent")
+    let supported_schemes = supported_color_scheme_codes(document);
+    let supported_scheme_codes = supported_schemes.as_deref().unwrap_or_default();
+    let base_url = document.document_object().borrow_base_url();
+    let base_url = base_url.as_str();
+    run(&FfiStyleComputationEnvironment {
+        document_base_url: base_url.as_ptr(),
+        document_base_url_length: base_url.len(),
+        ..FfiStyleComputationEnvironment::outside_an_element(
+            FfiEffectiveColorSchemeInput {
+                preferred_color_scheme: preferred_color_scheme(document),
+                has_document_supported_schemes: supported_schemes.is_some(),
+                document_supported_scheme_codes: supported_scheme_codes.as_ptr(),
+                document_supported_scheme_count: supported_scheme_codes.len(),
+            },
+            device_pixels_per_css_pixel_for_style(document),
+        )
+    })
+}
+
+/// Interns the document's own style, the viewport's, which no element holds.
+pub(crate) fn intern_document_style(
+    main_thread: &mut MainThread<'_>,
+    host: &DocumentHost,
+    read: &BegunRead,
+    document: NodeRef,
+) -> Option<u64> {
+    let node = document
+        .style_node_id()
+        .expect("a document whose layout is updated has a style node");
+    let intern = || {
+        let record = with_style_computation_environment(document, |environment| {
+            style_compute::intern_document_style(host, read, environment, node)
+        });
+        (record != 0).then_some(record)
+    };
+    intern().or_else(|| {
+        // The engine resolves the document style's font, so a document never styled gives it its fonts first.
+        (font_computer_hooks(main_thread).publish)(document.cell());
+        intern()
+    })
 }
 
 pub(super) fn custom_property_registry(document: NodeRef) -> Arc<CustomPropertyRegistry> {

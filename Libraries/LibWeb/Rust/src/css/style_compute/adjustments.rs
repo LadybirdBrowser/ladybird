@@ -13,7 +13,7 @@ pub(crate) fn display_is_none(raw: u32) -> bool {
 /// The element facts the box type transformation needs, marshalled by the C++
 /// side. The parent display is the first non-`display: contents` ancestor's.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct FfiBoxTypeTransformationInput {
     pub display: FfiDisplay,
     /// Computed position and float keywords.

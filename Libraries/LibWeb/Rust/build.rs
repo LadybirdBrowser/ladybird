@@ -1331,18 +1331,15 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
 
     // An element's style record and the sizer of a memory report are opaque to C++, which holds each by pointer, and so
     // is an element's animation overlay, which crosses as the computed values header declares it.
-    // So is the environment it is sampled against.
-    for name in ["AnimatedOverlay", "FfiStyleComputationEnvironment"] {
-        style_engine_config
-            .export
-            .rename
-            .insert(name.to_string(), format!("Web::CSS::ComputedValuesFFI::{name}"));
-    }
+    style_engine_config.export.rename.insert(
+        "AnimatedOverlay".to_string(),
+        "Web::CSS::ComputedValuesFFI::AnimatedOverlay".to_string(),
+    );
     style_engine_config
         .after_includes
         .get_or_insert_with(String::new)
         .push_str(
-            "\nnamespace Web::CSS::StyleEngineFFI { struct Record; struct HeapSizer; }\nnamespace Web::CSS::ComputedValuesFFI { struct AnimatedOverlay; struct FfiStyleComputationEnvironment; }",
+            "\nnamespace Web::CSS::StyleEngineFFI { struct Record; struct HeapSizer; }\nnamespace Web::CSS::ComputedValuesFFI { struct AnimatedOverlay; }",
         );
     // A list style type is read as the style value header declares it.
     style_engine_config.export.rename.insert(
@@ -1480,7 +1477,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "TextResetValues".to_string(),
         "AnchorValues".to_string(),
         "FfiUtf16View".to_string(),
-        "FfiStyleComputationEnvironment".to_string(),
     ];
     expose_css_pixel_types_as_web_types(&mut computed_values_config);
     // An effect the host samples carries its easing as the compositing crate describes one.

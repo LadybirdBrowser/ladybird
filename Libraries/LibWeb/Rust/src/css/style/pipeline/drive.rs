@@ -11,6 +11,7 @@ use super::winner_store::WinnerStore;
 use crate::css::cascaded_properties::CascadedValues;
 use crate::css::computed_longhand_table::FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS;
 use crate::css::computed_values::GroupValuesWriter;
+use crate::css::style::style_computer::DEFAULT_USER_FONT_SIZE;
 
 /// Where a drive reads the records of the elements it computes against: its inheritance parent's,
 /// and its ancestors' for the box-type transformation and the monospace font-size recascade.
@@ -514,7 +515,7 @@ impl RetainedState {
         let medium_font_size_raw = if font_family_is_monospace {
             CssPixels::from_integer(13).raw_value()
         } else {
-            inputs.default_font_size_raw
+            DEFAULT_USER_FONT_SIZE.raw_value()
         };
         let mut recascaded_font_size_reads_viewport = false;
         let mut recascaded_font_size_includes_cascaded_value = false;
@@ -632,7 +633,6 @@ impl RetainedState {
             style_sheet_resource_contexts: resource_contexts.as_ptr(),
             style_sheet_resource_context_count: resource_contexts.len(),
             device_pixels_per_css_pixel: inputs.device_pixels_per_css_pixel,
-            initial_font_size_raw: inputs.initial_font_size_raw,
             default_font_size_raw: medium_font_size_raw,
             root_effective_zoom: fonts.root.effective_zoom(),
         };

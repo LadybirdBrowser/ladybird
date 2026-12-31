@@ -15,6 +15,7 @@ use ak::Utf16String;
 use liburl_rust::Url;
 
 use crate::animations::host_effects::AnimationHooks;
+use crate::css::style::font_computer::FontComputerHooks;
 use crate::css::style::sheet_imports::StyleSheetImport;
 use crate::css::style_sheet::NativeStyleSheet;
 use crate::dom::dispatch::EventHooks;
@@ -158,6 +159,7 @@ pub struct BindingsHooks {
     pub fetch_a_style_sheet_import:
         fn(import: &StyleSheetImport, document: &NodeCell, parent_style_sheet: &NativeStyleSheet) -> bool,
     pub file_lists: FileListOps,
+    pub font_computers: FontComputerHooks,
     pub form_submission: EntryListOps,
     pub highlight_registries: HighlightRegistryOps,
     pub images: ImageHooks,

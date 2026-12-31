@@ -12,6 +12,7 @@ use super::HashMap;
 use super::RetainedState;
 use super::layout_style::LayoutStyle;
 use super::pipeline::rule_store::CascadeLayerID;
+use super::style_computer::DEFAULT_USER_FONT_SIZE;
 use super::tree::{StyleNodeID, TreeScopeID};
 use crate::css::animated_overlay::{AnimatedOverlay, overlay_wins};
 use crate::css::computed_value_types::{AnchorValues, FontValues};
@@ -1149,8 +1150,7 @@ impl RetainedState {
             style_sheet_resource_contexts: std::ptr::null(),
             style_sheet_resource_context_count: 0,
             device_pixels_per_css_pixel: inputs.device_pixels_per_css_pixel,
-            initial_font_size_raw: inputs.initial_font_size_raw,
-            default_font_size_raw: inputs.default_font_size_raw,
+            default_font_size_raw: DEFAULT_USER_FONT_SIZE.raw_value(),
             root_effective_zoom: self.document_fonts.root.effective_zoom(),
         };
 

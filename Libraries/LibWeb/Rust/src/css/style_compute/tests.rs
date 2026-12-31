@@ -891,7 +891,6 @@ fn svg_axis_case(svg: bool, vertical: bool) -> [f64; 3] {
         style_sheet_resource_contexts: std::ptr::null(),
         style_sheet_resource_context_count: 0,
         device_pixels_per_css_pixel: 1.0,
-        initial_font_size_raw: 1024,
         default_font_size_raw: 1024,
         root_effective_zoom: 1.0,
     };
@@ -1023,7 +1022,6 @@ fn font_phase_axis_case(
             style_sheet_resource_contexts: std::ptr::null(),
             style_sheet_resource_context_count: 0,
             device_pixels_per_css_pixel: 1.0,
-            initial_font_size_raw: 1024,
             default_font_size_raw: 1024,
             root_effective_zoom: 1.0,
         };

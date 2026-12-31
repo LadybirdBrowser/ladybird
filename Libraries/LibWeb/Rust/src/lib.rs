@@ -94,7 +94,7 @@ pub use css::style::sheet_input::media_queries_match_document;
 /// The state and the steps of font faces and font computers that are not objects.
 pub mod fonts {
     pub use crate::css::media_features::FfiViewportSize;
-    pub use crate::css::style::font_computer::{AddFontFaces, FontComputerState};
+    pub use crate::css::style::font_computer::{AddFontFaces, FontComputerHooks, FontComputerState};
     pub use crate::css::style::font_face_descriptors::{FontDisplay, FontFaceDescriptor, FontFaceKey, FontFaceValues};
     pub use crate::css::style::font_face_snapshot::{FontFaceGroup, FontFaceTable, PublishedFontFace};
     pub use crate::css::style::font_face_sources::{FontLoadKey, LoadableFontSource, loadable_font_sources};
