@@ -29,6 +29,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, CloseWatcherManager, OnMa
 use libweb_rust::dom::event_target::EventTargetCell;
 use libweb_rust::dom::find_in_page;
 use libweb_rust::domurl;
+use libweb_rust::html::document_lifecycle::termination_nesting_level;
 use libweb_rust::html::navigable::{NavigateParams, UserNavigationInvolvement, WindowType};
 use libweb_rust::html::navigable_container::url_matches_about_blank;
 use libweb_rust::html::tokenized_features::{
@@ -37,6 +38,7 @@ use libweb_rust::html::tokenized_features::{
 use libweb_rust::html::web_view_hints::web_view_hints_from_tokenized_features;
 use libweb_rust::html::window::WindowCore;
 use libweb_rust::html::window_hooks::WindowHooks;
+use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 use libwebcommon_rust::referrer_policy::ReferrerPolicy as RequestReferrerPolicy;
 
@@ -97,6 +99,7 @@ use crate::html::visibility_state_entry::queue_visibility_state_entry;
 use crate::html::window_or_worker_global_scope::{
     objects_of_global_scope, relevant_settings_object_of, wrapped_global_scope_object,
 };
+use crate::html::window_proxy;
 use crate::html::window_proxy::web_html_global_this_window_proxy_of_window;
 use crate::media_capture::media_devices::MediaDevices;
 use crate::navigation_timing::performance_navigation_timing::queue_navigation_timing_entry;
@@ -898,6 +901,8 @@ fn window_of(target: &EventTargetCell) -> CppWindow {
 }
 
 pub(crate) const HOOKS: WindowHooks = WindowHooks {
+    set_active_window: window_proxy::set_active_window,
+    has_sticky_activation: |window| window_of(window).has_sticky_activation(),
     has_transient_activation: |window| window_of(window).has_transient_activation(),
     consume_user_activation: |window| window_of(window).consume_user_activation(),
     has_history_action_activation: |window| window_of(window).state().has_history_action_activation(),
@@ -1392,8 +1397,6 @@ pub(crate) use crate::html::window_or_worker_global_scope::{
 };
 
 unsafe extern "C" {
-    fn web_html_window_associated_document_is_sandboxed_from_modals(window: *mut c_void) -> bool;
-    fn web_html_event_loop_termination_nesting_level() -> usize;
     fn web_html_window_page_did_request_alert(window: *mut c_void, message: usize);
     fn web_html_window_page_did_request_confirm(window: *mut c_void, message: usize) -> bool;
     fn web_html_window_page_did_request_prompt(
@@ -1658,8 +1661,7 @@ pub(crate) fn window_open_steps(
     features: &Utf16String,
 ) -> WebIdlResult<(*mut c_void, Option<CppNavigable>)> {
     // 1. If the event loop's termination nesting level is nonzero, return null.
-    // SAFETY: The function takes no arguments.
-    if unsafe { web_html_event_loop_termination_nesting_level() } != 0 {
+    if termination_nesting_level() != 0 {
         return Ok((core::ptr::null_mut(), None));
     }
 
@@ -1879,13 +1881,15 @@ fn cannot_show_simple_dialogs(this: &DomEventTarget) -> bool {
     // 1. If the active sandboxing flag set of window's associated Document has the sandboxed modals flag set, then
     //    return true.
     // SAFETY: The Window is live.
-    if unsafe { web_html_window_associated_document_is_sandboxed_from_modals(window_cell(this)) } {
+    let document = unsafe { CppWindow::from_raw(window_cell(this)) }.associated_document();
+    if dom_bindings::document_active_sandboxing_flag_set(on_main_thread(Vm::of_this_thread()), document.cell())
+        .contains(SandboxingFlagSet::SANDBOXED_MODALS)
+    {
         return true;
     }
 
     // 2. If window's relevant agent's event loop's termination nesting level is nonzero, then optionally return true.
-    // SAFETY: A Window runs on the main thread, whose event loop is live.
-    if unsafe { web_html_event_loop_termination_nesting_level() } != 0 {
+    if termination_nesting_level() != 0 {
         return true;
     }
 

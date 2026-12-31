@@ -276,6 +276,7 @@ RENDER_STATE_ALLOWED = {
     f"{RENDER_STATE_CRATE}/src/html/parser.rs:PARSER_TYPE_INFO": "the immutable type info LibGC allocates and dispatches every HTML parser with",
     f"{RENDER_STATE_CRATE}/src/incremental_document_parser.rs:ALLOCATOR": "the allocator of incremental document parsers, which only the main thread, which makes every parser, makes and reads, as its token proves",
     f"{RENDER_STATE_CRATE}/src/incremental_document_parser.rs:TYPE_INFO": "the immutable type info LibGC allocates and dispatches every incremental document parser with",
+    f"{RENDER_STATE_CRATE}/src/html/document_lifecycle.rs:TERMINATION_NESTING_LEVEL": "the termination nesting level of the event loop, which only the main thread, which unloads every document, reads and writes",
     f"{RENDER_STATE_CRATE}/src/html/title.rs:TITLE_TEXT_REPLACEMENT": "the title element whose text the text attribute's setter is replacing, which only the main thread, which owns the DOM, reads and writes, as its token proves",
     f"{RENDER_STATE_CRATE}/src/dom/node_directory.rs:DIRECTORY": "the node directory, which only the main thread, which owns the DOM, reads and writes, as its token proves",
     f"{RENDER_STATE_CRATE}/src/dom/tree_version.rs:LAST_STAMP": "the last stamp of the DOM's tree versions, which only the main thread, which owns the DOM, reads and writes, as its token proves; the unit tests keep one per thread",

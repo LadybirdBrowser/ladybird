@@ -32,8 +32,7 @@ use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 
 use super::browsing_context::{BrowsingContextRef, RawNullableBrowsingContextRef};
 use super::document_lifecycle::{
-    DocumentLifecycleQuery, abort_a_document_and_its_descendants, query, root_node, rooted_node,
-    steps_to_fire_beforeunload,
+    abort_a_document_and_its_descendants, root_node, rooted_node, steps_to_fire_beforeunload,
 };
 use super::event_loop::task::{TaskSource, queue_a_global_task};
 use super::iframe::stop_lazy_loading;
@@ -1450,7 +1449,7 @@ impl LocalNavigableRef {
             }
             // NB: Firing beforeunload only shows an unload prompt where the document's relevant global object has sticky
             //     activation and its active sandboxing flag set does not have its sandboxed modals flag set.
-            if query(main_thread, document, DocumentLifecycleQuery::WindowHasStickyActivation)
+            if window_hooks::has_sticky_activation(main_thread, document)
                 && !document
                     .document_core()
                     .active_sandboxing_flag_set()

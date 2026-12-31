@@ -167,11 +167,6 @@ public:
     void queue_task_to_process_input_events();
     bool running_synchronous_rendering_update() const { return m_running_synchronous_rendering_update; }
 
-    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#termination-nesting-level
-    size_t termination_nesting_level() const { return m_termination_nesting_level; }
-    void increment_termination_nesting_level() { ++m_termination_nesting_level; }
-    void decrement_termination_nesting_level() { --m_termination_nesting_level; }
-
     // https://html.spec.whatwg.org/multipage/webappapis.html#currently-running-task
     Optional<TaskID> currently_running_task_id();
 
@@ -378,9 +373,6 @@ private:
     // Used to implement step 4 of "perform a microtask checkpoint".
     // NOTE: These are weak references! ESO registers and unregisters itself from the event loop manually.
     OrderedHashMap<EnvironmentSettingsObjectAddress, RawPtr<EnvironmentSettingsObject>> m_related_environment_settings_objects;
-
-    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#termination-nesting-level
-    size_t m_termination_nesting_level { 0 };
 
     bool m_running_rendering_task { false };
     bool m_running_synchronous_rendering_update { false };

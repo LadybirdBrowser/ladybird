@@ -2284,12 +2284,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
 {
     using enum RustFFI::DocumentLifecycleOperation;
     switch (operation) {
-    case AssociateWindow:
-        set_window(HTML::relevant_window(*this));
-        return;
-    case SetActiveWindowOfBrowsingContext:
-        browsing_context()->set_active_window(HTML::relevant_window(*this));
-        return;
     case TellBrowserDocumentIsActiveInNavigable:
         if (navigable()->is_top_level_traversable())
             page().client().page_did_change_active_document_in_top_level_browsing_context(*this);
@@ -2326,12 +2320,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         });
         return;
 
-    case IncrementTerminationNestingLevel:
-        HTML::relevant_agent(*this).event_loop->increment_termination_nesting_level();
-        return;
-    case DecrementTerminationNestingLevel:
-        HTML::relevant_agent(*this).event_loop->decrement_termination_nesting_level();
-        return;
     case DidStopBeingActiveDocumentInNavigable:
         did_stop_being_active_document_in_navigable();
         return;
@@ -2420,10 +2408,6 @@ bool Document::answer_lifecycle_query(RustFFI::DocumentLifecycleQuery query) con
         auto navigable = this->navigable();
         return navigable && !navigable->ongoing_navigation().has<Empty>();
     }
-    case RustFFI::DocumentLifecycleQuery::WindowHasStickyActivation:
-        return HTML::relevant_window(*this).has_sticky_activation();
-    case RustFFI::DocumentLifecycleQuery::ShowingAnUnloadPromptIsUnlikelyToBeAnnoyingDeceptiveOrPointless:
-        return showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless();
     case RustFFI::DocumentLifecycleQuery::WasFetchedByPost: {
         auto active_entry = navigable()->active_session_history_entry();
         return active_entry && active_entry->document_state()->resource().has<HTML::POSTResource>();
@@ -3625,19 +3609,6 @@ void Document::set_caret_hit_test_debug_rect(Optional<CSSPixelRect> rect)
     set_needs_repaint(InvalidateDisplayList::PaintCommands);
     set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
     page().client().request_frame_for(*this);
-}
-
-bool Document::showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless() const
-{
-    // FIXME: Propagate enough WebDriver session information to test for exactly one active HTTP-only,
-    //        non-BiDi session instead of treating any active WebDriver session as equivalent.
-    if (page().is_webdriver_active())
-        return false;
-
-    // FIXME: Revisit this approximation of "unlikely to be annoying, deceptive, or pointless".
-    return is_active()
-        && is_fully_active()
-        && visibility_state() == HTML::VisibilityState::Visible;
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#steps-to-fire-beforeunload

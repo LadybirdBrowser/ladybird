@@ -40,14 +40,10 @@ public:
     DOM::Document const* active_document() const;
     DOM::Document* active_document();
 
+    HTML::Window* active_window();
+
     HTML::WindowProxy* window_proxy();
     HTML::WindowProxy const* window_proxy() const;
-    // NB: The Rust bindings create the exotic object of a new WindowProxy of a wrapper world in the realm of the world
-    //     that asked for it, and move it to the realm that its [[Window]] has in the world.
-    void set_active_window(GC::Ref<HTML::Window>);
-
-    HTML::Window* active_window();
-    HTML::Window const* active_window() const;
 
     Page& page() { return m_page; }
     Page const& page() const { return m_page; }

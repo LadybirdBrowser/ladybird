@@ -51,6 +51,8 @@ pub struct SelectPickerItem {
 
 // NB: None of these run script or change the tree.
 pub struct PageHooks {
+    /// https://w3c.github.io/webdriver/#dfn-webdriver-active-flag
+    pub is_webdriver_active: fn(document: &NodeCell) -> bool,
     /// Shows the picker for the input element. Answers whether it shows, which it does not while another picker does.
     pub show_picker: fn(input: &NodeCell, InputPicker) -> bool,
     /// Closes the color or date picker that shows for the input element, if any, without an answer, and also a file

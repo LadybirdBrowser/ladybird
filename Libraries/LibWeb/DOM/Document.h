@@ -1050,7 +1050,6 @@ private:
     void after_layout_commit(Layout::BegunRead const& read, LayoutTreeChanged);
 
     void destroy_navigables_of_containers();
-    bool showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless() const;
 
     void evaluate_media_rules();
     void set_needs_media_rule_evaluation(bool value)
