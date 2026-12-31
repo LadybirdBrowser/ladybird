@@ -1,0 +1,9 @@
+Before navigating away:
+URL: about:blank
+Origin matches the parent: true
+Base URL: original/
+Navigated away: true
+After going back:
+URL: about:blank
+Origin matches the parent: true
+Base URL: original/
