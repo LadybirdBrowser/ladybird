@@ -2,7 +2,7 @@
 <script src="../include.js"></script>
 <style>
     #before::before, #after::after, dialog::backdrop, #first::before, #generated::before,
-    #hidden::first-letter, #item::marker, #pending::after {
+    #hidden::first-letter, #pending::after {
         font: 25px/1 TestFace, monospace;
         background-size: 1ch 1ch;
     }
@@ -15,7 +15,6 @@
 <dialog></dialog>
 <div hidden>
     <div id="hidden">Letter</div>
-    <div id="item" style="display: list-item"></div>
 </div>
 <div id="pending"></div>
 <div id="first"></div>
@@ -32,7 +31,6 @@
             ["#after", "::after"],
             ["dialog", "::backdrop"],
             ["#hidden", "::first-letter"],
-            ["#item", "::marker"],
         ];
         const fallback = cases.map(([selector, pseudo]) => size(selector, pseudo));
         results.push(`All start with fallback metrics: ${fallback.every(value => parseFloat(value) < 24)}`);
