@@ -1,0 +1,7 @@
+shadow root is in the document of its host: true
+shadow root still has its host: true
+children moved: true
+later child is in the document of the host: true
+shadow root moves along with its host: true
+declarative shadow root and its template: true true
+declarative shadow root is in the document of its host: true
