@@ -46,8 +46,7 @@ jit.compile(doubleAll);
 
 // CHECK-FUNCTION: doubleAll
 // CHECK-PASS: dead code elimination
-// CHECK: BranchElementsKind Packed
-// CHECK: StoreElementAt Packed
+// CHECK: BranchElementsKind Holey
 // CHECK: BranchExtensible
 // CHECK: StoreElementAt Holey
 // CHECK: CallSlowPath CreateDataPropertyOrThrow

@@ -2641,12 +2641,8 @@ impl<'a> GraphBuilder<'a, '_> {
             .map(|(_, intrinsic)| intrinsic)
     }
 
-    /// Builds `CreateDataPropertyOrThrow` of an index of an object with
-    /// packed or holey elements: a store to an element it has, or that fills
-    /// a hole of an extensible one, and an append of the next element of a
-    /// packed array where there is room, like `Array.prototype.push` appends
-    /// it (defining an element runs no code). Other keys and objects take a
-    /// cold slow path.
+    /// Define an indexed data property in dense storage, including a hole or
+    /// the next element of an array. Other definitions take a cold slow path.
     pub(super) fn build_create_data_property(
         &mut self,
         object: Operand,
@@ -2666,38 +2662,24 @@ impl<'a> GraphBuilder<'a, '_> {
         let value = self.read(value)?;
         let index = self.int32_or_slow_path(&mut slow_paths, key);
         let object = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[object], true);
-        let kinds = [ElementsKind::Packed, ElementsKind::Holey];
-        let conditions = kinds.map(BranchCondition::ElementsKind);
-        self.branch_on_cases(
-            &mut slow_paths,
-            object,
-            &conditions,
-            false,
-            |builder, slow_paths, case, object| {
-                let kind = kinds[case];
-                let address = builder.cell_address(object);
-                let index = if kind == ElementsKind::Packed {
-                    builder.element_index_or_append(slow_paths, object, address, index, value)
-                } else {
-                    // NB: Filling a hole defines a new element, which takes an
-                    //     extensible object. Filling the last one may make the
-                    //     elements packed, which the slow path does.
-                    builder.branch_to_slow_path(slow_paths, BranchCondition::Extensible, &[address], true);
-                    let (_, index) = builder.element_index_in_bounds(slow_paths, kind, address, index);
-                    let length = builder.emit(Op::LoadElementsLength, &[address], Some(Repr::Int32));
-                    let one = builder.int32_constant(1);
-                    let last = builder.int32_binary(BinaryOp::Sub, length, one);
-                    builder.branch_to_slow_path(
-                        slow_paths,
-                        BranchCondition::Int32(Comparison::LessThan),
-                        &[index, last],
-                        true,
-                    )
-                };
-                builder.emit(Op::StoreElementAt { kind }, &[address, index, value], None);
-                builder.end_hot_path(slow_paths, &[]);
-            },
+        let kind = ElementsKind::Holey;
+        let object = self.branch_unless_elements_kind(&mut slow_paths, object, kind);
+        let address = self.cell_address(object);
+        let index = self.element_index_or_append(&mut slow_paths, object, address, index, value);
+
+        // A hole needs an extensible object. Defining the last element can
+        // make the elements packed, which the runtime takes care of.
+        self.branch_to_slow_path(&mut slow_paths, BranchCondition::Extensible, &[address], true);
+        let length = self.emit(Op::LoadElementsLength, &[address], Some(Repr::Int32));
+        let one = self.int32_constant(1);
+        let last = self.emit(
+            Op::Int32WrappingBinary { op: BinaryOp::Sub },
+            &[length, one],
+            Some(Repr::Int32),
         );
+        let index = self.branch_to_slow_path(&mut slow_paths, BranchCondition::IndexInBounds, &[index, last], true);
+        self.emit(Op::StoreElementAt { kind }, &[address, index, value], None);
+        self.end_hot_path(&mut slow_paths, &[]);
         self.join_hot_paths(slow_paths);
         Ok(Some(Flow::Continue))
     }

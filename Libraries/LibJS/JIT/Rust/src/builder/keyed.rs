@@ -149,8 +149,8 @@ impl<'a> GraphBuilder<'a, '_> {
         (storage, index)
     }
 
-    /// `index`, refined to be in the bounds of the packed elements of the
-    /// array `object` (at `address`), taking a slow path where it is not,
+    /// `index`, refined to be in the allocated dense elements of `object`
+    /// (at `address`), taking a slow path where it is not,
     /// except for the index of the next element: there, `value` becomes the
     /// next element like `Array.prototype.push` would append it, growing
     /// the elements where they have no room for it, and the access is done.
