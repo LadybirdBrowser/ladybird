@@ -889,12 +889,15 @@ pub(super) fn get_an_elements_target(
         // 1. If element has a target attribute, then set target to that attribute's value.
         // 2. Otherwise, if element's node document contains a base element with a target attribute, set target to the
         //    value of the target attribute of the first such base element.
-        target = target_attribute(element).or_else(|| {
-            element
-                .document_core()
-                .first_base_element_with_target()
-                .and_then(target_attribute)
-        });
+        // INTEROP: Other engines treat an empty target attribute of the element like a missing one.
+        target = target_attribute(element)
+            .filter(|target| !target.is_empty())
+            .or_else(|| {
+                element
+                    .document_core()
+                    .first_base_element_with_target()
+                    .and_then(target_attribute)
+            });
     }
 
     // 2. If target is not null, and contains an ASCII tab or newline and a U+003C (<), then set target to "_blank".
