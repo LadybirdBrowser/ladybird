@@ -3498,10 +3498,27 @@ impl<'pass> BlockFormattingContext<'pass> {
             let intrusions = self.intrusions_for_band_into_rect(band, containing_block_rect_in_root);
             let available_inline_size =
                 available_space.inline_size.to_px_or_zero() - intrusions.left - intrusions.right;
-            let has_floats_present = band.left_intrusion.is_some() || band.right_intrusion.is_some();
+            // https://www.w3.org/TR/CSS22/visuren.html#float-rules
+            // A float that is too wide for its containing block sticks out of it, unless a float of the same side is
+            // beside it or it would overlap a float of the opposite side.
+            let (intrusion_of_same_side, room_until_opposite_side) = match side {
+                FloatSide::Left => (
+                    band.left_intrusion,
+                    band.right_intrusion.map(|intrusion| {
+                        self.root_cells.content_inline_size - intrusion - containing_block_rect_in_root.x
+                    }),
+                ),
+                FloatSide::Right => (
+                    band.right_intrusion,
+                    band.left_intrusion
+                        .map(|intrusion| containing_block_rect_in_root.right() - intrusion),
+                ),
+            };
+            let may_stick_out = intrusion_of_same_side.is_none()
+                && room_until_opposite_side.is_none_or(|room| margin_box_inline_size <= room);
             let fits = available_space.inline_size == AvailableSize::Indefinite
                 || margin_box_inline_size <= available_inline_size
-                || !has_floats_present;
+                || may_stick_out;
             if !fits && let Some(next) = self.next_float_band_block_start_after(candidate_block_start) {
                 candidate_block_start = next;
                 continue;
