@@ -162,12 +162,6 @@ public:
         return {};
     }
 
-    ErrorOr<JsonArraySerializer<Builder>> add_array()
-    {
-        TRY(begin_item());
-        return JsonArraySerializer::try_create(m_builder);
-    }
-
     // Implemented in JsonObjectSerializer.h
     ErrorOr<JsonObjectSerializer<Builder>> add_object();
 

@@ -267,16 +267,6 @@ ErrorOr<NonnullRefPtr<Utf16StringData>> Utf16StringData::from_ipc_stream(Stream&
     return string.release_nonnull();
 }
 
-NonnullRefPtr<Utf16StringData> Utf16StringData::to_well_formed(Utf16View const& utf16_string)
-{
-    VERIFY(!utf16_string.has_latin1_storage());
-
-    auto string = create_uninitialized(StorageType::UTF16, utf16_string.length_in_code_units());
-    simdutf::to_well_formed_utf16(utf16_string.utf16_span().data(), utf16_string.length_in_code_units(), string->utf16_data());
-
-    return string;
-}
-
 size_t Utf16StringData::calculate_code_point_length() const
 {
     ASSERT(!has_latin1_storage());

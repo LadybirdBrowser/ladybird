@@ -129,25 +129,6 @@ Utf16String Utf16View::to_ascii_uppercase() const
     return builder.to_string();
 }
 
-Utf16String Utf16View::to_ascii_titlecase() const
-{
-    Utf16StringBuilder builder(length_in_code_units());
-    bool next_is_upper = true;
-
-    for (size_t i = 0; i < length_in_code_units(); ++i) {
-        auto code_unit = code_unit_at(i);
-
-        if (next_is_upper)
-            builder.append_code_unit(AK::to_ascii_uppercase(code_unit));
-        else
-            builder.append_code_unit(AK::to_ascii_lowercase(code_unit));
-
-        next_is_upper = code_unit == u' ';
-    }
-
-    return builder.to_string();
-}
-
 Utf16String Utf16View::replace(char16_t needle, Utf16View const& replacement, ReplaceMode replace_mode) const
 {
     return replace({ &needle, 1 }, replacement, replace_mode);
@@ -174,26 +155,6 @@ Utf16String Utf16View::replace(Utf16View const& needle, Utf16View const& replace
     } while (replace_mode == ReplaceMode::All && !remaining.is_empty());
 
     builder.append(remaining);
-    return builder.to_string();
-}
-
-Utf16String Utf16View::escape_html_entities() const
-{
-    Utf16StringBuilder builder(length_in_code_units());
-
-    for (auto code_point : *this) {
-        if (code_point == '<')
-            builder.append(u"&lt;"sv);
-        else if (code_point == '>')
-            builder.append(u"&gt;"sv);
-        else if (code_point == '&')
-            builder.append(u"&amp;"sv);
-        else if (code_point == '"')
-            builder.append(u"&quot;"sv);
-        else
-            builder.append_code_point(code_point);
-    }
-
     return builder.to_string();
 }
 

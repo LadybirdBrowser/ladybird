@@ -82,21 +82,10 @@ public:
     String serialized() const;
     void serialize(StringBuilder&) const;
 
-    Optional<int> get_int() const { return get_integer<int>(); }
-    Optional<i32> get_i32() const { return get_integer<i32>(); }
     Optional<i64> get_i64() const { return get_integer<i64>(); }
 
-    Optional<u32> get_u32() const { return get_integer<u32>(); }
     Optional<u64> get_u64() const { return get_integer<u64>(); }
-    Optional<float> get_float_with_precision_loss() const { return get_number_with_precision_loss<float>(); }
     Optional<double> get_double_with_precision_loss() const { return get_number_with_precision_loss<double>(); }
-
-    Optional<bool> get_bool() const
-    {
-        if (!is_bool())
-            return {};
-        return as_bool();
-    }
 
     bool as_bool() const
     {

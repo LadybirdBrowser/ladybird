@@ -39,7 +39,6 @@ public:
 
         [[nodiscard]] size_t size() const { return m_size; }
         [[nodiscard]] size_t capacity() const { return m_inline ? inline_capacity : m_outline_capacity; }
-        [[nodiscard]] bool is_inline() const { return m_inline; }
 
         void clear();
         void resize(size_t);

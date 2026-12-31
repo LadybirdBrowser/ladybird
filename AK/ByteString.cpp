@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/ByteBuffer.h>
 #include <AK/ByteString.h>
 #include <AK/CharacterTypes.h>
 #include <AK/Enumerate.h>
@@ -134,12 +133,6 @@ Vector<StringView> ByteString::split_view(char const separator, SplitBehavior sp
     return split_view([separator](char ch) { return ch == separator; }, split_behavior);
 }
 
-ByteBuffer ByteString::to_byte_buffer() const
-{
-    // FIXME: Handle OOM failure.
-    return ByteBuffer::copy(bytes()).release_value_but_fixme_should_propagate_errors();
-}
-
 bool ByteString::starts_with(StringView str, CaseSensitivity case_sensitivity) const
 {
     return StringUtils::starts_with(*this, str, case_sensitivity);
@@ -210,15 +203,6 @@ bool ByteString::equals_ignoring_ascii_case(StringView other) const
     return StringUtils::equals_ignoring_ascii_case(view(), other);
 }
 
-ByteString ByteString::reverse() const
-{
-    StringBuilder reversed_string(length());
-    for (size_t i = length(); i-- > 0;) {
-        reversed_string.append(characters()[i]);
-    }
-    return reversed_string.to_byte_string();
-}
-
 ByteString escape_html_entities(StringView html)
 {
     StringBuilder builder;
@@ -263,11 +247,6 @@ ByteString ByteString::to_uppercase() const
         buffer[i] = static_cast<char>(to_ascii_uppercase(character));
 
     return impl;
-}
-
-ByteString ByteString::to_snakecase() const
-{
-    return StringUtils::to_snakecase(*this);
 }
 
 bool ByteString::operator==(char const* cstring) const

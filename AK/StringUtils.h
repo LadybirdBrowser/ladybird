@@ -88,7 +88,6 @@ Optional<size_t> find(StringView haystack, char needle, size_t start = 0);
 Optional<size_t> find(StringView haystack, StringView needle, size_t start = 0);
 Optional<size_t> find_last(StringView haystack, char needle);
 Optional<size_t> find_last(StringView haystack, StringView needle);
-Optional<size_t> find_last_not(StringView haystack, char needle);
 Vector<size_t> find_all(StringView haystack, StringView needle);
 enum class SearchDirection {
     Forward,
@@ -96,7 +95,6 @@ enum class SearchDirection {
 };
 Optional<size_t> find_any_of(StringView haystack, StringView needles, SearchDirection);
 
-ByteString to_snakecase(StringView);
 String to_titlecase(StringView);
 
 ByteString replace(StringView, StringView needle, StringView replacement, ReplaceMode);

@@ -175,13 +175,6 @@ public:
         return this->m_values + start;
     }
 
-    ALWAYS_INLINE constexpr void overwrite(size_t offset, void const* data, size_t data_size)
-    {
-        // make sure we're not told to write past the end
-        VERIFY(offset + data_size <= size() * sizeof(T));
-        TypedTransfer<T>::copy(this->data() + offset, static_cast<T const*>(data), data_size / sizeof(T));
-    }
-
     ALWAYS_INLINE constexpr size_t copy_to(Span<RemoveConst<T>> other) const
     {
         VERIFY(other.size() >= size());
@@ -265,12 +258,6 @@ public:
         return at(index);
     }
 
-    void reverse()
-    {
-        for (size_t i = 0; i < size() / 2; ++i)
-            AK::swap(at(i), at(size() - i - 1));
-    }
-
     [[nodiscard]] ALWAYS_INLINE constexpr T& operator[](size_t index)
     {
         return at(index);
@@ -326,17 +313,6 @@ public:
     }
 
     template<typename TUnaryPredicate>
-    Optional<T&> last_matching(TUnaryPredicate const& predicate)
-    {
-        for (ssize_t i = size() - 1; i >= 0; --i) {
-            if (predicate(at(i))) {
-                return at(i);
-            }
-        }
-        return {};
-    }
-
-    template<typename TUnaryPredicate>
     Optional<T&> first_matching(TUnaryPredicate const& predicate)
     {
         for (size_t i = 0; i < size(); ++i) {
@@ -368,16 +344,6 @@ public:
 
 template<typename T>
 struct Traits<Span<T>> : public DefaultTraits<Span<T>> {
-    static unsigned hash(Span<T> const& span)
-    {
-        unsigned hash = 0;
-        for (auto const& value : span) {
-            auto value_hash = Traits<T>::hash(value);
-            hash = pair_int_hash(hash, value_hash);
-        }
-        return hash;
-    }
-
     constexpr static bool is_trivial() { return true; }
 };
 
@@ -387,20 +353,6 @@ using ReadonlySpan = Span<T const>;
 using ReadonlyBytes = ReadonlySpan<u8>;
 using Bytes = Span<u8>;
 
-template<typename T>
-requires(IsTrivial<T>)
-ReadonlyBytes to_readonly_bytes(Span<T> span)
-{
-    return span.template reinterpret<u8 const>();
-}
-
-template<typename T>
-requires(IsTrivial<T> && !IsConst<T>)
-Bytes to_bytes(Span<T> span)
-{
-    return span.template reinterpret<u8>();
-}
-
 }
 
 #if USING_AK_GLOBALLY
@@ -408,6 +360,4 @@ using AK::Bytes;
 using AK::ReadonlyBytes;
 using AK::ReadonlySpan;
 using AK::Span;
-using AK::to_bytes;
-using AK::to_readonly_bytes;
 #endif

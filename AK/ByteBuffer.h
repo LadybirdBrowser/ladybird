@@ -149,9 +149,6 @@ public:
     [[nodiscard]] u8* offset_pointer(size_t offset) { return data() + offset; }
     [[nodiscard]] u8 const* offset_pointer(size_t offset) const { return data() + offset; }
 
-    [[nodiscard]] void* end_pointer() { return data() + m_size; }
-    [[nodiscard]] void const* end_pointer() const { return data() + m_size; }
-
     [[nodiscard]] ErrorOr<ByteBuffer> slice(size_t offset, size_t size) const
     {
         // I cannot hand you a slice I don't have
@@ -296,23 +293,6 @@ public:
     operator ReadonlyBytes() const& LIFETIME_BOUND { return bytes(); }
 
     ALWAYS_INLINE size_t capacity() const { return m_inline ? inline_capacity : m_outline_capacity; }
-    ALWAYS_INLINE bool is_inline() const { return m_inline; }
-
-    struct OutlineBuffer {
-        Bytes buffer;
-        size_t capacity { 0 };
-    };
-    Optional<OutlineBuffer> leak_outline_buffer(Badge<StringBuilder>)
-    {
-        if (m_inline)
-            return {};
-
-        auto buffer = bytes();
-        m_inline = true;
-        m_size = 0;
-
-        return OutlineBuffer { buffer, capacity() };
-    }
 
 private:
     void move_from(ByteBuffer&& other)
@@ -377,21 +357,5 @@ private:
 };
 
 }
-
-template<>
-struct Traits<ByteBuffer> : public DefaultTraits<ByteBuffer> {
-    static unsigned hash(ByteBuffer const& byte_buffer)
-    {
-        return Traits<ReadonlyBytes>::hash(byte_buffer.span());
-    }
-    static bool equals(ByteBuffer const& byte_buffer, Bytes const& other)
-    {
-        return byte_buffer.bytes() == other;
-    }
-    static bool equals(ByteBuffer const& byte_buffer, ReadonlyBytes const& other)
-    {
-        return byte_buffer.bytes() == other;
-    }
-};
 
 }

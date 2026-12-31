@@ -260,15 +260,6 @@ Optional<size_t> find_last(StringView haystack, StringView needle)
     return {};
 }
 
-Optional<size_t> find_last_not(StringView haystack, char needle)
-{
-    for (size_t i = haystack.length(); i > 0; --i) {
-        if (haystack[i - 1] != needle)
-            return i - 1;
-    }
-    return {};
-}
-
 Vector<size_t> find_all(StringView haystack, StringView needle)
 {
     Vector<size_t> positions;
@@ -301,32 +292,6 @@ Optional<size_t> find_any_of(StringView haystack, StringView needles, SearchDire
         }
     }
     return {};
-}
-
-ByteString to_snakecase(StringView str)
-{
-    auto should_insert_underscore = [&](auto i, auto current_char) {
-        if (i == 0)
-            return false;
-        auto previous_ch = str[i - 1];
-        if (is_ascii_lower_alpha(previous_ch) && is_ascii_upper_alpha(current_char))
-            return true;
-        if (i >= str.length() - 1)
-            return false;
-        auto next_ch = str[i + 1];
-        if (is_ascii_upper_alpha(current_char) && is_ascii_lower_alpha(next_ch))
-            return true;
-        return false;
-    };
-
-    StringBuilder builder;
-    for (size_t i = 0; i < str.length(); ++i) {
-        auto ch = str[i];
-        if (should_insert_underscore(i, ch))
-            builder.append('_');
-        builder.append_as_lowercase(ch);
-    }
-    return builder.to_byte_string();
 }
 
 String to_titlecase(StringView str)

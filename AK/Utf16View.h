@@ -201,29 +201,6 @@ public:
 
     Utf16String to_ascii_lowercase() const;
     Utf16String to_ascii_uppercase() const;
-    Utf16String to_ascii_titlecase() const;
-
-    [[nodiscard]] u32 ascii_case_insensitive_hash() const
-    {
-        auto hash_code_units = [](auto code_units) {
-            u32 hash = 0;
-            for (u32 code_unit : code_units) {
-                if (code_unit >= 'A' && code_unit <= 'Z')
-                    code_unit += 0x20;
-                hash += code_unit;
-                hash += (hash << 10);
-                hash ^= (hash >> 6);
-            }
-            hash += hash << 3;
-            hash ^= hash >> 11;
-            hash += hash << 15;
-            return hash;
-        };
-
-        if (has_latin1_storage())
-            return hash_code_units(latin1_span());
-        return hash_code_units(utf16_span());
-    }
 
     // Latin-1 storage holds one byte per code unit, so it can hold any code unit up to U+00FF.
     [[nodiscard]] constexpr bool has_latin1_storage() const { return m_length_in_code_units >> Detail::UTF16_FLAG == 0; }
@@ -340,12 +317,6 @@ public:
         return result;
     }
 
-    [[nodiscard]] constexpr bool equals_ignoring_case(Utf16View const& other) const
-    {
-        // FIXME: Handle non-ASCII case insensitive comparisons.
-        return equals_ignoring_ascii_case(other);
-    }
-
     [[nodiscard]] constexpr bool equals_ignoring_ascii_case(Utf16View const& other) const
     {
         if (length_in_code_units() != other.length_in_code_units())
@@ -378,12 +349,6 @@ public:
     [[nodiscard]] constexpr bool is_one_of(Ts&&... strings) const
     {
         return (this->operator==(forward<Ts>(strings)) || ...);
-    }
-
-    template<typename... Ts>
-    [[nodiscard]] constexpr bool is_one_of_ignoring_ascii_case(Ts&&... strings) const
-    {
-        return (this->equals_ignoring_ascii_case(forward<Ts>(strings)) || ...);
     }
 
     [[nodiscard]] constexpr u32 hash() const
@@ -503,7 +468,6 @@ public:
 
     Utf16String replace(char16_t needle, Utf16View const& replacement, ReplaceMode) const;
     Utf16String replace(Utf16View const& needle, Utf16View const& replacement, ReplaceMode) const;
-    Utf16String escape_html_entities() const;
 
     [[nodiscard]] constexpr Utf16View substring_view(size_t code_unit_offset, size_t code_unit_length) const
     {
@@ -584,28 +548,6 @@ public:
         return {};
     }
 
-    constexpr Optional<size_t> find_code_unit_offset_ignoring_case(Utf16View const& needle, size_t start_offset = 0) const
-    {
-        Checked maximum_offset { start_offset };
-        maximum_offset += needle.length_in_code_units();
-        if (maximum_offset.has_overflow() || maximum_offset.value() > length_in_code_units())
-            return {};
-
-        if (needle.is_empty())
-            return start_offset;
-
-        size_t index = start_offset;
-        while (index <= length_in_code_units() - needle.length_in_code_units()) {
-            auto slice = substring_view(index, needle.length_in_code_units());
-            if (slice.equals_ignoring_case(needle))
-                return index;
-
-            index += slice.begin().length_in_code_units();
-        }
-
-        return {};
-    }
-
     [[nodiscard]] constexpr bool contains(char16_t needle) const { return find_code_unit_offset(needle).has_value(); }
     [[nodiscard]] constexpr bool contains(Utf16View const& needle) const { return find_code_unit_offset(needle).has_value(); }
 
@@ -660,21 +602,6 @@ public:
 
         for (; needle_it != needle_utf8.end(); ++this_it, ++needle_it) {
             if (this_it == end() || *this_it != *needle_it)
-                return false;
-        }
-
-        return true;
-    }
-
-    [[nodiscard]] bool starts_with_ignoring_ascii_case(StringView needle) const
-    {
-        Utf8View needle_utf8 { needle };
-
-        auto this_it = begin();
-        auto needle_it = needle_utf8.begin();
-
-        for (; needle_it != needle_utf8.end(); ++this_it, ++needle_it) {
-            if (this_it == end() || AK::to_ascii_lowercase(*this_it) != AK::to_ascii_lowercase(*needle_it))
                 return false;
         }
 

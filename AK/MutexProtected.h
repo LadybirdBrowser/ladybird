@@ -38,15 +38,6 @@ public:
         return callback(m_value);
     }
 
-    template<VoidFunction<T> Callback>
-    void for_each_locked(Callback callback)
-    {
-        with_locked([&](auto& value) {
-            for (auto& item : value)
-                callback(item);
-        });
-    }
-
 private:
     [[nodiscard]] ALWAYS_INLINE MutexLocker<MutexType> lock() { return MutexLocker(m_lock); }
 

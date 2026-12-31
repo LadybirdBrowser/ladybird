@@ -58,22 +58,6 @@ String human_readable_size(u64 size, HumanReadableBasedOn based_on, UseThousands
     return human_readable_quantity(size, based_on, "B"sv, use_thousands_separator);
 }
 
-String human_readable_size_long(u64 size, UseThousandsSeparator use_thousands_separator)
-{
-    if (size < 1 * KiB) {
-        if (use_thousands_separator == UseThousandsSeparator::Yes)
-            return MUST(String::formatted("{:'d} bytes", size));
-
-        return MUST(String::formatted("{} bytes", size));
-    }
-
-    auto human_readable_size_string = human_readable_size(size, HumanReadableBasedOn::Base2, use_thousands_separator);
-    if (use_thousands_separator == UseThousandsSeparator::Yes)
-        return MUST(String::formatted("{} ({:'d} bytes)", human_readable_size_string, size));
-
-    return MUST(String::formatted("{} ({} bytes)", human_readable_size_string, size));
-}
-
 String human_readable_time(Duration duration)
 {
     auto milliseconds = duration.to_milliseconds();

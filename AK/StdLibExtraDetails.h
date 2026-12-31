@@ -483,19 +483,6 @@ using AssertSize = __AssertSize<T, ExpectedSize, sizeof(T)>;
 template<typename T>
 inline constexpr bool IsPOD = __is_pod(T);
 
-template<template<typename...> class Base, typename Derived>
-struct __IsTemplateBaseOf {
-    template<typename... Args>
-    static TrueType test(Base<Args...> const*);
-
-    static FalseType test(...);
-
-    using type = decltype(test(declval<Derived*>()));
-};
-
-template<template<typename...> class Base, typename Derived>
-inline constexpr bool IsTemplateBaseOf = __IsTemplateBaseOf<Base, Derived>::type::value;
-
 template<typename T>
 inline constexpr bool IsTrivial = __is_trivial(T);
 
@@ -709,7 +696,6 @@ using AK::Detail::IsSameIgnoringCVReference;
 using AK::Detail::IsScalar;
 using AK::Detail::IsSigned;
 using AK::Detail::IsSpecializationOf;
-using AK::Detail::IsTemplateBaseOf;
 using AK::Detail::IsTrivial;
 using AK::Detail::IsTriviallyAssignable;
 using AK::Detail::IsTriviallyConstructible;

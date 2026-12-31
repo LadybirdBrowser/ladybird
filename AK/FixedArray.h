@@ -71,11 +71,6 @@ public:
         return FixedArray<T>(span.size(), elements);
     }
 
-    ErrorOr<FixedArray<T>> clone() const
-    {
-        return create(span());
-    }
-
     // Nobody can ever use these functions, since it would be impossible to make them OOM-safe due to their signatures. We just explicitly delete them.
     FixedArray(FixedArray<T> const&) = delete;
     FixedArray<T>& operator=(FixedArray<T> const&) = delete;

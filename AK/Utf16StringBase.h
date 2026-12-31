@@ -188,12 +188,6 @@ public:
         return (this->operator==(forward<Ts>(strings)) || ...);
     }
 
-    template<typename... Ts>
-    [[nodiscard]] ALWAYS_INLINE bool is_one_of_ignoring_ascii_case(Ts&&... strings) const
-    {
-        return (this->equals_ignoring_ascii_case(forward<Ts>(strings)) || ...);
-    }
-
     [[nodiscard]] ALWAYS_INLINE u32 hash() const
     {
         if (has_short_storage())
@@ -229,21 +223,6 @@ public:
     }
 
     [[nodiscard]] ALWAYS_INLINE char16_t code_unit_at(size_t code_unit_offset) const { return utf16_view().code_unit_at(code_unit_offset); }
-    [[nodiscard]] ALWAYS_INLINE u32 code_point_at(size_t code_unit_offset) const { return utf16_view().code_point_at(code_unit_offset); }
-
-    [[nodiscard]] ALWAYS_INLINE size_t code_unit_offset_of(size_t code_point_offset) const
-    {
-        if (has_ascii_storage())
-            return code_point_offset;
-        return utf16_view().code_unit_offset_of(code_point_offset);
-    }
-
-    [[nodiscard]] ALWAYS_INLINE size_t code_point_offset_of(size_t code_unit_offset) const
-    {
-        if (has_ascii_storage())
-            return code_unit_offset;
-        return utf16_view().code_point_offset_of(code_unit_offset);
-    }
 
     [[nodiscard]] ALWAYS_INLINE Utf16CodePointIterator begin() const { return utf16_view().begin(); }
     [[nodiscard]] ALWAYS_INLINE Utf16CodePointIterator end() const { return utf16_view().end(); }
@@ -266,11 +245,6 @@ public:
     ALWAYS_INLINE Optional<size_t> find_code_unit_offset(Utf16View const& needle, size_t start_offset = 0) const
     {
         return utf16_view().find_code_unit_offset(needle, start_offset);
-    }
-
-    ALWAYS_INLINE Optional<size_t> find_code_unit_offset_ignoring_case(Utf16View const& needle, size_t start_offset = 0) const
-    {
-        return utf16_view().find_code_unit_offset_ignoring_case(needle, start_offset);
     }
 
     [[nodiscard]] ALWAYS_INLINE bool contains(char16_t needle) const { return find_code_unit_offset(needle).has_value(); }
@@ -318,8 +292,6 @@ public:
             return short_ascii_string_without_union_member_assertion().byte_count_and_short_string_flag == STATIC_STRING_TAG;
         }
     }
-
-    [[nodiscard]] static constexpr bool is_static_string_raw(FlatPtr raw) { return (raw & 0xff) == STATIC_STRING_TAG; }
 
     // The offset of the data of a string with static storage in the table of static strings, in 8-byte words.
     [[nodiscard]] constexpr u32 static_string_offset() const

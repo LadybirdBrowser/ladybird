@@ -134,9 +134,6 @@ public:
 
     [[nodiscard]] ByteString to_lowercase() const;
     [[nodiscard]] ByteString to_uppercase() const;
-    [[nodiscard]] ByteString to_snakecase() const;
-
-    [[nodiscard]] bool is_whitespace() const { return StringUtils::is_whitespace(*this); }
 
     [[nodiscard]] ByteString trim(StringView characters, TrimMode mode = TrimMode::Both) const
     {
@@ -176,9 +173,6 @@ public:
     using SearchDirection = StringUtils::SearchDirection;
     [[nodiscard]] Optional<size_t> find_any_of(StringView needles, SearchDirection direction = SearchDirection::Forward) const { return StringUtils::find_any_of(*this, needles, direction); }
 
-    [[nodiscard]] StringView find_last_split_view(char separator) const& LIFETIME_BOUND { return view().find_last_split_view(separator); }
-    [[nodiscard]] StringView find_last_split_view(char separator) const&& = delete;
-
     [[nodiscard]] ByteString substring(size_t start, size_t length) const;
     [[nodiscard]] ByteString substring(size_t start) const;
 
@@ -201,11 +195,6 @@ public:
     [[nodiscard]] ALWAYS_INLINE char const& operator[](size_t i) const
     {
         return (*m_impl)[i];
-    }
-
-    [[nodiscard]] ALWAYS_INLINE u8 byte_at(size_t i) const
-    {
-        return bit_cast<u8>((*m_impl)[i]);
     }
 
     using ConstIterator = SimpleIterator<ByteString const, char const>;
@@ -265,8 +254,6 @@ public:
         return m_impl->hash();
     }
 
-    [[nodiscard]] ByteBuffer to_byte_buffer() const;
-
     template<typename BufferType>
     [[nodiscard]] static ByteString copy(BufferType const& buffer, ShouldChomp should_chomp = NoChomp)
     {
@@ -289,24 +276,11 @@ public:
 
     [[nodiscard]] ByteString replace(StringView needle, StringView replacement, ReplaceMode replace_mode = ReplaceMode::All) const { return StringUtils::replace(*this, needle, replacement, replace_mode); }
     [[nodiscard]] size_t count(StringView needle) const { return StringUtils::count(*this, needle); }
-    [[nodiscard]] ByteString reverse() const;
 
     template<typename... Ts>
     [[nodiscard]] ALWAYS_INLINE constexpr bool is_one_of(Ts&&... strings) const
     {
         return (... || this->operator==(forward<Ts>(strings)));
-    }
-
-    template<typename... Ts>
-    [[nodiscard]] ALWAYS_INLINE constexpr bool is_one_of_ignoring_ascii_case(Ts&&... strings) const
-    {
-        return (... ||
-                [this, &strings]() -> bool {
-            if constexpr (requires(Ts a) { a.view()->StringView; })
-                return this->equals_ignoring_ascii_case(forward<Ts>(strings.view()));
-            else
-                return this->equals_ignoring_ascii_case(forward<Ts>(strings));
-        }());
     }
 
 private:

@@ -45,15 +45,6 @@ public:
         return callback(m_value);
     }
 
-    template<VoidFunction<T> Callback>
-    void for_each_locked(Callback callback)
-    {
-        with_read_locked([&](auto const& value) {
-            for (auto& item : value)
-                callback(item);
-        });
-    }
-
 private:
     [[nodiscard]] ALWAYS_INLINE RWLockLocker<RWLock::Mode::Read> lock_read() const
     {

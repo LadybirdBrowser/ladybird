@@ -59,15 +59,6 @@ public:
             octet(SubnetClass::D));
     }
 
-    ErrorOr<String> to_string() const
-    {
-        return String::formatted("{}.{}.{}.{}",
-            octet(SubnetClass::A),
-            octet(SubnetClass::B),
-            octet(SubnetClass::C),
-            octet(SubnetClass::D));
-    }
-
     static Optional<IPv4Address> from_string(StringView string)
     {
         auto const parts = string.split_view('.');

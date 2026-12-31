@@ -243,19 +243,6 @@ public:
     [[nodiscard]] size_t size() const { return m_size; }
     [[nodiscard]] size_t capacity() const { return m_buckets ? m_mask + 1 : 0; }
 
-    template<typename U, size_t N>
-    ErrorOr<void> try_set_from(U (&from_array)[N])
-    {
-        for (size_t i = 0; i < N; ++i)
-            TRY(try_set(from_array[i]));
-        return {};
-    }
-    template<typename U, size_t N>
-    void set_from(U (&from_array)[N])
-    {
-        MUST(try_set_from(from_array));
-    }
-
     ErrorOr<void> try_ensure_capacity(size_t capacity)
     {
         // The user usually expects "capacity" to mean the number of values that can be stored in a
@@ -562,15 +549,6 @@ public:
         VERIFY(!is_empty());
         T element = move(*m_collection_data.tail->slot());
         delete_bucket(*m_collection_data.tail);
-        return element;
-    }
-
-    T take_first()
-    requires(IsOrdered)
-    {
-        VERIFY(!is_empty());
-        T element = move(*m_collection_data.head->slot());
-        delete_bucket(*m_collection_data.head);
         return element;
     }
 
