@@ -659,6 +659,18 @@ impl Item {
         self.border_start + self.padding_start + self.inline_size + self.padding_end + self.border_end
     }
 
+    /// The size of the border box of this item with the space text-autospace inserts before it, less what its negative
+    /// margins let it take of its neighbors' space.
+    pub(super) fn inline_size_with_gap_and_negative_margins(
+        &self,
+        prepared: &prepared_inline_content::PreparedInlineContent,
+    ) -> CssPixels {
+        let zero = CssPixels::default();
+        // NB: The start margin includes the gap.
+        let gap = self.autospace_gap(prepared);
+        self.border_box_inline_size() + gap + (self.margin_start - gap).min(zero) + self.margin_end.min(zero)
+    }
+
     /// The space that text-autospace inserts before this text item, if it starts where its prepared item does.
     pub(super) fn autospace_gap(&self, prepared: &prepared_inline_content::PreparedInlineContent) -> CssPixels {
         self.autospace_gap_and_part_on_left(prepared).0
