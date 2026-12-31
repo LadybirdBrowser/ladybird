@@ -29,6 +29,7 @@ use liburl_rust::url::{BasicParseOptions, basic_parse};
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::anchor_name_map::AnchorNameMapField;
+use super::attributes::SharedElementDataField;
 use super::direct_getters::Field;
 use super::document_highlights::DocumentHighlightsField;
 use super::document_shadow_roots::ShadowRootLists;
@@ -1289,6 +1290,8 @@ pub struct DocumentCore {
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#latest-entry
     #[gc(untraced = "a session history entry holds no cells")]
     pub(crate) latest_entry: SessionHistoryEntryField,
+    #[gc(untraced)]
+    pub(super) shared_element_data: SharedElementDataField,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -1302,7 +1305,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 840);
+const _: () = assert!(size_of::<DocumentCore>() == 848);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1447,6 +1450,7 @@ impl DocumentCore {
             navigable_awaiting_activation: WeakNavigableMember::null(),
             full_activity_epoch: Cell::new(0),
             latest_entry: SessionHistoryEntryField::null(),
+            shared_element_data: SharedElementDataField::default(),
         }
     }
 
@@ -1774,6 +1778,7 @@ impl DocumentCore {
         self.elements_whose_assigned_slot_change_flew_past.free();
         self.potentially_named_elements.free();
         self.selector_queries.release();
+        self.shared_element_data.release(main_thread);
         // SAFETY: Nothing reads the highlights of a document that is being destroyed.
         unsafe { self.highlights.release() };
         // SAFETY: As above.

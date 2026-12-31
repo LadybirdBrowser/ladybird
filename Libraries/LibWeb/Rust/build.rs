@@ -694,6 +694,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("OngoingNavigationField", "void const*"),
         ("PendingNavigationsField", "void const*"),
         ("LoadEventDelayerField", "void const*"),
+        ("SharedElementDataField", "void const*"),
         ("ForeignCellMember", "GC::Member<GC::ForeignCell>"),
         ("SelectionMember", "GC::Member<Web::Selection::Selection>"),
         ("DomStringListMember", "GC::Member<Web::HTML::DOMStringList>"),

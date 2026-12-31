@@ -72,11 +72,11 @@ use smallvec::SmallVec;
 use crate::dom::adopt::adopt;
 use crate::dom::attributes::ParserAttribute;
 use crate::dom::attributes::append_an_attribute_with_interned_name;
-use crate::dom::attributes::append_initial_attributes;
 use crate::dom::attributes::can_batch_parser_attributes;
 use crate::dom::attributes::release_qualified_name;
 use crate::dom::attributes::reserve_attributes;
 use crate::dom::attributes::synchronize_attribute;
+use crate::dom::attributes::{append_initial_attributes, shared_element_data};
 use crate::dom::character_data::replace_data;
 use crate::dom::clone::copy_document_mode;
 use crate::dom::element_core::ELEMENT_STATE_OPEN_IN_PARSER;
@@ -543,10 +543,15 @@ fn create_an_element_for_the_token(host: &mut HostParser<'_>, token: ElementForT
 
     if !attributes.is_empty() {
         // SAFETY: The element is new, detached and unobserved. Its steps cannot run
-        // script here. We hold the names across them. Only this call borrows the cache.
+        // script here. We hold the names across them.
         unsafe {
-            let shared_lists = crate::dom::document::shared_element_data_cache(document);
-            append_initial_attributes(main_thread, element, &attributes, shared_lists, None);
+            append_initial_attributes(
+                main_thread,
+                element,
+                &attributes,
+                &shared_element_data(document).lists,
+                None,
+            );
         }
         for attribute in attributes {
             release_qualified_name(main_thread, attribute.name);

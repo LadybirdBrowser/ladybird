@@ -450,34 +450,6 @@ Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relev
 
 Document::~Document() { }
 
-// Keep the initial attribute lists that repeat in markup or on elements created by script.
-// Drop the cache after a period of disuse. The elements themselves keep their lists.
-void* Document::shared_element_data_cache()
-{
-    static constexpr auto time_to_keep_unused_shared_element_data = AK::Duration::from_seconds(10);
-
-    m_shared_element_data_cache_was_used = true;
-    if (m_shared_element_data_cache)
-        return m_shared_element_data_cache;
-    m_shared_element_data_cache = RustFFI::rust_dom_shared_element_data_cache_create();
-    if (!m_shared_element_data_cache_timer) {
-        m_shared_element_data_cache_timer = Core::Timer::create_repeating(time_to_keep_unused_shared_element_data, GC::weak_callback(*this, [](auto& document) {
-            if (!exchange(document.m_shared_element_data_cache_was_used, false))
-                document.drop_shared_element_data_cache();
-        }));
-    }
-    m_shared_element_data_cache_timer->start();
-    return m_shared_element_data_cache;
-}
-
-void Document::drop_shared_element_data_cache()
-{
-    if (m_shared_element_data_cache_timer)
-        m_shared_element_data_cache_timer->stop();
-    if (auto* shared_element_data_cache = exchange(m_shared_element_data_cache, nullptr))
-        RustFFI::rust_dom_shared_element_data_cache_destroy(shared_element_data_cache);
-}
-
 void Document::create_style_computer()
 {
     m_style_computer = GC::Heap::the().allocate<CSS::StyleComputer>(*this);
@@ -536,7 +508,6 @@ bool Document::is_running_update_layout() const
 
 void Document::finalize()
 {
-    drop_shared_element_data_cache();
     stop_compositor_animation_timers();
     if (m_layout_node_arena)
         m_layout_node_arena->stop_reporting_box_presence({});
@@ -1046,7 +1017,7 @@ void Document::set_quirks_mode(QuirksMode mode)
     bump_dom_tree_version();
 
     // The data that new elements can adopt holds declarations of style attributes parsed in the old mode.
-    drop_shared_element_data_cache();
+    RustFFI::rust_dom_document_drop_shared_element_data(this);
 
     // It also changes which case a rule cache buckets id and class selectors under, and brings a user
     // agent stylesheet with it, so no scope's rule cache and no element's style survives it either.
@@ -1201,11 +1172,6 @@ HTML::EnvironmentSettingsObject& Document::relevant_settings_object() const
     if (auto const* window = as_if<HTML::Window>(*m_relevant_global_event_target))
         return window->relevant_settings_object();
     return HTML::relevant_settings_object_of_global_scope(*m_relevant_global_event_target);
-}
-
-void* RustFFI::web_dom_document_shared_element_data_cache(Node* document)
-{
-    return as<Document>(*document).shared_element_data_cache();
 }
 
 bool RustFFI::web_dom_document_is_temporary_for_fragment_parsing(Node* document)

@@ -156,7 +156,6 @@ unsafe extern "C" {
         url: &RustUrl,
     ) -> RawNullableNodeRef;
     fn web_dom_document_is_temporary_for_fragment_parsing(document: NonNull<NodeCell>) -> bool;
-    fn web_dom_document_shared_element_data_cache(document: NonNull<NodeCell>) -> *mut core::ffi::c_void;
     fn web_dom_document_layout_state(document: RawNodeRef, state: &mut DocumentLayoutState);
     fn web_dom_document_pending_work(document: RawNodeRef, work: &mut DocumentPendingWork);
     fn web_dom_document_layout_step(document: RawNodeRef, step: DocumentLayoutStep) -> bool;
@@ -187,12 +186,6 @@ pub(crate) fn relative_high_resolution_time(document: NodeRef, time: f64) -> f64
 pub(crate) fn observe_intersections_in_layout_in_flight_of(document: NodeRef) {
     // SAFETY: The document is live.
     unsafe { web_dom_document_layout_step(document, DocumentLayoutStep::ObserveIntersectionsInLayoutInFlight) };
-}
-
-/// The initial attribute lists a document keeps for its elements to share.
-pub(crate) fn shared_element_data_cache(document: NodeRef) -> *mut core::ffi::c_void {
-    // SAFETY: The document is live. The caller must not keep the pointer across script or an event loop turn.
-    unsafe { web_dom_document_shared_element_data_cache(document.cell().into()) }
 }
 
 pub(crate) fn is_temporary_document_for_fragment_parsing(document: NodeRef) -> bool {

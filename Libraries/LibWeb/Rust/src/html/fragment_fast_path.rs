@@ -19,8 +19,8 @@ use libweb_html_tokenizer::tokenizer::decode_character_references_in_view;
 
 use crate::dom::attributes::ParserAttribute;
 use crate::dom::attributes::RepeatedAttributes;
-use crate::dom::attributes::append_initial_attributes;
 use crate::dom::attributes::release_qualified_name;
+use crate::dom::attributes::{append_initial_attributes, shared_element_data};
 use crate::dom::element_factory::ElementRegistry;
 use crate::dom::element_factory::create_an_uncustomized_element;
 use crate::dom::element_factory::create_element_in_html_namespace;
@@ -224,7 +224,7 @@ fn build(
     top_level_nodes: &mut RootedNodes<'_>,
 ) {
     // OPTIMIZATION: Elements with the same attributes share one attribute list, which the document keeps for them.
-    let shared_lists = crate::dom::document::shared_element_data_cache(document);
+    let shared = shared_element_data(document);
 
     // OPTIMIZATION: The nodes and their parents are new and detached. Link them without the checks or
     //               insertion steps that can do nothing for a tree no one has seen. Inserting the roots
@@ -362,13 +362,12 @@ fn build(
                         //               attributes are appended in one call, which makes its list with room for them at
                         //               once.
                         // SAFETY: The element is new and the names are held for the call.
-                        //         The document keeps the lists, which nothing else borrows.
                         unsafe {
                             append_initial_attributes(
                                 main_thread,
                                 element,
                                 &element_attributes,
-                                shared_lists,
+                                &shared.lists,
                                 Some((operation.start, &mut tag_interface.repeated_attributes)),
                             );
                         }
