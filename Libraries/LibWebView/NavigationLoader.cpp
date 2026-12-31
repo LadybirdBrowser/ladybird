@@ -116,18 +116,19 @@ NavigationLoader::DocumentToPlace NavigationLoader::choose_the_document(Web::HTM
         m_inline_document_params = create_navigation_params_for_inline_content(URL::about_error(), {}, creator_origin);
         return {
             .navigation_params = *m_inline_document_params,
-            .resource_origin = m_inline_document_params->origin,
             .fallback_creator_origin = move(creator_origin),
         };
     }
 
     auto const& fetched_navigation_params = m_result->navigation_params.get<NavigationParams>();
+    auto const& source = m_result->blob_url_source;
+    bool is_local_file_blob = source.has_value() && source->is_local_file_content && source->creator.origin.is_same_origin(fetched_navigation_params.origin);
     auto const& document_type = content.get<Web::HTML::NavigationResponseLoadsADocument>();
     if (document_type.algorithm != Web::HTML::DocumentLoadingAlgorithm::PDF) {
         m_document_content = move(content);
         return {
             .navigation_params = fetched_navigation_params,
-            .resource_origin = fetched_navigation_params.origin,
+            .is_local_file_blob = is_local_file_blob,
             .fallback_creator_origin = initiator_origin,
         };
     }
@@ -141,7 +142,7 @@ NavigationLoader::DocumentToPlace NavigationLoader::choose_the_document(Web::HTM
     // NB: A file-backed PDF is placed with local file content, even though its viewer has a new opaque origin.
     return {
         .navigation_params = *m_inline_document_params,
-        .resource_origin = fetched_navigation_params.origin,
+        .is_local_file_blob = is_local_file_blob,
         .fallback_creator_origin = {},
     };
 }

@@ -157,7 +157,7 @@ TEST_CASE(renderer_cookie_access)
     // A blob URL entry has the origin of the environment that added it, and only that origin revokes it.
     auto& blob_url_store = *view->page().client().session().blob_url_store;
     Web::FileAPI::SerializedBlobURLEntry victim_entry { .object = Web::FileAPI::SerializedBlobURLEntry::MediaSource {}, .origin = victim_url.origin(), .environment_policy_container = {} };
-    auto victim_blob_url = blob_url_store.add_an_entry(victim_entry, victim_url.origin(), WeakPtr<WebView::WebContentClient> {}).url;
+    auto victim_blob_url = blob_url_store.add_an_entry(victim_entry, { victim_url.origin() }, WeakPtr<WebView::WebContentClient> {}).url;
     for (auto const& environment_id : { Web::HTML::EnvironmentId::generate(), page_environment_id }) {
         if (auto forged_blob_url = stub.did_add_blob_url_entry(page_id, environment_id, victim_entry).url(); forged_blob_url.has_value()) {
             auto forged_entry = blob_url_store.resolve(*forged_blob_url, {});

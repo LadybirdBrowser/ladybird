@@ -926,6 +926,9 @@ void NavigationParamsCreation::finish()
             m_fetch_controller->accept_redirect_as_final();
         else
             m_fetch_controller->abandon_redirect();
+
+        // NB: The blob URL may have been revoked by the time the Hub places the document.
+        m_result.blob_url_source = m_fetch_controller->blob_url_source();
     }
 
     auto const& history_entry = m_population_request.history_entry;

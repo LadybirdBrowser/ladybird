@@ -63,7 +63,7 @@ public:
     // document of a blob: URL has the URL's origin as its creator's, and any other the fallback.
     struct DocumentToPlace {
         NavigationParams const& navigation_params;
-        URL::Origin const& resource_origin;
+        bool is_local_file_blob { false };
         Optional<URL::Origin> fallback_creator_origin;
     };
     enum class IsNavigationFailure : bool {

@@ -201,7 +201,7 @@ TEST_CASE(worker_does_not_keep_a_blob_url_entry_of_another_origin)
             .origin = origin,
             .environment_policy_container = {},
         };
-        auto entry = store.add_an_entry(move(blob_entry), origin, WeakPtr<WebView::WebContentClient> {});
+        auto entry = store.add_an_entry(move(blob_entry), { origin }, WeakPtr<WebView::WebContentClient> {});
         auto worker_url = URL::Parser::basic_parse(entry.url.to_utf8()).release_value();
         worker_url.set_blob_url_entry(URL::BlobURLEntry { .object = URL::BlobURLEntry::Blob { .token = entry.token, .object = nullptr }, .environment = { .origin = document.origin() } });
 

@@ -676,7 +676,7 @@ TEST_CASE(renderer_blob_url_entries_of_other_origins)
     auto own_origin = traversable.active_document().origin();
     auto other_origin = URL::Parser::basic_parse("https://victim.example/"sv)->origin();
     auto add_entry = [&](URL::Origin const& origin) {
-        return store.add_an_entry(html_blob_entry(origin), origin, WeakPtr<WebView::WebContentClient> {});
+        return store.add_an_entry(html_blob_entry(origin), { origin }, WeakPtr<WebView::WebContentClient> {});
     };
 
     auto own_entry = add_entry(own_origin);

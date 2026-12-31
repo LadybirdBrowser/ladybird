@@ -156,10 +156,8 @@ public:
     // document may not. Other opener policies only keep cross-origin windows away.
     bool may_share_a_process_with_tabs_of_its_origin() const;
 
-    // Whether this is local file content, whose process may read local files: a document created from a file: URL, or
-    // from a blob: URL whose entry local file content added.
-    bool is_local_file_content() const { return m_is_local_file_content; }
-    void determine_whether_it_is_local_file_content(BlobURLStore const*, URL::Origin const& resource_origin);
+    bool is_local_file_content() const { return m_creation_url.scheme() == "file"sv || m_is_local_file_blob; }
+    void set_is_local_file_blob() { m_is_local_file_blob = true; }
 
     Optional<IsolationKey> const& isolation_key() const { return m_isolation_key; }
     void determine_isolation_key(Optional<URL::Origin> const& creator_origin, WebContentClient const* creators_process);
@@ -215,7 +213,7 @@ private:
     bool m_extensions_were_told_of_completion { false };
     Vector<URLUpdateBeforeCompletion> m_url_updates_before_completion;
     u32 m_unload_counter { 0 };
-    bool m_is_local_file_content { false };
+    bool m_is_local_file_blob { false };
     Optional<IsolationKey> m_isolation_key;
     bool m_is_the_browsers_own { false };
     Optional<String> m_web_ui_host;

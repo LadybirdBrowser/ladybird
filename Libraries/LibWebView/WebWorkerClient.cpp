@@ -270,8 +270,7 @@ Messages::WebWorkerClient::DidAddBlobUrlEntryResponse WebWorkerClient::did_add_b
     if (!session || !session->blob_url_store || !environment.has_value())
         return { {}, 0 };
 
-    auto added_by_local_file_content = m_may_read_local_files ? AddedByLocalFileContent::Yes : AddedByLocalFileContent::No;
-    auto added_entry = session->blob_url_store->add_an_entry(move(entry), environment->origin(), WeakPtr<WebWorkerClient> { *this }, added_by_local_file_content);
+    auto added_entry = session->blob_url_store->add_an_entry(move(entry), { environment->origin() }, WeakPtr<WebWorkerClient> { *this });
     return { move(added_entry.url), added_entry.token };
 }
 

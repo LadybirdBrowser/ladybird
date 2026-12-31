@@ -11,6 +11,7 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
+#include <LibWebView/BlobURLStore.h>
 #include <LibWebView/NavigationRequest.h>
 #include <LibWebView/ServiceWorkerNavigationBody.h>
 
@@ -41,6 +42,7 @@ struct NavigationPopulationResult {
     Variant<Web::HTML::NavigationParamsNullOrError, NavigationParams, Web::HTML::NonFetchSchemeNavigationParams> navigation_params;
     Web::HTML::HistoryEntryUpdates history_entry_updates {};
     Optional<URL::URL> failed_url {};
+    Optional<BlobURLSource> blob_url_source {};
     bool was_canceled_by_embedder { false };
 };
 

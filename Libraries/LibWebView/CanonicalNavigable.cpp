@@ -1341,7 +1341,8 @@ ErrorOr<CanonicalNavigable::PlacedDocument> CanonicalNavigable::place_document(C
     auto create_document = [&](ReuseInitialWindow reuse_initial_window) {
         auto initialized = create_and_initialize_a_document(to_place.navigation_params, document_id, reuse_initial_window);
         auto& document = *initialized.document;
-        document.determine_whether_it_is_local_file_content(blob_url_store(), to_place.resource_origin);
+        if (to_place.is_local_file_blob && document.creation_url().scheme() == "blob"sv)
+            document.set_is_local_file_blob();
         creator_origin = creator_origin_of(document, to_place.fallback_creator_origin);
         document.determine_isolation_key(creator_origin, process_hosting_creator_of(document, creator_origin).ptr());
         return initialized;
@@ -1422,7 +1423,8 @@ void CanonicalNavigable::populate_document(NonnullRefPtr<CanonicalDocumentState>
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-to-a-javascript:-url
 void CanonicalNavigable::populate_document_for_javascript_url(CanonicalNavigation& navigation, NonnullRefPtr<CanonicalSessionHistoryEntry> history_entry, NonnullRefPtr<CanonicalDocument> document)
 {
-    document->determine_whether_it_is_local_file_content(blob_url_store(), document->origin());
+    if (document->creation_url().scheme() == "blob"sv && active_document().is_local_file_content() && document->origin().is_same_origin(active_document().origin()))
+        document->set_is_local_file_blob();
     // NB: The document takes the URL of the active document, which must not give it access that document does not have.
     if (auto key = IsolationKey::for_document(*document, {}, {}); key.has_value() && key->is_privileged() && key != IsolationKey::for_document(active_document(), {}, {}))
         return;

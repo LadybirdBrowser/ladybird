@@ -12,11 +12,9 @@
 #include <LibFileSystem/FileSystem.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
-#include <LibURL/Parser.h>
 #include <LibURL/URL.h>
-#include <LibWebCommon/FileAPI/SerializedBlobURLEntry.h>
 #include <LibWebView/Application.h>
-#include <LibWebView/BlobURLStore.h>
+#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/Utilities.h>
 
@@ -34,6 +32,7 @@ public:
     virtual void create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions&, WebView::WebContentOptions& web_content_options) override
     {
         browser_options.headless_mode = WebView::HeadlessMode::Test;
+        browser_options.allow_popups = WebView::AllowPopups::Yes;
         browser_options.disable_sql_database = WebView::DisableSQLDatabase::Yes;
         web_content_options.is_test_mode = WebView::IsTestMode::Yes;
     }
@@ -104,22 +103,35 @@ TEST_CASE(blob_of_a_local_file_page_in_another_tab_loads_local_files)
     };
     auto script_url = write_file("script.js"sv, "document.title = 'local script ran';"sv);
     auto page_url = write_file("page.html"sv, ByteString::formatted(R"(<script>
-        document.title = URL.createObjectURL(new Blob(['<script src="{}" onerror="document.title = \'local script failed\'"><\/script>'], {{ type: "text/html" }}));
+        function openBlob(features, revoke) {{
+            const url = URL.createObjectURL(new Blob(['<script src="{}" onerror="document.title = \'local script failed\'"><\/script>'], {{ type: "text/html" }}));
+            window.open(url, "_blank", features);
+            if (revoke)
+                URL.revokeObjectURL(url);
+        }}
+        document.title = "ready";
     </script>)",
                                                   script_url));
 
     auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
     view->load_from_browser_ui(page_url);
-    Core::EventLoop::current().spin_until([&] { return view->title().starts_with(u"blob:"sv); });
+    VERIFY(Test::spin_until([&] { return view->title() == "ready"sv; }));
 
-    // The URL names its entry, as that of a link the page opens in another tab does.
-    auto blob_url = URL::Parser::basic_parse(view->title().to_utf8()).release_value();
-    auto entry = view->session().blob_url_store->resolve(view->title(), {}).release_value();
-    auto token = entry.object.get<Web::FileAPI::SerializedBlobURLEntry::Blob>().token;
-    blob_url.set_blob_url_entry(URL::BlobURLEntry { .object = URL::BlobURLEntry::Blob { .token = token, .object = nullptr }, .environment = { .origin = entry.origin } });
+    Optional<String> popup;
+    auto open_popup = move(view->on_new_web_view);
+    view->on_new_web_view = [&](auto activate_tab, auto hints, auto& traversable) {
+        popup = open_popup(activate_tab, hints, traversable);
+        return *popup;
+    };
 
-    auto other_view = WebView::HeadlessWebView::create(theme, { 800, 600 });
-    other_view->load_from_browser_ui(blob_url);
-    Core::EventLoop::current().spin_until([&] { return other_view->title().starts_with(u"local script"sv); });
-    EXPECT_EQ(other_view->title(), "local script ran"sv);
+    for (auto script : { "openBlob('noopener', false)"sv, "openBlob('noopener', true)"sv, "openBlob('', true)"sv }) {
+        popup.clear();
+        view->run_javascript(MUST(String::from_utf8(script)));
+        VERIFY(Test::spin_until([&] { return popup.has_value(); }));
+        auto& other_view = *WebView::ViewImplementation::find_view_by_handle(*popup);
+        VERIFY(Test::spin_until([&] { return other_view.title().starts_with(u"local script"sv); }));
+        EXPECT_EQ(other_view.title(), "local script ran"sv);
+        EXPECT(other_view.traversable().active_document().is_local_file_content());
+    }
+    view->on_new_web_view = move(open_popup);
 }
