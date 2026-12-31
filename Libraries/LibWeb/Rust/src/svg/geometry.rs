@@ -95,14 +95,8 @@ pub(crate) fn shape_points(element: Element<'_>) -> Box<[FfiFloatPoint]> {
 }
 
 /// What the attributes of the shape element `element` give its geometry, and its points.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-pub(crate) unsafe fn shape_of(element: NodeRef) -> (SvgAttributeFacts, Box<[FfiFloatPoint]>) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    let element = element.read(&main_thread).as_element().expect("a shape is an element");
+pub(crate) fn shape_of(main_thread: &MainThread<'_>, element: NodeRef) -> (SvgAttributeFacts, Box<[FfiFloatPoint]>) {
+    let element = element.read(main_thread).as_element().expect("a shape is an element");
     let mut facts = SvgAttributeFacts::default();
     write_geometry_facts(element, &mut facts);
     (facts, shape_points(element))

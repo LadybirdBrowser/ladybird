@@ -14,7 +14,6 @@ use crate::css::style_value::StyleValueData;
 use crate::dom::bindings::main_thread_and_node as bindings_main_thread_and_node;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_steps::ChildrenChangeKind;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -321,16 +320,4 @@ pub(crate) fn children_changed_steps(
         return;
     }
     set_active_view(main_thread, svg, None, None);
-}
-
-/// Writes the view box of the svg element `svg` that its active SVG view, or else its ‘viewBox’, gives into
-/// `view_box`, and answers whether it has one.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_active_view_box(svg: EntryNode<'_>, view_box: &mut FfiSvgViewBox) -> bool {
-    let (main_thread, svg) = svg.enter();
-    let Some(active_view_box) = active_view_box(&main_thread, svg) else {
-        return false;
-    };
-    *view_box = active_view_box;
-    true
 }

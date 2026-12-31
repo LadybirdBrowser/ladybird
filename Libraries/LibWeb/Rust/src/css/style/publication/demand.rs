@@ -13,7 +13,7 @@ use super::*;
 /// pseudo-elements'.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum RecordDemand {
-    Element(bridge::FfiRecordDemand),
+    Element(bridge::ElementRecordDemand),
     PseudoElement(
         bridge::PseudoElementRecordDemand,
         bridge::FfiDemandedPseudoElement,
@@ -26,22 +26,17 @@ impl RecordDemand {
     pub(crate) fn is_starting_style(self) -> bool {
         matches!(
             self,
-            Self::Element(bridge::FfiRecordDemand::ElementStartingStyle)
+            Self::Element(bridge::ElementRecordDemand::ElementStartingStyle)
                 | Self::PseudoElement(bridge::PseudoElementRecordDemand::StartingStyle, _, _)
         )
     }
 
     /// Whether the demand leaves the engine as it was, its record only for the host to read.
     pub(crate) fn is_read_only(self) -> bool {
-        use bridge::{FfiRecordDemand as Element, PseudoElementRecordDemand as Pseudo};
+        use bridge::PseudoElementRecordDemand as Pseudo;
         matches!(
             self,
-            Self::Element(
-                Element::ElementRead
-                    | Element::ElementReadWithoutInlineStyle
-                    | Element::ElementReadAgainstParent
-                    | Element::ElementStartingStyle
-            ) | Self::PseudoElement(Pseudo::ReadOnly | Pseudo::StartingStyle, _, _)
+            Self::Element(_) | Self::PseudoElement(Pseudo::ReadOnly | Pseudo::StartingStyle, _, _)
         )
     }
 }

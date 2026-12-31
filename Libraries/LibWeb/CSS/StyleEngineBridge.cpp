@@ -82,11 +82,6 @@ ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(ViewTransitionGroup)
 ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(ViewTransitionOld)
 #undef ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND
 
-StyleEngineFFI::FfiRecordDemandAnswer StyleEngine::answer_record_demand(Layout::BegunRead const& read, StyleNodeID node, RecordDemand demand)
-{
-    return StyleEngineFFI::style_engine_answer_record_demand(m_render_document->host(), &read, node.value(), to_underlying(demand));
-}
-
 bool StyleEngine::has_starting_style_rules()
 {
     return StyleEngineFFI::style_engine_document_has_starting_style_rules(&m_style_computer->document());

@@ -6,7 +6,6 @@
 
 use super::*;
 use crate::css::custom_properties::{CustomPropertyEntry, CustomPropertyStore};
-use crate::css::ffi_support::OwnedBox;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::StyleRecordView;
 use std::sync::Arc;
@@ -49,6 +48,11 @@ impl AnimationWorkingSet {
     /// The effective value of the longhand `property`.
     pub(crate) fn effective_value(&self, property: u16) -> &RetainedStyleValueData {
         crate::css::style::ViewLonghands::of_record(&self.record).effective_value(self.overlay(), property)
+    }
+
+    /// The value the effects composed for the longhand `property`, before the cascade.
+    pub(crate) fn animated_value(&self, property: u16) -> Option<&RetainedStyleValueData> {
+        self.overlay()?.get(property).map(|entry| &entry.value)
     }
 
     /// The value the effects composed for the custom property `name_raw` names, if they did.
@@ -280,21 +284,4 @@ impl AnimationSampleHost for AnimationWorkingSet {
 
 fn next_overlay_identity() -> u64 {
     NEXT_OVERLAY_IDENTITY.fetch_add(1, Ordering::Relaxed)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animation_working_set_destroy(working_set: OwnedBox<AnimationWorkingSet>) {
-    drop(working_set);
-}
-
-/// The sampled SMIL value before the cascade. SVGLength checks whether CSS can override the attribute.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animation_working_set_animated_value(
-    working_set: &AnimationWorkingSet,
-    property: u16,
-) -> *const StyleValueData {
-    working_set
-        .overlay()
-        .and_then(|overlay| overlay.get(property))
-        .map_or(std::ptr::null(), |entry| entry.value.pointer())
 }

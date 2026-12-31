@@ -18,34 +18,6 @@
 
 namespace Web::CSS {
 
-// The working set the style engine updates an element's animated style in, which this owns.
-class AnimationWorkingSet {
-    AK_MAKE_NONCOPYABLE(AnimationWorkingSet);
-
-public:
-    AnimationWorkingSet() = default;
-    explicit AnimationWorkingSet(ComputedValuesFFI::AnimationWorkingSet* working_set)
-        : m_working_set(working_set)
-    {
-    }
-    AnimationWorkingSet(AnimationWorkingSet&& other)
-        : m_working_set(exchange(other.m_working_set, nullptr))
-    {
-    }
-    AnimationWorkingSet& operator=(AnimationWorkingSet&& other)
-    {
-        swap(m_working_set, other.m_working_set);
-        return *this;
-    }
-    ~AnimationWorkingSet() { ComputedValuesFFI::rust_animation_working_set_destroy(m_working_set); }
-
-    explicit operator bool() const { return m_working_set; }
-    ComputedValuesFFI::AnimationWorkingSet* ptr() const { return m_working_set; }
-
-private:
-    ComputedValuesFFI::AnimationWorkingSet* m_working_set { nullptr };
-};
-
 // An animated overlay that a style owns.
 class AnimatedProperties final : public RefCounted<AnimatedProperties> {
 public:

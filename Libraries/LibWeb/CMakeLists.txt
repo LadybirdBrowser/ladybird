@@ -245,8 +245,6 @@ set(SOURCES
     StorageAPI/StorageManager.cpp
     Streams/ReadableStream.cpp
     SVG/SVGDecodedImageData.cpp
-    SVG/SVGGeometryElement.cpp
-    SVG/SVGLength.cpp
     UIEvents/MouseEvent.cpp
     ViewTransition/ViewTransition.cpp
     WebLocks/AbstractOperations.cpp

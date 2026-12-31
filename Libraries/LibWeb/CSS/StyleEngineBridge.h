@@ -85,11 +85,6 @@ public:
     // it interned before with one hash lookup on that word. No string is copied, and neither side pays an ASCII or
     // UTF-16 conversion for a fact a u32 comparison answers.
     StyleAtomID intern_atom(Utf16FlyString const&);
-    // What a read of an element's style made before the next style update asks of the style engine.
-    using RecordDemand = StyleEngineFFI::FfiRecordDemand;
-    // Answers a record demand of an element: the record the engine derived from the document as it is now, or zero
-    // where the read is C++'s.
-    [[nodiscard]] StyleEngineFFI::FfiRecordDemandAnswer answer_record_demand(Layout::BegunRead const& read, StyleNodeID, RecordDemand);
     [[nodiscard]] bool has_starting_style_rules();
     [[nodiscard]] bool has_size_dependent_starting_style();
 

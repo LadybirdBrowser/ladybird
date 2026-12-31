@@ -9,6 +9,9 @@ use crate::css::ffi_support::{ArcRef, OwnedArc};
 use crate::css::style::element_facts::box_type_adjustment_facts;
 use crate::css::style::pipeline::Record;
 use crate::css::style::presentational_hints::declared_hints;
+use crate::dom::element::inline_style_declarations;
+use crate::dom::node_ref::NodeRef;
+use crate::stage::MainThread;
 
 /// Whether a box with these groups loads or observes images, when the caller has no record flags.
 #[unsafe(no_mangle)]
@@ -102,43 +105,23 @@ pub extern "C" fn style_engine_record_release(record: OwnedArc<Record>) {
 }
 
 /// What a read of one element's style the host makes before the next style update asks of the
-/// engine; see `StyleEngine::answer_record_demand`. A read-only demand leaves the engine as it
-/// was: its record is only for the host to read. Any other is installed and acknowledged as a
-/// style update's would be.
+/// engine; see `StyleEngine::answer_record_demand`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
 #[expect(clippy::enum_variant_names, reason = "each is a read of the element")]
-pub enum FfiRecordDemand {
+pub enum ElementRecordDemand {
     /// A read-only read of the element's record.
     ElementRead,
     /// A read-only read of what the element computes to as though it had no inline declaration,
     /// driven in full against the parent as it is now.
     ElementReadWithoutInlineStyle,
-    /// A read-only read of the element's record, driven in full against the parent as it is now,
-    /// which the reader assigned a record of its own.
-    ElementReadAgainstParent,
     /// A read-only read of the element's starting style: what it computes to with the rules inside
     /// `@starting-style` applied as well, driven in full against the parent as it is now.
     /// https://drafts.csswg.org/css-transitions-2/#starting-style
     ElementStartingStyle,
 }
 
-impl FfiRecordDemand {
-    const ALL: [Self; 4] = [
-        Self::ElementRead,
-        Self::ElementReadWithoutInlineStyle,
-        Self::ElementReadAgainstParent,
-        Self::ElementStartingStyle,
-    ];
-
-    /// The demand numbered `raw`, as the host passes it.
-    pub(crate) fn from_raw(raw: u32) -> Option<Self> {
-        Self::ALL.into_iter().find(|&value| value as u32 == raw)
-    }
-}
-
 /// What a read of one of an element's pseudo-elements the host makes before the next style update
-/// asks of the engine, as `FfiRecordDemand` does of an element.
+/// asks of the engine, as `ElementRecordDemand` does of an element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PseudoElementRecordDemand {
     /// A CSSOM read of the pseudo-element, settled against its element's installed record.
@@ -269,28 +252,20 @@ pub(in crate::css::style) fn ffi_record_demand_answer(
 
 /// The record of an element no rule reaches, computed from its presentational hints and its
 /// inline style alone over the initial values, its custom properties among them; see
-/// `declared_only_record`. `subject` is the document's style node. Returns the record with a
-/// reference the host takes over, or null where the engine computes none.
-///
-/// # Safety
-/// A non-null `inline_block` must borrow a live `DeclarationBlock`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_declared_only_record(
+/// `declared_only_record`. `subject` is the document's style node. None where the engine computes
+/// none.
+pub(crate) fn declared_only_record(
+    main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
-    subject: u32,
-    element: EntryNode<'_>,
-    inline_block: *const c_void,
-) -> *const Record {
-    let (mut main_thread, element) = element.enter();
-    let facts = box_type_adjustment_facts(&mut main_thread, element);
-    let hints = declared_hints(&mut main_thread, element);
-    let record = with_engine(read, host, |engine| {
-        use crate::css::declaration_block::DeclarationBlock;
+    subject: StyleNodeID,
+    element: NodeRef,
+) -> Option<std::sync::Arc<Record>> {
+    let facts = box_type_adjustment_facts(main_thread, element);
+    let hints = declared_hints(main_thread, element);
+    let inline_data = inline_style_declarations(main_thread, element);
+    with_engine(read, host, |engine| {
         abort_on_panic(|| {
-            let subject = StyleNodeID::from_raw(subject)?;
-            // SAFETY: Guaranteed by the caller.
-            let inline_data = unsafe { inline_block.cast::<DeclarationBlock>().as_ref() }.map(DeclarationBlock::data);
             let mut by_kind: [Vec<_>; ElementDeclarationKind::COUNT] = Default::default();
             by_kind[ElementDeclarationKind::PresentationalHint.index()] =
                 crate::css::style::specified_value::element_declared_properties(
@@ -324,6 +299,5 @@ pub unsafe extern "C" fn style_engine_declared_only_record(
             }
             engine.declared_only_record(subject, declared)
         })
-    });
-    record.map_or(std::ptr::null(), std::sync::Arc::into_raw)
+    })
 }

@@ -11,7 +11,7 @@
 use super::arrivals::queue_change_of_document;
 use super::boundary::StyleChange;
 use super::bridge::{
-    AnimationOverlayPublication, AnimationOverlayPublicationInput, FfiDemandedPseudoElement, FfiRecordDemand,
+    AnimationOverlayPublication, AnimationOverlayPublicationInput, ElementRecordDemand, FfiDemandedPseudoElement,
     PseudoElementRecordDemand, animation_working_set_changes_installed_style, host_record_identity,
     publish_sampled_animation_overlays_in_engine, retain_host_record,
 };
@@ -22,8 +22,8 @@ use super::document_style::{
     note_animated_custom_properties_moved_in_stabilization_epoch,
 };
 use super::engine_calls::{
-    EngineWrite, answer_pseudo_element_record_demand, element_custom_property_environments, queue,
-    style_engine_answer_record_demand, with_engine,
+    EngineWrite, answer_element_record_demand, answer_pseudo_element_record_demand,
+    element_custom_property_environments, queue, with_engine,
 };
 use super::fast_hash::FastMap;
 use super::index::StyleAtomID;
@@ -38,7 +38,7 @@ use crate::animations::animated_style_updates::{
 };
 use crate::animations::animation::OwningElement;
 use crate::animations::animation_effect;
-use crate::animations::effect::{AnimationEffectCell, EffectHandle};
+use crate::animations::effect::EffectHandle;
 use crate::animations::element_animations::{AnimationOwnerSlot, StyleEngineTarget, ensure_element_animations};
 use crate::animations::ffi::{
     AnimationRoots, CssAnimationApplication, TransitionStep, adopt_lane_transitions, apply_css_animation_definitions,
@@ -878,33 +878,6 @@ pub(crate) fn compute_style_for_animation_commit(
     working_set
 }
 
-/// # Safety
-///
-/// `effects` must point to `count` effects the caller holds references to. The caller destroys the working set.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_css_compute_style_for_animation_commit(
-    element: EntryNode<'_>,
-    read: &BegunRead,
-    effects: *const *const c_void,
-    count: usize,
-) -> *mut AnimationWorkingSet {
-    let (mut main_thread, element) = element.enter();
-    // SAFETY: Guaranteed by the caller.
-    let effects: Vec<_> = unsafe { ak::slice_from_raw_parts(effects, count) }
-        .iter()
-        .map(|effect| unsafe { EffectHandle::retained_from_host(effect.cast::<AnimationEffectCell>()) })
-        .collect();
-    let host = layout_node_arena_host(element.document(), true).expect("a document makes its layout node arena");
-    let target = AbstractElement::of_element(element);
-    Box::into_raw(Box::new(compute_style_for_animation_commit(
-        &mut main_thread,
-        host,
-        read,
-        target,
-        &effects,
-    )))
-}
-
 pub(crate) fn compute_css_keyframe_values(
     main_thread: &mut MainThread<'_>,
     target: AbstractElement,
@@ -1433,10 +1406,7 @@ fn starting_style(
             let demand = PseudoElementRecordDemand::StartingStyle;
             answer_pseudo_element_record_demand(host, read, node, demand, demanded, StyleAtomID(0))
         }
-        None => {
-            let demand = FfiRecordDemand::ElementStartingStyle as u32;
-            style_engine_answer_record_demand(host, read, node.raw(), demand)
-        }
+        None => return answer_element_record_demand(host, read, node, ElementRecordDemand::ElementStartingStyle),
     };
     // SAFETY: The engine holds the record it answers.
     unsafe { retain_host_record(answer.record.host_record.cast()) }

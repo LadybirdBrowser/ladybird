@@ -10,7 +10,7 @@
 //! read-only: the elements it inherits through that hold no current record are computed privately,
 //! into an overlay kept until the next record could move.
 
-use super::super::bridge::{FfiRecordDemand, PseudoElementRecordDemand};
+use super::super::bridge::{ElementRecordDemand, PseudoElementRecordDemand};
 use super::super::publication::{DemandedEngineRecord, RecordDemand, RecordDemandAnswer};
 use super::super::*;
 use super::cascade::ScopeOfValue;
@@ -896,13 +896,13 @@ impl StyleEngine {
         // no element's.
         let without_inline_style = matches!(
             demand,
-            RecordDemand::Element(FfiRecordDemand::ElementReadWithoutInlineStyle)
+            RecordDemand::Element(ElementRecordDemand::ElementReadWithoutInlineStyle)
         );
         let hidden_inline_declarations = match without_inline_style {
             true => self.retained.element_declarations.hide_inline_for_demand(node),
             false => None,
         };
-        let starting_style = matches!(demand, RecordDemand::Element(FfiRecordDemand::ElementStartingStyle));
+        let starting_style = matches!(demand, RecordDemand::Element(ElementRecordDemand::ElementStartingStyle));
         let record = self.demand_element(node, without_inline_style || starting_style, starting_style);
         if let Some(hidden) = hidden_inline_declarations {
             self.retained

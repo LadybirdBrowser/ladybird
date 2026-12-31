@@ -133,14 +133,6 @@ bool is_navigable_container_viewport_paintable(Layout::Node const& node)
     return has_committed_box(node) && node.kind() == Layout::RustFFI::NodeKind::NavigableContainerViewport;
 }
 
-Optional<Layout::RustFFI::SvgGeometry> svg_geometry(Layout::Node const& node)
-{
-    Layout::RustFFI::SvgGeometry geometry;
-    if (!Layout::RustFFI::render_state_svg_geometry(node.document_host(), committed_row_slot(node), &geometry))
-        return {};
-    return geometry;
-}
-
 static Optional<Layout::RustFFI::FfiCaretPosition> layout_caret_position(Layout::BegunRead const& read, DOM::Node const& node, size_t offset, TextAffinity affinity)
 {
     auto const* layout_node = node.unsafe_layout_node(read);

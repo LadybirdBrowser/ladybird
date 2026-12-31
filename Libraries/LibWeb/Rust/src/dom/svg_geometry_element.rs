@@ -6,59 +6,89 @@
  */
 
 use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
-use core::ffi::c_void;
+use std::sync::Arc;
 
 use libgfx_rust::WindingRule;
 use libgfx_rust::path::{Path, PathVertex, StrokeStyle};
 
 use crate::css::css_enums::fill_rule;
+use crate::css::css_pixels::{CssPixels, FfiCssPixelSize};
+use crate::css::style::bridge::{ElementRecordDemand, declared_only_record};
+use crate::css::style::engine_calls::answer_element_record_demand;
+use crate::css::style::pipeline::Record;
+use crate::css::style::reaction_application::FfiStyleUpdateMode;
+use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::style_update::{update_style, update_style_for_element};
+use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings::main_thread_and_node;
+use crate::dom::cssom_view::forced_read;
+use crate::dom::dispatch::document_with_api_base_url;
+use crate::dom::document::UpdateLayoutReason;
 use crate::dom::node::NodeCell;
-use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::svg_graphics_element::ctm;
 use crate::layout::StyleValues;
-use crate::layout::svg_formatting_context::{FfiSvgGeometryElementShape, SvgAttributeFacts};
+use crate::layout::svg_formatting_context::{SvgAttributeFacts, measure_shape};
 use crate::stage::{MainThread, OnMainThread};
 use crate::svg::referrers::followed_shape_changed;
 use crate::svg::stroke_style::{percentage_basis, svg_stroke_style_for_percentage_basis};
+use crate::svg::svg_length_value::{update_layout_for_viewport_size, viewport_size};
 
-unsafe extern "C" {
-    fn web_svg_geometry_element_measure(
-        element: RawNodeRef,
-        context: *mut c_void,
-        measure: unsafe extern "C" fn(*mut c_void, &FfiSvgGeometryElementShape),
-    );
+/// The style of `element` to measure its geometry with.
+fn style_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Arc<Record>> {
+    // NB: Update style for the element so that the correct computed values are used to generate the path - this is done
+    //     separately from the layout update since it may have been skipped if the element was display: none.
+    let abstract_element = AbstractElement::of_element(element);
+    update_style_for_element(main_thread, abstract_element, FfiStyleUpdateMode::Normal);
+    if let Some(style) = abstract_element.held_style(main_thread) {
+        return Some(style);
+    }
+
+    // NB: An element with no style is either in a subtree that is not rendered, which the style engine answers
+    //     without installing anything, or outside the document, where no rule reaches it. The engine of the window's
+    //     document computes the latter, as an element's own document may never have been styled, like the one
+    //     holding a template's contents, whose elements have no style even where they are connected.
+    let document = element.document();
+    if let Some(node) = element.style_node_id()
+        && !document.document_core().created_for_appropriate_template_contents()
+    {
+        let host = layout_node_arena_host(document, true)?;
+        let read = host.begun_read_of_script_call(forced_read());
+        return answer_element_record_demand(host, read, node, ElementRecordDemand::ElementRead);
+    }
+
+    // NB: The engine of the window's document owns that document from its first style update, which may not have run.
+    let style_document = document_with_api_base_url(document);
+    update_style(main_thread, style_document);
+    let host = layout_node_arena_host(style_document, true)?;
+    let read = host.begun_read_of_script_call(forced_read());
+    declared_only_record(main_thread, host, read, style_document.style_node_id()?, element)
 }
 
-fn measure_geometry<R, M>(_: &mut MainThread<'_>, element: NodeRef, measure: M) -> Option<R>
-where
-    M: FnOnce(&FfiSvgGeometryElementShape, &Path, StyleValues<'_>, &SvgAttributeFacts) -> R,
-{
-    struct Context<R, M> {
-        measure: Option<M>,
-        result: Option<R>,
-    }
-
-    unsafe extern "C" fn run<R, M>(context: *mut c_void, shape: &FfiSvgGeometryElementShape)
-    where
-        M: FnOnce(&FfiSvgGeometryElementShape, &Path, StyleValues<'_>, &SvgAttributeFacts) -> R,
-    {
-        // SAFETY: The context is the one below, which nothing else borrows during the call.
-        let context = unsafe { &mut *context.cast::<Context<R, M>>() };
-        let measure = context.measure.take().expect("C++ measures the geometry once");
-        // SAFETY: C++ lends a live element and a live style for the call, which it makes on the main thread.
-        context.result = Some(unsafe { shape.measure(|path, style, facts| measure(shape, path, style, facts)) });
-    }
-
-    let mut context = Context {
-        measure: Some(measure),
-        result: None,
+fn measure_geometry<R>(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    measure: impl FnOnce(FfiCssPixelSize, &Path, StyleValues<'_>, &SvgAttributeFacts) -> R,
+) -> Option<R> {
+    // NB: Update layout so that the viewport size is resolved correctly
+    update_layout_for_viewport_size(main_thread, element, UpdateLayoutReason::SVGPathLength);
+    let (width, height) = viewport_size(main_thread, element);
+    let viewport_size = FfiCssPixelSize {
+        width: CssPixels::nearest_value_for(width),
+        height: CssPixels::nearest_value_for(height),
     };
-    // SAFETY: The element is a live SVG geometry element, and the context outlives the call.
-    unsafe { web_svg_geometry_element_measure(element, (&raw mut context).cast(), run::<R, M>) };
-    context.result
+
+    let record = style_of(main_thread, element)?;
+    let style = StyleValues::new(record.computed_values());
+    Some(measure_shape(
+        main_thread,
+        element,
+        style,
+        viewport_size,
+        |path, facts| measure(viewport_size, path, style, facts),
+    ))
 }
 
 /// https://svgwg.org/svg2-draft/paths.html#TermEquivalentPath
@@ -89,7 +119,7 @@ pub fn svg_geometry_element_stroke_contains(cx: impl OnMainThread, element: &Nod
         ((a * d - b * c) as f32).abs().sqrt()
     });
 
-    measure_geometry(&mut main_thread, element, |shape, path, style, geometry| {
+    measure_geometry(&mut main_thread, element, |viewport_size, path, style, geometry| {
         // https://svgwg.org/svg2-draft/paths.html#PathLengthAttribute
         // The user agent will scale all distance-along-a-path computations by the ratio of ‘pathLength’ to the
         // user agent's own computed value for total path length.
@@ -104,7 +134,7 @@ pub fn svg_geometry_element_stroke_contains(cx: impl OnMainThread, element: &Nod
         } else {
             path.length() / geometry.rarer().path_length
         };
-        let stroke = svg_stroke_style_for_percentage_basis(&style, percentage_basis(shape.viewport_size));
+        let stroke = svg_stroke_style_for_percentage_basis(&style, percentage_basis(viewport_size));
         // https://svgwg.org/svg2-draft/painting.html#PaintingVectorEffects
         // With the non-scaling-stroke vector effect, stroke outline shall be calculated in the "host" coordinate
         // space instead of user coordinate system.

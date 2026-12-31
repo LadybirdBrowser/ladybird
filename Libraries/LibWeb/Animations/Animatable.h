@@ -18,57 +18,11 @@
 
 namespace Web::Animations {
 
-// One of the lists of animations an element holds, which a loop over it reads entry by entry as it goes, so the loop
-// may change the list.
-class ElementAnimationList {
-public:
-    ElementAnimationList(RustFFI::ElementAnimations const* animations, RustFFI::ElementAnimationListKind kind, RustFFI::AnimationOwnerSlot slot)
-        : m_animations(animations)
-        , m_kind(kind)
-        , m_slot(slot)
-    {
-    }
-
-    size_t size() const { return m_animations ? RustFFI::animations_element_animations_count(m_animations, m_kind, m_slot) : 0; }
-    bool is_empty() const { return size() == 0; }
-    AnimationRef at(size_t index) const { return AnimationRef { *RustFFI::animations_element_animations_get(m_animations, m_kind, m_slot, index) }; }
-
-    struct End { };
-    class Iterator {
-    public:
-        Iterator(ElementAnimationList const& list)
-            : m_list(list)
-        {
-        }
-        AnimationRef operator*() const { return m_list.at(m_index); }
-        Iterator& operator++()
-        {
-            ++m_index;
-            return *this;
-        }
-        bool operator!=(End) const { return m_index < m_list.size(); }
-
-    private:
-        ElementAnimationList const& m_list;
-        size_t m_index { 0 };
-    };
-    Iterator begin() const { return Iterator { *this }; }
-    End end() const { return {}; }
-
-private:
-    RustFFI::ElementAnimations const* m_animations;
-    RustFFI::ElementAnimationListKind m_kind;
-    RustFFI::AnimationOwnerSlot m_slot;
-};
-
 // https://drafts.csswg.org/web-animations-1/#animatable
 // OPTIMIZATION: DOM::Element is the only subclass, which this reaches with a static cast, so that this has no virtual
 //               functions, and adds no vtable pointer to every element.
 class WEB_API Animatable {
 public:
-    ElementAnimationList associated_animations_in_composite_order();
-    ElementAnimationList associated_animations_unordered() const;
-    bool has_associated_animations() const;
     // The element's lists of its animations, created where it holds none yet, which also follow what the element
     // published of the effects that target it to the style engine.
     RustFFI::ElementAnimations& ensure_animations();

@@ -658,7 +658,6 @@ class SVGGElement;
 class SVGGeometryElement;
 class SVGGraphicsElement;
 class SVGImageElement;
-class SVGLength;
 class SVGLineElement;
 class SVGMaskElement;
 class SVGMetadataElement;

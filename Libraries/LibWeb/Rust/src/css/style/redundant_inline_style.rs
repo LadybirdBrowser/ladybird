@@ -7,9 +7,9 @@
 //! Which declarations of the inline style of an element repeat what the element computes without them, which the
 //! selection replacement removes from pasted content.
 
-use super::bridge::{FfiRecordDemand, retain_host_record};
+use super::bridge::ElementRecordDemand;
 use super::computed::ViewLonghands;
-use super::engine_calls::style_engine_answer_record_demand;
+use super::engine_calls::answer_element_record_demand;
 use super::pipeline::Record;
 use crate::css::declaration_block::{DeclarationBlockBuilder, DeclarationRef};
 use crate::css::property_metadata::{expanded_longhands_for_shorthand, property_is_shorthand};
@@ -112,14 +112,12 @@ pub(crate) fn inline_style_without_redundant_declarations(
     let without_inline_style = host_of(main_thread, element)
         .zip(element.style_node_id())
         .and_then(|(host, node)| {
-            let answer = style_engine_answer_record_demand(
+            answer_element_record_demand(
                 host,
                 host.begun_read_of_script_call(forced_read()),
-                node.raw(),
-                FfiRecordDemand::ElementReadWithoutInlineStyle as u32,
-            );
-            // SAFETY: The engine holds the record it answers with until the element's styles are next read or settled.
-            unsafe { retain_host_record(answer.record.host_record.cast()) }
+                node,
+                ElementRecordDemand::ElementReadWithoutInlineStyle,
+            )
         });
     let Some(without_inline_style) = without_inline_style else {
         return InlineStyleRedundancy::None;
