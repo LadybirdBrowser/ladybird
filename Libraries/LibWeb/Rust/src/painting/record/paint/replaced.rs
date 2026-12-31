@@ -218,11 +218,11 @@ fn paint_fitted_image<O: Observer>(
         image_rect.size()
     } else {
         let natural_size = if scales_to_content_box(object_fit) && facts.natural.aspect_ratio.is_some() {
-            &facts.natural
+            facts.natural.without_empty_size()
         } else {
-            &facts.natural.zoomed(effective_zoom(recorder, paintable))
+            facts.natural.zoomed(effective_zoom(recorder, paintable))
         };
-        run_default_sizing_algorithm(None, None, natural_size, image_rect.size())
+        run_default_sizing_algorithm(None, None, &natural_size, image_rect.size())
     };
 
     if let ImageContent::Captured(image) = &facts.content {
