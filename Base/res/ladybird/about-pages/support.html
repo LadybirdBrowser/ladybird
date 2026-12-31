@@ -452,6 +452,13 @@
                 ];
             }
 
+            function describeBitDepths(codec) {
+                const bitDepths = [];
+                if (codec.decodes_8_bit) bitDepths.push("8-bit");
+                if (codec.decodes_10_bit) bitDepths.push("10-bit");
+                return bitDepths.join(", ") || "Not supported";
+            }
+
             function describeFFmpeg(ffmpeg) {
                 return [
                     ["libavcodec", libraryVersion(ffmpeg.avcodec_version)],
@@ -467,6 +474,7 @@
                 if (report.probe_failure) appendSection("Probe", [["Failure", report.probe_failure]]);
 
                 const gpu = facts.gpu;
+                const direct3d = facts.direct3d;
                 if (!report.describes_gpu) {
                     appendSection("GPU", [["Device", "Not described by this build"]]);
                 } else if (gpu) {
@@ -484,6 +492,18 @@
                         ["YCbCr sampling", yesNo(gpu.supports_ycbcr_sampling)],
                         ["Video maintenance 2", yesNo(gpu.supports_video_maintenance2)],
                         ...describeGpuVideoDecoding(gpu),
+                    ]);
+                } else if (direct3d) {
+                    appendSection("GPU", [
+                        ["Device", direct3d.device_name],
+                        ["Vendor and device ID", `${hex(direct3d.vendor_id)}:${hex(direct3d.device_id)}`],
+                        ["Driver version", direct3d.driver_version],
+                        ["Software rasterizer", yesNo(direct3d.is_software_rasterizer)],
+                        ["Shares memory with the CPU", yesNo(direct3d.shares_memory_with_cpu)],
+                        ["H.264 through Direct3D 12", describeBitDepths(direct3d.h264)],
+                        ["HEVC through Direct3D 12", describeBitDepths(direct3d.h265)],
+                        ["VP9 through Direct3D 12", describeBitDepths(direct3d.vp9)],
+                        ["AV1 through Direct3D 12", describeBitDepths(direct3d.av1)],
                     ]);
                 } else if (!report.probe_failure) {
                     appendSection("GPU", [["Device", "None described"]]);

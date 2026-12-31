@@ -89,23 +89,23 @@ struct OpenSSLFacts {
     static Optional<StringView> openssl_version_from_curl_ssl_version(StringView);
 };
 
-// Which 4:2:0 bit depths the VA-API driver decodes one codec's most common profile into.
-struct VAAPIDecodeFacts {
+// Which 4:2:0 bit depths a driver decodes one codec's most common profiles into.
+struct DecodableBitDepths {
     bool decodes_8_bit { false };
     bool decodes_10_bit { false };
 
     bool supported() const { return decodes_8_bit || decodes_10_bit; }
 
-    bool operator==(VAAPIDecodeFacts const&) const = default;
+    bool operator==(DecodableBitDepths const&) const = default;
 };
 
 // The VA-API driver for the GPU that presents.
 struct VAAPIFacts {
     String vendor;
-    VAAPIDecodeFacts h264;
-    VAAPIDecodeFacts h265;
-    VAAPIDecodeFacts vp9;
-    VAAPIDecodeFacts av1;
+    DecodableBitDepths h264;
+    DecodableBitDepths h265;
+    DecodableBitDepths vp9;
+    DecodableBitDepths av1;
 
     bool operator==(VAAPIFacts const&) const = default;
 
@@ -114,10 +114,28 @@ struct VAAPIFacts {
     Optional<u32> mesa_version() const;
 };
 
+// The GPU that the Compositor picks through Direct3D, unless something names another.
+struct Direct3DFacts {
+    u32 vendor_id { 0 };
+    u32 device_id { 0 };
+    String device_name;
+    // In the form that Windows gives it for every vendor, which can differ from the one the vendor advertises.
+    String driver_version;
+    bool is_software_rasterizer { false };
+    bool shares_memory_with_cpu { false };
+    DecodableBitDepths h264;
+    DecodableBitDepths h265;
+    DecodableBitDepths vp9;
+    DecodableBitDepths av1;
+
+    bool operator==(Direct3DFacts const&) const = default;
+};
+
 // Everything the blocklist decides from, collected by the system probe.
 struct SystemFacts {
     Optional<GpuFacts> gpu;
     Optional<VAAPIFacts> vaapi;
+    Optional<Direct3DFacts> direct3d;
     Optional<FFmpegFacts> bundled_ffmpeg;
     Optional<FFmpegFacts> system_ffmpeg;
     Optional<OpenSSLFacts> openssl;

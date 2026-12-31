@@ -3457,7 +3457,7 @@ JsonObject Application::platform_features_report() const
 {
     JsonObject report;
     report.set("features"sv, platform_features_json({}));
-    report.set("describes_gpu"sv, PlatformFeatures::this_build.paints_through_vulkan);
+    report.set("describes_gpu"sv, PlatformFeatures::this_build.paints_through_vulkan || PlatformFeatures::this_build.shares_direct3d_textures);
     report.set("describes_ffmpeg"sv, PlatformFeatures::this_build.decodes_video_through_vulkan());
     report.set("facts"sv, m_system_facts.to_json());
     if (m_system_facts.probe_failure.has_value())
@@ -3473,6 +3473,9 @@ ByteString Application::describe_platform_features_for_report(Optional<FeaturePr
     if (auto const& gpu = m_system_facts.gpu; gpu.has_value()) {
         builder.appendff("GPU device: {} ({:04x}:{:04x})\n", gpu->device_name, gpu->vendor_id, gpu->device_id);
         builder.appendff("GPU driver: {} {}\n", gpu->driver_name, gpu->driver_info);
+    } else if (auto const& direct3d = m_system_facts.direct3d; direct3d.has_value()) {
+        builder.appendff("GPU device: {} ({:04x}:{:04x})\n", direct3d->device_name, direct3d->vendor_id, direct3d->device_id);
+        builder.appendff("GPU driver: {}\n", direct3d->driver_version);
     }
 
     // The identity is unique to the machine, and no rule reads it.

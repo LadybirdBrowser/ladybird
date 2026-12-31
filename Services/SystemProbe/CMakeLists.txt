@@ -3,6 +3,10 @@ set(SOURCES
     OpenSSLDescription.cpp
 )
 
+if (HAS_DIRECTX)
+    list(APPEND SOURCES Direct3DDescription.cpp)
+endif()
+
 if (HAS_VULKAN)
     list(APPEND SOURCES VulkanDescription.cpp)
 endif()
@@ -25,6 +29,9 @@ add_executable(SystemProbe ${SOURCES})
 
 target_include_directories(SystemProbe PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
 target_link_libraries(SystemProbe PRIVATE LibCore LibGfx LibMain LibPlatformFeatures CURL::libcurl OpenSSL::Crypto)
+if (HAS_DIRECTX)
+    target_link_libraries(SystemProbe PRIVATE dxguid)
+endif()
 if (HAS_VULKAN)
     target_link_libraries(SystemProbe PRIVATE Vulkan::Vulkan)
 endif()
