@@ -2155,6 +2155,8 @@ bool web_page_client_wait_for_display_tick(PageClient&);
 void web_page_client_page_did_report_worker_exception(PageClient&, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno);
 u8 web_page_preferred_color_scheme(Page const&);
 bool web_page_client_is_headless(PageClient const&);
+bool web_page_client_has_active_devtools_client(PageClient const&);
+void web_page_client_page_did_update_indexed_database(PageClient&, ReadonlyBytes update);
 void web_page_client_page_did_change_favicon(PageClient&, DOM::Document const&, URL::FFI::RustUrl const*, Gfx::DecodedImageFrame const*, HTML::FaviconChangeCause);
 void web_page_client_page_did_close_shared_worker(PageClient&);
 void web_page_client_page_did_consume_user_activation(PageClient&, HTML::UserActivationConsumption);
@@ -2298,6 +2300,16 @@ u8 web_page_preferred_color_scheme(Page const& page)
 bool web_page_client_is_headless(PageClient const& page_client)
 {
     return page_client.is_headless();
+}
+
+bool web_page_client_has_active_devtools_client(PageClient const& page_client)
+{
+    return page_client.has_active_devtools_client();
+}
+
+void web_page_client_page_did_update_indexed_database(PageClient& page_client, ReadonlyBytes update)
+{
+    page_client.page_did_update_indexed_database(MUST(String::from_utf8(update)));
 }
 
 void web_page_client_page_did_change_favicon(PageClient& page_client, DOM::Document const& document, URL::FFI::RustUrl const* rust_url, Gfx::DecodedImageFrame const* frame, HTML::FaviconChangeCause cause)

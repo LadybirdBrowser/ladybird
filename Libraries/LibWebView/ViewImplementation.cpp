@@ -3342,45 +3342,13 @@ void ViewImplementation::inspect_current_flexbox(Web::UniqueNodeID node_id, bool
     }));
 }
 
-static ErrorOr<JsonObject> indexed_database_inspection_result(IPC::ReplyOr<JsonValue> reply)
+void ViewImplementation::inspect_indexed_databases(Web::IndexedDB::InspectionRequest request, String const& host, JsonValue names, JsonValue options, DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete on_complete)
 {
-    if (reply.is_error() || !reply.value().is_object() || reply.value().as_object().has_string("error"sv))
-        return Error::from_string_literal("IndexedDB operation failed");
-    return move(reply.value().as_object());
-}
-
-void ViewImplementation::inspect_indexed_database_storage(DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete on_complete)
-{
-    page().async_inspect_indexed_database_storage(m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
-        on_complete(indexed_database_inspection_result(move(reply)));
-    }));
-}
-
-void ViewImplementation::inspect_indexed_database_objects(String const& host, Optional<JsonArray> names, JsonObject options, DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete on_complete)
-{
-    page().async_inspect_indexed_database_objects(host, names.has_value() ? JsonValue { names.release_value() } : JsonValue {}, move(options), m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
-        on_complete(indexed_database_inspection_result(move(reply)));
-    }));
-}
-
-void ViewImplementation::delete_indexed_database(String const& host, String const& name, DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete on_complete)
-{
-    page().async_delete_indexed_database(host, name, m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
-        on_complete(indexed_database_inspection_result(move(reply)));
-    }));
-}
-
-void ViewImplementation::clear_indexed_database_object_store(String const& host, String const& name, DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete on_complete)
-{
-    page().async_clear_indexed_database_object_store(host, name, m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
-        on_complete(indexed_database_inspection_result(move(reply)));
-    }));
-}
-
-void ViewImplementation::delete_indexed_database_record(String const& host, String const& name, DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete on_complete)
-{
-    page().async_delete_indexed_database_record(host, name, m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
-        on_complete(indexed_database_inspection_result(move(reply)));
+    page().async_inspect_indexed_databases(request, host, move(names), move(options), m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<JsonValue> reply) {
+        if (reply.is_error() || !reply.value().is_object())
+            on_complete(Error::from_string_literal("IndexedDB operation failed"));
+        else
+            on_complete(move(reply.value().as_object()));
     }));
 }
 

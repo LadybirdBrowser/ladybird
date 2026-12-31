@@ -19,7 +19,6 @@
 #include <LibDevTools/Connection.h>
 #include <LibDevTools/DevToolsDelegate.h>
 #include <LibDevTools/DevToolsServer.h>
-#include <LibDevTools/IndexedDBSerialization.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibHTTP/Header.h>
 #include <LibRequests/CacheState.h>
@@ -4447,26 +4446,6 @@ TEST_CASE(storage_indexed_database_change_events)
     auto deleted_paths = get_indexed_database_update_paths(stores_update, "deleted"sv);
     EXPECT_EQ(deleted_paths.size(), 1u);
     EXPECT_EQ(deleted_paths.at(0).as_string(), indexed_database_path("empty (default)"sv));
-}
-
-TEST_CASE(storage_indexed_database_serializes_live_tree_updates)
-{
-    Web::IndexedDB::TransactionChanges changes;
-    changes.added.append(Web::IndexedDB::TransactionChange { "fixtures"_utf16, "people"_utf16 });
-    changes.added.append(Web::IndexedDB::TransactionChange { "fixtures"_utf16, "people"_utf16, JsonValue { 1 } });
-    changes.changed.append(Web::IndexedDB::TransactionChange { "fixtures"_utf16, "people"_utf16, JsonValue { 2 } });
-    changes.deleted.append(Web::IndexedDB::TransactionChange { "fixtures"_utf16, "people"_utf16, JsonValue { 3 } });
-
-    auto update = DevTools::IndexedDB::serialize_update("https://example.test/page"_string, changes);
-
-    auto added_paths = update.get_object("added"sv)
-                           ->get_object("indexedDB"sv)
-                           ->get_array("https://example.test"sv)
-                           .release_value();
-    EXPECT_EQ(added_paths.size(), 1u);
-    EXPECT_EQ(added_paths.at(0).as_string(), indexed_database_path("fixtures (default)"sv, "people"sv));
-    EXPECT(!update.get_object("changed"sv).has_value());
-    EXPECT(!update.get_object("deleted"sv).has_value());
 }
 
 TEST_CASE(storage_indexed_database_remove_database)

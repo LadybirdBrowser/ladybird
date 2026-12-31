@@ -70,7 +70,7 @@ pub(crate) const HOOKS: DocumentLifecycleHooks = DocumentLifecycleHooks {
     close_connections: |document| {
         let vm = Vm::of_this_thread();
         let settings_object = settings_object_of_node_document(document);
-        indexed_db::exports::close_all_connections(vm, settings_object.realm());
+        indexed_db::remote::close_all_connections(vm, settings_object.realm());
         web_rtc::agent::close_peer_connections(vm, &settings_object);
     },
     clear_objects_with_pending_activity: |document| {

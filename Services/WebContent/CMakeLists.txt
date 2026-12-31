@@ -1,7 +1,6 @@
 set(SOURCES
     ConnectionFromClient.cpp
     DevToolsDebugger.cpp
-    DevToolsIndexedDB.cpp
     PageClient.cpp
     PageHost.cpp
     TestConnection.cpp
@@ -53,7 +52,6 @@ target_sources(webcontentservice PUBLIC FILE_SET server TYPE HEADERS
     BASE_DIRS ${LADYBIRD_SOURCE_DIR}/Services
     FILES ConnectionFromClient.h
           DevToolsDebugger.h
-          DevToolsIndexedDB.h
           Forward.h
           PageHost.h
           WebContentCompositorHost.h

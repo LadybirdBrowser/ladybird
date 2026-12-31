@@ -182,7 +182,6 @@ set(SOURCES
     HTML/WorkerGlobalScope.cpp
     HTML/WorkletGlobalScope.cpp
     IndexedDB/IndexedDBClient.cpp
-    IndexedDB/Inspection.cpp
     IndexedDB/RustIntegration.cpp
     Internals/Internals.cpp
     Internals/WebUI.cpp

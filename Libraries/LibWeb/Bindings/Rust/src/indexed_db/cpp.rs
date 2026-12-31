@@ -14,30 +14,12 @@ use libjs_rust::api::{EmbedderCell, Gc, Realm, Vm};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::indexed_db::internal::function::{Function, FunctionCell, call_function};
-use crate::indexed_db::internal::key::{Key, KeyValue};
-use crate::indexed_db::internal::mutation_log::{TransactionChange, TransactionChanges};
 
 unsafe extern "C" {
     fn web_indexed_db_queue_a_database_task(cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
     fn web_indexed_db_current_event_loop() -> *mut c_void;
-    fn web_indexed_db_devtools_client_is_active(settings_object: *mut c_void) -> bool;
     fn web_indexed_db_responsible_document_is_fully_active(settings_object: *mut c_void) -> bool;
     fn web_indexed_db_enqueue_close_collected_connections();
-    fn web_indexed_db_create_transaction_changes() -> *mut c_void;
-    fn web_indexed_db_append_transaction_change(
-        changes: *mut c_void,
-        kind: u8,
-        database_name: usize,
-        object_store_name: usize,
-        key: *mut c_void,
-    );
-    fn web_indexed_db_notify_devtools(settings_object: *mut c_void, changes: *mut c_void);
-    fn web_indexed_db_json_number(value: f64) -> *mut c_void;
-    fn web_indexed_db_json_string(value: usize) -> *mut c_void;
-    fn web_indexed_db_json_binary(bytes: ak::Span<'_, u8>) -> *mut c_void;
-    fn web_indexed_db_json_null() -> *mut c_void;
-    fn web_indexed_db_json_array() -> *mut c_void;
-    fn web_indexed_db_json_array_append(array: *mut c_void, value: *mut c_void);
 }
 
 unsafe extern "C" fn run_function(cell: *mut c_void) {
@@ -81,63 +63,4 @@ pub(crate) fn responsible_document_is_fully_active(realm: Gc<Realm>) -> bool {
     let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
     // SAFETY: The settings object is live.
     unsafe { web_indexed_db_responsible_document_is_fully_active(settings_object.as_ptr()) }
-}
-
-pub(crate) fn devtools_client_is_active(realm: Gc<Realm>) -> bool {
-    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
-    // SAFETY: The settings object is live.
-    unsafe { web_indexed_db_devtools_client_is_active(settings_object.as_ptr()) }
-}
-
-/// A JsonValue of the key, which the caller takes over.
-pub(crate) fn json_value_of_key(key: &Key) -> *mut c_void {
-    // SAFETY: Each call hands over a new JsonValue, which the array takes over when it is appended.
-    unsafe {
-        match key.value() {
-            _ if key.is_invalid() => web_indexed_db_json_null(),
-            KeyValue::Double(value) => web_indexed_db_json_number(*value),
-            KeyValue::String(value) => web_indexed_db_json_string(value.raw_identity()),
-            KeyValue::Bytes(value) => web_indexed_db_json_binary(ak::Span::new(value)),
-            KeyValue::Keys(subkeys) => {
-                let array = web_indexed_db_json_array();
-                for subkey in subkeys {
-                    web_indexed_db_json_array_append(array, json_value_of_key(subkey));
-                }
-                array
-            }
-        }
-    }
-}
-
-pub(crate) fn notify_devtools_of_committed_changes(realm: Gc<Realm>, changes: &TransactionChanges) {
-    // SAFETY: LibWeb returns new changes, which the notification takes over.
-    let cpp_changes = unsafe { web_indexed_db_create_transaction_changes() };
-    let append = |kind: u8, change: &TransactionChange| {
-        let key = change
-            .key
-            .as_ref()
-            .map_or(core::ptr::null_mut(), |key| json_value_of_key(key));
-        // SAFETY: The changes are live, the names are lent for the call, and the call takes over the key.
-        unsafe {
-            web_indexed_db_append_transaction_change(
-                cpp_changes,
-                kind,
-                change.database_name.raw_identity(),
-                change.object_store_name.raw_identity(),
-                key,
-            );
-        }
-    };
-    for change in &changes.added {
-        append(0, change);
-    }
-    for change in &changes.changed {
-        append(1, change);
-    }
-    for change in &changes.deleted {
-        append(2, change);
-    }
-    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
-    // SAFETY: The settings object is live, and the call takes over the changes.
-    unsafe { web_indexed_db_notify_devtools(settings_object.as_ptr(), cpp_changes) };
 }

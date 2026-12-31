@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/JsonArray.h>
-#include <AK/JsonValue.h>
-#include <AK/ScopeGuard.h>
 #include <LibGC/Heap.h>
 #include <LibGC/Weak.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -15,8 +12,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/Page/Page.h>
-#include <LibWebCommon/IndexedDB/TransactionChanges.h>
 
 // What the Rust implementation of IndexedDB asks of LibWeb's C++ code, declared on the Rust side in
 // Libraries/LibWeb/Bindings/Rust/src/indexed_db/cpp.rs.
@@ -29,17 +24,7 @@ void web_rust_indexed_db_close_collected_connections();
 void web_indexed_db_enqueue_close_collected_connections();
 void web_indexed_db_queue_a_database_task(void* cell, void (*steps)(void*));
 void* web_indexed_db_current_event_loop();
-bool web_indexed_db_devtools_client_is_active(HTML::EnvironmentSettingsObject*);
 bool web_indexed_db_responsible_document_is_fully_active(HTML::EnvironmentSettingsObject*);
-IndexedDB::TransactionChanges* web_indexed_db_create_transaction_changes();
-void web_indexed_db_append_transaction_change(IndexedDB::TransactionChanges*, u8 kind, FlatPtr database_name, FlatPtr object_store_name, JsonValue* key);
-void web_indexed_db_notify_devtools(HTML::EnvironmentSettingsObject*, IndexedDB::TransactionChanges*);
-JsonValue* web_indexed_db_json_number(double);
-JsonValue* web_indexed_db_json_string(FlatPtr);
-JsonValue* web_indexed_db_json_binary(ReadonlyBytes);
-JsonValue* web_indexed_db_json_null();
-JsonValue* web_indexed_db_json_array();
-void web_indexed_db_json_array_append(JsonValue* array, JsonValue* value);
 }
 
 void web_indexed_db_enqueue_close_collected_connections()
@@ -68,77 +53,4 @@ bool web_indexed_db_responsible_document_is_fully_active(HTML::EnvironmentSettin
 {
     auto document = settings_object->responsible_document();
     return !document || document->is_fully_active();
-}
-
-bool web_indexed_db_devtools_client_is_active(HTML::EnvironmentSettingsObject* settings_object)
-{
-    auto document = settings_object->responsible_document();
-    return document && document->page().client().has_active_devtools_client();
-}
-
-IndexedDB::TransactionChanges* web_indexed_db_create_transaction_changes()
-{
-    return new IndexedDB::TransactionChanges;
-}
-
-void web_indexed_db_append_transaction_change(IndexedDB::TransactionChanges* changes, u8 kind, FlatPtr database_name, FlatPtr object_store_name, JsonValue* key)
-{
-    IndexedDB::TransactionChange change { Utf16String::from_raw(database_name), Utf16String::from_raw(object_store_name) };
-    if (key) {
-        change.key = move(*key);
-        delete key;
-    }
-    switch (kind) {
-    case 0:
-        changes->added.append(move(change));
-        break;
-    case 1:
-        changes->changed.append(move(change));
-        break;
-    case 2:
-        changes->deleted.append(move(change));
-        break;
-    default:
-        VERIFY_NOT_REACHED();
-    }
-}
-
-void web_indexed_db_notify_devtools(HTML::EnvironmentSettingsObject* settings_object, IndexedDB::TransactionChanges* changes)
-{
-    ScopeGuard delete_changes = [&] { delete changes; };
-    auto document = settings_object->responsible_document();
-    if (!document)
-        return;
-    document->page().client().page_did_update_indexed_database(document->url().serialize(), *changes);
-}
-
-JsonValue* web_indexed_db_json_number(double value)
-{
-    return new JsonValue(value);
-}
-
-JsonValue* web_indexed_db_json_string(FlatPtr value)
-{
-    return new JsonValue(Utf16String::from_raw(value).to_utf8());
-}
-
-JsonValue* web_indexed_db_json_binary(ReadonlyBytes bytes)
-{
-    return new JsonValue(MUST(String::formatted("{}", bytes)));
-}
-
-JsonValue* web_indexed_db_json_null()
-{
-    return new JsonValue;
-}
-
-JsonValue* web_indexed_db_json_array()
-{
-    return new JsonValue(JsonArray {});
-}
-
-void web_indexed_db_json_array_append(JsonValue* array, JsonValue* value)
-{
-    array->as_array().must_append(move(*value));
-    delete value;
 }

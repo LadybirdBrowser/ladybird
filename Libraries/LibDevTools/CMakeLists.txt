@@ -40,7 +40,6 @@ set(SOURCES
     Connection.cpp
     DevToolsServer.cpp
     FirefoxClient.cpp
-    IndexedDBSerialization.cpp
     StorageHelpers.cpp
 )
 

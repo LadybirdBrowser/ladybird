@@ -5468,7 +5468,7 @@ void Application::remove_storage_change_listener(DevTools::TabDescription const&
         view->remove_storage_change_listener(listener_id);
 }
 
-void Application::inspect_indexed_database_storage(DevTools::TabDescription const& description, OnIndexedDBInspectionComplete on_complete) const
+static void inspect_indexed_databases(DevTools::TabDescription const& description, Web::IndexedDB::InspectionRequest request, String const& host, JsonValue names, JsonValue options, DevTools::DevToolsDelegate::OnIndexedDBInspectionComplete on_complete)
 {
     auto view = ViewImplementation::find_view_by_id(description.id);
     if (!view.has_value()) {
@@ -5476,51 +5476,32 @@ void Application::inspect_indexed_database_storage(DevTools::TabDescription cons
         return;
     }
 
-    view->inspect_indexed_database_storage(move(on_complete));
+    view->inspect_indexed_databases(request, host, move(names), move(options), move(on_complete));
+}
+
+void Application::inspect_indexed_database_storage(DevTools::TabDescription const& description, OnIndexedDBInspectionComplete on_complete) const
+{
+    inspect_indexed_databases(description, Web::IndexedDB::InspectionRequest::InspectStorage, {}, {}, {}, move(on_complete));
 }
 
 void Application::inspect_indexed_database_objects(DevTools::TabDescription const& description, String const& host, Optional<JsonArray> names, JsonObject options, OnIndexedDBInspectionComplete on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
-    if (!view.has_value()) {
-        on_complete(Error::from_string_literal("Unable to locate tab"));
-        return;
-    }
-
-    view->inspect_indexed_database_objects(host, move(names), move(options), move(on_complete));
+    inspect_indexed_databases(description, Web::IndexedDB::InspectionRequest::InspectObjects, host, names.has_value() ? JsonValue { names.release_value() } : JsonValue {}, move(options), move(on_complete));
 }
 
 void Application::delete_indexed_database(DevTools::TabDescription const& description, String const& host, String const& name, OnIndexedDBInspectionComplete on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
-    if (!view.has_value()) {
-        on_complete(Error::from_string_literal("Unable to locate tab"));
-        return;
-    }
-
-    view->delete_indexed_database(host, name, move(on_complete));
+    inspect_indexed_databases(description, Web::IndexedDB::InspectionRequest::DeleteDatabase, host, name, {}, move(on_complete));
 }
 
 void Application::clear_indexed_database_object_store(DevTools::TabDescription const& description, String const& host, String const& name, OnIndexedDBInspectionComplete on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
-    if (!view.has_value()) {
-        on_complete(Error::from_string_literal("Unable to locate tab"));
-        return;
-    }
-
-    view->clear_indexed_database_object_store(host, name, move(on_complete));
+    inspect_indexed_databases(description, Web::IndexedDB::InspectionRequest::ClearObjectStore, host, name, {}, move(on_complete));
 }
 
 void Application::delete_indexed_database_record(DevTools::TabDescription const& description, String const& host, String const& name, OnIndexedDBInspectionComplete on_complete) const
 {
-    auto view = ViewImplementation::find_view_by_id(description.id);
-    if (!view.has_value()) {
-        on_complete(Error::from_string_literal("Unable to locate tab"));
-        return;
-    }
-
-    view->delete_indexed_database_record(host, name, move(on_complete));
+    inspect_indexed_databases(description, Web::IndexedDB::InspectionRequest::DeleteRecord, host, name, {}, move(on_complete));
 }
 
 u64 Application::add_indexed_database_change_listener(DevTools::TabDescription const& description, OnIndexedDatabaseChange on_indexed_database_change) const
