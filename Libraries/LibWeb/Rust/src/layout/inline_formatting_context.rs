@@ -3499,7 +3499,7 @@ impl<'context> InlineFormattingContext<'context> {
                         .remaining_inline_size_for_overflow_break()
                         .expect("splitting text requires a definite line width");
                     // NB: The space text-autospace inserts before the prefix takes room on the line too.
-                    if prefix.autospace_gap(prepared) + prefix.border_box_inline_size() + hyphen + grapheme_continuation
+                    if prefix.inline_size_with_gap_and_negative_margins(prepared) + hyphen + grapheme_continuation
                         > physical_remaining
                     {
                         let split = self.split_for_overflow_break_before_hyphen(
@@ -3604,8 +3604,7 @@ impl<'context> InlineFormattingContext<'context> {
                 }
                 _ => CssPixels::default(),
             };
-            let needed_inline_size = autospace_gap
-                + item.border_box_inline_size()
+            let needed_inline_size = item.inline_size_with_gap_and_negative_margins(prepared)
                 + hyphen
                 + iterator.grapheme_continuation_inline_size(self, item);
             if needed_inline_size <= remaining_inline_size {
