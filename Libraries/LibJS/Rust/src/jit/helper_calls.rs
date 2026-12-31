@@ -1716,11 +1716,9 @@ define_getters! {
 /// `array.concat(argument)`, or the empty value where the call needs the ordinary path.
 #[jit_abi]
 extern "C" fn array_concat(vm: &Vm, receiver: u64, argument: u64) -> ValueResult {
-    ValueResult(
-        crate::runtime::array_prototype::try_concat_arrays(vm, Value::from_bits(receiver), Value::from_bits(argument))
-            .unwrap_or(Value::EMPTY)
-            .0,
-    )
+    let arguments = core::iter::once(Value::from_bits(argument));
+    let result = array_prototype::try_concat_arrays(vm, Value::from_bits(receiver), arguments);
+    ValueResult(result.unwrap_or(Value::EMPTY).0)
 }
 
 /// `ArraySpeciesCreate(originalArray, length)` of the builtins written in JavaScript, where it is ArrayCreate(length)
