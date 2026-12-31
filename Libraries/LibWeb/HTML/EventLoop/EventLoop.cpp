@@ -1504,54 +1504,7 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
     // AD-HOC: This was step 7.14.1 at the time the CSS web-animations spec was written, but it has since been
     //         moved, see https://github.com/w3c/csswg-drafts/issues/12120
 
-    bool requires_style_and_layout_update = false;
-
-    TemporaryExecutionContext context { document.relevant_settings_object() };
-
-    // NB: The animations that name their timeline find the timelines that style update and layout declared. An
-    //     animation that moved to another timeline takes its time from it in this frame, so the timelines update their
-    //     current time and style and layout run again.
-    bool animations_changed_timeline = false;
-    {
-        // NB: The animations stay alive while their timelines are looked up, which can run script.
-        GC::RootVector<Animations::AnimationRef> animations;
-        Animations::RustFFI::FfiNamedTimelinesHost host {
-            .context = &animations,
-            .timeline_declarations_generation = document.timeline_declarations_generation(),
-            .keep_alive = Animations::web_animation_keep_alive_in,
-            .in_execution_context = Animations::web_animation_in_execution_context,
-            .perform = Animations::web_animation_perform_host_effect,
-        };
-        animations_changed_timeline = Animations::RustFFI::animations_document_update_named_timelines(&document, &host);
-    }
-    if (animations_changed_timeline)
-        requires_style_and_layout_update = true;
-
-    {
-        // NB: The animations the timelines update stay alive through it, which can run script.
-        GC::RootVector<Animations::AnimationRef> updated_animations;
-        Animations::RustFFI::FfiTimelineAnimationsHost host {
-            .context = &updated_animations,
-            .keep_alive = Animations::web_animation_keep_alive_in,
-            .perform = Animations::web_animation_perform_host_effect,
-        };
-        // https://drafts.csswg.org/scroll-animations-1/#stale-timelines
-        auto update = animations_changed_timeline ? Animations::RustFFI::FfiTimelinesUpdate::ScrollTimelines : Animations::RustFFI::FfiTimelinesUpdate::StaleScrollTimelines;
-        if (Animations::RustFFI::animations_document_update_timelines(&document.document_animations(), update, &host))
-            requires_style_and_layout_update = true;
-    }
-
-    if (requires_style_and_layout_update)
-        document.update_layout(DOM::UpdateLayoutReason::HTMLEventLoopRenderingUpdate);
-}
-
-static void run_pending_css_play_tasks_of(DOM::Document& document, Animations::RustFFI::EndsRenderingUpdate ends_rendering_update = Animations::RustFFI::EndsRenderingUpdate::Yes)
-{
-    // NB: A play task resolves the animation's ready promise.
-    TemporaryExecutionContext execution_context { document.relevant_settings_object() };
-    // NB: Running a play task can run script, which the animations stay alive through.
-    GC::RootVector<Animations::AnimationRef> pending_css_animations;
-    Animations::RustFFI::animations_document_run_pending_css_play_tasks(&document.document_animations(), ends_rendering_update, &pending_css_animations, Animations::web_animation_keep_alive_in, Animations::web_animation_perform_host_effect);
+    Animations::RustFFI::animations_document_update_stale_timelines(&document, document.timeline_declarations_generation());
 }
 
 // Steps 17 to 23 of updating the rendering, once step 16 has laid out every doc of docs.
@@ -1569,7 +1522,7 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
     //         A transition the compositor may run stays pending, as it keeps the time of its style change event to
     //         start at.
     for (auto& document : docs)
-        run_pending_css_play_tasks_of(*document);
+        Animations::RustFFI::animations_document_run_pending_css_play_tasks(document.ptr(), Animations::RustFFI::EndsRenderingUpdate::Yes);
 
     // 17. For each doc of docs, if the focused area of doc is not a focusable area, then run the focusing steps for doc's viewport, and set doc's relevant global object's navigation API's focus changed during ongoing navigation to false.
     for (auto& document : docs) {
@@ -1901,7 +1854,7 @@ void EventLoop::did_drain_style_update_beside_rendering_update(DOM::Document& do
     m_rendering_update_in_flight->script_read_style_beside = true;
     // The reactions to the promises this resolves run no script amid the style update that drains this one.
     defer_microtask_checkpoints();
-    run_pending_css_play_tasks_of(document, Animations::RustFFI::EndsRenderingUpdate::No);
+    Animations::RustFFI::animations_document_run_pending_css_play_tasks(&document, Animations::RustFFI::EndsRenderingUpdate::No);
     resume_microtask_checkpoints();
 }
 
@@ -2075,7 +2028,7 @@ bool EventLoop::end_rendering_update_after_first_style_update()
         TemporaryChange running { m_running_rendering_task, true };
         Layout::ForcedReadScope read { document };
         document.drain_flown_style_update(read);
-        run_pending_css_play_tasks_of(document);
+        Animations::RustFFI::animations_document_run_pending_css_play_tasks(&document, Animations::RustFFI::EndsRenderingUpdate::Yes);
     }
     set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
     document.page().client().request_frame();

@@ -79,8 +79,6 @@ enum class PaintCommandCacheMode : u8;
 namespace Web::Animations {
 
 class Animatable;
-class AnimationRef;
-class EffectRef;
 
 }
 

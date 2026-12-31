@@ -219,9 +219,7 @@ pub extern "C" fn animations_flush_throttled_animation_style_update_for_node(nod
     flush_throttled_animation_style_update_for_node(&mut main_thread, node);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_note_throttled_animation_style_update(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
+pub(super) fn note_throttled_animation_style_update(document: NodeRef) {
     updates_of(document).has_throttled.set(true);
 }
 

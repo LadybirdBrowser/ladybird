@@ -34,7 +34,7 @@ use crate::animations::animation::{AnimationHandle, AnimationKind, SmilHolder};
 use crate::animations::bindings_api::{parse_easing_function, set_effect_target_element};
 use crate::animations::easing::CompactEasing;
 use crate::animations::effect::EffectHandle;
-use crate::animations::ffi::{run_procedure, web_animation_perform_host_effect};
+use crate::animations::ffi::run_procedure;
 use crate::animations::keyframes::{
     CompositeOperationOrAuto, KeyframeProperty, KeyframeSet, ProcessedKeyframe, is_animatable_property, key_of_offset,
 };
@@ -311,7 +311,7 @@ impl TimeContainer {
         if !self.has_begun.get() {
             return;
         }
-        run_procedure(animation, web_animation_perform_host_effect, |procedures| {
+        run_procedure(animation, |procedures| {
             procedures.synchronize_with_smil_time_container(
                 self.zero_time.get(),
                 self.is_paused.get().then_some(self.paused_time.get()),
@@ -848,7 +848,7 @@ fn update_animation(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let previous = state.animation.borrow_mut().take();
     if let Some((animation, time_container)) = previous {
         time_container.remove_animation(&animation);
-        run_procedure(&animation, web_animation_perform_host_effect, |procedures| {
+        run_procedure(&animation, |procedures| {
             procedures.cancel(Invalidate::Yes);
         });
         synchronize_animated_transform(&animation);
@@ -990,10 +990,10 @@ fn update_animation(main_thread: &mut MainThread<'_>, element: NodeRef) {
         holders: SmilHolder::AnimationElement as u8,
     });
     let timeline = default_document_timeline(host_document(element));
-    run_procedure(&animation, web_animation_perform_host_effect, |procedures| {
+    run_procedure(&animation, |procedures| {
         procedures.set_timeline(Some(timeline));
     });
-    run_procedure(&animation, web_animation_perform_host_effect, |procedures| {
+    run_procedure(&animation, |procedures| {
         procedures.set_the_associated_effect(Some(&effect), Invalidate::Yes);
     });
     *state.animation.borrow_mut() = Some((animation.clone(), time_container.clone()));

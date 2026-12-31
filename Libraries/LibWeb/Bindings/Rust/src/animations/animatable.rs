@@ -14,8 +14,7 @@ use libweb_rust::AnimationRecordRef;
 use libweb_rust::web_animations::{associated_animations, sort_in_composite_order};
 
 use super::animation::{
-    AnyAnimation, TimelineRangeValue, animation_object, parse_timeline_range_edge, perform_host_effect,
-    update_style_of_node_document,
+    AnyAnimation, TimelineRangeValue, animation_object, parse_timeline_range_edge, update_style_of_node_document,
 };
 use super::animation_timeline::AnyAnimationTimeline;
 use super::keyframe_effect::{
@@ -130,7 +129,7 @@ pub(crate) fn animate(
         // 6. Run the procedure to play an animation for animation with the auto-rewind flag set to true.
         animation
             .record()
-            .play_an_animation(perform_host_effect)
+            .play_an_animation()
             .map_err(|exception| match exception {
                 libweb_rust::web_animations::AnimationException::InvalidState(message) => {
                     Exception::dom("InvalidStateError", message)
@@ -139,8 +138,8 @@ pub(crate) fn animate(
             })?;
 
         if let Some((start, end)) = range {
-            animation.record().set_range_edge(false, start, perform_host_effect);
-            animation.record().set_range_edge(true, end, perform_host_effect);
+            animation.record().set_range_edge(false, start);
+            animation.record().set_range_edge(true, end);
         }
 
         // 7. Return animation.
@@ -184,6 +183,13 @@ pub(super) fn sorted_relevant_animations<'vm>(
     cx: &BrandedCallContext<'vm>,
 ) -> MarkedVec<'vm, AnyAnimation> {
     update_style_of_node_document(core::ptr::from_ref(node.cell()).cast_mut().cast());
+    #[cfg_attr(
+        ladybird_gc_lints,
+        expect(
+            gc_container_on_stack,
+            reason = "the elements below `node` keep their animations alive, and no script runs here"
+        )
+    )]
     let mut relevant_animations = associated_animations(cx, node.cell(), subtree);
     relevant_animations.retain(AnimationRecordRef::is_exposed_relevant);
 

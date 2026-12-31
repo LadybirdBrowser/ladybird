@@ -13,7 +13,8 @@ use super::animation::{AnimationCell, AnimationHandle};
 use super::composite_order::composite_order;
 use super::document_animations::{DocumentAnimationSetKind, DocumentAnimations};
 use super::effect::{AnimationEffectCell, AnimationEffectId, CompositorAnimationStateAccess, EffectFlag, EffectHandle};
-use super::ffi::{FfiKeepAlive, element_tree_order};
+use super::ffi::element_tree_order;
+use super::host_effects::AnimationRoots;
 use super::host_timing::{FfiAnimationKind, FfiAnimationTimingState, FfiCompositorAnchorKind};
 use super::keyframes::{KeyframeSet, KeyframeValue};
 use super::throttling::{
@@ -164,7 +165,6 @@ pub struct FfiCompositorUpdateHost {
     pub viewport_mapping: *const FfiViewportMapping<'static>,
     pub force_dark_applies: bool,
     pub time_origin: f64,
-    pub keep_alive: FfiKeepAlive,
     pub layout_node: unsafe extern "C" fn(context: *mut c_void, target: FfiCompositorTarget) -> NodeSlotId,
     /// Has the box retain content that its compositor animations may show, or stop retaining it.
     pub set_retains_animated_content:
@@ -1346,20 +1346,19 @@ fn takes_the_underlying_value(keyframes: Option<&Arc<KeyframeSet>>, is_property:
     })
 }
 
-/// The candidates of a pass: the associated animations of the document with associated effects, which the host keeps
-/// alive through `keep_alive` with `context` for the pass.
+/// The candidates of a pass: the associated animations of the document with associated effects, which `roots`
+/// keeps alive for the pass, where it is given.
 fn candidates_of(
     animations: &mut DocumentAnimations,
-    keep_alive: Option<(FfiKeepAlive, *mut c_void)>,
+    roots: Option<AnimationRoots<'_>>,
 ) -> Vec<(AnimationHandle, EffectHandle)> {
     animations
         .set_mut(DocumentAnimationSetKind::Associated)
         .alive()
         .into_iter()
         .filter_map(|animation| {
-            if let Some((keep_alive, context)) = keep_alive {
-                // SAFETY: The host keeps the animation alive for the pass.
-                unsafe { keep_alive(context, &animation) };
+            if let Some(roots) = roots {
+                roots.keep_alive(&animation);
             }
             let effect = animation.borrow().effect().cloned()?;
             Some((animation, effect))
@@ -1394,7 +1393,7 @@ pub unsafe extern "C" fn animations_document_update_compositor_animations(
                 intersection_observers,
                 collect_intersection_observers,
             );
-            update_compositor_animations(animations, host, observations)
+            AnimationRoots::scope(|roots| update_compositor_animations(animations, host, observations, roots))
         })
     }
 }
@@ -1408,6 +1407,7 @@ unsafe fn update_compositor_animations<'a>(
     animations: *mut DocumentAnimations,
     host: &'a FfiCompositorUpdateHost,
     observations: CompositorObservations<'a>,
+    roots: AnimationRoots<'_>,
 ) -> FfiCompositorUpdateOutcome {
     let call = |function: unsafe extern "C" fn(*mut c_void)| {
         // SAFETY: The host answers synchronously.
@@ -1438,7 +1438,7 @@ unsafe fn update_compositor_animations<'a>(
     let mut candidates = Vec::new();
     let mut transform_targets = Vec::new();
     // SAFETY: Guaranteed by the caller, and the borrow ends before any sample is asked for.
-    let alive_candidates = candidates_of(unsafe { &mut *animations }, Some((host.keep_alive, host.context)));
+    let alive_candidates = candidates_of(unsafe { &mut *animations }, Some(roots));
     for (animation, effect) in alive_candidates {
         let facts = EffectFacts::of(&effect);
         let was_throttled = {

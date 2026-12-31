@@ -8,12 +8,8 @@
 
 #pragma once
 
-#include <AK/Utf16FlyString.h>
-#include <LibGC/RootVector.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Animations/RustFFI.h>
-#include <LibWeb/CSS/PropertyNameAndID.h>
-#include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/Export.h>
 
 namespace Web::Animations {
@@ -26,20 +22,6 @@ public:
     // The element's lists of its animations, created where it holds none yet, which also follow what the element
     // published of the effects that target it to the style engine.
     RustFFI::ElementAnimations& ensure_animations();
-
-    void associate_with_animation(AnimationRef const&);
-    // Disassociates the animation from the element, which `effect`, the animation's associated effect, targeted.
-    void disassociate_with_animation(AnimationRef const&, Optional<EffectRef> const& effect);
-    void on_document_changed(DOM::Document& old_document, DOM::Document& new_document);
-    void cancel_css_animations_and_transitions();
-    // Cancels the CSS animations and transitions one of the element's pseudo-elements owns.
-    void cancel_css_animations_and_transitions_of(CSS::PseudoElement);
-    // Plays or pauses the CSS animations the element and its pseudo-elements own as their animation-play-state last
-    // computed.
-    void play_or_pause_css_animations_as_their_play_state_asks();
-
-    // The list of the element, or of one of its known pseudo-elements, of the CSS animations and transitions it owns.
-    static Optional<RustFFI::AnimationOwnerSlot> owner_slot(Optional<CSS::PseudoElement>);
 
 protected:
     ~Animatable();

@@ -1735,15 +1735,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     animations_config
         .export
         .exclude
-        .push("web_animation_perform_host_effect".to_string());
-    for name in [
-        "web_animation_in_execution_context",
-        "web_animation_keep_alive_in",
-        "web_animation_with_root_vector",
-        "web_dom_element_ensure_animations",
-    ] {
-        animations_config.export.exclude.push(name.to_string());
-    }
+        .push("web_dom_element_ensure_animations".to_string());
     // The host defines what the timelines associated with a document ask of it.
     for name in [
         "web_animation_document_animations",

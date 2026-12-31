@@ -14,6 +14,7 @@ use std::sync::OnceLock;
 use ak::Utf16String;
 use liburl_rust::Url;
 
+use crate::animations::host_effects::AnimationHooks;
 use crate::css::style::sheet_imports::StyleSheetImport;
 use crate::css::style_sheet::NativeStyleSheet;
 use crate::dom::dispatch::EventHooks;
@@ -143,6 +144,7 @@ pub(crate) fn microtask_hooks(_main_thread: &mut MainThread<'_>) -> &'static Mic
 }
 
 pub struct BindingsHooks {
+    pub animations: AnimationHooks,
     pub clipboard: ClipboardHooks,
     pub close_watchers: CloseWatcherScriptOps,
     pub custom_elements: CustomElementHooks,

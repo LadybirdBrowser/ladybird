@@ -14,7 +14,6 @@ use super::timeline_state::{TimelineState, time_unit};
 use super::timing::{self, AnimationEffectPhase, AnimationEffectTiming, FillMode, SpecifiedEffectTiming, TimeValue};
 use super::weak_record_set::WeakRecordSet;
 use crate::css::animation::{FfiCompositeOperation, IterationCompositeOperation};
-use crate::css::ffi_support::RcRef;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::effect_descriptions::{EffectAnimation, EffectDescription};
 use crate::layout::node_data::NodeSlotId;
@@ -650,16 +649,6 @@ impl EffectHandle {
         Rc::ptr_eq(&self.0, &other.0)
     }
 
-    /// Hands the reference to the host, which gives it back to `from_raw`.
-    pub(crate) fn into_raw(self) -> *const AnimationEffectCell {
-        Rc::into_raw(self.0)
-    }
-
-    /// Takes a reference of its own to the effect the host lends.
-    pub(crate) fn retained_from_lent(cell: RcRef<'_, AnimationEffectCell>) -> Self {
-        Self(cell.to_rc())
-    }
-
     /// Takes a reference of its own to an effect the host holds a reference to.
     ///
     /// # Safety
@@ -670,15 +659,6 @@ impl EffectHandle {
             Rc::increment_strong_count(cell);
             Self(Rc::from_raw(cell))
         }
-    }
-
-    /// Takes back a reference the host was handed.
-    ///
-    /// # Safety
-    /// `cell` must be a reference `into_raw` handed out, which the host gives up.
-    pub(crate) unsafe fn from_raw(cell: *const AnimationEffectCell) -> Self {
-        // SAFETY: Guaranteed by the caller.
-        Self(unsafe { Rc::from_raw(cell) })
     }
 }
 

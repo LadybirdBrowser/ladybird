@@ -42,6 +42,7 @@ use super::top_layer;
 use super::traversal::move_node_iterators;
 use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree_version::tree_joined_another_document;
+use crate::animations::animatable::move_animations_to_document;
 use crate::editing::spelling;
 use crate::html::custom_element_reactions::enqueue_an_adopted_callback_reaction;
 use crate::html::custom_element_registry::CustomElementRegistry;
@@ -54,12 +55,8 @@ use crate::stage::MainThread;
 unsafe extern "C" {
     /// Whether the documents have the same relevant settings object.
     fn web_dom_documents_have_same_relevant_settings_object(a: NonNull<NodeCell>, b: NonNull<NodeCell>) -> bool;
-    /// Moves what the old document and the element keep for each other in C++ to the new node document of the element.
-    fn web_dom_element_did_change_document(
-        element: NonNull<NodeCell>,
-        old_document: NonNull<NodeCell>,
-        document: NonNull<NodeCell>,
-    );
+    /// Has the new node document of the element keep it with the elements whose style depends on its viewport.
+    fn web_dom_element_did_change_document(element: NonNull<NodeCell>, document: NonNull<NodeCell>);
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-adopt
@@ -328,13 +325,8 @@ fn set_document(node: NodeRef, document: NodeRef, preserves_wrapper: bool) {
         // NB: The note is settled against the style engine of the document the element is in, and it has left that one.
         forget_assigned_slot_change(old_document, node);
         // SAFETY: The nodes are live.
-        unsafe {
-            web_dom_element_did_change_document(
-                NonNull::from(node.cell()),
-                NonNull::from(old_document.cell()),
-                NonNull::from(document.cell()),
-            );
-        }
+        unsafe { web_dom_element_did_change_document(NonNull::from(node.cell()), NonNull::from(document.cell())) };
+        move_animations_to_document(node, old_document, document);
 
         // NB: The set of elements with rendered text is the old document's, and the element is not in the new
         //     document's.

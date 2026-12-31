@@ -557,21 +557,6 @@ bool RustFFI::web_dom_element_is_subject_to_content_security_policies(Node* elem
     return !element->document().relevant_settings_object().policy_container()->csp_list.policies().is_empty();
 }
 
-void RustFFI::web_dom_element_cancel_css_animations_and_transitions(Node* element)
-{
-    as<Element>(*element).cancel_css_animations_and_transitions();
-}
-
-void RustFFI::web_dom_element_cancel_css_animations_and_transitions_of(Node* element, u8 pseudo_element)
-{
-    as<Element>(*element).cancel_css_animations_and_transitions_of(static_cast<CSS::PseudoElement>(pseudo_element));
-}
-
-void RustFFI::web_dom_element_play_or_pause_css_animations(Node* element)
-{
-    as<Element>(*element).play_or_pause_css_animations_as_their_play_state_asks();
-}
-
 static Optional<CSS::PseudoElement> pseudo_element_from_rust(u8 pseudo_element)
 {
     if (pseudo_element == NumericLimits<u8>::max())
@@ -1018,15 +1003,13 @@ void scroll_element_into_view(Element& element, Bindings::ScrollBehavior behavio
 namespace Web::DOM::RustFFI {
 
 // NB: What changes for an element as it is adopted into another document, see Rust/src/dom/adopt.rs.
-void web_dom_element_did_change_document(DOM::Node* node, DOM::Node* old_document_node, DOM::Node* document_node)
+void web_dom_element_did_change_document(DOM::Node* node, DOM::Node* document_node)
 {
     auto& element = as<DOM::Element>(*node);
-    auto& old_document = as<DOM::Document>(*old_document_node);
     auto& document = as<DOM::Document>(*document_node);
 
     if (element.style_uses_if_css_function() || element.style_uses_custom_function() || element.style_depends_on_viewport_metrics())
         document.add_element_with_viewport_dependent_style(element);
-    element.on_document_changed(old_document, document);
 }
 
 void web_dom_element_queue_a_microtask_to_process_the_backup_element_queue(DOM::Node* node)

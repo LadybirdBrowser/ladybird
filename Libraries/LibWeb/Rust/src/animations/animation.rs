@@ -13,12 +13,12 @@ use super::timeline::TimelineHandle;
 use super::timeline_state::TimelineState;
 use super::timing::{AnimationPlayState, AnimationPlayback, TimeValue};
 use super::weak_record_set::WeakRecordSet;
-use crate::css::ffi_support::RcRef;
 use crate::css::property_metadata::property_name;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::animations::AppliedAnimationDefinition;
 use crate::css::style::effect_descriptions::{EffectAnimation, TransitionReversing};
 use crate::css::style_value::{RetainedStyleValueData, optional_style_values_equal};
+use libgc_api::{Trace, Visitor};
 use std::borrow::Cow;
 use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::ffi::c_void;
@@ -659,13 +659,16 @@ impl AnimationRecordRef {
         self.0
     }
 
-    /// Takes a reference of its own to an animation the host holds a reference to.
-    ///
-    /// # Safety
-    /// `animation` must be an animation the host holds a reference to.
-    pub unsafe fn retained_from_host(animation: *const c_void) -> Self {
-        // SAFETY: Guaranteed by the caller.
-        Self(unsafe { AnimationHandle::retained_from_host(animation.cast()) })
+    pub(crate) fn handle(&self) -> &AnimationHandle {
+        &self.0
+    }
+
+    /// Visits the cells that keep alive what the record names.
+    pub fn visit_host_cells(&self, visitor: &mut Visitor<'_>) {
+        self.0.for_each_host_cell(|cell, _| {
+            // SAFETY: The record names live cells.
+            unsafe { visitor.visit_foreign_cell(cell) };
+        });
     }
 
     /// The animation, as the host names it.
@@ -676,6 +679,13 @@ impl AnimationRecordRef {
 
     pub(crate) fn cell(&self) -> &AnimationCell {
         &self.0.0
+    }
+}
+
+// SAFETY: Visits the cells that keep alive what the record names, which it names by value outside the heap.
+unsafe impl Trace for AnimationRecordRef {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.visit_host_cells(visitor);
     }
 }
 
@@ -705,11 +715,6 @@ impl AnimationHandle {
     /// Whether the handle is to `animation`.
     pub(crate) fn is(&self, animation: &AnimationCell) -> bool {
         std::ptr::eq(Rc::as_ptr(&self.0), animation)
-    }
-
-    /// Takes a reference of its own to the animation the host lends.
-    pub(crate) fn retained_from_lent(cell: RcRef<'_, AnimationCell>) -> Self {
-        Self(cell.to_rc())
     }
 
     /// Takes a reference of its own to an animation the host holds a reference to.

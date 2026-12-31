@@ -356,13 +356,6 @@ pub(crate) fn record_element_facts(main_thread: &mut MainThread<'_>, element: No
     }
 }
 
-/// Publishes the facts of `element` that `which` names, as ELEMENT_FACTS_* bits, once it has taken its identity.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_element_facts(element: EntryNode<'_>, which: u8) {
-    let (mut main_thread, element) = element.enter();
-    record_element_facts(&mut main_thread, element, which);
-}
-
 /// Whether `element` asks layout for an image box.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_element_asks_for_image_box(element: EntryNode<'_>) -> bool {

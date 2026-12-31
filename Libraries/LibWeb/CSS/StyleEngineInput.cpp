@@ -6,7 +6,6 @@
  */
 
 #include <LibFetch/Loader/LoaderConfig.h>
-#include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -30,20 +29,6 @@ namespace Web::CSS {
 
 static constexpr StyleNodeID no_style_node;
 
-static StyleEngine* style_engine_for(DOM::Node& node)
-{
-    if (!node.is_connected() || !node.document().style_engine_tracks_tree())
-        return nullptr;
-    return &node.document().style_computer().style_engine();
-}
-
-// The engine a fact of the element is recorded into, once the element has taken its style node identity.
-static StyleEngine* style_engine_for_identified(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for(element);
-    return style_engine && element.style_node_id() != no_style_node ? style_engine : nullptr;
-}
-
 // The document's identity, minted before anything connects under it.
 //
 // The document is not an element and gets no style, but it is the parent the document element's place in the DOM
@@ -58,12 +43,6 @@ void record_document_tree_tracked(DOM::Document& document)
     StyleEngineFFI::style_engine_mark_relation_only_style_node(style_engine.host(), document.style_node_id());
     // The viewport's row answers by the document's name, which the document's identity carries.
     StyleEngineFFI::style_engine_set_element_unique_node_id(style_engine.host(), document.style_node_id(), static_cast<u64>(document.unique_id().value()));
-}
-
-Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for_identified(element);
-    return style_engine ? style_engine->host() : nullptr;
 }
 
 static DOM::Document& document_of(DOM::Node const* document)

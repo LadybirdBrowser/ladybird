@@ -414,12 +414,6 @@ pub(crate) fn is_in_style_stabilization_epoch(document: NodeRef) -> bool {
         .is_some_and(|style| style.style_stabilization_epoch_depth.get() > 0)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_is_in_style_stabilization_epoch(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
-    is_in_style_stabilization_epoch(document)
-}
-
 pub(crate) fn is_in_style_stabilization_feedback_epoch(document: NodeRef) -> bool {
     is_in_style_stabilization_epoch(document) && style_of(&document).style_stabilization_pass_count.get() > 1
 }
