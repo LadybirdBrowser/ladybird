@@ -954,9 +954,24 @@ pub(crate) fn paint_image_element<O: Observer>(
         recorder.content_box_rect(paintable),
         recorder.inputs.device_pixels_per_css_pixel,
     );
+    // https://svgwg.org/svg2-draft/embedded.html#ImageElement
+    // The preserveAspectRatio attribute on the root element of an SVG image must be ignored, and treated as none.
+    // NB: The root element has nothing to align in an object with the proportions of its view box, which is then
+    //     stretched to the rectangle.
+    let view_box_proportions = match image.content {
+        crate::painting::image_content::ImageContent::Vector {
+            view_box_proportions, ..
+        } => Some(view_box_proportions),
+        _ => None,
+    };
     let natural_size = match (image.natural.width, image.natural.height) {
         (Some(width), Some(height)) => (width.to_float(), height.to_float()),
-        _ => (image_rect.width, image_rect.height),
+        // NB: The natural aspect ratio has the size of the view box in CSS pixels, which is imprecise for a small one.
+        _ => view_box_proportions
+            .filter(|proportions| !proportions.is_empty())
+            .map_or((image_rect.width, image_rect.height), |proportions| {
+                (proportions.width.to_float(), proportions.height.to_float())
+            }),
     };
     let draw_rect = image_draw_rect(
         image_rect,
@@ -990,7 +1005,7 @@ pub(crate) fn paint_image_element<O: Observer>(
             paintable,
             &image.content,
             draw_rect,
-            None,
+            view_box_proportions,
             image_rendering,
         );
     });

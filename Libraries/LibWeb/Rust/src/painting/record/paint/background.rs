@@ -755,6 +755,7 @@ pub(crate) fn paint_image_content<O: Observer>(
         ImageContent::Vector {
             image,
             has_active_view_box,
+            ..
         } => recorder.paint_vector_image(source, image, *has_active_view_box, dest_rect, object_size, blend),
         ImageContent::None => {}
     }
