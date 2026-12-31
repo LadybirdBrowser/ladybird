@@ -744,6 +744,28 @@ void expect_hyperlink_downloads_are_named(Core::AnonymousBuffer const& theme)
     EXPECT_EQ(name_of_hyperlink_download(theme, "a link redirected to another origin"sv, octet_stream, false, true), "file"sv);
 }
 
+void expect_colons_in_download_names_are_replaced(Core::AnonymousBuffer const& theme)
+{
+    auto body = make_body(100);
+    {
+        TestHttpServer server { "Content-Disposition: attachment; filename=\"header:name.bin\"\r\n"sv, body, {} };
+        auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+        auto download = download_navigation_response(*view, server.url());
+        expect_download_holds_body("a colon in the attachment filename"sv, download, body);
+        EXPECT_EQ(download.destination.basename(), "header_name.bin"sv);
+    }
+    {
+        TestHttpServer server { "Content-Type: application/octet-stream\r\n"sv, body, {} };
+        auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+        load_page(*view, server.page_url());
+        FinishedDownloadRecorder recorder;
+        click_download_link(*view, server.url().serialize(), "link:name.bin"sv);
+        auto download = finished_download("a colon in the download attribute"sv, recorder);
+        expect_download_holds_body("a colon in the download attribute"sv, download, body);
+        EXPECT_EQ(download.destination.basename(), "link_name.bin"sv);
+    }
+}
+
 void expect_hyperlink_download_of_an_error_fails(Core::AnonymousBuffer const& theme)
 {
     TestHttpServer server { "Content-Type: application/octet-stream\r\n"sv, make_body(100), {}, AfterPause::SendRest, "404 Not Found" };
@@ -1583,6 +1605,7 @@ TEST_CASE(navigation_downloads)
     expect_navigation_ended_while_the_type_is_unknown_downloads_nothing(theme, NavigationEnd::DocumentOpen);
 
     expect_hyperlink_downloads_are_named(theme);
+    expect_colons_in_download_names_are_replaced(theme);
     expect_hyperlink_download_of_an_error_fails(theme);
     expect_navigation_to_an_error_shows_a_page(theme, "Content-Type: application/octet-stream\r\n"sv);
     expect_hyperlink_download_of_a_null_body_status_downloads_nothing(theme);

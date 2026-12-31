@@ -14,7 +14,7 @@ use std::path::{MAIN_SEPARATOR_STR, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use libwebcommon_rust::loader::download_filename::{
-    MAXIMUM_FILENAME_LENGTH, numbered_download_filename, truncate_filename,
+    MAXIMUM_FILENAME_LENGTH, is_reserved_device_name, numbered_download_filename, truncate_filename,
 };
 
 use super::DownloadId;
@@ -107,8 +107,14 @@ pub fn temporary_path(directory: &Path, destination: &Path, download: DownloadId
     };
     let suffix = format!(".{}.{uuid}.download", download.0);
 
-    let mut name = truncate_filename(name_of(destination), MAXIMUM_FILENAME_LENGTH - suffix.len()).to_vec();
+    let prefix = "_";
+    let room = MAXIMUM_FILENAME_LENGTH - prefix.len() - suffix.len();
+    let mut name = truncate_filename(name_of(destination), room).to_vec();
     name.extend_from_slice(suffix.as_bytes());
+    // NB: Shortening can turn a name into a device's, since the spaces before its first dot don't count.
+    if is_reserved_device_name(&String::from_utf8_lossy(&name)) {
+        name.splice(0..0, prefix.bytes());
+    }
     path_in(directory, path_from_bytes(&name).as_os_str())
 }
 
@@ -296,7 +302,8 @@ mod tests {
     #[test]
     fn temporary_paths_are_beside_the_destination_and_known_again() {
         let long_name = "é".repeat(200);
-        for name in ["a.txt", "..odd..name", &long_name] {
+        let device_once_shortened = format!("CON{}x", " ".repeat(250));
+        for name in ["a.txt", "..odd..name", &long_name, &device_once_shortened] {
             let destination = Path::new("/d").join(name);
             let path = temporary_path(Path::new("/d"), &destination, DownloadId(7), Format::Original);
             assert_eq!(path.parent(), Some(Path::new("/d")));
@@ -307,6 +314,7 @@ mod tests {
             let name = name_of(&path);
             assert!(is_temporary_name(name));
             assert!(name.len() <= MAXIMUM_FILENAME_LENGTH);
+            assert!(!is_reserved_device_name(std::str::from_utf8(name).unwrap()));
             assert!(path.to_str().unwrap().contains(".7."));
         }
     }

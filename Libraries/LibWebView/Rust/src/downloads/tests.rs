@@ -1182,6 +1182,45 @@ fn a_download_goes_on_in_the_next_run() {
 }
 
 #[test]
+fn restored_downloads_keep_their_saved_paths() {
+    let mut browser = Browser::new();
+    browser.downloads.restore(Vec::new(), 0);
+    let (id, first) = browser.start(browser.new_download());
+    browser.respond_splittable(&first);
+    browser.receive(&first, 0, 3 * MIB / 2);
+    browser.downloads.pause_all();
+    let mut record = last_record(browser.actions()).unwrap();
+
+    let destination = browser.directory.join(".saved.bin");
+    let partial = browser
+        .directory
+        .join(".saved.bin.1.11111111-2222-4333-8444-555555555555.download");
+    std::fs::rename(&record.temporary_path, &partial).unwrap();
+    record.temporary_path = partial.clone();
+    record.destination = destination.clone();
+
+    browser.downloads = Downloads::new(Box::new(browser.host.clone()));
+    browser.downloads.restore(vec![record], id.0);
+    browser.downloads.resume(id);
+    assert_eq!(browser.get(id).downloaded_size, MIB / 2);
+    assert_eq!(browser.host.marked.borrow().last().unwrap().0, partial);
+    browser.downloads.cancel(id);
+    let actions = browser.actions();
+    browser.wake(&actions);
+    assert!(!partial.exists());
+
+    browser.downloads.retry(id, false);
+    let request = browser.request();
+    browser.receive(&request, 0, 3);
+    browser.finish(&request, 3, None);
+    assert_eq!(browser.get(id).status, DownloadStatus::Completed);
+    assert_eq!(browser.get(id).destination, destination);
+    browser.downloads.remove_inactive(id);
+    assert!(browser.downloads.get(id).is_none());
+    assert_eq!(std::fs::read(destination).unwrap(), body(0, 3));
+}
+
+#[test]
 fn restored_extension_downloads_keep_their_response_policy() {
     for (policy, status) in [
         (DownloadResponsePolicy::RequireContent, 204),
