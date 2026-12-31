@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 9 tests
+
+9 Pass
+Pass	border-color on its own gives the table no border
+Pass	border-color on its own gives the cell no border
+Pass	the border attribute gives the table an outset border
+Pass	the border attribute gives the cells an inset border
+Pass	adding bordercolor does not change which borders exist
+Pass	setting rules=cols replaces the cells' inset border with a rule on their inline edges
+Pass	setting rules=rows leaves the cells with no border
+Pass	setting rules=rows puts the rule on the row
+Pass	removing the border attribute while rules is set hides the table's own border

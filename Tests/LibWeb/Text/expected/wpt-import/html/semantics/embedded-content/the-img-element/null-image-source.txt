@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	img with empty src
+Pass	img with empty srcset
+Pass	img with picture parent
