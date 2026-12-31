@@ -28,6 +28,7 @@ use crate::bindings::interface::{Ref, wrap};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::world::{StoredValue, with_call_context};
 use crate::dom::event::EventInit;
+use crate::html::environments::run_in_realm_if_isolated;
 use crate::html::error_event::{ErrorEvent, ErrorEventInit};
 use crate::html::fetching::settings_object_of_script;
 use crate::html::scripts::javascript_state_of;
@@ -185,7 +186,7 @@ pub(crate) fn extract_error_information(vm: &Vm, exception: Value) -> ErrorInfor
         attributes.colno = throw_site.start.column;
     }
     // NB: Otherwise, we fall back to try and find the location of the invocation of the function itself.
-    else if let Some(source_range) = vm.innermost_source_range() {
+    else if let Some(source_range) = vm.innermost_source_range_visible_to(vm.current_realm()) {
         attributes.filename = source_range.filename().clone();
         attributes.lineno = source_range.start.line;
         attributes.colno = source_range.start.column;
@@ -378,7 +379,7 @@ pub(crate) fn report_an_exception(
     let has_precomputed_error_info = precomputed_error_info.is_some();
     let mut error_info = match precomputed_error_info {
         Some(error_info) => error_info,
-        None => extract_error_information(vm, exception),
+        None => run_in_realm_if_isolated(vm, realm, || extract_error_information(vm, exception)),
     };
 
     // 3. Let script be a script found in an implementation-defined way, or null. This should usually be the

@@ -81,3 +81,5 @@ event of the script
   the script's function got arguments of its own realm
 result of a function of the script
   the script's function got arguments of its own realm
+upgrade of an element of the page
+  the event names no file of the extension
