@@ -723,10 +723,11 @@ impl PrimitiveString {
         (length <= boundary - offset).then_some((left, offset))
     }
 
+    #[inline]
     pub(super) fn substring_equals(&self, offset: usize, other: &Self) -> bool {
         let length = other.length_in_utf16_code_units();
         let piece;
-        let (source, offset) = if matches!(self.deferred_kind(), DeferredKind::Rope | DeferredKind::Repeated)
+        let (source, offset) = if self.is_rope_or_repetition()
             && let Some((part, start)) = self.containing_piece(offset, length)
         {
             piece = part;
@@ -763,7 +764,8 @@ impl PrimitiveString {
 
         // OPTIMIZATION: Reuse the containing part rather than keeping a whole concatenation
         //               or repetition alive. Don't follow chains of substrings and ropes.
-        if let Some((part, offset)) = string.containing_piece(code_unit_offset, code_unit_length)
+        if string.is_rope_or_repetition()
+            && let Some((part, offset)) = string.containing_piece(code_unit_offset, code_unit_length)
             && !part.has_deferred_kind(DeferredKind::Substring)
         {
             return Self::create_from_substring(vm, part, offset, code_unit_length);
@@ -1243,6 +1245,11 @@ impl PrimitiveString {
         assert!(self.has_deferred_kind(DeferredKind::None));
         self.deferred_kind_and_flags
             .set(self.deferred_kind_and_flags.get() | INTERNED_FLAG);
+    }
+
+    #[inline]
+    pub(super) fn is_rope_or_repetition(&self) -> bool {
+        self.has_deferred_kind(DeferredKind::Rope) || self.has_deferred_kind(DeferredKind::Repeated)
     }
 
     /// Search the whole string for a single unit. A match cannot cross a piece boundary.
