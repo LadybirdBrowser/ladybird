@@ -66,3 +66,34 @@ test("multi-byte code point", () => {
     expect("😀".trim()).toBe("😀");
     expect("😀_".trim()).toBe("😀_");
 });
+
+test("trim across repetitions and concatenated strings", () => {
+    for (const [left, right] of [
+        [" ", "　"],
+        ["\u00a0", "é "],
+        [" x\n", "　"],
+        ["　a ", " b\u00a0"],
+        ["😃", "\ud800\u2028"],
+    ]) {
+        const flatLeft = Array(1024).fill(left).join("");
+        const flat = [flatLeft, right.repeat(1024)].join("");
+        for (const trim of ["trim", "trimStart", "trimEnd"]) {
+            const input = left.repeat(1024) + right.repeat(1024);
+            expect(input[trim]()).toBe(flat[trim]());
+            expect(left.repeat(1024)[trim]()).toBe(flatLeft[trim]());
+        }
+    }
+});
+
+test("finding the trimmed range does not materialize repetitions", () => {
+    const spaces = "\ufeff ".repeat(2048);
+    const word = "\t雪\n".repeat(4096);
+    expect(spaces.trim()).toBe("");
+    expect(word.trim().length).toBe(word.length - 2);
+    expect(word.trimLeft().length).toBe(word.length - 1);
+    expect(word.trimRight().length).toBe(word.length - 1);
+    expect((spaces + word).trim().length).toBe(word.length - 2);
+    expect((word + spaces).trim().length).toBe(word.length - 2);
+    expect(getStringExternalMemorySize(spaces)).toBe(0);
+    expect(getStringExternalMemorySize(word)).toBe(0);
+});

@@ -1304,7 +1304,7 @@ impl PrimitiveString {
     }
 
     /// The halves of this string if it is a rope and neither half is one.
-    fn halves_without_ropes(&self) -> Option<(Gc<PrimitiveString>, Gc<PrimitiveString>)> {
+    pub(super) fn halves_without_ropes(&self) -> Option<(Gc<PrimitiveString>, Gc<PrimitiveString>)> {
         if !self.has_deferred_kind(DeferredKind::Rope) {
             return None;
         }

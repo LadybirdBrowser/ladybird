@@ -2827,14 +2827,56 @@ pub fn trim_primitive_string(vm: &Vm, string: Gc<PrimitiveString>, where_: TrimM
     // 5. Else,
     // a. Assert: where is start+end.
     // b. Let T be the String value that is a copy of S with both leading and trailing white space removed.
-    let string_view = string.utf16_string_view();
-    let range = string_view.trim_js_whitespace_range(where_);
+    let range = if string.is_rope_or_repetition() {
+        trim_range_in_pieces(&string, where_)
+    } else {
+        string.utf16_string_view().trim_js_whitespace_range(where_)
+    };
 
     // 6. Return T.
-    if range.len() == string_view.length_in_code_units() {
+    if range.len() == string.length_in_utf16_code_units() {
         return Value::from_string(string);
     }
     substring_value(vm, string, range.start, range.len())
+}
+
+/// Find the surviving range without flattening a repetition or a shallow rope.
+fn trim_range_in_pieces(string: &PrimitiveString, mode: TrimMode) -> core::ops::Range<usize> {
+    fn trim_piece(piece: &PrimitiveString, mode: TrimMode) -> core::ops::Range<usize> {
+        let Some(pattern) = piece.repeated_pattern() else {
+            return piece.utf16_string_view().trim_js_whitespace_range(mode);
+        };
+        // Any non-whitespace in the pattern confines the trimmed prefix
+        // and suffix to the first and last copies, respectively.
+        let range = pattern.utf16_string_view().trim_js_whitespace_range(mode);
+        if range.is_empty() {
+            return 0..0;
+        }
+        let last = piece.length_in_utf16_code_units() - pattern.length_in_utf16_code_units();
+        range.start..last + range.end
+    }
+
+    let Some((left, right)) = string.halves_without_ropes() else {
+        return trim_piece(string, mode);
+    };
+    let offset = left.length_in_utf16_code_units();
+    let mut start = 0;
+    if mode != TrimMode::Right {
+        let prefix = trim_piece(&left, TrimMode::Left);
+        if prefix.is_empty() {
+            let range = trim_piece(&right, mode);
+            return offset + range.start..offset + range.end;
+        }
+        start = prefix.start;
+    }
+    if mode == TrimMode::Left {
+        return start..string.length_in_utf16_code_units();
+    }
+    let suffix = trim_piece(&right, TrimMode::Right);
+    if suffix.is_empty() {
+        return start..trim_piece(&left, TrimMode::Right).end;
+    }
+    start..offset + suffix.end
 }
 
 /// Non-overlapping occurrences of a nonempty string, as used by String.prototype.replaceAll and String.prototype.split.
