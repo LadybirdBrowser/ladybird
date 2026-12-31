@@ -2214,6 +2214,12 @@ pub(crate) fn absolutize(value: &StyleValueData, context: &AbsolutizationContext
                     color: retain_new(rgb_color_function(0.0, 0.0, 0.0, 0.0, COLOR_SYNTAX_LEGACY)),
                 })));
             }
+            // NB: The color property has a current color here, the inherited one, which its currentcolor stands for.
+            if let Some(current_color) = context.current_color
+                && matches!(branch.data(), StyleValueData::Keyword { keyword } if *keyword == crate::css::css_enums::keyword::CURRENTCOLOR)
+            {
+                return Some(Absolutized::Changed(retain_new(current_color.clone())));
+            }
             let mut changed = false;
             let absolutized = absolutize_child(branch, context, &mut changed)?;
             Some(Absolutized::Changed(absolutized))
