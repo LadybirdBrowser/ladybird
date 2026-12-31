@@ -47,8 +47,9 @@ impl ExternalMemorySize for PrimitiveString {
     }
 }
 
-enum CodeUnitAccess {
+pub(super) enum CodeUnitAccess {
     First,
+    /// The second unit belongs to the same read, even when it is in another leaf.
     AfterLeadSurrogate,
 }
 
@@ -211,8 +212,8 @@ pub const KEY_STRING_MAX_LENGTH: usize = 128;
 /// every string they reach, so this only leaves out what is too short to matter, and keeps making short strings fast.
 const MIN_COUNTED_STORAGE_SIZE: usize = 1024;
 
-/// Share unmodified text of this length or more on either side of a replacement.
-pub(super) const MIN_SHARED_REPLACEMENT_LENGTH: usize = 1024;
+/// Defer copies of large repetitions and long unchanged parts of a replacement.
+const MIN_SHARED_LENGTH: usize = 1024;
 
 /// The storage that a string brings to the heap. Storage that something else has as well, as a text node has that of its
 /// data, is not new: counting it each time a script reads the data would start collections that free none of it.
@@ -653,7 +654,7 @@ impl PrimitiveString {
         let length = pattern.length_in_utf16_code_units() * count;
         // OPTIMIZATION: Defer a large allocation until a contiguous view is needed. A length
         //               check or an indexed read needs only the pattern and the total length.
-        if length < MIN_COUNTED_STORAGE_SIZE {
+        if length < MIN_SHARED_LENGTH {
             return Self::create(vm, pattern.utf16_string_in_place().repeat(count));
         }
 
@@ -707,88 +708,59 @@ impl PrimitiveString {
 
         // OPTIMIZATION: Avoid copying at least a kilobyte of unchanged text.
         //               Copy when the result would keep a much larger source alive.
-        if preserved >= MIN_SHARED_REPLACEMENT_LENGTH && preserved >= end - start {
-            if !string.has_deferred_kind(DeferredKind::Rope) {
-                return Self::replace_in_piece(vm, None, string, start, end, replacement);
-            }
-            // Keep a shallow rope's unaffected half intact. Never introduce
-            // a chain of substrings of ropes by slicing across the boundary.
-            if let Some((left, right)) = string.halves_without_ropes() {
-                let boundary = left.length_in_utf16_code_units();
-                if end <= boundary {
-                    let left = Self::replace_in_piece(vm, None, left, start, end, replacement)?;
-                    return Self::create_from_concatenation(vm, left, right);
-                }
-                // NB: A multi-unit search can match across the join.
-                //     Keep just the unaffected prefix of the left piece.
-                let prefix = if start < boundary {
-                    Self::create_from_substring(vm, left, 0, start)
-                } else {
-                    left
-                };
-                return Self::replace_in_piece(
-                    vm,
-                    Some(prefix),
-                    right,
-                    start.saturating_sub(boundary),
-                    end - boundary,
-                    replacement,
-                );
-            }
+        if preserved < MIN_SHARED_LENGTH || preserved < end - start {
+            let view = string.utf16_string_view();
+            let preceding = view.substring_view(0, start);
+            let following = view.substring_view(end, length - end);
+            return Ok(Self::create_from_views(
+                vm,
+                &[preceding, replacement.utf16_string_view(), following],
+            ));
         }
 
-        let view = string.utf16_string_view();
-        let preceding = view.substring_view(0, start);
-        let following = view.substring_view(end, length - end);
-        Ok(Self::create_from_views(
-            vm,
-            &[preceding, replacement.utf16_string_view(), following],
-        ))
-    }
+        let edit = |source: Gc<Self>, start, end| {
+            let preceding = Self::create_from_substring(vm, source, 0, start);
+            let following = Self::create_from_substring(vm, source, end, source.length_in_utf16_code_units() - end);
+            let prefix = Self::create_from_concatenation(vm, preceding, replacement)?;
+            Self::create_from_concatenation(vm, prefix, following)
+        };
+        let Some((left, right)) = string.halves_without_ropes() else {
+            return edit(string, start, end);
+        };
 
-    fn replace_in_piece(
-        vm: &Vm,
-        left: Option<Gc<Self>>,
-        string: Gc<Self>,
-        start: usize,
-        end: usize,
-        replacement: Gc<Self>,
-    ) -> ThrowCompletionOr<Gc<Self>> {
-        debug_assert!(!string.has_deferred_kind(DeferredKind::Rope));
-        let remaining = string.length_in_utf16_code_units() - end;
-        let following = Self::create_from_substring(vm, string, end, remaining);
+        let join = left.length_in_utf16_code_units();
+        let remaining = length - end;
+        let prefix_length = start + replacement.length_in_utf16_code_units();
+        if end <= join {
+            // Keep a long suffix in a single view so edits near the start
+            // don't force another copy of the suffix with every search.
+            if prefix_length < MIN_SHARED_LENGTH && end < join {
+                return edit(string, start, end);
+            }
+            let edited = edit(left, start, end)?;
+            return Self::create_from_concatenation(vm, edited, right);
+        }
+        if start < join {
+            return edit(string, start, end);
+        }
 
-        // OPTIMIZATION: When editing a suffix, keep the prefix in one piece as
-        //               long as it is the smaller side. The next search can
-        //               then read both sides directly. Don't expand a repetition.
-        let preceding_length = left.as_ref().map_or(0, |left| left.length_in_utf16_code_units()) + start;
-        let prefix_length = preceding_length + replacement.length_in_utf16_code_units();
-        if preceding_length != 0
-            && remaining >= MIN_SHARED_REPLACEMENT_LENGTH
-            && (prefix_length < MIN_SHARED_REPLACEMENT_LENGTH || (left.is_some() && prefix_length < remaining))
-            && string.repeated_pattern().is_none()
-            && left.is_none_or(|left| left.repeated_pattern().is_none())
+        // Combine the preceding pieces for the next search, without
+        // materializing a repetition.
+        if prefix_length < remaining
+            && left.repeated_pattern().is_none()
+            && right.repeated_pattern().is_none()
             && replacement.repeated_pattern().is_none()
         {
+            let leading = right.utf16_string_view().substring_view(0, start - join);
             let prefix = Self::create_from_views(
                 vm,
-                &[
-                    left.as_ref()
-                        .map_or(Utf16View::Ascii(&[]), |left| left.utf16_string_view()),
-                    string.utf16_string_view().substring_view(0, start),
-                    replacement.utf16_string_view(),
-                ],
+                &[left.utf16_string_view(), leading, replacement.utf16_string_view()],
             );
+            let following = Self::create_from_substring(vm, right, end - join, remaining);
             return Self::create_from_concatenation(vm, prefix, following);
         }
-
-        let preceding = Self::create_from_substring(vm, string, 0, start);
-        let prefix = Self::create_from_concatenation(vm, preceding, replacement)?;
-        let result = Self::create_from_concatenation(vm, prefix, following)?;
-        match left {
-            Some(left) => Self::create_from_concatenation(vm, left, result),
-            None => Ok(result),
-        }
+        let edited = edit(right, start - join, end - join)?;
+        Self::create_from_concatenation(vm, left, edited)
     }
 
     pub fn create_from_substring(
@@ -827,15 +799,23 @@ impl PrimitiveString {
         Self::create_from_part_of_string(vm, string, code_unit_offset, code_unit_length)
     }
 
-    /// Return the part that contains this entire range, if there is one.
-    #[inline(never)]
+    /// The child containing the entire range and the offset within it.
+    /// A range crossing a join belongs to the original string.
+    #[inline]
     fn containing_piece(&self, offset: usize, length: usize) -> Option<(Gc<Self>, usize)> {
         if let Some(pattern) = self.repeated_pattern() {
             let period = pattern.length_in_utf16_code_units();
             let start = offset % period;
             return (length <= period - start).then_some((pattern, start));
         }
-        let (left, right) = self.halves_without_ropes()?;
+        if self.has_deferred_kind(DeferredKind::Substring) {
+            let (source, start) = self.as_substring().source_and_offset();
+            return Some((source, offset + start));
+        }
+        if !self.has_deferred_kind(DeferredKind::Rope) {
+            return None;
+        }
+        let (left, right) = self.as_rope_string().halves();
         let boundary = left.length_in_utf16_code_units();
         if offset >= boundary {
             return Some((right, offset - boundary));
@@ -847,9 +827,17 @@ impl PrimitiveString {
     pub(super) fn substring_equals(&self, offset: usize, other: &Self) -> bool {
         let length = other.length_in_utf16_code_units();
         let piece;
+        // NB: As for code unit reads, follow a deep rope only on
+        //     first access. Repeated comparisons can share flat storage.
         let (source, offset) = if self.is_rope_or_repetition()
-            && let Some((part, start)) = self.containing_piece(offset, length)
+            && let Some((mut part, mut start)) = self.containing_piece(offset, length)
+            && (!part.has_deferred_kind(DeferredKind::Rope) || self.note_deferred_access())
         {
+            while part.has_deferred_kind(DeferredKind::Rope)
+                && let Some(next) = part.containing_piece(start, length)
+            {
+                (part, start) = next;
+            }
             piece = part;
             (&*piece, start)
         } else {
@@ -877,36 +865,31 @@ impl PrimitiveString {
         {
             return Self::create(vm, short);
         }
-        if string.has_deferred_kind(DeferredKind::Substring) {
-            let (source, offset) = string.as_substring().source_and_offset();
-            return Self::create_from_substring(vm, source, offset + code_unit_offset, code_unit_length);
-        }
-
-        // OPTIMIZATION: Reuse the containing part rather than keeping a whole concatenation
-        //               or repetition alive. Don't follow chains of substrings and ropes.
-        if string.is_rope_or_repetition()
-            && let Some((part, offset)) = string.containing_piece(code_unit_offset, code_unit_length)
-            && !part.has_deferred_kind(DeferredKind::Substring)
+        // NB: Collapse a substring's offset without walking an entire rope for every slice.
+        if let Some((source, offset)) = string.containing_piece(code_unit_offset, code_unit_length)
+            && (string.has_deferred_kind(DeferredKind::Substring)
+                || !matches!(source.deferred_kind(), DeferredKind::Substring | DeferredKind::Rope))
         {
-            return Self::create_from_substring(vm, part, offset, code_unit_length);
+            return Self::create_from_substring(vm, source, offset, code_unit_length);
         }
-        // NB: Large substrings share the source storage, including when a
-        //     later operation needs a contiguous view of the repetition.
+        // OPTIMIZATION: Copy a small range crossing a repetition boundary so
+        //               reading it doesn't materialize the whole repetition.
         if code_unit_length <= INLINE_STRING_CAPACITY
             && let Some(pattern) = string.repeated_pattern()
         {
-            let period = pattern.length_in_utf16_code_units();
-            let start = code_unit_offset % period;
-            let first_length = period - start;
-            let remainder = code_unit_length - first_length;
             let pattern = pattern.utf16_string_view();
+            let period = pattern.length_in_code_units();
+            let start = code_unit_offset % period;
+            let first = period - start;
+            debug_assert!(first < code_unit_length);
             let mut builder = Utf16StringBuilder::with_capacity(code_unit_length);
-            builder.append(pattern.substring_view(start, first_length));
-            builder.append_repeated(pattern, remainder / period);
-            builder.append(pattern.substring_view(0, remainder % period));
+            builder.append(pattern.substring_view(start, first));
+            builder.append_repeated_prefix(pattern.as_ak_view(), code_unit_length - first);
             return Self::create_from_builder(vm, builder);
         }
 
+        // NB: Large substrings share the source storage, including when a
+        //     later operation needs a contiguous view of the repetition.
         vm.heap()
             .allocate(|_| Substring::new(string, code_unit_offset, code_unit_length))
             .upcast()
@@ -1052,15 +1035,9 @@ impl PrimitiveString {
         self.read_code_unit(index, CodeUnitAccess::First)
     }
 
-    /// The second unit of a code point belongs to the same read. It can
-    /// be in a different leaf or the next copy of a repeated pattern.
-    #[inline]
-    pub(super) fn code_unit_after_lead_surrogate(&self, index: usize) -> u16 {
-        self.read_code_unit(index, CodeUnitAccess::AfterLeadSurrogate)
-    }
-
-    #[inline]
-    fn read_code_unit(&self, index: usize, access: CodeUnitAccess) -> u16 {
+    // NB: Inline the flat path into the caller. A scan can read the remaining units directly.
+    #[inline(always)]
+    pub(super) fn read_code_unit(&self, index: usize, access: CodeUnitAccess) -> u16 {
         // OPTIMIZATION: A substring of a flat string stays a substring even
         //               when scanned. Adjust the index before the flat read
         //               so the whole scan can use that path.

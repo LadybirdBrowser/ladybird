@@ -40,7 +40,7 @@ use crate::runtime::big_int_algorithms;
 use crate::runtime::big_int_constructor::BigIntConstructor;
 use crate::runtime::boolean_constructor::BooleanConstructor;
 use crate::runtime::common_property_names::NAMES;
-use crate::runtime::completion::Must;
+use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::data_view::DataView;
 use crate::runtime::data_view_prototype::{
     data_view_byte_length_value, data_view_byte_offset_value, get_view_value_at, set_view_value_at,
@@ -214,6 +214,12 @@ struct EntryResult(u64);
 
 impl ValueResult {
     const DECLINED: Self = Self(Value::EMPTY.0);
+}
+
+impl From<ThrowCompletionOr<Value>> for ValueResult {
+    fn from(result: ThrowCompletionOr<Value>) -> Self {
+        Self(result.unwrap_or(Value::EMPTY).0)
+    }
 }
 
 impl LookupResult {
@@ -1263,21 +1269,13 @@ extern "C" fn get_array_iterator(vm: &Vm, value: u64) -> ValueResult {
 /// `string.toLowerCase()`.
 #[jit_abi]
 extern "C" fn string_to_lowercase(vm: &Vm, string_value: u64) -> ValueResult {
-    ValueResult(
-        StringPrototype::to_lowercase_string(vm, string(string_value).as_string())
-            .unwrap_or(Value::EMPTY)
-            .0,
-    )
+    StringPrototype::to_lowercase_string(vm, string(string_value).as_string()).into()
 }
 
 /// `string.toUpperCase()`.
 #[jit_abi]
 extern "C" fn string_to_uppercase(vm: &Vm, string_value: u64) -> ValueResult {
-    ValueResult(
-        StringPrototype::to_uppercase_string(vm, string(string_value).as_string())
-            .unwrap_or(Value::EMPTY)
-            .0,
-    )
+    StringPrototype::to_uppercase_string(vm, string(string_value).as_string()).into()
 }
 
 /// `string.lastIndexOf(search_string, position)`.
@@ -1355,25 +1353,17 @@ extern "C" fn string_to_well_formed(vm: &Vm, string_value: u64) -> StringResult 
 
 #[jit_abi]
 extern "C" fn string_normalize(vm: &Vm, string_value: u64, form: u64) -> ValueResult {
-    let form = match Value::from_bits(form) {
-        absent if absent == Value::EMPTY => Value::UNDEFINED,
-        form if form.is_string() || form.is_undefined() => form,
-        _ => return ValueResult::DECLINED,
-    };
-    ValueResult(
-        StringPrototype::normalize_string(vm, string(string_value).as_string(), form)
-            .unwrap_or(Value::EMPTY)
-            .0,
-    )
+    let form = argument_or_undefined(form);
+    if !form.is_string() && !form.is_undefined() {
+        return ValueResult::DECLINED;
+    }
+
+    StringPrototype::normalize_string(vm, string(string_value).as_string(), form).into()
 }
 
 #[jit_abi]
 extern "C" fn string_repeat(vm: &Vm, string_value: u64, count: i32) -> ValueResult {
-    ValueResult(
-        StringPrototype::repeat_string(vm, string(string_value).as_string(), f64::from(count))
-            .unwrap_or(Value::EMPTY)
-            .0,
-    )
+    StringPrototype::repeat_string(vm, string(string_value).as_string(), f64::from(count)).into()
 }
 
 /// `string.trim()`.
@@ -1509,42 +1499,35 @@ extern "C" fn string_locale_compare(vm: &Vm, string_value: u64, that_value: u64)
 /// `string.toLocaleLowerCase()`, which maps the case for the default locale.
 #[jit_abi]
 extern "C" fn string_to_locale_lowercase(vm: &Vm, string_value: u64) -> ValueResult {
-    ValueResult(
-        transform_case_string(
-            vm,
-            string(string_value).as_string(),
-            Value::UNDEFINED,
-            TargetCase::Lower,
-        )
-        .unwrap_or(Value::EMPTY)
-        .0,
+    transform_case_string(
+        vm,
+        string(string_value).as_string(),
+        Value::UNDEFINED,
+        TargetCase::Lower,
     )
+    .into()
 }
 
 /// `string.toLocaleUpperCase()`, which maps the case for the default locale.
 #[jit_abi]
 extern "C" fn string_to_locale_uppercase(vm: &Vm, string_value: u64) -> ValueResult {
-    ValueResult(
-        transform_case_string(
-            vm,
-            string(string_value).as_string(),
-            Value::UNDEFINED,
-            TargetCase::Upper,
-        )
-        .unwrap_or(Value::EMPTY)
-        .0,
+    transform_case_string(
+        vm,
+        string(string_value).as_string(),
+        Value::UNDEFINED,
+        TargetCase::Upper,
     )
+    .into()
 }
 
 /// StringPad(string, max_length, fill_string, placement), for a fill string that is absent (the empty value) or no
 /// object, or the empty value for objects, whose conversion may run code, and where the builtin throws: for symbols,
 /// and where the result is too long for a string.
-fn pad(vm: &Vm, string_value: u64, max_length: i32, fill_string: u64, placement: PadPlacement) -> u64 {
-    let fill_string = match Value::from_bits(fill_string) {
-        absent if absent == Value::EMPTY => Value::UNDEFINED,
-        object if object.is_object() => return Value::EMPTY.0,
-        fill_string => fill_string,
-    };
+fn pad(vm: &Vm, string_value: u64, max_length: i32, fill_string: u64, placement: PadPlacement) -> ValueResult {
+    let fill_string = argument_or_undefined(fill_string);
+    if fill_string.is_object() {
+        return ValueResult::DECLINED;
+    }
     pad_string(
         vm,
         string(string_value).as_string(),
@@ -1552,20 +1535,19 @@ fn pad(vm: &Vm, string_value: u64, max_length: i32, fill_string: u64, placement:
         fill_string,
         placement,
     )
-    .unwrap_or(Value::EMPTY)
-    .0
+    .into()
 }
 
 /// `string.padStart(max_length, fill_string)`, or the empty value (see `pad()`).
 #[jit_abi]
 extern "C" fn string_pad_start(vm: &Vm, string_value: u64, max_length: i32, fill_string: u64) -> ValueResult {
-    ValueResult(pad(vm, string_value, max_length, fill_string, PadPlacement::Start))
+    pad(vm, string_value, max_length, fill_string, PadPlacement::Start)
 }
 
 /// `string.padEnd(max_length, fill_string)`, or the empty value (see `pad()`).
 #[jit_abi]
 extern "C" fn string_pad_end(vm: &Vm, string_value: u64, max_length: i32, fill_string: u64) -> ValueResult {
-    ValueResult(pad(vm, string_value, max_length, fill_string, PadPlacement::End))
+    pad(vm, string_value, max_length, fill_string, PadPlacement::End)
 }
 
 /// `Symbol(description)`, for a description that is a string or absent (the empty value) or undefined, or the empty

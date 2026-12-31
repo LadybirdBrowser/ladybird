@@ -95,6 +95,13 @@ test("substitution templates with and without surrounding text", () => {
     expect("abc".replaceAll("", (_, index) => index)).toBe("0a1b2c3");
 });
 
+test("expand a replacement template on substrings returned by conversions", () => {
+    const receiver = { toString: () => "a雪".repeat(97).slice(1, -1) };
+    const search = { toString: () => "a雪".repeat(33).slice(1, -1) };
+    const match = "雪a".repeat(32);
+    expect(String.prototype.replaceAll.call(receiver, search, "<$&>")).toBe(`<${match}>`.repeat(3));
+});
+
 test("functional string replacement", () => {
     expect(
         "aba".replaceAll("a", function () {
@@ -111,6 +118,20 @@ test("functional string replacement", () => {
             return "x";
         })
     ).toBe("xbx");
+
+    const order = [];
+    const result = "aba".replaceAll("a", (_, position) => {
+        order.push("call " + position);
+        return {
+            toString() {
+                order.push("convert " + position);
+                gc();
+                return String(position);
+            },
+        };
+    });
+    expect(result).toBe("0b2");
+    expect(order).toEqual(["call 0", "convert 0", "call 2", "convert 2"]);
 });
 
 test("basic regex replacement", () => {

@@ -52,6 +52,7 @@ test("slicing across repetitions and concatenations", () => {
     expect(string.slice(600, 606)).toBe(pattern);
     expect(string.substring(607, 604)).toBe("\udc00\ud800a");
     expect(string.substr(605, 14)).toBe("\ud800" + pattern + pattern + "a");
+    expect(getStringExternalMemorySize(string)).toBe(0);
     expect(string.slice(600, 3600)).toBe(pattern.repeat(500));
     expect(string.slice(603, 3603)).toBe((pattern.slice(3) + pattern.slice(0, 3)).repeat(500));
 

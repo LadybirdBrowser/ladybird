@@ -2,6 +2,7 @@ test("basic functionality", () => {
     expect(String.prototype.repeat).toHaveLength(1);
 
     expect("foo".repeat(0)).toBe("");
+    expect("".repeat(Number.MAX_VALUE)).toBe("");
     expect("foo".repeat(1)).toBe("foo");
     expect("foo".repeat(2)).toBe("foofoo");
     expect("foo".repeat(3)).toBe("foofoofoo");
@@ -29,6 +30,10 @@ test("throws correct range errors", () => {
 
     expect(() => {
         "aa".repeat(0x80000000);
+    }).toThrowWithMessage(RangeError, "repeat count must not overflow");
+
+    expect(() => {
+        "a".repeat(Number.MAX_VALUE);
     }).toThrowWithMessage(RangeError, "repeat count must not overflow");
 
     expect(() => {
