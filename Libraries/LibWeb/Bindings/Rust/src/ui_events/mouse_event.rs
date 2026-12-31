@@ -239,13 +239,9 @@ impl MouseEvent {
 
     /// Whether the coordinate attributes of the event floor their values.
     fn floors_coordinates(&self) -> bool {
-        if self.event().core().is_trusted() {
-            return false;
-        }
         // https://w3c.github.io/pointerevents/#dom-pointerevent-screenx
-        // For untrusted PointerEvents, coordinates are floored for click, auxclick, and
-        // contextmenu events (via the MouseEvent base class). For all other pointer
-        // event types, fractional coordinates are preserved.
+        // NB: The coordinates of a PointerEvent are floored for click, auxclick, and contextmenu events, as those of a
+        //     MouseEvent are. Other types of pointer events keep fractional coordinates.
         if self.is_pointer_event() {
             let r#type = Utf16String::from(self.event().core().r#type());
             if r#type != "click" && r#type != "auxclick" && r#type != "contextmenu" {
@@ -286,10 +282,13 @@ impl MouseEvent {
     /// Makes the coordinates of the event that are relative to its target relative to `target` instead, if that has a
     /// layout node. The layout of its document is up to date.
     fn move_to_target(&self, target: &NodeCell) {
-        let attributes = self.attributes();
+        // NB: An event of the user agent is at the exact position of the pointer, and only its attributes floor that. The
+        //     offset of one that script made is computed from what its attributes return, as in offset().
+        let is_trusted = self.event().core().is_trusted();
+        let source = if is_trusted { self.data.get() } else { self.attributes() };
         let viewport_position = CssPixelPoint::new(
-            CssPixels::nearest_value_for(attributes.client_x),
-            CssPixels::nearest_value_for(attributes.client_y),
+            CssPixels::nearest_value_for(source.client_x),
+            CssPixels::nearest_value_for(source.client_y),
         );
         let vm = Vm::of_this_thread();
         let document = DomNode::from(dom_bindings::node_document(on_main_thread(vm), target));
@@ -299,8 +298,14 @@ impl MouseEvent {
             return;
         };
         let mut data = self.data.get();
-        data.offset_x = position.offset.x.round().to_double();
-        data.offset_y = position.offset.y.round().to_double();
+        (data.offset_x, data.offset_y) = if is_trusted {
+            (position.offset.x.to_double(), position.offset.y.to_double())
+        } else {
+            (
+                position.offset.x.round().to_double(),
+                position.offset.y.round().to_double(),
+            )
+        };
         data.layer_x = position.layer.x.floor().to_int();
         data.layer_y = position.layer.y.floor().to_int();
         self.data.set(data);
