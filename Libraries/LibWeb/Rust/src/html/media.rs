@@ -654,6 +654,9 @@ pub(crate) fn attribute_change_steps(
     _: Option<BorrowedString>,
     _: bool,
 ) {
+    if name.namespace().is_some() {
+        return;
+    }
     let local_name = name.local_name().raw_identity();
     if local_name == ak::fly_string_raw!("src") {
         // https://html.spec.whatwg.org/multipage/media.html#attr-media-src
@@ -673,7 +676,7 @@ pub(crate) fn attribute_change_steps(
         update_ended_attribute(main_thread, element);
     } else if local_name == ak::fly_string_raw!("preload") || local_name == ak::fly_string_raw!("autoplay") {
         preload_or_autoplay_attribute_changed(main_thread, element);
-    } else if name.namespace().is_none() && local_name == ak::fly_string_raw!("muted") {
+    } else if local_name == ak::fly_string_raw!("muted") {
         muted_attribute_changed(main_thread, element);
         media_controls::volume_state_changed(main_thread, element);
     }
