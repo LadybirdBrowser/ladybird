@@ -180,3 +180,19 @@ console.log(
     replaces("x-y"),
     regexpReplaces("p-q")
 );
+
+function transform(s, count) {
+    if (!s.isWellFormed()) return "invalid";
+    return s.toWellFormed().normalize("NFC").repeat(count);
+}
+jit.prepare(transform);
+for (let i = 0; i < 10; ++i) transform("é", 2);
+jit.compile(transform);
+
+// CHECK-FUNCTION: transform
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic StringPrototypeIsWellFormed
+// CHECK: CallIntrinsic StringPrototypeToWellFormed
+// CHECK: CallIntrinsic StringPrototypeNormalize
+// CHECK: CallIntrinsic StringPrototypeRepeat
+// CHECK-COUNT-0: CallNative

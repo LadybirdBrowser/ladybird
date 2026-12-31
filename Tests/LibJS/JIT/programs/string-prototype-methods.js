@@ -82,6 +82,15 @@ check("valueOf.call", s => String.prototype.valueOf.call(s));
 check("valueOf with arguments", s => s.valueOf(1, 2));
 check("valueOf or toString", s => (s.length & 1 ? s.valueOf() : s.toString()));
 
+check("isWellFormed", s => s.isWellFormed());
+check("toWellFormed", s => s.toWellFormed());
+check("normalize", s => s.normalize());
+check("normalize(NFD)", s => s.normalize("NFD"));
+check("repeat", s => s.repeat(3));
+check("iterator", s => s[Symbol.iterator]().next().value);
+check("isWellFormed on surrogates", s => s.isWellFormed(), ["\ud800", "\ud800\udc00"]);
+check("toWellFormed on surrogates", s => s.toWellFormed(), ["\udc00", "\ud800\udc00"]);
+
 check("trimLeft", s => s.trimLeft(), [" ab", "cd "]);
 check("trimRight", s => s.trimRight(), [" ab", "cd "]);
 console.log(
