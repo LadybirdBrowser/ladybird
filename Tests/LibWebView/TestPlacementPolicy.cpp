@@ -251,6 +251,27 @@ TEST_CASE(local_file_access_follows_the_process_key)
     EXPECT(!IsolationKey { origin }.may_read_local_files());
 }
 
+TEST_CASE(image_decoder_sharing_follows_the_process_key)
+{
+    auto origin = parse_url("https://a.site.example/"sv).origin();
+    auto site = key_of_site("https://a.site.example/"sv);
+    EXPECT(site.site_for_image_decoder() == "https://site.example"_utf16);
+    EXPECT(IsolationKey { origin }.site_for_image_decoder() == site.site_for_image_decoder());
+
+    auto data = create_opaque_tab("data:text/html,page"sv, origin);
+    data->determine_isolation_key(DocumentCreator { origin, site });
+    auto pdf = create_opaque_tab("https://a.site.example/doc.pdf"sv, origin);
+    pdf->determine_isolation_key({});
+    EXPECT(data->isolation_key()->site_for_image_decoder() == site.site_for_image_decoder());
+    EXPECT(pdf->isolation_key()->site_for_image_decoder() == site.site_for_image_decoder());
+
+    EXPECT(IsolationKey { IsolationKey::LocalFiles {} }.site_for_image_decoder() == "file://"_utf16);
+    EXPECT(!IsolationKey { URL::Origin::create_opaque() }.site_for_image_decoder().has_value());
+    EXPECT(!IsolationKey { IsolationKey::SandboxedOrigin { origin } }.site_for_image_decoder().has_value());
+    EXPECT(!IsolationKey { IsolationKey::WebUI { "settings"_string } }.site_for_image_decoder().has_value());
+    EXPECT(!IsolationKey { IsolationKey::Extension { "extension"_string } }.site_for_image_decoder().has_value());
+}
+
 TEST_CASE(a_document_of_a_tuple_origin_has_the_key_of_its_site_or_origin)
 {
     auto url = "https://a.site.example/"sv;

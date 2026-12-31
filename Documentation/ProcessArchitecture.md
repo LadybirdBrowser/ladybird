@@ -82,7 +82,9 @@ Each top-level site has a **RequestServer** of its own in each browsing session,
 
 This process decodes images (PNG, JPEG, BMP, ICO, PBM, etc.) into bitmaps. It is strongly sandboxed, and can do little more than receive encoded image data and return bitmaps to its clients. It decodes into shared memory, which it hands to its clients as it is.
 
-A decoder sees the images of every process it serves, so a malicious image that takes one over gets at those images. With site isolation, the processes of a site share an **ImageDecoder**, because they hold nothing of any other site's that they could not fetch for themselves. The site is that of the documents a process hosts, not their top-level site, so a frame never shares a decoder with the site embedding it, unless it has an opaque origin, which keeps it in the process of the document that made it. Private browsing is kept apart. Any other process, such as one with no site, gets a decoder of its own, and a process that comes to host a second site leaves the decoder of the first.
+A malicious image that takes over a decoder gains access to every image its clients send it. **Hub** shares a decoder only within a browsing session and a site. A renderer's isolation key keeps it from hosting another site's content for the lifetime of the process.
+
+**Hub** derives the site from the renderer's isolation key, so a renderer holding only a site's `data:` page or PDF viewer can share that site's decoder. Origin-keyed pages share by site too. Local files share a decoder of their own. Sandboxed, opaque-origin, extension and WebUI keys each leave the renderer with a private decoder. A renderer without a key also gets its own decoder.
 
 **Hub** launches a decoder when a process first has an image to decode, and ends it once each process it serves is gone or has let go of it. A process lets go of its decoder once it has gone 30 seconds with nothing to decode and no animation playing. Like a process that loses its decoder to a crash, it asks for a new one when it next has an image to decode.
 

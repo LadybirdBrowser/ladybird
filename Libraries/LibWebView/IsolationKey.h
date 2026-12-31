@@ -8,6 +8,7 @@
 
 #include <AK/Optional.h>
 #include <AK/String.h>
+#include <AK/Utf16String.h>
 #include <AK/Variant.h>
 #include <LibURL/Origin.h>
 #include <LibURL/Site.h>
@@ -45,6 +46,7 @@ struct WEBVIEW_API IsolationKey {
     // Whether it gives a process access that a site must not get.
     bool is_privileged() const;
     bool may_read_local_files() const;
+    Optional<Utf16String> site_for_image_decoder() const;
 
     bool operator==(IsolationKey const&) const = default;
 
