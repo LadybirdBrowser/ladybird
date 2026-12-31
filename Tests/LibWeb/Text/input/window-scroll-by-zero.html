@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body {
+        height: 200vh;
+    }
+    .scroller {
+        position: fixed;
+        width: 100px;
+        height: 100px;
+        overflow: auto;
+    }
+    .scroller::after {
+        content: "";
+        display: block;
+        height: 500px;
+    }
+</style>
+<script>
+    const root = document.documentElement;
+    const zeroDistances = {
+        "scrollBy(0, 0)": () => window.scrollBy(0, 0),
+        "scrollBy()": () => window.scrollBy(),
+        "scrollBy({ top: 0 })": () => window.scrollBy({ top: 0 }),
+        "scrollBy({ top: 0, behavior: auto })": () => window.scrollBy({ top: 0, behavior: "auto" }),
+        "scrollBy({ top: 0, behavior: instant })": () => window.scrollBy({ top: 0, behavior: "instant" }),
+        "scrollBy({ top: 0, behavior: smooth })": () => window.scrollBy({ top: 0, behavior: "smooth" }),
+        "scrollBy(NaN, Infinity)": () => window.scrollBy(NaN, Infinity),
+    };
+    const interruptions = {
+        "scrollBy(0, 1)": () => window.scrollBy(0, 1),
+        "scrollBy(0, 0.001)": () => window.scrollBy(0, 0.001),
+        "scrollBy(50, 0)": () => window.scrollBy(50, 0),
+        "scrollTo(current)": () => window.scrollTo(scrollX, scrollY),
+        "scrollTo({ behavior: instant })": () => window.scrollTo({ behavior: "instant" }),
+    };
+    const elementOperations = {
+        "scrollBy(0, 0)": element => element.scrollBy(0, 0),
+        "scrollTop = scrollTop": element => (element.scrollTop = element.scrollTop),
+        "scrollLeft = scrollLeft": element => (element.scrollLeft = element.scrollLeft),
+    };
+
+    async function check(element, operation, css, underway) {
+        const target = element === root ? window : element;
+        element.style.scrollBehavior = css ? "smooth" : "auto";
+
+        let scroll;
+        do {
+            await target.scrollTo({ top: 0, behavior: "instant" });
+            await animationFrame();
+
+            scroll = target.scrollTo({ top: 144, behavior: css ? "auto" : "smooth" });
+            if (underway)
+                await new Promise(resolve => target.addEventListener("scroll", resolve, { once: true }));
+            // NB: On a slow machine, the first scroll event can come after the scroll has ended.
+        } while (underway && element.scrollTop === 144);
+
+        await Promise.all([scroll, operation(element)]);
+        await animationFrame();
+        const end = element.scrollTop;
+        return underway && end > 0 && end < 144 ? "stopped short" : end;
+    }
+
+    promiseTest(async () => {
+        const events = [];
+        const record = event => events.push(event.type);
+        window.addEventListener("scroll", record);
+        window.addEventListener("scrollend", record);
+        await window.scrollBy(0, 0).then(() => println("idle promise resolved"));
+        await animationFrame();
+        await animationFrame();
+        window.removeEventListener("scroll", record);
+        window.removeEventListener("scrollend", record);
+        println(`idle: ${scrollX},${scrollY}, events: ${events.length}`);
+
+        for (const css of [true, false]) {
+            for (const underway of [false, true]) {
+                println(`${css ? "CSS" : "options"}, ${underway ? "first scroll event" : "immediate"}`);
+                const elements = Object.entries(elementOperations).map(async ([name, operation]) => {
+                    const element = document.createElement("div");
+                    element.className = "scroller";
+                    document.body.append(element);
+                    const end = await check(element, operation, css, underway);
+                    element.remove();
+                    return `element.${name}: ${end}`;
+                });
+
+                for (const [name, operation] of Object.entries(zeroDistances)) {
+                    const scrollByZero = () => operation().then(() => {
+                        if (scrollY === 144)
+                            throw new Error(`${name} waited for the smooth scroll`);
+                    });
+                    const end = await check(root, scrollByZero, css, underway);
+                    println(`window.${name}: ${end}`);
+                }
+                for (const [name, operation] of Object.entries(interruptions))
+                    println(`window.${name}: ${await check(root, operation, css, underway)}`);
+                for (const [name, operation] of Object.entries(elementOperations))
+                    println(`root.${name}: ${await check(root, operation, css, underway)}`);
+                for (const result of await Promise.all(elements))
+                    println(result);
+            }
+        }
+    });
+</script>
