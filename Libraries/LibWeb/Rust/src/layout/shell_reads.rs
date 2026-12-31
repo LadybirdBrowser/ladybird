@@ -152,14 +152,3 @@ pub extern "C" fn layout_row_bound_viewport_shell(host: &DocumentHost, read: &Be
 pub(crate) fn layout_row_containing_block_if_live(host: &DocumentHost, id: NodeSlotId) -> NodeSlotId {
     read_rows(host, |rows| rows.node_containing_block_if_live(id)).unwrap_or(NodeSlotId::INVALID)
 }
-
-/// The layout node of the row whose paintable row `slot` is, or null when the row has none.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_row_paintable_layout_node_shell(
-    host: &DocumentHost,
-    read: &BegunRead,
-    slot: NodeSlotId,
-) -> *mut c_void {
-    let populated = rows(host, read).paintable.paintable_row_is_populated(slot);
-    shell_of(host, read, populated.then_some(slot))
-}

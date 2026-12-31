@@ -16,9 +16,9 @@
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/NavigablePresenter.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -26,7 +26,6 @@
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/ChromeMetrics.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Painting/ImagePaint.h>
@@ -34,6 +33,26 @@
 #include <LibWebCommon/CSS/SystemColor.h>
 
 namespace Web::Painting {
+
+static bool s_paint_viewport_scrollbars = true;
+
+void set_paint_viewport_scrollbars(bool enabled)
+{
+    s_paint_viewport_scrollbars = enabled;
+}
+
+static Compositing::RustFFI::NodeSlotId viewport_row_slot(Layout::BegunRead const& read, DOM::Document const& document)
+{
+    return Layout::Node::slot_id(document.unsafe_layout_node(read));
+}
+
+// The node a layout row stands for, as the arena names it.
+static DOM::NodeIdentity node_identity_of(Layout::RustFFI::FfiNodeIdentity identity)
+{
+    if (identity.is_document)
+        return DOM::NodeIdentity::of_document();
+    return DOM::NodeIdentity::of_style_node(CSS::StyleNodeID { identity.style_node });
+}
 
 namespace {
 
@@ -263,7 +282,7 @@ static Layout::RustFFI::FfiRecordingInputs recording_inputs(Layout::BegunRead co
     inputs.has_blocking_wheel_event_region_covering_viewport = has_root_blocking_wheel_event_listener;
     inputs.wheel_event_listener_state_generation = document.page().wheel_event_listener_state_generation();
     inputs.chrome_metrics = document.page().chrome_metrics();
-    inputs.paint_viewport_scrollbars = should_paint_viewport_scrollbars();
+    inputs.paint_viewport_scrollbars = s_paint_viewport_scrollbars;
     if (auto origin = navigable->middle_button_scroll_origin(); origin.has_value()) {
         inputs.middle_button_scroll_active = true;
         inputs.middle_button_scroll_origin = *origin;
@@ -350,7 +369,7 @@ Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const& read, DOM::D
     auto const inputs = recording_inputs(read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config);
     CSSPixelSize size;
     CSSPixelPoint point_in_raster;
-    auto snapshot = document.page().compositor_host().snapshot_element(document, *host, read, viewport_row_slot(read, document), inputs, committed_row_slot(layout_node), maximum_size, point_in_viewport, size, point_in_raster);
+    auto snapshot = document.page().compositor_host().snapshot_element(document, *host, read, viewport_row_slot(read, document), inputs, Layout::Node::slot_id(&layout_node), maximum_size, point_in_viewport, size, point_in_raster);
     if (!snapshot.has_value())
         return {};
     return ElementSnapshot {
@@ -370,7 +389,7 @@ void capture_view_transition_image(Layout::BegunRead const& read, DOM::Document&
         unstamped_paint_config.canvas_fill_rect = Gfx::IntRect { {}, navigable->viewport_size_in_device_pixels() };
     auto paint_config = navigable->stamp_paint_config(unstamped_paint_config);
     auto const inputs = recording_inputs(read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config);
-    document.page().compositor_host().capture_view_transition_image(document, *document_host(document), read, viewport_row_slot(read, document), inputs, committed_row_slot(layout_node), is_document_element, image);
+    document.page().compositor_host().capture_view_transition_image(document, *document_host(document), read, viewport_row_slot(read, document), inputs, Layout::Node::slot_id(&layout_node), is_document_element, image);
 }
 
 void render_vector_images(Layout::BegunRead const& read, DOM::Document& document)

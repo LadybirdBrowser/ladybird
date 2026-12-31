@@ -14,7 +14,6 @@ use crate::dom::entry_node::EntryHost;
 use crate::painting::host::FfiCaretAt;
 use crate::painting::host::FfiVisualContextTreeInputs;
 use crate::painting::paint_passes::{PassEffect, run as run_paint_pass};
-use crate::painting::viewport_mapping::{FfiViewportMapping, viewport_mapping};
 use crate::painting::visual_context::SpatialNodeTransforms;
 use crate::stage::MainThread;
 
@@ -272,9 +271,9 @@ pub(crate) fn is_scroll_snap_container(
     })
 }
 
-/// The boxes a re-snap of `document` snaps: each registered scroll snap container that is still a scroll snap container,
-/// and has a box the latest commit painted, in the order they registered. A registered box that is no longer live is
-/// forgotten. Runs no script.
+/// The boxes a re-snap of `document` snaps: each registered scroll snap container that is still a scroll snap
+/// container, and has a box the latest commit painted, in the order they registered. A registered box that is no longer
+/// live is forgotten. Runs no script.
 pub(crate) fn scroll_snap_containers(
     main_thread: &crate::stage::MainThread<'_>,
     document: crate::dom::node_ref::NodeRef,
@@ -415,23 +414,6 @@ pub(crate) fn update_visual_viewport_transform(
     host.paint_preparation()
         .visual_context_tree_needs_compositor_update
         .set(true);
-}
-
-/// See [`viewport_mapping`], which this leaves in `out`.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_viewport_mapping<'a>(
-    host: &'a crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
-    device_pixels_per_css_pixel: f32,
-    out: &mut FfiViewportMapping<'a>,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    *out = viewport_mapping(&main_thread, host, read, device_pixels_per_css_pixel);
 }
 
 /// Ends the current update pass of the compositor animations of `host`'s document, and gives the visual context tree,

@@ -2582,6 +2582,10 @@ impl<'a> ScrollBox<'a> {
         self.main_thread_document_and_host().2
     }
 
+    pub(crate) fn slot(self) -> NodeSlotId {
+        self.slot
+    }
+
     pub fn facts(self) -> ScrollBoxFacts {
         let (mut main_thread, document, host) = self.main_thread_document_and_host();
         let slot = self.slot;

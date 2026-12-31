@@ -31,6 +31,8 @@ namespace Web::Painting {
 struct ImagePaint;
 struct ImagePaintRequest;
 
+WEB_API void set_paint_viewport_scrollbars(bool enabled);
+
 WEB_API Utf16String dump_stacking_context_tree(Layout::BegunRead const&, DOM::Document const&);
 WEB_API void dump_layout_tree(StringBuilder&, Layout::Node const&, bool interactive);
 
