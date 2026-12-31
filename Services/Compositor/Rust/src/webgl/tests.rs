@@ -16,7 +16,7 @@ use libgfx_rust::{IntRect, IntSize};
 use super::gl::recording;
 use super::host::{ContextOptions, ImageConversionOutcome};
 use super::replay::{ReplayError, has_only_pixel_data};
-use super::testing::{FakeHost, TestMemory, record, reset, take_calls};
+use super::testing::{FakeHost, TestMemory, record, reset, set_scratch_cannot_grow, take_calls};
 use super::{CHECKS_AFTER_LAST_USE, LostContext, WebGLContexts, gl_constants::*};
 use crate::host::WebContentClientId;
 
@@ -1427,6 +1427,30 @@ fn a_loss_is_noticed_by_the_call_that_met_it() {
     host.lost_contexts.borrow_mut().push(canvas_id);
     assert_eq!(contexts.present(&host, CLIENT, canvas_id, true), Ok(false));
     assert_eq!(contexts.take_lost_contexts_to_tell(&host), [lost(CLIENT, canvas_id)]);
+}
+
+#[test]
+fn a_context_is_lost_with_records_that_cannot_be_copied() {
+    let small_record = record_of(&commands::Enable { cap: 1 }, InlineData::NONE);
+    let large_upload = tex_image_2d_of(&vec![7; 64 * 1024]);
+    for record in [small_record, large_upload] {
+        let host = FakeHost::default();
+        let (mut contexts, canvas_id) = contexts_with_one(&host, true);
+        let other_canvas_id = contexts.create(&host, CLIENT, options(true)).unwrap().canvas_id;
+        take_calls();
+
+        set_scratch_cannot_grow(true);
+        replay(&mut contexts, &host, canvas_id, &[record], &[]).unwrap();
+        set_scratch_cannot_grow(false);
+        assert_eq!(contexts.take_lost_contexts_to_tell(&host), [lost(CLIENT, canvas_id)]);
+        take_calls();
+
+        let enable = [record_of(&commands::Enable { cap: 2 }, InlineData::NONE)];
+        replay(&mut contexts, &host, canvas_id, &enable, &[]).unwrap();
+        assert!(take_calls().is_empty());
+        replay(&mut contexts, &host, other_canvas_id, &enable, &[]).unwrap();
+        assert_eq!(take_calls(), ["host.make_current", "glEnable(2)"]);
+    }
 }
 
 #[test]

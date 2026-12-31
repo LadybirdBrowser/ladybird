@@ -37,6 +37,8 @@ pub(crate) trait Transport {
     fn create_shared_memory(&self, size: usize) -> Option<Self::SharedMemory>;
 
     fn canvas_id(&self) -> Option<u64>;
+    /// Marks the context lost, which calls back into the recorder, and tells the page.
+    fn lose_context(&self);
     fn destroy_context(&self);
 
     /// Makes the memory the shared command buffer of the context: a `u64` that the replayer stores the sequence
@@ -52,7 +54,6 @@ pub(crate) trait Transport {
     );
     /// Returns once the replayer has executed everything published, or false if it never will.
     fn wait_until_published_commands_executed(&self) -> bool;
-    fn send_commands(&self, commands: &[u8], frames: &[Self::Frame]);
     /// Sends the records that the first `size_in_bytes` bytes of memory from `create_shared_memory` hold.
     fn send_commands_written_to(&self, memory: &Self::SharedMemory, size_in_bytes: usize, frames: &[Self::Frame]);
 

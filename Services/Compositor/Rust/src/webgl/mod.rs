@@ -30,7 +30,7 @@ use libgfx_rust::{IntRect, IntSize};
 
 use self::custom::{clear_buffer_to_default_values, reading_the_resolved_drawing_buffer, supported_extensions};
 use self::gl::GlFunctions;
-use self::gl_constants::{GL_MAP_READ_BIT, GL_OUT_OF_MEMORY};
+use self::gl_constants::GL_MAP_READ_BIT;
 use self::host::{ContextLoss, ContextOptions, DefaultBuffers, MappedMemory, PresentOutcome, WebGLHost};
 use self::object_map::ObjectMap;
 use self::replay::{PayloadInSharedMemory, ReplayError, Replayer, has_only_pixel_data};
@@ -140,6 +140,10 @@ impl WebGLContext {
 ///
 /// `bytes` is valid for reads of `size` bytes.
 unsafe fn copy_to_scratch(scratch: &mut Vec<u64>, bytes: *const u8, size: usize) -> Option<&[u8]> {
+    #[cfg(test)]
+    if testing::scratch_cannot_grow() {
+        return None;
+    }
     let words = size.div_ceil(size_of::<u64>());
     scratch.clear();
     scratch.try_reserve_exact(words).ok()?;
@@ -171,7 +175,6 @@ unsafe fn replay_copied_records<H: WebGLHost>(
     }
     // SAFETY: Guaranteed by the caller.
     let Some(copy) = (unsafe { copy_to_scratch(scratch, commands.add(records.start), records.len()) }) else {
-        replayer.stash_error(GL_OUT_OF_MEMORY);
         return Ok(false);
     };
     replayer.replay_commands(copy)?;
@@ -180,7 +183,7 @@ unsafe fn replay_copied_records<H: WebGLHost>(
 
 /// Replays records that WebContent can write while they are replayed. Runs of records are copied before they are
 /// replayed, and a record with a large payload of only pixel values is replayed where it is, with only its struct
-/// copied. Records that cannot be copied end the replay.
+/// copied. Records that cannot be copied end the replay, and false is returned.
 ///
 /// # Safety
 ///
@@ -190,7 +193,7 @@ unsafe fn replay_records_in_shared_memory<H: WebGLHost>(
     scratch: &mut Vec<u64>,
     commands: *const u8,
     size: usize,
-) -> Result<(), ReplayError> {
+) -> Result<bool, ReplayError> {
     let mut copied_records_start = 0;
     let mut offset = 0;
     while size - offset >= HEADER_SIZE {
@@ -210,15 +213,14 @@ unsafe fn replay_records_in_shared_memory<H: WebGLHost>(
         if let Some(command_type) = command_type {
             // SAFETY: Guaranteed by the caller.
             if !unsafe { replay_copied_records(replayer, scratch, commands, copied_records_start..offset)? } {
-                return Ok(());
+                return Ok(false);
             }
             // SAFETY: The payload lies inside the records.
             let payload = unsafe { commands.add(payload_start) };
             // SAFETY: As above.
             let struct_size = payload_size.min(MAX_COMMAND_STRUCT_SIZE);
             let Some(struct_bytes) = (unsafe { copy_to_scratch(scratch, payload, struct_size) }) else {
-                replayer.stash_error(GL_OUT_OF_MEMORY);
-                return Ok(());
+                return Ok(false);
             };
             replayer.payload_in_shared_memory = Some(PayloadInSharedMemory {
                 start: payload,
@@ -232,8 +234,7 @@ unsafe fn replay_records_in_shared_memory<H: WebGLHost>(
         offset = payload_start + payload_size;
     }
     // SAFETY: Guaranteed by the caller.
-    unsafe { replay_copied_records(replayer, scratch, commands, copied_records_start..size)? };
-    Ok(())
+    unsafe { replay_copied_records(replayer, scratch, commands, copied_records_start..size) }
 }
 
 #[derive(Default)]
@@ -372,6 +373,8 @@ impl WebGLContexts {
         Ok(())
     }
 
+    /// Loses the context when `commands` answers false, which means that it did not replay all of them: what WebContent
+    /// sends next relies on every command before it.
     fn replay<H: WebGLHost>(
         context: &mut WebGLContext,
         gl: &GlFunctions,
@@ -379,7 +382,7 @@ impl WebGLContexts {
         client: WebContentClientId,
         canvas_id: CanvasId,
         image_sources: &[ImageSource],
-        commands: impl FnOnce(&mut Replayer<'_, H>) -> Result<(), ReplayError>,
+        commands: impl FnOnce(&mut Replayer<'_, H>) -> Result<bool, ReplayError>,
     ) -> Result<(), ReplayError> {
         if context.is_lost() {
             return Ok(());
@@ -406,7 +409,13 @@ impl WebGLContexts {
         let result = commands(&mut replayer);
         context.drawing_count += u64::from(replayer.drew);
         context.notice_loss(host, client, canvas_id);
-        result
+        if !result? && !context.is_lost() {
+            context.note(ContextLoss {
+                is_lost: true,
+                is_gpu_reset: false,
+            });
+        }
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -565,7 +574,7 @@ impl WebGLContexts {
         let mut reply = Vec::new();
         let result = Self::replay(context, gl, host, client, canvas_id, &[], |replayer| {
             reply = replayer.handle_sync_request(request)?;
-            Ok(())
+            Ok(true)
         });
         context.give_back_scratch(scratch);
         if context.is_lost() {
