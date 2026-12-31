@@ -101,3 +101,56 @@ test("in still throws for values that are no objects", () => {
         expect(() => isIn(value, "on-" + part("click"))).toThrow(TypeError);
     }
 });
+
+test("an element presence test distinguishes holes from stored undefined and inherited values", () => {
+    // NB: Use fresh code on each LIBJS_TEST_REPEAT run. Changing the prototype below causes an exit.
+    const readPresent = new Function("array", "index", 'if (index in array) return array[index]; return "absent";');
+
+    const array = [1, , undefined, 4];
+    jit.prepare(readPresent);
+    for (let i = 0; i < 10; ++i) readPresent(array, i % array.length);
+    expect(jit.compile(readPresent)).toBe(jit.enabled);
+    expect(readPresent(array, 1)).toBe("absent");
+    expect(readPresent(array, 2)).toBeUndefined();
+    expect(readPresent(array, 3)).toBe(4);
+    expect(jit.exitCount(readPresent)).toBe(0);
+
+    let reads = 0;
+    Object.setPrototypeOf(array, {
+        get 1() {
+            ++reads;
+            return 42;
+        },
+    });
+    expect(readPresent(array, 1)).toBe(42);
+    expect(reads).toBe(1);
+});
+
+test("in checks the prototype again after a callback fills a hole on it", () => {
+    function visit(array, callback) {
+        let sum = 0;
+        for (let i = 0; i < array.length; ++i) {
+            if (i in array) {
+                sum += array[i];
+                callback(i);
+            }
+        }
+        return sum;
+    }
+
+    let install = false;
+    function callback(i) {
+        if (install && i === 0) Array.prototype[1] = 2;
+    }
+    const array = [1, , 3];
+    jit.prepare(visit);
+    for (let i = 0; i < 10; ++i) visit(array, callback);
+    expect(jit.compile(visit)).toBe(jit.enabled);
+    expect(visit(array, callback)).toBe(4);
+    install = true;
+    try {
+        expect(visit(array, callback)).toBe(6);
+    } finally {
+        delete Array.prototype[1];
+    }
+});

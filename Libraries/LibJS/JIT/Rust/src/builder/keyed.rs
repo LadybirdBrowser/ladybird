@@ -205,7 +205,7 @@ impl<'a> GraphBuilder<'a, '_> {
     /// prototype chain has no indexed properties. Takes the slow path
     /// otherwise.
     fn read_missing_element(&mut self, slow_paths: &mut SlowPaths<'a>, address: NodeId) {
-        self.branch_to_slow_path(slow_paths, BranchCondition::PlainArrayPrototypeChain, &[address], true);
+        self.branch_unless_plain_array_prototype_chain(slow_paths, address);
         let undefined = self.constant(value::UNDEFINED);
         self.end_hot_path(slow_paths, &[undefined]);
     }
@@ -239,10 +239,7 @@ impl<'a> GraphBuilder<'a, '_> {
         //     whose prototype's prototype is the realm's %Object.prototype%.
         //     Sites that saw any are built to read them.
         let reads_missing_elements = bits & OUT_OF_BOUNDS != 0;
-        if reads_missing_elements && !kinds.is_empty() {
-            self.embed(self.runtime.array_prototype);
-        }
-        if reads_missing_elements && (!kinds.is_empty() || host_objects) {
+        if reads_missing_elements && host_objects {
             self.embed(self.runtime.object_prototype);
         }
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
