@@ -1,0 +1,78 @@
+idle promise resolved
+idle: 0,0, events: 0
+CSS, immediate
+window.scrollBy(0, 0): 144
+window.scrollBy(): 144
+window.scrollBy({ top: 0 }): 144
+window.scrollBy({ top: 0, behavior: auto }): 144
+window.scrollBy({ top: 0, behavior: instant }): 144
+window.scrollBy({ top: 0, behavior: smooth }): 144
+window.scrollBy(NaN, Infinity): 144
+window.scrollBy(0, 1): 1
+window.scrollBy(0, 0.001): 0
+window.scrollBy(50, 0): 0
+window.scrollTo(current): 0
+window.scrollTo({ behavior: instant }): 0
+root.scrollBy(0, 0): 0
+root.scrollTop = scrollTop: 0
+root.scrollLeft = scrollLeft: 0
+element.scrollBy(0, 0): 0
+element.scrollTop = scrollTop: 0
+element.scrollLeft = scrollLeft: 0
+CSS, first scroll event
+window.scrollBy(0, 0): 144
+window.scrollBy(): 144
+window.scrollBy({ top: 0 }): 144
+window.scrollBy({ top: 0, behavior: auto }): 144
+window.scrollBy({ top: 0, behavior: instant }): 144
+window.scrollBy({ top: 0, behavior: smooth }): 144
+window.scrollBy(NaN, Infinity): 144
+window.scrollBy(0, 1): stopped short
+window.scrollBy(0, 0.001): stopped short
+window.scrollBy(50, 0): stopped short
+window.scrollTo(current): stopped short
+window.scrollTo({ behavior: instant }): stopped short
+root.scrollBy(0, 0): stopped short
+root.scrollTop = scrollTop: stopped short
+root.scrollLeft = scrollLeft: stopped short
+element.scrollBy(0, 0): stopped short
+element.scrollTop = scrollTop: stopped short
+element.scrollLeft = scrollLeft: stopped short
+options, immediate
+window.scrollBy(0, 0): 144
+window.scrollBy(): 144
+window.scrollBy({ top: 0 }): 144
+window.scrollBy({ top: 0, behavior: auto }): 144
+window.scrollBy({ top: 0, behavior: instant }): 144
+window.scrollBy({ top: 0, behavior: smooth }): 144
+window.scrollBy(NaN, Infinity): 144
+window.scrollBy(0, 1): 1
+window.scrollBy(0, 0.001): 0
+window.scrollBy(50, 0): 0
+window.scrollTo(current): 0
+window.scrollTo({ behavior: instant }): 0
+root.scrollBy(0, 0): 0
+root.scrollTop = scrollTop: 0
+root.scrollLeft = scrollLeft: 0
+element.scrollBy(0, 0): 0
+element.scrollTop = scrollTop: 0
+element.scrollLeft = scrollLeft: 0
+options, first scroll event
+window.scrollBy(0, 0): 144
+window.scrollBy(): 144
+window.scrollBy({ top: 0 }): 144
+window.scrollBy({ top: 0, behavior: auto }): 144
+window.scrollBy({ top: 0, behavior: instant }): 144
+window.scrollBy({ top: 0, behavior: smooth }): 144
+window.scrollBy(NaN, Infinity): 144
+window.scrollBy(0, 1): stopped short
+window.scrollBy(0, 0.001): stopped short
+window.scrollBy(50, 0): stopped short
+window.scrollTo(current): stopped short
+window.scrollTo({ behavior: instant }): stopped short
+root.scrollBy(0, 0): stopped short
+root.scrollTop = scrollTop: stopped short
+root.scrollLeft = scrollLeft: stopped short
+element.scrollBy(0, 0): stopped short
+element.scrollTop = scrollTop: stopped short
+element.scrollLeft = scrollLeft: stopped short

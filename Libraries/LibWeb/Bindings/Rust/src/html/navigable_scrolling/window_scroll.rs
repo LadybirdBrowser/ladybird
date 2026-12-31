@@ -166,6 +166,16 @@ pub(crate) fn scroll_by(
     let left = left.map_or(0.0, normalize_non_finite_values);
     let top = top.map_or(0.0, normalize_non_finite_values);
 
+    // AD-HOC: The spec calls scroll() even for a zero distance, which aborts any ongoing smooth scroll. Pages rely
+    //         on a zero-distance window.scrollBy() leaving that scroll alone.
+    //         See https://github.com/w3c/csswg-drafts/issues/15400
+    if left == 0.0 && top == 0.0 {
+        if let Some(promise) = promise {
+            promise.resolve(Vm::of_this_thread(), Value::UNDEFINED);
+        }
+        return;
+    }
+
     // SAFETY: The window is live.
     let document = unsafe { CppWindow::from_raw(window) }.associated_document();
     // NB: scrollX and scrollY are read as of the current layout.
