@@ -201,7 +201,6 @@ macro_rules! ffi_entry {
 ffi_entry!(crate::layout::ArenaMainThreadFfiEntry);
 ffi_entry!(crate::svg::geometry::MainThreadFfiEntry);
 ffi_entry!(crate::svg::animation::MainThreadFfiEntry);
-ffi_entry!(crate::animations::compositor_update::MainThreadFfiEntry);
 ffi_entry!(crate::animations::effect_target::MainThreadFfiEntry);
 ffi_entry!(crate::animations::host_effects::MainThreadFfiEntry);
 ffi_entry!(crate::animations::named_timelines::MainThreadFfiEntry);

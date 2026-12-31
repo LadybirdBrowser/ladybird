@@ -3021,7 +3021,7 @@ bool LocalNavigable::commit_frame(PaintConfig paint_config)
     DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(document.ptr(), document->layout_node_arena().host(), read);
     // Updating the compositor animations reads the visual context tree, which prepares the paint properties: a
     // preparation can ask for the recording decided below.
-    document->update_compositor_animations(read);
+    Animations::RustFFI::animations_document_update_compositor_animations(document.ptr(), read);
 
     // Hit testing can publish a display list before the next frame. Give both paths the same canvas fill so that
     // switching between them does not force another recording. Screenshots can supply their own fill rectangle.

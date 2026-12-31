@@ -12,6 +12,7 @@ use std::num::NonZeroU64;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
+use super::animated_style_updates::animations_of;
 use super::animation::{AnimationCell, AnimationHandle, AnimationKind, AnimationRecordRef, HostTaskId};
 use super::composite_order::composite_order;
 use super::easing::CompactEasing;
@@ -31,13 +32,36 @@ use crate::css::animation::FfiCompositeOperation;
 pub use crate::css::animation::IterationCompositeOperation;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::effect_descriptions::easing_from_computed_timing_function;
+use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
+use crate::dom::bindings::main_thread_and_node;
+use crate::dom::cssom_view::forced_read;
 use crate::dom::document::observe_intersections_in_layout_in_flight_of;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::{MainThread, OnMainThread};
 use libcompositing_rust::easing::{Easing, FfiEasingKind};
 use libgc_api::Visitor;
+
+/// Updates the compositor animations of the document as a frame of it does.
+pub fn update_compositor_animations(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    let Some(host) = layout_node_arena_host(document, true) else {
+        return;
+    };
+    let read = host.begun_read_of_script_call(forced_read());
+    super::compositor_update::update_compositor_animations(&mut main_thread, document, read);
+}
+
+pub fn force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+) {
+    let (_, document) = main_thread_and_node(cx, document);
+    // SAFETY: The document is live, and the borrow ends here.
+    let animations = unsafe { &mut *animations_of(document) };
+    animations.force_visual_context_tree_rebuild_on_next_update_for_testing = true;
+}
 
 pub use super::commit_styles::{CommitStylesError, CommittedStyles, commit_computed_styles};
 pub use super::keyframes::CompositeOperationOrAuto;

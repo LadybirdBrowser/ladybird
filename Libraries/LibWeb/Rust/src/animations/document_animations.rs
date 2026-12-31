@@ -105,6 +105,7 @@ pub struct DocumentAnimations {
     pub(crate) provisional_transitions: ProvisionalTransitions,
     /// The visual context nodes the last update of the document's compositor animations kept forced on its boxes.
     pub(crate) forced_compositor_frames: ForcedCompositorFrames,
+    pub(crate) force_visual_context_tree_rebuild_on_next_update_for_testing: bool,
     /// Whether the document is in its outermost style stabilization epoch, whose events are provisional.
     pub(crate) in_style_stabilization_epoch: bool,
     /// The timelines the elements of the document declare by name, once an animation looked one up.

@@ -6,7 +6,7 @@
 
 //! Easing functions as animations hold them.
 
-use crate::css::easing::{Easing, FfiEasingDescriptor, FfiEasingKind, FfiLinearEasingPoint};
+use crate::css::easing::Easing;
 
 /// The easing keywords that name cubic Bézier curves, with the control points of each.
 /// https://drafts.csswg.org/css-easing-1/#cubic-bezier-easing-functions
@@ -25,18 +25,6 @@ pub(crate) const fn keyword_cubic_bezier(index: usize) -> Easing {
     let [x1, y1, x2, y2] = KEYWORD_CUBIC_BEZIERS[index].1;
     Easing::CubicBezier { x1, y1, x2, y2 }
 }
-
-/// The control points of `linear`.
-static LINEAR_POINTS: [FfiLinearEasingPoint; 2] = [
-    FfiLinearEasingPoint {
-        input: 0.0,
-        output: 0.0,
-    },
-    FfiLinearEasingPoint {
-        input: 1.0,
-        output: 1.0,
-    },
-];
 
 /// An easing function, held without an allocation of its own where it is `linear` or one of the easings the other
 /// keywords name.
@@ -91,26 +79,6 @@ impl CompactEasing {
             Self::Linear => Easing::default(),
             Self::Keyword(index) => keyword_cubic_bezier(usize::from(*index)),
             Self::Other(easing) => Easing::clone(easing),
-        }
-    }
-
-    /// The descriptor of the function, which borrows its control points.
-    #[must_use]
-    pub(crate) fn descriptor(&self) -> FfiEasingDescriptor {
-        match self {
-            Self::Linear => FfiEasingDescriptor {
-                kind: FfiEasingKind::Linear,
-                linear_points: LINEAR_POINTS.as_ptr(),
-                linear_point_count: LINEAR_POINTS.len(),
-                x1: 0.0,
-                y1: 0.0,
-                x2: 0.0,
-                y2: 0.0,
-                interval_count: 0,
-                step_position: 0,
-            },
-            Self::Keyword(index) => keyword_cubic_bezier(usize::from(*index)).descriptor(),
-            Self::Other(easing) => easing.descriptor(),
         }
     }
 

@@ -17,13 +17,13 @@ use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::paintable_data::*;
 use crate::painting::paintable_rows::{PaintableRowsRead, with_inline_pieces};
 use crate::painting::space::{PagePoint, PageRect, PlacedContext, Space};
-use crate::painting::visual_animation_builder::CompositorAnimationEffectState;
 use crate::painting::visual_context::ClipBehavior;
 use crate::render_state::{DocumentHost, RenderWait};
 use std::ffi::c_void;
 
 mod main_thread_entries;
 
+pub(crate) use main_thread_entries::publish_compositor_animations;
 pub(crate) use main_thread_entries::{
     MainThreadFfiEntry, all_point_hits, caret_at_point, event_dispatch_target_of_paintable,
     first_wheel_scrollable_box_along_axis_in_containing_block_chain, hit_caret_position, is_scroll_snap_container,
@@ -131,13 +131,6 @@ pub unsafe extern "C" fn document_host_set_paint_preparation_host(
     host.host_tables().paint_preparation_host.set(Some(callbacks));
 }
 
-/// Whether the next preparation of the paint and hit testing properties of `host`'s document updates its visual
-/// contexts.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_visual_contexts_need_update(host: &DocumentHost) -> bool {
-    host.paint_preparation().visual_contexts_need_update.get()
-}
-
 /// Notes that the visual context tree of `host`'s document changed in a way the compositor has not been sent.
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_note_visual_context_tree_needs_compositor_update(host: &DocumentHost) {
@@ -220,8 +213,7 @@ pub struct FfiBoxModelMetrics {
     pub inset: crate::painting::paintable_data::FfiPixelBox,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_paintable_transform_reference_box(
+pub(crate) fn render_state_paintable_transform_reference_box(
     host: &DocumentHost,
     slot: NodeSlotId,
     out: &mut FfiCssPixelRect,
@@ -1035,56 +1027,6 @@ pub(crate) fn render_state_republish_visual_animations(host: &DocumentHost, read
         document_host_note_visual_context_tree_needs_compositor_update(host);
         crate::animations::rendering_trace::note_rendering_trace_event("compositor animations updated");
     }
-}
-
-/// Builds the animation of the request's target kind for the effect and keeps it pending with the
-/// effect, which runs with the timing of the effect record `effect` and of the record of its associated animation
-/// `animation`. The target's nodes come from the arena's main tree.
-///
-/// # Safety
-///
-/// `document_host` must be a live document host on its document's thread, and the request and host, with every range
-/// they address, live for the call. The host's callbacks run synchronously and may not touch the arena or the records.
-pub(crate) unsafe fn build_compositor_animation_effect(
-    state: &mut CompositorAnimationEffectState,
-    document_host: &DocumentHost,
-    mut ffi_request: crate::painting::host::FfiCompositorAnimationRequest,
-    effect: &crate::animations::effect::AnimationEffectCell,
-    animation: &crate::animations::animation::AnimationCell,
-    host: &crate::painting::host::FfiCompositorAnimationHost,
-) -> crate::painting::host::FfiCompositorAnimationBuildOutcome {
-    use crate::painting::visual_animation_builder::{Host, Request};
-    // NB: The easing descriptor borrows the control points of the effect's timing function, which the build leaves as
-    //     they are.
-    ffi_request.timing.playback_rate = animation.borrow().playback().playback_rate;
-    {
-        let effect = effect.borrow();
-        ffi_request.timing.effect = effect.timing();
-        ffi_request.timing.easing = effect.timing_function().descriptor();
-    }
-    // SAFETY: Guaranteed by the caller.
-    let mut request = unsafe { Request::new(&ffi_request) };
-    let host = Host::new(host);
-    let layout_node = request.layout_node();
-    if request.target_kind() == crate::painting::host::FfiVisualAnimationTargetKind::Transform {
-        let additional_element_transform = read_arena(document_host, node_read(), layout_node, |arena, layout_node| {
-            crate::painting::paintable_geometry::committed_svg_additional_element_transform(arena, layout_node)
-        });
-        if let Some(transform) = additional_element_transform {
-            request.set_additional_translation(transform.e, transform.f);
-        }
-    }
-    state.build(&request, &host, |kind| {
-        read_arena(
-            document_host,
-            node_read(),
-            (layout_node, kind),
-            |arena, (layout_node, kind)| {
-                let tree = arena.paint_state().visual_context.tree.clone();
-                arena.paintable_visual_animation_target_indices(layout_node, tree.as_deref(), kind)
-            },
-        )
-    })
 }
 
 /// Starts an update pass: the effects publish into an empty document list.

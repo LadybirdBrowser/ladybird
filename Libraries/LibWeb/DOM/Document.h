@@ -103,8 +103,6 @@ enum class TemporaryDocumentForFragmentParsing : u8 {
     Yes,
 };
 
-struct CompositorAnimationUpdatePass;
-
 enum class QuirksMode {
     No,
     Limited,
@@ -397,10 +395,10 @@ public:
         WritesSetAside m_writes_set_aside;
     };
     void schedule_compositor_animation_wakeup(double delay_ms);
+    void set_observes_compositor_animations(bool);
     void stop_compositor_animation_timers();
     void arm_compositor_animation_timers_for_testing();
     void fire_compositor_animation_wakeup_for_testing(double frame_time_ms);
-    void force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing();
     bool compositor_animation_wakeup_timer_is_active() const;
     bool compositor_animation_observation_timer_is_active() const;
     // Restyle the elements whose style read an axis of the viewport that moved from previous_viewport_size.
@@ -776,7 +774,6 @@ public:
     void did_change_timeline_declarations() { ++m_timeline_declarations_generation; }
 
     bool has_associated_animations() const;
-    void update_compositor_animations(Layout::BegunRead const& read);
 
     bool ready_to_run_scripts() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::ReadyToRunScripts); }
     void set_deferred_parser_start(GC::Ref<GC::Function<void()>>);
@@ -1004,8 +1001,6 @@ private:
     // layer work are the layout update's to do first.
     Layout::RustFFI::FfiLayoutUpdateInputs first_layout_round_inputs() const;
 
-    friend struct CompositorAnimationUpdatePass;
-
     void service_compositor_animation_wakeup(double timestamp);
 
     enum class FirstLayoutRound : u8 {
@@ -1174,7 +1169,6 @@ private:
     RefPtr<Core::Timer> m_compositor_animation_wakeup_timer;
     Optional<MonotonicTime> m_compositor_animation_wakeup_deadline;
     RefPtr<Core::Timer> m_compositor_animation_observation_timer;
-    bool m_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing { false };
 
     bool m_temporary_document_for_fragment_parsing { false };
 

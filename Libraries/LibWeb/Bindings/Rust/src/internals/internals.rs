@@ -113,7 +113,9 @@ use libweb_rust::dom::collection::has_valid_cache;
 use libweb_rust::dom::node_directory::live_node_from_unique_id;
 use libweb_rust::editing::document_editing::{EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_WRITING_SUGGESTIONS};
 use libweb_rust::editing::spelling;
-use libweb_rust::web_animations::{TimelineDescription, TimelineRecordRef, associated_animations, pseudo_element_name};
+use libweb_rust::web_animations::{
+    self, TimelineDescription, TimelineRecordRef, associated_animations, pseudo_element_name,
+};
 
 #[repr(u8)]
 #[derive(Clone, Copy)]
@@ -477,13 +479,9 @@ unsafe extern "C" {
     fn web_internals_last_frame_keyboard_scroll_state_is_current(window: *mut c_void) -> bool;
     safe fn web_internals_release_held_frame();
     fn web_internals_rendering_update_holds_tasks_of(document: *mut c_void) -> bool;
-    fn web_internals_update_compositor_animations(window: *mut c_void);
     fn web_internals_run_empty_animation_style_update_for_testing(window: *mut c_void) -> bool;
     fn web_internals_arm_compositor_animation_timers_for_testing(window: *mut c_void);
     fn web_internals_fire_compositor_animation_wakeup_for_testing(window: *mut c_void, frame_time_ms: f64);
-    fn web_internals_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(
-        window: *mut c_void,
-    );
     fn web_internals_request_reentrant_animation_style_flush_for_testing(window: *mut c_void, node: *mut c_void);
     fn web_internals_request_full_layout_tree_update(window: *mut c_void);
     fn web_internals_did_finish_test(window: *mut c_void, text: usize);
@@ -3803,9 +3801,8 @@ impl Internals {
         Ok(unsafe { web_internals_rendering_update_holds_tasks_of(document.cell().as_ptr()) })
     }
 
-    pub(crate) fn update_compositor_animations(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_update_compositor_animations(self.window.as_ptr()) };
+    pub(crate) fn update_compositor_animations(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        web_animations::update_compositor_animations(cx, self.window.associated_document().cell());
         Ok(())
     }
 
@@ -3846,14 +3843,12 @@ impl Internals {
 
     pub(crate) fn force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
     ) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe {
-            web_internals_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(
-                self.window.as_ptr(),
-            );
-        }
+        web_animations::force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing(
+            cx,
+            self.window.associated_document().cell(),
+        );
         Ok(())
     }
 
