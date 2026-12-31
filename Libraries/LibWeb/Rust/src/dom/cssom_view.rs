@@ -714,11 +714,27 @@ fn offset_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: L
             if offset_parent_is_body && !style_queries::is_positioned(rows, offset_parent_slot) {
                 CssPixels::default()
             } else {
-                coordinate_of(
+                let padding_edge = coordinate_of(
                     paintable_geometry::page_first_fragment_padding_box_rect(rows, offset_parent_slot)
                         .location()
                         .on_page(),
-                ) + scroll_dependent_offset_of(offset_parent_slot)
+                );
+                // NB: The first box of a table is its wrapper box, which has the captions of the table too.
+                // INTEROP: The wrapper box has no borders, but most other engines leave out those of the table anyway.
+                let wrapper = principal_box(rows, offset_parent_slot);
+                let captions_before_table = if wrapper == offset_parent_slot {
+                    CssPixels::default()
+                } else {
+                    let border_edge_of = |slot| {
+                        coordinate_of(
+                            paintable_geometry::page_first_fragment_border_box_rect(rows, slot)
+                                .location()
+                                .on_page(),
+                        )
+                    };
+                    border_edge_of(offset_parent_slot) - border_edge_of(wrapper)
+                };
+                padding_edge - captions_before_table + scroll_dependent_offset_of(offset_parent_slot)
             };
         unscaled(border_edge_of_element - padding_edge_of_offset_parent, effective_zoom)
             .round()
