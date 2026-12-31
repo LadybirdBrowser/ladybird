@@ -26,7 +26,7 @@ use libgc_api::{Trace, Visitor};
 use crate::dom::bindings::{OnMainThread, main_thread_and_node, node};
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
-use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
+use crate::dom::node_core::{DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN, DOCUMENT_STYLE_EDITING_FOLLOWS_CARET};
 use crate::dom::node_ref::NodeRef;
 use crate::editing::composition::Composition;
 use crate::editing::history::EditingHistory;
@@ -223,6 +223,17 @@ pub fn run_task(cx: impl OnMainThread, document: &NodeCell, task: u8, services: 
     };
     update_follows_caret(document);
     tasks
+}
+
+/// Notes that the user changed the content of an editing host or a text control in `document`, which they would lose if
+/// the document were unloaded without asking them, unless a script edits on its own.
+pub(crate) fn did_make_user_edit(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    let core = document.document_core();
+    if core.had_user_edits() || core.has_editing_flag(DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN) {
+        return;
+    }
+    core.set_had_user_edits();
+    hooks::had_user_edits_changed(main_thread, document);
 }
 
 /// Tells the editing state of `document` that a user edit changed the text of the editable that contains `node`, given

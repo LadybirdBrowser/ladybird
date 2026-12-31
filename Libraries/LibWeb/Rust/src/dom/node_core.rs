@@ -763,8 +763,8 @@ pub const DOCUMENT_EDITING_RUNNING_COMMAND_ACTION: u8 = 1 << 7;
 /// set. Whether a registry is scoped never changes, so this changes only with the registry.
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#is-a-global-custom-element-registry
 pub const DOCUMENT_EXTRA_CUSTOM_ELEMENT_REGISTRY_IS_GLOBAL: u8 = 1 << 0;
-/// Whether the user has edited the document, which C++ sets as it records the first user edit, see
-/// DOM::Document::did_make_user_edit(). It is never cleared.
+/// Whether the user has edited the document, see did_make_user_edit() of editing/document_editing.rs. It is never
+/// cleared.
 pub const DOCUMENT_EXTRA_HAD_USER_EDITS: u8 = 1 << 1;
 /// Whether the areas of the image maps of the document's images need to be published again before its next hit test,
 /// which Rust keeps.
@@ -2287,6 +2287,11 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn had_user_edits(&self) -> bool {
         self.extra_flags.get() & DOCUMENT_EXTRA_HAD_USER_EDITS != 0
+    }
+
+    pub(crate) fn set_had_user_edits(&self) {
+        self.extra_flags
+            .set(self.extra_flags.get() | DOCUMENT_EXTRA_HAD_USER_EDITS);
     }
 
     /// Makes the document publish the areas of the image maps of its images again before its next hit test.

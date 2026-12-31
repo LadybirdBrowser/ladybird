@@ -66,7 +66,6 @@ pub enum LayoutUpdateReason {
 
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
 pub enum LayoutTreeUpdateReason {
     CharacterDataReplaceData,
     DetailsElementOpenedOrClosed,

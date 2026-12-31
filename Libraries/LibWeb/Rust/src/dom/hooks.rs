@@ -162,14 +162,11 @@ pub struct KeyInputHooks {
     pub event_handler_step: extern "C" fn(document: RawNodeRef, step: EventHandlerStep, modifiers: u32) -> EventResult,
 }
 
-/// The callbacks through which the editing history, see editing/history.rs, reaches the selection of the document and
-/// the user interface that C++ keeps.
+/// The callbacks through which editing, see editing/history.rs, reaches the page.
 #[repr(C)]
 pub struct EditingHooks {
     pub editing_history_state_changed: extern "C" fn(document: RawNodeRef, can_undo: bool, can_redo: bool),
-    pub did_make_user_edit: extern "C" fn(document: RawNodeRef),
-    pub writing_suggestion_changed: extern "C" fn(text: RawNodeRef),
-    pub can_draw_writing_suggestion_at: extern "C" fn(text: RawNodeRef) -> bool,
+    pub had_user_edits_changed: extern "C" fn(document: RawNodeRef),
 }
 
 /// The callbacks through which the steps that Rust runs for classes of elements, see element_steps.rs, and the members
@@ -1058,13 +1055,12 @@ pub(crate) fn scripting_is_disabled(main_thread: &mut MainThread<'_>, node: Node
 pub const DIRECTIONALITY_LTR: u8 = 0;
 pub const DIRECTIONALITY_RTL: u8 = 1;
 
-/// Notes that the user changed the content of an editing host in `document`, which they would lose if the document
-/// were unloaded without asking them, unless a script edits on its own.
+/// Tells the page of `document` that the user edited `document` for the first time.
 ///
 /// Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn did_make_user_edit(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    (hooks(main_thread).editing.did_make_user_edit)(document);
+pub(crate) fn had_user_edits_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    (hooks(main_thread).editing.had_user_edits_changed)(document);
 }
 
 /// Finishes an editing command that ran in `document`: queues the global tasks `tasks`, as [`queue_editing_tasks`]
@@ -1075,24 +1071,6 @@ pub(crate) fn did_make_user_edit(main_thread: &mut MainThread<'_>, document: Nod
 pub(crate) fn finish_editing_command(main_thread: &mut MainThread<'_>, document: NodeRef, tasks: u8) {
     queue_editing_tasks(document, tasks);
     crate::dom::text_cursor::scroll_selection_focus_into_view(main_thread, document);
-}
-
-/// Tells the document of `text` that the writing suggestion that shows left or entered `text`: Layout of the node's
-/// parent is updated.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn writing_suggestion_changed(main_thread: &mut MainThread<'_>, text: NodeRef) {
-    (hooks(main_thread).editing.writing_suggestion_changed)(text);
-}
-
-/// Whether layout draws a writing suggestion in `text`. Text without a box, or that a ::first-letter may split, gets
-/// none, so a suggestion there would be one the user can't see.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn can_draw_writing_suggestion_at(main_thread: &mut MainThread<'_>, text: NodeRef) -> bool {
-    (hooks(main_thread).editing.can_draw_writing_suggestion_at)(text)
 }
 
 /// Tells the user interface of the page of `document` whether undo and redo are available.

@@ -1321,10 +1321,10 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,
     },
     .editing = {
-        .editing_history_state_changed = Editing::RustEditingHooks::editing_history_state_changed,
-        .did_make_user_edit = Editing::RustEditingHooks::did_make_user_edit,
-        .writing_suggestion_changed = Editing::RustEditingHooks::writing_suggestion_changed,
-        .can_draw_writing_suggestion_at = Editing::RustEditingHooks::can_draw_writing_suggestion_at,
+        .editing_history_state_changed = [](Node* document, bool can_undo, bool can_redo) { document->document().page().client().page_did_update_editing_history_state(can_undo, can_redo); },
+        .had_user_edits_changed = [](Node* document) {
+            if (auto navigable = document->document().navigable())
+                navigable->page().update_had_user_edits(); },
     },
     .key_input = {
         .event_handler_of_document = web_page_event_handler_of_document,

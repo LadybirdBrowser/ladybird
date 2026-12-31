@@ -15,35 +15,6 @@
 
 namespace Web::Editing {
 
-void RustEditingHooks::editing_history_state_changed(DOM::Node* document, bool can_undo, bool can_redo)
-{
-    document->document().page().client().page_did_update_editing_history_state(can_undo, can_redo);
-}
-
-void RustEditingHooks::did_make_user_edit(DOM::Node* document)
-{
-    as<DOM::Document>(*document).did_make_user_edit();
-}
-
-void RustEditingHooks::writing_suggestion_changed(DOM::Node* text)
-{
-    if (text->parent())
-        text->parent()->set_needs_layout_tree_update(DOM::RustFFI::LayoutTreeUpdateReason::WritingSuggestionChange);
-}
-
-// Whether layout draws a suggestion in the text. Text that a ::first-letter may split gets none, so a suggestion there
-// would be one the user can't see.
-bool RustEditingHooks::can_draw_writing_suggestion_at(DOM::Node* text)
-{
-    if (text->style_node_id().value() == 0)
-        return false;
-    for (auto const* ancestor = text->parent_or_shadow_host_node(); ancestor; ancestor = ancestor->parent_or_shadow_host_node()) {
-        if (auto const* element = as_if<DOM::Element>(*ancestor); element && element->has_style(CSS::PseudoElement::FirstLetter))
-            return false;
-    }
-    return true;
-}
-
 InputMethodSurroundingText input_method_surrounding_text(DOM::Document& document)
 {
     auto text = DOM::RustFFI::rust_editing_input_method_surrounding_text(&document);
