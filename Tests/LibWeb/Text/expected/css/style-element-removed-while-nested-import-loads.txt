@@ -1,0 +1,3 @@
+nested import is loading: true
+nested import loaded: 1
+events of the removed style element: 0
