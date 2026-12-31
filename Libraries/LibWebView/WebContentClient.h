@@ -177,6 +177,7 @@ public:
     // read too.
     RefPtr<Web::SharedSiteCompatibilityData const> const& site_compatibility_data_for_testing() const { return m_site_compatibility_data_for_testing; }
     void set_site_compatibility_data_for_testing(NonnullRefPtr<Web::SharedSiteCompatibilityData const> data) { m_site_compatibility_data_for_testing = move(data); }
+    void did_host_document(CanonicalDocument const&);
     // Documents with no site, such as those of an opaque origin, come with whatever made them, so they do not count.
     void did_host_document_of_site(Utf16String site);
 
@@ -184,22 +185,13 @@ public:
     void connect_new_image_decoder_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> client, Optional<u64>& client_generation);
 
     Optional<IsolationKey> const& isolation_key() const { return m_isolation_key; }
-    [[nodiscard]] bool ensure_isolation_key(IsolationKey const& key)
-    {
-        if (m_isolation_key.has_value())
-            return m_isolation_key == key;
-        m_isolation_key = key;
-        return true;
-    }
+    bool can_host(CanonicalDocument const&) const;
+    // Gives the process the access that the document needs. Returns false if the process must not host it.
+    [[nodiscard]] bool prepare_to_host(CanonicalDocument const&);
 
-    // A process that has hosted local file content may read local files. Site isolation gives such content processes
-    // of its own, which host nothing else.
-    bool has_hosted_local_file_content() const { return m_has_hosted_local_file_content; }
-    void set_has_hosted_local_file_content() { m_has_hosted_local_file_content = true; }
     // The WebUI whose documents the process has hosted, whose channel the process may have. Site isolation gives such
     // documents processes of their own, which host nothing else.
     Optional<String> const& hosted_web_ui() const { return m_hosted_web_ui; }
-    void set_hosted_web_ui(String host) { m_hosted_web_ui = move(host); }
     // The UUID of the WebExtension whose pages the process has hosted. The process may load every file of that
     // extension. Site isolation gives such pages processes of their own, which host nothing else.
     Optional<String> const& hosted_extension_uuid() const { return m_hosted_extension_uuid; }
@@ -210,9 +202,6 @@ public:
     // The extension whose pages' sandboxed documents the process has hosted, while it is loaded. Site isolation gives
     // such documents a process of their own, which may load every file of the extension as it was then.
     RefPtr<Extension> extension_of_hosted_sandboxed_documents() const;
-    void set_extension_of_hosted_sandboxed_documents(Extension&);
-    // Whether the process has hosted such documents, of an extension that may have unloaded since.
-    bool has_hosted_sandboxed_documents_of_an_extension() const { return m_extension_of_hosted_sandboxed_documents; }
     // The process of the browsing session that hosts the pages of the extension with the UUID, if there is one.
     static RefPtr<WebContentClient> process_hosting_extension(StringView extension_uuid, IsPrivate);
     // A process can take in a tab of an origin only if all it has ever hosted, and so may still hold, is tabs of that
@@ -308,6 +297,7 @@ public:
     Optional<Web::PageId> page_id_for_compositor_context_id(Web::CompositorContextId) const;
     bool owns_compositor_context(Web::CompositorContextId context_id) const { return m_compositor_contexts.contains(context_id); }
     bool has_requested_close() const { return m_requested_close; }
+    bool is_available_for_reuse() const { return is_open() && !has_requested_close(); }
     void close_server_if_unused();
     void render_svg_icon(Core::AnonymousBuffer const&, Gfx::IntSize, Web::CSS::PreferredColorScheme, IPC::ReplyCallback<Optional<Gfx::ShareableBitmap>>);
 
@@ -402,7 +392,10 @@ private:
     Optional<Utf16String> m_site_of_hosted_documents;
     Optional<u64> m_image_decoder_client_generation;
     bool m_has_hosted_documents_of_several_sites { false };
+
     Optional<IsolationKey> m_isolation_key;
+    // A process that has hosted local file content may read local files. Site isolation gives such content processes
+    // of its own, which host nothing else.
     bool m_has_hosted_local_file_content { false };
     Optional<String> m_hosted_web_ui;
     Optional<String> m_hosted_extension_uuid;

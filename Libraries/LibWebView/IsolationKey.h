@@ -38,6 +38,11 @@ struct WEBVIEW_API IsolationKey {
 
     static Optional<IsolationKey> for_document(CanonicalDocument const&, Optional<URL::Origin> const& creator_origin, Optional<IsolationKey> const& key_of_creators_process);
 
+    static bool allows_hosting(Optional<IsolationKey> const& key_of_process, CanonicalDocument const&);
+
+    // Whether it gives a process access that a site must not get.
+    bool is_privileged() const;
+
     bool operator==(IsolationKey const&) const = default;
 
     Variant<URL::Site, URL::Origin, SandboxedOrigin, LocalFiles, WebUI, Extension> owner;

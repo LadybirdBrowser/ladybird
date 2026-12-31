@@ -1175,7 +1175,7 @@ static RefPtr<WebContentClient> lowest_process_hosting_only_tabs_like(CanonicalD
 {
     RefPtr<WebContentClient> process;
     WebContentClient::for_each_client([&](WebContentClient& client) {
-        if (&client.session() == &session && client.is_open() && !client.has_requested_close() && client.has_hosted_only_tabs_like(document) && (!process || client.child_id() < process->child_id()))
+        if (&client.session() == &session && client.is_available_for_reuse() && client.has_hosted_only_tabs_like(document) && (!process || client.child_id() < process->child_id()))
             process = client;
         return IterationDecision::Continue;
     });
@@ -1189,23 +1189,34 @@ static Optional<URL::Origin> creator_origin_of(CanonicalDocument const& document
     return url.scheme() == "blob"sv ? Optional<URL::Origin> { url.origin() } : fallback_creator_origin;
 }
 
-static RefPtr<WebContentClient> process_hosting_creator_of(CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin)
+static RefPtr<WebContentClient> process_hosting_creator_of(CanonicalDocument const& document, Optional<URL::Origin> const& creator_origin)
 {
-    auto creator_origin = creator_origin_of(document, initiator_origin);
     if (!creator_origin.has_value())
         return nullptr;
     auto agent = document.browsing_context().top_level_browsing_context().group()->similar_origin_window_agent_for(*creator_origin);
     return agent ? agent->hosting_process() : nullptr;
 }
 
-RefPtr<WebContentClient> CanonicalNavigable::process_to_host_for_site_isolation(CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin) const
+RefPtr<WebContentClient> CanonicalNavigable::preferred_process_for(CanonicalDocument const& document, Optional<URL::Origin> const& creator_origin) const
 {
     RefPtr<WebContentPage> page_holding_navigable = parent() ? reporting_page() : top_level_traversable().page_hosting(*this);
     RefPtr<WebContentClient> process_holding_navigable = page_holding_navigable ? &page_holding_navigable->client() : nullptr;
 
+    auto agents_process = document.relevant_global_object().agent().hosting_process();
+
+    // The pages of an extension all go to one process.
+    if (auto const& extension_uuid = document.extension_uuid(); extension_uuid.has_value()) {
+        // NB: A top-level navigable has no reporting page, but the view that displays it is as private as its tab.
+        if (auto reporting_page = this->reporting_page())
+            return WebContentClient::process_hosting_extension(*extension_uuid, reporting_page->client().is_private());
+        if (auto view = top_level_traversable().view(); view.has_value())
+            return WebContentClient::process_hosting_extension(*extension_uuid, view->is_private());
+        return nullptr;
+    }
+
     // An agent runs in one process: its documents go where it is hosted.
-    if (auto process = document.relevant_global_object().agent().hosting_process())
-        return process;
+    if (agents_process)
+        return agents_process;
 
     // A sandboxed document stays out of its initiator's process, and the sandboxed documents of an origin share one
     // process rather than having a process per agent cluster. A traversable's first document can still take the process
@@ -1229,11 +1240,17 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host_for_site_isolation(
             return process;
     }
 
-    // Any other opaque origin keys an agent cluster of its own, which nothing but the documents it was created from can
-    // address: it goes with the initiator's agent. A traversable's document of an opaque origin that no such agent
-    // hosts keeps the process of a document of an opaque origin.
+    // A local file goes with the local file that opened it, or stays in the process of the tab.
+    if (document.is_local_file_content()) {
+        if (auto process = process_hosting_creator_of(document, creator_origin))
+            return process;
+        return parent() ? nullptr : process_holding_navigable;
+    }
+
+    // Any other document of an opaque origin goes with its creator. If no process hosts that, a tab that displays a
+    // document of an opaque origin already keeps its process.
     if (document.origin().is_opaque() && !document.is_sandboxed_with_content()) {
-        if (auto process = process_hosting_creator_of(document, initiator_origin))
+        if (auto process = process_hosting_creator_of(document, creator_origin))
             return process;
         if (document.creation_url().scheme() == "blob"sv)
             return nullptr;
@@ -1246,118 +1263,30 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host_for_site_isolation(
     // initial about:blank's group. A noopener popup's initial about:blank came with the process of the document that
     // opened it, which hosts the popup only if all that it has hosted is tabs like it.
     if (!parent() && active_document().is_initial_about_blank() && active_document().origin().is_opaque() && !active_browsing_context().is_auxiliary() && &document.browsing_context() == &active_browsing_context()) {
-        if (process_holding_navigable && process_holding_navigable->has_hosted_documents_unlike(document))
-            return nullptr;
-        return process_holding_navigable;
+        return process_holding_navigable && !process_holding_navigable->has_hosted_documents_unlike(document) ? process_holding_navigable : nullptr;
     }
 
     return nullptr;
 }
 
-// A process that has hosted local file content may read local files, so site isolation has it host no content a site
-// could have made: only local file content, documents of its origin, documents local file content made from what it
-// holds, and about:blank documents no other process can reach. Local file content goes to no other process.
-// Likewise, a process that has hosted a WebUI's documents may speak for that WebUI, so it hosts only that WebUI's
-// documents and about:blank documents no other process can reach, and a WebUI's documents go to no other process. The
-// same goes for a WebExtension's pages, which all go to the one process that hosts the extension's pages, if there is
-// one already.
-RefPtr<WebContentClient> CanonicalNavigable::process_to_host_regardless_of_its_isolation_key(CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin) const
+RefPtr<WebContentClient> CanonicalNavigable::process_to_host(CanonicalDocument const& document, Optional<URL::Origin> const& creator_origin) const
 {
-    auto process = process_to_host_for_site_isolation(document, initiator_origin);
-
-    auto process_has_hosted_local_file_content = process && process->has_hosted_local_file_content();
-    auto process_has_hosted_web_ui = process && process->hosted_web_ui().has_value();
-    auto process_has_hosted_extension = process && process->hosted_extension_uuid().has_value();
-    auto process_has_hosted_sandboxed_documents_of_an_extension = process && process->has_hosted_sandboxed_documents_of_an_extension();
-
-    if (document.web_ui_host().has_value())
-        return process && process->hosted_web_ui() == document.web_ui_host() ? process : nullptr;
-    if (auto const& extension_uuid = document.extension_uuid(); extension_uuid.has_value()) {
-        // NB: A process that acted for an extension that unloaded since acts for none, even if it loaded again.
-        if (process && process->hosted_extension() && process->hosted_extension_uuid() == extension_uuid)
-            return process;
-        // NB: A top-level navigable has no reporting page, but the view that displays it is as private as its tab.
-        Optional<IsPrivate> is_private;
-        if (auto reporting_page = this->reporting_page())
-            is_private = reporting_page->client().is_private();
-        else if (auto view = top_level_traversable().view(); view.has_value())
-            is_private = view->is_private();
-        if (!is_private.has_value())
-            return nullptr;
-        return WebContentClient::process_hosting_extension(*extension_uuid, *is_private);
-    }
-    // NB: The sandboxed documents of an extension's pages load the files of the extension as those pages do, so they
-    //     go only to the process that hosts them, which no other document made it host. A process that hosted them for
-    //     an extension that unloaded since hosts no more of them, even if the extension loaded again.
-    if (auto precursor = document.sandboxed_document_precursor(); precursor.has_value()) {
-        if (auto extension = Application::extension_registry().extension_for_origin(*precursor)) {
-            auto host = document.browsing_context().top_level_browsing_context().group()->process_hosting_sandboxed_documents_like(document);
-            return host && host->extension_of_hosted_sandboxed_documents() == extension ? host : nullptr;
-        }
-    }
-    if (document.is_local_file_content()) {
-        if (!process && !parent()) {
-            if (auto page = top_level_traversable().page_hosting(*this))
-                process = &page->client();
-        }
-        return process && process->has_hosted_local_file_content() ? process : nullptr;
-    }
-    if (!process_has_hosted_local_file_content && !process_has_hosted_web_ui && !process_has_hosted_extension && !process_has_hosted_sandboxed_documents_of_an_extension)
-        return process;
-    if (process_has_hosted_local_file_content && document.origin().is_file_origin())
-        return process;
-
-    // An agent runs in one process, and one the process hosts was let in with the documents it has there.
-    if (document.relevant_global_object().agent().hosting_process() == process)
-        return process;
-
-    // An about:blank document of an agent no process hosts yet is empty, and nothing else can script it. The browser's
-    // UI creates one between documents.
-    auto const& url = document.creation_url();
-    if (Web::HTML::url_matches_about_blank(url))
-        return process;
-
-    if (process_has_hosted_local_file_content) {
-        if (auto precursor = document.origin().precursor_origin(); precursor.has_value() && precursor->is_file_origin())
-            return process;
-    }
-    return nullptr;
+    auto process = preferred_process_for(document, creator_origin);
+    return process && process->can_host(document) ? process : nullptr;
 }
 
-RefPtr<WebContentClient> CanonicalNavigable::process_to_host(CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin) const
+ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host(CanonicalDocument const& document, Optional<URL::Origin> const& creator_origin)
 {
-    auto const& isolation_key = document.isolation_key();
-    auto process = process_to_host_regardless_of_its_isolation_key(document, initiator_origin);
-    if (!process || !isolation_key.has_value() || !process->isolation_key().has_value() || process->isolation_key() == isolation_key)
-        return process;
-    return document.relevant_global_object().agent().hosting_process() == process ? process : nullptr;
-}
-
-ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host(CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin)
-{
-    auto const& isolation_key = document.isolation_key();
-    auto page = TRY(obtain_page_to_host_in(process_to_host(document, initiator_origin)));
-    if (isolation_key.has_value() && !page->client().ensure_isolation_key(*isolation_key) && document.relevant_global_object().agent().hosting_process() != &page->client()) {
+    auto page = TRY(obtain_page_to_host_in(process_to_host(document, creator_origin)));
+    if (!page->client().prepare_to_host(document)) {
         top_level_traversable().release_page_if_unused(page);
         return Error::from_string_literal("The process to host the document holds content of another origin");
     }
-    if (auto precursor = document.sandboxed_document_precursor(); precursor.has_value()) {
+    if (document.isolation_key().has_value() && document.sandboxed_document_precursor().has_value())
         document.browsing_context().top_level_browsing_context().group()->register_process_hosting_sandboxed_document(document, page->client());
-        // NB: A sandboxed srcdoc or data: URL iframe of local file content loads files as that content can.
-        if (precursor->is_file_origin())
-            page->client().set_has_hosted_local_file_content();
-        if (auto extension = Application::extension_registry().extension_for_origin(*precursor))
-            page->client().set_extension_of_hosted_sandboxed_documents(*extension);
-    }
-    if (document.is_local_file_content())
-        page->client().set_has_hosted_local_file_content();
-    if (auto const& extension_uuid = document.extension_uuid(); extension_uuid.has_value())
-        page->client().set_hosted_extension_uuid(*extension_uuid);
-    if (auto const& web_ui_host = document.web_ui_host(); web_ui_host.has_value()) {
-        page->client().set_hosted_web_ui(*web_ui_host);
-        // NB: The page took the view's preferences before it hosted the WebUI, so it now takes the interface theme.
+    // NB: The page took the view's preferences before it hosted the WebUI, so it now takes the interface theme.
+    if (document.web_ui_host().has_value())
         page->async_set_preferred_color_scheme(Application::the().interface_color_scheme());
-    }
     return page;
 }
 
@@ -1428,25 +1357,27 @@ ErrorOr<CanonicalNavigable::PlacedDocument> CanonicalNavigable::place_document(C
         if (&other_state != &state && &other_state.populated_document->relevant_global_object() == &active_document().relevant_global_object())
             window_is_taken = true;
     });
+    Optional<URL::Origin> creator_origin;
     auto create_document = [&](ReuseInitialWindow reuse_initial_window) {
         auto initialized = create_and_initialize_a_document(to_place.navigation_params, document_id, reuse_initial_window);
         auto& document = *initialized.document;
         document.determine_whether_it_is_local_file_content(blob_url_store(), to_place.resource_origin);
-        document.determine_isolation_key(creator_origin_of(document, to_place.fallback_creator_origin), process_hosting_creator_of(document, to_place.fallback_creator_origin).ptr());
+        creator_origin = creator_origin_of(document, to_place.fallback_creator_origin);
+        document.determine_isolation_key(creator_origin, process_hosting_creator_of(document, creator_origin).ptr());
         return initialized;
     };
     auto initialized = create_document(active_host && active_host->is_open() && !window_is_taken ? ReuseInitialWindow::Yes : ReuseInitialWindow::No);
 
     // A new process cannot reuse the displayed window, even if the documents' origins permit it.
     if (initialized.initialization.window.has<Web::HTML::ReusedWindow>()
-        && process_to_host(*initialized.document, to_place.fallback_creator_origin) != &active_host->client()) {
+        && process_to_host(*initialized.document, creator_origin) != &active_host->client()) {
         initialized = create_document(ReuseInitialWindow::No);
     }
 
     auto document = move(initialized.document);
     populate_document(document_state, document);
 
-    auto host_or_error = obtain_page_to_host(*document, to_place.fallback_creator_origin);
+    auto host_or_error = obtain_page_to_host(*document, creator_origin);
     if (host_or_error.is_error()) {
         abandon_populated_document(document_state, *document);
         return host_or_error.release_error();

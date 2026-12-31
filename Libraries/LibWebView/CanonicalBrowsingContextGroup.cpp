@@ -30,7 +30,7 @@ CanonicalSimilarOriginWindowAgent::CanonicalSimilarOriginWindowAgent(Web::HTML::
 static RefPtr<WebContentClient> process_able_to_host(WeakPtr<WebContentClient> const& weak_process)
 {
     auto process = weak_process.strong_ref();
-    if (!process || !process->is_open() || process->has_requested_close())
+    if (!process || !process->is_available_for_reuse())
         return nullptr;
     return process;
 }

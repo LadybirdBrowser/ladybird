@@ -125,3 +125,46 @@ TEST_CASE(a_document_never_has_the_key_of_a_web_ui_or_extension_that_made_it)
     IsolationKey local_files { IsolationKey::LocalFiles {} };
     EXPECT(IsolationKey::for_document(document, {}, local_files) == local_files);
 }
+
+TEST_CASE(a_process_hosts_only_documents_of_its_key)
+{
+    auto document = create_tab("https://a.example/"sv);
+    document->determine_isolation_key({}, nullptr);
+
+    EXPECT(IsolationKey::allows_hosting({}, document));
+    EXPECT(IsolationKey::allows_hosting(key_of_site("https://a.example/"sv), document));
+    EXPECT(!IsolationKey::allows_hosting(key_of_site("https://b.example/"sv), document));
+    EXPECT(!IsolationKey::allows_hosting(IsolationKey { IsolationKey::LocalFiles {} }, document));
+}
+
+TEST_CASE(a_privileged_document_joins_only_a_process_of_its_key)
+{
+    auto extension_page = "moz-extension://c0ffee00-0000-4000-8000-000000000001/page.html"sv;
+    auto local_file = create_opaque_tab("file:///page.html"sv, {});
+    local_file->determine_whether_it_is_local_file_content(nullptr, local_file->origin());
+    Document const documents[] {
+        local_file,
+        create_opaque_tab("about:settings"sv, {}),
+        create_tab(extension_page, IsOriginKeyed::Yes),
+        create_opaque_tab(extension_page, parse_url(extension_page).origin(), Web::HTML::SandboxingFlagSet::SandboxedOrigin),
+    };
+    for (auto const& document : documents) {
+        document->determine_isolation_key({}, nullptr);
+        EXPECT(IsolationKey::allows_hosting(document->isolation_key(), document));
+        EXPECT(!IsolationKey::allows_hosting({}, document));
+        EXPECT(!IsolationKey::allows_hosting(key_of_site("https://a.example/"sv), document));
+    }
+}
+
+TEST_CASE(a_document_without_a_key_joins_a_privileged_process_only_if_it_is_empty)
+{
+    auto blank_page = create_opaque_tab("about:blank"sv, {});
+    auto error_page = create_opaque_tab("about:error"sv, {});
+    auto site = key_of_site("https://a.example/"sv);
+    IsolationKey web_ui { IsolationKey::WebUI { "settings"_string } };
+
+    EXPECT(IsolationKey::allows_hosting(site, blank_page));
+    EXPECT(IsolationKey::allows_hosting(site, error_page));
+    EXPECT(IsolationKey::allows_hosting(web_ui, blank_page));
+    EXPECT(!IsolationKey::allows_hosting(web_ui, error_page));
+}
