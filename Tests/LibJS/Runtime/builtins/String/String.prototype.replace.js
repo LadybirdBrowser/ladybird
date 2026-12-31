@@ -360,3 +360,55 @@ test("reusing string substitution templates preserves conversions and the match 
     }
     expect(calls).toBe(8);
 });
+
+test("a single replacement shares long unchanged ranges", () => {
+    const source = "ab雪!".repeat(2048);
+    const changed = source.replace("雪", "🙂");
+    expect(changed.length).toBe(source.length + 1);
+    expect(getStringExternalMemorySize(source)).toBe(0);
+    expect(getStringExternalMemorySize(changed)).toBe(0);
+    expect(changed).toBe("ab🙂!" + "ab雪!".repeat(2047));
+});
+
+test("replace in each half of a concatenation", () => {
+    const left = "ab".repeat(1024);
+    const right = "c雪".repeat(1024);
+    const input = left + right;
+    expect(input.replace("z", "?")).toBe(input);
+    expect(input.replace("c", "[$&]")).toBe(left + "[c]雪" + "c雪".repeat(1023));
+    expect(input.replace("b", "")).toBe("a" + "ab".repeat(1023) + right);
+    expect(input.replace("bc", "*")).toBe(left.slice(0, -1) + "*" + right.slice(1));
+    expect(input.replace("c", "$`")).toBe(left + left + right.slice(1));
+    expect(input.replace("b", "$'")).toBe("a" + input.slice(2).repeat(2));
+    expect(
+        (left + right).replace("雪", (match, index, original) => {
+            expect(match).toBe("雪");
+            expect(index).toBe(2049);
+            expect(original).toBe(input);
+            gc();
+            return "$&";
+        })
+    ).toBe(left + "c$&" + right.slice(2));
+});
+
+test("successive edits keep the prefix and unmodified suffix in order", () => {
+    const suffix = "雪-".repeat(1024);
+    let text = ",a,".repeat(80) + suffix;
+    for (let i = 0; i < 80; ++i) {
+        text = text.replace(",", "😃").replace(",", "!");
+        if (i === 40) gc();
+    }
+    expect(text).toBe("😃a!".repeat(80) + suffix);
+});
+
+test("searches on either side of a nested concatenation", () => {
+    const prefix = "A".repeat(1500) + "-";
+    const suffix = "B".repeat(8192);
+    const value = prefix + suffix;
+    const edited = value.replace("-", "月!");
+    expect(edited.indexOf("!")).toBe(1501);
+    expect(edited.lastIndexOf("月")).toBe(1500);
+    expect(getStringExternalMemorySize(edited)).toBe(0);
+    expect(edited.replace("B", "雪")).toBe(prefix.slice(0, -1) + "月!雪" + suffix.slice(1));
+    expect((suffix + prefix).replace("-", "山!").lastIndexOf("山")).toBe(8192 + 1500);
+});
