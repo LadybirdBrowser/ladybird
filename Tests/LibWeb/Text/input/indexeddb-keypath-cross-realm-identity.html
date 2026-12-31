@@ -5,7 +5,6 @@
         if (document.readyState !== "complete") {
             await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
         }
-        spoofCurrentURL("https://example.com/indexeddb-keypath-cross-realm-identity.html");
         const frame = document.createElement("iframe");
         const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
         document.body.appendChild(frame);
