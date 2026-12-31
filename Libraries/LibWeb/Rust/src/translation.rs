@@ -1123,13 +1123,13 @@ impl DocumentTranslator {
         let mut first_placed: HashMap<u32, usize> = HashMap::new();
         let mut last_placed: HashMap<u32, usize> = HashMap::new();
 
-        let insert_node = |main_thread: &mut MainThread<'_>,
-                           rooted: &RootedNodes<'_>,
-                           open: &[(usize, usize)],
-                           node| match open.last() {
-            None => insert(main_thread, node, &[node], container, range_end, false),
-            Some(&(_, output)) => insert(main_thread, node, &[node], rooted.get(output), None, false),
-        };
+        let insert_node =
+            |main_thread: &mut MainThread<'_>, rooted: &RootedNodes<'_>, open: &[(usize, usize)], node| {
+                match open.last() {
+                    None => insert(main_thread, node, &[node], container, range_end, false),
+                    Some(&(_, output)) => insert(main_thread, node, &[node], rooted.get(output), None, false),
+                };
+            };
 
         for run in runs {
             let piece = piece_index(run.token);
@@ -1309,7 +1309,7 @@ impl DocumentTranslator {
         match owner {
             Some(owner) => insert(main_thread, node, &[node], owner, None, false),
             None => insert(main_thread, node, &[node], container, range_end, false),
-        }
+        };
     }
 
     fn restore_spaces(

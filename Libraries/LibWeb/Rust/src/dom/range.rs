@@ -684,6 +684,37 @@ pub(crate) fn adjust_live_ranges_for_insertion(
     });
 }
 
+/// Takes back what adjust_live_ranges_for_insertion() did for `count` nodes that then weren't inserted into `parent` before
+/// `child`, and keeps the boundary points on `parent` within its children where script moved `child` away meanwhile.
+pub(super) fn adjust_live_ranges_for_skipped_insertion(
+    main_thread: &MainThread<'_>,
+    parent: NodeRef,
+    child: Option<NodeRef>,
+    count: usize,
+) {
+    let live_ranges = parent.document_core().live_ranges();
+    // NB: An insertion before null adjusts no range.
+    let Some(child) = child.filter(|_| !live_ranges.is_empty()) else {
+        return;
+    };
+    let count = offset(count);
+    let parent_pointer = parent.read(main_thread).pointer();
+    let length = offset(parent.children().count());
+    let child_index = (child.parent() == Some(parent)).then(|| offset(child.read(main_thread).index()));
+    let adjusted = |offset: u32| {
+        let was_moved = child_index.is_some_and(|index| offset > index);
+        offset.saturating_sub(if was_moved { count } else { 0 }).min(length)
+    };
+    for_each_live_range(main_thread, live_ranges, |range| {
+        if range.start_container() == parent_pointer {
+            range.start_offset.set(adjusted(range.start_offset.get()));
+        }
+        if range.end_container() == parent_pointer {
+            range.end_offset.set(adjusted(range.end_offset.get()));
+        }
+    });
+}
+
 /// https://dom.spec.whatwg.org/#live-range-pre-remove-steps
 #[inline(always)]
 pub(crate) fn live_range_pre_remove_steps(main_thread: &mut MainThread<'_>, node: NodeRef) {
