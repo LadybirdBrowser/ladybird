@@ -324,9 +324,11 @@ fn verification_failure(
     if result <= 0 {
         context.verify_past_errors(|verify_error| failure.add(verify_error));
 
-        // Preserve the original failure if the second pass recorded none.
-        if failure.errors.is_none() && !failure.is_decided_by_system_verifier {
-            let original_error = context.error();
+        // Preserve the original failure if the second pass recorded none, or can't have found it.
+        let original_error = context.error();
+        if original_error == X509_V_ERR_CERT_REJECTED
+            || (failure.errors.is_none() && !failure.is_decided_by_system_verifier)
+        {
             failure.add(if original_error == X509_V_OK {
                 X509_V_ERR_UNSPECIFIED
             } else {
