@@ -8,7 +8,6 @@
 #include <AK/Random.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalBrowsingContextGroup.h>
-#include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/WebContentClient.h>
 
 namespace WebView {
@@ -75,10 +74,18 @@ void CanonicalBrowsingContextGroup::extension_did_unload(URL::Origin const& orig
 {
     // NB: Surviving frames keep their agent, but a new load of the extension needs a new one.
     auto site = URL::Site::obtain(origin);
+    auto uuid = origin.host().serialize();
     for (auto& group : user_agent_browsing_context_group_set().groups) {
         group->m_agent_cluster_map.remove(AgentClusterKey { origin });
         group->m_agent_cluster_map.remove(AgentClusterKey { site });
-        group->m_processes_hosting_sandboxed_documents.remove(origin);
+        group->m_processes.remove_all_matching([&](WeakPtr<WebContentClient> const& process) {
+            if (!process)
+                return true;
+            if (process->hosted_extension_uuid() == uuid)
+                return true;
+            auto const* sandboxed = process->isolation_key()->owner.get_pointer<IsolationKey::SandboxedOrigin>();
+            return sandboxed && sandboxed->origin == origin;
+        });
     }
 }
 
@@ -173,37 +180,22 @@ NonnullRefPtr<CanonicalSimilarOriginWindowAgent> CanonicalBrowsingContextGroup::
     return m_agent_cluster_map.get(key)->similar_origin_window_agent;
 }
 
-RefPtr<CanonicalSimilarOriginWindowAgent> CanonicalBrowsingContextGroup::similar_origin_window_agent_for(URL::Origin const& origin) const
+RefPtr<WebContentClient> CanonicalBrowsingContextGroup::process_for(IsolationKey const& key) const
 {
-    auto key = origin.is_opaque() ? AgentClusterKey { origin } : AgentClusterKey { URL::Site::obtain(origin) };
-    if (m_cross_origin_isolation_mode != Web::HTML::CrossOriginIsolationMode::None)
-        key = AgentClusterKey { origin };
-    else if (auto historical_key = m_historical_agent_cluster_key_map.get(origin); historical_key.has_value())
-        key = *historical_key;
-    auto agent_cluster = m_agent_cluster_map.get(key);
-    if (!agent_cluster.has_value())
-        return nullptr;
-    return agent_cluster->similar_origin_window_agent;
+    for (auto const& weak_process : m_processes) {
+        if (auto process = process_able_to_host(weak_process); process && process->isolation_key() == key)
+            return process;
+    }
+    return nullptr;
 }
 
-RefPtr<WebContentClient> CanonicalBrowsingContextGroup::process_hosting_sandboxed_documents_like(CanonicalDocument const& document) const
+void CanonicalBrowsingContextGroup::register_process(WebContentClient& process)
 {
-    auto precursor = document.sandboxed_document_precursor();
-    if (!precursor.has_value())
-        return nullptr;
-    auto process = m_processes_hosting_sandboxed_documents.get(*precursor);
-    if (!process.has_value())
-        return nullptr;
-    return process_able_to_host(*process);
-}
-
-void CanonicalBrowsingContextGroup::register_process_hosting_sandboxed_document(CanonicalDocument const& document, WebContentClient& process)
-{
-    auto precursor = document.sandboxed_document_precursor();
-    if (!precursor.has_value())
-        return;
-    m_processes_hosting_sandboxed_documents.remove_all_matching([](auto const&, auto const& hosting_process) { return hosting_process.is_null(); });
-    m_processes_hosting_sandboxed_documents.set(precursor.release_value(), process.make_weak_ptr<WebContentClient>());
+    VERIFY(process.isolation_key().has_value());
+    m_processes.remove_all_matching([&](auto const& other) {
+        return !other || other->isolation_key() == process.isolation_key();
+    });
+    m_processes.append(process.make_weak_ptr<WebContentClient>());
 }
 
 }

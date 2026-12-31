@@ -549,8 +549,7 @@ TEST_CASE(an_extension_gets_a_new_agent_when_it_loads_again)
         auto other = group->obtain_similar_origin_window_agent(other_origin, false);
 
         WebView::CanonicalBrowsingContextGroup::extension_did_unload(origin);
-        EXPECT(!group->similar_origin_window_agent_for(origin));
-        EXPECT_EQ(group->similar_origin_window_agent_for(other_origin).ptr(), other.ptr());
+        EXPECT_EQ(group->obtain_similar_origin_window_agent(other_origin, false).ptr(), other.ptr());
         auto next = group->obtain_similar_origin_window_agent(origin, requests_oac);
         EXPECT_NE(next.ptr(), previous.ptr());
     }
@@ -567,7 +566,7 @@ TEST_CASE(cross_origin_isolated_group_keys_agent_clusters_by_origin)
     auto second_agent = group->obtain_similar_origin_window_agent(second_origin, false);
 
     EXPECT_NE(first_agent.ptr(), second_agent.ptr());
-    EXPECT_EQ(group->similar_origin_window_agent_for(first_origin).ptr(), first_agent.ptr());
+    EXPECT_EQ(group->obtain_similar_origin_window_agent(first_origin, false).ptr(), first_agent.ptr());
 }
 
 static NonnullRefPtr<WebView::CanonicalDocument> navigate_to_a_new_group(WebView::CanonicalTraversable& traversable, Web::HTML::OpenerPolicyValue coop_value)

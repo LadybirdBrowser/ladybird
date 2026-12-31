@@ -108,17 +108,19 @@ NavigationLoader::DocumentToPlace NavigationLoader::choose_the_document(Web::HTM
     if (auto const* error_page = content.get_pointer<Web::HTML::NavigationErrorPage>()) {
         // NB: The error page displays the failed URL, which a redirect may have hidden from the initiator.
         auto const& failed_url = error_page->failed_url;
+        Optional<URL::Origin> source_origin;
         Optional<DocumentCreator> creator;
-        if (failed_url.scheme() == "blob"sv) {
-            if (m_result->blob_url_source.has_value())
-                creator = m_result->blob_url_source->creator;
-        } else if (auto origin = failed_url.origin(); !origin.is_opaque())
-            creator = DocumentCreator { move(origin) };
-        if (!creator.has_value() && failed_url == m_requested_url)
+        if (failed_url.scheme() == "blob"sv)
+            creator = m_result->blob_url_source.map([](auto const& source) { return source.creator; });
+        else if (auto origin = failed_url.origin(); !origin.is_opaque())
+            source_origin = move(origin);
+        if (!source_origin.has_value() && !creator.has_value() && failed_url == m_requested_url)
             creator = initiator;
+        if (creator.has_value())
+            source_origin = creator->origin;
 
         m_document_content = move(content);
-        m_inline_document_params = create_navigation_params_for_inline_content(URL::about_error(), {}, creator.map([](auto const& creator) { return creator.origin; }));
+        m_inline_document_params = create_navigation_params_for_inline_content(URL::about_error(), {}, source_origin);
         return {
             .navigation_params = *m_inline_document_params,
             .creator = move(creator),

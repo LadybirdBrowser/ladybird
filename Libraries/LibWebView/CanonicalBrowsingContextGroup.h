@@ -12,6 +12,7 @@
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
 #include <AK/Variant.h>
+#include <AK/Vector.h>
 #include <AK/WeakPtr.h>
 #include <LibURL/Origin.h>
 #include <LibURL/Site.h>
@@ -20,6 +21,8 @@
 #include <LibWebView/Forward.h>
 
 namespace WebView {
+
+struct IsolationKey;
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#similar-origin-window-agent
 class WEBVIEW_API CanonicalSimilarOriginWindowAgent final : public RefCounted<CanonicalSimilarOriginWindowAgent> {
@@ -65,12 +68,9 @@ public:
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#obtain-similar-origin-window-agent
     NonnullRefPtr<CanonicalSimilarOriginWindowAgent> obtain_similar_origin_window_agent(URL::Origin const&, bool requests_oac);
-    RefPtr<CanonicalSimilarOriginWindowAgent> similar_origin_window_agent_for(URL::Origin const&) const;
 
-    // The process hosting this group's sandboxed documents whose origins have the same precursor as the document's. It
-    // hosts no other documents of that origin, since a sandbox exists to keep its content away from them.
-    RefPtr<WebContentClient> process_hosting_sandboxed_documents_like(CanonicalDocument const&) const;
-    void register_process_hosting_sandboxed_document(CanonicalDocument const&, WebContentClient&);
+    RefPtr<WebContentClient> process_for(IsolationKey const&) const;
+    void register_process(WebContentClient&);
 
 private:
     CanonicalBrowsingContextGroup() = default;
@@ -108,7 +108,7 @@ private:
     // https://html.spec.whatwg.org/multipage/document-sequences.html#historical-agent-cluster-key-map
     HashMap<URL::Origin, AgentClusterKey> m_historical_agent_cluster_key_map;
 
-    HashMap<URL::Origin, WeakPtr<WebContentClient>> m_processes_hosting_sandboxed_documents;
+    Vector<WeakPtr<WebContentClient>> m_processes;
 };
 
 }

@@ -126,11 +126,11 @@ Documents that can script each other synchronously belong to one agent, and an a
 
 Local file content, WebUI documents and extension pages have separate processes because those processes hold privileges that a website must not get. A renderer can read local files if its key is for local files or for a sandboxed document with a file origin as its precursor.
 
-**Hub** determines a document's `IsolationKey` before choosing a renderer. A document with an opaque origin can inherit the owner from its creator's key. The document's agent determines whether the key is cross-origin isolated. A page of an extension that a cross-origin isolated page embeds runs apart from the extension's other pages. **Hub** records the initiator's key in the history entry's document state and the creator's key in each blob URL entry.
+**Hub** determines a document's `IsolationKey` before choosing a renderer. A document with an opaque origin can inherit the owner from its creator's key. The document's agent determines whether the key is cross-origin isolated. A page of an extension that a cross-origin isolated page embeds runs apart from the extension's other pages. **Hub** records the initiator's key in the history entry's document state and the creator's key in each blob URL entry. For a network response, the PDF viewer and the error page take their site from the final URL.
 
 **Hub** uses the same creator's key to determine a `data:` document's key across history traversals and reloads, even after the creator's process has exited. Saved sessions omit the creator's key. After a restart, **Hub** derives a new key from the document's origin and its precursor, if any.
 
-If a document's agent already has a renderer, that renderer must be able to host the document.
+A browsing context group keeps a weak reference to the renderer for each key. If a document's agent already has a renderer, that renderer must be able to host the document. Otherwise **Hub** looks for a renderer with the same key in the group before considering other tabs. An extension's pages share across groups within a browsing session.
 
 The first keyed document in a renderer sets its key for life. An existing renderer without a key cannot take a privileged key.
 

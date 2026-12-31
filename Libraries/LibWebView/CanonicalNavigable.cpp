@@ -1171,11 +1171,8 @@ void CanonicalNavigable::hand_pending_webdriver_commands_to(WebContentPage& new_
         view->move_pending_webdriver_commands_to_new_host({}, id(), *old_host, new_host);
 }
 
-RefPtr<WebContentClient> CanonicalNavigable::preferred_process_for(CanonicalDocument const& document, Optional<DocumentCreator> const& creator) const
+RefPtr<WebContentClient> CanonicalNavigable::preferred_process_for(CanonicalDocument const& document) const
 {
-    RefPtr<WebContentPage> page_holding_navigable = parent() ? reporting_page() : top_level_traversable().page_hosting(*this);
-    RefPtr<WebContentClient> process_holding_navigable = page_holding_navigable ? &page_holding_navigable->client() : nullptr;
-
     // The pages of an extension with the same key all go to one process.
     auto const& key = document.isolation_key();
     if (key.has_value() && key->owner.has<IsolationKey::Extension>()) {
@@ -1187,55 +1184,42 @@ RefPtr<WebContentClient> CanonicalNavigable::preferred_process_for(CanonicalDocu
         return nullptr;
     }
 
-    // A sandboxed document stays out of its initiator's process, and the sandboxed documents of an origin share one
-    // process rather than having a process per agent cluster. A traversable's first document can still take the process
-    // its initial about:blank came with, below.
-    if (document.is_sandboxed_with_content()) {
-        if (auto process = document.browsing_context().top_level_browsing_context().group()->process_hosting_sandboxed_documents_like(document))
+    auto group = document.browsing_context().top_level_browsing_context().group();
+    if (key.has_value()) {
+        if (auto process = group->process_for(*key))
             return process;
-        if (parent())
-            return nullptr;
     }
 
-    // A tab goes to a process that has hosted only tabs of its origin that are origin-keyed just as it is, or of its
-    // site if the user chose so, to share what the process holds. Nothing else can reach a browsing context group of
-    // one, whereas an opener could make a process it can connect to host the tab. A tab recovering from a crash gets a
-    // process of its own, so that it can't take the tabs it joins down with it again.
-    if (!parent() && process_holding_navigable && document.may_share_a_process_with_tabs_of_its_origin()
-        && document.browsing_context().top_level_browsing_context().group()->browsing_context_set().size() == 1
+    if (parent())
+        return nullptr;
+    auto page = top_level_traversable().page_hosting(*this);
+    if (!page)
+        return nullptr;
+    auto& process = page->client();
+
+    // NB: Only unrelated tabs may share, and a recovering tab must not take another tab down with it.
+    if (document.may_share_a_process_with_tabs_of_its_origin()
+        && group->browsing_context_set().size() == 1
         && !top_level_traversable().has_page_standing_in_for_lost_document()
         && Application::the().tabs_may_share_processes()) {
-        if (auto process = WebContentClient::process_to_share_tabs_with(document, process_holding_navigable->session()))
-            return process;
+        if (auto shared_process = WebContentClient::process_to_share_tabs_with(document, process.session()))
+            return shared_process;
     }
 
-    if (document.is_local_file_content() || (document.origin().is_opaque() && !document.is_sandboxed_with_content())) {
-        if (creator.has_value()) {
-            auto agent = document.browsing_context().top_level_browsing_context().group()->similar_origin_window_agent_for(creator->origin);
-            if (auto process = agent ? agent->hosting_process() : nullptr)
-                return process;
-        }
-        if (document.is_local_file_content())
-            return parent() ? nullptr : process_holding_navigable;
-        if (document.creation_url().scheme() == "blob"sv)
-            return nullptr;
-        if (!parent() && active_document().origin().is_opaque())
-            return process_holding_navigable;
-    }
+    if (!active_document().origin().is_opaque())
+        return nullptr;
+    if (document.origin().is_opaque() && !document.is_sandboxed_with_content())
+        return process;
 
-    // A traversable's first document takes the process its initial about:blank came with, unless that document
-    // inherited its creator's origin and shares the creator's process, or a browsing context group switch leaves the
-    // initial about:blank's group. A noopener popup's initial about:blank came with the process of the document that
-    // opened it, which hosts the popup only if all that it has hosted is tabs like it.
-    if (!parent() && active_document().is_initial_about_blank() && active_document().origin().is_opaque() && !active_browsing_context().is_auxiliary() && &document.browsing_context() == &active_browsing_context()) {
-        if (process_holding_navigable && process_holding_navigable->can_reuse_for_first_document_of_tab(document))
-            return process_holding_navigable;
-    }
-
+    // NB: A noopener popup can start with an initial about:blank in the process of the page that opened it.
+    if (active_document().is_initial_about_blank() && !active_browsing_context().is_auxiliary()
+        && &document.browsing_context() == &active_browsing_context()
+        && process.can_reuse_for_first_document_of_tab(document))
+        return process;
     return nullptr;
 }
 
-ErrorOr<RefPtr<WebContentClient>> CanonicalNavigable::process_to_host(CanonicalDocument const& document, Optional<DocumentCreator> const& creator) const
+ErrorOr<RefPtr<WebContentClient>> CanonicalNavigable::process_to_host(CanonicalDocument const& document) const
 {
     // NB: An agent that already has a process cannot move to another one.
     if (auto process = document.relevant_global_object().agent().hosting_process()) {
@@ -1244,18 +1228,18 @@ ErrorOr<RefPtr<WebContentClient>> CanonicalNavigable::process_to_host(CanonicalD
         return process;
     }
 
-    auto process = preferred_process_for(document, creator);
+    auto process = preferred_process_for(document);
     return process && process->can_reuse_for(document) ? process : nullptr;
 }
 
-ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host(CanonicalDocument const& document, Optional<DocumentCreator> const& creator)
+ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host(CanonicalDocument const& document)
 {
-    auto process = TRY(process_to_host(document, creator));
+    auto process = TRY(process_to_host(document));
     auto process_use = process ? WebContentClient::ProcessUse::Reuse : WebContentClient::ProcessUse::New;
     auto page = TRY(obtain_page_to_host_in(move(process)));
     VERIFY(page->client().prepare_to_host(document, process_use));
-    if (document.is_sandboxed_with_content())
-        document.browsing_context().top_level_browsing_context().group()->register_process_hosting_sandboxed_document(document, page->client());
+    if (document.isolation_key().has_value())
+        document.browsing_context().top_level_browsing_context().group()->register_process(page->client());
     // NB: The page took the view's preferences before it hosted the WebUI, so it now takes the interface theme.
     if (document.web_ui_host().has_value())
         page->async_set_preferred_color_scheme(Application::the().interface_color_scheme());
@@ -1323,7 +1307,7 @@ ErrorOr<CanonicalNavigable::PlacedDocument> CanonicalNavigable::place_document(C
 
     // A new process cannot reuse the displayed window, even if the documents' origins permit it.
     if (initialized.initialization.window.has<Web::HTML::ReusedWindow>()) {
-        auto process = process_to_host(*initialized.document, to_place.creator);
+        auto process = process_to_host(*initialized.document);
         if (process.is_error() || process.value() != &active_host->client())
             initialized = create_document(ReuseInitialWindow::No);
     }
@@ -1331,7 +1315,7 @@ ErrorOr<CanonicalNavigable::PlacedDocument> CanonicalNavigable::place_document(C
     auto document = move(initialized.document);
     populate_document(document_state, document);
 
-    auto host_or_error = obtain_page_to_host(*document, to_place.creator);
+    auto host_or_error = obtain_page_to_host(*document);
     if (host_or_error.is_error()) {
         abandon_populated_document(document_state, *document);
         return host_or_error.release_error();

@@ -205,6 +205,22 @@ TEST_CASE(a_sandboxed_blob_does_not_inherit_local_file_access)
     EXPECT(!placement.is_local_file_blob);
 }
 
+TEST_CASE(a_network_error_uses_the_failed_urls_origin_as_its_precursor)
+{
+    using namespace Web::HTML;
+    auto requested = URL::Parser::basic_parse("https://a.example/start"sv).release_value();
+    auto failed = URL::Parser::basic_parse("https://b.example/missing"sv).release_value();
+    NavigationPopulationRequest request {};
+    request.history_entry.url = requested;
+    auto loader = WebView::NavigationLoader::create(move(request));
+    loader->did_finish_navigation_params_creation({ .navigation_params = NavigationParamsNullOrError { "HTTP error"_utf16 } }, {});
+
+    WebView::DocumentCreator initiator { requested.origin(), WebView::IsolationKey { requested.origin() } };
+    auto placement = loader->choose_the_document(NavigationErrorPage { .failed_url = failed, .message = "HTTP error"_utf16 }, WebView::NavigationLoader::IsNavigationFailure::No, initiator);
+    EXPECT(!placement.creator.has_value());
+    EXPECT(placement.navigation_params.origin.precursor_origin() == failed.origin());
+}
+
 TEST_CASE(only_a_blob_pdf_has_a_creator_for_placement)
 {
     using namespace Web::HTML;
