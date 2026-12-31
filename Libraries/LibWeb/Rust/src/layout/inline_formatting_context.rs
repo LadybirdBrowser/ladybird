@@ -4383,7 +4383,7 @@ impl<'context> InlineFormattingContext<'context> {
                         || line
                             .fragments
                             .iter()
-                            .all(line_box_fragment::LineBoxFragmentData::is_bidi_inline_edge)
+                            .all(line_box_fragment::LineBoxFragmentData::has_no_content)
                 })
             };
 
