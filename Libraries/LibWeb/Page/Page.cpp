@@ -61,7 +61,6 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
-#include <LibWeb/Selection/Selection.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/WebDriver/JSON.h>
@@ -733,7 +732,7 @@ Optional<WebView::DictionaryLookup> Page::dictionary_lookup(Optional<DevicePixel
     } else {
         text = navigable->selected_text();
         if (auto document = navigable->active_document())
-            range = document->get_selection()->range();
+            range = static_cast<DOM::Range*>(DOM::RustFFI::rust_dom_document_selection_range(document.ptr()));
     }
     if (text.is_empty())
         return {};

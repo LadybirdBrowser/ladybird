@@ -141,7 +141,6 @@
 #include <LibWeb/ResourceTiming/PerformanceResourceTiming.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/TagNames.h>
-#include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
@@ -518,9 +517,12 @@ void Document::finalize()
     HTML::main_thread_event_loop().unregister_document({}, *this);
 }
 
+// Defined in Bindings/Rust/src/selection/selection.rs.
+extern "C" void web_dom_document_create_selection(Document&);
+
 void Document::initialize_document()
 {
-    m_document_core.selection = Selection::Selection::create(*this);
+    web_dom_document_create_selection(*this);
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#populate-with-html/head/body
@@ -583,16 +585,6 @@ void RustFFI::web_content_blocker_for_each_removal_rule(ReadonlyBytes url, void*
 void RustFFI::web_page_user_style_changed(Node* document)
 {
     as<Document>(*document).page().invalidate_user_style(Page::RefreshRemovalRules::No);
-}
-
-// https://w3c.github.io/selection-api/#dom-document-getselection
-GC::Ptr<Selection::Selection> Document::get_selection() const
-{
-    // The method must return the selection associated with this if this has an associated browsing context,
-    // and it must return null otherwise.
-    if (!browsing_context())
-        return {};
-    return m_document_core.selection;
 }
 
 void Document::update_highlight_states_if_needed(Layout::BegunRead const& read)
@@ -2160,31 +2152,6 @@ bool Animations::RustFFI::web_animation_force_dark_applies(DOM::Node const* docu
 
 namespace Web::DOM {
 
-// https://html.spec.whatwg.org/multipage/interaction.html#making-entire-documents-editable:-the-designmode-idl-attribute
-WebIDL::ExceptionOr<void> Document::set_design_mode(Utf16View design_mode)
-{
-    // 1. Let value be the given value, converted to ASCII lowercase.
-
-    // 2. If value is "on" and this's design mode enabled is false, then:
-    if (design_mode.equals_ignoring_ascii_case(u"on"sv) && !design_mode_enabled_state()) {
-        // 1. Set this's design mode enabled to true.
-        RustFFI::rust_dom_set_design_mode_enabled(this, true);
-        // 2. Reset this's active range's start and end boundary points to be at the start of this.
-        if (auto selection = get_selection()) {
-            selection->collapse(*this, 0);
-            update_layout(UpdateLayoutReason::DocumentSetDesignMode);
-        }
-        // 3. Run the focusing steps for this's document element, if non-null.
-        if (auto* document_element = this->document_element(); document_element)
-            RustFFI::rust_html_run_focusing_steps(document_element, nullptr, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
-    }
-    // 3. If value is "off", then set this's design mode enabled to false.
-    else if (design_mode.equals_ignoring_ascii_case(u"off"sv)) {
-        RustFFI::rust_dom_set_design_mode_enabled(this, false);
-    }
-    return {};
-}
-
 // https://drafts.csswg.org/cssom-view/#dom-document-scrollingelement
 GC::Ptr<Element const> Document::scrolling_element() const
 {
@@ -2330,7 +2297,7 @@ void Document::set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclara
 Optional<CSSPixelRect> Document::current_caret_rect()
 {
     CSSPixelRect rect;
-    if (!RustFFI::rust_dom_document_caret_rect(this, &rect))
+    if (!Layout::RustFFI::rust_dom_document_caret_rect(this, &rect))
         return {};
     // Map through any containing navigables to the local page viewport.
     if (auto navigable = this->navigable())

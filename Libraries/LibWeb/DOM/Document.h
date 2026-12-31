@@ -189,9 +189,6 @@ public:
 
     void populate_with_html_head_and_body();
 
-    GC::Ptr<Selection::Selection> get_selection() const;
-    // NB: The selection associated with the document, whatever its browsing context.
-    GC::Ptr<Selection::Selection> selection_object() const { return m_document_core.selection; }
     void request_frame_for_pending_repaint();
 
     bool has_spelling_markers() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_SPELLING_MARKERS; }
@@ -745,9 +742,6 @@ public:
 
     RefPtr<HTML::SessionHistoryEntry> latest_entry() const { return m_document_core.latest_entry; }
 
-    bool design_mode_enabled_state() const { return in_editable_subtree(); }
-    WebIDL::ExceptionOr<void> set_design_mode(Utf16View);
-
     GC::Ptr<Element const> scrolling_element() const;
 
     enum class AccumulatedVisualContextUpdateScope : u8 {
@@ -864,16 +858,6 @@ public:
     void set_rendering_suppression_for_view_transitions(bool);
 
     void reset_cursor_blink_cycle();
-
-    // AD-HOC: Whether a platform input-method composition is in progress in this document. Any input event fired for an
-    //         edit made with this set has isComposing=true — whichever path fires it: editing commands for an editing
-    //         host, or a text control's own value change. LocalNavigable sets+clears it around the composition session.
-
-    // The history of user editing actions in this document, created lazily by the first
-    // recorded editing command.
-    bool has_editing_history() const { return m_document_core.flags & RustFFI::DOCUMENT_HAS_EDITING_HISTORY; }
-    // https://w3c.github.io/editing/docs/execCommand/#state-override
-    bool has_command_overrides() const { return m_document_core.editing_flags & RustFFI::DOCUMENT_EDITING_HAS_COMMAND_OVERRIDES; }
 
     GC::Ptr<DOM::Document> container_document() const;
 

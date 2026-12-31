@@ -590,12 +590,6 @@ class PerformanceResourceTiming;
 
 }
 
-namespace Web::Selection {
-
-class Selection;
-
-}
-
 namespace Web::ServiceWorker {
 
 struct CacheStorageRequest;

@@ -43,8 +43,8 @@ use super::strings::FlyStringField;
 use super::strings::OptionalStringField;
 use super::strings::StringField;
 use super::subtree_insertion_scope::SubtreeInsertionScopeField;
-use super::trace::ForeignCellMember;
 use super::trace::WrappableMember;
+use super::trace::{ForeignCellMember, InterfaceObjectMember};
 use super::visual_viewport::VisualViewportState;
 use super::weak_cells::WeakCoreListField;
 use crate::animations::document_animations::DocumentAnimationsField;
@@ -482,10 +482,8 @@ impl WindowMember {
     }
 }
 
-/// A field that holds a selection, laid out as C++'s GC::Member<Selection::Selection>, which is what C++ sees it as.
-#[derive(Trace)]
-#[repr(transparent)]
-pub struct SelectionMember(WrappableMember);
+/// The name of the type that C++ sees the field as, see build.rs.
+type InterfaceCellMember = InterfaceObjectMember;
 
 /// Laid out as C++'s GC::Member<HTML::DOMStringList>.
 #[derive(Trace)]
@@ -1061,10 +1059,10 @@ pub struct DocumentCore {
     animations: DocumentAnimationsField,
     /// The state of the steps of "the end" that run for the document, see html/the_end.rs.
     parser_end_state: EndStateField,
-    /// The selection associated with the document, which C++ makes as it initializes the document, and which never
-    /// changes after, see selection/core.rs.
+    /// The selection associated with the document, whatever its browsing context, which the bindings make as C++
+    /// initializes the document, and which never changes after, see selection/core.rs.
     /// https://w3c.github.io/selection-api/#dfn-selection
-    selection: SelectionMember,
+    pub(crate) selection: InterfaceCellMember,
     /// The custom element registry of the document, in what was padding after the selection.
     /// https://dom.spec.whatwg.org/#document-custom-element-registry
     custom_element_registry: CustomElementRegistryMember,
@@ -1338,7 +1336,7 @@ impl DocumentCore {
             editing: DocumentEditingField::null(),
             animations: DocumentAnimationsField::new(),
             parser_end_state: EndStateField::null(),
-            selection: SelectionMember(WrappableMember::null()),
+            selection: InterfaceCellMember::null(),
             custom_element_registry: CustomElementRegistryMember::null(),
             focused_area: NodeMember::null(),
             sequential_focus_navigation_starting_point: NodeMember::null(),
@@ -1873,12 +1871,6 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn potentially_named_elements(&self) -> &NodeListField {
         &self.potentially_named_elements
-    }
-
-    /// The cell of the selection associated with the document, whatever its browsing context.
-    #[inline(always)]
-    pub(crate) fn selection_cell(&self) -> Option<NonNull<core::ffi::c_void>> {
-        self.selection.0.get()
     }
 
     #[inline(always)]

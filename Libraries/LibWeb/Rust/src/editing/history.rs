@@ -1770,13 +1770,6 @@ pub(crate) fn end_recording(main_thread: &mut MainThread<'_>, document: NodeRef)
     }
 }
 
-/// Tells the editing history of `document` that its selection changed, see EditingHistory::selection_changed().
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_history_selection_changed(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    selection_changed(&mut main_thread, document);
-}
-
 /// Whether the editing history of `document` has a step to undo, or to redo.
 pub(crate) fn has_step(document: NodeRef, action: HistoryAction) -> bool {
     history_of(&document).is_some_and(|history| history.state.borrow_mut().next_step(action).is_some())
