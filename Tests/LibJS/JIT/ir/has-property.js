@@ -43,3 +43,17 @@ jit.compile(choose);
 // CHECK: [[RESULT:v[0-9]+]] = ProbeHasOwnProperty
 // CHECK-NEXT: BranchTaggedEquals ([[RESULT]], #empty)
 // CHECK: BranchTaggedEquals ([[RESULT]], #true)
+
+function readPresent(array, index) {
+    if (index in array) return array[index];
+    return 42;
+}
+jit.prepare(readPresent);
+for (let i = 0; i < 10; ++i) readPresent([1, , 3], i % 3);
+jit.compile(readPresent);
+
+// CHECK-FUNCTION: readPresent
+// CHECK-PASS: graph building
+// CHECK: CheckElements Holey
+// CHECK: LoadElementAt Holey
+// CHECK: BranchPlainArrayPrototypeChain

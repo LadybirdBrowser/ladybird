@@ -18,10 +18,12 @@ use crate::bytecode::Operand;
 use crate::code::Dependency;
 use crate::code::ExitKind;
 use crate::code::Repr;
+use crate::ir::BranchCondition;
 use crate::ir::ElementsKind;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::TypedArrayElement;
+use crate::ir::value;
 use crate::snapshot::TypedArraySnapshot;
 use crate::snapshot::keyed_feedback_bits::DIRECT_INDEXED_GETTER;
 use crate::snapshot::keyed_feedback_bits::HOLEY;
@@ -259,9 +261,9 @@ impl GraphBuilder<'_, '_> {
         Ok((storage, index))
     }
 
-    /// For `if (index in object) ... object[index]`, use the load's feedback to speculate that
-    /// the element is present. The same kind and bounds checks guard both operations, and a
-    /// failed check resumes at `in`, before looking up the property or converting the key.
+    /// For `if (index in object) ... object[index]`, use the load's feedback to guard
+    /// both operations. A failed check resumes at `in`, before looking up the property
+    /// or converting the key.
     pub(super) fn try_build_element_presence(
         &mut self,
         dst: Operand,
@@ -275,12 +277,31 @@ impl GraphBuilder<'_, '_> {
             if condition == dst)
             || !matches!(load.instruction, Instruction::GetByValue { base, property, .. }
                 if base == object && property == index)
-            || self.speculated_elements_kind(&load.instruction) != Some(ElementsKind::Packed)
         {
             return Ok(false);
         }
-        self.element_access(ElementsKind::Packed, object, index)?;
-        let present = self.constant(crate::ir::value::TRUE);
+        let Some(kind @ (ElementsKind::Packed | ElementsKind::Holey)) =
+            self.speculated_elements_kind(&load.instruction)
+        else {
+            return Ok(false);
+        };
+        let (address, index) = self.element_access(kind, object, index)?;
+        let mut present = self.constant(value::TRUE);
+        if kind == ElementsKind::Holey {
+            // A hole is absent only if the prototype chain supplies no element.
+            let element = self.load_element(kind, address, index);
+            let empty = self.constant(value::EMPTY);
+            let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+            self.exit_instead_of_slow_path(&mut slow_paths);
+            let (found, hole) =
+                self.branch_with_cold_side(BranchCondition::TaggedEquals { equal: true }, &[element, empty], false);
+            self.block = hole;
+            self.branch_unless_plain_array_prototype_chain(&mut slow_paths, address);
+            let absent = self.constant(value::FALSE);
+            self.end_hot_path(&mut slow_paths, &[absent]);
+            self.block = found;
+            present = self.join_slow_paths(slow_paths, Some(present)).expect("In has a value");
+        }
         self.write(dst, present)?;
         Ok(true)
     }

@@ -449,9 +449,7 @@ impl<'a> GraphBuilder<'a, '_> {
 
         self.join_blocks(&[no_room, hole]);
         self.graph.blocks[self.block.index()].is_cold = true;
-        self.embed(self.runtime.array_prototype);
-        self.embed(self.runtime.object_prototype);
-        self.branch_to_slow_path(slow_paths, BranchCondition::PlainArrayPrototypeChain, &[array], true);
+        self.branch_unless_plain_array_prototype_chain(slow_paths, array);
         self.graph.blocks[self.block.index()].is_cold = true;
         let undefined = self.constant(value::UNDEFINED);
         finish_step(self, slow_paths, undefined, index);
