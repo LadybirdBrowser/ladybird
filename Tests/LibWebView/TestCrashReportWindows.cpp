@@ -90,6 +90,20 @@ static void expect_no_paths(StringView text)
     EXPECT(!text.contains(":/"sv));
 }
 
+static void expect_modules_with_names(StringView text)
+{
+    auto modules = text.find("\nModules (binary build ID, file name):\n"sv);
+    auto keys = text.find("\nSymbol server keys (binary build ID, binary timestamp and size, PDB name):\n"sv);
+    EXPECT(modules.has_value() && keys.has_value());
+    if (!modules.has_value() || !keys.has_value())
+        return;
+    auto names = text.substring_view(*modules, *keys - *modules);
+    EXPECT(names.contains(" TestLibCoreCrashHandlerChild.exe\n"sv));
+    EXPECT(names.contains(" KERNEL32.dll\n"sv));
+    EXPECT(names.contains(" ntdll.dll\n"sv));
+    EXPECT(text.substring_view(*keys).contains(" ntdll.pdb\n"sv));
+}
+
 TEST_CASE(an_abort_is_reported_with_its_signal)
 {
     cleanup();
@@ -102,6 +116,7 @@ TEST_CASE(an_abort_is_reported_with_its_signal)
     EXPECT(text.contains("\nExit code: 3\n"sv));
     EXPECT(text.contains("\nCaptured signal: SIGABRT\nCaptured signal number: 22\n"sv));
     EXPECT(has_identified_frame(text));
+    expect_modules_with_names(text);
     expect_no_paths(text);
 }
 
@@ -116,6 +131,7 @@ TEST_CASE(a_failed_verification_is_reported_with_its_text)
     auto text = saved_report_text(*report, exit_code);
     EXPECT(text.contains("\nTermination exception: EXCEPTION_ILLEGAL_INSTRUCTION\n"sv));
     EXPECT(text.contains("\nVerification failed: value != 0 at Tests/LibCore/WindowsCrashHandlerChild.cpp:123\n"sv));
+    expect_modules_with_names(text);
     expect_no_paths(text);
 }
 

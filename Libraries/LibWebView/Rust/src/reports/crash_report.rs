@@ -26,6 +26,24 @@ pub struct Frame<'a> {
 pub struct ModuleFile<'a> {
     pub binary: &'a [u8],
     pub path: &'a [u8],
+    /// Only Windows has them.
+    pub symbol_server_keys: Option<SymbolServerKeys<'a>>,
+}
+
+/// What a symbol server for Windows needs to find a binary or its PDB, besides the binary's name and build ID.
+#[derive(Clone, Copy, Debug)]
+pub struct SymbolServerKeys<'a> {
+    pub timestamp: u32,
+    pub image_size: u32,
+    /// Empty if the binary was linked without a PDB.
+    pub pdb_name: &'a [u8],
+}
+
+/// Only a file's name goes into the report, never the directories it is installed in.
+fn reportable_file_name(path: &[u8]) -> Option<&str> {
+    let name = path.rsplit(|&byte| byte == b'/').next()?;
+    let is_reported = (1..=128).contains(&name.len()) && name.iter().all(|&byte| is_printable(byte) && byte != b'\\');
+    std::str::from_utf8(name).ok().filter(|_| is_reported)
 }
 
 /// The registers of the thread that a fatal signal stopped.
@@ -172,16 +190,6 @@ impl Frame<'_> {
     }
 }
 
-impl ModuleFile<'_> {
-    /// Only the file's name goes into the report, never the directories it is installed in.
-    fn name(&self) -> Option<&str> {
-        let name = self.path.rsplit(|&byte| byte == b'/').next()?;
-        let is_reported =
-            (1..=128).contains(&name.len()) && name.iter().all(|&byte| is_printable(byte) && byte != b'\\');
-        std::str::from_utf8(name).ok().filter(|_| is_reported)
-    }
-}
-
 fn format_crash_time(seconds: i64) -> String {
     const SECONDS_PER_DAY: i64 = 24 * 60 * 60;
     let (year, month, day) = civil_from_days(seconds.div_euclid(SECONDS_PER_DAY));
@@ -256,12 +264,29 @@ impl Crash<'_> {
         if !modules.is_empty() {
             report.push_str("\nModules (binary build ID, file name):\n");
         }
-        for module in modules {
+        for module in &modules {
             writeln!(
                 report,
                 "{} {}",
                 hex(module.binary),
-                module.name().unwrap_or("unavailable")
+                reportable_file_name(module.path).unwrap_or("unavailable")
+            )?;
+        }
+
+        let mut heading = "\nSymbol server keys (binary build ID, binary timestamp and size, PDB name):\n";
+        for module in modules {
+            let Some(keys) = &module.symbol_server_keys else {
+                continue;
+            };
+            report.push_str(std::mem::take(&mut heading));
+            // Symbol servers write the timestamp and the size in this form, without a separator.
+            writeln!(
+                report,
+                "{} {:08X}{:x} {}",
+                hex(module.binary),
+                keys.timestamp,
+                keys.image_size,
+                reportable_file_name(keys.pdb_name).unwrap_or("unavailable")
             )?;
         }
         Ok(())
@@ -390,14 +415,17 @@ mod tests {
             ModuleFile {
                 binary: b"\xab\xcd",
                 path: b"/home/someone/lib.so",
+                symbol_server_keys: None,
             },
             ModuleFile {
                 binary: b"\x01",
                 path: b"/opt/a\\b",
+                symbol_server_keys: None,
             },
             ModuleFile {
                 binary: b"\x02",
                 path: b"/opt/unused.so",
+                symbol_server_keys: None,
             },
         ];
         crash.captured = Some(CapturedCrash {
@@ -418,6 +446,39 @@ mod tests {
         assert!(text.contains("\n#0 abcd 0x1234 symbol? + 0x1\n#1 01 0x10\n#2 unavailable\n#3 unavailable\n"));
         assert!(text.contains("\nModules (binary build ID, file name):\nabcd lib.so\n01 unavailable\n\n"));
         assert!(!text.contains("someone") && !text.contains("unused.so"));
+        assert!(!text.contains("Symbol server keys"));
+    }
+
+    #[test]
+    fn windows_modules_give_what_symbol_servers_index_them_by() {
+        let mut crash = crash();
+        crash.stack = vec![frame(b"\x01", 0x10, b""), frame(b"\x02", 0x20, b"")];
+        let module_file = |binary, path, pdb_name| ModuleFile {
+            binary,
+            path,
+            symbol_server_keys: Some(SymbolServerKeys {
+                timestamp: 0x0a60_17b3,
+                image_size: 0x55_a5000,
+                pdb_name,
+            }),
+        };
+        crash.module_files = vec![
+            module_file(b"\x01", b"driver.dll", b"driver_release.pdb"),
+            module_file(b"\x02", b"C:\\Users\\someone\\codec.dll", b""),
+        ];
+
+        let text = crash.write_report();
+        assert!(text.contains(
+            "\nModules (binary build ID, file name):\n01 driver.dll\n02 unavailable\n\n\
+             Symbol server keys (binary build ID, binary timestamp and size, PDB name):\n\
+             01 0A6017B355a5000 driver_release.pdb\n02 0A6017B355a5000 unavailable\n\n"
+        ));
+        assert!(!text.contains("someone"));
+        assert!(
+            CrashReportDiagnostics::parse(&text)
+                .stack
+                .contains("0A6017B355a5000 driver_release.pdb")
+        );
     }
 
     #[cfg(not(windows))]
