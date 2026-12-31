@@ -33,6 +33,7 @@ use crate::bindings::world::with_call_context;
 use crate::html::custom_element_registry::{
     CustomElementRegistry, DefinitionRef, definition_of, handle_of_definition, registry_of,
 };
+use crate::html::environments::run_in_realm_if_isolated;
 
 /// An entry of the active custom element constructor map: a constructor and its CustomElementRegistry.
 #[derive(Trace)]
@@ -193,12 +194,14 @@ fn upgrade_an_element(vm: &Vm, element: DomNode, definition: DefinitionRef) -> T
 
         // 4. If SameValue(constructResult, element) is false, then throw a TypeError.
         if !same_value(construct_result, Value::from_object(element_wrapper)) {
-            return vm.throw_completion_with_utf16_message(
-                libjs_rust::api::ErrorKind::TypeError,
-                ak::Utf16String::from_utf8(
-                    "Constructing the custom element returned a different element from the custom element",
-                ),
-            );
+            return run_in_realm_if_isolated(vm, constructor_realm, || {
+                vm.throw_completion_with_utf16_message(
+                    libjs_rust::api::ErrorKind::TypeError,
+                    ak::Utf16String::from_utf8(
+                        "Constructing the custom element returned a different element from the custom element",
+                    ),
+                )
+            });
         }
 
         Ok(())

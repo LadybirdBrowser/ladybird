@@ -1928,9 +1928,20 @@ impl Vm {
     /// The source range of the innermost frame that has one, as the first such element of stack_trace() has, without
     /// walking the rest of the stack.
     pub fn innermost_source_range(&self) -> Option<SourceRange> {
+        self.innermost_source_range_matching(|_| true)
+    }
+
+    /// The source range of the innermost frame that has one and that script of the realm may see.
+    pub fn innermost_source_range_visible_to(&self, observer: Option<Gc<Realm>>) -> Option<SourceRange> {
+        self.innermost_source_range_matching(|frame| self.realm_may_see_frame(observer, frame))
+    }
+
+    fn innermost_source_range_matching(&self, matches: impl Fn(&StackFrame<'_>) -> bool) -> Option<SourceRange> {
         let mut source_range = None;
         self.for_each_stack_frame_top_to_bottom(|frame| {
-            source_range = frame.source_range();
+            if matches(&frame) {
+                source_range = frame.source_range();
+            }
             if source_range.is_some() {
                 return ControlFlow::Break(());
             }

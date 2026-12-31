@@ -79,5 +79,8 @@
         page.returning = cloneInto({ f: () => detail }, window, { cloneFunctions: true });
         tell("call-returning", "");
     });
+    say("upgrade of an element of the page", () =>
+        document.body.insertAdjacentHTML("beforeend", "<x-other></x-other>")
+    );
     tell("finish", "");
 })();
