@@ -62,17 +62,10 @@ static Vector<bool> are_cors_non_wildcard_request_header_names(Vector<ByteString
     return flags;
 }
 
-void PreflightCache::cache_methods(Request const& request, Vector<ByteString> const& methods, AK::Duration max_age)
+void PreflightCache::cache_methods_and_header_names(Request const& request, Vector<ByteString> const& methods, Vector<ByteString> const& header_names, AK::Duration max_age)
 {
     lend_request(request, [&](auto const* lent_request) {
-        RustFFI::fetch_preflight_cache_cache_methods(m_cache, lent_request, lend_names(methods), max_age.to_nanoseconds());
-    });
-}
-
-void PreflightCache::cache_header_names(Request const& request, Vector<ByteString> const& header_names, AK::Duration max_age)
-{
-    lend_request(request, [&](auto const* lent_request) {
-        RustFFI::fetch_preflight_cache_cache_header_names(m_cache, lent_request, lend_names(header_names), are_cors_non_wildcard_request_header_names(header_names), max_age.to_nanoseconds());
+        RustFFI::fetch_preflight_cache_cache_methods_and_header_names(m_cache, lent_request, lend_names(methods), lend_names(header_names), are_cors_non_wildcard_request_header_names(header_names), max_age.to_nanoseconds());
     });
 }
 
