@@ -1,2 +1,2 @@
-empty-in-horizontal: 0x20
-empty-in-vertical: 20x0
+empty-in-horizontal: 0x0
+empty-in-vertical: 0x0

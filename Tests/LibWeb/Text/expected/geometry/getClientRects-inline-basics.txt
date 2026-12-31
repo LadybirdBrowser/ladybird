@@ -13,5 +13,5 @@ only-block[1]: 10,160 80x30
 only-block[2]: 10,190 0x0
 only-block bounding: 10,160 80x30
 empty: 1
-empty[0]: 10,200 0x20
+empty[0]: 10,200 0x0
 none: 0

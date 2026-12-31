@@ -1,6 +1,6 @@
 Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: not-inline
   BlockContainer <svg> at [0,0] [0+0+0 800 0+0+0] [0+0+0 0 0+0+0] children: inline
-    InlineNode <rect> at [0,0] [0+0+0 0 0+0+0] [0+0+0 16 0+0+0]
+    InlineNode <rect> at [0,0] [0+0+0 0 0+0+0] [0+0+0 0 0+0+0]
     TextNode <#text> (not painted)
 
 SC for Viewport<#document> [0,0 800x600] (z-index: auto)
