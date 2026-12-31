@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::sync::OnceLock;
 
-use ak::Utf16FlyString;
+use ak::{Generation, Utf16FlyString};
 
 use crate::bytecode::executable_data::EnvironmentLayout;
 use crate::bytecode::instruction::typed as op;
@@ -220,7 +220,7 @@ impl Generator<'_> {
         environment: Operand,
         site: EnvironmentSite,
     ) -> &mut EnvironmentCoordinateScope {
-        self.context.environment_generation = self.context.environment_generation.wrapping_add(1);
+        self.context.environment_generation.advance();
         self.context
             .environment_coordinate_scope_stack
             .push_mut(EnvironmentCoordinateScope {
@@ -261,7 +261,7 @@ impl Generator<'_> {
     }
 
     pub(super) fn pop_lexical_environment(&mut self) {
-        self.context.environment_generation = self.context.environment_generation.wrapping_add(1);
+        self.context.environment_generation.advance();
         let mut scope = self.context.environment_coordinate_scope_stack.pop().unwrap();
         scope.layout.track_assignments(&scope.assigned_bindings);
         let layout =
@@ -402,7 +402,7 @@ impl Generator<'_> {
 
     fn record_environment_binding(&mut self, identifier: IdentifierTableIndex, scope: usize, flags: u8) {
         let name = self.context.names.identifier_fly_string(self.tree, identifier);
-        self.context.environment_generation = self.context.environment_generation.wrapping_add(1);
+        self.context.environment_generation.advance();
         let scope = &mut self.context.environment_coordinate_scope_stack[scope];
         scope.layout.add_binding(name, flags);
     }
@@ -459,7 +459,7 @@ impl Generator<'_> {
 
     #[inline(always)]
     fn known_binding_location(&mut self, identifier: IdentifierTableIndex) -> Option<BindingLocation> {
-        let generation = self.context.environment_generation;
+        let generation = self.context.environment_generation.current();
         if let Some((memo_generation, location)) = self.context.binding_locations.get(identifier.0 as usize)
             && *memo_generation == generation
         {
@@ -472,10 +472,10 @@ impl Generator<'_> {
         let name = &self.context.names.identifier_fly_string(self.tree, identifier);
         let location = self.find_binding_location(name);
         let index = identifier.0 as usize;
-        let generation = self.context.environment_generation;
+        let generation = self.context.environment_generation.current();
         let memo = &mut self.context.binding_locations;
         if index >= memo.len() {
-            memo.resize(index + 1, (generation.wrapping_sub(1), None));
+            memo.resize(index + 1, (Generation::NEVER, None));
         }
         memo[index] = (generation, location);
         location

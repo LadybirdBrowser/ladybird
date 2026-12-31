@@ -8,6 +8,8 @@
 
 use core::cell::{Cell, RefCell};
 
+use ak::SmallGeneration;
+
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::visitor::{EdgeStores, Trace, Visitor};
 use crate::gc::weak::GcWeak;
@@ -24,7 +26,7 @@ enum Watcher {
         cache: GcWeak<SpecialPropertyCache>,
         /// The generation of the cache when it started to rely on the set. Once the cache forgot what it knew, it
         /// relies on the sets it watches anew, and the watchers of its earlier generations are stale.
-        generation: u32,
+        generation: SmallGeneration,
     },
     /// A set that stands for something that holds only while this set is valid, and fires with it.
     Set(GcWeak<WatchpointSet>),
@@ -84,7 +86,7 @@ impl WatchpointSet {
     }
 
     /// Has `cache` forget what it knows of its generation `generation` when the set fires.
-    pub(crate) fn add_watcher(&self, vm: &Vm, cache: Gc<SpecialPropertyCache>, generation: u32) {
+    pub(crate) fn add_watcher(&self, vm: &Vm, cache: Gc<SpecialPropertyCache>, generation: SmallGeneration) {
         if self
             .storage
             .watchers

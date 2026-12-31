@@ -11,6 +11,8 @@ use std::cell::Cell;
 use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
+use ak::{Generation, GenerationCounter};
+
 use crate::ast::FunctionKind;
 use crate::ast::Name;
 use crate::ast::SyntaxTree;
@@ -56,9 +58,9 @@ pub struct CodegenContext {
     pub(super) annexb_function_names: Vec<Name>,
 
     /// Caches `known_binding_location()` by identifier, with the `environment_generation` it is valid for.
-    pub(super) binding_locations: Vec<(u64, Option<BindingLocation>)>,
+    pub(super) binding_locations: Vec<(Generation, Option<BindingLocation>)>,
     /// What moves on whenever an environment or a binding of one comes or goes.
-    pub(super) environment_generation: u64,
+    pub(super) environment_generation: GenerationCounter,
     /// The values of the NewPrimitiveArray being put together.
     pub(super) primitive_values: Vec<u64>,
 }
@@ -71,7 +73,7 @@ impl CodegenContext {
         self.environment_layouts.clear();
         self.outer_binding_stores.clear();
         self.annexb_function_names.clear();
-        self.environment_generation = self.environment_generation.wrapping_add(1);
+        self.environment_generation.advance();
         self.stream.clear();
         self.scope.clear();
         self.constants.clear();
