@@ -231,11 +231,6 @@ pub enum BranchCondition {
     /// an object or a symbol, so that they are strictly equal exactly when
     /// their bits are?
     IdentityComparable,
-    /// The input is the `Repr::Pointer` of a string (see
-    /// `Op::StringAddress`): can its characters be read, because it is no
-    /// rope or substring whose characters are elsewhere (see
-    /// `Op::LoadStringCodeUnit`)?
-    ResolvedString,
     /// The input is a tagged value: is it the function object of the builtin
     /// function, of any realm?
     Builtin(Builtin),
@@ -1422,11 +1417,14 @@ define_ops! {
         /// The length in code units of the string whose address is input 0, as
         /// a `Repr::Int32`.
         StringLength,
-        /// The code unit at the `Repr::Int32` index input 1, which must be in
-        /// bounds, of the string whose address is input 0 and whose characters
-        /// must be readable (see `BranchCondition::ResolvedString`), as a
-        /// `Repr::Int32`.
+        /// The code unit at the in-bounds index input 1 in the string
+        /// at address input 0, or -1 if the storage cannot be read
+        /// directly. A miss can be reused even after the string has
+        /// resolved, since it just asks the caller to use the fallback.
         LoadStringCodeUnit,
+        /// Like `LoadStringCodeUnit`, decoding a pair if both units are
+        /// within the string's length in code units (input 2).
+        LoadStringCodePoint,
         /// The VM's string of the code unit input 0, a `Repr::Int32` in 0..256
         /// (see `RuntimeInfo::fast_paths.single_latin1_character_strings`).
         SingleCharacterString,

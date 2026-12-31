@@ -623,6 +623,8 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::CallFloat64Function { .. } | Op::Float64Compare { .. } => plain,
         Op::Float64ToInt32 | Op::Float64ToUint8Clamped | Op::CheckFloat64Int32 => plain,
         Op::Uint32ToFloat64 | Op::StringAddress | Op::StringLength | Op::LoadStringCodeUnit => plain,
+        // A wide string can need the first unit and its address at once.
+        Op::LoadStringCodePoint => plain.with_temps(1),
         Op::SingleCharacterString => plain,
         Op::SameValue | Op::StrictlyEquals { .. } | Op::StringOrder => plain.saving_registers(),
         // Both string addresses, then their storage words.
@@ -683,6 +685,7 @@ pub(super) fn zero_extends_int32_output(op: &Op) -> bool {
             | Op::LoadElementsCapacity
             | Op::LoadElementsLength
             | Op::LoadStringCodeUnit
+            | Op::LoadStringCodePoint
             | Op::LoadTypedArrayLength
             | Op::StringLength
             | Op::Uint32Min
@@ -718,8 +721,7 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         | BranchCondition::Int32OrBoolean
         | BranchCondition::Double
         | BranchCondition::String
-        | BranchCondition::HtmlDdaObject
-        | BranchCondition::ResolvedString => plain,
+        | BranchCondition::HtmlDdaObject => plain,
         // NB: Comparisons take a constant right-hand side as an immediate.
         BranchCondition::Int32(_) | BranchCondition::Int32Test { .. } | BranchCondition::TaggedEquals { .. } => {
             plain.with_immediate(1)

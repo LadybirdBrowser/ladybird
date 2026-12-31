@@ -90,8 +90,8 @@ jit.compile(readCodeUnit);
 // CHECK: StringLength
 // CHECK-NOT: BranchInt32GreaterThanEquals
 // CHECK: BranchIndexInBounds
-// CHECK: BranchResolvedString
 // CHECK: LoadStringCodeUnit
+// CHECK-NEXT: BranchInt32GreaterThanEquals
 // CHECK: CallIntrinsic StringCodeUnitAt
 
 console.log(readCodeUnit("abc".repeat(1024), 3001), readCodeUnit("x", -1));
@@ -132,11 +132,10 @@ jit.compile(point);
 // CHECK: BranchInt32Value
 // CHECK: BranchNullish
 // CHECK: BranchIndexInBounds
-// CHECK: BranchResolvedString
-// CHECK: LoadStringCodeUnit
+// CHECK: LoadStringCodePoint
+// CHECK-NEXT: BranchInt32GreaterThanEquals
 // CHECK: CallIntrinsic StringCodePointAt
-// CHECK: BranchIndexInBounds
-// CHECK: LoadStringCodeUnit
-// CHECK-NOT: CallSlowPath
+// CHECK-COUNT-0: LoadStringCodeUnit
+// CHECK-COUNT-0: CallSlowPath
 
 console.log(point("\ud83d", 0), point("\ud83d!", 0), point("😀", 0), point("😀", 1), point("😀", 2));

@@ -298,7 +298,6 @@ fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, 
         BranchCondition::Bool
         | BranchCondition::Int32Test { .. }
         | BranchCondition::Float64(_)
-        | BranchCondition::ResolvedString
         | BranchCondition::Builtin(_)
         | BranchCondition::Accessor { .. }
         | BranchCondition::PropertyIteratorCacheValid

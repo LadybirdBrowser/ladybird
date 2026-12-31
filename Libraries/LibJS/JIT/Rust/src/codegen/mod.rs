@@ -2220,15 +2220,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.masm.call_absolute(self.runtime.to_boolean);
             }
             Op::CallIntrinsic {
-                intrinsic: intrinsic @ (Intrinsic::StringCodeUnitAt | Intrinsic::StringCodePointAt),
-            } if self.runtime.layout.primitive_string_deferred_kind_substring != 0 => {
-                let helper = (self.runtime.helper_calls.0)(*intrinsic);
-                if helper == 0 {
-                    return Err(CompileFailure::MissingRuntimeHelper { opcode: None });
-                }
-                self.emit_substring_read(*intrinsic, helper);
-            }
-            Op::CallIntrinsic {
                 intrinsic: Intrinsic::StringFromWideCodeUnit,
             } if self.runtime.layout.fly_string_cache != 0 => {
                 let helper = (self.runtime.helper_calls.0)(Intrinsic::StringFromWideCodeUnit);
@@ -2617,7 +2608,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.emit_unbox_cell(output, input);
             }
             Op::StringLength => self.emit_string_length(node_id),
-            Op::LoadStringCodeUnit => self.emit_load_string_code_unit_node(node_id),
+            Op::LoadStringCodeUnit | Op::LoadStringCodePoint => self.emit_string_read_node(node_id),
             Op::SingleCharacterString => self.emit_single_character_string(node_id),
             Op::CheckAppendableArray => self.emit_check_appendable_array(node_id),
             Op::LoadElementsLength => {
@@ -3413,11 +3404,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     self.masm
                         .branch32_memory_cell(Condition::NotEqual, &address, getter.compressed(), no);
                 }
-                self.jump_to(if_true);
-                return;
-            }
-            BranchCondition::ResolvedString => {
-                self.emit_resolved_string_test(input, self.label(if_true), self.label(if_false));
                 self.jump_to(if_true);
                 return;
             }

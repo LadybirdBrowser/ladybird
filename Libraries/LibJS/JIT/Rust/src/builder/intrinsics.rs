@@ -782,23 +782,23 @@ impl<'a> GraphBuilder<'a, '_> {
         method: Option<StringCharacter>,
     ) -> NodeId {
         let index = self.string_index(slow_paths, index, length, method);
-        let intrinsic = if method == Some(StringCharacter::CodePoint) {
-            Intrinsic::StringCodePointAt
+        let (unit, intrinsic) = if method == Some(StringCharacter::CodePoint) {
+            let point = self.emit(Op::LoadStringCodePoint, &[address, index, length], Some(Repr::Int32));
+            (point, Intrinsic::StringCodePointAt)
         } else {
-            Intrinsic::StringCodeUnitAt
+            let unit = self.emit(Op::LoadStringCodeUnit, &[address, index], Some(Repr::Int32));
+            (unit, Intrinsic::StringCodeUnitAt)
         };
-        let condition = BranchCondition::ResolvedString;
-        let (readable, deferred) = if (self.runtime.helper_calls.0)(intrinsic) != 0 {
-            let (hot, cold) = self.branch_with_cold_side(condition, &[address], true);
+        let zero = self.int32_constant(0);
+        let condition = BranchCondition::Int32(Comparison::GreaterThanEquals);
+        let inputs = &[unit, zero];
+        let (code_unit, deferred) = if (self.runtime.helper_calls.0)(intrinsic) != 0 {
+            let (hot, cold) = self.branch_with_cold_side(condition, inputs, true);
             self.block = hot;
-            (self.refine(condition, true, &[address]), Some(cold))
+            (self.refine(condition, true, inputs), Some(cold))
         } else {
-            (self.branch_to_slow_path(slow_paths, condition, &[address], true), None)
+            (self.branch_to_slow_path(slow_paths, condition, inputs, true), None)
         };
-        let code_unit = self.emit(Op::LoadStringCodeUnit, &[readable, index], Some(Repr::Int32));
-        if method == Some(StringCharacter::CodePoint) {
-            self.return_surrogate_pair_if_present(slow_paths, readable, code_unit, index, length);
-        }
         let number = if let Some(deferred) = deferred {
             let hot = self.block;
             self.block = deferred;
@@ -815,56 +815,6 @@ impl<'a> GraphBuilder<'a, '_> {
         } else {
             self.character_string(slow_paths, number)
         }
-    }
-
-    /// Finish the path for a valid pair, continuing with the first code
-    /// unit alone on all other paths.
-    fn return_surrogate_pair_if_present(
-        &mut self,
-        slow_paths: &mut SlowPaths<'a>,
-        readable: NodeId,
-        code_unit: NodeId,
-        index: NodeId,
-        length: NodeId,
-    ) {
-        const SURROGATE_MASK: i32 = 0xFC00;
-        const LEAD_SURROGATE: i32 = 0xD800;
-        const TRAIL_SURROGATE: i32 = 0xDC00;
-        // NB: (lead - 0xD800) * 0x400 + (trail - 0xDC00) + 0x10000, with the constants folded.
-        const PAIR_BIAS: i32 = 0x10000 - (LEAD_SURROGATE << 10) - TRAIL_SURROGATE;
-
-        let mask = self.int32_constant(SURROGATE_MASK);
-        let lead_surrogate = self.int32_constant(LEAD_SURROGATE);
-        let kind = self.int32_binary(BinaryOp::BitwiseAnd, code_unit, mask);
-        self.branch_to_next_case(
-            slow_paths,
-            BranchCondition::Int32(Comparison::StrictlyEquals),
-            &[kind, lead_surrogate],
-            true,
-        );
-        let one = self.int32_constant(1);
-        let next_index = self.int32_binary(BinaryOp::Add, index, one);
-        let next_index =
-            self.branch_to_next_case(slow_paths, BranchCondition::IndexInBounds, &[next_index, length], true);
-        let trail = self.emit(Op::LoadStringCodeUnit, &[readable, next_index], Some(Repr::Int32));
-        let trail_kind = self.int32_binary(BinaryOp::BitwiseAnd, trail, mask);
-        let trail_surrogate = self.int32_constant(TRAIL_SURROGATE);
-        self.branch_to_next_case(
-            slow_paths,
-            BranchCondition::Int32(Comparison::StrictlyEquals),
-            &[trail_kind, trail_surrogate],
-            true,
-        );
-        let ten = self.int32_constant(10);
-        let high = self.int32_binary(BinaryOp::LeftShift, code_unit, ten);
-        let pair = self.int32_binary(BinaryOp::Add, high, trail);
-        let bias = self.int32_constant(PAIR_BIAS);
-        let code_point = self.int32_binary(BinaryOp::Add, pair, bias);
-        let result = self.emit(Op::BoxInt32, &[code_point], Some(Repr::Tagged));
-        self.end_hot_path(slow_paths, &[result]);
-
-        let single = self.start_next_case(slow_paths);
-        assert!(single, "a code point can consist of a single code unit");
     }
 
     /// The result at `index`, a `Repr::Int32`, of the tagged `string`,

@@ -153,7 +153,6 @@ impl fmt::Display for ConditionText {
             BranchCondition::Double => "Double",
             BranchCondition::String => "String",
             BranchCondition::IdentityComparable => "IdentityComparable",
-            BranchCondition::ResolvedString => "ResolvedString",
             BranchCondition::Builtin(builtin) => return write!(f, "Builtin {builtin:?}"),
             BranchCondition::Accessor { getter: None } => "Accessor",
             BranchCondition::Accessor { getter: Some(getter) } => return write!(f, "Accessor {getter:?}"),
