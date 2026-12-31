@@ -129,6 +129,8 @@ jit.compile(point);
 
 // CHECK-FUNCTION: point
 // CHECK-PASS: graph building
+// CHECK: BranchInt32Value
+// CHECK: BranchNullish
 // CHECK: BranchIndexInBounds
 // CHECK: BranchResolvedString
 // CHECK: LoadStringCodeUnit
