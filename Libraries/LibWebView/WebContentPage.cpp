@@ -5152,7 +5152,7 @@ void WebContentPage::register_dedicated_worker(Web::HTML::WorkerAgentStartReques
     auto outside_settings = hosted_environment(request.outside_settings.id);
     if (!outside_settings.has_value())
         return;
-    WorkerAgentManager::the().register_dedicated_worker(client(), *outside_settings, move(request), move(end));
+    WorkerAgentManager::the().register_dedicated_worker(client(), client().request_server_site_bindings(), *outside_settings, move(request), move(end));
 }
 
 Messages::WebContentClient::DidRequestMediaDeviceSaltResponse WebContentPage::did_request_media_device_salt(Web::HTML::EnvironmentId environment_id)

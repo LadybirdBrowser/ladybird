@@ -7,6 +7,7 @@
 #include "HeadlessTest.h"
 #include "PageServer.h"
 #include <LibCore/AnonymousBuffer.h>
+#include <LibCore/File.h>
 #include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Transport.h>
 #include <LibTest/TestCase.h>
@@ -141,6 +142,36 @@ void expect_hub_records(Web::HTML::SerializedEnvironmentSettingsObject const& se
     EXPECT(window->navigable_is_top_level);
 }
 
+}
+
+TEST_CASE(only_workers_of_a_file_origin_in_a_file_process_may_read_files)
+{
+    Test::HeadlessTestEnvironment environment { "TestWorkerSettings"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto path = ByteString::formatted("{}/page.html", environment.directory());
+    auto file = TRY_OR_FAIL(Core::File::open(path, Core::File::OpenMode::Write));
+    TRY_OR_FAIL(file->write_until_depleted(R"html(<!DOCTYPE html><script>
+        const script = new Blob(["postMessage('running')"], { type: "text/javascript" });
+        const fromFile = new Worker(URL.createObjectURL(script));
+        const fromData = new Worker("data:text/javascript,postMessage('running')");
+        let running = 0;
+        fromFile.onmessage = fromData.onmessage = () => {
+            if (++running === 2)
+                document.title = "running";
+        };
+    </script>)html"sv));
+    auto view = Test::create_view();
+    view->load_from_browser_ui(URL::create_with_file_scheme(path).release_value());
+    VERIFY(Test::spin_until([&] { return view->title() == "running"sv; }));
+    VERIFY(view->page().client().may_read_local_files());
+
+    size_t workers = 0;
+    WebView::WorkerAgentManager::the().for_each_agent_environment([&](WebView::WebWorkerClient& worker, auto const& settings, auto const*, auto) {
+        ++workers;
+        EXPECT(worker.host() == &view->page().client());
+        EXPECT_EQ(worker.may_read_local_files(), settings.creation_url()->scheme() == "blob"sv);
+    });
+    EXPECT_EQ(workers, 2u);
 }
 
 TEST_CASE(data_url_worker_has_a_cross_site_ancestor)
