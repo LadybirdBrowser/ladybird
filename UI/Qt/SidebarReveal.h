@@ -19,9 +19,10 @@ class QWidget;
 
 namespace Ladybird {
 
-// A sidebar that hides completely leaves nothing in the window to click on, so it shows over the page while the pointer
-// is at the window's left edge, or while something in it has the keyboard focus. It stays until neither it nor anything
-// that was opened from it is in use, or for as long as it is held there. This decides when the sidebar shows, and its owner moves it.
+// A collapsed sidebar shows over the page while the pointer is where it would be, or while something in it has the keyboard
+// focus. It can leave a strip of itself in the window for the pointer to go to, or else the window's edge takes its place.
+// It stays until neither it nor anything that was opened from it is in use, or for as long as it is held there. This
+// decides when the sidebar shows, and its owner moves it.
 class SidebarReveal final : public QObject {
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -31,8 +32,16 @@ public:
         Yes,
     };
 
-    // The area is as tall as the sidebar, and starts at the window's left edge.
+    enum class Side : u8 {
+        Left,
+        Right,
+    };
+
+    // The area is as wide as the window, and holds the sidebar at one of its sides.
     SidebarReveal(QWidget& area, QWidget& sidebar, Function<bool(QWidget const&)> is_in_sidebar);
+
+    // The width is that of the strip that the sidebar leaves in the window while it is concealed.
+    void set_concealed_sidebar(Side, int width);
 
     // The sidebar starts out concealed unless it is held. Neither enabling nor disabling this reports a change.
     void set_enabled(bool);
@@ -53,6 +62,8 @@ private:
     void pointer_moved(Optional<QPoint> global_position, bool button_is_down);
     Optional<QPoint> pointer_position() const;
     bool pointer_is_within(int width) const;
+    int reveal_zone_width() const;
+    bool pointer_can_reveal_sidebar() const;
     bool pointer_caught_leaving_sidebar() const;
     bool is_in_use() const;
     void update_conceal_timer();
@@ -65,6 +76,8 @@ private:
     QTimer* m_use_poll_timer { nullptr };
     QTimer* m_conceal_timer { nullptr };
     Optional<QPoint> m_last_pointer_position;
+    Side m_side { Side::Left };
+    int m_concealed_width { 0 };
     bool m_enabled { false };
     bool m_revealed { false };
     // Whether the sidebar last left because it was no longer in use, rather than because the user hid it.

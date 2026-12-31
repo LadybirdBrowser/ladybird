@@ -733,6 +733,7 @@ fn should_show_config_variable(variable: &ConfigVariable, settings: &Settings, f
             ConfigVariableId::ShowFeedbackButton => !facts.is_final_release,
             ConfigVariableId::UseClientSideWindowDecorations => facts.supports_client_side_window_decorations,
             ConfigVariableId::VerticalTabsHoverExpandDelay
+            | ConfigVariableId::VerticalTabsHoverCollapseDelay
             | ConfigVariableId::VerticalTabsHoverExpandAnimationDuration => facts.supports_vertical_tabs,
             _ => true,
         }

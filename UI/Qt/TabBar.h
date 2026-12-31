@@ -441,7 +441,6 @@ private:
     TabLayout current_tab_layout() const;
     QWidget* tab_drag_area_widget() const;
     bool vertical_tabs_effectively_expanded() const;
-    bool cursor_is_over_vertical_tabs() const;
     bool vertical_tabs_are_on_right() const;
     bool window_controls_are_on_left() const;
     int vertical_tabs_layout_width() const;
@@ -457,7 +456,9 @@ private:
     void rebuild_layout_for_horizontal_tabs();
     void apply_sidebar_layout();
     bool sidebar_is_hidden() const;
+    void take_focus_from_hidden_sidebar();
     void update_sidebar_reveal();
+    void reset_sidebar_reveal();
     void watch_url_of(Tab&);
     void place_all_tabs_and_sidebar_toggle();
     void place_sidebar_toggle_in_corner();
@@ -505,10 +506,6 @@ private:
     void update_chrome_style();
     void update_vertical_tabs_overlay_geometry();
     void update_vertical_tabs_content_overlay();
-    void set_vertical_tabs_hovered(bool, SidebarReveal::Animate);
-    void forget_vertical_tabs_hover();
-    void defer_update_vertical_tabs_hover_expanded();
-    void update_vertical_tabs_hover_expanded();
     void toggle_window_maximized();
     bool start_window_move();
     void accept_tab_drag(QDragMoveEvent*, QWidget* target);
@@ -561,8 +558,6 @@ private:
     QWidget* m_collapsed_sidebar_top_edge { nullptr };
     QWidget* m_vertical_tabs_resize_handle { nullptr };
     QWidget* m_vertical_tabs_content { nullptr };
-    QTimer* m_vertical_tabs_hover_expand_timer { nullptr };
-    QTimer* m_vertical_tabs_hover_collapse_timer { nullptr };
     QBoxLayout* m_main_layout { nullptr };
     QBoxLayout* m_tab_bar_row_layout { nullptr };
     QBoxLayout* m_page_column_layout { nullptr };
@@ -579,8 +574,6 @@ private:
     bool m_vertical_tabs_expanded { true };
     bool m_vertical_tabs_expand_on_hover { false };
     WebView::VerticalTabsPosition m_vertical_tabs_position { WebView::VerticalTabsPosition::Left };
-    // Whether the pointer keeps the collapsed sidebar expanded over the page.
-    bool m_vertical_tabs_hovered { false };
     // Whether the collapsed sidebar has its open layout over the page, which it keeps while it narrows again.
     bool m_vertical_tabs_hover_expanded { false };
     // Whether the sidebar is widening or narrowing beside the page, rather than over it.

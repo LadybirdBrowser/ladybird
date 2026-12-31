@@ -20,6 +20,7 @@ pub enum ConfigVariableId {
     ShowFeedbackButton,
     UseClientSideWindowDecorations,
     VerticalTabsHoverExpandDelay,
+    VerticalTabsHoverCollapseDelay,
     VerticalTabsHoverExpandAnimationDuration,
     MaximumDiskCacheSize,
     MaximumConnectionsPerDownload,
@@ -35,7 +36,7 @@ pub enum ConfigVariableId {
     UpdateCheckInterval,
 }
 
-pub const CONFIG_VARIABLE_COUNT: usize = 17;
+pub const CONFIG_VARIABLE_COUNT: usize = 18;
 
 pub enum ConfigVariableDefault {
     Bool(bool),
@@ -107,6 +108,14 @@ pub const CONFIG_VARIABLES: [ConfigVariable; CONFIG_VARIABLE_COUNT] = [
         title: "Vertical tab hover expansion delay",
         description: "Delay in milliseconds before collapsed vertical tabs begin expanding on hover. Set to 0 to expand immediately.",
         default: Integer(100, 0..=i32::MAX as u64),
+        depends_on: None,
+    },
+    ConfigVariable {
+        id: ConfigVariableId::VerticalTabsHoverCollapseDelay,
+        name: "ui.tabs.vertical_tabs_hover_collapse_delay_ms",
+        title: "Vertical tab hover collapse delay",
+        description: "Delay in milliseconds before vertical tabs that expanded on hover begin collapsing again. Set to 0 to collapse immediately.",
+        default: Integer(200, 0..=i32::MAX as u64),
         depends_on: None,
     },
     ConfigVariable {

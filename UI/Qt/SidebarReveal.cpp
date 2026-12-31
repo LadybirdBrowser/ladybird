@@ -24,13 +24,13 @@
 
 namespace Ladybird {
 
-// The pointer has to come this close to the window's edge, so that what a page has beside it stays in reach.
+// Where the sidebar hides completely, the pointer has to come this close to the window's edge, so that what a page has
+// beside it stays in reach.
 static constexpr int REVEAL_ZONE_WIDTH = 8;
 // A pointer thrown at the edge of a window that is not at the edge of the screen ends up a little outside of it.
 static constexpr int ROOM_OUTSIDE_WINDOW = 24;
-// The pointer can stray this far from the sidebar, for this long, without the sidebar leaving.
+// The pointer can stray this far from the sidebar without the sidebar leaving.
 static constexpr int CONCEAL_MARGIN = 16;
-static constexpr int CONCEAL_DELAY_MS = 300;
 // Not everything that keeps the sidebar in use tells when it ends, such as a menu that closes.
 static constexpr int USE_POLL_INTERVAL_MS = 100;
 
@@ -51,7 +51,7 @@ SidebarReveal::SidebarReveal(QWidget& area, QWidget& sidebar, Function<bool(QWid
     m_reveal_timer->setSingleShot(true);
     m_reveal_timer->setTimerType(Qt::PreciseTimer);
     connect(m_reveal_timer, &QTimer::timeout, this, [this] {
-        if (pointer_is_within(REVEAL_ZONE_WIDTH))
+        if (pointer_can_reveal_sidebar())
             reveal(Animate::Yes);
     });
 
@@ -61,7 +61,6 @@ SidebarReveal::SidebarReveal(QWidget& area, QWidget& sidebar, Function<bool(QWid
 
     m_conceal_timer = new QTimer(this);
     m_conceal_timer->setSingleShot(true);
-    m_conceal_timer->setInterval(CONCEAL_DELAY_MS);
     connect(m_conceal_timer, &QTimer::timeout, this, [this] {
         if (!is_in_use())
             conceal();
@@ -71,6 +70,12 @@ SidebarReveal::SidebarReveal(QWidget& area, QWidget& sidebar, Function<bool(QWid
         if (m_enabled && !m_revealed && now && m_is_in_sidebar(*now))
             reveal(Animate::Yes);
     });
+}
+
+void SidebarReveal::set_concealed_sidebar(Side side, int width)
+{
+    m_side = side;
+    m_concealed_width = width;
 }
 
 void SidebarReveal::set_enabled(bool enabled)
@@ -187,14 +192,17 @@ bool SidebarReveal::eventFilter(QObject* watched, QEvent* event)
 void SidebarReveal::pointer_moved(Optional<QPoint> global_position, bool button_is_down)
 {
     m_last_pointer_position = global_position;
-    if (m_revealed)
+    if (m_revealed) {
+        if (!m_held)
+            update_conceal_timer();
         return;
+    }
     if (!button_is_down && pointer_caught_leaving_sidebar()) {
         reveal(Animate::Yes);
         return;
     }
     // A press that is dragged to the edge, such as a text selection, isn't headed for the sidebar.
-    if (button_is_down || !pointer_is_within(REVEAL_ZONE_WIDTH)) {
+    if (button_is_down || !pointer_can_reveal_sidebar()) {
         m_reveal_timer->stop();
         return;
     }
@@ -214,16 +222,31 @@ bool SidebarReveal::pointer_is_within(int width) const
     auto position = pointer_position();
     if (!position.has_value())
         return false;
-    QRect zone { -ROOM_OUTSIDE_WINDOW, 0, ROOM_OUTSIDE_WINDOW + width, m_area.height() };
+    QRect zone { -ROOM_OUTSIDE_WINDOW, m_sidebar.y(), ROOM_OUTSIDE_WINDOW + width, m_sidebar.height() };
+    if (m_side == Side::Right)
+        zone.moveLeft(m_area.width() - width);
     return zone.contains(m_area.mapFromGlobal(*position));
+}
+
+int SidebarReveal::reveal_zone_width() const
+{
+    return max(REVEAL_ZONE_WIDTH, m_concealed_width);
+}
+
+bool SidebarReveal::pointer_can_reveal_sidebar() const
+{
+    // What is left of the sidebar can have a menu open, which would lose its place next to the button it opened from.
+    if (m_concealed_width > 0 && QApplication::activePopupWidget())
+        return false;
+    return pointer_is_within(reveal_zone_width());
 }
 
 // The pointer can return to the sidebar while it is on its way out. It is also still over the sidebar when the user hides
 // it with its own button, which must not bring it back.
 bool SidebarReveal::pointer_caught_leaving_sidebar() const
 {
-    auto visible_width = m_sidebar.geometry().right() + 1;
-    return m_left_on_its_own && visible_width > 0 && pointer_is_within(visible_width);
+    auto visible_width = m_side == Side::Right ? m_area.width() - m_sidebar.x() : m_sidebar.x() + m_sidebar.width();
+    return m_left_on_its_own && visible_width > m_concealed_width && pointer_is_within(visible_width);
 }
 
 bool SidebarReveal::is_in_use() const
@@ -265,7 +288,7 @@ void SidebarReveal::update_conceal_timer()
     if (is_in_use())
         m_conceal_timer->stop();
     else if (!m_conceal_timer->isActive())
-        m_conceal_timer->start();
+        m_conceal_timer->start(Application::settings().config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverCollapseDelay));
 }
 
 }
