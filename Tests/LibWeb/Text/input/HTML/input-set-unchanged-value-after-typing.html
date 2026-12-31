@@ -28,7 +28,9 @@
         println(`Color after setting the same value: ${getComputedStyle(number).color}`);
 
         internals.sendText(number, "21");
-        document.execCommand("delete");
+        internals.sendKey(number, "Home");
+        document.execCommand("forwardDelete");
+        println(`Number after deleting: "${number.value}"`);
         number.valueAsNumber = NaN;
         document.execCommand("undo");
         println(`Number after undo: "${number.value}"`);
