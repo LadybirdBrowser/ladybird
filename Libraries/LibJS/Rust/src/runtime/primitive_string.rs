@@ -1553,7 +1553,7 @@ impl RopeString {
 }
 
 impl Substring {
-    fn new(source_string: Gc<PrimitiveString>, code_unit_offset: usize, code_unit_length: usize) -> Self {
+    pub(crate) fn new(source_string: Gc<PrimitiveString>, code_unit_offset: usize, code_unit_length: usize) -> Self {
         let parts = SubstringParts {
             source: Member::new(source_string),
             code_unit_offset: u32::try_from(code_unit_offset).expect("strings are shorter than 2^32 code units"),

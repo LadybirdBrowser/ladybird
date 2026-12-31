@@ -4025,6 +4025,106 @@ fn fake_function(builtin: Option<Builtin>) -> u64 {
 }
 
 #[test]
+fn string_ranges_use_local_substring_cells() {
+    use crate::snapshot::Intrinsic::{StringPrototypeSlice, StringPrototypeSubstr, StringPrototypeSubstring};
+
+    #[jit_abi]
+    extern "C" fn fallback(_vm: *mut u64, receiver: u64, start: i32, end: i32) -> u64 {
+        receiver ^ (u64::from(start as u32) << 32) ^ u64::from(end as u32)
+    }
+
+    let call = |method, start: i32, end: i32, expected_length: Option<u32>, threshold, available| {
+        let callee = fake_function(None);
+        let source = low_cell(&[0, 0, 100, 0]);
+        let receiver = u64::from(STRING_TAG) << 48 | source.as_ptr() as u64;
+        let mut heap = [100u64, threshold];
+        let block = FakeBlock::new(4, 0);
+        let address = block.cell().as_ptr() as u64;
+        let mut free_list = [address, address + available, 32];
+        let instruction = builtin_call(argument(1), vec![argument(2), c(1)]);
+        let program = assemble_returning_r5(instruction);
+        let (result, _) = run_program_with_snapshot(
+            &program,
+            &[callee, receiver, value::int32(start)],
+            |snapshot| {
+                let constants = snapshot.executables[0].constants;
+                snapshot[constants][1] = value::int32(end);
+                saw_intrinsic(snapshot, method, callee);
+                let feedback = snapshot.executables[0].feedback.call;
+                snapshot[feedback][0].native_call = Some(crate::snapshot::NativeCallTarget {
+                    function: crate::snapshot::CellId::from_address(callee & ((1 << 48) - 1)),
+                    realm: snapshot.runtime.realm,
+                    entry: None,
+                    direct_getter: None,
+                    host_member: None,
+                });
+                snapshot.runtime.helper_calls.0 = |intrinsic| match intrinsic {
+                    StringPrototypeSlice | StringPrototypeSubstr | StringPrototypeSubstring => {
+                        fallback as *const () as u64
+                    }
+                    _ => 0,
+                };
+                snapshot.runtime.substring_allocation = crate::snapshot::SubstringAllocationInfo {
+                    allocator: free_list.as_mut_ptr() as u64,
+                    cell_size: 32,
+                    template: snapshot.add(&[0x1234, 0x400, 0, 0]),
+                    template_slots: crate::snapshot::List::default(),
+                    inline_capacity: 32,
+                };
+                let allocation = &mut snapshot.runtime.object_allocation;
+                allocation.heap = heap.as_mut_ptr() as u64;
+                allocation.heap_allocated_bytes_offset = 0;
+                allocation.heap_threshold_offset = 8;
+                allocation.local_cursor_offset = 0;
+                allocation.local_end_offset = 8;
+                allocation.local_stride_offset = 16;
+            },
+            |_| {},
+        );
+        assert_eq!(result.status, RETURNED);
+        match expected_length {
+            Some(100) => assert_eq!(result.value, receiver),
+            Some(length) => {
+                assert_eq!(result.value, u64::from(STRING_TAG) << 48 | address);
+                assert_eq!(
+                    block.cell(),
+                    &[
+                        0x1234,
+                        0x400,
+                        u64::from(length),
+                        ((start as u64) << 32) | compressed(source)
+                    ]
+                );
+                assert_eq!(heap[0], 132);
+                assert_eq!(free_list[0], address + 32);
+                return;
+            }
+            None => assert_eq!(result.value, fallback(core::ptr::null_mut(), receiver, start, end)),
+        }
+        assert_eq!(free_list[0], address);
+        assert_eq!(heap[0], 100);
+    };
+    for method in [StringPrototypeSlice, StringPrototypeSubstring, StringPrototypeSubstr] {
+        call(
+            method,
+            5,
+            65,
+            Some(if method == StringPrototypeSubstr { 65 } else { 60 }),
+            132,
+            32,
+        );
+        call(method, 0, i32::MAX, Some(100), 0, 0);
+        call(method, 5, i32::MAX, Some(95), 132, 32);
+        call(method, 1, 60, None, 131, 32);
+        call(method, 1, 60, None, 132, 0);
+        call(method, -1, 70, None, 132, 32);
+        call(method, 0, i32::MIN, None, 132, 32);
+        call(method, 0, 32, None, 132, 32);
+        call(method, 80, 20, None, 132, 32);
+    }
+}
+
+#[test]
 fn string_character_reads_through_substrings() {
     // Distinguish the fallback and check that it receives the original index.
     #[jit_abi]

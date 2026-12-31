@@ -10,6 +10,9 @@
 
 use super::Codegen;
 use super::ComparisonUse;
+use super::allocation::{stored_fields_fit, template_fields};
+use super::call::NewMemory;
+use crate::CompileFailure;
 use crate::asm::Address;
 use crate::asm::Condition;
 use crate::asm::Gpr;
@@ -22,6 +25,7 @@ use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::TypeofKind;
 use crate::ir::value;
+use crate::snapshot::Intrinsic;
 
 enum StringRead {
     Unit,
@@ -625,6 +629,103 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             StringRead::Unit
         };
         self.emit_string_read(string, index, output, read);
+    }
+
+    fn substring_stored_fields(&self) -> [(u32, u32); 3] {
+        let layout = self.runtime.layout;
+        [
+            (layout.primitive_string_length, 4),
+            (layout.substring_source, 4),
+            (layout.substring_start, 4),
+        ]
+    }
+
+    pub(super) fn can_allocate_substring(&self, node: NodeId) -> bool {
+        let info = self.runtime.substring_allocation;
+        // Don't emit a range check and allocation that can never succeed.
+        let inputs = &self.graph.node(node).inputs;
+        if self.graph.int32_constant(inputs[1]).is_some_and(|start| start < 0)
+            || self
+                .graph
+                .int32_constant(inputs[2])
+                .is_some_and(|end| end <= info.inline_capacity as i32)
+        {
+            return false;
+        }
+        let bytes = 8 * info.template.len() as u64;
+        info.allocator != 0
+            && bytes <= u64::from(info.cell_size)
+            && stored_fields_fit(&self.substring_stored_fields(), bytes)
+    }
+
+    /// The common non-negative range of slice, substring and substr.
+    /// Keep the original three arguments until we have the cell, so
+    /// any miss can still use the ordinary helper.
+    pub(super) fn emit_substring(&mut self, method: Intrinsic, helper: u64) -> Result<(), CompileFailure> {
+        let layout = self.runtime.layout;
+        let info = self.runtime.substring_allocation;
+        let fallback = self.masm.new_label();
+        let done = self.masm.new_label();
+        let receiver = M::ARGUMENT_GPRS[1];
+        let start = M::ARGUMENT_GPRS[2];
+        let end = M::ARGUMENT_GPRS[3];
+        let cell = M::ARGUMENT_GPRS[0];
+        let length = M::ARGUMENT_GPRS[4];
+        let other = M::ARGUMENT_GPRS[5];
+
+        self.emit_unbox_cell(cell, receiver);
+        self.masm
+            .load32(other, &Address::new(cell, layout.primitive_string_length as i32));
+        // The unsigned check rejects negative starts too. Clamp before
+        // subtracting so even a missing end (INT32_MAX) cannot overflow.
+        self.masm.branch32(Condition::AboveOrEqual, start, other, fallback);
+        if method == Intrinsic::StringPrototypeSubstr {
+            self.masm.sub32(length, other, start);
+            self.masm
+                .select32(Condition::LessThan, length, end, length, length, end);
+        } else {
+            self.masm.branch32(Condition::LessThanOrEqual, end, start, fallback);
+            self.masm.select32(Condition::LessThan, other, end, length, other, end);
+            self.masm.sub32(length, length, start);
+        }
+        let partial = self.masm.new_label();
+        self.masm.branch32(Condition::NotEqual, length, other, partial);
+        self.masm.move64(M::RETURN_GPRS[0], receiver);
+        self.masm.jump(done);
+        self.masm.bind(partial);
+        self.masm.branch32_imm(
+            Condition::LessThanOrEqual,
+            length,
+            info.inline_capacity as i32,
+            fallback,
+        );
+        self.branch_if_string_is_deferred(cell, fallback);
+
+        self.emit_check_heap_threshold(info.cell_size, cell, other, fallback);
+        let substring = self.emit_pop_free_list(info.allocator, cell, other, fallback);
+        self.emit_count_allocation(info.cell_size, other, false);
+
+        let mut fields = self.spare_fields.take();
+        template_fields(
+            &self.snapshot[info.template],
+            &self.snapshot[info.template_slots],
+            &self.substring_stored_fields(),
+            &mut fields,
+        )?;
+        self.emit_constant_fields(NewMemory::Cell(substring), other, &mut fields)?;
+        self.spare_fields = fields;
+        self.masm
+            .store32(&substring.at(layout.primitive_string_length as i32), length);
+        self.masm.store32(&substring.at(layout.substring_start as i32), start);
+        self.emit_store_compressed_cell(&substring.at(layout.substring_source as i32), receiver, other);
+        self.box_cell_with_tag(M::RETURN_GPRS[0], cell, value::STRING_TAG);
+        self.masm.jump(done);
+
+        self.masm.bind(fallback);
+        self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
+        self.masm.call_absolute(helper);
+        self.masm.bind(done);
+        Ok(())
     }
 
     /// Advance a String iterator over a cached character without calling
