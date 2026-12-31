@@ -1340,6 +1340,9 @@ fn fake_object_layout() -> RuntimeLayout {
         primitive_string_is_interned: 9,
         primitive_string_interned_mask: 1,
         primitive_string_deferred_kind_mask: 0b1110,
+        primitive_string_deferred_kind_substring: 0b0100,
+        substring_source: 24,
+        substring_start: 28,
         primitive_string_deferred_kind_inline: 0b1000,
         primitive_string_deferred_kind_inline_utf16: 0b1100,
         primitive_string_inline_storage: 32,
@@ -4011,6 +4014,51 @@ fn fake_function(builtin: Option<Builtin>) -> u64 {
     let builtin = builtin.map_or(0, |builtin| builtin as u64 + 1);
     let memory: &'static mut [u64; 2] = Box::leak(Box::new([0, u64::from(FUNCTION_FLAG) | builtin << 56]));
     u64::from(value::OBJECT_TAG) << 48 | memory.as_ptr() as u64
+}
+
+#[test]
+fn string_character_reads_through_substrings() {
+    // Distinguish the fallback and check that it receives the original index.
+    #[jit_abi]
+    extern "C" fn fallback(_vm: *mut u64, _string: u64, index: i32) -> u64 {
+        0x20000 + index as u64
+    }
+
+    let read = |builtin: Builtin, source: &[u64], index: i32| {
+        let program = assemble_returning_r5(builtin_call(argument(1), vec![argument(2)]));
+        // A substring of length three starting at offset two.
+        let storage = (2u64 << 32) | compressed(source);
+        let substring = low_cell(&[0, 0b0100 << 8, 3, storage]);
+        let string = u64::from(STRING_TAG) << 48 | substring.as_ptr() as u64;
+        let (result, _) = run_program_with_snapshot(
+            &program,
+            &[fake_function(Some(builtin)), string, value::int32(index)],
+            |snapshot| {
+                snapshot.runtime.helper_calls.0 = |intrinsic| match intrinsic {
+                    crate::snapshot::Intrinsic::StringCodeUnitAt | crate::snapshot::Intrinsic::StringCodePointAt => {
+                        fallback as *const () as u64
+                    }
+                    _ => 0,
+                };
+                saw_builtin(snapshot, builtin);
+            },
+            |_| {},
+        );
+        assert_eq!(result.status, RETURNED);
+        result.value
+    };
+    let unit = Builtin::StringPrototypeCharCodeAt;
+    let point = Builtin::StringPrototypeCodePointAt;
+    let ascii = low_cell(&[0, 0, 6, short_string_word(b"abcdef")]);
+    let wide = low_cell(&[0, 0, 6, fake_string_data(&[0, 1, 0x96ea, 0xd83d, 0xde03, 2], true)]);
+    let rope = low_cell(&[0, 0b10 << 8, 6, 0]);
+    assert_eq!(read(unit, ascii, 2), value::int32(0x65));
+    assert_eq!(read(point, wide, 0), value::int32(0x96ea));
+    assert_eq!(read(unit, wide, 1), value::int32(0xd83d));
+    assert_eq!(read(point, wide, 1), value::int32(0x20001));
+    assert_eq!(read(point, wide, 2), value::int32(0xde03));
+    assert_eq!(read(unit, rope, 2), value::int32(0x20002));
+    assert_eq!(read(unit, ascii, 3), MARKER);
 }
 
 #[test]

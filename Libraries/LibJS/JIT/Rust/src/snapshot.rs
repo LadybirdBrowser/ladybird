@@ -3142,6 +3142,10 @@ pub struct RuntimeLayout {
     pub primitive_string_interned_mask: u8,
     /// The bits of the same byte that hold the kind of a deferred string, zero once resolved.
     pub primitive_string_deferred_kind_mask: u8,
+    /// Substrings store a compressed source string and a u32 code unit offset.
+    pub primitive_string_deferred_kind_substring: u8,
+    pub substring_source: u32,
+    pub substring_start: u32,
     /// Starting at this kind, strings keep their characters in the cell at
     /// `primitive_string_inline_storage`, as bytes unless the kind is InlineUtf16.
     pub primitive_string_deferred_kind_inline: u8,
