@@ -44,3 +44,31 @@ describe("errors", () => {
         }).toThrowWithMessage(RangeError, "Index -1 is out of range of array length 0");
     });
 });
+
+test("replaces a hole and creates own properties for the other holes", () => {
+    const array = [, 1, , 3, , 5];
+    const copy = array.with(-4, 2);
+    expect(copy).toEqual([undefined, 1, 2, 3, undefined, 5]);
+    expect(Object.keys(copy)).toEqual(["0", "1", "2", "3", "4", "5"]);
+    expect(Object.hasOwn(array, 2)).toBeFalse();
+});
+
+test("does not read the replaced property after coercing the index", () => {
+    const array = [0, 1, 2];
+    const copy = array.with(
+        {
+            valueOf() {
+                Object.defineProperty(array, 1, {
+                    get() {
+                        throw new Error("should not read the replaced index");
+                    },
+                });
+                array.length = 2;
+                return -2;
+            },
+        },
+        42
+    );
+    expect(copy).toEqual([0, 42, undefined]);
+    expect(Object.hasOwn(copy, 2)).toBeTrue();
+});

@@ -105,3 +105,36 @@ describe("errors", () => {
         }).toThrowWithMessage(RangeError, "Invalid array length");
     });
 });
+
+test("reads through holes on both sides of the skipped range", () => {
+    const array = [0, , 2, 3, , 5];
+    const copy = array.toSpliced(2, 2, "a", "b", "c");
+    expect(copy).toEqual([0, undefined, "a", "b", "c", undefined, 5]);
+    expect(Object.hasOwn(copy, 1)).toBeTrue();
+    expect(Object.hasOwn(copy, 5)).toBeTrue();
+    expect(Object.hasOwn(array, 1)).toBeFalse();
+    expect(array.toSpliced(0, Infinity)).toEqual([]);
+});
+
+test("uses the original length and skips getters installed during argument conversion", () => {
+    const array = [0, 1, 2, 3];
+    const copy = array.toSpliced(1, {
+        valueOf() {
+            array.length = 2;
+            Object.defineProperty(array, 1, {
+                get() {
+                    throw new Error("should not read the skipped index");
+                },
+            });
+            Object.setPrototypeOf(array, { 2: "inherited" });
+            return 1;
+        },
+    });
+    expect(copy).toEqual([0, "inherited", undefined]);
+    expect(Object.hasOwn(copy, 2)).toBeTrue();
+});
+
+test("computes the result length exactly when skipping a very large range", () => {
+    const array = { length: Number.MAX_SAFE_INTEGER };
+    expect(Array.prototype.toSpliced.call(array, 0, Infinity, 1, 2, 3, 4)).toEqual([1, 2, 3, 4]);
+});
