@@ -649,7 +649,13 @@ pub(crate) fn moving_steps(
 ) {
     // The option HTML element moving steps, given movedNode, isSubtreeRoot, and oldAncestor are to run update an
     // option's nearest ancestor select given movedNode.
+    let old_select = cached_nearest_ancestor_select(moved_node);
     update_an_options_nearest_ancestor_select(main_thread, moved_node);
+
+    // NB: The option can have another place among the options of the select it stays in.
+    if let Some(select) = cached_nearest_ancestor_select(moved_node).filter(|&select| old_select == Some(select)) {
+        select_rendering::options_did_change(main_thread, select);
+    }
 }
 
 /// The children changed steps of option elements.

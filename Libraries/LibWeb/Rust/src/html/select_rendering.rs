@@ -597,7 +597,8 @@ fn update_list_box(main_thread: &mut MainThread<'_>, select: NodeRef) {
                     core.list_box_options.push(child);
                 }
                 NodeClassId::HTMLHRElement => assigned.push(child),
-                NodeClassId::HTMLOptGroupElement => {
+                NodeClassId::HTMLButtonElement => {}
+                _ if child.is_element() => {
                     assigned.push(child);
                     let mut node = child.first_child();
                     while let Some(current) = node {
