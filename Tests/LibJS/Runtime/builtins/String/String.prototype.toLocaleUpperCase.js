@@ -101,3 +101,21 @@ test("Turkic ASCII casing at different positions and lengths", () => {
         }
     }
 });
+
+test("locale-specific casing with mixed scripts", () => {
+    for (const prefix of ["", "é".repeat(31), "雪".repeat(127), "a".repeat(128)]) {
+        const lower = prefix.toLowerCase();
+        const upper = prefix.toUpperCase();
+        expect((prefix + "İ").toLocaleLowerCase("az")).toBe(lower + "i");
+        expect((prefix + "I\u0323\u0307").toLocaleLowerCase("tr")).toBe(lower + "i\u0323");
+        expect((prefix + "ÍĮ\u0300").toLocaleLowerCase("lt")).toBe(lower + "i\u0307\u0301į\u0307\u0300");
+        expect((prefix + "j\u0307").toLocaleUpperCase("lt")).toBe(upper + "J");
+        expect((prefix + "և").toLocaleUpperCase("hy-AM")).toBe(upper + "ԵՎ");
+        expect((prefix + "Αθήνα").toLocaleUpperCase("el")).toBe(upper + "ΑΘΗΝΑ");
+        expect((prefix + "ΟΣ").toLocaleLowerCase("el")).toBe(lower + "ος");
+        for (const tag of ["az", "tr", "hy", "lt", "el"]) {
+            expect((prefix + "ÑÅËß").toLocaleUpperCase(tag)).toBe(upper + "ÑÅËSS");
+            expect((prefix + "ÑÅËß").toLocaleLowerCase(tag)).toBe(lower + "ñåëß");
+        }
+    }
+});

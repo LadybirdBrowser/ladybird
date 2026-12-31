@@ -2710,6 +2710,36 @@ pub(crate) enum TargetCase {
     Upper,
 }
 
+/// The characters on which ICU's locale-sensitive rules can differ from default casing.
+/// Each test looks for a necessary character, leaving the surrounding context to ICU.
+fn requires_tailored_casing(view: Utf16View<'_>, language: &[u8], target: TargetCase) -> bool {
+    match (language, target) {
+        // NB: Removing a combining dot above also requires a preceding capital I.
+        (b"tr" | b"az", TargetCase::Lower) => {
+            view.contains_code_unit(u16::from(b'I')) || view.contains_code_unit(0x0130)
+        }
+        (b"tr" | b"az", TargetCase::Upper) => view.contains_code_unit(u16::from(b'i')),
+        (b"lt", TargetCase::Upper) => view.contains_code_unit(0x0307),
+        (b"lt", TargetCase::Lower) => {
+            !view.has_ascii_storage()
+                && view.as_ak_view().contains_matching_code_unit(|unit| {
+                    (unit.wrapping_sub(0x0049) < 2)
+                        | (unit.wrapping_sub(0x00cc) < 2)
+                        | (unit == 0x0128)
+                        | (unit == 0x012e)
+                })
+        }
+        (b"hy", TargetCase::Upper) => view.contains_code_unit(0x0587),
+        (b"el", TargetCase::Upper) => {
+            matches!(view, Utf16View::Utf16(_))
+                && view.as_ak_view().contains_matching_code_unit(|unit| {
+                    (unit.wrapping_sub(0x0370) < 0x90) | (unit >> 8 == 0x1f) | (unit == 0x2126)
+                })
+        }
+        _ => false,
+    }
+}
+
 // 20.1.2.1 TransformCase ( S, locales, targetCase ), https://tc39.es/ecma402/#sec-transform-case
 pub(crate) fn transform_case_string(
     vm: &Vm,
@@ -2738,19 +2768,14 @@ pub(crate) fn transform_case_string(
     };
 
     // 4. Let availableLocales be an Available Locales List which includes the language tags for which the Unicode Character Database contains language-sensitive case mappings. If the implementation supports additional locale-sensitive case mappings, availableLocales should also include their corresponding language tags.
-    // OPTIMIZATION: Looking up a shorter prefix cannot change the language. All but these
-    //               languages use default casing. Only Turkic I needs special handling in ASCII.
+    // OPTIMIZATION: Looking up a shorter prefix cannot change the language.
+    //               Check only for inputs to the language-specific rules.
     let tailored = match Utf16View::of_string(&requested_locale) {
         Utf16View::Ascii(bytes) => match bytes.split(|&byte| byte == b'-').next() {
-            Some(b"az" | b"tr") => {
-                let special = match target_case {
-                    TargetCase::Lower => b'I',
-                    TargetCase::Upper => b'i',
-                };
-                let view = string.utf16_string_view();
-                !view.has_ascii_storage() || view.contains_code_unit(u16::from(special))
+            Some(language @ (b"az" | b"tr" | b"lt" | b"el" | b"hy")) => {
+                let pattern = string.repeated_pattern().unwrap_or(string);
+                requires_tailored_casing(pattern.utf16_string_view(), language, target_case)
             }
-            Some(b"lt" | b"el" | b"hy") => !string.utf16_string_view().has_ascii_storage(),
             _ => false,
         },
         _ => true,
