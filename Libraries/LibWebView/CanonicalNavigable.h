@@ -134,7 +134,6 @@ public:
     // Populates nothing for a document that would hold access the active document lacks.
     void populate_document_for_javascript_url(CanonicalNavigation&, NonnullRefPtr<CanonicalSessionHistoryEntry>, NonnullRefPtr<CanonicalDocument>);
     void abandon_populated_document(NonnullRefPtr<CanonicalDocumentState>, CanonicalDocument const&);
-    void place_populated_document(CanonicalDocument&, WebContentPage&);
 
     // The document states holding a populated document: the history entries' of the navigations under way, and the one a
     // history job is to activate.

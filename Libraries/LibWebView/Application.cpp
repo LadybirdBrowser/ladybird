@@ -2944,6 +2944,15 @@ ErrorOr<NonnullRefPtr<WebContentPage>> Application::open_page_for_new_tab(IsPriv
     return web_content_client->open_initial_page_for_new_top_level_traversable();
 }
 
+ErrorOr<NonnullRefPtr<WebContentPage>> Application::open_page_for_navigable_in_new_process(CanonicalNavigable& navigable, Web::HTML::SessionHistoryEntryDescriptor current_entry, IsPrivate is_private)
+{
+    auto& traversable = navigable.top_level_traversable();
+    auto page_id = allocate_page_id();
+    auto document_state_id = current_entry.document_state.id;
+    auto client = TRY(create_web_content_client(session_for_new_view(is_private), page_id, navigable.id(), document_state_id, traversable.remote_navigable_graph(), move(current_entry), traversable.system_visibility_state()));
+    return client->register_embedded_page(page_id, traversable);
+}
+
 // A popup shows a page of its extension, and every page of an extension runs in that extension's process. A new view
 // normally starts with an empty document in a newly launched process. For a popup, that process would be dropped as
 // soon as the popup's page loads, and the page could not start loading until the process had started. So the
@@ -2960,17 +2969,6 @@ Optional<CanonicalTraversable&> Application::create_traversable_for_extension_po
 ErrorOr<NonnullRefPtr<WebContentClient>> Application::launch_web_content_process_without_page(BrowsingSession& session)
 {
     return create_web_content_client(session, allocate_page_id());
-}
-
-ErrorOr<Application::ChildFrameWebContentProcess> Application::launch_child_frame_web_content_process(IsPrivate is_private, Vector<Web::HTML::RemoteNavigableDescriptor> remote_navigables, Web::HTML::CrossProcessId root_navigable_id, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::VisibilityState system_visibility_state)
-{
-    auto page_id = allocate_page_id();
-    auto initial_document_state_id = initial_history_entry.document_state.id;
-    auto client = TRY(create_web_content_client(session_for_new_view(is_private), page_id, root_navigable_id, initial_document_state_id, move(remote_navigables), move(initial_history_entry), system_visibility_state));
-    return ChildFrameWebContentProcess {
-        .client = move(client),
-        .page_id = page_id,
-    };
 }
 
 bool Application::keeps_spare_web_content_process() const

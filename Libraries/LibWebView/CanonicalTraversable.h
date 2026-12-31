@@ -159,6 +159,8 @@ public:
     void set_view(Badge<ViewImplementation>, ViewImplementation&);
     RefPtr<WebContentPage> display_page() const;
     ErrorOr<NonnullRefPtr<WebContentPage>> obtain_page_to_host_traversable(RefPtr<WebContentClient> host);
+    // A process holds one page per tab, with the tab's whole graph. Launches a process if given none.
+    ErrorOr<NonnullRefPtr<WebContentPage>> obtain_page_for_navigable(CanonicalNavigable&, RefPtr<WebContentClient> host, Web::HTML::SessionHistoryEntryDescriptor current_entry, IsPrivate);
     void set_page_standing_in_for_lost_document(Badge<ViewImplementation>, NonnullRefPtr<WebContentPage>);
     bool has_page_standing_in_for_lost_document() const { return m_page_standing_in_for_lost_document; }
     void did_activate_document_in(Badge<CanonicalNavigable>, WebContentPage& host);
