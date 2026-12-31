@@ -210,7 +210,8 @@ runs:
         done
 
         if [ "${{ steps.wasm-tools.outputs.extension }}" == 'zip' ]; then
-          unzip "${FILENAME}"
+          # The Windows runners have no unzip.
+          python -m zipfile -e "${FILENAME}" .
         else
           tar -xzf "${FILENAME}"
         fi
