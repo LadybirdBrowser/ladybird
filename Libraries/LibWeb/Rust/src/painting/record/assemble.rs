@@ -35,8 +35,8 @@ pub(crate) struct ScopePlan {
 }
 
 /// A box phase in paint order is up to two producers: the scroll metadata recorded with the background, and its
-/// commands. An SVG root paints its background, border and then all of its content as one producer. What a box can
-/// be hit by is not recorded: hit testing walks the paint order over the rows.
+/// commands. An SVG root paints its background, border, all of its content and then its outline as one producer. What a
+/// box can be hit by is not recorded: hit testing walks the paint order over the rows.
 pub(crate) fn producer_kinds(producer: PaintProducer) -> impl Iterator<Item = ProducerKind> {
     use ProducerKind::*;
     let (numbered, others): (Option<ProducerKind>, &'static [ProducerKind]) = match producer {
@@ -46,7 +46,7 @@ pub(crate) fn producer_kinds(producer: PaintProducer) -> impl Iterator<Item = Pr
         PaintProducer::BoxPhase(PaintPhase::Foreground) => (None, &[DrawForeground]),
         PaintProducer::BoxPhase(PaintPhase::Outline) => (None, &[DrawOutline]),
         PaintProducer::BoxPhase(PaintPhase::Overlay) => (None, &[DrawOverlay]),
-        PaintProducer::SvgRoot => (None, &[ScrollMetadata, DrawBackground, DrawBorder, Svg]),
+        PaintProducer::SvgRoot => (None, &[ScrollMetadata, DrawBackground, DrawBorder, Svg, DrawOutline]),
         PaintProducer::SvgBoxForeground => (None, &[Svg]),
         PaintProducer::ScopePreamble => (None, &[ScopePreamble]),
         PaintProducer::ForegroundHitTest => (None, &[]),
