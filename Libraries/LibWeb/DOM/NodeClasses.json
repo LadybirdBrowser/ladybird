@@ -86,7 +86,7 @@
                     "HTML::HTMLTrackElement": "shell",
                     "HTML::HTMLUListElement": "shell",
                     "HTML::HTMLUnknownElement": "shell",
-                    "HTML::FormAssociatedTextControlElement": ["shell", "inlines", {
+                    "HTML::FormAssociatedTextControlElement": ["shell", {
                         "HTML::HTMLInputElement": ["shell", "inlines"],
                         "HTML::HTMLTextAreaElement": "shell"
                     }],

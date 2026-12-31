@@ -473,9 +473,6 @@ public:
 
     GC::Ptr<Node const> target_element() const { return m_document_core.target_element; }
 
-    Element const* accessibility_focus_target() const { return m_accessibility_focus_target.ptr(); }
-    void set_accessibility_focus_target(GC::Ptr<Element>);
-
     bool created_for_appropriate_template_contents() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS; }
 
     GC::Ref<Document> appropriate_template_contents_owner_document();
@@ -681,7 +678,6 @@ public:
     void did_stop_being_active_document_in_navigable();
 
     Utf16String dump_accessibility_tree_as_json();
-    bool accessibility_tree_includes_element(Element&);
     Vector<WebView::AccessibilityNodeData> build_accessibility_node_data();
 
     // A change to the accessibility tree of a document since it was last asked for one.
@@ -1015,7 +1011,6 @@ private:
     Optional<CSS::PreferredColorScheme> m_svg_image_color_scheme;
     bool m_decoded_svg_holds_foreign_content { false };
 
-    GC::Ptr<Element> m_accessibility_focus_target;
     GC::Ptr<Document> m_associated_inert_template_document;
 
     bool m_browsing_context_group_has_remote_contexts { false };

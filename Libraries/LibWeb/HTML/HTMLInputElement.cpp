@@ -37,12 +37,6 @@ bool input_has_type_fact(HTMLInputElement const& input, u32 fact)
     return ladybird_input_type_facts.data()[to_underlying(input_type_state(input))] & fact;
 }
 
-// NB: libweb_rust sets the value, see Rust/src/html/input_interaction.rs.
-void input_set_slider_value_from_user(HTMLInputElement& input, double number)
-{
-    DOM::RustFFI::rust_html_input_set_slider_value_from_user(&input, number);
-}
-
 // NB: libweb_rust updates the selection, see Rust/src/html/file_input.rs.
 void input_did_select_files(HTMLInputElement& input, Span<SelectedFile> selected_files, MultipleHandling multiple_handling)
 {

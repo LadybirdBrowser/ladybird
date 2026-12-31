@@ -21,7 +21,6 @@ use crate::dom::document::{UpdateLayoutReason, update_layout_if_needed_for_node}
 use crate::dom::element_factory::create_element_in_html_namespace;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
-use crate::dom::hooks::TextControlStep;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
@@ -102,7 +101,7 @@ pub(crate) fn user_interacted_with_web_authentication_field(main_thread: &mut Ma
     if !credential_type_is_webauthn(main_thread, control) {
         return;
     }
-    hooks::text_control_step(main_thread, control, TextControlStep::DidFocusWebAuthenticationField);
+    hooks::did_focus_web_authentication_field(main_thread, control.document());
 }
 
 /// Notes that `control` got the focus, and whether the user gave it with the pointer or the keyboard.

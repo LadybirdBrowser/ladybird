@@ -25,12 +25,6 @@ namespace Web::HTML {
 
 // NB: libweb_rust runs the steps of HTML elements, see Rust/src/html/html_element.rs.
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
-bool is_mutable(HTMLElement const& element)
-{
-    return DOM::RustFFI::rust_html_is_mutable(&element);
-}
-
 // https://html.spec.whatwg.org/multipage/rendering.html#button-layout
 // https://html.spec.whatwg.org/multipage/rendering.html#the-button-element-2:button-layout-2
 bool uses_button_layout(HTMLElement const& element)

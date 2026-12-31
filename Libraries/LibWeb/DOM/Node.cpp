@@ -43,7 +43,6 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventLoop/TaskQueue.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/HTML/FormControlInfrastructure.h>
 #include <LibWeb/HTML/HTMLDataListElement.h>
 #include <LibWeb/HTML/HTMLDialogElement.h>
@@ -798,11 +797,6 @@ bool Node::is_default_namespace(Optional<Utf16View> namespace_) const
     return default_namespace == namespace_;
 }
 
-bool Node::is_inert() const
-{
-    return RustFFI::rust_html_is_inert(this);
-}
-
 Utf16String Node::debug_description() const
 {
     Utf16StringBuilder builder;
@@ -1067,11 +1061,6 @@ public:
         HTML::repaint_images_associated_with_area(as<HTML::HTMLElement>(*area));
     }
 
-    static bool text_control_step(Node* text_control, RustFFI::TextControlStep step)
-    {
-        return HTML::run_text_control_step(as<HTML::FormAssociatedTextControlElement>(*text_control), step);
-    }
-
     static bool show_validation_message(Node* control)
     {
         return HTML::show_validation_message(as<HTML::HTMLElement>(*control));
@@ -1301,7 +1290,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .accessibility_tree_changed = RustDOMHooks::accessibility_tree_changed,
         .repaint_images_associated_with_area = RustDOMHooks::repaint_images_associated_with_area,
         .format_date_time_parts = HTML::format_date_time_parts,
-        .text_control_step = RustDOMHooks::text_control_step,
+        .did_focus_web_authentication_field = [](Node* document) { document->document().page().client().page_did_focus_web_authentication_field(document->document().id()); },
         .show_validation_message = RustDOMHooks::show_validation_message,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
         .focus_step = RustDOMHooks::focus_step,

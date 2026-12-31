@@ -20,7 +20,6 @@ namespace Web::HTML {
 
 // NB: libweb_rust keeps the state of HTML elements and runs their steps, see Rust/src/html/html_element.rs.
 
-WEB_API bool is_mutable(HTMLElement const&);
 bool uses_button_layout(HTMLElement const&);
 WEB_API Utf16String get_the_text_steps(HTMLElement&);
 GC::Ptr<DOM::Element> scroll_parent(HTMLElement const&);

@@ -26,7 +26,6 @@ use crate::dom::dispatch::retarget_node;
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, SELECT, fire_an_event};
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::hooks;
-use crate::dom::hooks::TextControlStep;
 use crate::dom::layout_invalidation::set_needs_repaint;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
@@ -49,6 +48,7 @@ use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
 use crate::html::input_state::INPUT_FACT_SELECT_APPLIES;
 use crate::html::input_state::INPUT_FACT_SELECTION_APPLIES;
 use crate::html::input_state::INPUT_FACT_SELECTION_DIRECTION_APPLIES;
+use crate::html::key_input_hooks::pointers_hooks;
 use crate::page;
 use crate::stage::MainThread;
 
@@ -180,12 +180,6 @@ pub(crate) fn text_control_core(element: &NodeRef) -> &TextControlCore {
             .cast::<TextControlCore>()
             .as_ref()
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_text_control_core(element: EntryNode<'_>) -> NonNull<TextControlCore> {
-    let (_, element) = element.enter();
-    NonNull::from(text_control_core(&element))
 }
 
 #[inline(always)]
@@ -517,11 +511,9 @@ pub(crate) fn selection_was_changed(main_thread: &mut MainThread<'_>, text_contr
     //         changes (input.value, setSelectionRange) do not cause the cursor to scroll into view. This matches the
     //         behavior of other browsers.
     if source == SelectionSource::Ui
-        && hooks::text_control_step(
-            main_thread,
-            text_control,
-            TextControlStep::UserSelectionScrollsCursorIntoView,
-        )
+        && let Some(handler) = hooks::event_handler_of_document(main_thread, document).non_null()
+        // NB: The cursor doesn't scroll into view while the user selects with the mouse.
+        && !(pointers_hooks(main_thread).is_handling_mouse_selection)(handler)
     {
         scroll_cursor_into_view(main_thread, text_control);
     }
@@ -1113,35 +1105,4 @@ fn selected_text_for_stringifier(main_thread: &mut MainThread<'_>, text_control:
         }
         ak::Utf16StringUnits::Utf16(units) => ak::Utf16String::from_utf16(&units[start..end]),
     })
-}
-
-/// The relevant value of `text_control`, an input or textarea element, which passes to the caller as a raw reference,
-/// for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_text_control_relevant_value(text_control: EntryNode<'_>) -> usize {
-    let (mut main_thread, text_control) = text_control.enter();
-    relevant_value(&mut main_thread, text_control).into_raw()
-}
-
-/// Sets the selection range of `text_control`, an input or textarea element, where `has_start` and `has_end` say
-/// whether `start` and `end` are given, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_text_control_set_the_selection_range(
-    text_control: EntryNode<'_>,
-    has_start: bool,
-    start: u32,
-    has_end: bool,
-    end: u32,
-    direction: u8,
-    source: SelectionSource,
-) {
-    let (mut main_thread, text_control) = text_control.enter();
-    set_the_selection_range(
-        &mut main_thread,
-        text_control,
-        has_start.then_some(start),
-        has_end.then_some(end),
-        direction,
-        source,
-    );
 }

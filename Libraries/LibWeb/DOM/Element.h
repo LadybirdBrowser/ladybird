@@ -200,8 +200,6 @@ public:
     // NB: False if the steps threw.
     bool set_outer_html(Utf16String const& html);
 
-    bool is_focused() const;
-
     bool is_document_element() const;
 
     bool is_shadow_host() const;
@@ -223,9 +221,6 @@ public:
 
     HTML::TaskID queue_an_element_task(HTML::Task::Source, GC::Ref<GC::Function<void()>>, GC::Ptr<GC::Function<void()>> discard_steps = {});
 
-    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-    bool is_focusable() const;
-
     Layout::NodeWithStyle* pseudo_element_layout_node(Layout::BegunRead const& read, CSS::PseudoElement) const;
     Layout::NodeWithStyle* pseudo_element_unsafe_layout_node(Layout::BegunRead const& read, CSS::PseudoElement) const;
 
@@ -236,8 +231,6 @@ public:
     bool is_viewport_propagation_source() const;
 
     static bool rust_stays_at_scroll_origin(Node*);
-
-    bool is_actually_disabled() const;
 
     bool has_display_contents() const;
 

@@ -222,6 +222,8 @@ pub(crate) struct RarerExtras {
     pub(super) last_repainted_cursor_node: Cell<Option<WeakNode>>,
     /// The frames of marquees that the next rendering update of a document runs.
     pub(crate) pending_marquee_frames: PendingMarqueeFrames,
+    /// The element that an assistive technology shows its focus ring on in a document.
+    pub(crate) accessibility_focus_target: ElementMember,
     /// What the developer tools have a document paint over its boxes.
     pub(crate) inspector_overlays: InspectorOverlaysField,
     /// What an element has scrolled to.
@@ -277,6 +279,7 @@ unsafe impl Trace for RareExtrasField {
             extras.custom_element_reaction_queue.trace(visitor);
             extras.pseudo_elements.trace(visitor);
             if let Some(rarer) = extras.rarer() {
+                rarer.accessibility_focus_target.trace(visitor);
                 rarer.popover.trace(visitor);
                 rarer.popover_lists.trace(visitor);
                 rarer.dialog_lists.trace(visitor);

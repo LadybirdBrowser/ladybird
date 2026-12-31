@@ -539,7 +539,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_page);
     visitor.visit(m_relevant_global_event_target);
     visitor.visit(m_inspected_node);
-    visitor.visit(m_accessibility_focus_target);
     visitor.visit(m_associated_inert_template_document);
     visitor.visit(m_style_computer);
 
@@ -1200,25 +1199,6 @@ bool RustFFI::web_html_document_allow_focus(Node* document)
 void RustFFI::web_html_document_input_method_context_changed(Node* document)
 {
     as<Document>(*document).page().client().page_did_change_input_method_context();
-}
-
-void Document::set_accessibility_focus_target(GC::Ptr<Element> element)
-{
-    if (m_accessibility_focus_target == element)
-        return;
-
-    // The AT focus ring is a paint-time browser overlay (see outline_data_for_paint). So, moving it between elements
-    // only requires a repaint — not a style recomputation. Cached paint commands capture the ring, though — so both
-    // the element losing it and the element gaining it must invalidate their caches, and re-record.
-    if (m_accessibility_focus_target)
-        m_accessibility_focus_target->set_needs_repaint();
-
-    m_accessibility_focus_target = element;
-
-    if (m_accessibility_focus_target)
-        m_accessibility_focus_target->set_needs_repaint();
-
-    set_needs_repaint();
 }
 
 // https://wicg.github.io/scroll-to-text-fragment/#urls-in-ua-features

@@ -373,11 +373,6 @@ Optional<Utf16String> Element::inner_html() const
     return serialize_fragment(HTML::RequireWellFormed::No);
 }
 
-bool Element::is_focused() const
-{
-    return document().focused_area().ptr() == this;
-}
-
 // https://dom.spec.whatwg.org/#document-element
 bool Element::is_document_element() const
 {
@@ -649,13 +644,6 @@ bool Element::rust_stays_at_scroll_origin(Node* node)
     return !misc_interaction_values || misc_interaction_values->scroll_snap_strictness_value() == CSS::ScrollSnapStrictness::None;
 }
 
-// https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
-// NB: libweb_rust works out whether the element is actually disabled, see Rust/src/html/form_controls.rs.
-bool Element::is_actually_disabled() const
-{
-    return RustFFI::rust_html_is_actually_disabled(this);
-}
-
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
 Optional<Utf16String> Element::outer_html() const
 {
@@ -879,11 +867,6 @@ Utf16FlyString const& Element::html_uppercased_qualified_name() const
     if (namespace_uri() != Namespace::HTML || document().document_type() != Document::Type::HTML)
         return qualified_name();
     return m_element_core.qualified_name.ascii_uppercased_as_string();
-}
-
-bool Element::is_focusable() const
-{
-    return RustFFI::rust_html_is_focusable(this);
 }
 
 // The element to inherit style from.
