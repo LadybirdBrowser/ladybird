@@ -107,13 +107,30 @@ runs:
       if: ${{ inputs.os == 'Windows' }}
       shell: bash
       run: |
-        choco install -y sccache --no-progress
+        download() {
+          local url="$1" sha256="$2" output="$3"
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output "${output}" "${url}"
+          echo "${sha256}  ${output}" | sha256sum -c -
+        }
+
+        choco_install() {
+          local name="$1" version="$2" sha256="$3"
+          download "https://community.chocolatey.org/api/v2/package/${name}/${version}" "${sha256}" \
+              "${name}.${version}.nupkg"
+          choco upgrade -y "${name}" --no-progress --allow-downgrade --version="${version}" --source="${PACKAGE_SOURCE}"
+        }
+
+        mkdir -p "${RUNNER_TEMP}/chocolatey-packages"
+        cd "${RUNNER_TEMP}/chocolatey-packages"
+        PACKAGE_SOURCE="$(cygpath --windows --absolute .)"
+
+        choco_install sccache 0.23.0 50de430a061cb6adecad31f6fbd38e17480197482fc318e7e9614a547a78a606
 
         # Keep the LLVM version in sync with the LLVM that the rustc of rust-toolchain.toml is built on, which
         # `rustc --version --verbose` names.
         LLVM_VERSION=22.1.8
         if ! clang-cl --version 2> /dev/null | grep -qF "clang version ${LLVM_VERSION}" ; then
-          choco upgrade -y llvm --no-progress --allow-downgrade --version="${LLVM_VERSION}"
+          choco_install llvm "${LLVM_VERSION}" 609558b7beeacd932b9ae12659f425e113b44892c41cacaf780236f6e004956e
 
           echo "C:/Program Files/LLVM/bin" >> "${GITHUB_PATH}"
           export PATH="/c/Program Files/LLVM/bin:${PATH}"
