@@ -160,11 +160,7 @@ pub(crate) fn hit_test_facts(arena: &impl PaintRead, paintable: NodeSlotId) -> H
         } else {
             0
         },
-        svg_path_winding_rule: if svg_path && svg.fill_rule == css_enums::fill_rule::EVENODD {
-            WindingRule::EvenOdd
-        } else {
-            WindingRule::Nonzero
-        },
+        svg_path_winding_rule: node_painting::svg_winding_rule(row.kind(), svg.fill_rule),
     }
 }
 
@@ -463,11 +459,8 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
         }
         // https://svgwg.org/svg2-draft/interact.html#PointerEventsProperty
         // For text elements, hit-testing is performed on a character cell basis
-        let mut winding_rule = facts.svg_path_winding_rule;
         if let Some(cells_path) = self.svg_text_character_cells_path(paintable) {
             path = std::sync::Arc::new(crate::layout::fragment_tree::CommittedSvgPath::new(cells_path));
-            // NB: Every point of a cell is in it, even where cells overlap, whatever the text's fill-rule.
-            winding_rule = WindingRule::Nonzero;
         }
         if facts.svg_hit_areas == 0 {
             return;
@@ -514,7 +507,7 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
         let item = HitTestItem {
             rect: bounding_box,
             path: Some(path),
-            winding_rule,
+            winding_rule: facts.svg_path_winding_rule,
             svg_hit_areas: facts.svg_hit_areas,
             svg_stroke: stroke,
             ..self.base_hit_test_item(HitTestItemKind::SvgPath, paintable, context)

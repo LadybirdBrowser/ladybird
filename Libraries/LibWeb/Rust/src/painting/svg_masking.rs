@@ -4,12 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
+use crate::layout::node_facts::NodeShape;
 use crate::layout::svg_formatting_context::css_pixel_rect_of;
 use crate::painting::node_painting;
-use crate::painting::paint_read::PaintRead;
+use crate::painting::paint_read::{PaintRead, PaintRow};
 use crate::painting::paintable_geometry;
 use crate::painting::space::PageRect;
 use crate::painting::style_queries;
@@ -242,17 +242,14 @@ pub(crate) fn css_box_clip_path_of_lone_shape(
     let (clip_box, clip_path_transform) = css_box_clip_path_box(arena, target)?;
     let shape = lone_shape_of_clip_path(arena, clip_box)?;
     let path = paintable_geometry::committed_svg_path(arena, shape)?;
-    let style = arena.node_style_if_live(shape)?;
     let transform = multiply_affine(clip_path_transform, committed_local_transform(arena, shape));
-    Some((path.copy_transformed(transform.values), clip_rule(style)))
+    Some((path.copy_transformed(transform.values), clip_rule(arena, shape)?))
 }
 
-fn clip_rule(style: ComputedValuesView<'_>) -> WindingRule {
-    if style.inherited_svg().clip_rule == crate::css::css_enums::fill_rule::EVENODD {
-        WindingRule::EvenOdd
-    } else {
-        WindingRule::Nonzero
-    }
+fn clip_rule(arena: &impl PaintRead, node: NodeSlotId) -> Option<WindingRule> {
+    let row = arena.node(node)?;
+    let rule = row.style()?.inherited_svg().clip_rule;
+    Some(node_painting::svg_winding_rule(row.kind(), rule))
 }
 
 /// Whether the clip path of `target` leaves `point`, on the page.
@@ -283,8 +280,8 @@ fn clip_content_contains_point(arena: &impl PaintRead, node: NodeSlotId, point: 
         return false;
     }
     if let Some(path) = paintable_geometry::committed_svg_path(arena, node)
-        && let Some(style) = arena.node_style_if_live(node)
-        && path.contains(point.x, point.y, clip_rule(style))
+        && let Some(rule) = clip_rule(arena, node)
+        && path.contains(point.x, point.y, rule)
     {
         return true;
     }

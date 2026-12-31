@@ -20,6 +20,7 @@ use crate::painting::display_list::recorder::{
 };
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::host::{FfiSvgGradientKind, FfiSvgGradientSpreadMethod};
+use crate::painting::node_painting;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::record::{PaintPhase, PaintRecorder};
 use crate::painting::space::Space;
@@ -35,8 +36,7 @@ use libgfx_rust::{AffineTransform, CapStyle, Color, FloatRect, JoinStyle, Should
 struct SvgPaintFacts {
     contributes_to_clip_path: bool,
     should_anti_alias: bool,
-    clip_rule_winding: i32,
-    fill_winding: i32,
+    winding_rule: WindingRule,
     fill_opacity: f32,
     fill_color: Option<u32>,
     stroke_color: Option<u32>,
@@ -56,10 +56,12 @@ fn svg_paint_facts<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
     paintable: NodeSlotId,
 ) -> (SvgPaintFacts, Vec<f32>) {
-    use crate::css::css_enums::fill_rule;
     let layout_arena = recorder.source;
     let mut facts = SvgPaintFacts::default();
-    let Some(style) = layout_arena.node_style_if_live(paintable) else {
+    let Some(row) = layout_arena.node(paintable) else {
+        return (facts, Vec::new());
+    };
+    let Some(style) = row.style() else {
         return (facts, Vec::new());
     };
     let svg = style.inherited_svg();
@@ -72,17 +74,14 @@ fn svg_paint_facts<O: Observer>(
     facts.should_anti_alias = !matches!(
         svg.shape_rendering,
         crate::css::css_enums::shape_rendering::OPTIMIZESPEED | crate::css::css_enums::shape_rendering::CRISPEDGES
-    ) || layout_arena.node_kind_if_live(paintable) != Some(NodeKind::SVGGeometryBox);
+    ) || row.kind != NodeKind::SVGGeometryBox;
 
-    let to_winding = |rule: u8| {
-        if rule == fill_rule::EVENODD {
-            WindingRule::EvenOdd as i32
-        } else {
-            WindingRule::Nonzero as i32
-        }
+    let rule = if recorder.draws_clip_path_geometry() {
+        svg.clip_rule
+    } else {
+        svg.fill_rule
     };
-    facts.clip_rule_winding = to_winding(svg.clip_rule);
-    facts.fill_winding = to_winding(svg.fill_rule);
+    facts.winding_rule = node_painting::svg_winding_rule(row.kind, rule);
     facts.fill_opacity = svg.fill_opacity;
     facts.stroke_opacity = svg.stroke_opacity;
     facts.fill_color = svg_paint_color(&svg.fill, style.current_color());
@@ -637,7 +636,7 @@ fn paint_path_parts<O: Observer>(
                 path: &path,
                 opacity: 1.0,
                 paint_style_or_color: PaintStyleOrColor::Color(Color::from_rgb(0, 0, 0)),
-                winding_rule: WindingRule::from_raw(facts.clip_rule_winding),
+                winding_rule: facts.winding_rule,
                 should_anti_alias: anti_alias,
             });
         }
@@ -698,7 +697,6 @@ fn paint_path_parts<O: Observer>(
             match facts.paint_order[index] {
                 paint_order::FILL => {
                     let fill_opacity = facts.fill_opacity;
-                    let fill_winding = WindingRule::from_raw(facts.fill_winding);
                     // NB: The glyphs of a color font paint with their own colors, wherever the text has a fill.
                     if !color_glyph_runs.is_empty() {
                         let opacity = if paint_server_style(recorder, paintable, false, &paint_context).is_some() {
@@ -718,7 +716,7 @@ fn paint_path_parts<O: Observer>(
                             path,
                             opacity: fill_opacity,
                             paint_style_or_color: PaintStyleOrColor::PaintStyle(paint_style),
-                            winding_rule: fill_winding,
+                            winding_rule: facts.winding_rule,
                             should_anti_alias: anti_alias,
                         });
                     } else if let Some(fill_color) = facts.fill_color {
@@ -729,7 +727,7 @@ fn paint_path_parts<O: Observer>(
                             paint_style_or_color: PaintStyleOrColor::Color(
                                 Color(fill_color).with_opacity(fill_opacity),
                             ),
-                            winding_rule: fill_winding,
+                            winding_rule: facts.winding_rule,
                             should_anti_alias: anti_alias,
                         });
                     }
