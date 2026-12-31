@@ -109,6 +109,9 @@ WEB_API ErrorOr<HTML::IPCSerializationRecord, ScriptResultForTesting> structured
 // The same for StructuredSerializeForStorage.
 WEB_API ErrorOr<HTML::StorageSerializationRecord, ScriptResultForTesting> structured_serialize_for_storage_for_testing(HTML::EnvironmentSettingsObject&, Utf16String const& value_source);
 
+// Whether StructuredSerialize, in the realm of the settings object, throws for the internal empty value of LibJS.
+WEB_API bool structured_serialize_rejects_empty_value_for_testing(HTML::EnvironmentSettingsObject&);
+
 // StructuredDeserialize of the record in the realm of the settings object, with the settings object prepared to run
 // script, which defines a property of the name on the global object of that realm whose value is what it creates.
 // Returns that value, or what deserializing threw.
