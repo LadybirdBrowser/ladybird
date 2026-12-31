@@ -75,12 +75,12 @@ void const* StyleEngineFFI::web_css_layout_node_arena_host(DOM::Node const* docu
     return arena ? arena->host() : nullptr;
 }
 
-void StyleEngineFFI::web_css_request_document_repaint(DOM::Node* document, DisplayListInvalidation invalidate)
+void StyleEngineFFI::web_css_set_needs_to_record_display_list(DOM::Node* document, DisplayListInvalidation invalidate)
 {
     static_assert(to_underlying(DisplayListInvalidation::No) == to_underlying(InvalidateDisplayList::No));
     static_assert(to_underlying(DisplayListInvalidation::PaintCommands) == to_underlying(InvalidateDisplayList::PaintCommands));
     static_assert(to_underlying(DisplayListInvalidation::PaintCommandsAndHitTestList) == to_underlying(InvalidateDisplayList::PaintCommandsAndHitTestList));
-    Painting::request_document_repaint(as<DOM::Document>(*document), static_cast<InvalidateDisplayList>(invalidate));
+    as<DOM::Document>(*document).set_needs_to_record_display_list(static_cast<InvalidateDisplayList>(invalidate));
 }
 
 void StyleEngineFFI::web_css_prepare_to_disconnect(DOM::Node const* node)
@@ -106,22 +106,6 @@ void StyleEngineFFI::web_css_prepare_to_take_frame_in(DOM::Node const* element)
 void StyleEngineFFI::web_css_update_view_transition_pseudo_element_styles(DOM::Node const* document)
 {
     const_cast<DOM::Document&>(document->document()).update_view_transition_pseudo_element_styles();
-}
-
-void StyleEngineFFI::web_css_apply_document_style_invalidation(DOM::Node const* document_node, u32 packed_invalidation)
-{
-    auto& document = document_of(document_node);
-    auto const repaint = rust_repaint_after_style_change(packed_invalidation);
-    if (repaint.cursor_changed)
-        document.set_cursor_may_be_stale();
-    if (repaint.background_visibility_changed)
-        document.forget_page_darkness();
-    if (repaint.display_lists == DisplayListInvalidation::No)
-        return;
-    if (repaint.display_lists == DisplayListInvalidation::PaintCommandsAndHitTestList)
-        document.set_needs_to_record_display_list();
-    else
-        document.set_needs_to_record_display_list_keeping_hit_test_items_on_screen();
 }
 
 }

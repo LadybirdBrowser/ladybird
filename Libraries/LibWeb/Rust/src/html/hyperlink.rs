@@ -47,7 +47,6 @@ use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
 use crate::dom::element_steps::ActivationEventTarget;
 use crate::dom::event::EventRef;
-use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_interface::string_replace_all;
 use crate::dom::node_object_hooks;
@@ -64,7 +63,7 @@ use crate::dom::tree::for_each_shadow_including_descendant;
 use crate::html::environments::EnvironmentSettingsObjectCore;
 use crate::html::form::user_navigation_involvement;
 use crate::html::hover_link::update_hover_link;
-use crate::html::image::referrer_policy_attribute_state;
+use crate::html::image::{referrer_policy_attribute_state, repaint_images_associated_with_area};
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_list_of_floating_point_numbers;
 use crate::html::navigable::{
@@ -846,7 +845,7 @@ pub(crate) fn attribute_change_steps(
         && (local_name == ak::fly_string_raw!("coords") || local_name == ak::fly_string_raw!("shape"))
     {
         if element.document_core().focused_area() == Some(element) {
-            hooks::repaint_images_associated_with_area(main_thread, element);
+            repaint_images_associated_with_area(main_thread, element);
         }
         element
             .read(main_thread)

@@ -11,7 +11,6 @@
 #include <LibGfx/AffineTransform.h>
 #include <LibGfx/Forward.h>
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 
@@ -51,12 +50,6 @@ WEB_API Optional<String> flex_layout_json(Layout::Node const&, UniqueNodeID);
 
 // The node a layout row stands for, as the arena names it.
 WEB_API DOM::NodeIdentity node_identity_of(Layout::RustFFI::FfiNodeIdentity);
-
-WEB_API Layout::RustFFI::FfiBoxMarks repaint_marks(InvalidateDisplayList);
-
-// Records the document's display list again without stamping any row, for a change that stamps the rows it changes
-// itself.
-WEB_API void request_document_repaint(DOM::Document const&, InvalidateDisplayList);
 
 WEB_API CSSPixelRect bounding_client_rect(Layout::Node const&, Layout::RustFFI::FfiViewportMapping const&);
 

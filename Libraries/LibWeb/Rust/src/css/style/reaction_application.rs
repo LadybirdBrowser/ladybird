@@ -48,6 +48,7 @@ use crate::dom::element_style::{
     note_subtree_style_moved, refresh_computed_style, schedule_scroll_container_resnap, set_needs_layout_tree_rebuild,
     swap_in_style_record,
 };
+use crate::dom::hooks::request_frame_for_pending_repaint;
 use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, UPDATE_LAYOUT_DEBUG, may_have_layout_box};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING;
@@ -123,7 +124,7 @@ pub(super) struct StyleReactionCounts {
 }
 
 unsafe extern "C" {
-    fn web_css_request_document_repaint(document: RawNodeRef, invalidate: DisplayListInvalidation);
+    fn web_css_set_needs_to_record_display_list(document: RawNodeRef, invalidate: DisplayListInvalidation);
 }
 
 /// Matches the host's `InvalidateDisplayList`.
@@ -135,9 +136,25 @@ pub enum DisplayListInvalidation {
     PaintCommandsAndHitTestList,
 }
 
-pub(crate) fn request_document_repaint(_: &mut MainThread<'_>, document: NodeRef, invalidate: DisplayListInvalidation) {
+/// Has the display lists of `document` that `invalidate` names recorded for the next frame, without asking for one.
+pub(crate) fn set_needs_to_record_display_list(
+    _: &mut MainThread<'_>,
+    document: NodeRef,
+    invalidate: DisplayListInvalidation,
+) {
     // SAFETY: The document is live.
-    unsafe { web_css_request_document_repaint(document, invalidate) };
+    unsafe { web_css_set_needs_to_record_display_list(document, invalidate) };
+}
+
+/// Has a frame show `document` painted again from the display lists it has once those that `invalidate` names are
+/// recorded, without stamping any row, for a change that stamps the rows it changes itself.
+pub(crate) fn request_document_repaint(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    invalidate: DisplayListInvalidation,
+) {
+    set_needs_to_record_display_list(main_thread, document, invalidate);
+    request_frame_for_pending_repaint(main_thread, document);
 }
 
 fn apply_element_style_invalidation_after_style_change(

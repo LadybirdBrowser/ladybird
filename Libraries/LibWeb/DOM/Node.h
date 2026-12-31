@@ -24,7 +24,6 @@
 #include <LibWeb/DOM/FragmentSerializationMode.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/TraversalDecision.h>
 #include <LibWeb/TreeNode.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -39,12 +38,6 @@ class Document;
 namespace Web::CSS {
 
 enum class UserSelect : u8;
-
-}
-
-namespace Web::Layout::RustFFI {
-
-struct FfiBoxMarks;
 
 }
 
@@ -262,10 +255,6 @@ public:
         m_core.cpp_flags.has_layout_box = has_layout_box;
         m_core.cpp_flags.has_committed_box = has_committed_box;
     }
-    void set_needs_repaint(InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
-    // Queues `marks` for the node's box, which the render state finds as it applies them: the marks may be made beside a
-    // frame in flight, which holds the boxes.
-    void mark_box(Layout::RustFFI::FfiBoxMarks);
     void set_needs_layout_update(RustFFI::LayoutUpdateReason);
 
     // Does what a removal does to the layout nodes of this subtree that stay until the parent's layout is rebuilt,

@@ -26,7 +26,6 @@ use crate::dom::language::parent_or_shadow_host_element;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::node_ref::RawNodeRef;
 use crate::dom::pseudo_element::associated_shadow_host_pseudo_element;
 use crate::dom::queries::flat_tree_parent;
 use crate::html::focus::is_inert;
@@ -128,10 +127,6 @@ pub(super) enum RepaintBackdrop {
     Yes,
 }
 
-unsafe extern "C" {
-    fn web_dom_document_set_needs_to_record_display_list_and_hit_test(document: RawNodeRef);
-}
-
 /// Whether `node` has a layout box, or may turn out to have one once the frame in flight lands.
 pub(crate) fn may_have_layout_box(node: NodeRef) -> bool {
     if node.core().has_layout_box() {
@@ -190,9 +185,9 @@ pub(crate) fn mark_box(main_thread: &mut MainThread<'_>, node: NodeRef, marks: F
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_mark_box(node: EntryNode<'_>, marks: FfiBoxMarks) {
+pub extern "C" fn rust_dom_set_needs_repaint(node: EntryNode<'_>) {
     let (mut main_thread, node) = node.enter();
-    mark_box(&mut main_thread, node, marks);
+    set_needs_repaint(&mut main_thread, node);
 }
 
 pub(crate) fn set_needs_layout_update(main_thread: &mut MainThread<'_>, node: NodeRef, reason: LayoutUpdateReason) {
@@ -429,11 +424,6 @@ pub(crate) fn set_needs_repaint_and_hit_test(main_thread: &mut MainThread<'_>, n
         ..Default::default()
     };
     mark_box(main_thread, node, marks);
-}
-
-pub(super) fn set_needs_to_record_display_list_and_hit_test(_: &mut MainThread<'_>, document: NodeRef) {
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_set_needs_to_record_display_list_and_hit_test(document) };
 }
 
 /// Has the box of `node` and all those below it paint again and answer hit tests anew.

@@ -471,11 +471,6 @@ void Node::set_needs_layout_update(RustFFI::LayoutUpdateReason reason)
     RustFFI::rust_dom_set_needs_layout_update(this, reason);
 }
 
-void Node::mark_box(Layout::RustFFI::FfiBoxMarks marks)
-{
-    RustFFI::rust_dom_mark_box(this, marks);
-}
-
 ParentNode* Node::parent_or_shadow_host()
 {
     if (is<ShadowRoot>(*this))
@@ -831,19 +826,6 @@ Layout::Node const* Node::unsafe_layout_node(Layout::BegunRead const& read) cons
     return NodeIdentity::of(*this).bound_layout_node(read, *arena);
 }
 
-void Node::set_needs_repaint(InvalidateDisplayList should_invalidate_display_list)
-{
-    // OPTIMIZATION: Keeping the display list produces no box marks. Request the frame
-    //               without sending empty marks to the layout host.
-    if (should_invalidate_display_list == InvalidateDisplayList::No) {
-        auto& document = this->document();
-        if (NodeIdentity::of(*this) && document.layout_node_arena_if_created())
-            document.set_needs_repaint(Badge<Node> {}, should_invalidate_display_list);
-        return;
-    }
-    mark_box(Painting::repaint_marks(should_invalidate_display_list));
-}
-
 void RustFFI::web_dom_run_content_scripts_whose_time_came(Node* document)
 {
     WebExtensions::run_content_scripts_whose_time_came(as<Document>(*document));
@@ -1034,11 +1016,6 @@ public:
         // NB: A process hosting a child navigable reads its container's node document's policy container from the
         //     container's state.
         document.report_container_state_of_child_navigables();
-    }
-
-    static void repaint_images_associated_with_area(Node* area)
-    {
-        HTML::repaint_images_associated_with_area(as<HTML::HTMLElement>(*area));
     }
 
     static bool show_validation_message(Node* control)
@@ -1268,7 +1245,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
         .accessibility_tree_changed = RustDOMHooks::accessibility_tree_changed,
-        .repaint_images_associated_with_area = RustDOMHooks::repaint_images_associated_with_area,
         .format_date_time_parts = HTML::format_date_time_parts,
         .did_focus_web_authentication_field = [](Node* document) { document->document().page().client().page_did_focus_web_authentication_field(document->document().id()); },
         .show_validation_message = RustDOMHooks::show_validation_message,
