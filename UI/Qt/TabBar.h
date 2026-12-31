@@ -503,7 +503,7 @@ private:
     void update_chrome_style();
     void update_vertical_tabs_overlay_geometry();
     void update_vertical_tabs_content_overlay();
-    void set_vertical_tabs_hover_expanded(bool);
+    void set_vertical_tabs_hover_expanded(bool, SidebarReveal::Animate);
     void defer_update_vertical_tabs_hover_expanded();
     void update_vertical_tabs_hover_expanded();
     void toggle_window_maximized();
@@ -577,7 +577,9 @@ private:
     bool m_vertical_tabs_expanded { true };
     bool m_vertical_tabs_expand_on_hover { false };
     WebView::VerticalTabsPosition m_vertical_tabs_position { WebView::VerticalTabsPosition::Left };
+    // Whether the collapsed sidebar has its open layout over the page, which it keeps while it narrows again.
     bool m_vertical_tabs_hover_expanded { false };
+    bool m_vertical_tabs_hover_collapse_pending { false };
     qreal m_vertical_tabs_hover_expand_progress { 0.0 };
     // Opening or closing the sidebar animates its width, from the width it had to the one it will have. The page keeps
     // the room it had until the end.

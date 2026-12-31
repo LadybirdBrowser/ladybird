@@ -725,6 +725,12 @@ white). The tab is titled "New Tab", and the address field never shows "about:ne
 | New tab (+) | No motion. The new tab appearing is the feedback. |
 | Ladybird button | No motion. Only its fill changes on hover, press and while the menu is open. |
 
+### Sidebar collapse with tabs on the side
+
+- Expanding the collapsed sidebar on hover, over `fast` (100 ms) with `enter`, and `exit` as it
+  collapses again: only the sidebar moves, over the page. A pointer that returns to it on the way
+  widens it again.
+
 ### Sidebar collapse with everything in the sidebar
 
 Collapsed, the sidebar is past the window's left edge in its open layout, so nothing in it

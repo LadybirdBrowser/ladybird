@@ -682,6 +682,152 @@ TEST_CASE(ladybird_button_keeps_its_place_as_the_sidebar_toggles)
     EXPECT_EQ(toggle(true), expanded_x);
 }
 
+// Has every window put its tabs on the side, collapsed, until the test is over.
+static auto put_tabs_on_the_side(WebView::VerticalTabsPosition position)
+{
+    auto& settings = Application::settings();
+    auto old_tab_settings = settings.tab_settings();
+    auto delay = settings.config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverExpandDelay);
+    settings.set_config_variable(WebView::ConfigVariableID::VerticalTabsHoverExpandDelay, 0);
+    auto tab_settings = old_tab_settings;
+    tab_settings.vertical_tabs_enabled = true;
+    tab_settings.everything_in_sidebar = false;
+    tab_settings.vertical_tabs_expand_on_hover = true;
+    tab_settings.vertical_tabs_position = position;
+    settings.set_tab_settings(tab_settings);
+    tab_settings.vertical_tabs_expanded = false;
+    settings.set_tab_settings(tab_settings);
+    QCursor::setPos(-1000, -1000);
+    return ScopeGuard([&settings, old_tab_settings, delay] {
+        settings.set_tab_settings(old_tab_settings);
+        settings.set_config_variable(WebView::ConfigVariableID::VerticalTabsHoverExpandDelay, delay);
+        QCursor::setPos(-1000, -1000);
+    });
+}
+
+struct NarrowingSidebar {
+    NarrowingSidebar(BrowserWindow& window, WebView::VerticalTabsPosition position)
+        : tabs(window.tab_widget())
+        , column(*tabs.findChild<QWidget*>("LadybirdVerticalTabBar"))
+        , on_right(position == WebView::VerticalTabsPosition::Right)
+    {
+        window.setGeometry(100, 20, 1000, 600);
+        VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow() && window.current_tab()->is_loaded() && column.width() == rail_width; }));
+    }
+
+    // How much of the window's width the page leaves to the sidebar.
+    int room_beside_page() const
+    {
+        auto page_left = tabs.page_column().mapTo(&tabs, QPoint()).x();
+        auto page_right = page_left + tabs.page_column().width();
+        EXPECT_EQ(on_right ? page_left : page_right, on_right ? 0 : tabs.width());
+        return on_right ? tabs.width() - page_right : page_left;
+    }
+
+    QAbstractAnimation& running_animation(char const* name) const
+    {
+        auto* animation = tabs.findChild<QAbstractAnimation*>(name);
+        VERIFY(animation && animation->state() == QAbstractAnimation::Running);
+        return *animation;
+    }
+
+    QPoint pointer_position(bool over_sidebar) const
+    {
+        auto x = over_sidebar ? rail_width / 2 : tabs.width() / 2;
+        return tabs.mapToGlobal(QPoint(on_right ? tabs.width() - x : x, tabs.height() - 40));
+    }
+
+    void move_pointer_to_sidebar(bool over_sidebar) const
+    {
+        auto position = pointer_position(over_sidebar);
+        QCursor::setPos(position);
+        QtGuiTest::synthesizeMouseEvent(position, Qt::NoButton, Qt::NoButton, QEvent::MouseMove, Qt::NoModifier);
+    }
+
+    TabWidget& tabs;
+    QWidget& column;
+    int const rail_width { browser_chrome_layout_policy().collapsed_sidebar_width };
+    bool const on_right;
+};
+
+TEST_CASE(sidebar_expanded_on_hover_animates_both_ways)
+{
+    if (SystemAppearance::prefers_reduced_motion())
+        return;
+
+    auto& settings = Application::settings();
+    auto duration = settings.config_variable_as_integer<int>(WebView::ConfigVariableID::VerticalTabsHoverExpandAnimationDuration);
+    ScopeGuard restore_duration = [&] {
+        settings.set_config_variable(WebView::ConfigVariableID::VerticalTabsHoverExpandAnimationDuration, duration);
+    };
+
+    for (auto position : { WebView::VerticalTabsPosition::Left, WebView::VerticalTabsPosition::Right }) {
+        auto restore_settings = put_tabs_on_the_side(position);
+        auto& window = new_window_with_blank_tabs(1);
+        auto cleanup = delete_after_test(window);
+        NarrowingSidebar sidebar(window, position);
+        // The steps are checked by hand, so this only has to be long enough for the animation not to end meanwhile.
+        settings.set_config_variable(WebView::ConfigVariableID::VerticalTabsHoverExpandAnimationDuration, 2000);
+
+        auto pause_midway = [&] {
+            auto& animation = sidebar.running_animation("LadybirdSidebarHoverAnimation");
+            animation.setCurrentTime(animation.duration() / 2);
+            // Only the sidebar moves, over the page.
+            EXPECT_EQ(sidebar.room_beside_page(), sidebar.rail_width);
+            return sidebar.column.width();
+        };
+        auto finish = [&] {
+            auto& animation = sidebar.running_animation("LadybirdSidebarHoverAnimation");
+            animation.setCurrentTime(animation.duration());
+            EXPECT_EQ(sidebar.room_beside_page(), sidebar.rail_width);
+            return sidebar.column.width();
+        };
+        auto wait_for_motion = [&] {
+            VERIFY(QTest::qWaitFor([&] {
+                auto* animation = sidebar.tabs.findChild<QAbstractAnimation*>("LadybirdSidebarHoverAnimation");
+                return animation && animation->state() == QAbstractAnimation::Running;
+            }));
+        };
+
+        sidebar.move_pointer_to_sidebar(true);
+        wait_for_motion();
+        EXPECT(pause_midway() > sidebar.rail_width);
+        auto open_width = finish();
+        EXPECT(open_width > sidebar.rail_width);
+
+        sidebar.move_pointer_to_sidebar(false);
+        wait_for_motion();
+        auto midway_width = pause_midway();
+        EXPECT(midway_width > sidebar.rail_width && midway_width < open_width);
+        EXPECT_EQ(finish(), sidebar.rail_width);
+
+        // A pointer that returns to the sidebar while it narrows widens it again, from where it is.
+        sidebar.move_pointer_to_sidebar(true);
+        wait_for_motion();
+        finish();
+        sidebar.move_pointer_to_sidebar(false);
+        wait_for_motion();
+        midway_width = pause_midway();
+        sidebar.move_pointer_to_sidebar(true);
+        VERIFY(QTest::qWaitFor([&] { return sidebar.column.width() > midway_width; }));
+        EXPECT_EQ(finish(), open_width);
+
+        // So does one that returns right before the sidebar has narrowed. The window gets the move directly, as the event
+        // loop must not run before the animation ends.
+        sidebar.move_pointer_to_sidebar(false);
+        wait_for_motion();
+        pause_midway();
+        auto rail_position = sidebar.pointer_position(true);
+        QCursor::setPos(rail_position);
+        QMouseEvent move(QEvent::MouseMove, window.mapFromGlobal(rail_position), rail_position, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window.windowHandle(), &move);
+        EXPECT(sidebar.column.underMouse());
+        EXPECT_EQ(finish(), sidebar.rail_width);
+        wait_for_motion();
+        EXPECT_EQ(finish(), open_width);
+    }
+}
+
 // Has every window put everything in the sidebar until the test is over.
 static auto put_everything_in_sidebar(bool expanded)
 {
