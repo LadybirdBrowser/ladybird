@@ -59,6 +59,15 @@ describe("arrays of every kind", () => {
         expect(long[300]).toBe(0);
     });
 
+    test("trailing holes beyond the allocated elements become leading holes", () => {
+        const array = [1, , 3];
+        array.length = 100;
+        array.reverse();
+        expect(Object.keys(array)).toEqual(["97", "99"]);
+        expect(array[97]).toBe(3);
+        expect(array[99]).toBe(1);
+    });
+
     test("frozen arrays throw and stay as they are", () => {
         const frozen = Object.freeze([1, 2, 3]);
         expect(() => frozen.reverse()).toThrow(TypeError);
