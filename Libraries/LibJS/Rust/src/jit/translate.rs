@@ -855,9 +855,15 @@ pub(super) fn leave(vm: &Vm, root: NonNull<ExecutionContext>, code: &JitCode, in
     };
     write(frame_of(root), site.frame(frame_count - 1));
     for index in 0..pushed {
-        // NB: The slow path ran in the innermost frame, whose outputs its frame state lists as in the frame.
         let frame = frames[frames.len() - 1 - index];
-        write(frame_of(frame), site.frame(frame_count - 2 - index));
+        let frame_state = site.frame(frame_count - 2 - index);
+        // NB: The slow path ran in the innermost frame. If that is still the running frame, compiled code stored the
+        //     outputs there that the frame state lists as in the frame, though the frame is uninitialized.
+        if index == frame_count - 2 && index + 1 == frames.len() && !frame_of(frame).frame_initialized.get() {
+            let stored_outputs: Vec<u32> = frame_state.in_frame().iter().collect();
+            initialize_frame_preserving(frame_of(frame), &stored_outputs);
+        }
+        write(frame_of(frame), frame_state);
         sync_this_value(frame_of(frame));
     }
     code.forget_materialized_objects(root.as_ptr());
