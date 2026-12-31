@@ -190,7 +190,13 @@ pub(crate) fn fetch_an_import(
 
     let context = StyleResourceContext::new(document.relevant_settings_object(), Some(parent_style_sheet));
     let url = rule.import_url_payload();
-    let requested_url = context.resolve(url.url.url_input());
+    // https://drafts.csswg.org/css-values-4/#url-empty
+    // If the value of the url() is the empty string [...] the url must resolve to an invalid resource
+    let requested_url = if url.url.is_empty() {
+        None
+    } else {
+        context.resolve(url.url.url_input())
+    };
 
     // AD-HOC: An import of the style sheet the rule is in, or of a sheet that imports that one, would fetch and import
     //         that sheet again, and again without end. So it imports nothing, as an unmet supports condition does. A
