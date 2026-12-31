@@ -404,6 +404,8 @@ NonnullOwnPtr<CanonicalWorkerEnvironmentSettingsObject> WorkerAgentManager::set_
         .prohibits_mixed_security_contexts = prohibits_mixed_security_contexts,
         .site_for_cookies = move(site_for_cookies),
     };
+    if (records.origin.is_same_origin(outside_settings.origin()))
+        records.isolation_key = outside_settings.isolation_key();
 
     // 5. Set settings object's id to a new unique opaque string, creation URL to worker global scope's url, top-level
     //    creation URL to null, target browsing context to null, and active service worker to null.
