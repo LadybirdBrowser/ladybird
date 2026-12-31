@@ -10,6 +10,7 @@
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/CanonicalTraversable.h>
+#include <LibWebView/WebContentClient.h>
 
 namespace {
 
@@ -144,6 +145,23 @@ TEST_CASE(a_local_file_keeps_the_process_of_another_local_file)
     auto first_process = load(*fixture.view, create_local_file(fixture, "first.html"sv));
 
     EXPECT_EQ(load(*fixture.view, create_local_file(fixture, "second.html"sv)), first_process);
+}
+
+TEST_CASE(a_local_file_needs_a_new_process_when_the_tab_has_only_hosted_about_blank)
+{
+    Fixture fixture;
+    auto initial_process = fixture.view->web_content_pid();
+    auto file_process = load(*fixture.view, create_local_file(fixture, "page.html"sv));
+    EXPECT_NE(file_process, initial_process);
+
+    auto const& file = fixture.view->traversable().active_document();
+    auto blank_tab = Test::create_view();
+    auto& client = blank_tab->page().client();
+    VERIFY(!client.isolation_key().has_value());
+    EXPECT(!client.can_reuse_for(file));
+    EXPECT(!client.prepare_to_host(file, WebView::WebContentClient::ProcessUse::Reuse));
+    EXPECT(!client.isolation_key().has_value());
+    EXPECT(!client.may_read_local_files());
 }
 
 TEST_CASE(a_local_file_leaves_the_process_of_a_site)

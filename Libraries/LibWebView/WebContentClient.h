@@ -185,9 +185,12 @@ public:
     void connect_new_image_decoder_client(IPC::ChannelEnd<ImageDecoderServerEndpoint> client, Optional<u64>& client_generation);
 
     Optional<IsolationKey> const& isolation_key() const { return m_isolation_key; }
-    bool can_host(CanonicalDocument const&) const;
-    // Gives the process the access that the document needs. Returns false if the process must not host it.
-    [[nodiscard]] bool prepare_to_host(CanonicalDocument const&);
+    enum class ProcessUse : bool {
+        New,
+        Reuse,
+    };
+    bool can_reuse_for(CanonicalDocument const& document) const { return can_host(document, ProcessUse::Reuse); }
+    [[nodiscard]] bool prepare_to_host(CanonicalDocument const&, ProcessUse);
 
     // The WebUI whose documents the process has hosted, whose channel the process may have. Site isolation gives such
     // documents processes of their own, which host nothing else.
@@ -392,6 +395,7 @@ private:
     Optional<Utf16String> m_site_of_hosted_documents;
     Optional<u64> m_image_decoder_client_generation;
     bool m_has_hosted_documents_of_several_sites { false };
+    bool can_host(CanonicalDocument const&, ProcessUse) const;
 
     Optional<IsolationKey> m_isolation_key;
     // A process that has hosted local file content may read local files. Site isolation gives such content processes

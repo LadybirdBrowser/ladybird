@@ -124,7 +124,7 @@ With `--debug-process ladybird-render`, each new renderer waits for a debugger. 
 
 Documents that can script each other synchronously belong to one agent, and an agent runs in one process. A document with an opaque origin goes with the document that created it, unless it is sandboxed or displays a response from another site, as the PDF viewer does. Local file content and WebUI documents are kept in processes of their own, because those processes hold privileges that a website must not get.
 
-The first document that **Hub** places in a renderer gives it an `IsolationKey`, which says whose content it may hold from then on. A document with another key goes to another renderer, unless this one already hosts its agent.
+The first document that **Hub** places in a renderer gives it an `IsolationKey`, which says whose content it may hold from then on. An existing renderer without a key cannot take a privileged key. A document with another key goes to another renderer, unless this one already hosts its agent.
 
 `CanonicalNavigable::process_to_host()` in **LibWebView** makes this decision.
 
