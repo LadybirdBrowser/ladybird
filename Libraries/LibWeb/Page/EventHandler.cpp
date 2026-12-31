@@ -913,22 +913,10 @@ void EventHandler::reset_hover_for_document_replacement(Badge<HTML::LocalNavigab
         DOM::RustFFI::rust_page_end_hover_of_replaced_document(&m_navigable->page().hover_link(), &m_navigable->page().client(), document.ptr());
 }
 
-// Shows the image of a cursor value on the page of `document`, see Rust/src/html/cursor.rs.
-bool web_page_show_image_cursor(DOM::Document* document, CSS::ComputedValuesFFI::ComputedCursor const* cursor, u32 index, Compositing::RustFFI::NodeSlotId owner_slot, Compositing::RustFFI::NodeSlotId painted_for_slot)
+// Shows an image as the cursor of the page of `document`, see Rust/src/html/cursor.rs.
+void web_page_show_image_cursor(DOM::Document* document, Gfx::DecodedImageFrame const* frame, i32 hotspot_x, i32 hotspot_y)
 {
-    Layout::ForcedReadScope read { *document };
-    auto& arena = document->layout_node_arena();
-    auto const* owner = as_if<Layout::NodeWithStyle>(arena.node_if_live(read, owner_slot));
-    auto const* painted_for = as_if<Layout::NodeWithStyle>(arena.node_if_live(read, painted_for_slot));
-    auto const& layout_node = painted_for ? *painted_for : *owner->parent();
-
-    auto cursor_style_value = owner ? owner->cursor_style_value(index, *cursor) : CSS::ComputedValues::InheritedUIValues::cursor_style_value(*cursor).release_nonnull();
-    auto image = Layout::RustFFI::layout_style_cursor_image(arena.host(), owner_slot, index, cursor_style_value->value().data());
-    auto image_cursor = cursor_style_value->make_image_cursor(layout_node, image);
-    if (!image_cursor.has_value())
-        return false;
-    document->page().cursor().request(image_cursor.release_value());
-    return true;
+    document->page().cursor().request(Gfx::ImageCursor { frame->bitmap_sharing_pixels()->to_shareable_bitmap(), { hotspot_x, hotspot_y } });
 }
 
 bool EventHandler::has_committed_root_box() const

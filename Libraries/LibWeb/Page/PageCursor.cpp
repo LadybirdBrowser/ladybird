@@ -16,9 +16,7 @@ Gfx::Cursor PageCursor::current() const
 
 void PageCursor::request(Gfx::Cursor const& cursor)
 {
-    // FIXME: This check is only approximate. ImageCursors from the same CursorStyleValue share bitmaps, but may
-    //        repaint them. So comparing them does not tell you if they are the same image. Also, the image may
-    //        change even if the hovered node does not.
+    // FIXME: The image may change even if the hovered node does not.
     MutexLocker locker(m_mutex);
     if (m_current == cursor)
         return;

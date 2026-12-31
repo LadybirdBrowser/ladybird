@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<style>
+    div {
+        position: absolute;
+        top: 0;
+        width: 100px;
+        height: 100px;
+    }
+    #svg {
+        left: 0;
+        cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='10'><rect width='10' height='10' fill='rgb(1,2,3)'/><rect x='10' width='10' height='10' fill='rgb(4,5,6)'/></svg>"), help;
+    }
+    #gradient {
+        left: 200px;
+        color: rgb(0 128 0);
+        cursor: linear-gradient(currentcolor, currentcolor), help;
+    }
+</style>
+<div id="svg"></div>
+<div id="gradient"></div>
+<script src="../include.js"></script>
+<script>
+    // A cursor image is painted at its natural size, and again once the color it is painted with changes.
+    promiseTest(async () => {
+        const gradient = document.getElementById("gradient");
+        await waitForCondition(() => {
+            internals.mouseMove(50, 50);
+            return internals.currentCursor() === "Image";
+        });
+        println(`SVG: ${internals.currentCursorPixel(5, 5)} ${internals.currentCursorPixel(15, 5)}`);
+        for (const color of ["rgb(0 128 0)", "rgb(0 0 200)", "rgb(0 128 0)"]) {
+            gradient.style.color = color;
+            internals.mouseMove(250, 50);
+            println(`${color}: ${internals.currentCursorPixel(16, 16)}`);
+        }
+        internals.mouseMove(50, 50);
+        println(`SVG again: ${internals.currentCursorPixel(5, 5)}`);
+    });
+</script>

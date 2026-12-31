@@ -16,7 +16,6 @@
 #include <LibWeb/CSS/Enums.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PseudoElement.h>
-#include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/Export.h>
@@ -70,20 +69,7 @@ struct ComputedValues {
     struct InheritedUIValues : ComputedValuesFFI::InheritedUIValues {
         static constexpr size_t style_group_index = ComputedValuesFFI::STYLE_GROUP_INDEX_INHERITED_UI;
 
-        ReadonlySpan<ComputedValuesFFI::ComputedCursor> cursor_span() const { return { cursor.pointer, cursor.length }; }
-        static RefPtr<CursorStyleValue const> cursor_style_value(ComputedValuesFFI::ComputedCursor const& value)
-        {
-            if (!value.is_cursor_value)
-                return nullptr;
-            return adopt_ref(*new CursorStyleValue(RustStyleValueHandle::retained(static_cast<StyleValueFFI::StyleValueData const*>(value.cursor.pointer))));
-        }
         PreferredColorScheme color_scheme_value() const { return static_cast<PreferredColorScheme>(color_scheme); }
-    };
-
-    struct InheritedTextValues : ComputedValuesFFI::InheritedTextValues {
-        static constexpr size_t style_group_index = ComputedValuesFFI::STYLE_GROUP_INDEX_INHERITED_TEXT;
-
-        Color color_value() const { return Color::from_bgra(color); }
     };
 
     struct FontValues : ComputedValuesFFI::FontValues {
@@ -91,20 +77,6 @@ struct ComputedValues {
 
         // https://drafts.csswg.org/css-fonts/#first-available-font
         ComputedValuesFFI::FfiFontOfStyle first_available_font() const { return ComputedValuesFFI::rust_font_group_first_available_font(this); }
-    };
-
-    struct MiscInteractionValues : ComputedValuesFFI::MiscInteractionValues {
-        static constexpr size_t style_group_index = ComputedValuesFFI::STYLE_GROUP_INDEX_MISC_INTERACTION;
-
-        ScrollSnapStrictness scroll_snap_strictness_value() const { return static_cast<ScrollSnapStrictness>(scroll_snap_strictness); }
-    };
-
-    struct EffectsValues : ComputedValuesFFI::EffectsValues {
-        static constexpr size_t style_group_index = ComputedValuesFFI::STYLE_GROUP_INDEX_EFFECTS;
-    };
-
-    struct SizingValues : ComputedValuesFFI::SizingValues {
-        static constexpr size_t style_group_index = ComputedValuesFFI::STYLE_GROUP_INDEX_SIZING;
     };
 
     struct BoxValues : ComputedValuesFFI::BoxValues {

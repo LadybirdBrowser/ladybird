@@ -101,7 +101,7 @@ unsafe extern "C" {
 }
 
 /// The PreferredColorScheme code of the color scheme that the page of `document` prefers.
-pub(super) fn preferred_color_scheme(document: NodeRef) -> u8 {
+pub(crate) fn preferred_color_scheme(document: NodeRef) -> u8 {
     // SAFETY: The document is live.
     unsafe { web_css_preferred_color_scheme(document.cell()) }
 }

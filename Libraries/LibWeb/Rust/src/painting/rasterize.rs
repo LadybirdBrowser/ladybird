@@ -17,12 +17,15 @@ use crate::painting::display_list::commands::{
     Blend, CanvasId, ContextRef, DisplayListCommandRun, DisplayListResourceId, ImageFrameResourceId, SpatialNodeIndex,
     VISUAL_VIEWPORT_NODE_INDEX,
 };
+use crate::painting::display_list::device_pixels::DevicePixelConverter;
 use crate::painting::display_list::ids::allocate_display_list_id;
+use crate::painting::display_list::recorder::DisplayListRecorder;
 use crate::painting::display_list_resources::DisplayListResources;
 use crate::painting::drawn_image::DrawnImage;
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::paint_read::{GeometryRead, PaintSource};
-use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImageKey};
+use crate::painting::record::paint::gradient_resolution::{ResolvedGradientPaint, record_resolved_gradient_fill};
+use crate::painting::record::vector_images::MAXIMUM_RASTER_DIMENSION;
 use crate::painting::vector_image_records::{VectorImageRecords, display_list_holding_vector_image_records};
 use crate::painting::visual_context::{SpatialData, SpatialNodeTransforms, VisualContextTree, WorldTransforms};
 use crate::render_state::DocumentHost;
@@ -39,114 +42,126 @@ use libgfx_rust::{FloatPoint, FloatRect, IntSize, ScalingMode, enclosing_int_rec
 use std::ffi::c_void;
 use std::sync::Arc;
 
-/// What an image is rasterized as.
+/// What an image that C++ has rasterized is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 #[expect(dead_code, reason = "C++ constructs the variants")]
 pub enum FfiImageRasterizationKind {
     DecodedFrame,
-    VectorImage,
-    Gradient,
     Canvas,
 }
 
-/// An image to rasterize, and where in the bitmap it goes.
+/// An image that C++ has rasterized, and where in the bitmap it goes.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiImageRasterization {
     pub kind: FfiImageRasterizationKind,
-    pub device_pixels_per_css_pixel: f64,
     pub dest_rect: FloatRect,
     /// The `Gfx::DecodedImageFrame` a decoded frame draws.
     pub image_frame: *const c_void,
     pub scaling_mode: ScalingMode,
-    /// The host of the document of the SVG image an SVG image draws, which keeps its rendering for `vector_image_key`.
-    pub vector_image_host: *const DocumentHost,
-    pub vector_image_key: FfiVectorImageKey,
-    pub vector_image_size: IntSize,
-    pub gradient_style_value: *const c_void,
-    pub gradient_tile_size: crate::layout::used_values::FfiCssPixelSize,
-    /// The `FfiColorResolutionStyle` the gradient's color stops resolve against.
-    pub gradient_stop_color_resolution_style: *const c_void,
     /// The canvas a canvas draws, or 0 for a canvas that draws nothing.
     pub canvas_id: u64,
 }
 
-/// The display list that draws `image`, and what it draws besides its tape.
-///
-/// # Safety
-///
-/// What `image` points at must be live for the call.
-unsafe fn record_image(image: &FfiImageRasterization) -> (RecordedDisplayList, DisplayListResources) {
-    use crate::painting::display_list::device_pixels::DevicePixelConverter;
-    use crate::painting::display_list::recorder::DisplayListRecorder;
-    use crate::painting::record::paint::gradient_resolution::{
-        record_resolved_gradient_fill, resolve_gradient_paint_with_input,
-    };
+impl FfiImageRasterization {
+    /// # Safety
+    ///
+    /// The frame that a decoded frame draws must be live for the call.
+    unsafe fn image(&self) -> RasterImage {
+        match self.kind {
+            FfiImageRasterizationKind::DecodedFrame => RasterImage::Frame {
+                // SAFETY: Guaranteed by the caller.
+                frame: unsafe { ImageFrameHandle::retain(self.image_frame) },
+                scaling_mode: self.scaling_mode,
+            },
+            FfiImageRasterizationKind::Canvas => RasterImage::Canvas {
+                id: self.canvas_id,
+                scaling_mode: self.scaling_mode,
+            },
+        }
+    }
+}
+
+/// An image to rasterize.
+pub(crate) enum RasterImage {
+    Frame {
+        frame: ImageFrameHandle,
+        scaling_mode: ScalingMode,
+    },
+    /// The records of an SVG image, which cover the size.
+    Vector {
+        records: Arc<VectorImageRecords>,
+        size: IntSize,
+    },
+    Gradient {
+        gradient: ResolvedGradientPaint,
+        device_pixels_per_css_pixel: f64,
+    },
+    /// What the canvas shows, or nothing for the id 0.
+    Canvas { id: u64, scaling_mode: ScalingMode },
+}
+
+/// The display list that draws `image` into `dest_rect`, and what it draws besides its tape.
+fn record_image(image: RasterImage, dest_rect: FloatRect) -> (RecordedDisplayList, DisplayListResources) {
     // Force-dark never reaches here: an image is darkened by classifying the image itself — not by inverting the fills
     // that raster it.
     let mut recorder = DisplayListRecorder::new(None);
     let mut resources = DisplayListResources::default();
-    let dest_rect = image.dest_rect;
-    match image.kind {
-        FfiImageRasterizationKind::DecodedFrame => {
-            // SAFETY: The caller keeps the frame live for the call.
-            let frame = unsafe { ImageFrameHandle::retain(image.image_frame) };
+    match image {
+        RasterImage::Frame { frame, scaling_mode } => {
             recorder.draw_scaled_decoded_image_frame(
                 dest_rect,
                 None,
                 ImageFrameResourceId(frame.id()),
-                image.scaling_mode,
+                scaling_mode,
                 Blend::NORMAL,
                 ForceDarkRole::None,
             );
             resources.images.insert(frame.id(), DrawnImage::Frame(frame));
         }
-        FfiImageRasterizationKind::VectorImage => {
-            // SAFETY: The caller keeps the host live for the call.
-            let vector_image = unsafe { image.vector_image_host.as_ref() }
-                .and_then(|host| host.vector_image(&VectorImageKey::of(&image.vector_image_key)))
-                .unwrap_or_else(VectorImageRecords::empty);
-            recorder.paint_vector_image_records(
-                DisplayListResourceId(vector_image.id()),
-                dest_rect,
-                image.vector_image_size,
-            );
-            resources.vector_images.insert(vector_image.id(), vector_image);
+        RasterImage::Vector { records, size } => {
+            recorder.paint_vector_image_records(DisplayListResourceId(records.id()), dest_rect, size);
+            resources.vector_images.insert(records.id(), records);
         }
-        FfiImageRasterizationKind::Gradient => {
-            // SAFETY: The caller keeps the gradient style value and the style its color stops resolve against live for
-            // the call.
-            let (gradient_style_value, color_input) = unsafe {
-                (
-                    &*image
-                        .gradient_style_value
-                        .cast::<crate::css::style_value::StyleValueData>(),
-                    crate::css::computed_color::for_ffi_style(image.gradient_stop_color_resolution_style.cast()),
-                )
-            };
-            let resolved =
-                resolve_gradient_paint_with_input(gradient_style_value, image.gradient_tile_size.into(), &color_input);
-            record_resolved_gradient_fill(
-                &mut recorder,
-                DevicePixelConverter::new(image.device_pixels_per_css_pixel),
-                &resolved,
-                dest_rect,
-                Blend::NORMAL,
-                ForceDarkRole::None,
-            );
-        }
-        FfiImageRasterizationKind::Canvas => {
-            if image.canvas_id != 0 {
-                recorder.draw_canvas(
-                    enclosing_int_rect(dest_rect),
-                    CanvasId(image.canvas_id),
-                    image.scaling_mode,
-                );
+        RasterImage::Gradient {
+            gradient,
+            device_pixels_per_css_pixel,
+        } => record_resolved_gradient_fill(
+            &mut recorder,
+            DevicePixelConverter::new(device_pixels_per_css_pixel),
+            &gradient,
+            dest_rect,
+            Blend::NORMAL,
+            ForceDarkRole::None,
+        ),
+        RasterImage::Canvas { id, scaling_mode } => {
+            if id != 0 {
+                recorder.draw_canvas(enclosing_int_rect(dest_rect), CanvasId(id), scaling_mode);
             }
         }
     }
     (recorder.into_builder().finish(), resources)
+}
+
+/// Has the compositor rasterize `image` into a new frame of `size`, and waits for it to, so that the frame can be read.
+pub(crate) fn rasterize_image(
+    connection: &CompositorConnection,
+    image: RasterImage,
+    size: IntSize,
+) -> Option<ImageFrameHandle> {
+    let (display_list, resources) =
+        record_image(image, FloatRect::new(0.0, 0.0, size.width as f32, size.height as f32));
+    rasterize_into_image_frame(
+        connection,
+        &display_list,
+        Arc::new(VisualContextTree::create_identity()),
+        Vec::new(),
+        libgfx_rust::Color::TRANSPARENT,
+        &resources,
+        size,
+        RasterTarget::Bitmap,
+    )
 }
 
 /// A shareable `Gfx::Bitmap` of the host's, which it lends for a call.
@@ -276,8 +291,9 @@ pub(crate) fn rasterize(
     }
 }
 
-/// Has the compositor rasterize the display list into a new bitmap of `size`, as [`rasterize`] does. The frame over it
-/// holds the raster for what is sent to the compositor after it.
+/// Has the compositor rasterize the display list into a new bitmap of `size`, as [`rasterize`] does, which `target` makes
+/// the target. Answers the frame over it.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn rasterize_into_image_frame(
     connection: &CompositorConnection,
     display_list: &RecordedDisplayList,
@@ -286,16 +302,18 @@ pub(crate) fn rasterize_into_image_frame(
     root_group_color: libgfx_rust::Color,
     resources: &DisplayListResources,
     size: IntSize,
+    target: impl FnOnce(Gfx_ShareableBitmap) -> RasterTarget,
 ) -> Option<ImageFrameHandle> {
     use libimagedecoderclient_rust::frame::{DecodedImageFrame, FrameMemory, FramePixels};
     use libimagedecoderclient_rust::image::{AlphaType, BitmapFormat, ColorSpace};
 
-    if size.width > MAXIMUM_SNAPSHOT_LENGTH || size.height > MAXIMUM_SNAPSHOT_LENGTH {
+    let is_valid_length = |length| (1..=MAXIMUM_RASTER_DIMENSION).contains(&length);
+    if !is_valid_length(size.width) || !is_valid_length(size.height) {
         return None;
     }
     let size_in_bytes = usize::try_from(size.width).ok()? * usize::try_from(size.height).ok()? * 4;
     let pixels = AnonymousBuffer::create(size_in_bytes).ok()?;
-    let target = SharedBitmap {
+    let bitmap = SharedBitmap {
         pixels: pixels.share().shared_memory?.1.into(),
         size,
         format: BitmapFormat::BGRA8888 as u32,
@@ -324,7 +342,7 @@ pub(crate) fn rasterize_into_image_frame(
         scroll_offsets,
         root_group_color,
         resources,
-        RasterTarget::BitmapForCompositor(Some(target)),
+        target(Some(bitmap)),
     )
     .then_some(frame)
 }
@@ -341,7 +359,8 @@ pub unsafe extern "C" fn render_state_rasterize_image(
     target_bitmap: FfiTargetBitmap,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let ((display_list, resources), target_bitmap) = unsafe { (record_image(image), target_bitmap.share()) };
+    let (raster_image, target_bitmap) = unsafe { (image.image(), target_bitmap.share()) };
+    let (display_list, resources) = record_image(raster_image, image.dest_rect);
     rasterize(
         connection,
         &display_list,
@@ -371,13 +390,11 @@ pub unsafe extern "C" fn render_state_snapshot_image(
         width: scaled(size.width),
         height: scaled(size.height),
     };
-    let image = FfiImageRasterization {
-        dest_rect: FloatRect::new(0.0, 0.0, size.width as f32, size.height as f32),
-        ..*image
-    };
     let token = connection.next_snapshot_token();
     // SAFETY: Guaranteed by the caller.
-    let (display_list, resources) = unsafe { record_image(&image) };
+    let image = unsafe { image.image() };
+    let (display_list, resources) =
+        record_image(image, FloatRect::new(0.0, 0.0, size.width as f32, size.height as f32));
     let is_rasterized = rasterize(
         connection,
         &display_list,

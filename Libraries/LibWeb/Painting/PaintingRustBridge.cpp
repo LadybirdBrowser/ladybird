@@ -28,7 +28,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/ChromeMetrics.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
-#include <LibWeb/Painting/ImagePaint.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWebCommon/CSS/SystemColor.h>
 
@@ -403,49 +402,11 @@ void publish_rust_display_list_recording(Layout::BegunRead const& read, DOM::Doc
     Layout::RustFFI::render_state_take_recording_trace(&document, document_host(document), &read);
 }
 
-Layout::RustFFI::FfiVectorImageKey vector_image_key_to_ffi(VectorImageKey const& key)
-{
-    return {
-        .css_width = key.css_size.width(),
-        .css_height = key.css_size.height(),
-        .raster_scale = key.raster_scale,
-        .color_scheme = static_cast<u8>(key.color_scheme),
-    };
-}
-
-bool rasterize_image_paint(Compositor::CompositorHost const& compositor_host, ImagePaint const& paint, ImagePaintRequest const& request, double device_pixels_per_css_pixel, NonnullRefPtr<Gfx::Bitmap> target)
-{
-    Layout::RustFFI::FfiImageRasterization image {};
-    image.dest_rect = request.dest_rect;
-    image.device_pixels_per_css_pixel = device_pixels_per_css_pixel;
-    auto gradient_stop_color_resolution_style = request.gradient_stop_color_resolution_style.to_ffi();
-    paint.value.visit(
-        [&](ImagePaint::DecodedFrame const& decoded_frame) {
-            image.kind = Layout::RustFFI::FfiImageRasterizationKind::DecodedFrame;
-            image.image_frame = &decoded_frame.frame;
-            image.scaling_mode = CSS::to_gfx_scaling_mode(request.image_rendering, decoded_frame.natural_size, request.dest_rect.to_rounded<int>().size());
-        },
-        [&](ImagePaint::VectorImage const& vector_image) {
-            image.kind = Layout::RustFFI::FfiImageRasterizationKind::VectorImage;
-            image.vector_image_host = vector_image.host;
-            image.vector_image_key = vector_image_key_to_ffi(vector_image.key);
-            image.vector_image_size = vector_image.list_size;
-        },
-        [&](ImagePaint::Gradient const& gradient) {
-            image.kind = Layout::RustFFI::FfiImageRasterizationKind::Gradient;
-            image.gradient_style_value = gradient.style_value.data();
-            image.gradient_tile_size = request.dest_rect.size().to_type<CSSPixels>();
-            image.gradient_stop_color_resolution_style = &gradient_stop_color_resolution_style;
-        });
-    return compositor_host.rasterize_image(image, move(target));
-}
-
 bool rasterize_image_frame(Compositor::CompositorHost const& compositor_host, Gfx::DecodedImageFrame const& frame, Gfx::FloatRect const& dest_rect, Gfx::ScalingMode scaling_mode, NonnullRefPtr<Gfx::Bitmap> target)
 {
     Layout::RustFFI::FfiImageRasterization image {};
     image.kind = Layout::RustFFI::FfiImageRasterizationKind::DecodedFrame;
     image.dest_rect = dest_rect;
-    image.device_pixels_per_css_pixel = 1;
     image.image_frame = &frame;
     image.scaling_mode = scaling_mode;
     return compositor_host.rasterize_image(image, move(target));

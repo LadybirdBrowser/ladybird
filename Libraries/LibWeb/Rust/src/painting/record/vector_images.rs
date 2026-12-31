@@ -143,12 +143,44 @@ impl VectorImageRenderRequest {
         if image_data.facts().kind != DecodedImageKind::Vector {
             return None;
         }
-        let key = self.key();
-        let image_host = (image_hooks::hooks(main_thread).render_vector_image)(image_data, &key);
-        // SAFETY: The host is that of the image's document, which outlives the recording that draws the image, or null.
-        let image_host = unsafe { image_host.cast::<DocumentHost>().as_ref() }?;
-        image_host.vector_image(&VectorImageKey::of(&key))
+        records_rendered_for(main_thread, image_data, &self.key())
     }
+}
+
+/// Has the document of an SVG image render the image for `dest_rect`, outside of a recording and at one device pixel per
+/// CSS pixel. Answers the records and the size they cover, or none where the image has nothing to show.
+pub(crate) fn render_vector_image(
+    main_thread: &mut MainThread<'_>,
+    image_data: DecodedImageDataRef,
+    dest_rect: FloatRect,
+    color_scheme: u8,
+) -> Option<(Arc<VectorImageRecords>, IntSize)> {
+    let has_active_view_box = image_data.has_active_view_box(main_thread);
+    let unscaled = FloatSize {
+        width: 1.0,
+        height: 1.0,
+    };
+    let geometry = vector_image_render_geometry(dest_rect, unscaled, has_active_view_box, 1.0);
+    let key = FfiVectorImageKey {
+        css_width: geometry.css_width,
+        css_height: geometry.css_height,
+        raster_scale: geometry.raster_scale,
+        color_scheme,
+    };
+    Some((records_rendered_for(main_thread, image_data, &key)?, geometry.list_size))
+}
+
+/// Has the document of an SVG image render the image for the key, and answers its records, which that document keeps, or
+/// none where the image has nothing to show.
+fn records_rendered_for(
+    main_thread: &mut MainThread<'_>,
+    image_data: DecodedImageDataRef,
+    key: &FfiVectorImageKey,
+) -> Option<Arc<VectorImageRecords>> {
+    let image_host = (image_hooks::hooks(main_thread).render_vector_image)(image_data, key);
+    // SAFETY: The host is that of the image's document, which outlives the recording that draws the image, or null.
+    let image_host = unsafe { image_host.cast::<DocumentHost>().as_ref() }?;
+    image_host.vector_image(&VectorImageKey::of(key))
 }
 
 pub(crate) struct VectorImageRenderGeometry {
@@ -176,7 +208,7 @@ impl VectorImageRenderGeometry {
     }
 }
 
-const MAXIMUM_RASTER_DIMENSION: i32 = 16384;
+pub(crate) const MAXIMUM_RASTER_DIMENSION: i32 = 16384;
 
 fn positive_scale_or_one(scale: f32) -> f32 {
     if scale.is_nan() || scale <= 0.0 { 1.0 } else { scale }

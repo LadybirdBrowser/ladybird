@@ -347,6 +347,13 @@ impl DecodedImageDataRef {
             .map(libgfx_rust::Color)
     }
 
+    /// Whether the root element of an SVG image has an active view box.
+    pub(crate) fn has_active_view_box(self, main_thread: &MainThread<'_>) -> bool {
+        // SAFETY: The content of an SVG image is its root element, which the image data keeps alive.
+        let root = unsafe { NodeRef::from_cell(&*self.facts().content.cast::<NodeCell>(), main_thread) };
+        active_view_box(main_thread, root).is_some()
+    }
+
     /// What a box paints of the image data.
     pub(crate) fn content(self) -> ImageContent {
         let facts = self.facts();

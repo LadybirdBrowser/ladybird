@@ -14,7 +14,6 @@
 #include <LibGfx/Size.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/Painting/ImagePaint.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
 #include <LibWebCommon/CSS/SizeWithAspectRatio.h>
 #include <LibWebCommon/PixelUnits.h>
@@ -39,12 +38,9 @@ public:
 
     [[nodiscard]] bool is_cors_cross_origin() const { return facts().is_cors_cross_origin; }
 
-    Optional<Painting::ImagePaint> image_paint(Painting::ImagePaintRequest const&) const;
-
     // NB: Only an SVG image reads the size and the color scheme.
     Optional<Gfx::DecodedImageFrame> default_frame(Gfx::IntSize, CSS::PreferredColorScheme, bool premultiply_alpha = true) const;
     Optional<Gfx::DecodedImageFrame> current_frame(Gfx::IntSize, CSS::PreferredColorScheme) const;
-    Optional<Gfx::DecodedImageFrame> vector_frame(Gfx::IntSize, CSS::PreferredColorScheme) const;
 
     // The intrinsic width, height and aspect ratio of the image.
     CSS::SizeWithAspectRatio natural_size() const;

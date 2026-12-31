@@ -31,16 +31,17 @@ use libimagedecoderclient_rust::client::DecodedImage;
 use libimagedecoderclient_rust::image::IntSize;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, ExternalMemorySize, Gc, Trace, Visitor, Vm};
 use liburl_rust::{RustUrl, Url};
+use libweb_rust::compositor::connection::CompositorConnection;
 use libweb_rust::dom::bindings::{
-    DocumentFollower, DocumentStateChange, OnMainThreadByContract, svg_element_has_active_view_box,
-    svg_element_view_box_size, svg_image_forget_renderings, svg_image_kept_rendering, svg_image_specified_size,
+    DocumentFollower, DocumentStateChange, OnMainThreadByContract, rasterize_svg_image, svg_element_view_box_size,
+    svg_image_forget_renderings, svg_image_kept_rendering, svg_image_specified_size,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::animated_image::AnimatedImage;
 use libweb_rust::html::bitmap_image::{self, BitmapImage};
 use libweb_rust::html::decoded_image::{
     AnimatedImageFactsForTesting, DECODED_IMAGE_DATA_FACTS_OFFSET, DecodedImageDataFacts, DecodedImageDataRef,
-    DecodedImageKind, ImageClients, VectorImagePaint,
+    DecodedImageKind, ImageClients,
 };
 use libweb_rust::html::image_hooks::{FfiNaturalSize, FfiVectorImageKey};
 
@@ -76,17 +77,9 @@ unsafe extern "C" {
         color_scheme: u8,
         color_scheme_changed: bool,
     ) -> *const c_void;
-    /// Rasterizes the rendering for the key that `host` keeps into a new Gfx::DecodedImageFrame of the size, allocated
-    /// with new for the caller to take over, or null.
-    fn web_svg_image_rasterize(
-        root: NonNull<c_void>,
-        host: *const c_void,
-        css_width: i32,
-        css_height: i32,
-        color_scheme: u8,
-        width: i32,
-        height: i32,
-    ) -> *mut c_void;
+    /// The connection to the compositor of the page that shows the outermost image around the SVG image, or null.
+    #[expect(improper_ctypes, reason = "C++ holds the connection opaque, by pointer")]
+    fn web_svg_image_compositor_connection(root: NonNull<c_void>) -> *const CompositorConnection;
     /// Continues the animations of the document of the SVG image, which pause while it has no clients.
     fn web_svg_image_continue_animations(root: NonNull<c_void>);
     /// Tears down the layout tree of the document of an SVG image that dies.
@@ -210,19 +203,6 @@ fn facts(kind: DecodedImageKind, natural_size: (i32, i32), content: *const c_voi
     }
 }
 
-/// C++'s lroundf(), which rounds half away from zero, as an int.
-fn rounded(value: f32) -> i32 {
-    value.round() as i32
-}
-
-/// The size of the raster of an SVG image's rendering for the key, as its CSS size at its raster scale.
-fn raster_size_of(key: FfiVectorImageKey) -> (i32, i32) {
-    (
-        rounded(key.css_width.to_float() * key.raster_scale).max(1),
-        rounded(key.css_height.to_float() * key.raster_scale).max(1),
-    )
-}
-
 impl Vector {
     fn root(&self) -> NonNull<c_void> {
         self.root.non_null()
@@ -334,27 +314,23 @@ impl Vector {
             raster_scale: 1.0,
             color_scheme,
         };
-        let host = self.render_at_scale(key);
-        if host.is_null() {
+        if self.render_at_scale(key).is_null() {
             return None;
         }
-        // SAFETY: The root element and the host are live.
+        // SAFETY: The root element is live, the image is rendered on the main thread, and the page keeps the connection
+        //         meanwhile.
         let frame = unsafe {
-            web_svg_image_rasterize(
-                self.root(),
-                host,
-                key.css_width.raw_value(),
-                key.css_height.raw_value(),
-                key.color_scheme,
-                size.0,
-                size.1,
+            rasterize_svg_image(
+                OnMainThreadByContract::new(),
+                web_svg_image_compositor_connection(self.root()).as_ref()?,
+                self.root().cast::<NodeCell>().as_ref(),
+                &key,
+                libgfx_rust::IntSize {
+                    width: size.0,
+                    height: size.1,
+                },
             )
-        };
-        if frame.is_null() {
-            return None;
-        }
-        // SAFETY: C++ allocated the frame with new for this to take over.
-        let frame = unsafe { ImageFrameHandle::adopt(frame) };
+        }?;
         // Prevent the cache from growing too big.
         // FIXME: Evict least used entries.
         let mut frames = self.rendered_frames.borrow_mut();
@@ -367,72 +343,6 @@ impl Vector {
             frame: frame.clone(),
         });
         Some(frame)
-    }
-
-    fn image_paint(
-        &self,
-        dest_size: (f32, f32),
-        accumulated_scale: (f32, f32),
-        color_scheme: u8,
-    ) -> Option<VectorImagePaint> {
-        // The destination rect is in the recording's local units, which the visual context chain may magnify
-        // arbitrarily (an SVG viewport's user units, a CSS transform); the raster resolution follows the accumulated
-        // on-screen scale so the replayed content stays sharp.
-        const MAXIMUM_RASTER_DIMENSION: i32 = 16384;
-        let raster_dimension = |local_size: f32, scale: f32| {
-            let scale = if scale > 0.0 { scale } else { 1.0 };
-            rounded(local_size * scale).clamp(1, MAXIMUM_RASTER_DIMENSION)
-        };
-        let raster_size = (
-            raster_dimension(dest_size.0, accumulated_scale.0),
-            raster_dimension(dest_size.1, accumulated_scale.1),
-        );
-
-        // A document with an active viewBox renders the same proportions at any viewport, so it lays out directly at the
-        // raster size and its recorded coordinates land on the raster's pixel grid exactly. Without one, the layout
-        // viewport determines the content's proportions, so layout happens at the local size and only the raster
-        // resolution follows the scale.
-        // SAFETY: The root element is live, and the image paints on the main thread.
-        let has_active_view_box = unsafe {
-            svg_element_has_active_view_box(OnMainThreadByContract::new(), self.root().cast::<NodeCell>().as_ref())
-        };
-        let (key, list_size) = if has_active_view_box {
-            let key = FfiVectorImageKey {
-                css_width: CssPixels::from_integer(i64::from(raster_size.0)),
-                css_height: CssPixels::from_integer(i64::from(raster_size.1)),
-                raster_scale: 1.0,
-                color_scheme,
-            };
-            (key, raster_size)
-        } else {
-            let maximum = CssPixels::from_integer(i64::from(MAXIMUM_RASTER_DIMENSION));
-            let smallest_positive_value = CssPixels::from_raw(1);
-            let css_size = |size: f32| CssPixels::nearest_value_for_f32(size).clamp(smallest_positive_value, maximum);
-            let (css_width, css_height) = (css_size(dest_size.0), css_size(dest_size.1));
-            let mut raster_scale = accumulated_scale.0.max(accumulated_scale.1);
-            if raster_scale.is_nan() || raster_scale <= 0.0 {
-                raster_scale = 1.0;
-            }
-            let maximum_raster_scale = MAXIMUM_RASTER_DIMENSION as f32 / css_width.max(css_height).to_float();
-            raster_scale = raster_scale.min(maximum_raster_scale);
-            let key = FfiVectorImageKey {
-                css_width,
-                css_height,
-                raster_scale,
-                color_scheme,
-            };
-            (key, raster_size_of(key))
-        };
-        let host = self.render_at_scale(key);
-        (!host.is_null()).then_some(VectorImagePaint {
-            host,
-            css_width: key.css_width.raw_value(),
-            css_height: key.css_height.raw_value(),
-            raster_scale: key.raster_scale,
-            color_scheme: key.color_scheme,
-            list_width: list_size.0,
-            list_height: list_size.1,
-        })
     }
 }
 
@@ -816,50 +726,6 @@ pub(crate) fn decode_svg_image<OnDecoded: FnOnce(Option<DecodedImageDataRef>) + 
             destroy::<OnDecoded>,
         );
     }
-}
-
-/// Writes how to paint an SVG image into a destination rectangle of the size, which the visual context chain shows at the
-/// accumulated scale, to `paint`, and answers whether there is anything to paint.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments)]
-pub extern "C" fn web_rust_decoded_image_data_vector_image_paint(
-    cell: &EmbedderCell<DecodedImageData>,
-    dest_width: f32,
-    dest_height: f32,
-    accumulated_scale_x: f32,
-    accumulated_scale_y: f32,
-    color_scheme: u8,
-    paint: &mut VectorImagePaint,
-) -> bool {
-    let (_, data) = lent(cell);
-    let Some(image_paint) = data.vector().image_paint(
-        (dest_width, dest_height),
-        (accumulated_scale_x, accumulated_scale_y),
-        color_scheme,
-    ) else {
-        return false;
-    };
-    *paint = image_paint;
-    true
-}
-
-/// Has the document of an SVG image keep a rendering of it for the key, and answers the document's host, which keeps it,
-/// or null where the image has nothing to show.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_decoded_image_data_render_at_scale(
-    cell: &EmbedderCell<DecodedImageData>,
-    css_width: i32,
-    css_height: i32,
-    raster_scale: f32,
-    color_scheme: u8,
-) -> *const c_void {
-    let (_, data) = lent(cell);
-    data.vector().render_at_scale(FfiVectorImageKey {
-        css_width: CssPixels::from_raw(css_width),
-        css_height: CssPixels::from_raw(css_height),
-        raster_scale,
-        color_scheme,
-    })
 }
 
 /// Tells an SVG image that its document asked for a frame, so that what it rendered is out of date.

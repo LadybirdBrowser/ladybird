@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::color_resolution::{ColorResolutionInput, EMPTY_INPUT, Rgba};
+use crate::css::color_resolution::{ColorResolutionInput, Rgba};
 use crate::css::computed_value_types::{InheritedTextValues, InheritedUIValues};
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::style_value::StyleValueData;
@@ -30,29 +30,4 @@ pub(crate) fn for_style_groups<'a>(
 
 pub(crate) fn for_style(style: ComputedValuesView<'_>) -> ColorResolutionInput<'_> {
     for_style_groups(Some(style.inherited_ui()), Some(style.inherited_text()))
-}
-
-/// # Safety
-/// `style` must be null or point at an `FfiColorResolutionStyle` whose group payloads are live for `'a`.
-pub(crate) unsafe fn for_ffi_style<'a>(style: *const FfiColorResolutionStyle) -> ColorResolutionInput<'a> {
-    // SAFETY: Guaranteed by the caller.
-    let Some(style) = (unsafe { style.as_ref() }) else {
-        return EMPTY_INPUT;
-    };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        for_style_groups(
-            style.inherited_ui_values.cast::<InheritedUIValues>().as_ref(),
-            style.inherited_text_values.cast::<InheritedTextValues>().as_ref(),
-        )
-    }
-}
-
-/// The computed style a color resolves against, as the host names it: the element's or layout node's
-/// InheritedUIValues and InheritedTextValues group payloads, either of which may be null.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FfiColorResolutionStyle {
-    pub inherited_ui_values: *const core::ffi::c_void,
-    pub inherited_text_values: *const core::ffi::c_void,
 }

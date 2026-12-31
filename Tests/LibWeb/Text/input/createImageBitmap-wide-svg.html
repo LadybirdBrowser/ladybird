@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    // The frame of an SVG image can be larger than a snapshot of an element, which is at most 8192 pixels on a side.
+    promiseTest(async () => {
+        const image = new Image();
+        image.src = `data:image/svg+xml,${encodeURIComponent(`
+            <svg xmlns="http://www.w3.org/2000/svg" width="9000" height="2">
+                <rect width="9000" height="2" fill="rgb(1, 2, 3)"/>
+                <rect x="8990" width="10" height="2" fill="rgb(4, 5, 6)"/>
+            </svg>`)}`;
+        await image.decode();
+        const bitmap = await createImageBitmap(image);
+        println(`${bitmap.width}x${bitmap.height}`);
+
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d");
+        context.drawImage(bitmap, -8980, 0);
+        println(context.getImageData(5, 1, 1, 1).data.join(" "));
+        println(context.getImageData(15, 1, 1, 1).data.join(" "));
+    });
+</script>
