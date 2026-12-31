@@ -505,7 +505,6 @@ public:
     // the processes that host child navigables whose documents are in another process.
     void report_container_state_of_child_navigables();
 
-    Utf16String dump_dom_tree_as_json() const;
 
     bool is_fully_active() const;
     bool is_active() const;

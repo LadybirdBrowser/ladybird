@@ -11,7 +11,6 @@
 #include <AK/AnyOf.h>
 #include <AK/BuiltinWrappers.h>
 #include <AK/HashTable.h>
-#include <AK/JsonObjectSerializer.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Utf16StringBuilder.h>
 #include <AK/Vector.h>
@@ -568,120 +567,6 @@ GC::Ptr<Document> Node::owner_document() const
 // in the DOM inspector. This hides two things:
 // - Non-rendered whitespace
 // - Rendered whitespace between block-level elements
-bool Node::is_uninteresting_whitespace_node() const
-{
-    Layout::ForcedReadScope read { document() };
-    if (!is<Text>(*this))
-        return false;
-    if (!data_of(static_cast<Text const&>(*this)).is_ascii_whitespace())
-        return false;
-    if (!layout_node(read))
-        return true;
-    if (auto parent = layout_node(read)->parent(); parent && parent->is_anonymous())
-        return true;
-    return false;
-}
-
-IterationDecision Node::serialize_child_as_json(JsonArraySerializer<Utf16StringBuilder>& children_array, Node const& child) const
-{
-    // In a document whose layout is stale, no box says if whitespace renders, so it's left out, as the whitespace of a
-    // text node without a box is.
-    auto is_uninteresting_whitespace = !child.document().layout_is_up_to_date()
-        ? is<Text>(child) && data_of(static_cast<Text const&>(child)).is_ascii_whitespace()
-        : child.is_uninteresting_whitespace_node();
-    if (is_uninteresting_whitespace)
-        return IterationDecision::Continue;
-    JsonObjectSerializer<Utf16StringBuilder> child_object = MUST(children_array.add_object());
-    child.serialize_tree_as_json(child_object);
-    MUST(child_object.finish());
-    return IterationDecision::Continue;
-}
-
-void Node::serialize_tree_as_json(JsonObjectSerializer<Utf16StringBuilder>& object) const
-{
-    Layout::ForcedReadScope read { document() };
-    // A document whose layout is stale, as that of a display: none iframe is (no rendering update lays it out), is
-    // serialized without what its boxes say: They aren't the boxes its nodes would get.
-    // NB: Whether layout is known to be stale isn't enough here: Writes the host has yet to apply leave it unknown, and
-    //     the read of a layout node applies them, after which it can be known.
-    auto const* box = document().layout_is_up_to_date() ? this->layout_node(read) : nullptr;
-    auto const name = node_name();
-    MUST(object.add("name"sv, name.utf16_view()));
-    MUST(object.add("id"sv, unique_id().value()));
-    bool serialized_content_document = false;
-    if (is_document()) {
-        MUST(object.add("type"sv, "document"));
-    } else if (is_element()) {
-        MUST(object.add("type"sv, "element"));
-
-        auto const* element = static_cast<DOM::Element const*>(this);
-        if (element->namespace_uri().has_value()) {
-            MUST(object.add("namespace"sv, element->namespace_uri()->view()));
-        }
-
-        if (element->has_attributes()) {
-            auto attributes = MUST(object.add_object("attributes"sv));
-            element->for_each_attribute([&attributes](Utf16FlyString const& name, Utf16View value) {
-                MUST(attributes.add(name.view(), value));
-            });
-            MUST(attributes.finish());
-        }
-
-        // DevTools shows the document of a nested navigable in this process whatever its origin, as the only child of its
-        // container: The container's own child nodes are fallback content that isn't rendered.
-        if (element->is_navigable_container()) {
-            auto const* container = static_cast<HTML::NavigableContainer const*>(element);
-            if (auto const* content_document = HTML::content_document_without_origin_check(*container)) {
-                auto children = MUST(object.add_array("children"sv));
-                JsonObjectSerializer<Utf16StringBuilder> content_document_object = MUST(children.add_object());
-                content_document->serialize_tree_as_json(content_document_object);
-                MUST(content_document_object.finish());
-                MUST(children.finish());
-                serialized_content_document = true;
-            }
-        }
-
-        if (box && Painting::has_committed_box(*box)) {
-            MUST(object.add("display"sv, Utf16String::adopt_raw(CSS::ComputedValuesFFI::rust_display_to_string(as<Layout::NodeWithStyle>(*box).style_group<CSS::ComputedValues::BoxValues>().display))));
-            if (Painting::could_be_scrolled_by_wheel_event(*box)) {
-                MUST(object.add("scrollable"sv, true));
-            }
-            if (!Painting::is_visible(*box)) {
-                MUST(object.add("invisible"sv, true));
-            }
-            if (Painting::has_stacking_context(*box)) {
-                MUST(object.add("stackingContext"sv, true));
-            }
-        }
-    } else if (is_text()) {
-        MUST(object.add("type"sv, "text"));
-
-        auto text_node = static_cast<DOM::Text const*>(this);
-        MUST(object.add("text"sv, data_of(*text_node).utf16_view()));
-    } else if (is_comment()) {
-        MUST(object.add("type"sv, "comment"sv));
-        MUST(object.add("data"sv, data_of(static_cast<CharacterData const&>(*this)).utf16_view()));
-    } else if (is_shadow_root()) {
-        MUST(object.add("type"sv, "shadow-root"));
-        MUST(object.add("mode"sv, m_core.flags & RustFFI::NODE_IS_CLOSED_SHADOW_ROOT ? "closed"sv : "open"sv));
-    }
-
-    MUST((object.add("visible"sv, box != nullptr)));
-
-    if (auto const* element = as_if<Element>(this)) {
-        if (!serialized_content_document)
-            element->serialize_children_as_json(read, object);
-    } else if (has_child_nodes()) {
-        auto children = MUST(object.add_array("children"sv));
-        auto add_child = [this, &children](Node const& child) {
-            return serialize_child_as_json(children, child);
-        };
-
-        for_each_child(add_child);
-        MUST(children.finish());
-    }
-}
-
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-n-script
 bool Node::is_scripting_enabled() const
 {

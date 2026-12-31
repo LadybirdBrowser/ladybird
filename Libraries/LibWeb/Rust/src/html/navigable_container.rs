@@ -706,7 +706,7 @@ pub(crate) fn url_matches_about_srcdoc<Serialization: AsRef<str>, BlobUrlEntrySl
 }
 
 /// The active document of the content navigable of `container`, where it has one and this process hosts it.
-pub(super) fn active_document_of_content_navigable(container: NodeRef) -> Option<NodeRef> {
+pub(crate) fn active_document_of_content_navigable(container: NodeRef) -> Option<NodeRef> {
     content_navigable(container)?.as_local()?.active_document()
 }
 

@@ -88,8 +88,7 @@ pub struct FfiPhysicalResizeAxes {
     pub vertical: bool,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_row_has_stacking_context(host: &DocumentHost, slot: NodeSlotId) -> bool {
+pub(crate) fn render_state_row_has_stacking_context(host: &DocumentHost, slot: NodeSlotId) -> bool {
     host.read_rows(node_read(), false, |rows| {
         rows.paintable_row_is_populated(slot) && rows.paintable_data(slot).establishes_stacking_context()
     })

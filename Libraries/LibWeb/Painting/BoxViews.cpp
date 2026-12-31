@@ -75,23 +75,6 @@ Optional<CSSPixelRect> scrollable_overflow_rect(Layout::Node const& node)
     return overflow.value.rect;
 }
 
-static bool layout_node_is_visible(Layout::NodeWithStyle const& layout_node)
-{
-    return layout_node.visibility() == CSS::Visibility::Visible && layout_node.opacity() != 0;
-}
-
-bool is_visible(Layout::Node const& node)
-{
-    if (!has_committed_box(node))
-        return false;
-    return layout_node_is_visible(as<Layout::NodeWithStyle>(node));
-}
-
-bool has_stacking_context(Layout::Node const& node)
-{
-    return Layout::RustFFI::render_state_row_has_stacking_context(node.document_host(), committed_row_slot(node));
-}
-
 bool is_navigable_container_viewport_paintable(Layout::Node const& node)
 {
     return has_committed_box(node) && node.kind() == Layout::RustFFI::NodeKind::NavigableContainerViewport;

@@ -6316,11 +6316,6 @@ impl ContentValues {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_display_to_string(display: FfiDisplay) -> usize {
-    crate::css::serialize::display_to_string(display).into_raw()
-}
-
 /// https://drafts.csswg.org/css-fonts/#first-available-font
 /// The first available font as the document sees the cascade now. Asking for it loads no face.
 #[unsafe(no_mangle)]

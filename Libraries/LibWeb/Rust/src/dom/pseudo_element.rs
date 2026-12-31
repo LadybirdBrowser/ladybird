@@ -238,12 +238,6 @@ pub(crate) fn synthetic_pseudo_elements(element: NodeRef) -> impl Iterator<Item 
     })
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_synthetic_pseudo_elements(element: EntryNode<'_>) -> u32 {
-    let (_, element) = element.enter();
-    synthetic_pseudo_element_bits(element)
-}
-
 /// The style of the synthetic pseudo-element `pseudo_element` of `element`, which it is given if it has none yet.
 pub(super) fn ensure_synthetic_pseudo_element<'a>(
     main_thread: &mut MainThread<'_>,

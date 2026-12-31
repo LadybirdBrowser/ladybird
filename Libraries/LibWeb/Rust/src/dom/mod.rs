@@ -21,6 +21,7 @@ pub mod clone;
 pub mod collection;
 pub mod content_blocker;
 pub mod cssom_view;
+mod devtools_tree;
 pub mod direct_getters;
 pub mod dispatch;
 pub mod document;

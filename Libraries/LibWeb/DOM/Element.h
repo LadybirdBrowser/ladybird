@@ -161,13 +161,6 @@ public:
     // The element that an element-reference pseudo-element of this element stands for.
     GC::Ptr<Element> referenced_element(CSS::PseudoElement) const;
 
-    template<typename Callback>
-    void for_each_synthetic_pseudo_element(Callback const& callback) const
-    {
-        for (auto pseudo_elements = synthetic_pseudo_elements(); pseudo_elements != 0; pseudo_elements &= pseudo_elements - 1)
-            callback(static_cast<CSS::PseudoElement>(count_trailing_zeroes(pseudo_elements)));
-    }
-
     // NB: Empty if the steps threw.
     Optional<Utf16String> inner_html() const;
     // NB: False if the steps threw.
@@ -198,10 +191,6 @@ public:
 
     Layout::NodeWithStyle* pseudo_element_layout_node(Layout::BegunRead const& read, CSS::PseudoElement) const;
     Layout::NodeWithStyle* pseudo_element_unsafe_layout_node(Layout::BegunRead const& read, CSS::PseudoElement) const;
-
-    bool has_synthetic_pseudo_elements(Layout::BegunRead const& read) const;
-
-    void serialize_children_as_json(Layout::BegunRead const& read, JsonObjectSerializer<Utf16StringBuilder>&) const;
 
     static bool rust_stays_at_scroll_origin(Node*);
 
@@ -275,8 +264,6 @@ private:
         RustFFI::ElementCore m_element_core;
     };
 
-    // The synthetic pseudo-elements of the element, as a bit for each type.
-    u32 synthetic_pseudo_elements() const;
     // The style of a pseudo-element, or null if the element has no such pseudo-element.
     CSS::InstalledStyle* pseudo_element_style(CSS::PseudoElement) const;
 

@@ -7,7 +7,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/JsonObjectSerializer.h>
 #include <AK/JsonValue.h>
 #include <AK/Math.h>
 #include <AK/Utf16FlyString.h>
@@ -33,6 +32,7 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/ShadowRoot.h>
+#include <LibWeb/Dump.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Geolocation/GeolocationPositionResult.h>
@@ -126,52 +126,6 @@ static Optional<Web::Geolocation::GeolocationPositionResult> geolocation_result_
             .speed = position.speed.value_or(0),
         },
     };
-}
-
-// Whether the rendering update lays `document` out: It lays out every document but one whose navigable container, or
-// one of whose containers' further up, isn't rendered (a display: none iframe, e.g.).
-static bool rendering_lays_out(Web::DOM::Document const& document)
-{
-    auto navigable = document.navigable();
-    if (!navigable)
-        return false;
-    auto container = navigable->container();
-    if (!container)
-        return true;
-    return container->has_layout_box() && rendering_lays_out(container->document());
-}
-
-// Serializing a mutation's target reads the layout of each document it reaches: the target's own, and the document of
-// every navigable container in the target's shadow-including subtree, nested ones included. A document no rendering
-// update lays out is never waited for, which would hold back every mutation behind it; the serializer leaves out its
-// layout instead.
-static bool layout_read_by_serialization_is_up_to_date(Web::DOM::Node const& target)
-{
-    if (rendering_lays_out(target.document()) && !target.document().layout_is_up_to_date())
-        return false;
-    bool up_to_date = true;
-    const_cast<Web::DOM::Node&>(target).for_each_shadow_including_inclusive_descendant([&](Web::DOM::Node& node) {
-        auto* element = as_if<Web::DOM::Element>(node);
-        if (!element || !element->is_navigable_container())
-            return Web::TraversalDecision::Continue;
-        auto const* content_document = Web::HTML::content_document_without_origin_check(static_cast<Web::HTML::NavigableContainer const&>(*element));
-        if (content_document && !layout_read_by_serialization_is_up_to_date(*content_document)) {
-            up_to_date = false;
-            return Web::TraversalDecision::Break;
-        }
-        return Web::TraversalDecision::Continue;
-    });
-    return up_to_date;
-}
-
-static String serialize_dom_mutation_target(Web::DOM::Node const& target)
-{
-    Utf16StringBuilder builder;
-    auto serializer = MUST(JsonObjectSerializer<>::try_create(builder));
-    target.serialize_tree_as_json(serializer);
-    MUST(serializer.finish());
-    auto json = builder.to_string();
-    return MUST(json.utf16_view().to_utf8());
 }
 
 bool PageClient::is_headless() const
@@ -2797,7 +2751,7 @@ void PageClient::close_worker_agent(Web::HTML::WorkerAgentId agent_id, Web::HTML
 void PageClient::page_did_mutate_dom(Web::DOM::Node const& target, WebView::Mutation::Type mutation)
 {
     WebView::Mutation mutation_message { target.unique_id(), {}, move(mutation) };
-    if (m_pending_dom_mutations.is_empty() && layout_read_by_serialization_is_up_to_date(target)) {
+    if (m_pending_dom_mutations.is_empty() && Web::dom_tree_layout_is_up_to_date(target)) {
         send_dom_mutation(target, move(mutation_message));
         return;
     }
@@ -2813,7 +2767,7 @@ void PageClient::flush_pending_dom_mutations()
     }
 
     while (!m_pending_dom_mutations.is_empty()) {
-        if (!layout_read_by_serialization_is_up_to_date(*m_pending_dom_mutations.head().target))
+        if (!Web::dom_tree_layout_is_up_to_date(*m_pending_dom_mutations.head().target))
             break;
 
         auto pending_mutation = m_pending_dom_mutations.dequeue();
@@ -2828,7 +2782,7 @@ void PageClient::clear_pending_dom_mutations()
 
 void PageClient::send_dom_mutation(Web::DOM::Node const& target, WebView::Mutation mutation)
 {
-    mutation.serialized_target = serialize_dom_mutation_target(target);
+    mutation.serialized_target = Web::serialize_dom_tree(target).to_utf8();
     client().async_did_mutate_dom(m_id, move(mutation));
 
     schedule_accessibility_tree_update();

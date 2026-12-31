@@ -60,12 +60,6 @@ WheelScrollableAxes wheel_scrollable_axes(Layout::Node const& node)
     return { axes.horizontal, axes.vertical };
 }
 
-bool could_be_scrolled_by_wheel_event(Layout::Node const& node)
-{
-    auto axes = wheel_scrollable_axes(node);
-    return axes.horizontal || axes.vertical;
-}
-
 ScrollHandled set_scroll_offset(Layout::Node& node, CSSPixelPoint offset, CompositorScrollRequest compositor_scroll_request)
 {
     if (!has_committed_box(node))

@@ -45,7 +45,6 @@ struct WheelScrollableAxes {
 };
 
 WheelScrollableAxes wheel_scrollable_axes(Layout::Node const&);
-bool could_be_scrolled_by_wheel_event(Layout::Node const&);
 WEB_API Optional<Web::AsyncScrollNodeStableID> async_scroll_node_stable_id(Layout::Node const&);
 ScrollHandled set_scroll_offset(Layout::Node&, CSSPixelPoint, CompositorScrollRequest);
 WEB_API Layout::Node* first_wheel_scrollable_box_in_containing_block_chain(Layout::Node const&);
