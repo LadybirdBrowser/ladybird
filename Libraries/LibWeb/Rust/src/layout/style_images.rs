@@ -192,8 +192,8 @@ impl StyleImages {
 
 /// A client set of the CSS image resources of a document.
 pub(super) struct ImageClientSet {
-    /// The document whose resources hold the set. They only go when the document is collected, which collects the
-    /// client sets that are left along with them.
+    /// The document whose resources hold the set. They only go when the document is collected, and drop the client sets
+    /// that are left as they are finalized.
     document: WeakNode,
     id: u64,
 }

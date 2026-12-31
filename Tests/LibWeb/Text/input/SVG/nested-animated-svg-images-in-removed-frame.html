@@ -1,0 +1,52 @@
+<!doctype html>
+<script src="../include.js"></script>
+<body>
+    <script>
+        promiseTest(async () => {
+            const animated = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">
+            <style>@keyframes fade { from { opacity: 0; } } rect { animation: fade 1s infinite; }</style>
+            <rect width="20" height="20" fill="green"/></svg>`;
+            const showing = markup => `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <foreignObject width="100" height="100">
+            <div xmlns="http://www.w3.org/1999/xhtml" style="height: 50px; background-image: url('data:image/svg+xml;base64,${btoa(markup)}')"></div>
+            <div xmlns="http://www.w3.org/1999/xhtml" style="content: url('data:image/svg+xml;base64,${btoa(markup)}')"></div>
+            </foreignObject></svg>`;
+            const outer = showing(showing(animated));
+
+            async function showImages() {
+                const frame = document.createElement("iframe");
+                document.body.appendChild(frame);
+                const images = Array.from({ length: 8 }, (_, index) => {
+                    const image = frame.contentDocument.createElement("img");
+                    image.src = `data:image/svg+xml;base64,${btoa(outer)}#${index}`;
+                    frame.contentDocument.body.appendChild(image);
+                    return image;
+                });
+                await Promise.all(images.map(image => image.decode()));
+                await animationFrame();
+                await animationFrame();
+                frame.remove();
+                return images;
+            }
+
+            async function showAndCollect() {
+                const images = await showImages();
+                for (let i = 0; i < 2; ++i) {
+                    internals.gc();
+                    await timeout(50);
+                }
+                await new Promise(resolve =>
+                    requestAnimationFrame(() => {
+                        images.length = 0;
+                        internals.gc();
+                        resolve();
+                    })
+                );
+                await timeout(0);
+            }
+
+            for (let i = 0; i < 3; ++i) await showAndCollect();
+            println("PASS");
+        });
+    </script>
+</body>
