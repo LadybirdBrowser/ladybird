@@ -4576,15 +4576,50 @@ TEST_CASE(extension_side_panel_header_in_a_private_window_has_the_icon_for_its_o
     auto& panel = window.open_extension_side_panel({}, "example"_string);
     auto* icon = panel.findChild<QLabel*>()->parentWidget()->findChild<QToolButton*>();
 
-    for (auto surface : { Qt::white, Qt::black, Qt::white }) {
+    // A private window's chrome is dark, whatever the palette of the window is.
+    for (auto surface : { Qt::white, Qt::black }) {
         auto palette = window.palette();
         palette.setColor(QPalette::Window, surface);
         window.setPalette(palette);
-        EXPECT(icon->parentWidget()->palette().color(QPalette::Window) == QColor(surface));
-        EXPECT(icon->icon().pixmap(QSize { 1, 1 }, 1.0).toImage().pixelColor(0, 0) == QColor(surface == Qt::white ? Qt::red : Qt::blue));
+        EXPECT(icon->parentWidget()->palette().color(QPalette::Window) == Theme::chrome(window).toolbar);
+        EXPECT(icon->icon().pixmap(QSize { 1, 1 }, 1.0).toImage().pixelColor(0, 0) == QColor(Qt::blue));
     }
     window.close_extension_side_panel(panel);
     set_extension_actions({}, false);
+}
+
+// The offscreen platform keeps Qt's light palette whatever color scheme is asked for, as some platform themes do.
+TEST_CASE(extension_surfaces_follow_the_interface_theme_even_where_qt_keeps_a_light_palette)
+{
+    auto& appearance = SystemAppearance::the();
+    ScopeGuard restore_theme = [&] { appearance.apply_interface_theme(WebView::ThemePreference::System); };
+
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto cleanup = delete_after_test(window);
+    auto& panel = window.open_extension_side_panel({}, "example"_string);
+    auto* title = panel.findChild<QLabel*>();
+    auto extension_window = open_extension_window();
+    VERIFY(extension_window);
+
+    auto color = [](QWidget const& widget, QPalette::ColorRole role) { return widget.palette().color(role); };
+    for (auto theme : { WebView::ThemePreference::Light, WebView::ThemePreference::Dark, WebView::ThemePreference::Light }) {
+        appearance.apply_interface_theme(theme);
+        auto dark = theme == WebView::ThemePreference::Dark;
+
+        EXPECT_EQ(color(*title->parentWidget(), QPalette::Window), Theme::chrome(window).toolbar);
+        EXPECT_EQ(color(*title, QPalette::WindowText).lightness() > 128, dark);
+
+        for (auto* label : extension_window->findChildren<QLabel*>(Qt::FindDirectChildrenOnly)) {
+            EXPECT_EQ(color(*label, QPalette::Window).lightness() < 128, dark);
+            EXPECT_EQ(color(*label, QPalette::WindowText).lightness() > 128, dark);
+        }
+        // The palette of the view reaches the page.
+        EXPECT_EQ(color(extension_window->view(), QPalette::Window), QApplication::palette().color(QPalette::Window));
+    }
+
+    window.close_extension_side_panel(panel);
+    extension_window->close();
+    EXPECT(QTest::qWaitFor([&] { return !extension_window; }));
 }
 
 TEST_CASE(extension_side_panel_header_uses_the_selected_tabs_sidebar_action)

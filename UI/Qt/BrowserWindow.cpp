@@ -2947,7 +2947,7 @@ void BrowserWindow::update_extension_side_panel_header()
         return;
     auto tab_id = m_current_tab ? Optional<u64> { m_current_tab->view().view_id() } : Optional<u64> {};
     auto const& state = extension_action_state(*sidebar, tab_id);
-    panel->set_header(qstring_from_ak_string(state.title), icon_of_extension_action(state, panel->palette().color(QPalette::Window)));
+    panel->set_header(qstring_from_ak_string(state.title), icon_of_extension_action(state, Theme::chrome(*this).toolbar));
 }
 
 void BrowserWindow::close_extension_side_panel(ExtensionSidePanel& panel)

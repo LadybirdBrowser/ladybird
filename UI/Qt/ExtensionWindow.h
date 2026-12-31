@@ -58,6 +58,7 @@ private:
 
     void connect_view();
     virtual void title_preface_changed() override;
+    void update_bar_palettes();
     void update_title();
     void update_in_use_label();
     void report_to_hub();
