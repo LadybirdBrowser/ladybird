@@ -14,7 +14,6 @@
 #include <AK/CharacterTypes.h>
 #include <AK/Debug.h>
 #include <AK/InsertionSort.h>
-#include <AK/JsonObjectSerializer.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Random.h>
 #include <AK/ScopeGuard.h>
@@ -1251,27 +1250,6 @@ void Document::receive_set_cookie_string(Utf16View set_cookie_string)
 bool Document::is_cookie_averse() const
 {
     return RustFFI::rust_dom_document_is_cookie_averse(this);
-}
-
-Utf16String Document::dump_dom_tree_as_json() const
-{
-    auto& document = const_cast<Document&>(*this);
-    document.update_layout(UpdateLayoutReason::InspectDOMTree);
-
-    // The tree takes in the document of each nested navigable in this process (see Node::serialize_tree_as_json()) and
-    // reads its layout too, so bring each of those up to date as well, every parent before its children.
-    for (auto& navigable : document.descendant_navigables()) {
-        auto* local_navigable = as_if<HTML::LocalNavigable>(navigable.ptr());
-        if (auto nested_document = local_navigable ? local_navigable->active_document() : GC::Ptr<Document> {})
-            nested_document->update_layout(UpdateLayoutReason::InspectDOMTree);
-    }
-
-    Utf16StringBuilder builder;
-    auto json = MUST(JsonObjectSerializer<>::try_create(builder));
-    serialize_tree_as_json(json);
-
-    MUST(json.finish());
-    return builder.to_string();
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active

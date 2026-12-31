@@ -12,7 +12,6 @@
 #include <AK/Debug.h>
 #include <AK/HashMap.h>
 #include <AK/IterationDecision.h>
-#include <AK/JsonObjectSerializer.h>
 #include <AK/NumericLimits.h>
 #include <AK/QuickSort.h>
 #include <AK/SaturatingMath.h>
@@ -409,66 +408,6 @@ Layout::NodeWithStyle* Element::pseudo_element_unsafe_layout_node(Layout::BegunR
     return nullptr;
 }
 
-bool Element::has_synthetic_pseudo_elements(Layout::BegunRead const& read) const
-{
-    bool has_any_synthetic_pseudo_elements = false;
-    for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element) {
-        has_any_synthetic_pseudo_elements |= pseudo_element_layout_node(read, pseudo_element) != nullptr;
-    });
-    return has_any_synthetic_pseudo_elements;
-}
-
-void Element::serialize_children_as_json(Layout::BegunRead const& read, JsonObjectSerializer<Utf16StringBuilder>& element_object) const
-{
-    // Pseudo-elements are known only by their boxes, which a document whose layout is stale doesn't have.
-    bool has_pseudo_elements = document().layout_is_up_to_date() && this->has_synthetic_pseudo_elements(read);
-    if (!is_shadow_host() && !has_child_nodes() && !has_pseudo_elements)
-        return;
-
-    auto children = MUST(element_object.add_array("children"sv));
-
-    auto serialize_pseudo_element = [&](CSS::PseudoElement pseudo_element_type) {
-        // FIXME: Find a way to make these still inspectable? (eg, `::before { display: none }`)
-        if (!pseudo_element_layout_node(read, pseudo_element_type))
-            return;
-        auto object = MUST(children.add_object());
-        auto pseudo_element_name = Utf16String::formatted("::{}", CSS::pseudo_element_name(pseudo_element_type));
-        MUST(object.add("name"sv, pseudo_element_name.utf16_view()));
-        MUST(object.add("type"sv, "pseudo-element"));
-        MUST(object.add("parent-id"sv, unique_id().value()));
-        MUST(object.add("pseudo-element"sv, to_underlying(pseudo_element_type)));
-        MUST(object.finish());
-    };
-
-    if (has_pseudo_elements) {
-        serialize_pseudo_element(CSS::PseudoElement::Backdrop);
-        serialize_pseudo_element(CSS::PseudoElement::Marker);
-        serialize_pseudo_element(CSS::PseudoElement::Before);
-    }
-
-    if (is_shadow_host())
-        serialize_child_as_json(children, *shadow_root());
-
-    auto add_child = [this, &children](Node const& child) {
-        return serialize_child_as_json(children, child);
-    };
-    for_each_child(add_child);
-
-    if (has_pseudo_elements) {
-        serialize_pseudo_element(CSS::PseudoElement::After);
-
-        // Any other pseudo-elements, as a catch-all.
-        for_each_synthetic_pseudo_element([&](CSS::PseudoElement type) {
-            if (first_is_one_of(type, CSS::PseudoElement::After, CSS::PseudoElement::Backdrop, CSS::PseudoElement::Before, CSS::PseudoElement::Marker))
-                return;
-
-            serialize_pseudo_element(type);
-        });
-    }
-
-    MUST(children.finish());
-}
-
 bool Element::rust_stays_at_scroll_origin(Node* node)
 {
     auto& element = as<Element>(*node);
@@ -590,11 +529,6 @@ Optional<CSS::PseudoElement> Element::associated_shadow_host_pseudo_element() co
     if (pseudo_element_plus_one == 0)
         return {};
     return static_cast<CSS::PseudoElement>(pseudo_element_plus_one - 1);
-}
-
-u32 Element::synthetic_pseudo_elements() const
-{
-    return rare_data() ? RustFFI::rust_dom_element_synthetic_pseudo_elements(this) : 0;
 }
 
 CSS::InstalledStyle* Element::pseudo_element_style(CSS::PseudoElement type) const

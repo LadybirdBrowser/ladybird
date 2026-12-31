@@ -294,10 +294,6 @@ public:
     bool is_scripting_enabled() const;
     bool is_scripting_disabled() const;
 
-    // Used for dumping the DOM Tree
-    void serialize_tree_as_json(JsonObjectSerializer<Utf16StringBuilder>&) const;
-    IterationDecision serialize_child_as_json(JsonArraySerializer<Utf16StringBuilder>& children_array, Node const& child) const;
-
     bool is_shadow_including_inclusive_descendant_of(Node const&) const;
     bool is_shadow_including_inclusive_ancestor_of(Node const&) const;
 
@@ -306,8 +302,6 @@ public:
 
     // NB: Empty if the steps threw.
     Optional<Utf16String> serialize_fragment(HTML::RequireWellFormed, FragmentSerializationMode = FragmentSerializationMode::Inner) const;
-
-    bool is_uninteresting_whitespace_node() const;
 
     Utf16String debug_description() const;
 

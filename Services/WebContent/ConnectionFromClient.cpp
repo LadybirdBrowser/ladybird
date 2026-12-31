@@ -1640,7 +1640,7 @@ void ConnectionFromClient::inspect_dom_tree(Web::PageId page_id, IPC::Reply<Stri
 {
     if (auto page = this->page(page_id); page.has_value()) {
         if (auto doc = page->page().local_top_level_document())
-            reply(doc->dump_dom_tree_as_json().to_utf8());
+            reply(Web::inspect_dom_tree(*doc).to_utf8());
     }
 }
 

@@ -232,7 +232,7 @@ fn code_point_offset_of(text: &[u16], offset: usize) -> usize {
 }
 
 /// Whether `text` is ASCII whitespace as AK has it, which includes U+000B, or empty.
-fn is_ascii_whitespace(units: Utf16StringUnits<'_>) -> bool {
+pub(crate) fn is_ascii_whitespace(units: Utf16StringUnits<'_>) -> bool {
     (0..units.len()).all(|index| matches!(units.code_unit_at(index), 0x09..=0x0D | 0x20))
 }
 
@@ -287,7 +287,7 @@ fn parent_element(node: NodeRef) -> Option<NodeRef> {
     node.parent().filter(|parent| parent.is_element())
 }
 
-fn is_text(node: NodeRef) -> bool {
+pub(crate) fn is_text(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::Text)
 }
 

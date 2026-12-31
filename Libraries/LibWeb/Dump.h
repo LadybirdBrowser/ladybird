@@ -28,4 +28,11 @@ WEB_API void dump_computed_styles(DOM::Document const&);
 // one without what is asked.
 WEB_API JsonValue inspect_element(DOM::Element const&, Optional<CSS::PseudoElement>, WebView::DOMNodeProperties::Type, bool include_inherited_rules, bool include_user_agent_rules);
 
+// The node and everything below it as JSON, for DevTools.
+WEB_API Utf16String serialize_dom_tree(DOM::Node const&);
+// Whether the layout that serialize_dom_tree() reads is up to date, where a rendering update brings it up to date.
+WEB_API bool dom_tree_layout_is_up_to_date(DOM::Node const&);
+// The document as serialize_dom_tree() has it, with the layout that reads brought up to date.
+WEB_API Utf16String inspect_dom_tree(DOM::Document const&);
+
 }
