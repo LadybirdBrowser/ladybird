@@ -44,6 +44,7 @@ struct WEBVIEW_API IsolationKey {
 
     // Whether it gives a process access that a site must not get.
     bool is_privileged() const;
+    bool may_read_local_files() const;
 
     bool operator==(IsolationKey const&) const = default;
 

@@ -82,9 +82,14 @@ bool IsolationKey::allows_hosting(Optional<IsolationKey> const& key_of_process, 
 
 bool IsolationKey::is_privileged() const
 {
-    if (auto const* sandboxed = owner.get_pointer<SandboxedOrigin>(); sandboxed && sandboxed->origin.is_file_origin())
-        return true;
-    return owner.has<LocalFiles>() || is_for_a_web_ui_or_extension(*this);
+    return may_read_local_files() || is_for_a_web_ui_or_extension(*this);
+}
+
+bool IsolationKey::may_read_local_files() const
+{
+    if (auto const* sandboxed = owner.get_pointer<SandboxedOrigin>())
+        return sandboxed->origin.is_file_origin();
+    return owner.has<LocalFiles>();
 }
 
 }

@@ -227,6 +227,27 @@ TEST_CASE(traversing_back_through_about_blank_after_a_browsing_context_group_swi
     EXPECT(Test::spin_until([&] { return !view.is_loading() && traversable.active_document().creation_url() == first; }));
 }
 
+TEST_CASE(a_data_page_of_a_local_file_keeps_file_access_across_a_browsing_context_group_switch)
+{
+    Fixture fixture;
+    auto& view = *fixture.view;
+    Test::PageServer page { [](StringView) -> Test::PageResponse {
+        return { .headers = "Cross-Origin-Opener-Policy: same-origin\r\n"sv, .body = "<!DOCTYPE html>"sv };
+    } };
+    load(view, create_local_file(fixture, "page.html"sv));
+    auto data_url = URL::Parser::basic_parse("data:text/html,child"sv).release_value();
+    auto first_process = navigate_from_page(view, data_url);
+    EXPECT(view.page().client().may_read_local_files());
+
+    load(view, page.url("localhost"sv, "/"sv));
+    EXPECT(!view.page().client().may_read_local_files());
+
+    view.traverse_the_history_by_delta(-1);
+    EXPECT_NE(process_displaying(view, data_url), first_process);
+    EXPECT(view.page().client().isolation_key() == WebView::IsolationKey { WebView::IsolationKey::LocalFiles {} });
+    EXPECT(view.page().client().may_read_local_files());
+}
+
 TEST_CASE(a_data_url_keeps_its_opaque_creators_key_across_history_traversal_and_reload)
 {
     Fixture fixture;
