@@ -1724,7 +1724,9 @@ void Page::unregister_canvas_element(UniqueNodeID canvas_id)
 template<typename Callback>
 void Page::for_each_canvas_element(Callback&& callback)
 {
-    for (auto canvas_id : m_canvas_elements) {
+    // The callback can allocate, and a garbage collection unregisters the canvases that it destroys.
+    auto canvas_ids = m_canvas_elements;
+    for (auto canvas_id : canvas_ids) {
         if (auto* node = DOM::Node::from_unique_id(canvas_id))
             callback(as<HTML::HTMLCanvasElement>(*node));
     }

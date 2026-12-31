@@ -175,6 +175,12 @@ impl Transport for RemoteContext {
         self.canvas_id.get().map(|canvas_id| canvas_id.0)
     }
 
+    fn lose_context(&self) {
+        if let Some(canvas_id) = self.canvas_id.get() {
+            lose_context_of_canvas(canvas_id.0);
+        }
+    }
+
     fn destroy_context(&self) {
         if let Some(canvas_id) = self.canvas_id.take() {
             self.connection.post(DestroyWebglContext { canvas_id });
@@ -213,15 +219,6 @@ impl Transport for RemoteContext {
             return false;
         };
         self.connection.request(WebglDrainCommandBuffer { canvas_id }).is_some()
-    }
-
-    fn send_commands(&self, commands: &[u8], frames: &[Frame]) {
-        let Some(buffer) = SharedBuffer::create(commands.len()) else {
-            return;
-        };
-        // SAFETY: The buffer has room for the commands, and nothing else writes it yet.
-        unsafe { core::ptr::copy_nonoverlapping(commands.as_ptr(), buffer.as_ptr(), commands.len()) };
-        self.send_commands_written_to(&buffer, commands.len(), frames);
     }
 
     fn send_commands_written_to(&self, memory: &SharedBuffer, size_in_bytes: usize, frames: &[Frame]) {
