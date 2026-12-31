@@ -52,7 +52,7 @@ use crate::html::input_attributes::TYPE_KEYWORDS;
 use crate::html::input_interaction;
 use crate::html::input_interaction::UserInputValue;
 use crate::html::input_shadow_tree;
-use crate::html::microsyntaxes::parse_floating_point_number;
+use crate::html::microsyntaxes::parse_typed_number;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
@@ -425,12 +425,9 @@ pub(crate) fn set_relevant_value(main_thread: &mut MainThread<'_>, input: NodeRe
     let old_value = core.replace_value(ak::Utf16String::default());
     let type_state = type_state(input);
     let new_value = if type_state == INPUT_TYPE_STATE_NUMBER {
-        match parse_floating_point_number(&value.to_utf16()) {
-            Some(parsed) if parsed.is_finite() => {
-                ak::Utf16String::from_ascii(input::convert_number_to_string(type_state, parsed).as_bytes())
-            }
-            _ => ak::Utf16String::default(),
-        }
+        parse_typed_number(&value.to_utf16()).map_or_else(ak::Utf16String::default, |number| {
+            ak::Utf16String::from_ascii(input::convert_number_to_string(type_state, number).as_bytes())
+        })
     } else {
         sanitize_value(main_thread, input, value)
     };

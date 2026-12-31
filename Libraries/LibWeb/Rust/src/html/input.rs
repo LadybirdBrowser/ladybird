@@ -59,6 +59,7 @@ use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::is_valid_floating_point_number;
 use crate::html::microsyntaxes::parse_non_negative_integer;
 use crate::html::microsyntaxes::parse_numeric_input_attribute;
+use crate::html::microsyntaxes::parse_typed_number;
 use crate::html::microsyntaxes::parse_valid_floating_point_number;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
@@ -1335,7 +1336,7 @@ pub(crate) fn suffering_from_bad_input(main_thread: &mut MainThread<'_>, input: 
         // number, the control is suffering from bad input.
         INPUT_TYPE_STATE_NUMBER | INPUT_TYPE_STATE_RANGE => {
             let relevant_value = text_control::relevant_value(main_thread, input);
-            !relevant_value.is_empty() && !is_valid_floating_point_number(&relevant_value.to_utf16())
+            !relevant_value.is_empty() && parse_typed_number(&relevant_value.to_utf16()).is_none()
         }
 
         // https://html.spec.whatwg.org/multipage/input.html#color-state-(type%3Dcolor)%3Asuffering-from-bad-input
