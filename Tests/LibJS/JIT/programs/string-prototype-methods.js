@@ -396,3 +396,17 @@ for (let i = 0; i < 1000; ++i) {
     if (readCodeUnit(rope, 4097) !== pattern.charCodeAt(1)) throw new Error("last");
 }
 console.log(readCodeUnit("", 0), readCodeUnit("a", -1), readCodeUnit("hello", 2));
+
+function iterateCharacters(string) {
+    let count = 0;
+    for (const character of string) {
+        count += character.length;
+        if (character.charCodeAt(0) !== string.charCodeAt(count - character.length)) throw new Error("character");
+    }
+    return count;
+}
+for (const string of ["hello", "éÆ", "雪", "\ud800", "😃a\udc00é", "a".repeat(2048)]) {
+    for (let i = 0; i < 100; ++i) {
+        if (iterateCharacters(string) !== string.length) throw new Error("length");
+    }
+}

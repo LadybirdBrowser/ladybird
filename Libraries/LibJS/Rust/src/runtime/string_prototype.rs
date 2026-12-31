@@ -2317,7 +2317,7 @@ impl StringPrototype {
         let this_object = require_object_coercible(vm, vm.this_value())?;
 
         // 2. Let s be ? ToString(O).
-        let string = this_object.to_utf16_string(vm)?;
+        let string = this_object.to_primitive_string(vm)?;
 
         // 3. Let closure be a new Abstract Closure with no parameters that captures s and performs the following steps when called:
         //     ...

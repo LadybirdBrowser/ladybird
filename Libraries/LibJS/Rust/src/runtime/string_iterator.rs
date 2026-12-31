@@ -7,19 +7,19 @@
 use core::cell::Cell;
 
 use ak::Utf16String;
+use ak::unicode_utils::{is_utf16_high_surrogate, is_utf16_low_surrogate};
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::member::Member;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::iterator::BuiltinIteratorNext;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
-use crate::runtime::string_prototype::code_point_at;
-use crate::utf16::Utf16View;
 
 /// The iterator String.prototype[@@iterator] returns, which steps through the code points of `string`. `position` is
 /// the code unit offset of the next code point.
@@ -27,9 +27,8 @@ use crate::utf16::Utf16View;
 #[derive(Trace)]
 pub struct StringIterator {
     base: Object,
-    string: Utf16String,
-    position: Cell<usize>,
-    done: Cell<bool>,
+    pub(crate) string: Member<PrimitiveString>,
+    pub(crate) position: Cell<u32>,
 }
 
 define_object_class!(StringIterator, extends: [Object], methods: {
@@ -38,7 +37,7 @@ define_object_class!(StringIterator, extends: [Object], methods: {
 });
 
 impl StringIterator {
-    pub fn create(vm: &Vm, realm: Gc<Realm>, string: Utf16String) -> Gc<StringIterator> {
+    pub fn create(vm: &Vm, realm: Gc<Realm>, string: Gc<PrimitiveString>) -> Gc<StringIterator> {
         realm.create_object(vm, |_| StringIterator {
             base: Object::new_with_prototype(
                 vm,
@@ -47,9 +46,8 @@ impl StringIterator {
                 Some(realm.intrinsics().string_iterator_prototype()),
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
-            string,
+            string: Member::new(string),
             position: Cell::new(0),
-            done: Cell::new(false),
         })
     }
 
@@ -69,30 +67,25 @@ impl StringIterator {
         None
     }
 
-    /// The string of the next code point, or None where the iterator is done or at the end of the string, which makes
-    /// it done. JIT code steps iterators with this too.
+    /// The next code point or None at the end. Since the string cannot grow, an
+    /// iterator at the end stays exhausted.
     pub fn step(&self, vm: &Vm) -> Option<Value> {
-        let string = Utf16View::of_string(&self.string);
+        let string = self.string.get();
         let position = self.position.get();
-        if self.done.get() {
-            return None;
-        }
-        if position == string.length_in_code_units() {
-            self.done.set(true);
+        let length = string.length_in_utf16_code_units() as u32;
+        if position == length {
             return None;
         }
 
-        if let Ok(byte) = u8::try_from(string.code_unit_at(position)) {
-            self.position.set(position + 1);
-            return Some(Value::from_string(vm.single_latin1_character_string(byte)));
+        let first = string.code_unit_at(position as usize);
+        if is_utf16_high_surrogate(first) && position + 1 < length {
+            let second = string.code_unit_at(position as usize + 1);
+            if is_utf16_low_surrogate(second) {
+                self.position.set(position + 2);
+                return Some(Value::from_utf16_string(vm, Utf16String::from_utf16(&[first, second])));
+            }
         }
-
-        let code_unit_count = code_point_at(string, position).code_unit_count;
-        self.position.set(position + code_unit_count);
-        let code_point = string.substring_view(position, code_unit_count);
-
-        Some(Value::from_string(PrimitiveString::create_from_utf16_view(
-            vm, code_point,
-        )))
+        self.position.set(position + 1);
+        Some(Value::from_string(PrimitiveString::create_from_code_unit(vm, first)))
     }
 }
