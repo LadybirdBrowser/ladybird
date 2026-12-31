@@ -61,3 +61,26 @@ test("UTF-16", () => {
     expect(s.substr(1, 1)).toBe("\ude00");
     expect(s.substr(2, 1)).toBe("");
 });
+
+test("clamp the start and length independently after conversions", () => {
+    const s = "A😀B";
+    for (const n of [2 ** 31, 2 ** 32, Number.MAX_VALUE, Infinity]) {
+        expect(s.substr(-n, n)).toBe(s);
+        expect(s.substr(1, n)).toBe("😀B");
+        expect(s.substr(n, n)).toBe("");
+        expect(s.substr(-n, -n)).toBe("");
+    }
+    expect(s.substr(-2.8, 1.9)).toBe("\ude00");
+    expect(s.substr(-0.75, undefined)).toBe(s);
+    const calls = [];
+    function index(value) {
+        return {
+            valueOf() {
+                calls.push(value);
+                return value;
+            },
+        };
+    }
+    expect(s.substr(index(Infinity), index(-1))).toBe("");
+    expect(calls).toEqual([Infinity, -1]);
+});

@@ -1325,15 +1325,7 @@ extern "C" fn string_substring(vm: &Vm, string_value: u64, start: i32, end: i32)
 /// `string.substr(start, length)`.
 #[jit_abi]
 extern "C" fn string_substr(vm: &Vm, string_value: u64, start: i32, length: i32) -> StringResult {
-    StringResult(
-        StringPrototype::substr_string(
-            vm,
-            string(string_value).as_string(),
-            f64::from(start),
-            Some(f64::from(length)),
-        )
-        .0,
-    )
+    StringResult(StringPrototype::substr_string(vm, string(string_value).as_string(), start, length).0)
 }
 
 #[jit_abi]
