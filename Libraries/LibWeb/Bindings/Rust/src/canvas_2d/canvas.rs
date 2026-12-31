@@ -691,7 +691,12 @@ impl CanvasImageSourceKind {
                 }
             }
             Self::SVGImageElement => {
-                // FIXME: If image's current request's state is broken, then throw an "InvalidStateError" DOMException.
+                // If image's current request's state is broken, then throw an "InvalidStateError" DOMException.
+                // SAFETY: The source is a live image element, which its wrapper keeps alive.
+                let image = unsafe { source.cell_ptr().cast::<NodeCell>().as_ref() };
+                if dom_bindings::svg_image_is_broken(on_main_thread(Vm::of_this_thread()), image) {
+                    return Usability::InvalidState(Utf16String::from_ascii(b"Image element state is broken"));
+                }
 
                 // If image is not fully decodable, then return bad.
                 // If image has a natural width or natural height (or both) equal to zero, then return bad.
