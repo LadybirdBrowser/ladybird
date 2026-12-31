@@ -37,7 +37,6 @@ use crate::layout::cell::Gc;
 use crate::layout::function_object::FunctionObject;
 use crate::layout::shape::{Shape, WatchpointSet};
 use crate::layout::value::Value;
-use crate::runtime::array::Array;
 use crate::runtime::array_buffer::{ElementType, Order};
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
 use crate::runtime::common_property_names::NAMES;
@@ -825,15 +824,8 @@ pub fn create_data_property_or_throw(
 
     // Defining an own data property ignores inherited setters. Recheck the result array
     // on every write, as a species constructor can expose it to the callback.
-    if values.property.is_non_negative_int32()
-        && let Some(array) = object.downcast::<Array>()
-        && !array.may_interfere_with_indexed_property_access()
-        && !array.is_proxy_target()
-        && array.extensible()
-        && array.length_is_writable()
-        && array.indexed_storage_kind() != IndexedStorageKind::Dictionary
-    {
-        array.indexed_put(values.property.as_i32() as u32, value, DEFAULT_ATTRIBUTES);
+    if values.property.is_non_negative_int32() && object.can_create_array_elements() {
+        object.indexed_put(values.property.as_i32() as u32, value, DEFAULT_ATTRIBUTES);
     } else {
         let property = asm_try!(vm, pc, values.property.to_property_key(vm));
         asm_try!(vm, pc, object.create_data_property_or_throw(vm, &property, value));

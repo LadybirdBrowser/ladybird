@@ -70,7 +70,69 @@ const _: () = assert!(!core::mem::needs_drop::<Array>());
 
 impl Object {
     pub fn is_array_exotic_object(&self) -> bool {
-        self.is::<Array>()
+        // Only Array exotic objects have a magical length, as in the interpreter and JIT.
+        self.has_magical_length_property()
+    }
+
+    pub(crate) fn has_writable_array_length(&self) -> bool {
+        self.is_array_exotic_object() && self.class_bits.get() & array_flags::LENGTH_NOT_WRITABLE == 0
+    }
+
+    /// Defining an own element does not consult the prototype chain.
+    pub(crate) fn can_create_array_elements(&self) -> bool {
+        self.has_writable_array_length()
+            && !self.is_array_proxy_target()
+            && !self.may_interfere_with_indexed_property_access()
+            && self.extensible()
+            && self.indexed_storage_kind() != IndexedStorageKind::Dictionary
+    }
+
+    pub fn is_simple_packed_array(&self) -> bool {
+        self.indexed_storage_kind() == IndexedStorageKind::Packed && self.is_simple_dense_array()
+    }
+
+    pub(crate) fn is_array_proxy_target(&self) -> bool {
+        debug_assert!(self.has_magical_length_property());
+        self.class_bits.get() & array_flags::IS_PROXY_TARGET != 0
+    }
+
+    pub(crate) fn default_array_prototype_chain_intact(&self) -> bool {
+        let realm = self.shape().realm();
+        // OPTIMIZATION: The realm watches whether the rest of the chain has indexed properties.
+        self.shape().prototype() == Some(realm.array_prototype())
+            && realm_watchpoints::default_array_prototype_chain_has_no_indexed_properties(realm)
+    }
+
+    /// Recheck the length after coercing arguments, which can run JavaScript.
+    pub(crate) fn is_simple_dense_array_of_length(&self, length: u64) -> bool {
+        u64::from(self.indexed_array_like_size()) == length && self.is_simple_dense_array()
+    }
+
+    /// Only holey arrays can have more indices than allocated slots.
+    pub(crate) fn has_unallocated_holes(&self) -> bool {
+        self.indexed_storage_kind() == IndexedStorageKind::Holey
+            && self.indexed_packed_element_count() < self.indexed_array_like_size()
+    }
+
+    /// Reading the storage must not skip inherited properties or invoke getters.
+    #[inline]
+    fn can_read_array_elements_directly(&self) -> bool {
+        self.is_array_exotic_object()
+            && !self.is_array_proxy_target()
+            && !self.may_interfere_with_indexed_property_access()
+            && match self.indexed_storage_kind() {
+                IndexedStorageKind::None | IndexedStorageKind::Packed => true,
+                IndexedStorageKind::Holey => self.default_array_prototype_chain_intact(),
+                IndexedStorageKind::Dictionary => {
+                    self.default_array_prototype_chain_intact()
+                        && self.indexed_dictionary().all_have_default_attributes()
+                }
+            }
+    }
+
+    #[inline]
+    pub(crate) fn is_simple_dense_array(&self) -> bool {
+        self.indexed_storage_kind() != IndexedStorageKind::Dictionary && self.can_read_array_elements_directly()
     }
 }
 
@@ -241,14 +303,6 @@ impl Array {
         })
     }
 
-    pub fn length_is_writable(&self) -> bool {
-        self.class_bits.get() & array_flags::LENGTH_NOT_WRITABLE == 0
-    }
-
-    pub fn is_proxy_target(&self) -> bool {
-        self.class_bits.get() & array_flags::IS_PROXY_TARGET != 0
-    }
-
     pub fn set_is_proxy_target(&self, is_proxy_target: bool) {
         let flags = self.class_bits.get();
         self.class_bits.set(if is_proxy_target {
@@ -256,39 +310,6 @@ impl Array {
         } else {
             flags & !array_flags::IS_PROXY_TARGET
         });
-    }
-
-    // Packed arrays have no holes, so the prototype chain is irrelevant:
-    // every index [0, size) is an own data property.
-    pub fn is_simple_packed_array(&self) -> bool {
-        !self.is_proxy_target()
-            && !self.may_interfere_with_indexed_property_access()
-            && self.indexed_storage_kind() == IndexedStorageKind::Packed
-    }
-
-    /// Only holey arrays can have more indices than allocated slots.
-    pub(crate) fn has_unallocated_holes(&self) -> bool {
-        self.indexed_storage_kind() == IndexedStorageKind::Holey
-            && self.indexed_packed_element_count() < self.indexed_array_like_size()
-    }
-
-    /// Reading the storage must not skip inherited properties or invoke getters.
-    #[inline]
-    fn can_read_elements_directly(&self) -> bool {
-        !self.is_proxy_target()
-            && !self.may_interfere_with_indexed_property_access()
-            && match self.indexed_storage_kind() {
-                IndexedStorageKind::None | IndexedStorageKind::Packed => true,
-                IndexedStorageKind::Holey => self.default_prototype_chain_intact(),
-                IndexedStorageKind::Dictionary => {
-                    self.default_prototype_chain_intact() && self.indexed_dictionary().all_have_default_attributes()
-                }
-            }
-    }
-
-    #[inline]
-    pub(crate) fn is_simple_dense_array(&self) -> bool {
-        self.indexed_storage_kind() != IndexedStorageKind::Dictionary && self.can_read_elements_directly()
     }
 
     // 10.4.2.4 ArraySetLength ( A, Desc ), https://tc39.es/ecma262/#sec-arraysetlength
@@ -349,7 +370,7 @@ impl Array {
         }
         // NOTE: Step d. doesn't apply here.
         // e. Else if current.[[Writable]] is false, then
-        if !self.length_is_writable() {
+        if !self.has_writable_array_length() {
             // i. If Desc has a [[Writable]] field and Desc.[[Writable]] is true, return false.
             if property_descriptor.writable == Some(true) {
                 return Ok(false);
@@ -388,16 +409,8 @@ impl Array {
         Ok(true)
     }
 
-    /// The realm whose intrinsics default_prototype_chain_intact() compares the prototype chain with.
     pub fn realm(&self) -> Gc<Realm> {
         self.shape().realm()
-    }
-
-    pub fn default_prototype_chain_intact(&self) -> bool {
-        let realm = self.realm();
-        // OPTIMIZATION: The realm watches whether the rest of the chain has indexed properties.
-        self.shape().prototype() == Some(realm.array_prototype())
-            && realm_watchpoints::default_array_prototype_chain_has_no_indexed_properties(realm)
     }
 
     // NON-STANDARD: Used to return the value of the ephemeral length property
@@ -425,7 +438,7 @@ impl Array {
         if property_key.is_string() && property_key.as_string() == NAMES.length.as_string() {
             return Ok(Some(PropertyDescriptor {
                 value: Some(Value::from_f64(f64::from(array.indexed_array_like_size()))),
-                writable: Some(array.length_is_writable()),
+                writable: Some(array.has_writable_array_length()),
                 enumerable: Some(false),
                 configurable: Some(false),
                 ..Default::default()
@@ -449,8 +462,8 @@ impl Array {
         if *property_key == NAMES.length
             && receiver.is_object()
             && receiver.as_object() == array.as_gc()
-            && !array.is_proxy_target()
-            && array.default_prototype_chain_intact()
+            && !array.is_array_proxy_target()
+            && array.default_array_prototype_chain_intact()
         {
             let mut property_descriptor = array
                 .internal_get_own_property(vm, property_key)?
@@ -491,7 +504,7 @@ impl Array {
             // f. Let index be ! ToUint32(P).
 
             // g. If index ≥ oldLen and oldLenDesc.[[Writable]] is false, return false.
-            if property_key.as_number() >= array.indexed_array_like_size() && !array.length_is_writable() {
+            if property_key.as_number() >= array.indexed_array_like_size() && !array.has_writable_array_length() {
                 return Ok(false);
             }
 
@@ -565,8 +578,8 @@ impl ArraySearch {
     /// Search an array whose length is unchanged after converting fromIndex.
     /// Return None if the caller needs to perform ordinary property lookups.
     #[inline]
-    pub(crate) fn try_search(self, array: &Array, length: u64, needle: Value, from: u64) -> Option<Value> {
-        if u64::from(array.indexed_array_like_size()) != length || !array.can_read_elements_directly() {
+    pub(crate) fn try_search(self, array: &Object, length: u64, needle: Value, from: u64) -> Option<Value> {
+        if u64::from(array.indexed_array_like_size()) != length || !array.can_read_array_elements_directly() {
             return None;
         }
         // NB: IsStrictlyEqual differs from SameValueZero only for NaN.
@@ -627,9 +640,7 @@ pub fn sort_indexed_properties<'vm>(
     // OPTIMIZATION: Take a rooted snapshot before calling the comparator. Holes can only
     //               be skipped if they cannot expose an inherited element. For toSorted,
     //               every missing index contributes an undefined after the sorted values.
-    if object.is_array_exotic_object()
-        && as_array(object).is_simple_dense_array()
-        && u64::from(object.indexed_array_like_size()) == length
+    if object.is_simple_dense_array_of_length(length)
         && (holes == Holes::SkipHoles || length <= u64::from(crate::runtime::value_storage::MAX_CAPACITY))
     {
         // SAFETY: Copying the allocated elements runs no code and collects no garbage.

@@ -111,11 +111,9 @@ unsafe fn splice_packed_array<const RETURNS_REMOVED: bool>(
     if !receiver.is_object() {
         return Value::EMPTY.0;
     }
-    let Some(array) = receiver.as_object().downcast::<Array>() else {
-        return Value::EMPTY.0;
-    };
+    let array = receiver.as_object();
     let realm = vm.current_realm().expect("JIT code runs in a realm");
-    if array.realm() != realm
+    if array.shape().realm() != realm
         || !has_unobservable_element_writes(&array)
         || array.shape().property_count() != 0
         || !realm_watchpoints::array_species_is_unchanged(vm, realm)
@@ -276,7 +274,7 @@ pub extern "C" fn libjs_jit_open_array_iteration(vm: &Vm, iterable: u64) -> u64 
         return Value::EMPTY.0;
     }
     let array = iterable.as_object();
-    if array.downcast::<Array>().is_none() {
+    if !array.is_array_exotic_object() {
         return Value::EMPTY.0;
     }
     let realm = vm.current_realm().expect("JIT code runs in a realm");
