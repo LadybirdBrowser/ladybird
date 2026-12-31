@@ -88,7 +88,6 @@ unsafe extern "C" {
         url: *mut c_void,
         on_url: unsafe extern "C" fn(*mut c_void, *const RustUrl),
     );
-    fn web_fetch_request_clone(request: *mut c_void) -> *mut c_void;
     fn web_fetch_request_done(request: *mut c_void) -> bool;
     fn web_fetch_request_set_header(request: *mut c_void, name: ak::Span<'_, u8>, value: ak::Span<'_, u8>);
     fn web_fetch_request_delete_header(request: *mut c_void, name: ak::Span<'_, u8>);
@@ -184,12 +183,6 @@ impl CppRequest {
 
     pub(crate) fn as_ptr(&self) -> *mut c_void {
         self.0.as_ptr()
-    }
-
-    /// https://fetch.spec.whatwg.org/#concept-request-clone
-    pub(crate) fn clone_request(&self) -> Self {
-        // SAFETY: This holds a reference to the request, and LibWeb hands over a reference to the clone.
-        unsafe { Self::adopt(web_fetch_request_clone(self.as_ptr())) }
     }
 
     /// Whether the body of the request is non-null, https://fetch.spec.whatwg.org/#concept-request-body

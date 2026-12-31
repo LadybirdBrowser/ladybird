@@ -11,28 +11,17 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibFetch/ServiceWorker/FetchEventTypes.h>
 #include <LibGC/Heap.h>
-#include <LibGC/HoldsNoCellEdges.h>
 #include <LibGC/Root.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
-#include <LibWeb/Fetch/Fetching/Fetching.h>
-#include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
-#include <LibWeb/Fetch/Infrastructure/FetchController.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/ServiceWorker/CacheStorage.h>
-#include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
-#include <LibWeb/Streams/ReadableStream.h>
-#include <LibWeb/Streams/ReadableStreamDefaultReader.h>
-#include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/ServiceWorker/CacheStorageTypes.h>
 
-// The requests, responses and fetches that the Cache and CacheStorage objects in Bindings/Rust/src/service_worker/
+// The requests and responses that the Cache and CacheStorage objects in Bindings/Rust/src/service_worker/
 // work with, which are C++ objects.
 
 namespace Web::ServiceWorker {
@@ -41,16 +30,6 @@ using Fetch::Infrastructure::Request;
 using Fetch::Infrastructure::ResponseView;
 
 extern "C" {
-// Defined in Bindings/Rust/src/service_worker/cache.rs.
-void web_rust_service_worker_cache_process_response(void* fetch, ResponseView*);
-Streams::ReadableStream* web_rust_service_worker_cache_create_body_stream(void* fetch);
-
-// Declared in Bindings/Rust/src/service_worker/cache.rs.
-bool web_service_worker_request_method_is_get(Request*);
-bool web_service_worker_request_url_is_http_or_https(Request*);
-void web_service_worker_request_opt_out_of_service_workers_if_needed(Request*);
-Fetch::Infrastructure::FetchController* web_service_worker_fetch(HTML::EnvironmentSettingsObject*, Request*, void* fetch);
-
 struct FfiCacheBatchOperation {
     u8 type;
     bool ignore_search;
@@ -58,13 +37,14 @@ struct FfiCacheBatchOperation {
     bool ignore_vary;
     Request* request;
     GC::Ptr<ResponseView> response;
+    ReadonlyBytes const* body;
 };
 
 // Declared in Bindings/Rust/src/service_worker/cache.rs and cache_storage.rs.
 void web_service_worker_cache_storage_name_operation(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, u8 operation, u16 const* cache_name, size_t cache_name_length);
 void web_service_worker_cache_storage_match(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, Request*, bool ignore_search, bool ignore_method, bool ignore_vary, bool has_cache_name, u16 const* cache_name, size_t cache_name_length);
 void web_service_worker_cache_query(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, u64 cache_id, u8 kind, Request*, bool ignore_search, bool ignore_method, bool ignore_vary);
-void web_service_worker_cache_batch(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, u64 cache_id, void* cache_object, FfiCacheBatchOperation const* operations, size_t operation_count);
+void web_service_worker_cache_batch(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, u64 cache_id, FfiCacheBatchOperation const* operations, size_t operation_count);
 void web_service_worker_cache_object_was_collected(u64 object_id);
 
 // Defined in Bindings/Rust/src/service_worker/cache.rs.
@@ -73,40 +53,6 @@ void web_rust_service_worker_cache_operation_finished_with_boolean(GC::Cell& cal
 void web_rust_service_worker_cache_operation_finished_with_cache(GC::Cell& callback, u64 cache_id, u64 object_id);
 void web_rust_service_worker_cache_operation_finished_with_names(GC::Cell& callback, ReadonlySpan<ReadonlySpan<u16>>);
 void web_rust_service_worker_cache_operation_finished_with_items(GC::Cell& callback, ReadonlySpan<Request*> requests, ReadonlySpan<GC::Ref<ResponseView>> responses);
-}
-
-bool web_service_worker_request_method_is_get(Request* request)
-{
-    return request->method() == "GET"sv;
-}
-
-bool web_service_worker_request_url_is_http_or_https(Request* request)
-{
-    return request->url().scheme().is_one_of("http"sv, "https"sv);
-}
-
-void web_service_worker_request_opt_out_of_service_workers_if_needed(Request* request)
-{
-    auto client = Fetch::Fetching::resolve_client(*request);
-    if (client && is<Web::ServiceWorker::ServiceWorkerGlobalScope>(client->global_object_impl()))
-        request->set_service_workers_mode(Request::ServiceWorkersMode::None);
-}
-
-// Fetches the request, and hands the response to processResponse of the fetch, a cell of the Rust caller, which also
-// creates the response's body streams in the realm of the addAll() call. The settings object is that of the principal
-// realm of that realm.
-Fetch::Infrastructure::FetchController* web_service_worker_fetch(HTML::EnvironmentSettingsObject* settings_object, Request* request, void* fetch)
-{
-    GC::Ref<GC::Cell> fetch_cell = *static_cast<GC::Cell*>(fetch);
-
-    Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::DeliverStreamToConsumerAgent };
-    fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(fetch_cell), [](auto& fetch, GC::Ref<ResponseView> response) {
-        web_rust_service_worker_cache_process_response(fetch.ptr(), response.ptr());
-    });
-    auto create_body_stream = GC::create_function(GC::Heap::the(), GC::captures(fetch_cell), [](auto& fetch) {
-        return GC::Ref { *web_rust_service_worker_cache_create_body_stream(fetch.ptr()) };
-    });
-    return Fetch::Fetching::fetch(*settings_object, *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), create_body_stream).ptr();
 }
 
 // The Cache objects of this thread's agent. The Hub keeps a request response list that has lost its name for as long as
@@ -268,80 +214,30 @@ void web_service_worker_cache_query(HTML::EnvironmentSettingsObject* settings, G
         } });
 }
 
-namespace {
-
-struct PendingBatch final : public RefCounted<PendingBatch> {
-    GC_HOLDS_NO_CELL_EDGES;
-
-    GC::Root<GC::Cell> callback;
-    CacheBatchRequest request;
-    size_t bodies_to_read { 0 };
-    bool failed { false };
-
-    // The Cache object of the batch, which is collected no earlier than the Hub has the batch.
-    GC::Root<GC::Cell> cache_object;
-};
-
-}
-
-static void body_of_batch_was_read(HTML::EnvironmentSettingsObject& settings, PendingBatch& batch)
-{
-    if (batch.failed || --batch.bodies_to_read > 0)
-        return;
-    perform(settings, *batch.callback, { move(batch.request) });
-}
-
 // https://w3c.github.io/ServiceWorker/#batch-cache-operations-algorithm
-void web_service_worker_cache_batch(HTML::EnvironmentSettingsObject* settings_pointer, GC::Cell& callback, u64 cache_id, void* cache_object, FfiCacheBatchOperation const* operations, size_t operation_count)
+void web_service_worker_cache_batch(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, u64 cache_id, FfiCacheBatchOperation const* operations, size_t operation_count)
 {
-    auto& settings = *settings_pointer;
-    auto batch = adopt_ref(*new PendingBatch);
-    batch->callback = GC::make_root(callback);
-    batch->request.cache = cache_id;
-    batch->cache_object = GC::make_root(*static_cast<GC::Cell*>(cache_object));
-
-    // NB: The batch counts as one more body until every operation is described, so that a body that is read at once
-    //     does not send the batch early.
-    batch->bodies_to_read = 1;
+    CacheBatchRequest batch { .cache = cache_id, .operations = {} };
     for (auto const& operation : ReadonlySpan<FfiCacheBatchOperation> { operations, operation_count }) {
         auto response = operation.response;
         auto cached_request = cached_request_from(*operation.request);
         auto cached_response = response ? cached_response_from(*response) : CachedResponse {};
-        if (cached_request.is_error() || cached_response.is_error()) {
-            batch->failed = true;
-            return queue_failure(settings, callback, CacheStorageError::QuotaExceededError);
-        }
+        if (cached_request.is_error() || cached_response.is_error())
+            return queue_failure(*settings, callback, CacheStorageError::QuotaExceededError);
         CacheBatchOperationDescriptor descriptor {
             .type = static_cast<CacheBatchOperationType>(operation.type),
             .request = cached_request.release_value(),
             .response = {},
             .options = query_parameters(operation.ignore_search, operation.ignore_method, operation.ignore_vary),
         };
-        auto index = batch->request.operations.size();
-        if (response)
+        if (response) {
             descriptor.response = cached_response.release_value();
-        batch->request.operations.append(move(descriptor));
-
-        // https://w3c.github.io/ServiceWorker/#cache-put
-        // 11.3. Set bodyReadPromise to the result of reading all bytes from reader.
-        // NB: The Hub holds the bytes of a cached response's body, so the body is read to its end here. An
-        //     opaque filtered response has no body, and the body of its internal response is cached.
-        auto body = response ? response->unsafe_response()->body() : nullptr;
-        if (!body)
-            continue;
-        ++batch->bodies_to_read;
-        auto process_body = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { settings }, batch, index), [](auto& settings, auto& batch, auto& index, ByteBuffer bytes) {
-            batch->request.operations[index].response->body = move(bytes);
-            body_of_batch_was_read(*settings, *batch);
-        });
-        auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(batch), [](auto& batch, Streams::StreamError) {
-            if (exchange(batch->failed, true))
-                return;
-            web_rust_service_worker_cache_operation_failed(*batch->callback, to_underlying(CacheStorageError::TypeError));
-        });
-        body->fully_read(settings, process_body, process_body_error, GC::Ref { settings });
+            if (operation.body)
+                descriptor.response->body = MUST(ByteBuffer::copy(*operation.body));
+        }
+        batch.operations.append(move(descriptor));
     }
-    body_of_batch_was_read(settings, *batch);
+    perform(*settings, callback, { move(batch) });
 }
 
 static void cache_storage_operation_finished(HTML::EnvironmentSettingsObject& settings, GC::Cell& callback, CacheStorageResult result)

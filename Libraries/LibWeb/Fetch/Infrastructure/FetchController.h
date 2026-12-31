@@ -98,11 +98,9 @@ public:
     void set_settings_object(HTML::EnvironmentSettingsObject& settings_object) { m_settings_object = settings_object; }
     [[nodiscard]] HTML::EnvironmentSettingsObject& settings_object() const;
 
-    // Creates a new ReadableStream for a body of the fetch's response, in the realm that script sees the response in.
-    // That may be the realm of another world than the main one, which a settings object does not tell apart, so the
-    // caller of fetch gives the steps; without them, it is the principal realm of the settings object.
-    using CreateBodyStreamSteps = GC::Function<GC::Ref<Streams::ReadableStream>()>;
-    void set_create_body_stream_steps(GC::Ptr<CreateBodyStreamSteps> steps) { m_create_body_stream_steps = steps; }
+    // Creates a new ReadableStream for a body of the fetch's response, in the body stream realm that the caller of
+    // fetch gave, or in the principal realm of the settings object.
+    void set_body_stream_realm(GC::Ptr<GC::Cell> realm) { m_body_stream_realm = realm; }
     [[nodiscard]] GC::Ref<Streams::ReadableStream> create_body_stream() const;
 
     // AD-HOC: Whether the preload whose response the fetch consumes reports its own timing to Resource Timing.
@@ -214,7 +212,7 @@ private:
     // task destination (default null)
     //     Null, a global object, or a parallel queue.
     TaskDestination m_task_destination;
-    GC::Ptr<CreateBodyStreamSteps> m_create_body_stream_steps;
+    GC::Ptr<GC::Cell> m_body_stream_realm;
 
     bool m_is_keepalive { false };
     bool m_preload_reports_timing { false };

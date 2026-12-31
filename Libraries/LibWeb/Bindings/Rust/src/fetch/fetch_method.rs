@@ -9,26 +9,27 @@
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use ak::Utf16String;
+use libfetch_rust::infrastructure::http::request::ServiceWorkersMode;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcWeak, Realm, RecordedCell, RecordedOnceCell, Root, Trace, Value,
     Visitor, Vm,
 };
 use liburl_rust::FfiOrigin;
 
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::interface::{
-    Ref, Wrapped, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap,
-};
+use crate::bindings::global_object::is_service_worker_global_scope;
+use crate::bindings::interface::{Ref, Wrapped, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{OnceSteps, exception_value};
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::abort_signal::{AbortAlgorithm, AbortSignal};
+use crate::fetch::fetching::{
+    self, BodyIntent, FetchAlgorithms, ProcessResponse, ProcessResponseSteps, UseParallelQueue,
+};
 use crate::fetch::headers::Guard;
 use crate::fetch::infrastructure::fetch_controller::{CppFetchController, WeakCppFetchController};
 use crate::fetch::infrastructure::http::bodies::CppBody;
@@ -40,18 +41,6 @@ use crate::html::structured_serialize::exports::structured_deserialize_ipc_recor
 use crate::streams::readable_stream::{ReadableStream, is_readable_stream_locked, readable_stream_cancel};
 
 unsafe extern "C" {
-    /// Calls fetch given the request built from the request of the Request object, with the body of the Request object,
-    /// and processResponse, which runs
-    /// web_rust_fetch_method_process_response() given the fetch() call, with the settings object of the principal
-    /// realm of the fetch() call's relevant realm, and returns the controller. The response's body streams are
-    /// created by web_rust_fetch_method_create_body_stream().
-    fn web_fetch_fetch_for_fetch_method(
-        settings_object: *mut c_void,
-        request: *mut c_void,
-        body: *mut c_void,
-        fetch_call: *mut c_void,
-    ) -> *mut c_void;
-
     /// Sets the origin of the request to that of its client's wrapper world, if its URL is of that origin.
     fn web_fetch_give_request_origin_of_wrapper_world(request: *mut c_void, world_origin: &FfiOrigin);
 
@@ -201,6 +190,12 @@ impl FetchCall {
             .is_some_and(|body| !body.has_source() && body.stream().is_readable())
     }
 
+    /// Runs once all of the response's body has arrived, or the fetch engine is done with the fetch for another reason.
+    fn did_end_fetch(vm: &Vm, this: Gc<EmbedderCell<Self>>) {
+        this.fetch_ended.set(true);
+        this.let_go_if_over(vm);
+    }
+
     /// Has the signal of the Request object and the Response object, which can both outlive the fetch() call by far, let
     /// go of this once the abort steps have nothing left to do but to abort the bodies.
     fn let_go_if_over(&self, vm: &Vm) {
@@ -271,8 +266,11 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_o
 
     // 5. Let globalObject be request’s client’s global object.
     // 6. If globalObject is a ServiceWorkerGlobalScope object, then set request’s service-workers mode to "none".
-    // NB: web_fetch_fetch_for_fetch_method() runs steps 5 and 6 before it calls fetch, as LibWeb's C++ code holds the
-    //     request.
+    // NB: The client of the request of a new Request object is the relevant settings object of this.
+    let request = materialize(request_object.request());
+    if is_service_worker_global_scope(realm.global_object()) {
+        request.set_service_workers_mode(ServiceWorkersMode::None);
+    }
 
     // 7. Let responseObject be null.
     // 8. Let relevantRealm be this’s relevant Realm.
@@ -280,7 +278,6 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_o
     // NOTE: This lets us reject promises with predictable timing, when the request to abort comes from the same thread
     //       as the call to fetch.
     // 10. Let controller be null.
-    let request = materialize(request_object.request());
     let fetch_call = FETCH_CALL_CLASS.allocate(vm, |_| FetchCall {
         promise,
         request_object,
@@ -298,23 +295,21 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_o
 
     // 12. Set controller to the result of calling fetch given request and processResponse given response being these
     //     steps:
-    // NB: The steps are web_rust_fetch_method_process_response().
     // NB: The settings object is used for the steps of fetching that are the same in every wrapper world. The body
     //     streams of the response are created in the relevant realm itself.
     let settings_object = settings_object_of_realm(vm, realm);
     give_request_origin_of_wrapper_world(vm, &fetch_call.request, realm);
-    // SAFETY: The settings object, the request, its body and the fetch() call are live, and LibWeb returns the live
-    //         controller.
-    let controller = unsafe {
-        CppFetchController::from_raw(web_fetch_fetch_for_fetch_method(
-            settings_object.as_ptr(),
-            fetch_call.request.as_ptr(),
-            request_object
-                .associated_body()
-                .map_or(core::ptr::null_mut(), CppBody::as_ptr),
-            fetch_call.as_ptr().cast(),
-        ))
+    let algorithms = FetchAlgorithms {
+        process_response: Some(ProcessResponseSteps::new(vm, FetchCallResponse(fetch_call))),
+        // NB: The fetch() call lets go of its signal once its fetch has ended. A fetch that takes the response of a
+        //     service worker can end before its body does.
+        process_response_end_of_body: Some(ProcessResponseSteps::new(vm, FetchCallEndOfBody(fetch_call))),
+        request_body: request_object.associated_body().cloned(),
+        body_stream_realm: Some(realm),
+        ..FetchAlgorithms::new(BodyIntent::DeliverStreamToConsumerAgent)
     };
+    let controller = fetching::fetch(&settings_object, &fetch_call.request, &algorithms, UseParallelQueue::No);
+    controller.set_fetch_ended_steps(vm, fetch_call, FetchCall::did_end_fetch);
     let _ = fetch_call.controller.set(controller);
 
     // 11. Add the following abort steps to requestObject’s signal:
@@ -350,22 +345,33 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_o
     // 13. Return p.
 }
 
+/// The processResponse of a fetch() call.
+#[derive(Trace)]
+struct FetchCallResponse(Gc<EmbedderCell<FetchCall>>);
+
+impl ProcessResponse for FetchCallResponse {
+    fn process_response(&self, vm: &Vm, response: &CppResponseView) {
+        process_response(vm, self.0, response);
+    }
+}
+
+/// The processResponseEndOfBody of a fetch() call, which runs once script has read the response's body to its end, or
+/// if there is none.
+#[derive(Trace)]
+struct FetchCallEndOfBody(Gc<EmbedderCell<FetchCall>>);
+
+impl ProcessResponse for FetchCallEndOfBody {
+    fn process_response(&self, vm: &Vm, _: &CppResponseView) {
+        // NB: Otherwise FetchCall::did_end_fetch() runs later, as an abort still stops the fetch until then.
+        if self.0.controller().did_read_body_to_end() {
+            FetchCall::did_end_fetch(vm, self.0);
+        }
+    }
+}
+
 /// The processResponse of step 12 of fetch(input, init), given the fetch() call and the response,
 /// https://fetch.spec.whatwg.org/#dom-global-fetch
-///
-/// # Safety
-///
-/// `fetch_call` must be the live state of a fetch() call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_fetch_method_process_response(
-    fetch_call: NonNull<c_void>,
-    response: &LentCppCell<cpp_class::ResponseView>,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let fetch_call = unsafe { Gc::<EmbedderCell<FetchCall>>::from_non_null(fetch_call.cast()) };
-    let response = CppResponseView::from_lent(response);
-
+fn process_response(vm: &Vm, fetch_call: Gc<EmbedderCell<FetchCall>>, response: &CppResponseView) {
     // 1. If locallyAborted is true, then abort these steps.
     if fetch_call.locally_aborted.get() {
         return;
@@ -425,49 +431,6 @@ pub unsafe extern "C" fn web_rust_fetch_method_process_response(
         promise.resolve(vm, Value::from_object(response_value));
         fetch_call.let_go_if_over(vm);
     });
-}
-
-/// Runs once all of the response's body has arrived, or the fetch engine is done with the fetch for another reason.
-///
-/// # Safety
-///
-/// `fetch_call` must be the live state of a fetch() call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_fetch_method_did_end_fetch(fetch_call: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let fetch_call = unsafe { Gc::<EmbedderCell<FetchCall>>::from_non_null(fetch_call.cast()) };
-    fetch_call.fetch_ended.set(true);
-    fetch_call.let_go_if_over(Vm::of_this_thread());
-}
-
-/// Runs once script has read the response's body to its end, or if there is none.
-///
-/// # Safety
-///
-/// `fetch_call` must be the live state of a fetch() call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_fetch_method_did_read_body_to_end(fetch_call: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    let fetch_call = unsafe { Gc::<EmbedderCell<FetchCall>>::from_non_null(fetch_call.cast()) };
-    // NB: Otherwise web_rust_fetch_method_did_end_fetch() runs later, as an abort still stops the fetch until then.
-    if !fetch_call.controller().did_read_body_to_end() {
-        return;
-    }
-    fetch_call.fetch_ended.set(true);
-    fetch_call.let_go_if_over(Vm::of_this_thread());
-}
-
-/// A new ReadableStream in the relevant realm of the fetch() call, for a body of its response.
-///
-/// # Safety
-///
-/// `fetch_call` must be the live state of a fetch() call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_fetch_method_create_body_stream(fetch_call: NonNull<c_void>) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let fetch_call = unsafe { Gc::<EmbedderCell<FetchCall>>::from_non_null(fetch_call.cast()) };
-    let realm = fetch_call.relevant_realm;
-    cell_into_abi(allocate(Vm::of_this_thread(), |_| ReadableStream::new(realm)))
 }
 
 /// https://fetch.spec.whatwg.org/#deserialize-a-serialized-abort-reason

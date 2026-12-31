@@ -89,7 +89,16 @@ void web_fetch_process_response(GC::Cell& process_response, Infrastructure::Resp
 void web_fetch_process_response_consume_body(GC::Cell& process_response_consume_body, Infrastructure::ResponseView&, bool is_failure, Core::ImmutableBytes const* body_bytes);
 
 // Called by Bindings/Rust/src/fetch/fetching.rs.
-Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject&, Infrastructure::Request&, Engine::BodyIntent, GC::Cell* process_request_body, GC::Cell* process_response, GC::Cell* process_response_consume_body, bool use_parallel_queue);
+struct FfiFetchAlgorithms {
+    Engine::BodyIntent body_intent;
+    GC::Ptr<GC::Cell> process_request_body;
+    GC::Ptr<GC::Cell> process_response;
+    GC::Ptr<GC::Cell> process_response_end_of_body;
+    GC::Ptr<GC::Cell> process_response_consume_body;
+    GC::Ptr<Infrastructure::Body> request_body;
+    GC::Ptr<GC::Cell> body_stream_realm;
+};
+Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject&, Infrastructure::Request&, FfiFetchAlgorithms const&, bool use_parallel_queue);
 
 // Defined in Bindings/Rust/src/html/preload_entry.rs.
 bool web_html_consume_a_preloaded_resource(DOM::Document&, Infrastructure::Request*, GC::Cell& on_response_available, bool consumer_is_sync_xhr, bool& preload_reports_timing);
@@ -170,20 +179,6 @@ static GC::Ptr<Infrastructure::Body> create_body_view(HTML::EnvironmentSettingsO
     return create_body_from_channel(stream, nullptr, move(channel));
 }
 
-using CreateBodyStreamSteps = Infrastructure::FetchController::CreateBodyStreamSteps;
-
-static GC::Ref<Infrastructure::FetchController> fetch_with_body_streams(HTML::EnvironmentSettingsObject&, Infrastructure::Request&, Infrastructure::FetchAlgorithms const&, UseParallelQueue, CreateResponseBodyTransferLease, GC::Ptr<CreateBodyStreamSteps>);
-
-GC::Ref<Infrastructure::FetchController> fetch(HTML::EnvironmentSettingsObject& settings_object, Infrastructure::Request& request, Infrastructure::FetchAlgorithms const& algorithms, UseParallelQueue use_parallel_queue, CreateResponseBodyTransferLease create_response_body_transfer_lease)
-{
-    return fetch_with_body_streams(settings_object, request, algorithms, use_parallel_queue, create_response_body_transfer_lease, nullptr);
-}
-
-GC::Ref<Infrastructure::FetchController> fetch(HTML::EnvironmentSettingsObject& settings_object, Infrastructure::Request& request, Infrastructure::FetchAlgorithms const& algorithms, GC::Ref<CreateBodyStreamSteps> create_body_stream_steps)
-{
-    return fetch_with_body_streams(settings_object, request, algorithms, UseParallelQueue::No, CreateResponseBodyTransferLease::No, create_body_stream_steps);
-}
-
 GC::Ref<ProcessResponseConsumeBodyFunction> create_process_response_consume_body(GC::Cell& steps)
 {
     return GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { steps }), [](GC::Ref<GC::Cell>& steps, GC::Ref<Infrastructure::ResponseView> response, Infrastructure::FetchAlgorithms::BodyBytes body_bytes) {
@@ -192,10 +187,17 @@ GC::Ref<ProcessResponseConsumeBodyFunction> create_process_response_consume_body
     });
 }
 
-Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject& settings_object, Infrastructure::Request& request, Engine::BodyIntent body_intent, GC::Cell* process_request_body, GC::Cell* process_response, GC::Cell* process_response_consume_body, bool use_parallel_queue)
+static GC::Ref<GC::Function<void(GC::Ref<Infrastructure::ResponseView>)>> create_process_response(GC::Ref<GC::Cell> steps)
 {
-    Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { body_intent };
-    if (process_request_body) {
+    return GC::create_function(GC::Heap::the(), GC::captures(steps), [](auto& steps, GC::Ref<Infrastructure::ResponseView> response) {
+        web_fetch_process_response(steps, response);
+    });
+}
+
+Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject& settings_object, Infrastructure::Request& request, FfiFetchAlgorithms const& algorithms, bool use_parallel_queue)
+{
+    Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { algorithms.body_intent };
+    if (auto process_request_body = algorithms.process_request_body) {
         fetch_algorithms_input.process_request_body_chunk_length = GC::create_function<void(u64)>(GC::Heap::the(), GC::captures(GC::Ref { *process_request_body }), [](GC::Ref<GC::Cell>& steps, u64 bytes_length) {
             web_fetch_process_request_body_chunk_length(steps, bytes_length);
         });
@@ -203,14 +205,15 @@ Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject
             web_fetch_process_request_end_of_body(steps);
         });
     }
-    if (process_response) {
-        fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *process_response }), [](GC::Ref<GC::Cell>& steps, GC::Ref<Infrastructure::ResponseView> response) {
-            web_fetch_process_response(steps, response);
-        });
-    }
-    if (process_response_consume_body)
-        fetch_algorithms_input.process_response_consume_body = create_process_response_consume_body(*process_response_consume_body);
-    return fetch(settings_object, request, Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), use_parallel_queue ? UseParallelQueue::Yes : UseParallelQueue::No).ptr();
+    if (algorithms.process_response)
+        fetch_algorithms_input.process_response = create_process_response(*algorithms.process_response);
+    if (algorithms.process_response_end_of_body)
+        fetch_algorithms_input.process_response_end_of_body = create_process_response(*algorithms.process_response_end_of_body);
+    if (algorithms.process_response_consume_body)
+        fetch_algorithms_input.process_response_consume_body = create_process_response_consume_body(*algorithms.process_response_consume_body);
+    if (auto body = algorithms.request_body)
+        fetch_algorithms_input.request_body_reader = Infrastructure::FetchAlgorithms::RequestBodyReader { *body, MUST(body->stream()->get_a_reader()) };
+    return fetch(settings_object, request, Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), use_parallel_queue ? UseParallelQueue::Yes : UseParallelQueue::No, CreateResponseBodyTransferLease::No, algorithms.body_stream_realm).ptr();
 }
 
 // AD-HOC: Whether a document that is still loading fetches the resource only once for all of its equal requests, see
@@ -249,7 +252,7 @@ static GC::Ref<Infrastructure::FetchAlgorithms> algorithms_sharing_response(Infr
 }
 
 // https://fetch.spec.whatwg.org/#concept-fetch
-static GC::Ref<Infrastructure::FetchController> fetch_with_body_streams(HTML::EnvironmentSettingsObject& settings_object, Infrastructure::Request& request, Infrastructure::FetchAlgorithms const& algorithms, UseParallelQueue use_parallel_queue, CreateResponseBodyTransferLease create_response_body_transfer_lease, GC::Ptr<CreateBodyStreamSteps> create_body_stream_steps)
+GC::Ref<Infrastructure::FetchController> fetch(HTML::EnvironmentSettingsObject& settings_object, Infrastructure::Request& request, Infrastructure::FetchAlgorithms const& algorithms, UseParallelQueue use_parallel_queue, CreateResponseBodyTransferLease create_response_body_transfer_lease, GC::Ptr<GC::Cell> body_stream_realm)
 {
     dbgln_if(WEB_FETCH_DEBUG, "Fetch: Running 'fetch' with: request @ {}", &request);
 
@@ -303,7 +306,7 @@ static GC::Ref<Infrastructure::FetchController> fetch_with_body_streams(HTML::En
     auto controller = Infrastructure::FetchController::create(agent.fetch_controller_registry);
     auto fetch_params = controller->create_fetch_params(request, algorithms, timing_info, current_loader_config());
     controller->set_settings_object(settings_object);
-    controller->set_create_body_stream_steps(create_body_stream_steps);
+    controller->set_body_stream_realm(body_stream_realm);
     controller->set_task_destination(task_destination);
     controller->set_keepalive(request.keepalive());
     // AD-HOC: A fetch's network requests are loaded and reported for the page of the realm that starts it.
