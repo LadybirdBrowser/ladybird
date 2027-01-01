@@ -36,6 +36,26 @@ use crate::snapshot::keyed_feedback_bits::TYPED_ARRAY_SHIFT;
 
 const PACKED_AND_HOLEY: u32 = PACKED | HOLEY;
 
+/// A typed array with a dynamic bound can wait until after its bounds check to load the
+/// data offset. This leaves the length load next to the check for instruction fusion and
+/// keeps the data address out of the way of the values needed at the exit.
+enum ElementStorage {
+    Address(NodeId),
+    TypedArray(NodeId),
+}
+
+impl ElementStorage {
+    fn address(self, builder: &mut GraphBuilder<'_, '_>) -> NodeId {
+        match self {
+            Self::Address(address) => address,
+            Self::TypedArray(view) => {
+                let offset = builder.emit(Op::LoadTypedArrayDataOffset, &[view], Some(Repr::Pointer));
+                builder.emit(Op::TypedArrayDataAddress, &[offset], Some(Repr::Pointer))
+            }
+        }
+    }
+}
+
 impl GraphBuilder<'_, '_> {
     /// The bits of the keyed feedback of `instruction`, if it has a slot.
     pub(super) fn keyed_feedback_bits(&self, instruction: &Instruction) -> Option<u32> {
@@ -121,20 +141,23 @@ impl GraphBuilder<'_, '_> {
     /// it staying as it is, and loads and checks nothing. All views of the
     /// start of a buffer then share one data address.
     pub(super) fn element_storage_and_bound(&mut self, kind: ElementsKind, address: NodeId) -> (NodeId, NodeId) {
+        let (storage, bound) = self.element_bound(kind, address);
+        (storage.address(self), bound)
+    }
+
+    fn element_bound(&mut self, kind: ElementsKind, address: NodeId) -> (ElementStorage, NodeId) {
         let count = |builder: &mut Self, op| builder.emit(op, &[address], Some(Repr::Int32));
         match kind {
             ElementsKind::Packed | ElementsKind::Holey | ElementsKind::PackedOrShared | ElementsKind::HoleyOrShared => {
                 let length = count(self, Op::LoadElementsLength);
                 let capacity = count(self, Op::LoadElementsCapacity);
                 let bound = self.emit(Op::Uint32Min, &[length, capacity], Some(Repr::Int32));
-                (address, bound)
+                (ElementStorage::Address(address), bound)
             }
             ElementsKind::TypedArray(_) => {
                 let fixed_length = self
                     .typed_array_constant_at(address)
                     .and_then(|array| array.fixed_length);
-                let offset =
-                    |builder: &mut Self| builder.emit(Op::LoadTypedArrayDataOffset, &[address], Some(Repr::Pointer));
                 let data = |builder: &mut Self, offset| {
                     builder.emit(Op::TypedArrayDataAddress, &[offset], Some(Repr::Pointer))
                 };
@@ -149,18 +172,20 @@ impl GraphBuilder<'_, '_> {
                         let offset = self.graph.typed_constant(offset, Repr::Pointer);
                         let data = data(self, offset);
                         self.constant_storage_owners.insert(data, address);
-                        (data, self.int32_constant(length as i32))
+                        (ElementStorage::Address(data), self.int32_constant(length as i32))
                     }
                     Some(length) if i32::try_from(length).is_ok() && self.may_speculate(ExitKind::OutOfBounds) => {
-                        let offset = offset(self);
+                        let offset = self.emit(Op::LoadTypedArrayDataOffset, &[address], Some(Repr::Pointer));
                         let offset = self.emit_checked(Op::CheckTypedArrayStorage, &[offset], Some(Repr::Pointer));
-                        (data(self, offset), self.int32_constant(length as i32))
+                        (
+                            ElementStorage::Address(data(self, offset)),
+                            self.int32_constant(length as i32),
+                        )
                     }
-                    _ => {
-                        let length = count(self, Op::LoadTypedArrayLength);
-                        let offset = offset(self);
-                        (data(self, offset), length)
-                    }
+                    _ => (
+                        ElementStorage::TypedArray(address),
+                        count(self, Op::LoadTypedArrayLength),
+                    ),
                 }
             }
         }
@@ -269,9 +294,9 @@ impl GraphBuilder<'_, '_> {
         let address = self.cell_address(object);
         let object = self.emit_checked(Op::CheckElements { kind }, &[object, address], None);
         let address = self.cell_address(object);
-        let (storage, bound) = self.element_storage_and_bound(kind, address);
+        let (storage, bound) = self.element_bound(kind, address);
         let index = self.emit_checked(Op::CheckBounds, &[index, bound], Some(Repr::Int32));
-        Ok((storage, index))
+        Ok((storage.address(self), index))
     }
 
     /// For `if (index in object) ... object[index]`, use the load's feedback to guard

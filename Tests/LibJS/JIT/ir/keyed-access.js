@@ -90,10 +90,13 @@ jit.compile(float);
 // CHECK-FUNCTION: float
 // CHECK-PASS: frame initialization
 // CHECK: CheckElements TypedArray(Float64)
-// CHECK: LoadTypedArrayLength
-// CHECK: CheckBounds
+// CHECK-NOT: LoadTypedArrayLength
+// CHECK: CheckTypedArrayBounds
 // CHECK: LoadElementAt TypedArray(Float64)
 // CHECK-NEXT: BoxFloat64
+
+if (float(floats, 2) !== 2.5 || float(floats, -1) !== undefined || float(floats, 3) !== undefined)
+    throw new Error("incorrect typed array bounds");
 
 // Stores into typed arrays check that values are numbers and convert them to the kind of the elements.
 
@@ -110,9 +113,30 @@ jit.compile(storeNumber);
 // CHECK: [[NUMBER:v[0-9]+]]:float64 = CheckNumber
 // CHECK-NEXT: [[INTEGER:v[0-9]+]]:int32 = Float64ToInt32 ([[NUMBER]])
 // CHECK: CheckElements TypedArray(Int32)
-// CHECK: CheckBounds
+// CHECK-NOT: LoadTypedArrayLength
+// CHECK: CheckTypedArrayBounds
 // CHECK: StoreElementAt TypedArray(Int32)
 // CHECK-SAME: [[INTEGER]]
+
+// A constant index still needs a check against the actual length of each view.
+
+function storeSecond(a) {
+    a[1] = 123;
+}
+jit.prepare(storeSecond);
+for (let i = 0; i < 10; ++i) storeSecond(integers);
+jit.compile(storeSecond);
+const twoElements = new Int32Array(2);
+storeSecond(twoElements);
+if (twoElements[1] !== 123) throw new Error("did not store to the last element");
+twoElements[1] = 42;
+storeSecond(twoElements.subarray(0, 1));
+if (twoElements[1] !== 42) throw new Error("stored outside the view");
+
+// CHECK-FUNCTION: storeSecond
+// CHECK-PASS: frame initialization
+// CHECK: CheckTypedArrayBounds (#i32:1,
+// CHECK: StoreElementAt TypedArray(Int32)
 
 // Stores that exited for a value that is no number take numbers of their kind once recompiled, and leave other values
 // to the slow path.

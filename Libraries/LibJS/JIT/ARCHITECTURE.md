@@ -210,6 +210,7 @@ names every op.
 | Refine | Input 0, refined by the edge of a branch on the same condition and inputs: at the head of the block only that edge reaches (section 3.2). Never moved; gone before register allocation. |
 | CheckBounds | Exits unless the index (input 0) is below the count (input 1), unsigned. The value is the index, refined. |
 | CheckLoopLimit | Exits if the limit of a loop (input 0) is above the count (input 1), unsigned. |
+| CheckTypedArrayBounds | Like `CheckBounds`, comparing input 0 with the `LoadTypedArrayLength` of the view at input 1. |
 | CheckBothBounds | Like `CheckBounds`, with two counts (inputs 1 and 2), which the index must both be below. |
 | CheckTypedArrayStorage | Exits unless the storage offset of a typed array (input 0) is valid. Typed arrays whose length the snapshot knows to be fixed use it as a constant past this check, so accesses with a constant index rely on it alone. The value is the offset, refined. |
 | CheckNotHole | Exits at holes (the empty value). The value is input 0, refined. |
@@ -534,7 +535,7 @@ unreachable. Each one keeps the graph valid (`passes/verify.rs`), and IR tests i
 | Refinement removal | Every use of a refined value becomes a use of the value itself; `Refine` nodes go away and checks lose their values; value numbering then merges what differed only in refinements (section 3.2), and dead code elimination removes what only the merged checks' frame states kept alive. |
 | Frame initialization | Moves `InitializeFrame` to the first node that observes the frame's slots on each path, and puts `PublishFrame` before nodes that only need the frame visible (allocations, calls in inlined callees) where it may not be yet. |
 | Frame state cleanup | Drops the frame states no node uses. |
-| Instruction fusion | A branch on the result of a bitwise AND tests the bits directly if it is the only use. A check of an index against the smaller of two bounds, which nothing else uses, compares the index with each of them, which takes one comparison less than finding the smaller one. |
+| Instruction fusion | A branch on the result of a bitwise AND tests the bits directly if it is the only use. A check of an index against the smaller of two bounds, which nothing else uses, compares the index with each of them, which takes one comparison less than finding the smaller one. A check against a typed array length compares with it in memory if nothing else uses the load. |
 | Switch formation | A chain of blocks that only compare the same int32 with different constants, as the tests of a `switch` do, becomes an `Int32Switch`. |
 | Cold block layout | Moves the cold blocks after all others. |
 

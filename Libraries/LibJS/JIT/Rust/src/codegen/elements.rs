@@ -166,18 +166,30 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.load32(output, &Address::new(object, offset));
     }
 
+    /// A `CheckTypedArrayBounds` node.
+    pub(super) fn emit_check_typed_array_bounds(&mut self, node: NodeId) {
+        let exit = self.exit_site(node);
+        let address = Address::new(
+            self.input(node, 1),
+            self.runtime.layout.typed_array_indexable_length as i32,
+        );
+        self.branch_on_bound(node, &address, Condition::BelowOrEqual, exit);
+    }
+
+    fn branch_on_bound(&mut self, node: NodeId, address: &Address, condition: Condition, exit: Label) {
+        match self.input_value(node, 0) {
+            InputValue::Register(index) => self.masm.branch32_memory(condition, address, index, exit),
+            InputValue::Constant(index) => self.masm.branch32_memory_imm(condition, address, index as i32, exit),
+        }
+    }
+
     /// An unsigned bounds check, with either operand possibly constant.
     pub(super) fn emit_check_bounds(&mut self, node: NodeId, condition: Condition, swapped: Condition) {
         let exit = self.exit_site(node);
-        let index = self.input_value(node, 0);
         if let Some(address) = self.input_address(node, 1) {
-            match index {
-                InputValue::Register(index) => self.masm.branch32_memory(swapped, &address, index, exit),
-                InputValue::Constant(index) => self.masm.branch32_memory_imm(swapped, &address, index as i32, exit),
-            }
-            return;
+            return self.branch_on_bound(node, &address, swapped, exit);
         }
-        match (index, self.input_value(node, 1)) {
+        match (self.input_value(node, 0), self.input_value(node, 1)) {
             (InputValue::Register(index), InputValue::Register(count)) => {
                 self.masm.branch32(condition, index, count, exit);
             }
