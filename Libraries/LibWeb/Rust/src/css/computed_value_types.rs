@@ -732,40 +732,6 @@ pub struct FirstAvailableFontMetrics {
     pub zero_advance: f32,
 }
 
-/// What the host reads of a font of a style, lent while the style holds the font.
-#[repr(C)]
-pub struct FfiFontOfStyle {
-    pub family: *const ak::Utf16FlyString,
-    pub point_size: f32,
-    pub pixel_size: f32,
-    pub ascent: f32,
-    /// The value of the font's `opsz` axis, or NaN for a font that sets none.
-    pub optical_size: f32,
-    pub weight: u16,
-    pub slope: u8,
-}
-
-impl FfiFontOfStyle {
-    pub fn new(font: &libgfx_rust::font::FontHandle) -> Self {
-        let facts = font.facts();
-        let optical_size = facts
-            .request
-            .variations
-            .as_slice()
-            .iter()
-            .find(|axis| axis.tag == *b"opsz");
-        Self {
-            family: &raw const font.typeface().facts().family,
-            point_size: facts.request.point_size,
-            pixel_size: facts.pixel_size,
-            ascent: facts.metrics.ascent,
-            optical_size: optical_size.map_or(f32::NAN, |axis| axis.value),
-            weight: facts.style.weight,
-            slope: facts.style.slope,
-        }
-    }
-}
-
 impl FontValues {
     /// The computed font size, which `font_size` holds rounded to the nearest pixel fraction, as
     /// the lengths relative to it read it: An em or rem length scales the size unrounded.

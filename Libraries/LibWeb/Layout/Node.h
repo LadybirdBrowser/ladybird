@@ -108,7 +108,6 @@ public:
     DOM::Document const& document() const;
 
     bool has_style() const { return has_flag(RustFFI::NodeFlag::HasStyle); }
-    bool has_style_or_parent_with_style() const;
 
     // These optimize hot is<T> variants for the surviving layout classes where dynamic_cast is too slow.
     bool is_box() const { return !(RustFFI::NON_BOX_NODE_KINDS & (1ull << to_underlying(kind()))); }
@@ -121,7 +120,6 @@ public:
     template<typename T>
     bool fast_is() const = delete;
 
-    CSS::ComputedValuesFFI::FfiFontOfStyle first_available_font() const;
 
     NodeWithStyle* parent();
     NodeWithStyle const* parent() const;
@@ -178,7 +176,6 @@ public:
     CSS::ComputedValuesFFI::ResetBits reset_bits() const { return CSS::style_record_reset_bits(style_record()); }
     CSS::Overflow overflow_x() const { return CSS::overflow_x_from_reset_bits(reset_bits()); }
     CSS::Visibility visibility() const { return CSS::visibility_from_inherited_bits(inherited_set_values().bits); }
-    CSS::PreferredColorScheme color_scheme() const { return style_group<CSS::ComputedValues::InheritedUIValues>().color_scheme_value(); }
 
 private:
     virtual bool is_node_with_style() const final { return true; }
@@ -188,19 +185,6 @@ private:
 
 template<>
 inline bool Node::fast_is<NodeWithStyle>() const { return is_node_with_style(); }
-
-inline bool Node::has_style_or_parent_with_style() const
-{
-    return has_style() || (parent() != nullptr && parent()->has_style_or_parent_with_style());
-}
-
-inline CSS::ComputedValuesFFI::FfiFontOfStyle Node::first_available_font() const
-{
-    VERIFY(has_style_or_parent_with_style());
-    if (has_style())
-        return static_cast<NodeWithStyle const*>(this)->style_group<CSS::ComputedValues::FontValues>().first_available_font();
-    return parent()->first_available_font();
-}
 
 inline NodeWithStyle const* Node::parent() const
 {
