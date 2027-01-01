@@ -56,3 +56,17 @@ test("basic functionality", () => {
         expect(typedArray.toLocaleString()).toBe("1,2,3");
     });
 });
+
+test("formatting an element can detach the source", () => {
+    const array = new Int16Array([1, 2, 3]);
+    const original = Number.prototype.toLocaleString;
+    try {
+        Number.prototype.toLocaleString = function () {
+            detachArrayBuffer(array.buffer);
+            return "first";
+        };
+        expect(array.toLocaleString()).toBe("first,,");
+    } finally {
+        Number.prototype.toLocaleString = original;
+    }
+});

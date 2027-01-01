@@ -66,3 +66,17 @@ test("basic functionality", () => {
         expect(it.next()).toEqual({ value: undefined, done: true });
     });
 });
+
+test("the iterator checks the view bounds on every step", () => {
+    const buffer = new ArrayBuffer(4, { maxByteLength: 8 });
+    const array = new Uint8Array(buffer, 1, 3);
+    array.set([8, 9, 10]);
+    const iterator = array.values();
+    expect(iterator.next().value).toBe(8);
+    buffer.resize(3);
+    expect(() => iterator.next()).toThrow(TypeError);
+    buffer.resize(4);
+    expect(iterator.next().value).toBe(9);
+    expect(iterator.next().value).toBe(0);
+    expect(iterator.next().done).toBeTrue();
+});

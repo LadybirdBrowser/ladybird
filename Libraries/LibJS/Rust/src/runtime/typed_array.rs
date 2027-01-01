@@ -23,7 +23,7 @@ use crate::runtime::abstract_operations::{
 use crate::runtime::array::Array;
 use crate::runtime::array_buffer::{
     ArrayBuffer, ElementType, MAX_ARRAY_BUFFER_BYTE_LENGTH, Order, ReadWriteModifyOperation, allocate_array_buffer,
-    array_buffer_byte_length, clone_array_buffer,
+    array_buffer_byte_length, clone_array_buffer, raw_bytes_to_numeric,
 };
 use crate::runtime::array_iterator::packed_array_iteration_is_unobservable;
 use crate::runtime::byte_length::ByteLength;
@@ -656,18 +656,43 @@ impl TypedArrayBase {
         object.ordinary_delete(vm, property_key)
     }
 
-    /// The current number of valid integer indices, zero for an out-of-bounds or detached view.
-    pub(crate) fn length_or_zero(&self) -> usize {
-        // As in IsValidIntegerIndex, a cached offset implies a fixed, attached and in-bounds view.
+    #[inline]
+    pub(super) fn length_if_in_bounds(&self, order: Order) -> Option<usize> {
+        // OPTIMIZATION: A cached offset implies a fixed, attached and in-bounds view.
         if self.cached_data_offset() != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID {
-            return self.array_length().length();
+            return Some(self.array_length().length());
         }
-        let record = make_typed_array_with_buffer_witness_record(self, Order::SeqCst);
-        if is_typed_array_out_of_bounds(&record) {
-            0
-        } else {
-            typed_array_length(&record)
+        let record = validate_typed_array_bounds(self, order)?;
+        Some(typed_array_length(&record))
+    }
+
+    /// The number of valid integer indices, zero for an out-of-bounds or detached view.
+    pub(crate) fn length_or_zero(&self) -> usize {
+        self.length_if_in_bounds(Order::SeqCst).unwrap_or(0)
+    }
+
+    /// ValidateTypedArray followed by TypedArrayLength for a known typed array.
+    #[inline]
+    pub(super) fn validated_length(&self, vm: &Vm) -> ThrowCompletionOr<usize> {
+        let Some(length) = self.length_if_in_bounds(Order::SeqCst) else {
+            return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
+        };
+        Ok(length)
+    }
+
+    /// TypedArrayGetElement for an integer index, including when a coercion
+    /// or callback might have detached or resized the buffer.
+    pub(super) fn get_element(&self, vm: &Vm, index: usize) -> Value {
+        if index >= self.length_if_in_bounds(Order::Unordered).unwrap_or(0) {
+            return Value::UNDEFINED;
         }
+        let element_type = self.kind().element_type();
+        let size = element_type.size();
+        let offset = self.byte_offset() + index * size;
+        let bits = self
+            .viewed_array_buffer()
+            .with_data_block(|block| block.load_typed_element(offset, size));
+        raw_bytes_to_numeric(vm, element_type, bits, true)
     }
 
     /// Store a snapshot of values in a validated target. A conversion that
@@ -902,79 +927,18 @@ pub fn is_typed_array_fixed_length(typed_array: &TypedArrayBase) -> bool {
 
 // 10.4.5.16 IsValidIntegerIndex ( O, index ), https://tc39.es/ecma262/#sec-isvalidintegerindex
 pub fn is_valid_integer_index(typed_array: &TypedArrayBase, property_index: CanonicalIndex) -> bool {
-    // OPTIMIZATION: An array that caches the offset of its data is attached, in bounds and has a fixed length.
-    if typed_array.cached_data_offset() != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID {
-        return property_index.is_index() && (property_index.as_index() as usize) < typed_array.array_length().length();
-    }
-
-    // 1. If IsDetachedBuffer(O.[[ViewedArrayBuffer]]) is true, return false.
-    let buffer = typed_array.viewed_array_buffer();
-    if buffer.is_detached() {
-        return false;
-    }
-
-    // 2. If IsIntegralNumber(index) is false, return false.
-    // 3. If index is -0𝔽, return false.
-    if !property_index.is_index() {
-        return false;
-    }
-
-    // OPTIMIZATION: For TypedArrays with non-resizable ArrayBuffers, we can avoid most of the work performed by
-    //               IsValidIntegerIndex. We just need to check whether the array itself is out-of-bounds and if
-    //               the provided index is within the array bounds.
-    let array_length = typed_array.array_length();
-    if !array_length.is_auto() {
-        let byte_length = array_buffer_byte_length(&buffer, Order::Unordered);
-        let byte_offset_end = typed_array.byte_offset() + array_length.length() * typed_array.element_size();
-
-        return typed_array.byte_offset() <= byte_length
-            && byte_offset_end <= byte_length
-            && (property_index.as_index() as usize) < array_length.length();
-    }
-
-    is_valid_integer_index_slow_case(typed_array, property_index)
-}
-
-pub fn is_valid_integer_index_slow_case(typed_array: &TypedArrayBase, property_index: CanonicalIndex) -> bool {
-    // 4. Let taRecord be MakeTypedArrayWithBufferWitnessRecord(O, unordered).
-    let typed_array_record = make_typed_array_with_buffer_witness_record(typed_array, Order::Unordered);
-
-    // 5. NOTE: Bounds checking is not a synchronizing operation when O's backing buffer is a growable SharedArrayBuffer.
-
-    // 6. If IsTypedArrayOutOfBounds(taRecord) is true, return false.
-    if is_typed_array_out_of_bounds(&typed_array_record) {
-        return false;
-    }
-
-    // 7. Let length be TypedArrayLength(taRecord).
-    let length = typed_array_length(&typed_array_record);
-
-    // 8. If ℝ(index) < 0 or ℝ(index) ≥ length, return false.
-    if property_index.as_index() as usize >= length {
-        return false;
-    }
-
-    // 9. Return true.
-    true
+    // NB: The canonical index excludes non-integral numbers and negative zero.
+    //     An out-of-bounds or detached view has no valid indices.
+    property_index.is_index()
+        && (property_index.as_index() as usize) < typed_array.length_if_in_bounds(Order::Unordered).unwrap_or(0)
 }
 
 // 10.4.5.17 TypedArrayGetElement ( O, index ), https://tc39.es/ecma262/#sec-typedarraygetelement
 pub fn typed_array_get_element(vm: &Vm, typed_array: &TypedArrayBase, property_index: CanonicalIndex) -> Value {
-    // 1. If IsValidIntegerIndex(O, index) is false, return undefined.
-    if !is_valid_integer_index(typed_array, property_index) {
+    if !property_index.is_index() {
         return Value::UNDEFINED;
     }
-
-    // 2. Let offset be O.[[ByteOffset]].
-    let offset = typed_array.byte_offset();
-
-    // 3. Let elementSize be TypedArrayElementSize(O).
-    // 4. Let byteIndexInBuffer be (ℝ(index) × elementSize) + offset.
-    let byte_index_in_buffer = property_index.as_index() as usize * typed_array.element_size() + offset;
-
-    // 5. Let elementType be TypedArrayElementType(O).
-    // 6. Return GetValueFromBuffer(O.[[ViewedArrayBuffer]], byteIndexInBuffer, elementType, true, unordered).
-    typed_array.get_value_from_buffer(vm, byte_index_in_buffer, Order::Unordered)
+    typed_array.get_element(vm, property_index.as_index() as usize)
 }
 
 // 10.4.5.18 TypedArraySetElement ( O, index, value ), https://tc39.es/ecma262/#sec-typedarraysetelement
