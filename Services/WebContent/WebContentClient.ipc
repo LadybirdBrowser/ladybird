@@ -58,6 +58,7 @@
 #include <LibWebCommon/HTML/WindowType.h>
 #include <LibWebCommon/HTML/WorkerAgentForward.h>
 #include <LibWebCommon/HTML/WorkerAgentTypes.h>
+#include <LibWebCommon/IndexedDB/Backend.h>
 #include <LibWebCommon/MediaSession/MediaSessionState.h>
 #include <LibWebCommon/Page/PointerLockResponse.h>
 #include <LibWebCommon/Page/CompositorContextId.h>
@@ -196,7 +197,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     remove_storage_item(Web::StorageAPI::StorageAreaId area_id, Utf16String key, String url) =|
     clear_storage_area(Web::StorageAPI::StorageAreaId area_id, String url) =|
     [NotRouted] connect_to_indexed_db(Web::PageId page_id, Web::HTML::EnvironmentId environment_id) => (Optional<u64> client_id)
-    indexed_db_request(u64 client_id, ByteBuffer request) =|
+    indexed_db_request(u64 client_id, Web::IndexedDB::BackendRequest request) =|
     disconnect_from_indexed_db(u64 client_id) =|
     indexed_db_inspect(u64 client_id, ByteBuffer inspection) => (ByteBuffer result)
     did_update_indexed_database(Web::PageId page_id, String update) =|

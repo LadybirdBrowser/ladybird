@@ -9,6 +9,7 @@
 
 pub mod cursor;
 pub mod inspection;
+mod memory;
 pub mod persistence;
 mod row_format;
 pub mod store;
@@ -20,7 +21,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
-use libipc_rust::wire::{Decode, Encode};
+use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 
 use crate::indexed_db::Name;
 
@@ -163,13 +164,55 @@ pub struct DatabaseInfo {
     pub version: u64,
 }
 
+pub(super) fn copy_value(bytes: &[u8]) -> Result<Vec<u8>, Error> {
+    let size = bytes.len();
+    #[cfg(test)]
+    let size = if tests::FAIL_VALUE_COPY.get() { usize::MAX } else { size };
+    let mut copy = Vec::new();
+    copy.try_reserve_exact(size).map_err(|_| allocation_error())?;
+    copy.extend_from_slice(bytes);
+    Ok(copy)
+}
+
+fn allocation_error() -> Error {
+    Error::new(ErrorKind::Unknown, "Couldn't allocate the record value")
+}
+
+// On failure the decoder still has to validate the rest of the request, and the error waits its turn in the transaction.
+#[derive(Clone)]
+pub struct PutValue(Option<Vec<u8>>);
+
+impl From<Vec<u8>> for PutValue {
+    fn from(value: Vec<u8>) -> Self {
+        Self(Some(value))
+    }
+}
+
+impl Encode for PutValue {
+    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
+        self.0
+            .as_ref()
+            .ok_or(EncodeError::InvalidValue("missing record value"))?
+            .encode(encoder)
+    }
+}
+
+impl Decode for PutValue {
+    const MIN_ENCODED_SIZE: usize = 4;
+
+    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
+        let size = decoder.decode_size()?;
+        Ok(Self(copy_value(decoder.read_bytes(size)?).ok()))
+    }
+}
+
 /// An operation of a request, https://w3c.github.io/IndexedDB/#request-construct, that the backend performs when the
 /// request's transaction gets to it.
 #[derive(Clone, Encode, Decode)]
 pub enum Operation {
     Put {
         store: Name,
-        value: Vec<u8>,
+        value: PutValue,
         key: Option<Key>,
         index_keys: Vec<NamedIndexKeys>,
         no_overwrite: bool,
@@ -540,13 +583,14 @@ struct Transaction {
     mode: Mode,
     strict: bool,
     state: TransactionState,
-    operations: VecDeque<(RequestId, Operation)>,
+    operations: VecDeque<(RequestId, Result<Operation, Error>, u64)>,
     commit_requested: bool,
     undo: Vec<Undo>,
     // The records that the undo log holds an entry for, and the bytes of the values those entries keep: Only a record's
     // first entry is kept, since it holds what the record was before the transaction.
     undone: BTreeSet<(u64, OrderedKey)>,
     retained: u64,
+    retained_memory: u64,
     snapshot: Option<UpgradeSnapshot>,
     cursors: HashMap<CursorId, Cursor>,
 }
@@ -601,6 +645,7 @@ pub struct Backend {
     unreadable: HashSet<(String, Name)>,
     unavailable: HashSet<String>,
     limits: Limits,
+    memory: memory::Memory,
     written: HashMap<String, u64>,
     clearing: Option<String>,
 }
@@ -688,6 +733,7 @@ impl Backend {
         for key in self.queue_keys_of(storage_key) {
             self.advance_queue(&key);
         }
+        self.update_memory();
         deleted_all
     }
 
@@ -754,12 +800,14 @@ impl Backend {
     /// clients, and never reuses a number.
     pub fn connect_client(&mut self, client: ClientId, storage_key: String) {
         self.load_storage_key(&storage_key);
+        self.update_memory();
         self.clients.insert(client, storage_key);
     }
 
     /// The bytes that a storage key's databases hold, which is what counts against its quota.
     pub fn usage(&mut self, storage_key: &str) -> u64 {
         self.load_storage_key(storage_key);
+        self.update_memory();
         self.databases
             .get(storage_key)
             .map_or(0, |databases| bytes_of(databases))
@@ -797,6 +845,7 @@ impl Backend {
             }
         }
         self.events.retain(|(target, _)| *target != client);
+        self.update_memory();
     }
 
     fn drop_requests_of(&mut self, client: ClientId, upgrading_too: bool) {
@@ -829,6 +878,11 @@ impl Backend {
     }
 
     pub fn handle(&mut self, client: ClientId, request: Request) {
+        self.handle_request(client, request);
+        self.update_memory();
+    }
+
+    fn handle_request(&mut self, client: ClientId, request: Request) {
         let Some(storage_key) = self.clients.get(&client).cloned() else {
             return;
         };
@@ -938,8 +992,24 @@ impl Backend {
                 request,
                 operation,
             } => {
+                let mut queued = 0;
+                if let Some(entry) = self.transactions.get(&(client, transaction))
+                    && entry.state == TransactionState::Waiting
+                {
+                    queued = operation.put_memory();
+                }
+                let operation = match operation {
+                    Operation::Put {
+                        value: PutValue(None), ..
+                    } => Err(allocation_error()),
+                    operation => self.check_memory(queued).map(|()| operation),
+                };
                 if let Some(entry) = self.transactions.get_mut(&(client, transaction)) {
-                    entry.operations.push_back((request, operation));
+                    if operation.is_err() {
+                        queued = 0;
+                    }
+                    entry.retained_memory += queued;
+                    entry.operations.push_back((request, operation, queued));
                     self.run_transaction(client, transaction);
                 }
             }
@@ -1108,7 +1178,10 @@ impl Backend {
                 //    an "UnknownError" DOMException).
                 let existed = self.database(&key.0, &name).is_some();
                 if !existed {
-                    if let Err(error) = self.check_growth(&key.0, None, name_bytes(&name), 0) {
+                    if let Err(error) = self
+                        .check_growth(&key.0, None, name_bytes(&name), 0)
+                        .and_then(|()| self.check_memory(memory::database_memory(&name)))
+                    {
                         self.events.push((client, Event::OpenFailed { request, error }));
                         return true;
                     }
@@ -1448,6 +1521,7 @@ impl Backend {
                 commit_requested: false,
                 undone: BTreeSet::new(),
                 retained: 0,
+                retained_memory: 0,
                 undo: Vec::new(),
                 snapshot: Some(snapshot),
                 cursors: HashMap::new(),
@@ -1635,6 +1709,7 @@ impl Backend {
                 commit_requested: false,
                 undone: BTreeSet::new(),
                 retained: 0,
+                retained_memory: 0,
                 undo: Vec::new(),
                 snapshot: None,
                 cursors: HashMap::new(),
@@ -1723,17 +1798,18 @@ impl Backend {
             if transaction.state != TransactionState::Running {
                 return;
             }
-            let Some((request, operation)) = transaction.operations.pop_front() else {
+            let Some((request, operation, queued)) = transaction.operations.pop_front() else {
                 if transaction.commit_requested {
                     self.commit_transaction(client, id);
                 }
                 return;
             };
+            transaction.retained_memory -= queued;
             // https://w3c.github.io/IndexedDB/#asynchronously-execute-a-request
             // 5.1. Wait until request is the first item in transaction’s request list that is not processed.
             // 5.2. Let result be the result of performing operation.
             // NB: The agent creates requests in steps 1 to 4 and processes their results in steps 5.3 to 6.
-            let event = match self.perform(client, id, operation) {
+            let event = match operation.and_then(|operation| self.perform(client, id, operation)) {
                 Ok(result) => Event::OperationSucceeded {
                     transaction: id,
                     request,
@@ -1906,18 +1982,22 @@ impl Backend {
                 })
             })
         };
-        let kept_by_snapshot = match (&database, &operation) {
+        let (kept_by_snapshot, kept_memory) = match (&database, &operation) {
             (Ok(database), Operation::DeleteObjectStore { name }) => database
                 .store(name)
                 .ok()
                 .filter(|store| snapshot_has(store.id, None))
-                .map_or(0, ObjectStore::bytes),
+                .map_or((0, 0), |store| {
+                    (store.bytes(), store.memory(false) - store.memory(true))
+                }),
             (Ok(database), Operation::DeleteIndex { store, name }) => database
                 .store(store)
                 .ok()
                 .and_then(|store| store.index(name).filter(|index| snapshot_has(store.id, Some(index.id))))
-                .map_or(0, Index::bytes),
-            _ => 0,
+                .map_or((0, 0), |index| {
+                    (index.bytes(), index.memory(false) - index.memory(true))
+                }),
+            _ => (0, 0),
         };
         let result = database.and_then(|database| Self::perform_on(database, mode, &mut undo, &mut cursors, operation));
         let transaction = self
@@ -1946,10 +2026,12 @@ impl Backend {
                         .as_ref()
                         .map_or(0, |value| key_bytes(key.key()) + value.len() as u64 + index_bytes);
             }
+            transaction.retained_memory += entry.memory();
             undo.push(entry);
         }
         if result.is_ok() {
             transaction.retained += kept_by_snapshot;
+            transaction.retained_memory += kept_memory;
         }
         transaction.undo = undo;
         transaction.cursors = cursors;
@@ -1966,7 +2048,7 @@ impl Backend {
         operation: &Operation,
     ) -> Result<(), Error> {
         if let Operation::Put { value, .. } = operation
-            && value.len() as u64 > LARGEST_STORABLE_VALUE
+            && value.0.as_ref().ok_or_else(allocation_error)?.len() as u64 > LARGEST_STORABLE_VALUE
         {
             return Err(Error::new(ErrorKind::Unknown, "The value is too large to store"));
         }
@@ -2016,7 +2098,13 @@ impl Backend {
                 let replaced = key
                     .as_ref()
                     .map_or(0, |key| store.bytes_of_record(&OrderedKey(Rc::new(key.clone()))));
-                (key_size + value.len() as u64 + ENTRY_OVERHEAD + index_bytes, replaced)
+                (
+                    key_size
+                        + value.0.as_ref().ok_or_else(allocation_error)?.len() as u64
+                        + ENTRY_OVERHEAD
+                        + index_bytes,
+                    replaced,
+                )
             }
             Operation::AddIndexKeys { entries, .. } => {
                 let added = entries
@@ -2032,7 +2120,11 @@ impl Backend {
             }
             _ => return Ok(()),
         };
-        self.check_growth(storage_key, Some((client, id)), added, replaced)
+        self.check_growth(storage_key, Some((client, id)), added, replaced)?;
+        if let Some(database) = self.database(storage_key, name) {
+            self.check_operation_memory(database, operation, added > replaced)?;
+        }
+        Ok(())
     }
 
     /// Whether the storage key's databases, and the session's, can grow by what's added less what it replaces.
@@ -2152,7 +2244,7 @@ impl Backend {
                 require_write()?;
                 let store = database.store_mut(&store)?;
                 Ok(OperationResult::Key(store.store_a_record(
-                    Rc::new(value),
+                    Rc::new(value.0.ok_or_else(allocation_error)?),
                     key,
                     &index_keys,
                     no_overwrite,

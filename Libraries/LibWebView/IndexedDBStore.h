@@ -88,9 +88,12 @@ private:
 
     IndexedDBStore(NonnullRefPtr<Database::Database>, Statements);
 
+    ByteBuffer copy_for_write(ReadonlyBytes);
+
     NonnullRefPtr<Database::Database> m_database;
     Statements m_statements;
 
+    bool m_write_failed { false };
     String m_storage_key;
     ByteBuffer m_database_name;
     Vector<PendingWrite> m_pending_writes;

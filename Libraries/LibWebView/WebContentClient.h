@@ -338,7 +338,7 @@ private:
     virtual void remove_storage_item(Web::StorageAPI::StorageAreaId, Utf16String key, String url) override;
     virtual void clear_storage_area(Web::StorageAPI::StorageAreaId, String url) override;
     virtual Messages::WebContentClient::ConnectToIndexedDbResponse connect_to_indexed_db(Web::PageId page_id, Web::HTML::EnvironmentId environment_id) override;
-    virtual void indexed_db_request(u64 client_id, ByteBuffer request) override;
+    virtual void indexed_db_request(u64 client_id, Web::IndexedDB::BackendRequest request) override;
     virtual void disconnect_from_indexed_db(u64 client_id) override;
     virtual Messages::WebContentClient::IndexedDbInspectResponse indexed_db_inspect(u64 client_id, ByteBuffer inspection) override;
     virtual void indexed_db_events(u64 client_id, ByteBuffer events) override;

@@ -173,7 +173,7 @@ impl Harness {
             transaction,
             Operation::Put {
                 store: name(store),
-                value: value(bytes),
+                value: value(bytes).into(),
                 key,
                 index_keys: Vec::new(),
                 no_overwrite: false,
@@ -506,7 +506,7 @@ fn a_unique_index_refuses_a_second_record_with_its_key() {
         .unwrap();
     let put = |key: f64, email: &str| Operation::Put {
         store: name("store"),
-        value: value(b"x"),
+        value: value(b"x").into(),
         key: Some(number(key)),
         index_keys: vec![NamedIndexKeys {
             index: name("email"),
@@ -565,7 +565,7 @@ fn cursors_walk_in_each_direction() {
                 upgrade,
                 Operation::Put {
                     store: name("store"),
-                    value: value(b"x"),
+                    value: value(b"x").into(),
                     key: Some(number(key)),
                     index_keys: vec![NamedIndexKeys {
                         index: name("letter"),
@@ -827,7 +827,7 @@ fn requests_and_events_survive_the_wire() {
         request: 9,
         operation: Operation::Put {
             store: name("store"),
-            value: value(b"payload"),
+            value: value(b"payload").into(),
             key: Some(array.clone()),
             index_keys: vec![NamedIndexKeys {
                 index: name("when"),
@@ -908,7 +908,7 @@ fn an_index_population_skips_records_that_changed_meanwhile() {
             upgrade,
             Operation::Put {
                 store: name("store"),
-                value: value(b"c"),
+                value: value(b"c").into(),
                 key: Some(number(2.0)),
                 index_keys: vec![NamedIndexKeys {
                     index: name("idx"),
@@ -1103,7 +1103,7 @@ fn a_generated_key_takes_the_placeholder_in_index_keys() {
             upgrade,
             Operation::Put {
                 store: name("store"),
-                value: value(b"x"),
+                value: value(b"x").into(),
                 key: None,
                 index_keys: vec![
                     NamedIndexKeys {
@@ -1382,7 +1382,7 @@ fn persistent_harness(rows: &Rc<core::cell::RefCell<Rows>>) -> Harness {
 fn put_with_email(store: &str, key: f64, email: &str) -> Operation {
     Operation::Put {
         store: name(store),
-        value: value(email.as_bytes()),
+        value: value(email.as_bytes()).into(),
         key: Some(number(key)),
         index_keys: vec![NamedIndexKeys {
             index: name("email"),
@@ -2839,7 +2839,7 @@ fn prevunique_reads_no_value_of_a_record_that_it_walks_past() {
     for key in 1..=3 {
         let put = Operation::Put {
             store: name("s"),
-            value: large(key),
+            value: large(key).into(),
             key: Some(number(f64::from(key))),
             index_keys: vec![NamedIndexKeys {
                 index: name("email"),
@@ -2870,4 +2870,367 @@ fn prevunique_reads_no_value_of_a_record_that_it_walks_past() {
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].primary_key.value_as_double(), 1.0);
     assert_eq!(records[0].value, Some(value(&large(1))));
+}
+
+fn limit_memory(harness: &mut Harness, bytes: u64) {
+    harness.backend.memory.limit = bytes;
+}
+
+#[test]
+fn the_memory_limit_counts_indexes_across_commits() {
+    let mut h = Harness::new();
+    limit_memory(&mut h, 128 * 1024);
+    let client = h.client();
+    let (connection, upgrade) = h.open(client, "db", Some(1));
+    let upgrade = upgrade.unwrap();
+    h.create_store(client, upgrade, "s", false);
+    let indexes = ["a", "b", "c", "d", "e", "f"];
+    for index in indexes {
+        h.operation(
+            client,
+            upgrade,
+            Operation::CreateIndex {
+                store: name("s"),
+                name: name(index),
+                key_path: KeyPath::String(name(index)),
+                unique: false,
+                multi_entry: false,
+            },
+        )
+        .unwrap();
+    }
+    h.commit(client, upgrade);
+    for id in 1..=32 {
+        h.transaction(client, connection, id, &["s"], Mode::ReadWrite);
+        for n in 0..8 {
+            let key = (id * 8 + n) as f64;
+            let put = Operation::Put {
+                store: name("s"),
+                key: Some(number(key)),
+                value: vec![1].into(),
+                no_overwrite: false,
+                index_keys: indexes
+                    .map(|index| NamedIndexKeys {
+                        index: name(index),
+                        keys: IndexKeys::Keys(vec![number(key)]),
+                    })
+                    .into(),
+            };
+            if let Err(error) = h.operation(client, id, put) {
+                assert_eq!(error.kind, ErrorKind::QuotaExceeded);
+                assert!(id > 2);
+                assert_eq!(h.get(client, id, "s", number(key)), None);
+                assert_eq!(h.get(client, id, "s", number(8.0)), Some(vec![1]));
+                return;
+            }
+        }
+        h.commit(client, id);
+    }
+    panic!("the indexed records exceeded the memory budget");
+}
+
+#[test]
+fn the_memory_limit_is_shared_and_an_abort_releases_it() {
+    let mut h = Harness::new();
+    let mut private = Harness::new();
+    for session in [&mut h, &mut private] {
+        limit_memory(session, 256 * 1024);
+    }
+    let a = h.client();
+    let b = h.client_of("other");
+    let c = private.client();
+    let first = h.database_with_records(a, &[]);
+    let second = h.database_with_records(b, &[]);
+    let third = private.database_with_records(c, &[]);
+    h.transaction(a, first, 1, &["store"], Mode::ReadWrite);
+    h.transaction(b, second, 2, &["store"], Mode::ReadWrite);
+    private.transaction(c, third, 1, &["store"], Mode::ReadWrite);
+    let large = vec![0; 80 * 1024];
+    for n in 1..=3 {
+        h.put(a, 1, "store", Some(number(f64::from(n))), &large).unwrap();
+    }
+    assert_eq!(
+        h.put(a, 1, "store", Some(number(4.0)), &large)
+            .err()
+            .expect("growth must fail")
+            .kind,
+        ErrorKind::QuotaExceeded
+    );
+    for (session, client, id) in [(&mut private, c, 1), (&mut h, b, 2)] {
+        assert_eq!(
+            session
+                .put(client, id, "store", Some(number(4.0)), &large)
+                .err()
+                .expect("growth must fail")
+                .kind,
+            ErrorKind::QuotaExceeded
+        );
+    }
+    h.backend.handle(a, Request::Abort { transaction: 1 });
+    h.put(b, 2, "store", Some(number(4.0)), &large).unwrap();
+    private.put(c, 1, "store", Some(number(4.0)), &large).unwrap();
+}
+
+#[test]
+fn an_over_budget_profile_can_be_read_replaced_and_cleared() {
+    let rows = Rc::new(core::cell::RefCell::new(Rows::default()));
+    let bytes = vec![1; 48 * 1024];
+    {
+        let mut h = persistent_harness(&rows);
+        let client = h.client();
+        h.database_with_records(client, &[(1.0, &bytes), (2.0, &bytes)]);
+    }
+    let mut h = persistent_harness(&rows);
+    limit_memory(&mut h, 32 * 1024);
+    let client = h.client();
+    let (connection, _) = h.open(client, "db", None);
+    h.transaction(client, connection, 1, &["store"], Mode::ReadWrite);
+    assert_eq!(
+        h.put(client, 1, "store", Some(number(3.0)), b"x")
+            .err()
+            .expect("growth must fail")
+            .kind,
+        ErrorKind::QuotaExceeded
+    );
+    assert_eq!(h.get(client, 1, "store", number(1.0)), Some(bytes.clone()));
+    let cursor = h
+        .operation(
+            client,
+            1,
+            Operation::OpenCursor {
+                cursor: 1,
+                source: Source::ObjectStore(name("store")),
+                range: KeyRange::unbounded(),
+                direction: Direction::Next,
+                key_only: false,
+            },
+        )
+        .unwrap();
+    assert!(matches!(cursor, OperationResult::Cursor(Some(record)) if record.value == Some(bytes.clone())));
+    h.put(client, 1, "store", Some(number(1.0)), &bytes).unwrap();
+    h.operation(
+        client,
+        1,
+        Operation::Delete {
+            store: name("store"),
+            range: KeyRange::only(number(2.0)),
+        },
+    )
+    .unwrap();
+    h.commit(client, 1);
+    h.transaction(client, connection, 2, &["store"], Mode::ReadWrite);
+    assert!(h.get(client, 2, "store", number(2.0)).is_none());
+    h.operation(client, 2, Operation::Clear { store: name("store") })
+        .unwrap();
+    assert_eq!(
+        h.put(client, 2, "store", Some(number(3.0)), b"x")
+            .err()
+            .expect("growth must fail")
+            .kind,
+        ErrorKind::QuotaExceeded
+    );
+    h.commit(client, 2);
+    h.transaction(client, connection, 3, &["store"], Mode::ReadWrite);
+    h.put(client, 3, "store", Some(number(3.0)), b"x").unwrap();
+}
+
+#[test]
+fn index_population_past_the_memory_limit_leaves_the_old_version() {
+    let mut h = Harness::new();
+    limit_memory(&mut h, 32 * 1024);
+    let client = h.client();
+    let connection = h.database_with_records(client, &[(1.0, b"kept")]);
+    h.backend.handle(client, Request::Close { connection });
+    let (_, upgrade) = h.open(client, "db", Some(2));
+    let upgrade = upgrade.unwrap();
+    h.operation(
+        client,
+        upgrade,
+        Operation::CreateIndex {
+            store: name("store"),
+            name: name("idx"),
+            key_path: KeyPath::String(name("k")),
+            unique: false,
+            multi_entry: true,
+        },
+    )
+    .unwrap();
+    h.operation(
+        client,
+        upgrade,
+        Operation::PopulateIndex {
+            store: name("store"),
+            index: name("idx"),
+        },
+    )
+    .unwrap();
+    let result = h.operation(
+        client,
+        upgrade,
+        Operation::AddIndexKeys {
+            store: name("store"),
+            index: name("idx"),
+            entries: vec![IndexKeyEntry {
+                primary_key: number(1.0),
+                keys: (0..256).map(|n| number(f64::from(n))).collect(),
+            }],
+        },
+    );
+    assert_eq!(result.err().unwrap().kind, ErrorKind::QuotaExceeded);
+    h.backend.handle(client, Request::Abort { transaction: upgrade });
+    for (_, event) in h.events() {
+        if let Event::OpenFailed { request, .. } = event {
+            h.backend.handle(client, Request::OpenHandled { request });
+        }
+    }
+    let (connection, upgrade) = h.open(client, "db", Some(1));
+    assert!(upgrade.is_none());
+    h.transaction(client, connection, 1, &["store"], Mode::ReadOnly);
+    assert_eq!(h.get(client, 1, "store", number(1.0)), Some(value(b"kept")));
+}
+
+#[test]
+fn committing_a_large_value_releases_its_memory_but_not_its_storage_quota() {
+    let rows = Rc::new(core::cell::RefCell::new(Rows::default()));
+    let mut h = persistent_harness(&rows);
+    limit_memory(&mut h, 100 * 1024);
+    let client = h.client();
+    let connection = h.database_with_records(client, &[]);
+    let large = vec![1; 80 * 1024];
+    h.transaction(client, connection, 1, &["store"], Mode::ReadWrite);
+    h.put(client, 1, "store", Some(number(1.0)), &large).unwrap();
+    assert_eq!(
+        h.put(client, 1, "store", Some(number(2.0)), &large)
+            .err()
+            .expect("both values are resident")
+            .kind,
+        ErrorKind::QuotaExceeded
+    );
+    h.commit(client, 1);
+    h.transaction(client, connection, 2, &["store"], Mode::ReadWrite);
+    h.put(client, 2, "store", Some(number(2.0)), &large).unwrap();
+    h.commit(client, 2);
+    assert!(h.backend.usage(STORAGE_KEY) > 160 * 1024);
+}
+
+#[test]
+fn a_put_waiting_for_another_writer_counts_against_the_memory_limit() {
+    let mut h = Harness::new();
+    limit_memory(&mut h, 100 * 1024);
+    let client = h.client();
+    let connection = h.database_with_records(client, &[]);
+    for id in [1, 2] {
+        h.transaction(client, connection, id, &["store"], Mode::ReadWrite);
+    }
+    h.backend.handle(
+        client,
+        Request::Operation {
+            transaction: 2,
+            request: 42,
+            operation: Operation::Put {
+                store: name("store"),
+                key: Some(number(1.0)),
+                value: vec![1; 80 * 1024].into(),
+                index_keys: Vec::new(),
+                no_overwrite: false,
+            },
+        },
+    );
+    assert_eq!(
+        h.put(client, 1, "store", Some(number(2.0)), &vec![2; 80 * 1024])
+            .err()
+            .expect("the queued value is resident")
+            .kind,
+        ErrorKind::QuotaExceeded
+    );
+    h.commit(client, 1);
+    assert_eq!(h.get(client, 2, "store", number(1.0)), Some(vec![1; 80 * 1024]));
+}
+
+thread_local! {
+    pub(super) static FAIL_VALUE_COPY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[test]
+fn an_unallocatable_value_fails_in_request_order_without_changing_the_store() {
+    use libipc_rust::wire::{Decoder, Encoder};
+    let mut h = Harness::new();
+    let client = h.client();
+    let (connection, upgrade) = h.open(client, "db", Some(1));
+    let upgrade = upgrade.unwrap();
+    h.create_store(client, upgrade, "s", true);
+    h.operation(
+        client,
+        upgrade,
+        Operation::CreateIndex {
+            store: name("s"),
+            name: name("email"),
+            key_path: KeyPath::String(name("email")),
+            unique: true,
+            multi_entry: false,
+        },
+    )
+    .unwrap();
+    h.operation(client, upgrade, put_with_email("s", 1.0, "old")).unwrap();
+    h.commit(client, upgrade);
+    h.transaction(client, connection, 1, &["s"], Mode::ReadWrite);
+    h.transaction(client, connection, 2, &["s"], Mode::ReadWrite);
+    for (request, key) in [(11, Some(number(1.0))), (12, None)] {
+        let mut encoder = Encoder::new();
+        encoder
+            .encode(&Request::Operation {
+                transaction: 2,
+                request,
+                operation: Operation::Put {
+                    store: name("s"),
+                    value: vec![1; 128 * 1024].into(),
+                    no_overwrite: key.is_none(),
+                    key,
+                    index_keys: vec![NamedIndexKeys {
+                        index: name("email"),
+                        keys: IndexKeys::Keys(vec![string("new")]),
+                    }],
+                },
+            })
+            .unwrap();
+        let bytes = encoder.finish().0;
+        FAIL_VALUE_COPY.set(true);
+        assert!(
+            Decoder::new(&bytes[..bytes.len() - 1], Vec::new())
+                .decode::<Request>()
+                .is_err()
+        );
+        let decoded = Decoder::new(&bytes, Vec::new()).decode().unwrap();
+        FAIL_VALUE_COPY.set(false);
+        h.backend.handle(client, decoded);
+        assert!(h.events().is_empty());
+    }
+    let errors: Vec<_> = h
+        .commit(client, 1)
+        .into_iter()
+        .filter_map(|(_, event)| match event {
+            Event::OperationFailed {
+                transaction: 2,
+                request,
+                error,
+            } => Some((request, error.kind)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(errors, [(11, ErrorKind::Unknown), (12, ErrorKind::Unknown)]);
+    FAIL_VALUE_COPY.set(true);
+    let read = h.operation(
+        client,
+        2,
+        Operation::Get {
+            source: Source::ObjectStore(name("s")),
+            range: KeyRange::only(number(1.0)),
+        },
+    );
+    FAIL_VALUE_COPY.set(false);
+    assert_eq!(read.err().unwrap().kind, ErrorKind::Unknown);
+    assert_eq!(h.get(client, 2, "s", number(1.0)), Some(value(b"old")));
+    assert_eq!(get_by_email(&mut h, client, 2, "s", "old"), Some(1.0));
+    assert_eq!(get_by_email(&mut h, client, 2, "s", "new"), None);
+    assert_eq!(h.put(client, 2, "s", None, b"ok").unwrap().value_as_double(), 2.0);
 }

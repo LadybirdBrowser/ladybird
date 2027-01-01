@@ -108,7 +108,7 @@ public:
     virtual void register_dedicated_worker(Web::HTML::WorkerAgentStartRequest request, IPC::ChannelEnd<WebWorkerClientEndpoint> end) override;
     virtual void did_terminate_dedicated_worker(Web::HTML::WorkerAgentOwnerToken owner_token) override;
     virtual Messages::WebWorkerClient::ConnectToIndexedDbResponse connect_to_indexed_db(Web::HTML::EnvironmentId environment_id) override;
-    virtual void indexed_db_request(u64 client_id, ByteBuffer request) override;
+    virtual void indexed_db_request(u64 client_id, Web::IndexedDB::BackendRequest request) override;
     virtual void disconnect_from_indexed_db(u64 client_id) override;
     virtual void indexed_db_events(u64 client_id, ByteBuffer events) override;
     virtual void did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest, IPC::Reply<Web::ServiceWorker::ServiceWorkerJobResult> reply) override;

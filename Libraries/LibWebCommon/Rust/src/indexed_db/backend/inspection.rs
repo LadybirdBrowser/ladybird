@@ -50,7 +50,7 @@ impl Backend {
         let Some(storage_key) = self.clients.get(&client).cloned() else {
             return InspectionResult::Status(InspectionStatus::NoDatabase);
         };
-        match inspection {
+        let result = match inspection {
             Inspection::Databases => {
                 // NB: A database shows as its last upgrade that committed left it, so one whose first upgrade hasn't
                 //     committed has version 0, and doesn't show yet.
@@ -99,7 +99,9 @@ impl Backend {
             Inspection::DeleteRecord { database, store, key } => {
                 InspectionResult::Status(self.change_records_for_inspection(&storage_key, &database, &store, Some(key)))
             }
-        }
+        };
+        self.update_memory();
+        result
     }
 
     fn delete_database_for_inspection(&mut self, storage_key: &str, name: &Name) -> InspectionStatus {

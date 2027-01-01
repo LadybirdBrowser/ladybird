@@ -11,6 +11,7 @@ use libipc_rust::wire::{Decode, Encode};
 
 use crate::indexed_db::Name;
 
+use crate::indexed_db::backend::memory;
 use crate::indexed_db::backend::persistence::{LARGEST_VALUE_IN_MEMORY, ProfileValue};
 use crate::indexed_db::backend::{Error, ErrorKind};
 use crate::indexed_db::key::{Key, KeyType, KeyValue};
@@ -49,7 +50,7 @@ impl StoredValue {
 
     pub fn to_bytes(&self) -> Result<Vec<u8>, Error> {
         match self {
-            Self::InMemory(value) => Ok(value.as_ref().clone()),
+            Self::InMemory(value) => super::copy_value(value),
             Self::InProfile(value) => value.read(),
         }
     }
@@ -116,6 +117,9 @@ pub struct Index {
     keys_of_record: BTreeMap<OrderedKey, Vec<OrderedKey>>,
 
     bytes: u64,
+    payload: u64,
+    references: u64,
+    reverse_bytes: u64,
 }
 
 impl Index {
@@ -129,7 +133,20 @@ impl Index {
             records: BTreeMap::new(),
             keys_of_record: BTreeMap::new(),
             bytes: 0,
+            payload: 0,
+            references: 0,
+            reverse_bytes: 0,
         }
+    }
+
+    pub(super) fn memory(&self, snapshot: bool) -> u64 {
+        let groups = self.records.len() as u64;
+        memory::block(size_of::<Self>())
+            + memory::schema_memory(&self.name, Some(&self.key_path))
+            + (groups * memory::INDEX_GROUP).max(384)
+            + (self.references - groups) * memory::INDEX_REFERENCE
+            + self.reverse_bytes.max(384)
+            + if snapshot { 0 } else { self.payload }
     }
 
     fn has_key_for_other_record(&self, key: &OrderedKey, primary_key: &OrderedKey) -> bool {
@@ -141,7 +158,11 @@ impl Index {
     fn insert(&mut self, key: OrderedKey, primary_key: OrderedKey) {
         if self.records.entry(key.clone()).or_default().insert(primary_key.clone()) {
             self.bytes += index_record_bytes(&key, &primary_key);
-            self.keys_of_record.entry(primary_key).or_default().push(key);
+            self.payload += memory::key_bytes(key.key());
+            self.references += 1;
+            let keys = self.keys_of_record.entry(primary_key).or_default();
+            self.reverse_bytes += memory::reverse_bytes(keys.len() + 1) - memory::reverse_bytes(keys.len());
+            keys.push(key);
         }
     }
 
@@ -149,7 +170,10 @@ impl Index {
         let Some(keys) = self.keys_of_record.remove(primary_key) else {
             return;
         };
+        self.reverse_bytes -= memory::reverse_bytes(keys.len());
         for key in keys {
+            self.payload -= memory::key_bytes(key.key());
+            self.references -= 1;
             if let Some(referenced) = self.records.get_mut(&key) {
                 if referenced.remove(primary_key) {
                     self.bytes -= index_record_bytes(&key, primary_key);
@@ -263,6 +287,7 @@ pub struct ObjectStore {
     pub indexes: Vec<Index>,
 
     bytes: u64,
+    payload: u64,
 
     // The indexes whose records an agent is computing from the records it was handed, and the keys of the records that
     // changed since, whose index records the agent's computation can't be trusted for.
@@ -280,6 +305,7 @@ impl ObjectStore {
             indexes: Vec::new(),
             populating: Vec::new(),
             bytes: 0,
+            payload: 0,
         }
     }
 
@@ -291,6 +317,40 @@ impl ObjectStore {
                 .indexes
                 .iter()
                 .map(|index| index.bytes() + name_bytes(&index.name) + key_path_bytes(&index.key_path))
+                .sum::<u64>()
+    }
+
+    pub(super) fn memory(&self, snapshot: bool) -> u64 {
+        memory::block(size_of::<Self>())
+            + memory::schema_memory(&self.name, self.key_path.as_ref())
+            + (self.records.len() as u64 * memory::RECORD).max(288)
+            + self.indexes.iter().map(|index| index.memory(snapshot)).sum::<u64>()
+            + self
+                .populating
+                .iter()
+                .map(|(_, keys)| keys.len() as u64 * memory::INDEX_REFERENCE)
+                .sum::<u64>()
+            + if snapshot { 0 } else { self.payload }
+    }
+
+    pub(super) fn record_memory(&self, key: &Key) -> u64 {
+        let Some((stored, value)) = self.records.get_key_value(&OrderedKey(Rc::new(key.clone()))) else {
+            return 0;
+        };
+        memory::RECORD
+            + memory::key_bytes(stored.key())
+            + memory::value_bytes(value)
+            + self
+                .indexes
+                .iter()
+                .filter_map(|index| index.keys_of_record.get(stored))
+                .map(|keys| {
+                    memory::reverse_bytes(keys.len())
+                        + keys
+                            .iter()
+                            .map(|key| memory::INDEX_GROUP + memory::key_bytes(key.key()))
+                            .sum::<u64>()
+                })
                 .sum::<u64>()
     }
 
@@ -308,16 +368,16 @@ impl ObjectStore {
     }
 
     fn insert_record(&mut self, key: OrderedKey, value: StoredValue) {
+        self.remove_record(&key);
         self.bytes += record_bytes(&key, &value);
-        if let Some((old_key, old_value)) = self.records.remove_entry(&key) {
-            self.bytes -= record_bytes(&old_key, &old_value);
-        }
+        self.payload += memory::key_bytes(key.key()) + memory::value_bytes(&value);
         self.records.insert(key, value);
     }
 
     fn remove_record(&mut self, key: &OrderedKey) -> Option<StoredValue> {
         let (old_key, old_value) = self.records.remove_entry(key)?;
         self.bytes -= record_bytes(&old_key, &old_value);
+        self.payload -= memory::key_bytes(old_key.key()) + memory::value_bytes(&old_value);
         Some(old_value)
     }
 
@@ -342,7 +402,9 @@ impl ObjectStore {
         if let Some(in_profile) = value_in_profile(self.id, stored_key, value.len())
             && let Some(value) = self.records.get_mut(key)
         {
+            self.payload -= memory::value_bytes(value);
             *value = StoredValue::InProfile(Rc::new(in_profile));
+            self.payload += memory::value_bytes(value);
         }
     }
 
@@ -386,7 +448,12 @@ impl ObjectStore {
     fn index_records_of(&self, primary_key: &OrderedKey) -> Vec<(u64, Vec<OrderedKey>)> {
         self.indexes
             .iter()
-            .map(|index| (index.id, index.keys_of(primary_key)))
+            .filter_map(|index| {
+                index
+                    .keys_of_record
+                    .get(primary_key)
+                    .map(|keys| (index.id, keys.clone()))
+            })
             .collect()
     }
 
@@ -691,16 +758,18 @@ impl ObjectStore {
             .unwrap_or_default();
         for (primary_key, keys) in entries {
             let ordered = OrderedKey(Rc::new(primary_key.clone()));
-            if changed.contains(&ordered) || !self.records.contains_key(&ordered) {
+            let Some((stored, _)) = self.records.get_key_value(&ordered) else {
+                continue;
+            };
+            if changed.contains(&ordered) {
                 continue;
             }
-            self.add_index_keys(index_name, primary_key, keys)?;
+            self.add_index_keys(index_name, stored.clone(), keys)?;
         }
         Ok(())
     }
 
-    pub(crate) fn add_index_keys(&mut self, index_name: &Name, primary_key: &Key, keys: &[Key]) -> Result<(), Error> {
-        let primary_key = OrderedKey(Rc::new(primary_key.clone()));
+    fn add_index_keys(&mut self, index_name: &Name, primary_key: OrderedKey, keys: &[Key]) -> Result<(), Error> {
         let index = self
             .index_mut(index_name)
             .ok_or_else(|| Error::new(ErrorKind::NotFound, "No index with this name"))?;

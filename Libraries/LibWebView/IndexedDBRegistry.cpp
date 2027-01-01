@@ -39,7 +39,7 @@ Optional<u64> IndexedDBRegistry::connect(BrowsingSession& session, String const&
     return client_id;
 }
 
-bool IndexedDBRegistry::handle_request(IndexedDBClientOwner& owner, u64 client_id, ReadonlyBytes request)
+bool IndexedDBRegistry::handle_request(IndexedDBClientOwner& owner, u64 client_id, Web::IndexedDB::BackendRequest& request)
 {
     auto client = m_clients.get(client_id);
     // NB: A request can trail a client that its process just disconnected; only another process's client is a lie.

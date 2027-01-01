@@ -5,6 +5,8 @@
  */
 
 #include <AK/Array.h>
+#include <AK/NumericLimits.h>
+#include <LibDatabase/ResultRow.h>
 #include <LibWebView/IndexedDBStore.h>
 
 namespace WebView {
@@ -46,7 +48,7 @@ ErrorOr<NonnullOwnPtr<IndexedDBStore>> IndexedDBStore::create(Database::Database
 
     statements.select_databases = TRY(database.prepare_statement("SELECT name, metadata FROM IndexedDBDatabases WHERE storage_key = ?;"sv));
     statements.select_records = TRY(database.prepare_statement("SELECT database_name, store, key, OCTET_LENGTH(value), CASE WHEN OCTET_LENGTH(value) <= ? THEN value END, index_keys FROM IndexedDBRecords WHERE storage_key = ?;"sv));
-    statements.select_value = TRY(database.prepare_statement("SELECT value FROM IndexedDBRecords WHERE storage_key = ? AND database_name = ? AND store = ? AND key = ?;"sv));
+    statements.select_value = TRY(database.prepare_statement("SELECT value FROM IndexedDBRecords WHERE storage_key = :storage_key AND database_name = :database_name AND store = :store AND key = :key;"sv));
     // Keep last_write when updating the metadata. A write after a clock rollback
     // must not take the database out of the range of a failed clear.
     statements.put_database = TRY(database.prepare_statement(R"#(
@@ -145,16 +147,29 @@ bool IndexedDBStore::load(StringView storage_key_view, size_t largest_value, OnD
     return true;
 }
 
+ByteBuffer IndexedDBStore::copy_for_write(ReadonlyBytes bytes)
+{
+    if (m_write_failed)
+        return {};
+    auto copy = ByteBuffer::copy(bytes);
+    if (copy.is_error()) {
+        m_write_failed = true;
+        return {};
+    }
+    return copy.release_value();
+}
+
 void IndexedDBStore::begin_write(StringView storage_key, ReadonlyBytes database)
 {
+    m_write_failed = false;
     m_storage_key = MUST(String::from_utf8(storage_key));
-    m_database_name = MUST(ByteBuffer::copy(database));
+    m_database_name = copy_for_write(database);
     m_pending_writes.clear();
 }
 
 void IndexedDBStore::put_metadata(ReadonlyBytes metadata)
 {
-    m_pending_writes.append({ .type = PendingWrite::Type::Metadata, .value = MUST(ByteBuffer::copy(metadata)) });
+    m_pending_writes.append({ .type = PendingWrite::Type::Metadata, .value = copy_for_write(metadata) });
 }
 
 // NB: SQLite's integers are signed; an id the backend gives an object store stays far below 2^63.
@@ -167,13 +182,18 @@ Optional<ByteBuffer> IndexedDBStore::read_value(StringView storage_key_view, Rea
 {
     auto storage_key = MUST(String::from_utf8(storage_key_view));
     Optional<ByteBuffer> value;
-    auto result = m_database->try_execute_statement(
+    auto result = m_database->try_execute_bound_statement(
         m_statements.select_value,
-        [&](auto statement_id) -> ErrorOr<void> {
-            value = m_database->result_column<ByteBuffer>(statement_id, 0);
-            return {};
+        [&](auto& bind) -> ErrorOr<void> {
+            TRY(bind("storage_key"sv, storage_key));
+            TRY(bind("database_name"sv, database));
+            TRY(bind("store"sv, store_id(store)));
+            return bind("key"sv, key);
         },
-        storage_key, database, store_id(store), key);
+        [&](Database::ResultRow& row) -> ErrorOr<void> {
+            value = TRY(row.read_blob("value"sv, NumericLimits<size_t>::max()));
+            return {};
+        });
     if (result.is_error()) {
         warnln("Unable to read an IndexedDB value: {}", result.error());
         return {};
@@ -183,18 +203,20 @@ Optional<ByteBuffer> IndexedDBStore::read_value(StringView storage_key_view, Rea
 
 void IndexedDBStore::put_record(u64 store, ReadonlyBytes key, ReadonlyBytes value, ReadonlyBytes index_keys)
 {
+    if (m_write_failed)
+        return;
     m_pending_writes.append({
         .type = PendingWrite::Type::Record,
         .store = store_id(store),
-        .key = MUST(ByteBuffer::copy(key)),
-        .value = MUST(ByteBuffer::copy(value)),
-        .index_keys = MUST(ByteBuffer::copy(index_keys)),
+        .key = copy_for_write(key),
+        .value = copy_for_write(value),
+        .index_keys = copy_for_write(index_keys),
     });
 }
 
 void IndexedDBStore::delete_record(u64 store, ReadonlyBytes key)
 {
-    m_pending_writes.append({ .type = PendingWrite::Type::DeleteRecord, .store = store_id(store), .key = MUST(ByteBuffer::copy(key)) });
+    m_pending_writes.append({ .type = PendingWrite::Type::DeleteRecord, .store = store_id(store), .key = copy_for_write(key) });
 }
 
 void IndexedDBStore::delete_store(u64 store)
@@ -210,6 +232,8 @@ void IndexedDBStore::delete_database()
 bool IndexedDBStore::end_write(bool durable)
 {
     auto writes = move(m_pending_writes);
+    if (m_write_failed)
+        return false;
     auto write = [&]() -> ErrorOr<void> {
         ReadonlyBytes database_name = m_database_name;
         for (auto const& write : writes) {

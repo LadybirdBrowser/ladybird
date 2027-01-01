@@ -1640,9 +1640,9 @@ Messages::WebContentClient::ConnectToIndexedDbResponse WebContentClient::connect
     return OptionalNone {};
 }
 
-void WebContentClient::indexed_db_request(u64 client_id, ByteBuffer request)
+void WebContentClient::indexed_db_request(u64 client_id, Web::IndexedDB::BackendRequest request)
 {
-    if (!IndexedDBRegistry::the().handle_request(*this, client_id, request.bytes()))
+    if (!IndexedDBRegistry::the().handle_request(*this, client_id, request))
         did_misbehave("indexed_db_request"sv, "the request is for another process's client, or doesn't decode"sv);
 }
 

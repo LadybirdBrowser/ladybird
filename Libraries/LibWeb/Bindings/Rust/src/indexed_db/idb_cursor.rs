@@ -815,7 +815,7 @@ impl IDBCursor {
                     let index_keys = with_call_context(vm, realm, |cx| index_keys_of(cx, store, clone, false));
                     Ok(BackendOperation::Put {
                         store: name_from(&store.name()),
-                        value,
+                        value: value.into(),
                         key: Some(backend_key(
                             &self
                                 .effective_key()

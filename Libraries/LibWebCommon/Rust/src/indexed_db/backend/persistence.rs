@@ -86,7 +86,7 @@ pub struct ProfileValue {
     storage_key: Rc<str>,
     database: Rc<[u8]>,
     store: u64,
-    key: Vec<u8>,
+    pub(super) key: Vec<u8>,
     pub(super) length: usize,
 }
 
