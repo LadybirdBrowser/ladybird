@@ -12,6 +12,9 @@
 //! are in the order of these numbers. Nothing depends on where a cell is in memory, so the same page always gives the
 //! same file.
 //!
+//! Some cells hold others only as long as something else leads to a third one, such as a WeakMap the value of each of its
+//! keys. They get their records last, when it is known what the page leads to without them.
+//!
 //! Not everything can be saved, such as what is in the middle of something. The writer then goes on without writing a
 //! file, to find everything else that is in the way, and says of each thing how the page leads to it.
 
@@ -54,11 +57,13 @@ struct Section {
     cells: Vec<Met>,
     records: ByteWriter,
     count_of_records: usize,
+    /// How many of the cells were asked what they hold weakly.
+    count_of_trials: usize,
 }
 
 impl Section {
-    fn has_cells_to_write(&self) -> bool {
-        self.count_of_records < self.cells.len()
+    fn has_cells_to_write(&self, holds_weakly: bool) -> bool {
+        self.kind.holds_weakly == holds_weakly && self.count_of_records < self.cells.len()
     }
 }
 
@@ -85,6 +90,12 @@ pub struct Writer<'a> {
     current_field: Vec<Step>,
     count_of_outer_fields: usize,
     search: Option<Search>,
+    /// What cells hold weakly until something leads to a key that nothing led to yet, by that key.
+    held_for_unmet_keys: HashMap<AnyCell, Vec<Met>, BuildHasherDefault<FastHasher>>,
+    /// What was among these until the writer met the key.
+    held_for_met_keys: Vec<Met>,
+    /// Whether what is written goes to nowhere, as this only finds out what a cell holds weakly.
+    is_trial: bool,
     refusals: Vec<Refusal>,
 }
 
@@ -108,6 +119,9 @@ impl<'a> Writer<'a> {
             current_field: Vec::new(),
             count_of_outer_fields: 0,
             search: None,
+            held_for_unmet_keys: HashMap::default(),
+            held_for_met_keys: Vec::new(),
+            is_trial: false,
             refusals: Vec::new(),
         }
     }
@@ -122,11 +136,11 @@ impl<'a> Writer<'a> {
         // SAFETY: The caller says that the roots are cells.
         let roots = roots.iter().filter_map(|&root| unsafe { self.reference_to(root) });
         let roots: Vec<_> = roots.collect();
-        while let Some(place) = self.sections.iter().position(Section::has_cells_to_write) {
-            while self.sections[place].has_cells_to_write() {
-                self.write_record(place);
-            }
+        self.write_records_of_kinds(false);
+        while self.follow_what_is_held_weakly() {
+            self.write_records_of_kinds(false);
         }
+        self.write_records_of_kinds(true);
         let fields: Vec<_> = self.sections.iter().map(|section| (section.kind.fields)()).collect();
         for (section, fields) in self.sections.iter().zip(&fields) {
             if let Some(field) = fields.iter().find(|field| field.wire.is_too_deep_to_read()) {
@@ -149,6 +163,47 @@ impl<'a> Writer<'a> {
         file.unsigned(roots.len() as u64);
         roots.iter().for_each(|root| root.write(&mut file));
         Ok(file.bytes)
+    }
+
+    fn write_records_of_kinds(&mut self, holds_weakly: bool) {
+        let has_cells_to_write = |section: &Section| section.has_cells_to_write(holds_weakly);
+        while let Some(place) = self.sections.iter().position(has_cells_to_write) {
+            while has_cells_to_write(&self.sections[place]) {
+                self.write_record(place);
+            }
+        }
+    }
+
+    /// Meets what a cell holds for keys that were met. False if there is no more of that.
+    fn follow_what_is_held_weakly(&mut self) -> bool {
+        // NB: What is in the way is reported as the records are written.
+        self.is_trial = true;
+        let has_cells_to_ask =
+            |section: &Section| section.kind.holds_weakly && section.count_of_trials < section.cells.len();
+        let has_followed = if let Some(Met { cell, by }) = self.held_for_met_keys.pop() {
+            self.writing = by;
+            // SAFETY: hold_while_key_lives() was given a cell.
+            unsafe { self.reference_to(cell) };
+            true
+        } else if let Some(place) = self.sections.iter().position(has_cells_to_ask) {
+            let section = &mut self.sections[place];
+            let (kind, index) = (section.kind, section.count_of_trials);
+            let Met { cell, .. } = section.cells[index];
+            section.count_of_trials += 1;
+            self.writing = Some(Reference {
+                kind: place as u32,
+                index: index as u32,
+            });
+            // SAFETY: As in write_record().
+            unsafe { (kind.write)(cell, self) };
+            self.output = ByteWriter::default();
+            true
+        } else {
+            false
+        };
+        self.writing = None;
+        self.is_trial = false;
+        has_followed
     }
 
     /// Writes the record of the next cell of a kind.
@@ -248,6 +303,29 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// The place that the cell has among all in the file, for a kind that holds cells weakly. None if nothing that is
+    /// known by now leads to the cell.
+    pub fn place_of(&self, cell: AnyCell) -> Option<(u32, u32)> {
+        self.references
+            .get(&cell)
+            .map(|reference| (reference.kind, reference.index))
+    }
+
+    /// Has the page lead to `held` as soon as something else leads to `key`, which has no place by now. A kind that holds
+    /// cells weakly says this about all that it leaves out of a record.
+    ///
+    /// # Safety
+    ///
+    /// As for write_reference().
+    pub unsafe fn hold_while_key_lives(&mut self, key: AnyCell, held: AnyCell) {
+        if self.is_trial {
+            self.held_for_unmet_keys.entry(key).or_default().push(Met {
+                cell: held,
+                by: self.writing,
+            });
+        }
+    }
+
     /// Notes what keeps the page from being saved.
     pub fn refuse(&mut self, what: impl Into<String>) {
         self.refuse_because_of(what.into(), None, false);
@@ -260,7 +338,7 @@ impl<'a> Writer<'a> {
 
     /// `cell` is the one that can't be saved, if it is a cell and not what is being written.
     fn refuse_because_of(&mut self, what: String, cell: Option<AnyCell>, is_temporary: bool) {
-        if self.search.is_some() {
+        if self.search.is_some() || self.is_trial {
             return;
         }
         if let Some(known) = self.refusals.iter_mut().find(|refusal| refusal.what == what) {
@@ -307,6 +385,7 @@ impl<'a> Writer<'a> {
                 cells: Vec::new(),
                 records: ByteWriter::default(),
                 count_of_records: 0,
+                count_of_trials: 0,
             });
             self.sections.len() - 1
         });
@@ -317,6 +396,8 @@ impl<'a> Writer<'a> {
         };
         cells.push(Met { cell, by: self.writing });
         self.references.insert(cell, reference);
+        self.held_for_met_keys
+            .extend(self.held_for_unmet_keys.remove(&cell).into_iter().flatten());
         Some(reference)
     }
 

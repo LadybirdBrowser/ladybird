@@ -37,6 +37,9 @@ pub struct Kind {
     /// Writes the record of a cell, and changes nothing. The writer calls this once more if it has to find out which
     /// field leads to another cell.
     pub write: unsafe fn(AnyCell, &mut Writer<'_>),
+    /// Whether write() leaves out cells that nothing but cells like this one holds, which it asks Writer::place_of() about.
+    /// The writer then calls it once to find out what the page leads to, and once more when it knows all of that.
+    pub holds_weakly: bool,
     /// Makes the next cell, which others can refer to from then on. It has no state yet.
     pub make: unsafe fn(&mut Loader<'_>) -> Result<AnyCell, Refusal>,
     /// Gives a cell that make() made its state. The cells that it refers to may not have theirs yet, so all that can be
