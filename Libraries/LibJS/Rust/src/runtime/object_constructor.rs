@@ -627,7 +627,10 @@ impl OwnPropertyList {
         matches!(self, Self::Keys | Self::Values | Self::Entries)
     }
 
-    #[cfg(feature = "jit")]
+    pub(crate) fn reads_values(self) -> bool {
+        matches!(self, Self::Values | Self::Entries)
+    }
+
     /// Only string wrappers contribute own keys. Reflect.ownKeys
     /// rejects all primitives before the conversion.
     #[inline]
@@ -684,7 +687,7 @@ impl OwnPropertyList {
     #[inline(always)]
     pub(crate) fn try_create_array(self, vm: &Vm, realm: Gc<Realm>, value: Value) -> Option<Value> {
         if !value.is_object() {
-            return None;
+            return self.primitive_array(vm, realm, value);
         }
         match self {
             Self::Values => return values_from_storage(vm, realm, value.as_object(), PropertyKind::Value),
@@ -734,6 +737,28 @@ impl OwnPropertyList {
         });
         Some(Value::from_object(array))
     }
+
+    #[inline(always)]
+    fn primitive_array(self, vm: &Vm, realm: Gc<Realm>, value: Value) -> Option<Value> {
+        let count = self.primitive_count(value)?;
+        let array = Array::create_with_elements(vm, realm, move |defer_gc| {
+            if count == 0 {
+                return NewElements::EMPTY;
+            }
+            let mut elements = NewElements::allocate(vm, defer_gc, count);
+            let slots = elements.values_mut(defer_gc);
+            if self.reads_values() {
+                copy_string_indices(vm, &value.as_string(), slots, (self == Self::Entries).then_some(realm));
+            } else if self == Self::Names {
+                fill_index_strings(vm, &mut slots[..count - 1]);
+                slots[count - 1] = NAMES.length.to_value(vm);
+            } else {
+                fill_index_strings(vm, slots);
+            }
+            elements
+        });
+        Some(Value::from_object(array))
+    }
 }
 
 /// The property keys of indices are strings. Reuse the VM's small integer strings where available.
@@ -766,6 +791,19 @@ fn fill_index_strings(vm: &Vm, keys: &mut [Value]) {
     }
     for (index, key) in keys[filled..].iter_mut().enumerate() {
         *key = index_string(vm, (filled + index) as u32);
+    }
+}
+
+fn copy_string_indices(vm: &Vm, string: &PrimitiveString, indices: &mut [Value], pair_realm: Option<Gc<Realm>>) {
+    let units = string.utf16_string_view();
+    debug_assert_eq!(units.length_in_code_units(), indices.len());
+    for (index, (slot, unit)) in indices.iter_mut().zip(units.code_units()).enumerate() {
+        let character = Value::from_string(PrimitiveString::create_from_code_unit(vm, unit));
+        *slot = if let Some(realm) = pair_realm {
+            Value::from_object(Array::create_pair(vm, realm, index_string(vm, index as u32), character))
+        } else {
+            character
+        };
     }
 }
 
