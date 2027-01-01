@@ -116,6 +116,22 @@ describe("correct behavior", () => {
         expect(Array.from(segments, segment => segment.segment)).toEqual(["😀", "x"]);
     });
 
+    test("segment iterator does not keep its segments object alive", () => {
+        evaluateSource(`
+            var __segments = new Intl.Segmenter("en").segment("abc");
+            var __segmentsRef = new WeakRef(__segments);
+            var __segmentIterator = __segments[Symbol.iterator]();
+        `);
+        markAsGarbage("__segments");
+        clearKeptObjects();
+        gc();
+        expect(globalThis.__segmentsRef.deref()).toBeUndefined();
+
+        const segments = Array.from(globalThis.__segmentIterator);
+        expect(segments.map(({ segment }) => segment)).toEqual(["a", "b", "c"]);
+        expect(segments.every(({ input }) => input === "abc")).toBeTrue();
+    });
+
     test("word segmentation of string with mid-word punctuation", () => {
         const string = "The quick (“brown”) fox can’t jump 32.3 feet, right?";
 

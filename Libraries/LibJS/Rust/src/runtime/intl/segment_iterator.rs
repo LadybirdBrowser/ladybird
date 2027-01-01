@@ -6,7 +6,6 @@
 
 use core::cell::RefCell;
 
-use ak::Utf16String;
 use libgc_api::Trace;
 
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
@@ -14,11 +13,10 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::member::RecordedCell;
 use crate::layout::object::Object;
-use crate::runtime::intl::segments::Segments;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
+use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
 use crate::unicode::intl as unicode;
-use crate::utf16::Utf16View;
 
 /// 19.6 Segment Iterator Objects, https://tc39.es/ecma402/#sec-segment-iterator-objects
 #[repr(C)]
@@ -27,10 +25,7 @@ pub struct SegmentIterator {
     base: Object,
     #[gc(untraced)]
     iterating_segmenter: RefCell<Option<unicode::Segmenter>>, // [[IteratingSegmenter]]
-    #[gc(untraced)]
-    iterated_string: Utf16String, // [[IteratedString]]
-
-    segments: RecordedCell<Gc<Segments>>,
+    iterated_string: RecordedCell<Gc<PrimitiveString>>, // [[IteratedString]]
 }
 
 define_cell!(
@@ -58,13 +53,12 @@ impl ExternalMemorySize for SegmentIterator {
 
 impl SegmentIterator {
     // 19.6.1 CreateSegmentIterator ( segmenter, string ), https://tc39.es/ecma402/#sec-createsegmentiterator
-    /// `segmenter` is a copy of the ICU segmenter of `segments`, which the Segment Iterator owns.
+    /// `segmenter` is a copy of the ICU segmenter of the Segments object, which the Segment Iterator owns.
     pub fn create(
         vm: &Vm,
         realm: Gc<Realm>,
         mut segmenter: unicode::Segmenter,
-        string: Utf16String,
-        segments: Gc<Segments>,
+        string: Gc<PrimitiveString>,
     ) -> Gc<SegmentIterator> {
         // 1. Let internalSlotsList be « [[IteratingSegmenter]], [[IteratedString]], [[IteratedStringNextSegmentCodeUnitIndex]] ».
         // 2. Let iterator be OrdinaryObjectCreate(%IntlSegmentIteratorPrototype%, internalSlotsList).
@@ -72,7 +66,7 @@ impl SegmentIterator {
         // 4. Set iterator.[[IteratedString]] to string.
         // 5. Set iterator.[[IteratedStringNextSegmentCodeUnitIndex]] to 0.
         // 6. Return iterator.
-        segmenter.set_segmented_text(Utf16View::of_string(&string));
+        segmenter.set_segmented_text(string.resolved_utf16_string_view());
         vm.heap().did_allocate_external_memory(segmenter.memory_size());
         realm.create_object(vm, |_| SegmentIterator {
             base: Object::new_with_prototype(
@@ -83,8 +77,7 @@ impl SegmentIterator {
                 MayInterfereWithIndexedPropertyAccess::No,
             ),
             iterating_segmenter: RefCell::new(Some(segmenter)),
-            iterated_string: string,
-            segments: RecordedCell::new(segments),
+            iterated_string: RecordedCell::new(string),
         })
     }
 
@@ -92,8 +85,8 @@ impl SegmentIterator {
         &self.iterating_segmenter
     }
 
-    pub fn iterated_string(&self) -> Utf16String {
-        self.iterated_string.clone()
+    pub fn iterated_string(&self) -> Gc<PrimitiveString> {
+        self.iterated_string.get()
     }
 
     pub fn iterated_string_next_segment_code_unit_index(&self) -> usize {
@@ -102,9 +95,5 @@ impl SegmentIterator {
             .as_mut()
             .expect("a Segment Iterator has an ICU segmenter")
             .current_boundary()
-    }
-
-    pub fn segments(&self) -> Gc<Segments> {
-        self.segments.get()
     }
 }
