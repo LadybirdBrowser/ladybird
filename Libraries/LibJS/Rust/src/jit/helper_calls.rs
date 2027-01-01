@@ -694,6 +694,7 @@ extern "C" fn lookup_setter(vm: &Vm, receiver: u64, property: u64) -> ValueResul
 
 /// OrdinarySetPrototypeOf never runs code and only changes the object on success.
 /// Leave exotic receivers and errors to the builtin.
+#[inline(always)]
 fn try_set_prototype(vm: &Vm, receiver: Value, prototype: Value) -> bool {
     if !receiver.is_object() {
         return !receiver.is_nullish();

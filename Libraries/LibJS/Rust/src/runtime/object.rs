@@ -3145,6 +3145,7 @@ impl Object {
     }
 
     // 10.1.2 [[SetPrototypeOf]] ( V ), https://tc39.es/ecma262/#sec-ordinary-object-internal-methods-and-internal-slots-setprototypeof-v
+    #[inline]
     pub fn ordinary_set_prototype_of(&self, vm: &Vm, new_prototype: Option<Gc<Object>>) -> ThrowCompletionOr<bool> {
         // 1. Let current be O.[[Prototype]].
         // 2. If SameValue(V, current) is true, return true.
@@ -3167,7 +3168,7 @@ impl Object {
             // a. If p is null, set done to true.
 
             // b. Else if SameValue(p, O) is true, return false.
-            if current == self.as_gc() {
+            if core::ptr::eq(current.as_ptr(), self) {
                 return Ok(false);
             }
             // OPTIMIZATION: Every object installed as a prototype has a prototype shape.
