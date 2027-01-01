@@ -53,6 +53,7 @@ vcpkg_from_github(
         001-fix-builder-error.patch
         002-bsd-support.patch
         003-keep-the-gpu-errors-of-contexts-apart.patch
+        004-metal-obscure-dynamic-indices.patch
 )
 
 # Generate angle_commit.h
