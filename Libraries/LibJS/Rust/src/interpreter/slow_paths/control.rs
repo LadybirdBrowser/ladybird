@@ -69,7 +69,7 @@ fn create_reference_error(vm: &Vm, realm: Gc<Realm>, message: &Utf16FlyString) -
 /// Reconstruct an iterator record outside indexed mode after the caller has ruled out exhaustion.
 fn iterator_record_from_registers(iterator_object: Value, iterator_next: Value) -> IteratorRecordImpl {
     assert!(iterator_object.is_object());
-    IteratorRecordImpl::new(Some(iterator_object.as_object()), iterator_next, false)
+    IteratorRecordImpl::new(iterator_object.as_object(), iterator_next, false)
 }
 
 pub fn debugger_check_breakpoint(vm: &Vm, pc: u32) {
@@ -514,7 +514,7 @@ pub fn iterator_close_slow_path(
             iterator.index.set(index as u64);
             iterator.upcast()
         };
-        IteratorRecordImpl::new(Some(iterator), Value::UNDEFINED, false)
+        IteratorRecordImpl::new(iterator, Value::UNDEFINED, false)
     } else {
         iterator_record_from_registers(values.iterator_object, values.iterator_next)
     };
@@ -626,7 +626,7 @@ pub fn create_async_from_sync_iterator_slow_path(
     let next_method = values.next_method;
     let done = values.done.as_bool();
 
-    let iterator_record = IteratorRecord::create(vm, Some(iterator), next_method, done);
+    let iterator_record = IteratorRecord::create(vm, IteratorRecordImpl::new(iterator, next_method, done));
     let async_from_sync_iterator = create_async_from_sync_iterator(vm, iterator_record);
 
     let realm = current_realm(vm);

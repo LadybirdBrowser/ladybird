@@ -19,7 +19,7 @@ use crate::runtime::abstract_operations::require_object_coercible;
 use crate::runtime::completion::{Completion, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::iterator::{IteratorHint, get_iterator, iterator_close, iterator_step_value};
+use crate::runtime::iterator::{IteratorHint, get_iterator_impl, iterator_close, iterator_step_value};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::realm::Realm;
@@ -599,7 +599,7 @@ impl MathObject {
         require_object_coercible(vm, items)?;
 
         // 2. Let iteratorRecord be ? GetIterator(items, SYNC).
-        let iterator_record = get_iterator(vm, items, IteratorHint::Sync)?;
+        let iterator_record = get_iterator_impl(vm, items, IteratorHint::Sync)?;
 
         // 3. Let state be MINUS-ZERO.
         let mut state = State::MinusZero;

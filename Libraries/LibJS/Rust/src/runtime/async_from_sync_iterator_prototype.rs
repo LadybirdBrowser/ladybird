@@ -335,7 +335,7 @@ pub fn create_async_from_sync_iterator(vm: &Vm, sync_iterator_record: Gc<Iterato
 
     // 4. Let iteratorRecord be the Iterator Record { [[Iterator]]: asyncIterator, [[NextMethod]]: nextMethod, [[Done]]: false }.
     // 5. Return iteratorRecord.
-    IteratorRecordImpl::new(Some(async_iterator.upcast()), next_method, false)
+    IteratorRecordImpl::new(async_iterator.upcast(), next_method, false)
 }
 
 /// %AsyncFromSyncIteratorPrototype%: unwrap
