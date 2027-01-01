@@ -1174,14 +1174,16 @@ void WebContentClient::did_lose_process()
     for (auto& lost : lost_pages) {
         if (!lost.view_id.has_value())
             continue;
-        if (lost.crash_state.has_value())
+        if (lost.crash_state.has_value()) {
             m_crashed_view_ids.append(*lost.view_id);
-        Core::deferred_invoke([view_id = *lost.view_id, crash_state = move(lost.crash_state), crash_reason]() mutable {
+            if (auto view = ViewImplementation::find_view_by_id(*lost.view_id); view.has_value())
+                view->did_lose_web_content_process(crash_reason, lost.crash_state.release_value());
+        }
+        Core::deferred_invoke([view_id = *lost.view_id, crash_reason] {
             auto view = ViewImplementation::find_view_by_id(view_id);
             if (!view.has_value())
                 return;
-            if (crash_state.has_value())
-                view->handle_web_content_process_crash(crash_reason, crash_state.release_value());
+            view->handle_lost_web_content_process();
             if (view->on_web_content_crashed)
                 view->on_web_content_crashed(crash_reason);
         });

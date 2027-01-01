@@ -1677,6 +1677,7 @@ void ViewImplementation::reload(BypassCache bypass_cache, Optional<Web::HTML::Cr
         load_if_deferred();
         return;
     }
+    handle_lost_web_content_process();
     m_history_visit_transition_for_next_load = HistoryVisitTransition::Reload;
 
     // A load stopped before its document was activated is loaded again, rather than the document it was to replace.
@@ -5896,6 +5897,8 @@ void ViewImplementation::end_requests_after_window_close()
 
 void ViewImplementation::run_webdriver_user_prompt_handling(Function<void(Web::WebDriver::Response)> on_complete)
 {
+    handle_lost_web_content_process();
+
     // Neither a crashed nor a discarded document can have a user prompt. In the latter case the
     // page is already closed and the navigation itself will create its replacement.
     if (m_crash_state.has_value() || m_document_discarded || has_lost_stand_in_page()) {
@@ -6510,6 +6513,19 @@ ViewImplementation::CrashState ViewImplementation::crash_state_for_web_content_p
     return { .failed_url = move(failed_url), .navigation_to_retry = move(navigation_to_retry) };
 }
 
+void ViewImplementation::did_lose_web_content_process(WebContentCrashReason reason, CrashState crash_state)
+{
+    m_lost_web_content_process = LostWebContentProcess { reason, move(crash_state) };
+}
+
+// A lost process can be noticed while another one is being launched, so its tab handles the loss on a later turn of the
+// event loop, or before it next navigates: handling the loss ends the navigation that the tab has then.
+void ViewImplementation::handle_lost_web_content_process()
+{
+    if (auto lost = exchange(m_lost_web_content_process, {}); lost.has_value())
+        handle_web_content_process_crash(lost->reason, move(lost->crash_state));
+}
+
 void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason crash_reason, CrashState crash_state)
 {
     set_loading_state(false);
@@ -6661,15 +6677,17 @@ void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings
 bool ViewImplementation::ensure_page_to_load_in()
 {
     end_extension_discard();
+    auto has_page = ensure_open_page();
     m_crash_count = 0;
-    return ensure_open_page();
+    return has_page;
 }
 
 bool ViewImplementation::ensure_open_page()
 {
+    handle_lost_web_content_process();
     // A history traversal can have nowhere to go. Reuse the stand-in until a
     // document actually becomes active, so selecting the tab can still load it.
-    return !has_lost_stand_in_page() || create_page_for_lost_document();
+    return page().is_open() || (has_lost_stand_in_page() && create_page_for_lost_document());
 }
 
 // Unlike a navigation that the user or a tool asks for, this doesn't make up for earlier crashes.
