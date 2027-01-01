@@ -13,11 +13,13 @@ use libsnapshot_rust::{AnyCell, Field, Loader, Refusal, Snapshot, SnapshotField,
 
 use super::fields::{PropertyValue, describe_key};
 use super::{RealmLoader, RealmWriter, expect};
+use crate::embedding::host::host_object::flags_of_new_host_object;
 use crate::gc::class::{Class, Extends, GcCell, downcast_ref};
 use crate::gc::class_id::ClassId;
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::layout::cell::Gc;
 use crate::layout::function_object::{FunctionObject, ecmascript_function_flags};
+use crate::layout::host_object::HostObject;
 use crate::layout::object::{Object, array_flags, object_flag};
 use crate::layout::shape::Shape;
 use crate::layout::value::Value;
@@ -35,7 +37,7 @@ use crate::runtime::typed_array::TypedArrayBase;
 type Marks = (u16, u8);
 
 /// The marks that the constructors of a class give all of its objects. A loaded typed array has those of a new one without
-/// this, see TypedArrayBase::without_buffer().
+/// this, see TypedArrayBase::without_buffer(), and so has a host object, which the embedder makes.
 fn marks_of_class(class: &'static Class) -> Marks {
     use ecmascript_function_flags::{HAS_RARE_DATA, IS_ECMASCRIPT_FUNCTION};
     use object_flag::*;
@@ -62,6 +64,8 @@ fn marks_of_state(class: &'static Class) -> Marks {
         // NB: New ones of functions without parameters don't have the flag, which only keeps fast paths away.
         ClassId::ArgumentsObject => (object_flag::MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS, 0),
         ClassId::ProxyObject => (object_flag::IS_FUNCTION, 0),
+        // NB: The embedder takes it away once it keeps the object for its properties. With it, adding one takes longer.
+        ClassId::HostObject => (object_flag::REQUIRES_SLOW_ADD_OWN_PROPERTY, 0),
         ClassId::EcmascriptFunctionObject | ClassId::EcmascriptFunctionObjectWithRareData => {
             (0, EcmascriptFunctionObject::flags_in_file())
         }
@@ -87,13 +91,14 @@ fn has_marks_that_loading_gives(object: &Object) -> bool {
         inline_named_storage: _,
     } = object;
     let class = object.class();
-    let (loaded_flags, loaded_class_bits) = match downcast_ref::<_, TypedArrayBase>(object) {
-        Some(typed_array) => {
-            let Object { flags, class_bits, .. } =
-                TypedArrayBase::without_buffer(class, shape.get(), typed_array.kind()).base;
-            (flags.get(), class_bits.get())
-        }
-        None => marks_of_class(class),
+    let (loaded_flags, loaded_class_bits) = if let Some(typed_array) = downcast_ref::<_, TypedArrayBase>(object) {
+        let Object { flags, class_bits, .. } =
+            TypedArrayBase::without_buffer(class, shape.get(), typed_array.kind()).base;
+        (flags.get(), class_bits.get())
+    } else if let Some(host_object) = downcast_ref::<_, HostObject>(object) {
+        (flags_of_new_host_object(host_object.host_class), 0)
+    } else {
+        marks_of_class(class)
     };
     let (flags_of_state, class_bits_of_state) = marks_of_state(class);
     (flags.get() ^ loaded_flags) & !flags_of_state == 0

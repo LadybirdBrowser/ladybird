@@ -90,6 +90,16 @@ fn host_objects_answer_for_indices(table: &'static JSHostClass) -> bool {
         || hooks.get_prototype_of.is_some()
 }
 
+/// The object flags of each new object of a host class table of kind JS_HOST_CLASS_OBJECT, beside those that every object
+/// has.
+pub fn flags_of_new_host_object(table: &'static JSHostClass) -> u16 {
+    let flags = object_flags_of_host_class(table);
+    match host_objects_answer_for_indices(table) {
+        true => flags | object_flag::MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS,
+        false => flags,
+    }
+}
+
 /// The internal methods of the objects of a host class table: those of an ordinary object, with each method that the
 /// table has a hook for calling the hook, as modified by the table's flags.
 fn host_object_methods(table: &'static JSHostClass) -> ObjectMethods {
@@ -665,14 +675,10 @@ impl HostObjectAllocator {
     /// The allocator of the objects of `table`, which must be of kind JS_HOST_CLASS_OBJECT, in the heap of the VM.
     pub fn of(vm: &Vm, table: &'static JSHostClass) -> Self {
         let (_, allocator) = runtime_class_and_allocator_of_host_class(vm, table, JS_HOST_CLASS_OBJECT);
-        let mut object_flags = object_flags_of_host_class(table);
-        if host_objects_answer_for_indices(table) {
-            object_flags |= object_flag::MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS;
-        }
         Self {
             table,
             allocator,
-            object_flags,
+            object_flags: flags_of_new_host_object(table),
         }
     }
 

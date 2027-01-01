@@ -16,6 +16,7 @@
 //! - `kinds` has all types of cells that a file can have. A page with a cell of another type is not saved.
 //! - `writer` and `loader` have what there is once in a file, and what the cells that others need first are made from.
 //! - `fields` is about values, property keys and references between cells.
+//! - `embedder` has what else a page can have that is not of the language, such as the nodes of a document.
 //! - `weak` is about what does not keep other objects alive.
 //! - `object` has the state of an object, and `primitives` strings, symbols and BigInts.
 //! - `code` is about functions, the sources that they are in, and where their variables are.
@@ -41,6 +42,7 @@
 mod builtin_changes;
 mod builtins;
 pub mod code;
+pub mod embedder;
 mod fields;
 pub mod frames;
 pub mod kinds;
@@ -51,10 +53,12 @@ mod primitives;
 pub mod weak;
 mod writer;
 
+pub use embedder::{Embedder, EmbedderWithPage, HiddenObject, HostDefined, KindsInHostDefined, MayBeMade};
 pub use fields::{PropertyValue, read_name, write_name};
+pub use kinds::{KindWithHead, header};
 pub use libsnapshot_rust::Refusal;
-pub use loader::{RealmLoader, load_realm};
-pub use writer::{RealmWriter, write_realm};
+pub use loader::{RealmLoader, load_realm, load_realm_with, next_cell};
+pub use writer::{RealmWriter, write_realm, write_realm_with};
 
 /// Takes a file for damaged unless `is_as_written` holds.
 pub(crate) fn expect(is_as_written: bool, otherwise: &str) -> Result<(), Refusal> {

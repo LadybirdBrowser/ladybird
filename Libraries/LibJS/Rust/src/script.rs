@@ -34,6 +34,7 @@ use crate::runtime::global_environment::GlobalEnvironment;
 use crate::runtime::module_request::LoadedModules;
 use crate::runtime::private_environment::PrivateEnvironment;
 use crate::runtime::shared_function_instance_data::SharedFunctionInstanceData;
+use crate::snapshot::HostDefined;
 use crate::source_code::SourceCode;
 use indexmap::IndexSet;
 
@@ -50,7 +51,7 @@ pub struct Script {
     #[snapshot("[[LoadedModules]]")]
     loaded_modules: GcRefCell<LoadedModules>, // [[LoadedModules]]
     #[snapshot("[[HostDefined]]")]
-    host_defined: ForeignCellSlot, // [[HostDefined]]
+    host_defined: HostDefined<Self>, // [[HostDefined]]
     /// The script's top-level code, until it ran. It never runs again, and the functions it created live on without it.
     #[snapshot(made_again = "a script runs once", init = RecordedCell::new(None))]
     executable: RecordedCell<Option<Gc<Executable>>>,
@@ -208,7 +209,7 @@ impl Script {
             header: CellHeader::for_class(Self::CLASS),
             realm,
             loaded_modules: GcRefCell::default(),
-            host_defined,
+            host_defined: HostDefined::new(host_defined),
             executable: RecordedCell::new(Some(executable)),
             source_code,
             var_names: declarations.var_names.clone(),

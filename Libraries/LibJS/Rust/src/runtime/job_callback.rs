@@ -19,6 +19,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::call_function_object;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::FunctionObject;
+use crate::snapshot::HostDefined;
 
 // 9.5.1 JobCallback Records, https://tc39.es/ecma262/#sec-jobcallback-records
 #[repr(C)]
@@ -29,7 +30,7 @@ pub struct JobCallback {
     #[snapshot("[[Callback]]")]
     callback: Member<FunctionObject>, // [[Callback]]
     #[snapshot("[[HostDefined]]")]
-    custom_data: ForeignCellSlot, // [[HostDefined]]
+    custom_data: HostDefined<Self>, // [[HostDefined]]
 }
 
 const _: () = assert!(size_of::<JobCallback>() == 24);
@@ -41,7 +42,7 @@ impl JobCallback {
         vm.heap().allocate(|_| JobCallback {
             header: CellHeader::for_class(Self::CLASS),
             callback: Member::new(callback),
-            custom_data,
+            custom_data: HostDefined::new(custom_data),
         })
     }
 

@@ -28,6 +28,7 @@ use libsnapshot_rust::Snapshot;
 use libsnapshot_rust::stream::{ByteReader, ByteWriter};
 use libsnapshot_rust::{Field, Kind, Loader, Refusal, SnapshotField, Wire, Writer};
 
+use super::embedder::read_cell_with_class;
 use super::expect;
 use super::fields::write_reference;
 use super::kinds::{KindWithHead, header, name_module};
@@ -675,7 +676,7 @@ impl SnapshotField for ScriptOrModule {
         if !loader.read_boolean()? {
             return Ok(Self::Empty);
         }
-        let record = header(loader.read_reference()?.0);
+        let record = read_cell_with_class(loader)?;
         let script = record.downcast().map(Self::Script);
         let module = || record.downcast().map(Self::Module);
         script
