@@ -8,7 +8,8 @@ use super::*;
 use crate::containers::adts::ADTSDemuxer;
 use crate::incrementally_populated_stream::IncrementallyPopulatedStream;
 use crate::test_support::demuxed_frames::*;
-use crate::test_support::streams::load_test_file;
+use crate::test_support::streams::{load_test_file, wait_for_buffered_ranges};
+use libcore_rust::test_support::ManuallyPumpedEventLoop;
 
 const FRAME_BYTE_SIZE: usize = 256;
 
@@ -131,11 +132,13 @@ fn demuxer_reads_a_stream_of_nothing_but_frames() {
     }
     assert_eq!(frame_count, 9);
 
-    // Every frame of the stream was walked, so its length is known rather than extrapolated.
-    assert_eq!(
-        demuxer.total_duration().unwrap(),
-        Duration::from_time_units(9 * 1024, 1, 48000)
-    );
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let ranges = wait_for_buffered_ranges(&event_loop, &*demuxer, |ranges| !ranges.is_empty());
+    assert_eq!(ranges.size(), 1);
+    assert_eq!(ranges[0].start, Duration::zero());
+    assert_eq!(ranges[0].end.to_time_units(1, 48000), 8 * 1024);
+    assert_eq!(demuxer.total_duration().unwrap().to_time_units(1, 48000), 8 * 1024);
+    assert_eq!(demuxer.scan_state().duration, ranges[0].end);
 }
 
 #[test]
@@ -222,8 +225,8 @@ fn demuxer_reads_every_frame_of_the_stream() {
             }
         };
         assert_eq!(
-            frame.presentation_timestamp(),
-            Duration::from_time_units(frame_count as i64 * 1024, 1, 44100)
+            frame.presentation_timestamp().to_time_units(1, 44100),
+            (frame_count as i64 - 1) * 1024
         );
         assert!(frame.is_keyframe());
         frame_count += 1;
@@ -270,9 +273,37 @@ fn demuxer_carries_the_audio_without_the_framing_around_it() {
 }
 
 #[test]
-fn demuxer_seeks_to_the_frame_holding_a_timestamp() {
+fn seeking_aac_lc_returns_one_block_before_the_target() {
     let demuxer = create_demuxer("bbb.adts");
-    expect_a_seek_to_find_the_frame_holding_a_timestamp(&*demuxer, Duration::from_milliseconds(2_500));
+    let (_, mut reader) = audio_track(&*demuxer);
+    for target in [Duration::from_milliseconds(2500), Duration::zero()] {
+        reader
+            .seek_to_most_recent_keyframe(target, DemuxerSeekOptions::Force)
+            .unwrap();
+        let preroll = reader.get_next_sample_for_track().unwrap();
+        let frame = reader.get_next_sample_for_track().unwrap();
+        assert_eq!(
+            (frame.presentation_timestamp() - preroll.presentation_timestamp()).to_time_units(1, 44100),
+            1024
+        );
+        assert!(frame.presentation_timestamp() <= target);
+        assert!(frame.presentation_timestamp() + frame.duration() > target);
+        if target.is_zero() {
+            assert_eq!(preroll.presented_duration(), Duration::zero());
+            assert_eq!(frame.presentation_timestamp(), Duration::zero());
+        }
+    }
+}
+
+#[test]
+fn aac_main_keeps_the_first_block_and_seeks_directly_to_the_target() {
+    let mut bytes = Vec::new();
+    append_frames(&mut bytes, 16);
+    for frame in bytes.as_chunks_mut::<FRAME_BYTE_SIZE>().0 {
+        frame[2] &= 0x3f;
+    }
+    let demuxer = create_demuxer_for(&bytes);
+    expect_a_seek_to_find_the_frame_holding_a_timestamp(&*demuxer, Duration::from_milliseconds(150));
 }
 
 #[test]
