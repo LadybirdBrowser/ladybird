@@ -432,7 +432,7 @@ void ConnectionBase::wait_for_transport_to_become_readable(Optional<MonotonicTim
     m_transport->wait_until_readable(deadline);
 }
 
-ConnectionBase::PeerEOF ConnectionBase::drain_messages_from_peer()
+ConnectionBase::PeerEOF ConnectionBase::drain_messages_from_peer(WaitsForResponse waits_for_response)
 {
     VERIFY(m_owner_thread_id.is_current_thread());
     if (m_died)
@@ -465,7 +465,8 @@ ConnectionBase::PeerEOF ConnectionBase::drain_messages_from_peer()
         return PeerEOF::Yes;
     }
 
-    if (!m_unprocessed_messages.is_empty()) {
+    // NB: A wait for a response schedules this itself, for what is left once it took the response.
+    if (!m_unprocessed_messages.is_empty() && (waits_for_response == WaitsForResponse::No || schedule_shutdown == Transport::ShouldShutdown::Yes)) {
         deferred_invoke([this] {
             handle_messages();
         });
@@ -518,6 +519,13 @@ OwnPtr<IPC::Message> ConnectionBase::wait_for_matching_message(Function<bool(Mes
         if (canceller)
             canceller->set_transport_waited_on(nullptr);
     };
+    ScopeGuard handle_other_messages_later = [&] {
+        if (!m_unprocessed_messages.is_empty()) {
+            deferred_invoke([this] {
+                handle_messages();
+            });
+        }
+    };
 
     auto take_matching_message = [&]() -> OwnPtr<IPC::Message> {
         // A handler can wait while older messages still await dispatch in its batch, which they're taken out of here.
@@ -548,7 +556,7 @@ OwnPtr<IPC::Message> ConnectionBase::wait_for_matching_message(Function<bool(Mes
         //     taken in everything the peer sent, the response among it.
         if (!is_open()) {
             m_transport->wait_until_incoming_is_current();
-            if (drain_messages_from_peer() == PeerEOF::Yes)
+            if (drain_messages_from_peer(WaitsForResponse::Yes) == PeerEOF::Yes)
                 peer_disconnected_during_wait = true;
             if (canceller && canceller->is_cancelled())
                 return {};
@@ -560,7 +568,7 @@ OwnPtr<IPC::Message> ConnectionBase::wait_for_matching_message(Function<bool(Mes
             return {};
 
         wait_for_transport_to_become_readable(deadline);
-        if (drain_messages_from_peer() == PeerEOF::Yes) {
+        if (drain_messages_from_peer(WaitsForResponse::Yes) == PeerEOF::Yes) {
             peer_disconnected_during_wait = true;
             break;
         }
