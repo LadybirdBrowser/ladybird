@@ -352,58 +352,30 @@ generate_rust_ffi_headers(
         HTML/FormAssociatedTextControlElement.h
         HTML/HTMLAnchorElement.h
         HTML/HTMLAreaElement.h
-        HTML/HTMLBRElement.h
-        HTML/HTMLBodyElement.h
-        HTML/HTMLButtonElement.h
         HTML/HTMLCanvasElement.h
-        HTML/HTMLDataListElement.h
-        HTML/HTMLDialogElement.h
         HTML/HTMLDivElement.h
         HTML/HTMLDocument.h
         HTML/HTMLEmbedElement.h
         HTML/HTMLElement.h
-        HTML/HTMLFieldSetElement.h
         HTML/HTMLFormElement.h
         HTML/HTMLFrameElement.h
-        HTML/HTMLHeadElement.h
-        HTML/HTMLHtmlElement.h
         HTML/HTMLIFrameElement.h
         HTML/HTMLImageElement.h
         HTML/HTMLInputElement.h
-        HTML/HTMLLabelElement.h
-        HTML/HTMLLegendElement.h
         HTML/HTMLMediaElement.h
-        HTML/HTMLMetaElement.h
         HTML/HTMLObjectElement.h
-        HTML/HTMLOptGroupElement.h
         HTML/HTMLOptionElement.h
-        HTML/HTMLParagraphElement.h
-        HTML/HTMLSelectElement.h
         HTML/HTMLSlotElement.h
-        HTML/HTMLSummaryElement.h
-        HTML/HTMLTableCaptionElement.h
-        HTML/HTMLTableCellElement.h
-        HTML/HTMLTableColElement.h
-        HTML/HTMLTableElement.h
-        HTML/HTMLTableRowElement.h
-        HTML/HTMLTableSectionElement.h
         HTML/HTMLTemplateElement.h
         HTML/HTMLTextAreaElement.h
-        HTML/HTMLTitleElement.h
         HTML/HTMLVideoElement.h
         HTML/NavigableContainer.h
         MathML/MathMLAnchorElement.h
         MathML/MathMLElement.h
-        SVG/SVGAElement.h
         SVG/SVGElement.h
-        SVG/SVGForeignObjectElement.h
         SVG/SVGGraphicsElement.h
         SVG/SVGImageElement.h
-        SVG/SVGMaskElement.h
-        SVG/SVGPatternElement.h
         SVG/SVGSVGElement.h
-        SVG/SVGTextContentElement.h
-        SVG/SVGTextPositioningElement.h
 )
 add_dependencies(LibWeb libweb_rust_ffi_headers-ffi-headers)
 target_link_libraries(libweb_bindings_rust INTERFACE LibGfx LibGC LibUnicode)
