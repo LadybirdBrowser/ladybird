@@ -82,3 +82,27 @@ describe("correct behavior", () => {
         decodeEqual("f09fa493666f6ff09f9696", "🤓foo🖖");
     });
 });
+
+test("only complete pairs within the view are decoded", () => {
+    for (const Buffer of [ArrayBuffer, SharedArrayBuffer]) {
+        const bytes = new Uint8Array(new Buffer(5));
+        const view = bytes.subarray(1, 4);
+
+        // A non-ASCII code unit whose low byte is a hex digit is still invalid.
+        expect(() => view.setFromHex("aB00\u0130b")).toThrow(SyntaxError);
+        expect([...bytes]).toEqual([0, 0xab, 0, 0, 0]);
+
+        expect(view.setFromHex("00aBff!!")).toEqual({ read: 6, written: 3 });
+        expect([...bytes]).toEqual([0, 0, 0xab, 0xff, 0]);
+
+        expect(() => view.setFromHex("1122334")).toThrow(SyntaxError);
+        expect([...bytes]).toEqual([0, 0, 0xab, 0xff, 0]);
+        expect(() => bytes.subarray(0, 0).setFromHex("a")).toThrow(SyntaxError);
+    }
+});
+
+test("a syntax error after a long prefix leaves the remaining bytes alone", () => {
+    const bytes = new Uint8Array(100).fill(255);
+    expect(() => bytes.setFromHex("fe".repeat(71) + "f!" + "00".repeat(28))).toThrow(SyntaxError);
+    expect([...bytes]).toEqual([...Array(71).fill(254), ...Array(29).fill(255)]);
+});

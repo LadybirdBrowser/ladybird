@@ -213,3 +213,10 @@ describe("correct behavior", () => {
         }
     });
 });
+
+test("write complete chunks before a syntax error into a shared view", () => {
+    const bytes = new Uint8Array(new SharedArrayBuffer(8)).fill(255);
+    const view = bytes.subarray(2, 7);
+    expect(() => view.setFromBase64("Zm9v!")).toThrow(SyntaxError);
+    expect([...bytes]).toEqual([255, 255, 102, 111, 111, 255, 255, 255]);
+});
