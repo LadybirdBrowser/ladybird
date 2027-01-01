@@ -49,7 +49,7 @@ unsafe extern "C" {
 struct AgentObjects {
     requests: GcRefCell<HashMap<LockRequestId, LockRequestRef>>,
     locks: GcRefCell<HashMap<LockRequestId, LockDataRef>>,
-    queries: GcRefCell<HashMap<LockRequestId, (CppEnvironmentSettingsObject, StoredPromise)>>,
+    queries: GcRefCell<HashMap<LockRequestId, StoredPromise>>,
 }
 
 static AGENT_OBJECTS_CLASS: EmbedderClass<AgentObjects> = EmbedderClass::new("WebLocksAgentObjects");
@@ -113,21 +113,12 @@ fn take_lock(vm: &Vm, id: LockRequestId) -> Option<LockDataRef> {
     existing_agent_objects()?.locks.borrow_mut(vm).remove(&id)
 }
 
-pub(crate) fn keep_query(
-    vm: &Vm,
-    id: LockRequestId,
-    environment: CppEnvironmentSettingsObject,
-    promise: StoredPromise,
-) {
-    agent_objects(vm)
-        .queries
-        .borrow_mut(vm)
-        .insert(id, (environment, promise));
+pub(crate) fn keep_query(vm: &Vm, id: LockRequestId, promise: StoredPromise) {
+    agent_objects(vm).queries.borrow_mut(vm).insert(id, promise);
 }
 
 fn take_query(vm: &Vm, id: LockRequestId) -> Option<StoredPromise> {
-    let (_, promise) = existing_agent_objects()?.queries.borrow_mut(vm).remove(&id)?;
-    Some(promise)
+    existing_agent_objects()?.queries.borrow_mut(vm).remove(&id)
 }
 
 /// Sends the request to its lock manager. This runs on the lock task queue, as all that follows does.
@@ -160,12 +151,15 @@ pub(crate) fn abort_request(vm: &Vm, request: LockRequestRef) {
     }
 }
 
-/// Releases the lock, unless it was stolen or its client is gone. The agent keeps the lock until it hears that other
-/// agents can have it.
-pub(crate) fn release_lock(lock: LockDataRef) {
+/// Releases the lock. The agent keeps the lock until it hears that other agents can have it.
+pub(crate) fn release_lock(vm: &Vm, lock: LockDataRef) {
     if existing_agent_objects().is_some_and(|objects| objects.locks.borrow().contains_key(&lock.id)) {
+        lock.is_being_released.set(true);
         // SAFETY: The lock keeps its environment alive.
         unsafe { web_locks_release_lock(lock.environment.as_ptr(), lock.id) };
+    } else {
+        // NB: The lock was stolen or its client is gone, so the browser process has nothing left to release.
+        LockData::lock_was_released(vm, lock);
     }
 }
 
@@ -182,11 +176,9 @@ pub(crate) fn terminate_remaining_locks_and_requests_of_client(vm: &Vm, client: 
     objects
         .locks
         .borrow_mut(vm)
-        .retain(|_, lock| is_of_other_client(&lock.environment));
-    objects
-        .queries
-        .borrow_mut(vm)
-        .retain(|_, (environment, _)| is_of_other_client(environment));
+        .retain(|_, lock| is_of_other_client(&lock.environment) || lock.is_being_released.get());
+    // NB: The browser process still answers the releases and the queries that it got before this. Their promises can be
+    //     those of a document that called the lock manager of the client, and outlive the client.
     // SAFETY: The client is live.
     unsafe { web_locks_terminate_remaining_locks_and_requests(client.as_ptr()) };
 }
