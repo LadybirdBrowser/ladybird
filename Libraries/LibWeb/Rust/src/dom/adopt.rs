@@ -30,6 +30,7 @@ use super::node_core::DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER;
 use super::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use super::pending_removing_steps::finish_pending_removing_steps;
 use super::range::move_live_ranges;
 use super::remove::remove;
 use super::rooted_nodes::with_rooted_nodes;
@@ -71,6 +72,7 @@ pub(crate) fn adopt(main_thread: &mut MainThread<'_>, node: NodeRef, document: N
     }
 
     // To adopt a node node into a document document:
+    finish_pending_removing_steps(main_thread, node);
 
     // 2. If node’s parent is non-null, then remove node.
     if node.parent().is_some() {

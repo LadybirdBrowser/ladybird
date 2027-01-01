@@ -1254,6 +1254,10 @@ pub(crate) fn insert_node_before(
                 old_next_sibling: HeldNode::new(old_next_sibling),
             });
         }
+        // AD-HOC: The removal can run script that inserts node elsewhere. Node then stays there.
+        if node.parent().is_some() {
+            return;
+        }
     }
 
     // AD-HOC: The editing specification does not say what happens to a node that cannot be inserted. Leave it out.

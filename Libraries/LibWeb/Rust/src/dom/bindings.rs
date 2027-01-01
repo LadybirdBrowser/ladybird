@@ -3924,11 +3924,7 @@ pub fn replace_child(cx: impl OnMainThread, parent: &NodeCell, node: &NodeCell, 
     let mut main_thread = main_thread(cx);
     let reference = |cell| self::node(cx, cell);
     let (parent, node, child) = (reference(parent), reference(node), reference(child));
-    // 8. Let nodes be node’s children if node is a DocumentFragment node; otherwise « node ».
-    // NB: Collected before step 1, see replace::replace().
-    with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {
-        replace(main_thread, child, node, parent, nodes)
-    })
+    replace(&mut main_thread, child, node, parent)
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-pre-remove

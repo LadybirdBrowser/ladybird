@@ -1,0 +1,6 @@
+1 options removed: the label is right: true
+  selected: left
+2 options removed: the label is right: true
+  selected: left
+3000 options removed: the label is right: true
+  selected: left

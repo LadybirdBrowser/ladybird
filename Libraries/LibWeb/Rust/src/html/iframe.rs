@@ -157,12 +157,12 @@ pub(crate) fn removing_steps(
     _old_ancestor: NodeRef,
     _old_root: NodeRef,
 ) {
+    // AD-HOC: A lazy loading iframe's resumption steps navigate its content navigable, which is about to go. Inserting
+    //         the iframe again, as script that runs below can do, processes its attributes, and lazy loads it anew.
+    stop_lazy_loading(main_thread, iframe);
+
     // The iframe HTML element removing steps, given removedNode, are to destroy a child navigable given removedNode.
     destroy_the_child_navigable(main_thread, iframe);
-
-    // AD-HOC: A lazy loading iframe's resumption steps navigate its content navigable, which is gone now. Inserting
-    //         the iframe again processes its attributes, and lazy loads it anew.
-    stop_lazy_loading(main_thread, iframe);
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element:html-element-attribute-change-steps

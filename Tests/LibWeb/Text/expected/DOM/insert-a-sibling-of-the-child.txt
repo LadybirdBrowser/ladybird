@@ -1,0 +1,46 @@
+insertBefore the next sibling, range at 1: a b i u
+  added none, removed b, between a and i
+  added b, removed none, between a and i
+  range is at 1
+insertBefore the next sibling, range at 2: a b i u
+  added none, removed b, between a and i
+  added b, removed none, between a and i
+  range is at 1
+insertBefore the next sibling, range at 3: a b i u
+  added none, removed b, between a and i
+  added b, removed none, between a and i
+  range is at 3
+insertBefore a later sibling: b i a u
+  added none, removed a, between undefined and b
+  added a, removed none, between i and u
+  range is at 1
+insertBefore an earlier sibling, range at 2: a u b i
+  added none, removed u, between i and undefined
+  added u, removed none, between a and b
+  range is at 3
+insertBefore an earlier sibling, range at 3: a u b i
+  added none, removed u, between i and undefined
+  added u, removed none, between a and b
+  range is at 4
+replaceChild by the previous sibling: a b u
+  added none, removed b, between a and i
+  added b, removed i, between a and u
+  range is at 1
+replaceChild by the next sibling: a i u
+  added none, removed i, between b and u
+  added i, removed b, between a and u
+  range is at 1
+appendChild of the last child: a b i u
+  added none, removed u, between i and undefined
+  added u, removed none, between i and undefined
+  range is at 3
+before, with a sibling and a new node: b a p i u
+  added none, removed a, between undefined and b
+  added a p, removed none, between b and i
+  range is at 4
+insertBefore of a fragment, range at 1: a p s q b i u
+  added p s q, removed none, between a and b
+  range is at 1
+insertBefore of a fragment, range at 2: a p s q b i u
+  added p s q, removed none, between a and b
+  range is at 5

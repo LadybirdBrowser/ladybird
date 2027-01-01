@@ -1,0 +1,20 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const labelOf = select => internals.getShadowRoot(select).textContent;
+        const reference = document.body.appendChild(document.createElement("select"));
+        reference.append(new Option("left"));
+        for (const count of [1, 2, 3000]) {
+            const select = document.body.appendChild(document.createElement("select"));
+            const group = select.appendChild(document.createElement("optgroup"));
+            for (let i = 0; i < count; ++i) group.append(new Option("removed"));
+            select.append(new Option("left"));
+            select.getBoundingClientRect();
+            group.remove();
+            println(`${count} options removed: the label is right: ${labelOf(select) === labelOf(reference)}`);
+            println(`  selected: ${select.selectedOptions[0].text}`);
+            select.remove();
+        }
+    });
+</script>

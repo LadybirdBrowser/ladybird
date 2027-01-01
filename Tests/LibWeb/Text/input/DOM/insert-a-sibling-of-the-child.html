@@ -1,0 +1,48 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        function runCase(name, rangeOffset, change) {
+            const parent = document.createElement("div");
+            parent.innerHTML = "<a></a><b></b><i></i><u></u>";
+            const range = new Range();
+            range.setStart(parent, rangeOffset);
+            const observer = new MutationObserver(() => {});
+            observer.observe(parent, { childList: true });
+            change(parent, ...parent.children);
+            println(`${name}: ${[...parent.children].map(element => element.localName).join(" ")}`);
+            for (const record of observer.takeRecords()) {
+                const names = nodes => [...nodes].map(node => node.localName).join(" ") || "none";
+                println(
+                    `  added ${names(record.addedNodes)}, removed ${names(record.removedNodes)}, between ${record.previousSibling?.localName} and ${record.nextSibling?.localName}`
+                );
+            }
+            println(`  range is at ${range.startOffset}`);
+        }
+
+        for (const offset of [1, 2, 3]) {
+            runCase(`insertBefore the next sibling, range at ${offset}`, offset, (parent, a, b, i) =>
+                parent.insertBefore(b, i)
+            );
+        }
+        runCase("insertBefore a later sibling", 2, (parent, a, b, i, u) => parent.insertBefore(a, u));
+        for (const offset of [2, 3]) {
+            runCase(`insertBefore an earlier sibling, range at ${offset}`, offset, (parent, a, b, i, u) =>
+                parent.insertBefore(u, b)
+            );
+        }
+        runCase("replaceChild by the previous sibling", 2, (parent, a, b, i) => parent.replaceChild(b, i));
+        runCase("replaceChild by the next sibling", 2, (parent, a, b, i) => parent.replaceChild(i, b));
+        runCase("appendChild of the last child", 3, (parent, a, b, i, u) => parent.appendChild(u));
+        runCase("before, with a sibling and a new node", 3, (parent, a, b, i) =>
+            i.before(a, document.createElement("p"))
+        );
+        for (const offset of [1, 2]) {
+            runCase(`insertBefore of a fragment, range at ${offset}`, offset, (parent, a, b) => {
+                const fragment = new DocumentFragment();
+                fragment.append(document.createElement("p"), document.createElement("s"), document.createElement("q"));
+                parent.insertBefore(fragment, b);
+            });
+        }
+    });
+</script>
