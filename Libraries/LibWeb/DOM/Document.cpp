@@ -1466,11 +1466,6 @@ void Document::exit_fullscreen(HTML::CrossProcessId const& requesting_navigable_
     web_page_exit_fullscreen(*this, requesting_navigable_id);
 }
 
-void Document::set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots allow)
-{
-    set_loading_flag(RustFFI::DocumentLoadingFlag::AllowDeclarativeShadowRoots, allow == HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
-}
-
 // Returns the bounds of the current text caret in CSS pixels, relative to the viewport of the page.
 Optional<CSSPixelRect> Document::current_caret_rect()
 {
@@ -1626,11 +1621,6 @@ GC::Ptr<HTML::CustomElementRegistry> Document::custom_element_registry() const
 
     // 2. Assert: this is a ShadowRoot node.
     // 3. Return this’s custom element registry.
-}
-
-void Document::set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry> custom_element_registry)
-{
-    RustFFI::rust_html_set_custom_element_registry_of_document(this, custom_element_registry.ptr());
 }
 
 Utf16String Document::dump_display_list(Painting::DisplayListDumpOptions const& options)

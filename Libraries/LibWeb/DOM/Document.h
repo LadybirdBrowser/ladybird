@@ -53,6 +53,7 @@
 #include <LibWebCommon/Bindings/Document.h>
 #include <LibWebCommon/Bindings/NavigationType.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
+#include <LibWebCommon/CSS/PseudoElement.h>
 #include <LibWebCommon/DOM/AncestorOrigins.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
@@ -276,7 +277,6 @@ public:
     HTML::ScriptRegistry const& script_registry() const { return m_script_registry; }
 
     bool in_quirks_mode() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_IN_QUIRKS_MODE; }
-    bool in_limited_quirks_mode() const { return has_lifecycle_flag(RustFFI::DocumentLifecycleFlag::InLimitedQuirksMode); }
 
     // The used `color-scheme` of the element referencing this document, when it is an SVG being
     // used as an image. `prefers-color-scheme` inside such a document answers with it rather than
@@ -354,8 +354,6 @@ public:
     // To call whenever anything that decides if a document is fully active changes: a navigable's parent, its being
     // destroyed, or its active document, or a document's navigable or unload counter.
     static void invalidate_full_activity();
-
-    void set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots allow_declarative_shadow_roots);
 
     void set_history_index_and_length(u64 index, u64 length);
 
@@ -584,7 +582,6 @@ public:
     bool content_blocking_enabled() const;
 
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;
-    void set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry>);
 
     Optional<ContainerDocumentOrigins> const& container_document_origins() const { return m_container_document_origins; }
     void set_container_document_origins(Optional<ContainerDocumentOrigins> origins) { m_container_document_origins = move(origins); }

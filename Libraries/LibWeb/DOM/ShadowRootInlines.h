@@ -13,19 +13,9 @@
 
 namespace Web::DOM {
 
-inline RustFFI::ShadowRootCore const& shadow_root_core(ShadowRoot const& shadow_root)
-{
-    return reinterpret_cast<RustFFI::ShadowRootPrefix const&>(shadow_root).core;
-}
-
 inline bool is_closed(ShadowRoot const& shadow_root)
 {
     return reinterpret_cast<RustFFI::NodePrefix const&>(shadow_root).core.flags & RustFFI::NODE_IS_CLOSED_SHADOW_ROOT;
-}
-
-inline bool is_user_agent_internal(ShadowRoot const& shadow_root)
-{
-    return shadow_root_core(shadow_root).flags & RustFFI::SHADOW_ROOT_IS_USER_AGENT_INTERNAL;
 }
 
 // https://dom.spec.whatwg.org/#concept-shadow-including-tree-order

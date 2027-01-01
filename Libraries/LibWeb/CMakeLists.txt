@@ -68,7 +68,6 @@ set(SOURCES
     HTML/Canvas/Canvas2DContextBase.cpp
     HTML/Canvas/PredefinedColorSpace.cpp
     HTML/Canvas/SerializeBitmap.cpp
-    HTML/CustomElements/CustomElementRegistry.cpp
     HTML/DecodedImageData.cpp
     HTML/DedicatedWorkerGlobalScope.cpp
     HTML/DirectiveState.cpp
@@ -342,7 +341,6 @@ generate_rust_ffi_headers(
         DOM/CharacterData.h
         DOM/Comment.h
         DOM/DocumentFragment.h
-        DOM/DocumentType.h
         DOM/NodeClassesGenerated.h
         DOM/ParentNode.h
         DOM/ProcessingInstruction.h
@@ -366,7 +364,6 @@ generate_rust_ffi_headers(
         HTML/HTMLObjectElement.h
         HTML/HTMLOptionElement.h
         HTML/HTMLSlotElement.h
-        HTML/HTMLTemplateElement.h
         HTML/HTMLTextAreaElement.h
         HTML/HTMLVideoElement.h
         HTML/NavigableContainer.h

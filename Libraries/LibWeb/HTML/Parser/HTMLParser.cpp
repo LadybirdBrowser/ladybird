@@ -10,18 +10,14 @@
 #include <LibCore/StatsLog.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
-#include <LibWeb/HTML/Parser/ParserScriptingMode.h>
-#include <LibWeb/HTML/Parser/RustUtf16View.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/HTMLTokenizerRustFFI.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
@@ -36,9 +32,7 @@ extern "C" {
 
 // Defined in Rust/src/html/parser.rs.
 HTMLParser* rust_html_parser_create_with_uncertain_encoding(DOM::Document&, ReadonlyBytes input);
-DOM::DocumentFragment* rust_html_parse_html_fragment(DOM::Node& target, RustFfiHtmlUtf16View input, bool allow_declarative_shadow_roots, ParserScriptingMode, bool allow_fast_path);
 void rust_html_parser_run(HTMLParser const*);
-void rust_html_parser_run_and_record_source(HTMLParser const*);
 }
 
 }
@@ -46,11 +40,6 @@ void rust_html_parser_run_and_record_source(HTMLParser const*);
 void HTMLParser::run()
 {
     Parser::rust_html_parser_run(this);
-}
-
-void HTMLParser::run_and_record_source()
-{
-    Parser::rust_html_parser_run_and_record_source(this);
 }
 
 // The Document operations of "the end", which Rust/src/html/the_end.rs runs in the order the spec gives.
@@ -150,14 +139,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         return;
     }
     VERIFY_NOT_REACHED();
-}
-
-// https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
-// NB: Rust/src/html/parser.rs runs the algorithm.
-WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragment(Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>> target, Utf16View input, AllowDeclarativeShadowRoots allow_declarative_shadow_roots, ParserScriptingMode scripting_mode, FragmentFastPath fast_path)
-{
-    auto target_node = target.visit([](auto node) -> GC::Ref<DOM::Node> { return node; });
-    return GC::Ref { *Parser::rust_html_parse_html_fragment(target_node, utf16_view_to_ffi(input), allow_declarative_shadow_roots == AllowDeclarativeShadowRoots::Yes, scripting_mode, fast_path == FragmentFastPath::Allow) };
 }
 
 GC::Ref<HTMLParser> HTMLParser::create_with_uncertain_encoding(DOM::Document& document, ReadonlyBytes input)

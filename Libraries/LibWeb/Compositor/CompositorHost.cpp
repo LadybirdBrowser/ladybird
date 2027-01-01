@@ -14,6 +14,7 @@
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/CompositorRustFFI.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/Element.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 
 // The Paint stage keeps what the compositor keeps of the display lists sent for each context.

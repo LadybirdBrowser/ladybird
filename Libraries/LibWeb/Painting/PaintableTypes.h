@@ -15,12 +15,4 @@ enum class PaintCommandCacheMode : u8 {
     ReadWrite,
 };
 
-enum class SelectionState : u8 {
-    None,
-    Start,
-    End,
-    StartAndEnd,
-    Full,
-};
-
 }
