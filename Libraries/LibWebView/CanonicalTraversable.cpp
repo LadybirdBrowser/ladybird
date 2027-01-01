@@ -1196,16 +1196,11 @@ void CanonicalTraversable::traverse_the_history_by_delta(int delta, Function<voi
         return;
     }
 
-    drop_queued_script_traversals();
-
     // 1. Let sourceSnapshotParams and initiatorToCheck be null.
     // 2. Let userInvolvement be "browser UI".
     // 4. Append the following session history traversal steps to traversable:
     // NB: step_at_delta() runs the first four of them, and the traversal of the step it selects runs the fifth.
-    m_history_traversal_queue.append_session_history_traversal_steps([this, delta, on_ready = move(on_ready)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
-        run_browser_ui_traversal_at_queue_position([this, delta] { return m_session_history.step_at_delta_from(browser_ui_target_step().value_or(m_session_history.get_the_used_step(m_session_history.current_step())), delta); },
-            move(on_ready), move(promise));
-    });
+    append_browser_ui_traversal_steps([this, delta](i32 used_step) { return m_session_history.step_at_delta_from(used_step, delta); }, move(on_ready));
 }
 
 void CanonicalTraversable::traverse_the_history_to_step(i32 step, Function<void()> on_ready)
@@ -1220,20 +1215,35 @@ void CanonicalTraversable::traverse_the_history_to_step(i32 step, Function<void(
         return;
     }
 
+    append_browser_ui_traversal_steps([this, step](i32) -> Optional<i32> {
+        if (!m_session_history.used_steps().contains_slow(step))
+            return {};
+        return step;
+    },
+        move(on_ready));
+}
+
+void CanonicalTraversable::append_browser_ui_traversal_steps(TargetStepSelector select_target_step, Function<void()> on_ready)
+{
     drop_queued_script_traversals();
-    m_history_traversal_queue.append_session_history_traversal_steps([this, step, on_ready = move(on_ready)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
-        run_browser_ui_traversal_at_queue_position([this, step]() -> Optional<i32> {
-            if (!m_session_history.used_steps().contains_slow(step))
-                return {};
-            return step;
-        },
-            move(on_ready), move(promise));
+    auto press_id = next_sequence_number();
+    m_queued_presses.set(press_id, move(select_target_step));
+    m_history_traversal_queue.append_session_history_traversal_steps([this, press_id, on_ready = move(on_ready)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
+        auto select_target_step = m_queued_presses.take(press_id);
+        // NB: The recovery from a crash takes the presses that are still waiting, and goes where they lead to.
+        if (!select_target_step.has_value()) {
+            if (on_ready)
+                on_ready();
+            promise->resolve({});
+            return;
+        }
+        run_browser_ui_traversal_at_queue_position(*select_target_step, move(on_ready), move(promise));
     });
 }
 
 // The steps a traversal from the browser's UI appends. Its step is selected at the queue position, once a navigation
 // the traversal cancels is gone.
-void CanonicalTraversable::run_browser_ui_traversal_at_queue_position(Function<Optional<i32>()> select_target_step, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>> promise)
+void CanonicalTraversable::run_browser_ui_traversal_at_queue_position(TargetStepSelector const& select_target_step, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>> promise)
 {
     auto view = this->view();
     VERIFY(view.has_value());
@@ -1242,7 +1252,7 @@ void CanonicalTraversable::run_browser_ui_traversal_at_queue_position(Function<O
         stop_loading();
 
     auto current_step = m_session_history.current_step();
-    auto target_step = select_target_step();
+    auto target_step = select_target_step(browser_ui_target_step().value_or(m_session_history.get_the_used_step(current_step)));
     // The press takes priority over what was queued ahead of it, and is loading now.
     if (m_running_traversal && target_step.has_value())
         finish_history_operation(m_running_traversal->operation_id, Web::HistoryTraversalAborted {});
@@ -1337,6 +1347,9 @@ void CanonicalTraversable::recover_from_web_content_process_crash()
     auto target_step = m_session_history.current_step();
     if (auto step = browser_ui_target_step(); step.has_value())
         target_step = m_session_history.get_the_used_step(*step);
+    // Presses on Back and Forward that waited for their turn count from there.
+    for (auto const& press : exchange(m_queued_presses, {}))
+        target_step = press.value(m_session_history.get_the_used_step(target_step)).value_or(target_step);
     abandon_history_operations();
 
     // The tab's document is reloaded, the crashed process having destroyed the one its entry holds. That reload never

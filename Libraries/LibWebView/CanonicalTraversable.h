@@ -297,7 +297,10 @@ private:
     Optional<Utf16String> reload_navigation_id(Web::HTML::CrossProcessId operation_id) const;
 
     Optional<i32> browser_ui_target_step() const;
-    void run_browser_ui_traversal_at_queue_position(Function<Optional<i32>()> select_target_step, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>>);
+    // Selects the step that a press on Back or Forward leads to from the step that the press before it leads to.
+    using TargetStepSelector = Function<Optional<i32>(i32 used_step)>;
+    void append_browser_ui_traversal_steps(TargetStepSelector, Function<void()> on_ready);
+    void run_browser_ui_traversal_at_queue_position(TargetStepSelector const&, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>>);
     void supersede_running_traversal(i32 target_step, Function<void()> on_ready);
     void abandon_traversal_load();
 
@@ -327,6 +330,8 @@ private:
     // The traversal or reload under way, from the browser's UI or a script, if any. It can be loading outside the queue.
     // Or the last press on Back or Forward, waiting for its first turn, whose step the next press counts from.
     HistoryOperation* m_running_traversal { nullptr };
+    // Presses on Back and Forward whose steps are still waiting in the queue, in the order of the queue.
+    OrderedHashMap<u64, TargetStepSelector> m_queued_presses;
     RefPtr<WebContentPage> m_page_standing_in_for_lost_document;
 
     // Pages that hold this tab, and host none of it, in a process holding part of a tab of its group.
