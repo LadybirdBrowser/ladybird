@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const resource = new URL(server.getStaticURL("Text/input/HTML/resources/media-range-parts.py"));
+        const otherResource = new URL(resource);
+        otherResource.hostname = uniqueLocalhostHostname("media");
+
+        const script = await server.createEcho("GET", "/media-ranges/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `self.addEventListener("fetch", event => {
+                const range = event.request.headers.get("Range");
+                if (event.request.url.endsWith("?replace-other-parts") && range !== "bytes=0-")
+                    event.respondWith(fetch("${otherResource}?status=200", { mode: "no-cors" }));
+            });`,
+        });
+        const frameURL = await server.createEcho("GET", "/media-ranges/frame.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html>`,
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+        const frame = document.createElement("iframe");
+        frame.src = frameURL;
+        document.body.appendChild(frame);
+        await new Promise(resolve => (frame.onload = resolve));
+
+        const audio = frame.contentDocument.createElement("audio");
+        audio.preload = "auto";
+        audio.src = `${resource}?replace-other-parts`;
+        const error = new Promise(resolve => audio.addEventListener("error", () => resolve("error")));
+        const isComplete = () => audio.buffered.length && audio.buffered.end(0) === audio.duration;
+        const complete = waitForCondition(isComplete).then(loaded => (loaded ? "all loaded" : "stalled"));
+        const outcome = await Promise.race([error, complete]);
+        println(`First part from this origin, then a service worker's response from another: ${outcome}`);
+
+        frame.remove();
+        await registration.unregister();
+    });
+</script>

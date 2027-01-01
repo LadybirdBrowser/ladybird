@@ -96,6 +96,9 @@ pub struct Response<E: Embedder> {
     /// AD-HOC: What a cache charges for the response beyond its size. See the padding of LibFetch's C++ response.
     pub padding: Option<u32>,
 
+    /// AD-HOC: Whether the URL list is that of the request. See LibFetch's C++ response.
+    pub url_list_is_from_request: bool,
+
     /// AD-HOC: The message of a network error.
     pub network_error_message: Option<String>,
 
@@ -128,6 +131,7 @@ impl<E: Embedder> Response<E> {
             timing_allow_passed: false,
             redirect_taint: RedirectTaint::SameOrigin,
             padding: None,
+            url_list_is_from_request: false,
             network_error_message: None,
             internal_response: None,
         }
@@ -240,6 +244,7 @@ impl<E: Embedder> Response<E> {
             timing_allow_passed: self.timing_allow_passed,
             redirect_taint: self.redirect_taint,
             padding: self.padding,
+            url_list_is_from_request: self.url_list_is_from_request,
             network_error_message: self.network_error_message.clone(),
             internal_response,
         }

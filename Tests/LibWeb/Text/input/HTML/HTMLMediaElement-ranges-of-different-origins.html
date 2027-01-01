@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const resource = new URL(httpTestServer().getStaticURL("Text/input/HTML/resources/media-range-parts.py"));
+        const otherHost = uniqueLocalhostHostname("media");
+
+        function resourceURL({ hostname = resource.hostname, ...parameters }) {
+            const url = new URL(resource);
+            url.hostname = hostname;
+            url.search = new URLSearchParams(parameters);
+            return url.href;
+        }
+
+        async function load(description, url, crossOrigin = null) {
+            const audio = new Audio();
+            audio.preload = "auto";
+            audio.crossOrigin = crossOrigin;
+            audio.src = url;
+            const error = new Promise(resolve => audio.addEventListener("error", () => resolve("error")));
+            const isComplete = () => audio.buffered.length && audio.buffered.end(0) === audio.duration;
+            const complete = waitForCondition(isComplete).then(loaded => (loaded ? "all loaded" : "stalled"));
+            println(`${description}: ${await Promise.race([error, complete])}`);
+            audio.removeAttribute("src");
+            audio.load();
+        }
+
+        for (const status of [206, 200, 416]) {
+            const rest = resourceURL({ hostname: otherHost, status });
+            await load(`First part from this origin, the rest from another with status ${status}`, resourceURL({ rest }));
+        }
+        await load(
+            "First part from another origin, the rest from this one",
+            resourceURL({ hostname: otherHost, rest: resourceURL({}) })
+        );
+        await load("All parts from another origin", resourceURL({ hostname: otherHost }));
+        const next = ["a", "b"].map(prefix => resourceURL({ hostname: uniqueLocalhostHostname(prefix) }));
+        await load(
+            "Each part redirected to the next of two other origins",
+            resourceURL({ next, token: crypto.randomUUID() })
+        );
+        await load(
+            "First part from this origin, the rest from another with CORS",
+            resourceURL({ rest: resourceURL({ hostname: otherHost, cors: "" }) }),
+            "anonymous"
+        );
+    });
+</script>

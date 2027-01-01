@@ -196,6 +196,7 @@ NonnullRefPtr<Response> Response::clone() const
     new_response->set_body_info(m_body_info);
     new_response->set_redirect_taint(m_redirect_taint);
     new_response->set_padding(m_padding);
+    new_response->set_url_list_is_from_request(m_url_list_is_from_request);
     if (m_network_transport.has_value())
         new_response->set_network_transport(*m_network_transport);
     // FIXME: service worker timing info

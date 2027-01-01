@@ -241,6 +241,7 @@ pub struct FfiResponse<'a> {
     pub redirect_taint: RedirectTaint,
     pub has_padding: bool,
     pub padding: u32,
+    pub url_list_is_from_request: bool,
     pub has_network_error_message: bool,
     /// UTF-8.
     pub network_error_message: Span<'a, u8>,
@@ -324,6 +325,7 @@ fn lend_response_with_internal_response<E: Embedder, R>(
         redirect_taint: response.redirect_taint,
         has_padding: response.padding.is_some(),
         padding: response.padding.unwrap_or(0),
+        url_list_is_from_request: response.url_list_is_from_request,
         has_network_error_message: response.network_error_message.is_some(),
         network_error_message: Span::new(response.network_error_message.as_deref().unwrap_or("").as_bytes()),
         internal_response,
@@ -373,6 +375,7 @@ pub unsafe fn response_from_ffi<E: Embedder>(response: &FfiResponse<'_>, body: O
         timing_allow_passed: response.timing_allow_passed,
         redirect_taint: response.redirect_taint,
         padding: response.has_padding.then_some(response.padding),
+        url_list_is_from_request: response.url_list_is_from_request,
         network_error_message: response.has_network_error_message.then(|| {
             String::from_utf8(response.network_error_message.as_slice().to_vec()).expect("the message is UTF-8")
         }),
