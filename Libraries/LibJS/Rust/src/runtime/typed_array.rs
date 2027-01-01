@@ -225,6 +225,13 @@ impl TypedArrayBase {
         self.storage.content_type.get()
     }
 
+    pub(super) fn to_numeric_value(&self, vm: &Vm, value: Value) -> ThrowCompletionOr<Value> {
+        match self.content_type() {
+            ContentType::BigInt => Ok(Value::from_bigint(value.to_bigint(vm)?)),
+            ContentType::Number => value.to_number(vm),
+        }
+    }
+
     pub fn viewed_array_buffer(&self) -> Gc<ArrayBuffer> {
         self.storage
             .viewed_array_buffer
@@ -951,13 +958,8 @@ pub fn typed_array_set_element(
     assert!(!value.is_empty());
 
     // 1. If O.[[ContentType]] is BigInt, let numValue be ? ToBigInt(value).
-    let num_value = if typed_array.content_type() == ContentType::BigInt {
-        Value::from_bigint(value.to_bigint(vm)?)
-    }
     // 2. Otherwise, let numValue be ? ToNumber(value).
-    else {
-        value.to_number(vm)?
-    };
+    let num_value = typed_array.to_numeric_value(vm, value)?;
 
     // 3. If IsValidIntegerIndex(O, index) is true, then
     // NOTE: Inverted for flattened logic.
@@ -1471,24 +1473,16 @@ pub fn typed_array_create(
     Ok(typed_array_record.object)
 }
 
-// 23.2.4.3 TypedArrayCreateSameType ( exemplar, argumentList ), https://tc39.es/ecma262/#sec-typedarray-create-same-type
+// 23.2.4.3 TypedArrayCreateSameType ( exemplar, length ), https://tc39.es/ecma262/#sec-typedarray-create-same-type
 pub fn typed_array_create_same_type(
     vm: &Vm,
     exemplar: &TypedArrayBase,
-    arguments: &[Value],
+    length: usize,
 ) -> ThrowCompletionOr<Gc<TypedArrayBase>> {
+    // OPTIMIZATION: The intrinsic constructor's prototype is fixed. With just a length,
+    //               construction cannot run script or consult the exemplar's species.
     let realm = vm.current_realm().expect("a typed array is created in a realm");
-
-    // 1. Let constructor be the intrinsic object associated with the constructor name exemplar.[[TypedArrayName]] in Table 68.
-    let constructor = exemplar.intrinsic_constructor(vm, realm);
-
-    // 2. Let result be ? TypedArrayCreate(constructor, argumentList).
-    let result = typed_array_create(vm, constructor, arguments)?;
-
-    // 3. Assert: result has [[TypedArrayName]] and [[ContentType]] internal slots.
-    // 4. Assert: result.[[ContentType]] is exemplar.[[ContentType]].
-    // 5. Return result.
-    Ok(result)
+    exemplar.create_default(vm, realm, length)
 }
 
 // 23.2.4.4 ValidateTypedArray ( obj, order ), https://tc39.es/ecma262/#sec-validatetypedarray

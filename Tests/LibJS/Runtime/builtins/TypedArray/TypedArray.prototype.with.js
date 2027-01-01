@@ -137,3 +137,38 @@ describe("normal behavior", () => {
         });
     });
 });
+
+test("the result keeps the original length when value conversion resizes the source", () => {
+    const buffer = new ArrayBuffer(16, { maxByteLength: 32 });
+    const view = new Float32Array(buffer);
+    view.set([1, 2, 3, 4]);
+    const shorter = view.with(1, {
+        valueOf() {
+            buffer.resize(8);
+            return 5;
+        },
+    });
+    expect(Array.from(shorter)).toEqual([1, 5, NaN, NaN]);
+
+    const longer = view.with(3, {
+        valueOf() {
+            buffer.resize(32);
+            return 6;
+        },
+    });
+    expect(Array.from(longer)).toEqual([1, 2]);
+});
+
+test("with copies only the elements of a shared view and leaves the source alone", () => {
+    const source = new BigUint64Array(new SharedArrayBuffer(40));
+    source.set([7n, 1n << 54n, 12n, (1n << 64n) - 1n, 9n]);
+    const view = source.subarray(1, 4);
+    for (const index of [0, 1, 2]) {
+        const result = view.with(index, 42n);
+        const expected = [...view];
+        expected[index] = 42n;
+        expect([...result]).toEqual(expected);
+        expect(result.buffer).toBeInstanceOf(ArrayBuffer);
+    }
+    expect([...source]).toEqual([7n, 1n << 54n, 12n, (1n << 64n) - 1n, 9n]);
+});

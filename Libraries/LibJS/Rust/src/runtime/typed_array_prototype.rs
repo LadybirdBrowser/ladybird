@@ -14,7 +14,9 @@ use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{checked_js_string_length_sum, clamp_relative_index, species_constructor};
 use crate::runtime::array::{Array, ArraySearch, sort_items_with_comparator};
-use crate::runtime::array_buffer::{ArrayBuffer, ElementType, Order, clone_array_buffer, numeric_to_raw_bytes};
+use crate::runtime::array_buffer::{
+    ArrayBuffer, ElementOrder, ElementType, Order, clone_array_buffer, copy_typed_array_values, numeric_to_raw_bytes,
+};
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::canonical_index::CanonicalIndexType;
 use crate::runtime::common_property_names::NAMES;
@@ -32,9 +34,9 @@ use crate::runtime::realm::Realm;
 use crate::runtime::static_properties::{alias, getter, intrinsic, method, static_property_table};
 use crate::runtime::typed_array::{
     ContentType, Kind, TypedArrayBase, canonical_index_from_double, initialize_typed_array_from_array_buffer,
-    is_typed_array_out_of_bounds, is_valid_integer_index, make_typed_array_with_buffer_witness_record,
-    typed_array_byte_length, typed_array_create, typed_array_create_same_type, typed_array_from, typed_array_length,
-    typed_array_of_object, typed_array_set_element, validate_typed_array,
+    is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record, typed_array_byte_length,
+    typed_array_create, typed_array_create_same_type, typed_array_from, typed_array_length, typed_array_of_object,
+    typed_array_set_element, validate_typed_array,
 };
 use crate::runtime::value::same_value;
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
@@ -1158,7 +1160,7 @@ impl TypedArrayPrototype {
 
     // 23.2.3.9 %TypedArray%.prototype.fill ( value [ , start [ , end ] ] ), https://tc39.es/ecma262/#sec-%typedarray%.prototype.fill
     fn fill(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let mut value = vm.argument(0);
+        let value = vm.argument(0);
         let start = vm.argument(1);
         let end = vm.argument(2);
 
@@ -1172,13 +1174,8 @@ impl TypedArrayPrototype {
         let length = typed_array_length(&typed_array_record);
 
         // 4. If O.[[ContentType]] is BigInt, set value to ? ToBigInt(value).
-        if typed_array.content_type() == ContentType::BigInt {
-            value = Value::from_bigint(value.to_bigint(vm)?);
-        }
         // 5. Otherwise, set value to ? ToNumber(value).
-        else {
-            value = value.to_number(vm)?;
-        }
+        let value = typed_array.to_numeric_value(vm, value)?;
 
         // 6. Let relativeStart be ? ToIntegerOrInfinity(start).
         let relative_start = start.to_integer_or_infinity(vm)?;
@@ -1386,39 +1383,13 @@ impl TypedArrayPrototype {
         // 3. Let len be TypedArrayLength(taRecord).
         let length = typed_array_length(&typed_array_record);
 
-        // 4. Let middle be floor(len / 2).
-        let middle = length / 2;
-
-        // 5. Let lower be 0.
-        // 6. Repeat, while lower ≠ middle,
-        for lower in 0..middle {
-            // a. Let upper be len - lower - 1.
-            let upper = length - lower - 1;
-
-            // b. Let upperP be ! ToString(𝔽(upper)).
-            let upper_property_key = PropertyKey::from_number(upper as u64);
-
-            // c. Let lowerP be ! ToString(𝔽(lower)).
-            let lower_property_key = PropertyKey::from_number(lower as u64);
-
-            // d. Let lowerValue be ! Get(O, lowerP).
-            let lower_value = typed_array.get(vm, &lower_property_key).must();
-
-            // e. Let upperValue be ! Get(O, upperP).
-            let upper_value = typed_array.get(vm, &upper_property_key).must();
-
-            // f. Perform ! Set(O, lowerP, upperValue, true).
-            typed_array
-                .set(vm, &lower_property_key, upper_value, ShouldThrowExceptions::Yes)
-                .must();
-
-            // g. Perform ! Set(O, upperP, lowerValue, true).
-            typed_array
-                .set(vm, &upper_property_key, lower_value, ShouldThrowExceptions::Yes)
-                .must();
-
-            // h. Set lower to lower + 1.
-        }
+        // OPTIMIZATION: All the indices are present and exchanging two elements of
+        //               the same kind needs no conversion, including for BigInt.
+        typed_array.viewed_array_buffer().reverse_elements(
+            typed_array.byte_offset(),
+            typed_array.element_size(),
+            length,
+        );
 
         // 7. Return O.
         Ok(Value::from_object(typed_array))
@@ -1798,27 +1769,9 @@ impl TypedArrayPrototype {
         let length = typed_array_length(&typed_array_record);
 
         // 4. Let A be ? TypedArrayCreateSameType(O, « 𝔽(length) »).
-        let array = typed_array_create_same_type(vm, &typed_array, &[index_value(length)])?;
+        let array = typed_array_create_same_type(vm, &typed_array, length)?;
 
-        // 5. Let k be 0.
-        // 6. Repeat, while k < length,
-        for k in 0..length {
-            // a. Let from be ! ToString(𝔽(length - k - 1)).
-            let from = PropertyKey::from_number((length - k - 1) as u64);
-
-            // b. Let Pk be ! ToString(𝔽(k)).
-            let property_key = PropertyKey::from_number(k as u64);
-
-            // c. Let fromValue be ! Get(O, from).
-            let from_value = typed_array.get(vm, &from).must();
-
-            // d. Perform ! Set(A, Pk, fromValue, true).
-            array
-                .set(vm, &property_key, from_value, ShouldThrowExceptions::Yes)
-                .must();
-
-            // e. Set k to k + 1.
-        }
+        copy_typed_array_values(&typed_array, &array, 0..length, ElementOrder::Reversed);
 
         // 7. Return A.
         Ok(Value::from_object(array))
@@ -1843,7 +1796,7 @@ impl TypedArrayPrototype {
         let length = typed_array_length(&typed_array_record);
 
         // 5. Let A be ? TypedArrayCreateSameType(O, « 𝔽(len) »).
-        let array = typed_array_create_same_type(vm, &typed_array, &[index_value(length)])?;
+        let array = typed_array_create_same_type(vm, &typed_array, length)?;
 
         // 6. NOTE: The following closure performs a numeric comparison rather than the string comparison used in 23.1.3.34.
         let comparefn = (!compare_function.is_undefined()).then(|| compare_function.as_function());
@@ -1902,19 +1855,12 @@ impl TypedArrayPrototype {
         };
 
         // 7. If O.[[ContentType]] is BigInt, let numericValue be ? ToBigInt(value).
-        let numeric_value = if typed_array.content_type() == ContentType::BigInt {
-            Value::from_bigint(value.to_bigint(vm)?)
-        }
         // 8. Else, let numericValue be ? ToNumber(value).
-        else {
-            value.to_number(vm)?
-        };
+        let numeric_value = typed_array.to_numeric_value(vm, value)?;
 
         // 9. If IsValidIntegerIndex(O, 𝔽(actualIndex)) is false, throw a RangeError exception.
-        if !is_valid_integer_index(
-            &typed_array,
-            canonical_index_from_double(vm, CanonicalIndexType::Index, actual_index)?,
-        ) {
+        let current_length = typed_array.length_or_zero();
+        if actual_index < 0.0 || actual_index >= current_length as f64 {
             return vm.throw_completion(
                 ErrorKind::RangeError,
                 ErrorType::TypedArrayInvalidIntegerIndex,
@@ -1923,29 +1869,23 @@ impl TypedArrayPrototype {
         }
 
         // 10. Let A be ? TypedArrayCreateSameType(O, « 𝔽(len) »).
-        let array = typed_array_create_same_type(vm, &typed_array, &[index_value(length)])?;
+        let array = typed_array_create_same_type(vm, &typed_array, length)?;
 
-        // 11. Let k be 0.
-        // 12. Repeat, while k < len,
-        for k in 0..length as usize {
-            // a. Let Pk be ! ToString(𝔽(k)).
-            let property_key = PropertyKey::from_number(k as u64);
+        // NB: Copy around the replacement without reading it on a shared
+        //     buffer. Growth can make an index valid but outside the result.
+        let count = current_length.min(length);
+        let index = actual_index as usize;
+        copy_typed_array_values(&typed_array, &array, 0..index.min(count), ElementOrder::Forward);
+        if index < length {
+            array.set_value_in_buffer(vm, index * array.element_size(), numeric_value, Order::Unordered);
+            copy_typed_array_values(&typed_array, &array, index + 1..count, ElementOrder::Forward);
+        }
 
-            // b. If k is actualIndex, let fromValue be numericValue.
-            let from_value = if k as f64 == actual_index {
-                numeric_value
-            }
-            // c. Else, let fromValue be ! Get(O, Pk).
-            else {
-                typed_array.get(vm, &property_key).must()
-            };
-
-            // d. Perform ! Set(A, Pk, fromValue, true).
-            // AD-HOC: The specification asserts this Set cannot throw, but resizing a BigInt source during
-            // value conversion can make a later Get return undefined, which throws during the Set.
-            array.set(vm, &property_key, from_value, ShouldThrowExceptions::Yes)?;
-
-            // e. Set k to k + 1.
+        // NB: Coercion can shrink the source. Missing elements become undefined, whose
+        //     conversion throws for BigInt arrays and produces NaN for Number arrays.
+        if count < length {
+            let missing = array.to_numeric_value(vm, Value::UNDEFINED)?;
+            fill_typed_array(vm, &array, missing, count, length);
         }
 
         // 13. Return A.
