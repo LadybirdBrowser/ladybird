@@ -34,7 +34,6 @@ use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 use crate::runtime::static_properties::{accessor, intrinsic, method, static_property_table};
 use crate::runtime::string_object::StringObject;
 use crate::runtime::symbol_object::SymbolObject;
-use crate::runtime::value::same_value;
 use crate::utf16::{Utf16View, concatenate};
 
 /// %Object.prototype.toString%, which is_to_string_function() looks for.
@@ -222,7 +221,14 @@ impl ObjectPrototype {
         let mut object = object_argument.as_object();
 
         // 2. Let O be ? ToObject(this value).
-        let this_object = vm.this_value().to_object(vm)?;
+        // NB: A fresh wrapper cannot be in the prototype chain, but we must still perform every
+        //     [[GetPrototypeOf]] below. A proxy may throw or run user code.
+        let receiver = vm.this_value();
+        let this_object = if receiver.is_object() || receiver.is_nullish() {
+            Some(receiver.to_object(vm)?)
+        } else {
+            None
+        };
 
         // 3. Repeat,
         loop {
@@ -236,7 +242,7 @@ impl ObjectPrototype {
             object = prototype;
 
             // c. If SameValue(O, V) is true, return true.
-            if same_value(Value::from_object(this_object), Value::from_object(object)) {
+            if this_object == Some(object) {
                 return Ok(Value::TRUE);
             }
         }
@@ -375,12 +381,8 @@ impl ObjectPrototype {
     // 20.1.3.8.1 get Object.prototype.__proto__, https://tc39.es/ecma262/#sec-get-object.prototype.__proto__
     fn proto_getter(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let O be ? ToObject(this value).
-        let object = vm.this_value().to_object(vm)?;
-
         // 2. Return ? O.[[GetPrototypeOf]]().
-        Ok(object
-            .internal_get_prototype_of(vm)?
-            .map_or(Value::NULL, Value::from_object))
+        vm.this_value().prototype_of_to_object(vm)
     }
 
     // 20.1.3.8.2 set Object.prototype.__proto__, https://tc39.es/ecma262/#sec-set-object.prototype.__proto__

@@ -1045,26 +1045,43 @@ impl Value {
         }
     }
 
+    /// The prototype ToObject gives a non-nullish primitive, without making the wrapper.
+    #[inline]
+    fn primitive_prototype(self, vm: &Vm) -> Gc<Object> {
+        debug_assert!(!self.is_object() && !self.is_nullish());
+        let realm = vm.current_realm().expect("there is a current realm");
+        if self.is_number() {
+            realm.number_prototype(vm)
+        } else if self.is_string() {
+            realm.string_prototype(vm)
+        } else if self.is_boolean() {
+            realm.boolean_prototype(vm)
+        } else if self.is_bigint() {
+            realm.bigint_prototype(vm)
+        } else {
+            debug_assert!(self.is_symbol());
+            realm.symbol_prototype(vm)
+        }
+    }
+
+    /// The [[GetPrototypeOf]] of ToObject(self), as used by Object.getPrototypeOf and the __proto__ getter.
+    pub(crate) fn prototype_of_to_object(self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        if !self.is_object() && !self.is_nullish() {
+            return Ok(Value::from_object(self.primitive_prototype(vm)));
+        }
+        Ok(self
+            .to_object(vm)?
+            .internal_get_prototype_of(vm)?
+            .map_or(Value::NULL, Value::from_object))
+    }
+
     // 7.3.3 GetV ( V, P ), https://tc39.es/ecma262/#sec-getv
     pub fn get(self, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<Value> {
         // 1. Let O be ? ToObject(V).
-        let object = {
-            // OPTIMIZATION: For primitive values, we can skip allocation of temporary object and look
-            //               directly into prototype where requested property is located.
-            let current_realm = || vm.current_realm().expect("there is a current realm");
-            if self.is_string() && *property_key != NAMES.length {
-                current_realm().string_prototype(vm)
-            } else if self.is_boolean() {
-                current_realm().boolean_prototype(vm)
-            } else if self.is_number() {
-                current_realm().number_prototype(vm)
-            } else if self.is_bigint() {
-                current_realm().bigint_prototype(vm)
-            } else if self.is_symbol() {
-                current_realm().symbol_prototype(vm)
-            } else {
-                self.to_object(vm)?
-            }
+        let object = if self.is_object() || self.is_nullish() || (self.is_string() && *property_key == NAMES.length) {
+            self.to_object(vm)?
+        } else {
+            self.primitive_prototype(vm)
         };
 
         // 2. Return ? O.[[Get]](P, V).
