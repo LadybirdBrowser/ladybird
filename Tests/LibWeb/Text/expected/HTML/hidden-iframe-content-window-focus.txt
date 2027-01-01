@@ -1,0 +1,1 @@
+Hidden iframe is focused after focusing its window: false

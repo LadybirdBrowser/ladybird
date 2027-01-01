@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	Sequential navigation can't enter an inert iframe
+Pass	Sequential navigation can move within an inert iframe
+Pass	Sequential navigation can leave an inert iframe
+Pass	Sequential navigation can enter a no longer inert iframe
+Pass	Sequential navigation can move within a no longer inert iframe
+Pass	Sequential navigation can leave a no longer inert iframe
