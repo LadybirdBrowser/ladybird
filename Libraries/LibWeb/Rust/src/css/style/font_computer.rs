@@ -23,7 +23,7 @@ use crate::bindings_hooks::bindings_hooks;
 use crate::css::custom_properties::Utf16SliceExt;
 use crate::css::font_palette_values::DeclaredFontPaletteValues;
 use crate::css::rule::{FfiRuleTraversalOrder, NativeRuleType};
-use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
+use crate::css::style_sheet::NativeStyleSheet;
 use crate::dom::document_shadow_roots::shadow_roots;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
@@ -531,9 +531,7 @@ fn font_feature_values(document: NodeRef) -> FontFeatureValuesByScope {
 /// Adds what the effective `@font-feature-values` and `@font-palette-values` rules of a sheet, and of the enabled ones it
 /// imports, declare in a tree scope, after what was added for the scope before.
 fn add_declared_font_feature_values(sheet: &NativeStyleSheet, declarations: &mut Vec<FontFeatureValuesDeclaration>) {
-    let is_enabled = |imported: &NativeStyleSheet| !imported.flag(NativeStyleSheetFlag::Disabled);
-    let preorder = FfiRuleTraversalOrder::Preorder;
-    sheet.visit_effective_rule_data_with_imports(preorder, &[], &is_enabled, &mut |rule, _, _| {
+    sheet.visit_effective_rule_data(FfiRuleTraversalOrder::Preorder, &[], &mut |rule, _, _| {
         declarations.push(match rule.rule_type() {
             NativeRuleType::FontFeatureValues => FontFeatureValuesDeclaration::FeatureValues(
                 rule.font_feature_values()

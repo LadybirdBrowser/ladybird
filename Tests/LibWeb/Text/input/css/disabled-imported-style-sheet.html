@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // https://drafts.csswg.org/cssom/#dom-stylesheet-disabled
+    // A disabled style sheet does not apply, also where an @import rule loaded it, and neither do those it imports.
+    asyncTest(async done => {
+        const cssURL = text => `data:text/css,${encodeURIComponent(text)}`;
+        const nested = cssURL("#target { opacity: 0.5 }");
+        const imported = cssURL(`
+            @import "${nested}";
+            @keyframes appear { from { width: 50px } to { width: 50px } }
+            @property --registered { syntax: "<length>"; inherits: false; initial-value: 7px }
+            @media all { #target { color: green } }
+        `);
+        const style = document.createElement("style");
+        style.textContent = `
+            @import "${imported}";
+            #target { width: 10px; animation: appear 1s paused; margin-left: var(--registered, 1px) }
+        `;
+        await new Promise(resolve => {
+            style.onload = resolve;
+            document.head.append(style);
+        });
+        const target = document.body.appendChild(document.createElement("div"));
+        target.id = "target";
+        const report = step => {
+            const { color, opacity, width, marginLeft } = getComputedStyle(target);
+            println(`${step}: color ${color}, opacity ${opacity}, width ${width}, margin ${marginLeft}`);
+        };
+
+        const importedSheet = style.sheet.cssRules[0].styleSheet;
+        const nestedSheet = importedSheet.cssRules[0].styleSheet;
+        report("Enabled");
+        importedSheet.disabled = true;
+        report("Imported sheet disabled");
+        println(`The sheet that it imports is disabled: ${nestedSheet.disabled}`);
+        importedSheet.disabled = false;
+        report("Imported sheet enabled");
+        nestedSheet.disabled = true;
+        report("Nested sheet disabled");
+        importedSheet.disabled = true;
+        nestedSheet.disabled = false;
+        report("Imported sheet disabled, nested sheet enabled");
+        importedSheet.disabled = false;
+        report("Both enabled");
+        done();
+    });
+</script>
