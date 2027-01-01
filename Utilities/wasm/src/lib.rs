@@ -32,9 +32,9 @@ use ak::{GenericLexer, ScopeGuard, Utf16String};
 use libcore_rust::args_parser::{ArgsParser, OptionDescription, PositionalArgument, option, option_with_value};
 use libgc_api::ForeignCellRoot;
 use libjs_rust::api::{
-    BigInt, CellRoot, DEFAULT_ATTRIBUTES, ErrorKind, FunctionObject, Gc, MarkedVec, Must, NativeFunction, Object,
-    PropertyKey, Realm, Script, ThrowCompletionOr, Trace, Utf16View, Value as JsValue, Visitor, Vm, call,
-    system_error_string, utf16_formatted,
+    BigInt, CellRoot, DEFAULT_ATTRIBUTES, ErrorKind, FunctionObject, Gc, MarkedVec, Must, NativeClosure,
+    NativeFunction, Object, PropertyKey, Realm, Script, ThrowCompletionOr, Trace, Utf16View, Value as JsValue, Visitor,
+    Vm, call, system_error_string, utf16_formatted,
 };
 use libwasm_engine::Module;
 use libwasm_engine::module::{Import, ImportDescription};
@@ -357,6 +357,12 @@ unsafe impl Trace for ReentryTarget {
     fn trace<'c>(&'c self, _: &mut Visitor<'c>) {}
 }
 
+impl NativeClosure for ReentryTarget {
+    fn call(&self, vm: &Vm) -> ThrowCompletionOr<JsValue> {
+        reenter(vm, self)
+    }
+}
+
 fn type_error<T>(vm: &Vm, message: String) -> ThrowCompletionOr<T> {
     vm.throw_completion_with_message(ErrorKind::TypeError, message)
 }
@@ -485,7 +491,7 @@ impl HostFunction for JsExport {
         let reentry_this = Object::create(vm, realm, Some(realm.object_prototype()));
         let invoke_key = PropertyKey::from_utf8("invoke");
         let target = ReentryTarget(self.reentry.clone());
-        let invoke = NativeFunction::create(vm, target, reenter, 1, &invoke_key, Some(realm), None, None);
+        let invoke = NativeFunction::create_closure(vm, target, 1, &invoke_key, Some(realm), None);
         reentry_this.define_direct_property(vm, &invoke_key, JsValue::from_object(invoke), DEFAULT_ATTRIBUTES);
 
         let function = JsValue::from_object(self.function);
