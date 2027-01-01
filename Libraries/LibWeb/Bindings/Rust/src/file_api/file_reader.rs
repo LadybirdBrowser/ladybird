@@ -375,7 +375,7 @@ impl FileReader {
 
     fn process_next_chunk(vm: &Vm, this: Ref<Self>, state: ReadOperationRef, chunk_promise: StoredPromise) {
         // 1. Wait for chunkPromise to be fulfilled or rejected.
-        chunk_promise.react(
+        chunk_promise.react_with_captures(
             vm,
             (this, state),
             Some(|cx, (this, state), promise_value| {

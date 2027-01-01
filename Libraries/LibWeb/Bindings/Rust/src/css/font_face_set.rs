@@ -546,7 +546,7 @@ impl FontFaceSet {
 
                 // 2. Resolve promise with the result of waiting for all of the [[FontStatusPromise]]s of each font face in
                 //    the font face list, in order.
-                StoredPromise::from(get_promise_for_wait_for_all(vm, realm, &promises.values())).react(
+                StoredPromise::from(get_promise_for_wait_for_all(vm, realm, &promises.values())).react_with_captures(
                     vm,
                     (promise, font_face_list),
                     Some(|cx, (promise, font_face_list), _| {

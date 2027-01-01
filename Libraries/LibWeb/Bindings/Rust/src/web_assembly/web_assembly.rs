@@ -261,7 +261,7 @@ fn instantiate_a_promise_of_a_module(
 
     // FIXME: Spec should use react to promise here instead of separate upon fulfillment and upon rejection steps
 
-    promise_of_module.react(
+    promise_of_module.react_with_captures(
         vm,
         (promise, import_object),
         // 2. Upon fulfillment of promiseOfModule with value module:
@@ -273,7 +273,7 @@ fn instantiate_a_promise_of_a_module(
             let inner_promise =
                 asynchronously_instantiate_a_webassembly_module(cx.vm(), realm, module_object, import_object);
 
-            inner_promise.react(
+            inner_promise.react_with_captures(
                 cx.vm(),
                 (promise, module_object),
                 // 2. Upon fulfillment of innerPromise with value instance.
@@ -383,7 +383,7 @@ fn compile_a_potential_webassembly_response(
     // NB: The reactions hold the options in a cell of their own, as what they capture is traced.
     let options = COMPILE_OPTIONS_CLASS.allocate(vm, |_| options);
 
-    source.react(
+    source.react_with_captures(
         vm,
         (return_value, options),
         // 2. Upon fulfillment of source with value unwrappedSource:
@@ -396,7 +396,7 @@ fn compile_a_potential_webassembly_response(
                 }
             };
 
-            body_promise.react(
+            body_promise.react_with_captures(
                 cx.vm(),
                 (return_value, options),
                 // 9. Upon fulfillment of bodyPromise with value bodyArrayBuffer:

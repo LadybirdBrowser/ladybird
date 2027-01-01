@@ -578,7 +578,7 @@ impl RTCPeerConnection {
             operation,
         });
         // NB: The operation runs whether the one before it succeeded or not.
-        let promise = previous_operation.react(
+        let promise = previous_operation.react_with_captures(
             vm,
             chained_operation,
             Some(Self::perform_a_chained_operation),
@@ -739,7 +739,7 @@ impl RTCPeerConnection {
                 connection: *this,
                 r#type,
             };
-            return generated.upon_fulfillment(vm, captures, Self::set_a_generated_local_description);
+            return generated.react_with_captures(vm, captures, Some(Self::set_a_generated_local_description), None);
         }
         // 4.6. Return the result of setting the local session description indicated by {type, sdp}.
         this.set_a_local_description(vm, r#type, sdp)

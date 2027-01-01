@@ -250,7 +250,7 @@ impl Cache {
                         options,
                         QueryKind::FirstMatch,
                     );
-                    match_all_promise.react(
+                    match_all_promise.react_with_captures(
                         vm,
                         promise,
                         // 4. Else if p resolves with an array, responses, then:
@@ -367,7 +367,7 @@ impl Cache {
         Self::add_all_steps(vm, cx.realm(), *this, add_all_promise, &requests);
 
         // 3. Return the result of reacting to responseArrayPromise with a fulfillment handler that returns undefined.
-        add_all_promise.react(
+        add_all_promise.react_with_captures(
             vm,
             promise,
             Some(|cx, promise, _| {
@@ -519,7 +519,7 @@ impl Cache {
 
         // 7. Return the result of reacting to p with a fulfillment handler that, when called with argument responses,
         //    performs the following substeps:
-        wait_for_responses_promise.react(
+        wait_for_responses_promise.react_with_captures(
             vm,
             add_all,
             Some(|cx, add_all, _| {
@@ -687,7 +687,7 @@ impl Cache {
         });
 
         // 19. Return the result of the fulfillment of bodyReadPromise:
-        body_read_promise.react(
+        body_read_promise.react_with_captures(
             vm,
             job,
             Some(|cx, job, _| {

@@ -181,6 +181,6 @@ pub(crate) fn add_lifetime_promise(vm: &Vm, event: Ref<ExtendableEvent>, promise
         });
         Ok(world::Value::UNDEFINED)
     }
-    promise.react(vm, event, Some(on_settled), Some(on_settled));
+    promise.react_with_captures(vm, event, Some(on_settled), Some(on_settled));
     Ok(())
 }

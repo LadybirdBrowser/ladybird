@@ -13,7 +13,7 @@ use libjs_rust::api::{DeferGc, GcRefCell, RecordedCell, Trace, Value, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
 use crate::bindings::promise::exception_value;
-use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
+use crate::bindings::world::{self, BrandedCallContext, PromiseSteps, StoredPromise};
 use crate::bindings::{MustNotThrow, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
 use crate::streams::algorithms::{AbortAlgorithm, CloseAlgorithm, SizeAlgorithm, StartAlgorithm, WriteAlgorithm};
@@ -228,46 +228,7 @@ pub(crate) fn set_up_writable_stream_default_controller(
     // 16. Let startPromise be a promise resolved with startResult.
     let start_promise = StoredPromise::create_resolved(vm, cx.realm(), start_result);
 
-    start_promise.react(
-        vm,
-        (controller, stream),
-        // 17. Upon fulfillment of startPromise,
-        Some(|cx, (controller, stream), _| {
-            stream.with_context(cx.vm(), |cx| {
-                // 1. Assert: stream.[[state]] is "writable" or "erroring".
-                assert!(matches!(
-                    stream.state(),
-                    WritableStreamState::Writable | WritableStreamState::Erroring
-                ));
-
-                // 2. Set controller.[[started]] to true.
-                controller.started.set(true);
-
-                // 3. Perform ! WritableStreamDefaultControllerAdvanceQueueIfNeeded(controller).
-                writable_stream_default_controller_advance_queue_if_needed(cx, controller);
-
-                Ok(world::Value::UNDEFINED)
-            })
-        }),
-        // 18. Upon rejection of startPromise with reason r,
-        Some(|cx, (controller, stream), reason| {
-            stream.with_context(cx.vm(), |cx| {
-                // 1. Assert: stream.[[state]] is "writable" or "erroring".
-                assert!(matches!(
-                    stream.state(),
-                    WritableStreamState::Writable | WritableStreamState::Erroring
-                ));
-
-                // 2. Set controller.[[started]] to true.
-                controller.started.set(true);
-
-                // 3. Perform ! WritableStreamDealWithRejection(stream, r).
-                writable_stream_deal_with_rejection(cx, stream, reason.raw());
-
-                Ok(world::Value::UNDEFINED)
-            })
-        }),
-    );
+    start_promise.react(vm, SinkStartSettled { controller, stream });
     Ok(())
 }
 
@@ -545,24 +506,7 @@ pub(crate) fn writable_stream_default_controller_process_close(
     // 6. Perform ! WritableStreamDefaultControllerClearAlgorithms(controller).
     writable_stream_default_controller_clear_algorithms(controller);
 
-    sink_close_promise.react(
-        cx.vm(),
-        stream,
-        // 7. Upon fulfillment of sinkClosePromise,
-        Some(|cx, stream, _| {
-            // 1. Perform ! WritableStreamFinishInFlightClose(stream).
-            writable_stream_finish_in_flight_close(cx, stream);
-
-            Ok(world::Value::UNDEFINED)
-        }),
-        // 8. Upon rejection of sinkClosePromise with reason reason,
-        Some(|cx, stream, reason| {
-            // 1. Perform ! WritableStreamFinishInFlightCloseWithError(stream, reason).
-            writable_stream_finish_in_flight_close_with_error(cx, stream, reason.raw());
-
-            Ok(world::Value::UNDEFINED)
-        }),
-    );
+    sink_close_promise.react(cx.vm(), SinkCloseSettled { stream });
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-default-controller-process-write
@@ -583,51 +527,7 @@ pub(crate) fn writable_stream_default_controller_process_write(
         .expect("a controller that writes has a write algorithm");
     let sink_write_promise = stream.with_context(cx.vm(), |cx| write_algorithm.run(cx, chunk));
 
-    sink_write_promise.react(
-        cx.vm(),
-        (controller, stream),
-        // 4. Upon fulfillment of sinkWritePromise,
-        Some(|cx, (controller, stream), _| {
-            // 1. Perform ! WritableStreamFinishInFlightWrite(stream).
-            writable_stream_finish_in_flight_write(cx, stream);
-
-            // 2. Let state be stream.[[state]].
-            let state = stream.state();
-
-            // 3. Assert: state is "writable" or "erroring".
-            assert!(state == WritableStreamState::Writable || state == WritableStreamState::Erroring);
-
-            // 4. Perform ! DequeueValue(controller).
-            controller.queue.dequeue_value(cx.vm());
-
-            // 5. If ! WritableStreamCloseQueuedOrInFlight(stream) is false and state is "writable",
-            if !writable_stream_close_queued_or_in_flight(stream) && state == WritableStreamState::Writable {
-                // 1. Let backpressure be ! WritableStreamDefaultControllerGetBackpressure(controller).
-                let backpressure = writable_stream_default_controller_get_backpressure(controller);
-
-                // 2. Perform ! WritableStreamUpdateBackpressure(stream, backpressure).
-                writable_stream_update_backpressure(cx, stream, backpressure);
-            }
-
-            // 6. Perform ! WritableStreamDefaultControllerAdvanceQueueIfNeeded(controller).
-            writable_stream_default_controller_advance_queue_if_needed(cx, controller);
-
-            Ok(world::Value::UNDEFINED)
-        }),
-        // 5. Upon rejection of sinkWritePromise with reason,
-        Some(|cx, (controller, stream), reason| {
-            // 1. If stream.[[state]] is "writable", perform
-            //    ! WritableStreamDefaultControllerClearAlgorithms(controller).
-            if stream.state() == WritableStreamState::Writable {
-                writable_stream_default_controller_clear_algorithms(controller);
-            }
-
-            // 2. Perform ! WritableStreamFinishInFlightWriteWithError(stream, reason).
-            writable_stream_finish_in_flight_write_with_error(cx, stream, reason.raw());
-
-            Ok(world::Value::UNDEFINED)
-        }),
-    );
+    sink_write_promise.react(cx.vm(), SinkWriteSettled { controller, stream });
 }
 
 // https://streams.spec.whatwg.org/#writable-stream-default-controller-write
@@ -665,4 +565,136 @@ pub(crate) fn writable_stream_default_controller_write(
 
     // 5. Perform ! WritableStreamDefaultControllerAdvanceQueueIfNeeded(controller).
     writable_stream_default_controller_advance_queue_if_needed(cx, controller);
+}
+
+/// When startPromise settles in SetUpWritableStreamDefaultController,
+/// https://streams.spec.whatwg.org/#set-up-writable-stream-default-controller
+#[derive(Clone, Copy, Trace)]
+struct SinkStartSettled {
+    controller: Ref<WritableStreamDefaultController>,
+    stream: Ref<WritableStream>,
+}
+
+impl PromiseSteps for SinkStartSettled {
+    // 17. Upon fulfillment of startPromise,
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { controller, stream } = self;
+        stream.with_context(cx.vm(), |cx| {
+            // 1. Assert: stream.[[state]] is "writable" or "erroring".
+            assert!(matches!(
+                stream.state(),
+                WritableStreamState::Writable | WritableStreamState::Erroring
+            ));
+
+            // 2. Set controller.[[started]] to true.
+            controller.started.set(true);
+
+            // 3. Perform ! WritableStreamDefaultControllerAdvanceQueueIfNeeded(controller).
+            writable_stream_default_controller_advance_queue_if_needed(cx, controller);
+
+            Ok(world::Value::UNDEFINED)
+        })
+    }
+
+    // 18. Upon rejection of startPromise with reason r,
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { controller, stream } = self;
+        stream.with_context(cx.vm(), |cx| {
+            // 1. Assert: stream.[[state]] is "writable" or "erroring".
+            assert!(matches!(
+                stream.state(),
+                WritableStreamState::Writable | WritableStreamState::Erroring
+            ));
+
+            // 2. Set controller.[[started]] to true.
+            controller.started.set(true);
+
+            // 3. Perform ! WritableStreamDealWithRejection(stream, r).
+            writable_stream_deal_with_rejection(cx, stream, reason.raw());
+
+            Ok(world::Value::UNDEFINED)
+        })
+    }
+}
+
+/// When sinkClosePromise settles in WritableStreamDefaultControllerProcessClose,
+/// https://streams.spec.whatwg.org/#writable-stream-default-controller-process-close
+#[derive(Clone, Copy, Trace)]
+struct SinkCloseSettled {
+    stream: Ref<WritableStream>,
+}
+
+impl PromiseSteps for SinkCloseSettled {
+    // 7. Upon fulfillment of sinkClosePromise,
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { stream } = self;
+        // 1. Perform ! WritableStreamFinishInFlightClose(stream).
+        writable_stream_finish_in_flight_close(cx, stream);
+
+        Ok(world::Value::UNDEFINED)
+    }
+
+    // 8. Upon rejection of sinkClosePromise with reason reason,
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { stream } = self;
+        // 1. Perform ! WritableStreamFinishInFlightCloseWithError(stream, reason).
+        writable_stream_finish_in_flight_close_with_error(cx, stream, reason.raw());
+
+        Ok(world::Value::UNDEFINED)
+    }
+}
+
+/// When sinkWritePromise settles in WritableStreamDefaultControllerProcessWrite,
+/// https://streams.spec.whatwg.org/#writable-stream-default-controller-process-write
+#[derive(Clone, Copy, Trace)]
+struct SinkWriteSettled {
+    controller: Ref<WritableStreamDefaultController>,
+    stream: Ref<WritableStream>,
+}
+
+impl PromiseSteps for SinkWriteSettled {
+    // 4. Upon fulfillment of sinkWritePromise,
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { controller, stream } = self;
+        // 1. Perform ! WritableStreamFinishInFlightWrite(stream).
+        writable_stream_finish_in_flight_write(cx, stream);
+
+        // 2. Let state be stream.[[state]].
+        let state = stream.state();
+
+        // 3. Assert: state is "writable" or "erroring".
+        assert!(state == WritableStreamState::Writable || state == WritableStreamState::Erroring);
+
+        // 4. Perform ! DequeueValue(controller).
+        controller.queue.dequeue_value(cx.vm());
+
+        // 5. If ! WritableStreamCloseQueuedOrInFlight(stream) is false and state is "writable",
+        if !writable_stream_close_queued_or_in_flight(stream) && state == WritableStreamState::Writable {
+            // 1. Let backpressure be ! WritableStreamDefaultControllerGetBackpressure(controller).
+            let backpressure = writable_stream_default_controller_get_backpressure(controller);
+
+            // 2. Perform ! WritableStreamUpdateBackpressure(stream, backpressure).
+            writable_stream_update_backpressure(cx, stream, backpressure);
+        }
+
+        // 6. Perform ! WritableStreamDefaultControllerAdvanceQueueIfNeeded(controller).
+        writable_stream_default_controller_advance_queue_if_needed(cx, controller);
+
+        Ok(world::Value::UNDEFINED)
+    }
+
+    // 5. Upon rejection of sinkWritePromise with reason,
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { controller, stream } = self;
+        // 1. If stream.[[state]] is "writable", perform
+        //    ! WritableStreamDefaultControllerClearAlgorithms(controller).
+        if stream.state() == WritableStreamState::Writable {
+            writable_stream_default_controller_clear_algorithms(controller);
+        }
+
+        // 2. Perform ! WritableStreamFinishInFlightWriteWithError(stream, reason).
+        writable_stream_finish_in_flight_write_with_error(cx, stream, reason.raw());
+
+        Ok(world::Value::UNDEFINED)
+    }
 }

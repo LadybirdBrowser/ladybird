@@ -13,7 +13,7 @@ use libjs_rust::api::{DeferGc, GcRefCell, RecordedCell, Throw, Trace, Value, Vm}
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::exception_value;
-use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
+use crate::bindings::world::{self, BrandedCallContext, PromiseSteps, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm, SizeAlgorithm, StartAlgorithm};
 use crate::streams::queue_with_sizes::QueueWithSizes;
@@ -241,31 +241,7 @@ pub(crate) fn readable_stream_default_controller_call_pull_if_needed(
         .expect("a controller that pulls has a pull algorithm");
     let pull_promise = controller.stream().with_context(vm, |cx| pull_algorithm.run(cx));
 
-    pull_promise.react(
-        vm,
-        controller,
-        // 7. Upon fulfillment of pullPromise,
-        Some(|cx, controller, _| {
-            // 1. Set controller.[[pulling]] to false.
-            controller.pulling.set(false);
-
-            // 2. If controller.[[pullAgain]] is true,
-            if controller.pull_again.get() {
-                // 1. Set controller.[[pullAgain]] to false.
-                controller.pull_again.set(false);
-
-                // 2. Perform ! ReadableStreamDefaultControllerCallPullIfNeeded(controller).
-                readable_stream_default_controller_call_pull_if_needed(cx, controller);
-            }
-            Ok(world::Value::UNDEFINED)
-        }),
-        // 8. Upon rejection of pullPromise with reason e,
-        Some(|cx, controller, error| {
-            // 1. Perform ! ReadableStreamDefaultControllerError(controller, e).
-            readable_stream_default_controller_error(cx, controller, error.raw());
-            Ok(world::Value::UNDEFINED)
-        }),
-    );
+    pull_promise.react(vm, DefaultPullSettled { controller });
 }
 
 // https://streams.spec.whatwg.org/#readable-stream-default-controller-should-call-pull
@@ -531,31 +507,7 @@ pub(crate) fn set_up_readable_stream_default_controller(
     // 10. Let startPromise be a promise resolved with startResult.
     let start_promise = StoredPromise::create_resolved(vm, cx.realm(), start_result);
 
-    start_promise.react(
-        vm,
-        controller,
-        // 11. Upon fulfillment of startPromise,
-        Some(|cx, controller, _| {
-            // 1. Set controller.[[started]] to true.
-            controller.started.set(true);
-
-            // 2. Assert: controller.[[pulling]] is false.
-            assert!(!controller.pulling.get());
-
-            // 3. Assert: controller.[[pullAgain]] is false.
-            assert!(!controller.pull_again.get());
-
-            // 4. Perform ! ReadableStreamDefaultControllerCallPullIfNeeded(controller).
-            readable_stream_default_controller_call_pull_if_needed(cx, controller);
-            Ok(world::Value::UNDEFINED)
-        }),
-        // 12. Upon rejection of startPromise with reason r,
-        Some(|cx, controller, reason| {
-            // 1. Perform ! ReadableStreamDefaultControllerError(controller, r).
-            readable_stream_default_controller_error(cx, controller, reason.raw());
-            Ok(world::Value::UNDEFINED)
-        }),
-    );
+    start_promise.react(vm, DefaultStartSettled { controller });
     Ok(())
 }
 
@@ -626,4 +578,72 @@ pub(crate) fn set_up_readable_stream_default_controller_from_underlying_source(
         high_water_mark,
         size_algorithm,
     )
+}
+
+/// When pullPromise settles in ReadableStreamDefaultControllerCallPullIfNeeded,
+/// https://streams.spec.whatwg.org/#readable-stream-default-controller-call-pull-if-needed
+#[derive(Clone, Copy, Trace)]
+struct DefaultPullSettled {
+    controller: Ref<ReadableStreamDefaultController>,
+}
+
+impl PromiseSteps for DefaultPullSettled {
+    // 7. Upon fulfillment of pullPromise,
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { controller } = self;
+        // 1. Set controller.[[pulling]] to false.
+        controller.pulling.set(false);
+
+        // 2. If controller.[[pullAgain]] is true,
+        if controller.pull_again.get() {
+            // 1. Set controller.[[pullAgain]] to false.
+            controller.pull_again.set(false);
+
+            // 2. Perform ! ReadableStreamDefaultControllerCallPullIfNeeded(controller).
+            readable_stream_default_controller_call_pull_if_needed(cx, controller);
+        }
+        Ok(world::Value::UNDEFINED)
+    }
+
+    // 8. Upon rejection of pullPromise with reason e,
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, error: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { controller } = self;
+        // 1. Perform ! ReadableStreamDefaultControllerError(controller, e).
+        readable_stream_default_controller_error(cx, controller, error.raw());
+        Ok(world::Value::UNDEFINED)
+    }
+}
+
+/// When startPromise settles in SetUpReadableStreamDefaultController,
+/// https://streams.spec.whatwg.org/#set-up-readable-stream-default-controller
+#[derive(Clone, Copy, Trace)]
+struct DefaultStartSettled {
+    controller: Ref<ReadableStreamDefaultController>,
+}
+
+impl PromiseSteps for DefaultStartSettled {
+    // 11. Upon fulfillment of startPromise,
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { controller } = self;
+        // 1. Set controller.[[started]] to true.
+        controller.started.set(true);
+
+        // 2. Assert: controller.[[pulling]] is false.
+        assert!(!controller.pulling.get());
+
+        // 3. Assert: controller.[[pullAgain]] is false.
+        assert!(!controller.pull_again.get());
+
+        // 4. Perform ! ReadableStreamDefaultControllerCallPullIfNeeded(controller).
+        readable_stream_default_controller_call_pull_if_needed(cx, controller);
+        Ok(world::Value::UNDEFINED)
+    }
+
+    // 12. Upon rejection of startPromise with reason r,
+    fn rejected<'p>(self, cx: &BrandedCallContext<'p>, reason: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self { controller } = self;
+        // 1. Perform ! ReadableStreamDefaultControllerError(controller, r).
+        readable_stream_default_controller_error(cx, controller, reason.raw());
+        Ok(world::Value::UNDEFINED)
+    }
 }

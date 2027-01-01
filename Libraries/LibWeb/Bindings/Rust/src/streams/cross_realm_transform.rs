@@ -17,7 +17,7 @@ use crate::bindings::promise::exception_value;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
-use crate::bindings::world::{self, StoredPromise};
+use crate::bindings::world::{self, PromiseSteps, StoredPromise, StoredValue};
 use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::html::message_event::MessageEvent;
 use crate::html::message_port::MessagePort;
@@ -393,28 +393,10 @@ impl CrossRealmWritableState {
         // 2. Return the result of reacting to backpressurePromise with the following fulfillment steps:
         backpressure_promise.upon_fulfillment(
             cx.vm(),
-            (this, reaction_promise, chunk),
-            |cx, (this, reaction_promise, chunk), _| {
-                // 1. Set backpressurePromise to a new promise.
-                this.backpressure_promise
-                    .set(Some(StoredPromise::create(cx.vm(), cx.realm())));
-
-                // 2. Let result be PackAndPostMessageHandlingError(port, "chunk", chunk).
-                let result = pack_and_post_message_handling_error(cx, this.port, "chunk", chunk);
-
-                match result {
-                    // 3. If result is an abrupt completion,
-                    Err(exception) => {
-                        // 1. Disentangle port.
-                        this.port.disentangle();
-
-                        // 2. Return a promise rejected with result.[[Value]].
-                        reaction_promise.reject_with_exception(cx.vm(), exception);
-                    }
-                    // 4. Otherwise, return a promise resolved with undefined.
-                    Ok(()) => reaction_promise.resolve(cx.vm(), world::Value::UNDEFINED),
-                }
-                Ok(world::Value::UNDEFINED)
+            BackpressureSettled {
+                state: this,
+                reaction_promise,
+                chunk: chunk.into(),
             },
         );
         reaction_promise
@@ -591,4 +573,43 @@ pub(crate) fn deserialize_message_port(
 ) -> Ref<MessagePort> {
     let deserialized = data_holder.read_transferred_value(cx).must();
     implementation_of(deserialized.as_object())
+}
+
+/// Upon fulfillment of backpressurePromise in SetUpCrossRealmTransformWritable,
+/// https://streams.spec.whatwg.org/#abstract-opdef-setupcrossrealmtransformwritable
+#[derive(Clone, Copy, Trace)]
+struct BackpressureSettled {
+    state: Gc<EmbedderCell<CrossRealmWritableState>>,
+    reaction_promise: StoredPromise,
+    chunk: StoredValue,
+}
+
+impl PromiseSteps for BackpressureSettled {
+    fn fulfilled<'p>(self, cx: &BrandedCallContext<'p>, _: world::Value<'p>) -> WebIdlResult<world::Value<'p>> {
+        let Self {
+            state: this,
+            reaction_promise,
+            chunk,
+        } = self;
+        // 1. Set backpressurePromise to a new promise.
+        this.backpressure_promise
+            .set(Some(StoredPromise::create(cx.vm(), cx.realm())));
+
+        // 2. Let result be PackAndPostMessageHandlingError(port, "chunk", chunk).
+        let result = pack_and_post_message_handling_error(cx, this.port, "chunk", chunk.raw());
+
+        match result {
+            // 3. If result is an abrupt completion,
+            Err(exception) => {
+                // 1. Disentangle port.
+                this.port.disentangle();
+
+                // 2. Return a promise rejected with result.[[Value]].
+                reaction_promise.reject_with_exception(cx.vm(), exception);
+            }
+            // 4. Otherwise, return a promise resolved with undefined.
+            Ok(()) => reaction_promise.resolve(cx.vm(), world::Value::UNDEFINED),
+        }
+        Ok(world::Value::UNDEFINED)
+    }
 }

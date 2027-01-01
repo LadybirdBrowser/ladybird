@@ -85,7 +85,7 @@ fn event_is_not_active(vm: &Vm, event: Ref<ExtendableEvent>) {
                 let p = StoredPromise::from(get_promise_for_wait_for_all(vm, realm, &promises.values()));
 
                 // 11.3.1.4.4. Upon rejection of p, set installFailed to true.
-                p.react(
+                p.react_with_captures(
                     vm,
                     (),
                     Some(|_, (), _| {

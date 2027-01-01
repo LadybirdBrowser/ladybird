@@ -375,7 +375,7 @@ impl ClipboardItem {
                 let representation_data_promise = representation.data;
 
                 // 4. React to representationDataPromise:
-                representation_data_promise.react(
+                representation_data_promise.react_with_captures(
                     vm,
                     (promise, self.this(), index),
                     // 1. If representationDataPromise was fulfilled with value v, then:

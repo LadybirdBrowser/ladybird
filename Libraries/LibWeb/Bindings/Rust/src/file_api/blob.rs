@@ -738,7 +738,7 @@ impl Blob {
         //     reader and the promise of reading are of the realm of the call, so the handler runs in that realm and
         //     creates the result there, and the promise that this returns is of the world of the call.
         let promise = ReadableStreamDefaultReader::read_all_bytes_deprecated(vm, reader);
-        promise.react(vm, (), Some(handler), None).load(cx)
+        promise.react_with_captures(vm, (), Some(handler), None).load(cx)
     }
 
     pub(crate) fn serialize(&self, serialized: &mut SerializationWriter) {
