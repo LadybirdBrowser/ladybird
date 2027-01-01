@@ -104,7 +104,6 @@ set(SOURCES
     HTML/NavigationParamsDescriptor.cpp
     HTML/Navigator.cpp
     HTML/NavigatorBeacon.cpp
-    HTML/Numbers.cpp
     HTML/OffscreenCanvas.cpp
     HTML/Parser/HTMLParser.cpp
     HTML/Parser/TokenDump.cpp

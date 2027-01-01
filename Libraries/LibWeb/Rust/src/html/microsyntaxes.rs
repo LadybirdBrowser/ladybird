@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The common microsyntaxes of HTML that the rendering of elements parses their attributes with, as HTML/Numbers.cpp
-//! and HTML/Parser/HTMLParser.cpp parse them.
+//! The common microsyntaxes of HTML that attributes are parsed with.
 //! https://html.spec.whatwg.org/multipage/common-microsyntaxes.html
 
 use ak::Utf16StringUnits;
@@ -13,7 +12,6 @@ use smallvec::SmallVec;
 
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::named_colors::named_color_from_name;
-use crate::dom::strings::units_of_view;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use libwebcommon_rust::infra::strings::strip_leading_and_trailing_ascii_whitespace;
 
@@ -98,7 +96,7 @@ pub(crate) fn integer_digits_value<T: Copy + Into<u16>>(digits: &[T]) -> Option<
 }
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-integers
-/// NB: As in HTML/Numbers.cpp, a value that does not fit into an i32 is an error.
+/// NB: A value that does not fit into an i32 is an error.
 pub(crate) fn parse_integer<T: Copy + Into<u16>>(input: &[T]) -> Option<i32> {
     // 9. If sign is "positive", return value, otherwise return the result of subtracting value from zero.
     i32::try_from(integer_digits_value(parse_integer_digits(input)?)?).ok()
@@ -111,7 +109,7 @@ pub(crate) fn parse_integer_units(string: Utf16StringUnits<'_>) -> Option<i32> {
 }
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-non-negative-integers
-/// NB: As in HTML/Numbers.cpp, which checks step 4 on the digits, and where a value above u32::MAX is an error.
+/// NB: Step 4 is checked on the digits, and a value above u32::MAX is an error.
 pub(crate) fn parse_non_negative_integer<T: Copy + Into<u16>>(input: &[T]) -> Option<u32> {
     // 1. Let input be the string being parsed.
     // 2. Let value be the result of parsing input using the rules for parsing integers.
@@ -661,83 +659,6 @@ pub(crate) fn parse_list_of_floating_point_numbers<T: Copy + Into<u16>>(input: &
     numbers
 }
 
-/// Runs `latin1` on the code units of the view C++ passes for `latin1`, `utf16` and `length` where it keeps them as
-/// Latin-1, and `utf16` where it keeps them as UTF-16, see units_of_view().
-///
-/// # Safety
-///
-/// The code units must be live for the call.
-#[inline(always)]
-unsafe fn with_view<R>(
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-    on_latin1: impl FnOnce(&[u8]) -> R,
-    on_utf16: impl FnOnce(&[u16]) -> R,
-) -> R {
-    // SAFETY: Guaranteed by the caller.
-    match unsafe { units_of_view(latin1, utf16, length) } {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => on_latin1(units),
-        Utf16StringUnits::Utf16(units) => on_utf16(units),
-    }
-}
-
-/// Writes `result` to `value` where it is a value, and answers whether it is.
-#[inline(always)]
-fn write_result<T>(result: Option<T>, value: &mut T) -> bool {
-    match result {
-        Some(result) => {
-            *value = result;
-            true
-        }
-        None => false,
-    }
-}
-
-/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-integers
-/// Parses the view C++ passes, see with_view(), into `value`, and answers false where it is an error.
-///
-/// # Safety
-///
-/// The code units must be live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parse_integer(
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-    value: &mut i32,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let result = unsafe { with_view(latin1, utf16, length, parse_integer, parse_integer) };
-    write_result(result, value)
-}
-
-/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-non-negative-integers
-/// Parses the view C++ passes, see with_view(), into `value`, and answers false where it is an error.
-///
-/// # Safety
-///
-/// The code units must be live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parse_non_negative_integer(
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-    value: &mut u32,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let result = unsafe {
-        with_view(
-            latin1,
-            utf16,
-            length,
-            parse_non_negative_integer,
-            parse_non_negative_integer,
-        )
-    };
-    write_result(result, value)
-}
-
 /// The digits that the rules for parsing integers, or with `non_negative`, the rules for parsing non-negative integers,
 /// interpret as the integer, with the sign before them if there is one.
 fn integer_digits_range<T: Copy + Into<u16>>(input: &[T], non_negative: bool) -> Option<(usize, usize)> {
@@ -753,56 +674,6 @@ fn integer_digits_range<T: Copy + Into<u16>>(input: &[T], non_negative: bool) ->
     // SAFETY: The digits are a subslice of the input.
     let start = unsafe { digits.as_ptr().offset_from(input.as_ptr()) } as usize;
     Some((start, digits.len()))
-}
-
-/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-floating-point-number-values
-/// Parses the view C++ passes, see with_view(), into `value`, and answers false where it is an error.
-///
-/// # Safety
-///
-/// The code units must be live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parse_floating_point_number(
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-    value: &mut f64,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let result = unsafe {
-        with_view(
-            latin1,
-            utf16,
-            length,
-            parse_floating_point_number,
-            parse_floating_point_number,
-        )
-    };
-    write_result(result, value)
-}
-
-/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#valid-floating-point-number
-/// Whether the view C++ passes, see with_view(), is a valid floating-point number.
-///
-/// # Safety
-///
-/// The code units must be live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_is_valid_floating_point_number(
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        with_view(
-            latin1,
-            utf16,
-            length,
-            is_valid_floating_point_number,
-            is_valid_floating_point_number,
-        )
-    }
 }
 
 /// The value of the digits that the rules for parsing non-negative integers interpret in `input`, as AK's
@@ -892,7 +763,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_integers_as_html_numbers_does() {
+    fn parses_integers() {
         assert_eq!(parse_integer(&units("  42")), Some(42));
         assert_eq!(parse_integer(&units("+7x")), Some(7));
         assert_eq!(parse_integer(&units("-2147483648")), Some(i32::MIN));
@@ -954,6 +825,48 @@ mod tests {
                 "{input}"
             );
         }
+    }
+
+    #[test]
+    fn validates_floating_point_numbers() {
+        for valid in [
+            "11",
+            "11.12",
+            "-11111",
+            "-11111.123",
+            "1e2",
+            "1E2",
+            "1e+2",
+            ".1",
+            "-0",
+            "9007199254740993",
+            "1.25e2",
+        ] {
+            assert!(is_valid_floating_point_number(valid.as_bytes()), "{valid}");
+        }
+        for invalid in [
+            "1d+2",
+            "foobar",
+            "1.",
+            "Infinity",
+            "-Infinity",
+            "NaN",
+            "1e",
+            "1.25e",
+            "+1",
+            "+",
+            "-",
+            "\t1",
+            "\n1",
+            "\u{c}1",
+            "\r1",
+            " 1",
+            "1trailing junk",
+        ] {
+            assert!(!is_valid_floating_point_number(invalid.as_bytes()), "{invalid}");
+        }
+        assert!(!is_valid_floating_point_number(&units("\u{ff11}.25")));
+        assert_eq!(parse_floating_point_number(&units(" 1.25e2suffix")), Some(125.0));
     }
 
     #[test]

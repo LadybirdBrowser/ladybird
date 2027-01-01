@@ -1062,7 +1062,7 @@ fn integer_string(value: i64) -> Utf16String {
 }
 
 /// The rules for parsing integers, https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-integers
-/// NB: As in LibWeb's C++ (HTML/Numbers.cpp), a value that is not a 64-bit integer is an error.
+/// NB: A value that is not a 64-bit integer is an error.
 fn parse_integer(input: Utf16StringUnits<'_>) -> Option<i64> {
     let (is_negative, magnitude) = parse_integer_sign_and_magnitude(input)?;
     if is_negative && magnitude == i64::MIN.unsigned_abs() {
