@@ -180,13 +180,6 @@ pub extern "C" fn rust_dom_document_finalize_layout(document: EntryNode<'_>) {
     assert!(!host.has_made_state() || crate::render_state::devtools::live_slot_count(host) == 0);
 }
 
-/// Tears down the layout tree of the document of an SVG image, which dies.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_image_document_tear_down_layout_tree(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    tear_down_layout_tree(&mut main_thread, document);
-}
-
 /// Lets go of the layout tree of a hidden document, and of what it was painted with, until something needs them again.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_release_rendering_while_hidden(document: EntryNode<'_>) {

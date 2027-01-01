@@ -1118,7 +1118,6 @@ void web_internals_set_clipboard_text(HTML::Window&, FlatPtr text);
 bool web_internals_simulate_drag_start(DOM::RustFFI::HookException*, HTML::Window&, double x, double y, FlatPtr mime_type, FlatPtr contents);
 void web_internals_simulate_drag_move(HTML::Window&, double x, double y);
 void web_internals_simulate_drop(HTML::Window&, double x, double y);
-void web_internals_set_accessibility_focus_target(GC::Cell& element);
 void web_internals_set_accessibility_interested(HTML::Window&);
 void web_internals_set_listen_for_dom_mutations(HTML::Window&);
 void web_internals_clear_storage_for_testing(HTML::Window&, FlatPtr type);
@@ -1176,8 +1175,6 @@ FlatPtr web_internals_display_list_window_scroll_positions(GC::Cell& document);
 bool web_internals_last_frame_keyboard_scroll_state_is_current(HTML::Window&);
 void web_internals_release_held_frame();
 bool web_internals_rendering_update_holds_tasks_of(GC::Cell& document);
-bool web_internals_run_empty_animation_style_update_for_testing(HTML::Window&);
-void web_internals_request_reentrant_animation_style_flush_for_testing(HTML::Window&, GC::Cell& node);
 void web_internals_did_finish_test(HTML::Window&, FlatPtr text);
 void web_internals_force_incompatible_visual_context_tree_rebuild(HTML::Window&);
 void web_internals_set_force_dark_enabled(HTML::Window&, bool enabled);
@@ -1377,11 +1374,6 @@ void web_internals_simulate_drop(HTML::Window& window, double x, double y)
 
     auto position = page.css_to_device_point({ x, y });
     page.handle_drag_and_drop_event(DragEvent::Type::Drop, position, position, UIEvents::MouseButton::Primary, 0, 0, {});
-}
-
-void web_internals_set_accessibility_focus_target(GC::Cell& element)
-{
-    DOM::RustFFI::rust_accessibility_set_focus_target(&as<DOM::Element>(element));
 }
 
 // Makes the page report accessibility tree changes as it does once an assistive technology has asked for the tree.
@@ -1802,16 +1794,6 @@ void web_internals_release_held_frame()
 bool web_internals_rendering_update_holds_tasks_of(GC::Cell& document)
 {
     return HTML::main_thread_event_loop().rendering_update_in_flight_holds_tasks_of_for_testing(as<DOM::Document>(document));
-}
-
-bool web_internals_run_empty_animation_style_update_for_testing(HTML::Window& window)
-{
-    return Animations::RustFFI::animations_document_run_empty_animation_style_update_for_testing(&window.associated_document());
-}
-
-void web_internals_request_reentrant_animation_style_flush_for_testing(HTML::Window&, GC::Cell& node)
-{
-    Animations::RustFFI::animations_request_reentrant_animation_style_flush_for_testing(&as<DOM::Node>(node));
 }
 
 void web_internals_did_finish_test(HTML::Window& window, FlatPtr text)

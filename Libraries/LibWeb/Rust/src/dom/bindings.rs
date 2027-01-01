@@ -234,6 +234,7 @@ use crate::dom::document::is_active;
 use crate::dom::editability;
 use crate::dom::node_core::DocumentLifecycleFlag;
 pub use crate::dom::trace::InterfaceObjectRef;
+use crate::html::accessibility_actions::set_focus_target;
 use crate::html::accessibility_testing;
 use crate::html::accessible_name;
 use crate::html::all_collection;
@@ -360,6 +361,7 @@ use crate::html::the_end;
 use crate::html::title;
 use crate::html::web_view_hints::WebViewHints;
 use crate::html::xml_parser;
+use crate::layout::tear_down_layout_tree;
 use crate::painting::rasterize::{RasterImage, rasterize_image};
 use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImageKey};
 use crate::stage::MainThread;
@@ -1719,6 +1721,12 @@ pub enum AccessibilityReport {
     ChangeTrackingMismatches,
     /// The size of the change that the last report of ChangeTrackingMismatches applied.
     LastChangeSize,
+}
+
+/// Gives `element` the focus of an assistive technology.
+pub fn set_accessibility_focus_target(cx: impl OnMainThread, element: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    set_focus_target(&mut main_thread, element.document(), Some(element));
 }
 
 /// What a test asks of the accessibility tree of `this`, a document or a node of one.
@@ -3568,6 +3576,12 @@ pub fn svg_image_forget_renderings(cx: impl OnMainThread, root: &NodeCell) {
     if let Some(host) = node(cx, root).document_core().style_engine_host() {
         host.forget_shown_vector_image();
     }
+}
+
+/// Tears down the layout tree of the document of `root`, the root element of an SVG image that dies.
+pub fn tear_down_svg_image(cx: impl OnMainThread, root: &NodeCell) {
+    let (mut main_thread, root) = main_thread_and_node(cx, root);
+    tear_down_layout_tree(&mut main_thread, root.document());
 }
 
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text

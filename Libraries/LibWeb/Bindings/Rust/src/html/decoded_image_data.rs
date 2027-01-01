@@ -34,7 +34,7 @@ use liburl_rust::{RustUrl, Url};
 use libweb_rust::compositor::connection::CompositorConnection;
 use libweb_rust::dom::bindings::{
     DocumentFollower, DocumentStateChange, OnMainThreadByContract, rasterize_svg_image, svg_element_view_box_size,
-    svg_image_forget_renderings, svg_image_kept_rendering, svg_image_specified_size,
+    svg_image_forget_renderings, svg_image_kept_rendering, svg_image_specified_size, tear_down_svg_image,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::animated_image::AnimatedImage;
@@ -82,8 +82,6 @@ unsafe extern "C" {
     fn web_svg_image_compositor_connection(root: NonNull<c_void>) -> *const CompositorConnection;
     /// Continues the animations of the document of the SVG image, which pause while it has no clients.
     fn web_svg_image_continue_animations(root: NonNull<c_void>);
-    /// Tears down the layout tree of the document of an SVG image that dies.
-    fn web_svg_image_tear_down(root: NonNull<c_void>);
 }
 
 /// What the cell holds for an animated raster image.
@@ -178,8 +176,10 @@ unsafe extern "C" fn finalize(cell: *mut c_void) {
     match &data.content {
         Content::Bitmap(image) => image.finalize(),
         Content::AnimatedBitmap(_) => {}
-        // SAFETY: The root element is intact while the cell is.
-        Content::Vector(vector) => unsafe { web_svg_image_tear_down(vector.root.non_null()) },
+        // SAFETY: The root element is intact while the cell is, and LibGC finalizes cells on the main thread.
+        Content::Vector(vector) => unsafe {
+            tear_down_svg_image(OnMainThreadByContract::new(), vector.root().cast::<NodeCell>().as_ref());
+        },
     }
 }
 

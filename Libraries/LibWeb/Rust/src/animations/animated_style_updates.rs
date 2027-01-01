@@ -18,11 +18,13 @@ use super::effect::EffectHandle;
 use super::effect_target::is_in_hidden_navigable;
 use super::rendering_update::{request_observation_samples, sample_effects};
 use super::throttling::can_skip_per_frame_style_update;
+use crate::dom::bindings::main_thread_and_node;
 use crate::dom::document::{layout_is_up_to_date, request_rendering_update};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::main_thread_task_generation;
+use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
-use crate::stage::MainThread;
+use crate::stage::{MainThread, OnMainThread};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -248,18 +250,16 @@ pub(crate) fn end_flown_style_drain(document: NodeRef, beside: AnimatedStyleBesi
         .set(updates.forces_throttled.get() | beside.forces_throttled);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_request_reentrant_animation_style_flush_for_testing(node: EntryNode<'_>) {
-    let (mut main_thread, node) = node.enter();
+pub fn request_reentrant_animation_style_flush_for_testing(cx: impl OnMainThread, node: &NodeCell) {
+    let (mut main_thread, node) = main_thread_and_node(cx, node);
     let document = node.document();
     begin_update(document);
     flush_throttled_animation_style_update_for_node(&mut main_thread, node);
     finish_update(document);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_run_empty_animation_style_update_for_testing(document: EntryNode<'_>) -> bool {
-    let (mut main_thread, document) = document.enter();
+pub fn run_empty_animation_style_update_for_testing(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
     clear_needs_animated_style_update(document);
     updates_of(document).needed.set(true);
     sample_effects_needing_style_update(&mut main_thread, document);
