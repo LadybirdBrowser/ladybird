@@ -24,6 +24,20 @@ impl<'heap> DeferGc<'heap> {
         body(&DeferGc::new(vm))
     }
 
+    /// Like scope(), but nothing collects garbage any more once `body` has failed, which may leave cells behind that
+    /// cannot be traced. The agent has to end then.
+    pub fn scope_that_a_failure_never_ends<R, E>(
+        vm: &Vm,
+        body: impl FnOnce(&DeferGc<'_>) -> Result<R, E>,
+    ) -> Result<R, E> {
+        let defer_gc = DeferGc::new(vm);
+        let result = body(&defer_gc);
+        if result.is_err() {
+            core::mem::forget(defer_gc);
+        }
+        result
+    }
+
     #[inline]
     pub(super) fn of_heap(heap: &'heap Heap) -> Self {
         heap.defer_gc();

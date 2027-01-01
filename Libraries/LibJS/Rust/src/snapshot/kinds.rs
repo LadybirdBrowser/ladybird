@@ -11,6 +11,7 @@ use core::any::TypeId;
 use libsnapshot_rust::stream::{ByteReader, ByteWriter};
 use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal, Rule, Snapshot, Writer};
 
+use super::embedder::EmbedderWithPage;
 use super::frames::KEYS_OF_FOR_IN_LOOP;
 use super::object::{make_array, make_object, make_object_with_root_shape};
 use super::primitives::{self, BIGINT, GLOBAL_ENVIRONMENT, REALM, STRING, SYMBOL};
@@ -131,13 +132,14 @@ static KINDS_WITH_HEADS: &[KindWithHead] = &[
     code::SOURCE_TEXT_MODULE_WITH_HEAD,
 ];
 
-pub fn kinds_with_heads() -> &'static [KindWithHead] {
-    KINDS_WITH_HEADS
+pub fn kinds_with_heads(embedder: Option<EmbedderWithPage>) -> impl core::iter::Iterator<Item = &'static KindWithHead> {
+    let of_embedder = embedder.map_or(&[][..], |embedder| embedder.embedder.kinds_with_heads);
+    KINDS_WITH_HEADS.iter().chain(of_embedder)
 }
 
 /// The place of a kind among those with heads.
-pub fn place_among_heads(kind: &'static Kind) -> Option<usize> {
-    kinds_with_heads().iter().position(|other| other.kind == kind)
+pub fn place_among_heads(kind: &'static Kind, embedder: Option<EmbedderWithPage>) -> Option<usize> {
+    kinds_with_heads(embedder).position(|other| other.kind == kind)
 }
 
 pub fn header(cell: AnyCell) -> Gc<CellHeader> {
@@ -227,6 +229,14 @@ pub fn rule_of_cell(cell: Gc<CellHeader>) -> Rule {
         class => kind_of_class(class),
     };
     Rule::Written(kind.unwrap_or(&UNKNOWN))
+}
+
+/// Whether only an embedder knows what a cell of the class is.
+pub fn is_class_of_embedder(class: ClassId) -> bool {
+    matches!(
+        class,
+        ClassId::EmbedderCell | ClassId::HostObject | ClassId::HostFunction | ClassId::HostArray
+    )
 }
 
 fn kind_of_closure(cell: Gc<CellHeader>) -> Option<&'static Kind> {
@@ -373,13 +383,15 @@ kinds! {
     }
 }
 
-pub fn find_kind(name: &str) -> Option<&'static Kind> {
-    let with_heads = kinds_with_heads().iter().map(|kind| kind.kind);
+pub fn find_kind(name: &str, embedder: Option<EmbedderWithPage>) -> Option<&'static Kind> {
+    let with_heads = kinds_with_heads(embedder).map(|kind| kind.kind);
     let without_heads = CLASSES_WITHOUT_HEADS.iter().filter_map(|&class| kind_of_class(class));
     let of_closures = KINDS_OF_CLOSURES.iter().map(|kind| &kind.kind);
+    let of_embedder = embedder.map_or(&[][..], |embedder| embedder.embedder.kinds_without_heads);
     with_heads
         .chain(without_heads)
         .chain(of_closures)
+        .chain(of_embedder.iter().copied())
         .find(|kind| kind.name == name)
 }
 

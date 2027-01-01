@@ -10,7 +10,7 @@ use ak::Utf16FlyString;
 use libjs_abi::value as nan_box;
 use libsnapshot_rust::{Field, Loader, Refusal, SnapshotField, Wire, Writer};
 
-use super::kinds::header;
+use super::embedder::read_cell_with_class;
 use super::{RealmLoader, RealmWriter};
 use crate::gc::class::{Extends, GcCell};
 use crate::gc::foreign::ForeignCellSlot;
@@ -97,7 +97,7 @@ fn read_value_of_choice(choice: u64, loader: &mut Loader<'_>) -> Result<Value, R
         value_choice::INTEGER => Value::from_i32(i32::read(loader)?),
         value_choice::DOUBLE => Value::from_f64(loader.read_double()?),
         value_choice::REFERENCE => {
-            let cell = header(loader.read_reference()?.0);
+            let cell = read_cell_with_class(loader)?;
             if let Some(object) = cell.downcast::<Object>() {
                 Value::from_object(object)
             } else if let Some(string) = cell.downcast::<PrimitiveString>() {
@@ -184,7 +184,7 @@ impl SnapshotField for EngineValue {
         Ok(Self(match loader.read_unsigned()? {
             value_choice::NOTHING => Value::EMPTY,
             value_choice::CELL_OF_ENGINE => {
-                let cell = header(loader.read_reference()?.0);
+                let cell = read_cell_with_class(loader)?;
                 Value::with_cell_tag(nan_box::IS_CELL_BIT, cell)
             }
             choice => read_value_of_choice(choice, loader)?,
@@ -287,7 +287,7 @@ impl<T: GcCell + Extends<CellHeader>> SnapshotField for Gc<T> {
     }
 
     fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
-        let cell = header(loader.read_reference()?.0).downcast::<T>();
+        let cell = read_cell_with_class(loader)?.downcast::<T>();
         cell.ok_or_else(|| Refusal::damaged("a field has a cell of another type"))
     }
 }
@@ -371,7 +371,7 @@ impl SnapshotField for RegExpFlags {
     }
 }
 
-/// The cells of the host are not known here.
+/// A slot of which nobody has said which cells can be in it.
 impl SnapshotField for ForeignCellSlot {
     fn wire() -> Wire {
         Wire::NOTHING

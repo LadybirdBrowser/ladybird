@@ -19,6 +19,7 @@ use libsnapshot_rust::stream::ByteReader;
 use libsnapshot_rust::{AnyCell, Kind, Loader, Refusal};
 
 use super::code::LoadedCode;
+use super::embedder::EmbedderWithPage;
 use super::expect;
 use super::kinds::{find_kind, kinds_with_heads, place_among_heads};
 use super::paused_code::PausePoints;
@@ -45,6 +46,7 @@ pub struct RealmLoader<'a> {
     pub vm: &'a Vm,
     pub defer_gc: &'a DeferGc<'a>,
     pub realm: Gc<Realm>,
+    pub embedder: Option<EmbedderWithPage>,
     names: Vec<Utf16FlyString>,
     pub code: LoadedCode<'a>,
     /// The cells of each kind with a head, which Kind::make() hands out one after the other.
@@ -79,6 +81,7 @@ impl<'a> RealmLoader<'a> {
         vm: &'a Vm,
         defer_gc: &'a DeferGc<'a>,
         realm: Gc<Realm>,
+        embedder: Option<EmbedderWithPage>,
         file: &mut ByteReader<'a>,
     ) -> Result<Self, Refusal> {
         let names = (0..file.count()?).map(|_| Ok(Utf16FlyString::from_utf16_string(&file.text()?)));
@@ -89,6 +92,7 @@ impl<'a> RealmLoader<'a> {
             vm,
             defer_gc,
             realm,
+            embedder,
             names,
             code,
             cells_with_heads: Vec::new(),
@@ -103,7 +107,7 @@ impl<'a> RealmLoader<'a> {
             pause_points: PausePoints::new(defer_gc),
         };
         let mut heads = ByteReader::new(file.length_and_bytes()?);
-        for kind in kinds_with_heads() {
+        for kind in kinds_with_heads(embedder) {
             let count = heads.unsigned()?;
             let mut cells = defer_gc.cover(Vec::new());
             for _ in 0..count {
@@ -264,8 +268,9 @@ impl<'a> RealmLoader<'a> {
 
 /// Kind::make() for a kind with heads.
 pub fn next_cell(loader: &mut Loader<'_>, kind: &'static Kind) -> Result<AnyCell, Refusal> {
-    let place = place_among_heads(kind).expect("the kind has heads");
-    let cell = RealmLoader::of(loader).cells_with_heads[place].borrow_mut().next();
+    let context = RealmLoader::of(loader);
+    let place = place_among_heads(kind, context.embedder).expect("the kind has heads");
+    let cell = context.cells_with_heads[place].borrow_mut().next();
     let cell = cell.ok_or_else(|| Refusal::damaged("a cell has no head"))?;
     Ok(cell.as_non_null().cast())
 }
@@ -286,8 +291,24 @@ pub unsafe fn load_realm(
     file: &[u8],
     add_module: &dyn Fn(Gc<SourceTextModule>),
 ) -> Result<(), Refusal> {
+    // SAFETY: Guaranteed by the caller, and there is no embedder that has to know a page.
+    unsafe { load_realm_with(vm, realm, file, add_module, None) }
+}
+
+/// load_realm() for what write_realm_with() wrote.
+///
+/// # Safety
+///
+/// As for load_realm(), and what the embedder has for the page has to be what its kinds take it for.
+pub unsafe fn load_realm_with(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    file: &[u8],
+    add_module: &dyn Fn(Gc<SourceTextModule>),
+    embedder: Option<EmbedderWithPage>,
+) -> Result<(), Refusal> {
     let defer_gc = DeferGc::new(vm);
-    let result = load_file(vm, &defer_gc, realm, file, add_module);
+    let result = load_file(vm, &defer_gc, realm, file, add_module, embedder);
     if result.is_err() {
         defer_gc.end_without_collecting();
     }
@@ -300,11 +321,13 @@ fn load_file<'a>(
     realm: Gc<Realm>,
     file: &'a [u8],
     add_module: &dyn Fn(Gc<SourceTextModule>),
+    embedder: Option<EmbedderWithPage>,
 ) -> Result<(), Refusal> {
     let mut file = ByteReader::new(file);
-    let context = RealmLoader::new(vm, defer_gc, realm, &mut file)?;
+    let context = RealmLoader::new(vm, defer_gc, realm, embedder, &mut file)?;
     let records = file.length_and_bytes()?;
     expect(file.is_at_end(), "more bytes follow the state of the realm")?;
+    let find_kind = |name: &str| find_kind(name, embedder);
     let loader = Loader::new(defer_gc, core::ptr::from_ref(&context).cast(), records, &find_kind)?;
     // SAFETY: The context is what the kinds take it for, no script runs, and nothing is collected if this refuses.
     unsafe { loader.load() }?;
@@ -322,6 +345,9 @@ fn load_file<'a>(
     context.code.find_imports_again(&context)?;
     context.code.drop_executables();
     context.code.modules().for_each(add_module);
+    if let Some(embedder) = embedder {
+        (embedder.embedder.finish_loading)(&context)?;
+    }
     context.report_external_memory();
     for &registry in context.registries_to_clean_up.borrow().iter() {
         vm.host_enqueue_finalization_registry_cleanup_job()(vm, registry);
