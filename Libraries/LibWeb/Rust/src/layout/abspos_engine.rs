@@ -3984,15 +3984,9 @@ impl<'pass> AbsposEngine<'pass> {
                 .or_else(|| options.iter().position(|&option| option == 0))
                 .expect("the base styles are a position option")
         };
-        // NB: The current styles are those of the position option the box is laid out with, even one a layout chose
-        //     since its last successful position option was recorded. Where nothing fits, the box takes its last
-        //     successful position option, or its base styles if it has none.
-        let current = index_of_choice(
-            arena
-                .position_option_in_use(node)
-                .or_else(|| arena.last_successful_position_option(node)),
-        );
-        let last_successful = index_of_choice(arena.last_successful_position_option(node));
+        // NB: The current styles are those of the last successful position option, or the base styles without one. A layout
+        //     in between, e.g. one that script forces between scrolling in one axis and in the other, leaves no mark.
+        let current = index_of_choice(arena.last_successful_position_option(node));
         let choice_of = |option: u32| abspos_inputs::PositionOptionChoice {
             option,
             rule: entry_of(option).map_or(crate::css::style::position_try::PositionTryRuleID::NONE, |(_, rule)| {
@@ -4012,7 +4006,7 @@ impl<'pass> AbsposEngine<'pass> {
         // INTEROP: Other browsers take the first option of a list that position-try-order sorted that fits, even
         //          where the base styles fit too.
         let chosen = if anchor.has_position_try_order {
-            (0..options.len()).find(|&index| fits(index)).unwrap_or(last_successful)
+            (0..options.len()).find(|&index| fits(index)).unwrap_or(current)
         } else if fits(current) {
             current
         } else {
@@ -4024,7 +4018,7 @@ impl<'pass> AbsposEngine<'pass> {
             (0..options.len())
                 .filter(|&index| index != current)
                 .find(|&index| fits(index))
-                .unwrap_or(last_successful)
+                .unwrap_or(current)
         };
         let option = options[chosen];
         styles.choice = Some(choice_of(option));
