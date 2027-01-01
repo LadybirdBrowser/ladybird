@@ -93,6 +93,10 @@ impl<'a> GraphBuilder<'a, '_> {
         iterable: Operand,
         mode: u8,
     ) -> Result<Option<Flow>, CompileFailure> {
+        if mode == GetIteratorMode::Direct as u8 {
+            // NB: IterateDirect reads next even when @@iterator has been replaced.
+            return Ok(None);
+        }
         let string_iteration = self.runtime.string_iteration.map(|iteration| iteration.watchpoint).zip(
             self.runtime.string_iterator_next.filter(|_| {
                 mode != GetIteratorMode::Async as u8 && self.iterator_kind_seen(instruction, STRING_ITERATOR)

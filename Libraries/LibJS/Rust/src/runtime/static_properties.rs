@@ -112,6 +112,11 @@ pub enum StaticPropertyValue {
         length: i32,
         builtin: Option<Builtin>,
     },
+    /// A method declared under its own name in a builtin JavaScript file.
+    JavaScriptMethod {
+        source: &'static str,
+        length: i32,
+    },
     /// A native accessor. The first lookup makes the accessor, and the first use of a function of it that function.
     Accessor(NativeAccessorFunctions),
     /// A value that the function makes for the realm at the first lookup. It must not depend on anything that script
@@ -234,6 +239,13 @@ pub const fn method(name: &'static str, function: RawNativeFunctionPointer, leng
         length,
         builtin: None,
     };
+    StaticProperty::new(name, value, WRITABLE_CONFIGURABLE)
+}
+
+/// A writable, configurable method declared as `name` in the builtin file `source`.
+#[inline(always)]
+pub const fn javascript_method(name: &'static str, source: &'static str, length: i32) -> StaticProperty {
+    let value = StaticPropertyValue::JavaScriptMethod { source, length };
     StaticProperty::new(name, value, WRITABLE_CONFIGURABLE)
 }
 

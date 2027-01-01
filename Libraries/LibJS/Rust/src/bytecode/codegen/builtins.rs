@@ -21,6 +21,8 @@ use super::context::Generator;
 pub enum BuiltinOperation {
     IsCallable,
     IsConstructor,
+    IterateDirect,
+    IteratorCloseAndThrow,
     ToBoolean,
     ToObject,
     ToLength,
@@ -47,6 +49,8 @@ impl BuiltinOperation {
         const OPERATIONS: &[(&[u16], BuiltinOperation)] = &[
             (utf16!("IsCallable"), IsCallable),
             (utf16!("IsConstructor"), IsConstructor),
+            (utf16!("IterateDirect"), IterateDirect),
+            (utf16!("IteratorCloseAndThrow"), IteratorCloseAndThrow),
             (utf16!("ToBoolean"), ToBoolean),
             (utf16!("ToObject"), ToObject),
             (utf16!("ToLength"), ToLength),
@@ -105,6 +109,17 @@ impl Generator<'_> {
             (RequireObjectCoercible, [src]) => self.put(op::ThrowIfNullish { src: *src }),
             (ThrowIfNotObject, [src]) => self.put(op::ThrowIfNotObject { src: *src }),
             (ThrowNotAFunction, [src]) => self.put(op::ThrowNotAFunction { src: *src }),
+            (IteratorCloseAndThrow, [iterator, error]) => {
+                let cache = self.next_property_lookup_cache();
+                let undefined = self.context.constants.add_undefined();
+                self.put(op::IteratorClose {
+                    iterator_object: *iterator,
+                    iterator_next: undefined,
+                    exception: Some(*error),
+                    cache,
+                });
+                self.put(op::Throw { src: *error });
+            }
             (ArgumentCount, []) => self.put(op::GetArgumentCount { dst }),
             (ThrowTypeError, [message]) => {
                 let error_string = self.intern_message(*message);

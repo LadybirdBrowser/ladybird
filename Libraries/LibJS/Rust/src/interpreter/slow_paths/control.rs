@@ -33,9 +33,9 @@ use crate::runtime::environment::InitializeBindingHint;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::iterator::{
-    IteratorHint, IteratorRecord, IteratorRecordImpl, get_iterator_from_method_impl, get_iterator_impl_with_cache,
-    get_iterator_values, get_sync_iterator_method, iterator_close_with_cache, iterator_step, iterator_step_value,
-    try_append_collection,
+    IteratorHint, IteratorRecord, IteratorRecordImpl, get_iterator_direct, get_iterator_from_method_impl,
+    get_iterator_impl_with_cache, get_iterator_values, get_sync_iterator_method, iterator_close_with_cache,
+    iterator_step, iterator_step_value, try_append_collection,
 };
 use crate::runtime::object::{IndexedStorageKind, IntegrityLevel, NewElements, PropertyKind};
 use crate::runtime::primitive_string::PrimitiveString;
@@ -401,7 +401,10 @@ pub fn get_iterator(
     let executable = vm.current_executable();
     let cache = executable.property_lookup_cache(instruction.cache as usize);
     let iterable = values.iterable;
-    let iterator_record = if instruction.mode == GetIteratorMode::Async as u8 {
+    let iterator_record = if instruction.mode == GetIteratorMode::Direct as u8 {
+        // NB: The builtin has already checked that the receiver is an object.
+        asm_try!(vm, pc, get_iterator_direct(vm, iterable.as_object()))
+    } else if instruction.mode == GetIteratorMode::Async as u8 {
         asm_try!(
             vm,
             pc,

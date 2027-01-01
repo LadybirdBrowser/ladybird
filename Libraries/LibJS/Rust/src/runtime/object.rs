@@ -47,7 +47,9 @@ use crate::runtime::error::{ErrorKind, error_data_of_error};
 use crate::runtime::error_data::ErrorData;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::indexed_properties::{IndexedDictionary, ValueAndAttributes};
+use crate::runtime::intrinsics::function_of_builtin_file;
 use crate::runtime::native_function::{NativeFunctionMethods, RawNativeFunction};
+use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::object_prototype::ObjectPrototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::private_environment::PrivateName;
@@ -4194,6 +4196,16 @@ impl Object {
                 None,
                 builtin,
             )),
+            StaticPropertyValue::JavaScriptMethod { source, length } => {
+                let shared_data = function_of_builtin_file(vm, source, property_key.as_string());
+                Value::from_object(NativeJavaScriptBackedFunction::create(
+                    vm,
+                    realm,
+                    shared_data,
+                    property_key,
+                    length,
+                ))
+            }
             StaticPropertyValue::Accessor(functions) if property_key.is_string() => {
                 let record = vm.native_accessor_records().index_of(property_key, functions);
                 Value::from_accessor(NativeAccessor::shared(vm, record, self.has_global_object_flag()).upcast())

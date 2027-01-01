@@ -28,14 +28,12 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::{AkDouble, ErrorType};
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::intrinsics::function_of_builtin_file;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::object::{PropertyKind, define_prototype};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_key::{PropertyKey, StringMayBeNumber};
+use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
-use crate::runtime::static_properties::{alias, getter, intrinsic, method, static_property_table};
+use crate::runtime::static_properties::{alias, getter, intrinsic, javascript_method, method, static_property_table};
 use crate::runtime::typed_array::{
     TypedArrayBase, canonical_index_from_double, initialize_typed_array_from_array_buffer, typed_array_create,
     typed_array_create_same_type, typed_array_from, typed_array_of_object, typed_array_set_element,
@@ -678,14 +676,6 @@ pub(crate) fn typed_array_species_create_abstract_operation(vm: &Vm) -> ThrowCom
     Ok(Value::from_object(result))
 }
 
-/// The function of %TypedArray.prototype% that the builtin file written in JavaScript declares as `name`.
-fn make_javascript_function(vm: &Vm, realm: Gc<Realm>, name: &str) -> Value {
-    let name = ak::Utf16FlyString::from_utf8(name);
-    let shared_data = function_of_builtin_file(vm, JAVASCRIPT_FUNCTIONS, &name);
-    let name = PropertyKey::from_fly_string(name, StringMayBeNumber::No);
-    Value::from_object(NativeJavaScriptBackedFunction::create(vm, realm, shared_data, &name, 1))
-}
-
 impl TypedArrayPrototype {
     fn initialize(object: &Object, vm: &Vm, _realm: Gc<Realm>) {
         object.define_static_properties(
@@ -714,27 +704,17 @@ impl TypedArrayPrototype {
                 method("toSorted", raw_native!(TypedArrayPrototype::to_sorted), 1),
                 method("with", raw_native!(TypedArrayPrototype::with), 2),
                 method("values", VALUES_FUNCTION, 0),
-                intrinsic("every", |vm, realm| { make_javascript_function(vm, realm, "every") }),
-                intrinsic("filter", |vm, realm| { make_javascript_function(vm, realm, "filter") }),
-                intrinsic("find", |vm, realm| { make_javascript_function(vm, realm, "find") }),
-                intrinsic("findIndex", |vm, realm| {
-                    make_javascript_function(vm, realm, "findIndex")
-                }),
-                intrinsic("findLast", |vm, realm| {
-                    make_javascript_function(vm, realm, "findLast")
-                }),
-                intrinsic("findLastIndex", |vm, realm| {
-                    make_javascript_function(vm, realm, "findLastIndex")
-                }),
-                intrinsic("forEach", |vm, realm| {
-                    make_javascript_function(vm, realm, "forEach")
-                }),
-                intrinsic("map", |vm, realm| { make_javascript_function(vm, realm, "map") }),
-                intrinsic("reduce", |vm, realm| { make_javascript_function(vm, realm, "reduce") }),
-                intrinsic("reduceRight", |vm, realm| {
-                    make_javascript_function(vm, realm, "reduceRight")
-                }),
-                intrinsic("some", |vm, realm| { make_javascript_function(vm, realm, "some") }),
+                javascript_method("every", JAVASCRIPT_FUNCTIONS, 1),
+                javascript_method("filter", JAVASCRIPT_FUNCTIONS, 1),
+                javascript_method("find", JAVASCRIPT_FUNCTIONS, 1),
+                javascript_method("findIndex", JAVASCRIPT_FUNCTIONS, 1),
+                javascript_method("findLast", JAVASCRIPT_FUNCTIONS, 1),
+                javascript_method("findLastIndex", JAVASCRIPT_FUNCTIONS, 1),
+                javascript_method("forEach", JAVASCRIPT_FUNCTIONS, 1),
+                javascript_method("map", JAVASCRIPT_FUNCTIONS, 1),
+                javascript_method("reduce", JAVASCRIPT_FUNCTIONS, 1),
+                javascript_method("reduceRight", JAVASCRIPT_FUNCTIONS, 1),
+                javascript_method("some", JAVASCRIPT_FUNCTIONS, 1),
                 // 23.2.3.34 %TypedArray%.prototype.toString ( ), https://tc39.es/ecma262/#sec-%typedarray%.prototype.tostring
                 intrinsic("toString", |vm, realm| {
                     Value::from_object(realm.intrinsics().array_prototype_to_string_function(vm))

@@ -39,12 +39,14 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
-use crate::runtime::static_properties::{accessor, method, static_property_table};
+use crate::runtime::static_properties::{accessor, javascript_method, method, static_property_table};
 use crate::runtime::value::same_value_zero;
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
 
 define_prototype!(IteratorPrototype);
+
+const JAVASCRIPT_FUNCTIONS: &str = include_str!("../../../Runtime/JavaScriptImplementations/IteratorPrototype.js");
 
 fn current_realm(vm: &Vm) -> Gc<Realm> {
     vm.current_realm()
@@ -138,16 +140,16 @@ impl IteratorPrototype {
                 method("@@iterator", SYMBOL_ITERATOR_FUNCTION, 0),
                 method("chunks", raw_native!(IteratorPrototype::chunks), 1),
                 method("drop", raw_native!(IteratorPrototype::drop), 1),
-                method("every", raw_native!(IteratorPrototype::every), 1),
+                javascript_method("every", JAVASCRIPT_FUNCTIONS, 1),
                 method("filter", raw_native!(IteratorPrototype::filter), 1),
-                method("find", raw_native!(IteratorPrototype::find), 1),
+                javascript_method("find", JAVASCRIPT_FUNCTIONS, 1),
                 method("flatMap", raw_native!(IteratorPrototype::flat_map), 1),
-                method("forEach", raw_native!(IteratorPrototype::for_each), 1),
+                javascript_method("forEach", JAVASCRIPT_FUNCTIONS, 1),
                 method("includes", raw_native!(IteratorPrototype::includes), 1),
                 method("join", raw_native!(IteratorPrototype::join), 1),
                 method("map", raw_native!(IteratorPrototype::map), 1),
-                method("reduce", raw_native!(IteratorPrototype::reduce), 1),
-                method("some", raw_native!(IteratorPrototype::some), 1),
+                javascript_method("reduce", JAVASCRIPT_FUNCTIONS, 1),
+                javascript_method("some", JAVASCRIPT_FUNCTIONS, 1),
                 method("take", raw_native!(IteratorPrototype::take), 1),
                 method("toArray", raw_native!(IteratorPrototype::to_array), 0),
                 method("windows", raw_native!(IteratorPrototype::windows), 1),
@@ -281,41 +283,6 @@ impl IteratorPrototype {
         Ok(Value::from_object(result))
     }
 
-    // 27.1.3.3.4 Iterator.prototype.every ( predicate ), https://tc39.es/ecma262/#sec-iterator.prototype.every
-    fn every(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let (iterated, predicate) = iterator_with_callback(vm, "predicate")?;
-
-        // 6. Let counter be +0𝔽.
-        // 7. Repeat,
-        let mut counter: f64 = 0.0;
-        loop {
-            // a. Let value be ? IteratorStepValue(iterated).
-            let value = iterator_step_value(vm, &iterated)?;
-
-            // b. If value is DONE, return true.
-            let Some(value) = value else {
-                return Ok(Value::TRUE);
-            };
-
-            // c. Let result be Completion(Call(predicate, undefined, « value, counter »)).
-            // d. IfAbruptCloseIterator(result, iterated).
-            let result = try_or_close_iterator!(
-                vm,
-                &iterated,
-                call_function_object(vm, predicate, Value::UNDEFINED, &[value, Value::from_f64(counter)])
-            );
-
-            // e. If ToBoolean(result) is false, return ? IteratorClose(iterated, NormalCompletion(false)).
-            if !result.to_boolean() {
-                return iterator_close(vm, &iterated, Completion::normal(Value::FALSE)).into_throw_completion_or();
-            }
-
-            // f. NOTE: The following step will not change counter once it reaches 2**53𝔽.
-            // g. Set counter to counter + 1𝔽.
-            counter += 1.0;
-        }
-    }
-
     // 27.1.3.3.5 Iterator.prototype.filter ( predicate ), https://tc39.es/ecma262/#sec-iterator.prototype.filter
     fn filter(vm: &Vm) -> ThrowCompletionOr<Value> {
         let realm = current_realm(vm);
@@ -332,41 +299,6 @@ impl IteratorPrototype {
 
         // 9. Return result.
         Ok(Value::from_object(result))
-    }
-
-    // 27.1.3.3.6 Iterator.prototype.find ( predicate ), https://tc39.es/ecma262/#sec-iterator.prototype.find
-    fn find(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let (iterated, predicate) = iterator_with_callback(vm, "predicate")?;
-
-        // 6. Let counter be +0𝔽.
-        // 7. Repeat,
-        let mut counter: f64 = 0.0;
-        loop {
-            // a. Let value be ? IteratorStepValue(iterated).
-            let value = iterator_step_value(vm, &iterated)?;
-
-            // b. If value is DONE, return undefined.
-            let Some(value) = value else {
-                return Ok(Value::UNDEFINED);
-            };
-
-            // c. Let result be Completion(Call(predicate, undefined, « value, counter »)).
-            // d. IfAbruptCloseIterator(result, iterated).
-            let result = try_or_close_iterator!(
-                vm,
-                &iterated,
-                call_function_object(vm, predicate, Value::UNDEFINED, &[value, Value::from_f64(counter)])
-            );
-
-            // e. If ToBoolean(result) is true, return ? IteratorClose(iterated, NormalCompletion(value)).
-            if result.to_boolean() {
-                return iterator_close(vm, &iterated, Completion::normal(value)).into_throw_completion_or();
-            }
-
-            // f. NOTE: The following step will not change counter once it reaches 2**53𝔽.
-            // g. Set counter to counter + 1𝔽.
-            counter += 1.0;
-        }
     }
 
     // 27.1.3.3.7 Iterator.prototype.flatMap ( mapper ), https://tc39.es/ecma262/#sec-iterator.prototype.flatmap
@@ -391,36 +323,6 @@ impl IteratorPrototype {
 
         // 9. Return result.
         Ok(Value::from_object(result))
-    }
-
-    // 27.1.3.3.8 Iterator.prototype.forEach ( procedure ), https://tc39.es/ecma262/#sec-iterator.prototype.foreach
-    fn for_each(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let (iterated, procedure) = iterator_with_callback(vm, "procedure")?;
-
-        // 6. Let counter be +0𝔽.
-        // 7. Repeat,
-        let mut counter: f64 = 0.0;
-        loop {
-            // a. Let value be ? IteratorStepValue(iterated).
-            let value = iterator_step_value(vm, &iterated)?;
-
-            // b. If value is DONE, return undefined.
-            let Some(value) = value else {
-                return Ok(Value::UNDEFINED);
-            };
-
-            // c. Let result be Completion(Call(procedure, undefined, « value, counter »)).
-            // d. IfAbruptCloseIterator(result, iterated).
-            try_or_close_iterator!(
-                vm,
-                &iterated,
-                call_function_object(vm, procedure, Value::UNDEFINED, &[value, Value::from_f64(counter)])
-            );
-
-            // e. NOTE: The following step will not change counter once it reaches 2**53𝔽.
-            // f. Set counter to counter + 1𝔽.
-            counter += 1.0;
-        }
     }
 
     // 27.1.3.3.9 Iterator.prototype.includes ( searchElement [ , skippedElements ] ), https://tc39.es/ecma262/#sec-iterator.prototype.includes
@@ -597,103 +499,6 @@ impl IteratorPrototype {
 
         // 9. Return result.
         Ok(Value::from_object(result))
-    }
-
-    // 27.1.3.3.12 Iterator.prototype.reduce ( reducer [ , initialValue ] ), https://tc39.es/ecma262/#sec-iterator.prototype.reduce
-    fn reduce(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let (iterated, reducer) = iterator_with_callback(vm, "reducer")?;
-
-        let mut accumulator;
-        let mut counter: f64;
-
-        // 6. If initialValue is not present, then
-        if vm.argument_count() < 2 {
-            // a. Let accumulator be ? IteratorStepValue(iterated).
-            let maybe_accumulator = iterator_step_value(vm, &iterated)?;
-
-            // b. If accumulator is DONE, throw a TypeError exception.
-            let Some(first_value) = maybe_accumulator else {
-                return vm.throw_completion(ErrorKind::TypeError, ErrorType::ReduceNoInitial, &[]);
-            };
-            accumulator = first_value;
-
-            // c. Let counter be 1𝔽.
-            counter = 1.0;
-        }
-        // 7. Else,
-        else {
-            // a. Let accumulator be initialValue.
-            accumulator = vm.argument(1);
-
-            // b. Let counter be +0𝔽.
-            counter = 0.0;
-        }
-
-        // 8. Repeat,
-        loop {
-            // a. Let value be ? IteratorStepValue(iterated).
-            let value = iterator_step_value(vm, &iterated)?;
-
-            // b. If value is DONE, return accumulator.
-            let Some(value) = value else {
-                return Ok(accumulator);
-            };
-
-            // c. Let result be Completion(Call(reducer, undefined, « accumulator, value, counter »)).
-            // d. IfAbruptCloseIterator(result, iterated).
-            let result = try_or_close_iterator!(
-                vm,
-                &iterated,
-                call_function_object(
-                    vm,
-                    reducer,
-                    Value::UNDEFINED,
-                    &[accumulator, value, Value::from_f64(counter)]
-                )
-            );
-
-            // e. Set accumulator to result.
-            accumulator = result;
-
-            // f. NOTE: The following step will not change counter once it reaches 2**53𝔽.
-            // g. Set counter to counter + 1𝔽.
-            counter += 1.0;
-        }
-    }
-
-    // 27.1.3.3.13 Iterator.prototype.some ( predicate ), https://tc39.es/ecma262/#sec-iterator.prototype.some
-    fn some(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let (iterated, predicate) = iterator_with_callback(vm, "predicate")?;
-
-        // 6. Let counter be +0𝔽.
-        // 7. Repeat,
-        let mut counter: f64 = 0.0;
-        loop {
-            // a. Let value be ? IteratorStepValue(iterated).
-            let value = iterator_step_value(vm, &iterated)?;
-
-            // b. If value is DONE, return false.
-            let Some(value) = value else {
-                return Ok(Value::FALSE);
-            };
-
-            // c. Let result be Completion(Call(predicate, undefined, « value, counter »)).
-            // d. IfAbruptCloseIterator(result, iterated).
-            let result = try_or_close_iterator!(
-                vm,
-                &iterated,
-                call_function_object(vm, predicate, Value::UNDEFINED, &[value, Value::from_f64(counter)])
-            );
-
-            // e. If ToBoolean(result) is true, return ? IteratorClose(iterated, NormalCompletion(true)).
-            if result.to_boolean() {
-                return iterator_close(vm, &iterated, Completion::normal(Value::TRUE)).into_throw_completion_or();
-            }
-
-            // f. NOTE: The following step will not change counter once it reaches 2**53𝔽.
-            // g. Set counter to counter + 1𝔽.
-            counter += 1.0;
-        }
     }
 
     // 27.1.3.3.14 Iterator.prototype.take ( limit ), https://tc39.es/ecma262/#sec-iterator.prototype.take
