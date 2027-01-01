@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<video id="video" muted></video>
+<script>
+    function waitFor(target, type) {
+        return new Promise(resolve => target.addEventListener(type, resolve, { once: true }));
+    }
+
+    promiseTest(async () => {
+        for (const fragment of ["", "#t=1", "#t=npt:00:00:02,3", "#t=x"]) {
+            video.src = `../../../Assets/blue-with-second-in-gray-64x36.webm${fragment}`;
+            await waitFor(video, "canplay");
+            println(`${fragment || "No fragment"}: starts at ${video.currentTime}, played ${video.played.length} ranges`);
+        }
+
+        video.src = "../../../Assets/blue-with-second-in-gray-64x36.webm#t=1";
+        await waitFor(video, "canplay");
+        await video.play();
+        while (video.currentTime <= 1)
+            await waitFor(video, "timeupdate");
+        video.pause();
+        println(`Played ${video.played.length} range from ${video.played.start(0)}`);
+        println(`It ends at the current time: ${video.played.end(0) === video.currentTime}`);
+        video.currentTime = 0;
+        await waitFor(video, "seeked");
+        println(`After a seek: ${video.played.length} range from ${video.played.start(0)}`);
+        video.load();
+        println(`After load(): ${video.played.length} ranges`);
+    });
+</script>

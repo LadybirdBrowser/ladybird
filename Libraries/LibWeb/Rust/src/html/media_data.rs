@@ -105,6 +105,7 @@ use crate::html::media::set_network_state;
 use crate::html::media::set_official_playback_position;
 use crate::html::media::set_ready_state;
 use crate::html::media::set_show_poster;
+use crate::html::media::start_played_range;
 use crate::html::media::step;
 use crate::html::media::take_pending_play_promises;
 use crate::html::presentational_hints::attribute;
@@ -1526,6 +1527,7 @@ pub(crate) fn metadata_parsed(main_thread: &mut MainThread<'_>, element: NodeRef
         .earliest_possible_position()
         .to_seconds_f64();
     set_official_playback_position(main_thread, element, earliest_possible_position);
+    start_played_range(element, earliest_possible_position);
 
     // 4. Update the duration attribute with the time of the last frame of the resource, if known, on the media
     //    timeline established above. If it is not known (e.g. a stream that is in principle infinite), update the

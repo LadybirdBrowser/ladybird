@@ -263,6 +263,11 @@ pub(crate) struct MediaElementState {
     pub(super) timeline_update_serial: Cell<u64>,
     pub(super) video_sink: VideoSinkState,
     playback_position_update_timer: OnceCell<NodeTimer>,
+    /// The ranges of the media timeline that were played, in order and apart from each other, without what was played
+    /// since playback last jumped.
+    played_ranges: RefCell<Vec<(f64, f64)>>,
+    /// The position that playback last jumped to, unless it is still jumping.
+    played_range_start: Cell<Option<f64>>,
 }
 
 /// The playback of the MediaStream that a media element plays, which the Rust bindings implement.
@@ -913,6 +918,57 @@ pub(crate) fn current_playback_position(main_thread: &mut MainThread<'_>, elemen
         return 0.0;
     };
     playback_manager.current_time().to_seconds_f64()
+}
+
+/// Notes that playback goes on from `position` after a jump to there.
+pub(super) fn start_played_range(element: NodeRef, position: f64) {
+    media_core(&element)
+        .state
+        .ensure()
+        .played_range_start
+        .set(Some(position));
+}
+
+/// Adds what was played since playback last jumped, up to the position that `end` gives, to the played ranges of
+/// `element`.
+fn add_current_played_range(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    end: fn(&mut MainThread<'_>, NodeRef) -> f64,
+) {
+    let core = media_core(&element);
+    // NB: The clock can still show the old timestamp during a seek.
+    if core.has(MEDIA_SEEKING) || core.has(MEDIA_PLAYS_MEDIA_STREAM) || !has_playback_manager(main_thread, element) {
+        return;
+    }
+    let Some(start) = core.state.get().and_then(|state| state.played_range_start.get()) else {
+        return;
+    };
+    let end = end(main_thread, element).min(core.duration.get());
+    if end > start {
+        add_range(&mut core.state.ensure().played_ranges.borrow_mut(), (start, end));
+    }
+}
+
+/// Adds `range` to `ranges`, which stay in order and apart from each other.
+fn add_range(ranges: &mut Vec<(f64, f64)>, mut range: (f64, f64)) {
+    ranges.retain(|other| {
+        let is_apart = other.1 < range.0 || range.1 < other.0;
+        if !is_apart {
+            range = (range.0.min(other.0), range.1.max(other.1));
+        }
+        is_apart
+    });
+    let index = ranges.partition_point(|other| other.0 < range.0);
+    ranges.insert(index, range);
+}
+
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-played
+pub(crate) fn played_ranges(main_thread: &mut MainThread<'_>, element: NodeRef) -> Vec<(f64, f64)> {
+    // NB: The range ends at the currentTime that script sees, which stays the same while a task runs.
+    add_current_played_range(main_thread, element, current_time);
+    let state = media_core(&element).state.get();
+    state.map_or_else(Vec::new, |state| state.played_ranges.borrow().clone())
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:current-playback-position-13
@@ -1666,6 +1722,10 @@ fn seek_element(main_thread: &mut MainThread<'_>, element: NodeRef, playback_pos
     // NOTE: PlaybackManager will restart any ongoing seek, and only exit the seeking state once, so we don't need to
     //       check the seeking attribute here.
 
+    // NB: What was played up to here is not part of what is played after the seek.
+    add_current_played_range(main_thread, element, current_playback_position);
+    media_core(&element).state.ensure().played_range_start.set(None);
+
     // 4. Set the seeking IDL attribute to true.
     set_seeking(main_thread, element, true);
 
@@ -1743,6 +1803,7 @@ fn seek_decided(main_thread: &mut MainThread<'_>, element: NodeRef, seek: bool) 
         //     move.
         let position = current_playback_position(main_thread, element);
         set_official_playback_position(main_thread, element, position);
+        start_played_range(element, position);
         return;
     }
 
@@ -1756,6 +1817,9 @@ fn finish_seeking_element(main_thread: &mut MainThread<'_>, element: NodeRef) {
 
     // 14. ⌛ Set the seeking IDL attribute to false.
     set_seeking(main_thread, element, false);
+
+    let position = current_playback_position(main_thread, element);
+    start_played_range(element, position);
 
     // NOTE: We deferred setting the current playback position until the async steps have completed.
     //       This fulfills step 11.
@@ -2222,6 +2286,10 @@ pub(super) fn forget_media_resource_specific_tracks(main_thread: &mut MainThread
     media_core(&element).playback_manager.clear();
     update_pending_activity(main_thread, element);
     media_core(&element).last_known_current_playback_position.set(f64::NAN);
+    if let Some(state) = media_core(&element).state.get() {
+        state.played_ranges.borrow_mut().clear();
+        state.played_range_start.set(None);
+    }
     start_or_stop_playback_position_update_timer(main_thread, element);
     update_screen_wake_lock(main_thread, element);
 

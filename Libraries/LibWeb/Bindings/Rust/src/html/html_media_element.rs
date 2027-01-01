@@ -1194,12 +1194,12 @@ pub(crate) fn set_playback_rate(this: &DomNode, _: &BrandedCallContext<'_>, valu
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-played
-pub(crate) fn played(_: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TimeRanges>> {
+pub(crate) fn played(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TimeRanges>> {
     // The played attribute must return a new static normalized TimeRanges object that represents the ranges of points
     // on the media timeline of the media resource reached through the usual monotonic increase of the current playback
     // position during normal playback, if any, at the time the attribute is evaluated.
-    // FIXME: Actually add the correct ranges
-    Ok(create_time_ranges(cx.vm(), []))
+    let ranges = dom_bindings::media_played_ranges(this.on_main_thread(), this.cell());
+    Ok(create_time_ranges(cx.vm(), ranges))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-seekable
