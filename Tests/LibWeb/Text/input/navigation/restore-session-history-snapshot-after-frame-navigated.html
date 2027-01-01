@@ -1,0 +1,66 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    const restoredKey = "restore-session-history-snapshot-after-frame-navigated";
+
+    async function sessionHistoryOfThisTest() {
+        await internals.flushSessionHistoryTraversalQueue();
+        return JSON.parse(internals.dumpUIProcessSessionHistoryWithoutUpdate())
+            .entries.filter(entry => entry.url.includes("?"))
+            .map(entry => new URL(entry.url).search + (entry.current ? "*" : ""))
+            .join(" ");
+    }
+
+    async function navigateFrame(frame, url) {
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.src = url;
+        await loaded;
+        await internals.flushSessionHistoryTraversalQueue();
+    }
+
+    async function pushEntry(url) {
+        history.pushState(null, "", url);
+        await internals.flushSessionHistoryTraversalQueue();
+    }
+
+    async function traverseHistory(delta) {
+        const traversed = new Promise(resolve => addEventListener("popstate", resolve, { once: true }));
+        history.go(delta);
+        await traversed;
+        return sessionHistoryOfThisTest();
+    }
+
+    promiseTest(async () => {
+        if (sessionStorage.getItem(restoredKey)) {
+            println(`Before the restore: ${sessionStorage.getItem(restoredKey)}`);
+            sessionStorage.removeItem(restoredKey);
+            println(`After the restore: ${await sessionHistoryOfThisTest()}`);
+            println(`Back: ${await traverseHistory(-1)}`);
+            println(`Forward: ${await traverseHistory(2)}`);
+            return;
+        }
+
+        const frame = document.createElement("iframe");
+        document.body.append(frame);
+        await navigateFrame(frame, "data:text/html,first");
+
+        await pushEntry("?a");
+        await pushEntry("?b");
+        const stepsWithoutFrame = history.length;
+        await navigateFrame(frame, "data:text/html,second");
+        if (history.length !== stepsWithoutFrame + 1) {
+            println("FAIL: The navigation of the frame has no step of its own");
+            return;
+        }
+        await pushEntry("?c");
+
+        // This leads to the step of the frame.
+        sessionStorage.setItem(restoredKey, await traverseHistory(-1));
+        if (!internals.captureSessionHistorySnapshot() || !internals.restoreCapturedSessionHistorySnapshot()) {
+            println("FAIL: The session history can't be restored");
+            sessionStorage.removeItem(restoredKey);
+            return;
+        }
+        await new Promise(() => {});
+    });
+</script>

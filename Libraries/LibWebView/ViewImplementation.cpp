@@ -6108,10 +6108,18 @@ void ViewImplementation::reconstruct_current_session_history_entry_with_history_
 SessionHistorySnapshot ViewImplementation::session_history_snapshot() const
 {
     auto const& session_history = traversable().session_history();
+    auto entries = session_history.entries();
+
+    // NB: The entries leave out the histories of frames, so a step that only a frame has an entry for is left out too.
+    Vector<i32> steps_of_entries;
+    steps_of_entries.ensure_capacity(entries.size());
+    for (auto const& entry : entries)
+        steps_of_entries.unchecked_append(entry.step);
+
     return SessionHistorySnapshot {
-        .entries = session_history.entries(),
-        .used_steps = session_history.used_steps(),
-        .current_used_step_index = session_history.current_used_step_index(),
+        .entries = move(entries),
+        .used_steps = move(steps_of_entries),
+        .current_used_step_index = session_history.current_top_level_entry_index(),
         .document_states_holding_local_file_content = session_history.document_states_holding_local_file_content(),
     };
 }

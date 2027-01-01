@@ -958,10 +958,11 @@ void BrowserWindow::duplicate_tab(Tab& source_tab, Web::HTML::ActivateTab activa
     auto fallback_url = source_tab.url();
 
     if (history.has_value() && history_step.has_value()) {
-        auto step_index = history->used_steps.find_first_index(*history_step);
-        if (!step_index.has_value())
+        // NB: The snapshot has no steps of frames. At one of them, the tab displays the last entry before it.
+        auto step_of_tab = history->used_steps.last_matching([&](auto step) { return step <= *history_step; });
+        if (!step_of_tab.has_value())
             return;
-        history->current_used_step_index = *step_index;
+        history->current_used_step_index = history->used_steps.find_first_index(*step_of_tab).value();
 
         auto top_level_entry = history->entries.last_matching([&](auto const& entry) { return entry.step <= *history_step; });
         if (top_level_entry.has_value())
