@@ -34,7 +34,7 @@ block0:
 
 
 ternary_true$6dbb5299 condition-dead-code-elim.js:9:5
-  Registers: 7
+  Registers: 6
   Blocks:    1
   Constants:
     [0] = Int32(1)
@@ -46,7 +46,7 @@ block0:
 
 
 ternary_truthy$ae00ad6c condition-dead-code-elim.js:12:5
-  Registers: 7
+  Registers: 6
   Blocks:    1
   Constants:
     [0] = Int32(1)
@@ -58,7 +58,7 @@ block0:
 
 
 ternary_false$31ab0bcc condition-dead-code-elim.js:15:5
-  Registers: 7
+  Registers: 6
   Blocks:    1
   Constants:
     [0] = Int32(1)
@@ -70,7 +70,7 @@ block0:
 
 
 ternary_falsey$e498f830 condition-dead-code-elim.js:18:5
-  Registers: 7
+  Registers: 6
   Blocks:    1
   Constants:
     [0] = Int32(1)

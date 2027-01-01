@@ -49,3 +49,14 @@ test("chains preserve the first short-circuit value", () => {
     expect(coalesce(null, undefined)).toBe("last");
     expect(calls).toBe(3);
 });
+
+test("nested branches preserve earlier values and the selected result", () => {
+    function choose(x, y, z) {
+        return [x, x ? (y ?? (x = z)) : y && (x = z), x];
+    }
+
+    expect(choose(1, 0, 3)).toEqual([1, 0, 1]);
+    expect(choose(1, null, 3)).toEqual([1, 3, 3]);
+    expect(choose(0, false, 3)).toEqual([0, false, 0]);
+    expect(choose(0, true, 3)).toEqual([0, 3, 3]);
+});

@@ -13,8 +13,8 @@ block0:
   [  14] End value:reg5
 
 
-postfixInLogicalAnd$ee75b068 postfix-update-in-logical-and.js:2:5
-  Registers: 7
+postfixInLogicalAnd$fdf0f335 postfix-update-in-logical-and.js:2:5
+  Registers: 6
   Blocks:    3
 
 block0:
@@ -23,8 +23,7 @@ block0:
   [   a] JumpFalse condition:reg5, target:block2
 
 block1:
-  [  10] PostfixDecrement arith_feedback:1, dst:reg6, src:arg0
-  [  15] Mov dst:reg5, src:reg6
+  [  10] PostfixDecrement arith_feedback:1, dst:reg5, src:arg0
 
 block2:
-  [  18] Return value:reg5
+  [  15] Return value:reg5

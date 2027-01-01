@@ -14,7 +14,7 @@ block0:
 
 
 f$4b37ec3c delete-expression-register.js:2:9
-  Registers: 7
+  Registers: 6
   Blocks:    3
   Locals:    arguments~0, x~1
   Constants:
