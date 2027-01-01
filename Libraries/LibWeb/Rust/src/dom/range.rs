@@ -651,23 +651,26 @@ impl<'a> LazyIndex<'a> {
     }
 }
 
-/// Steps 5.1 and 5.2 of inserting nodes, `count` of them, into `parent` before `child`, and step 18 of moving a node
-/// into `parent` before `child` with a count of 1.
+/// Steps 5.1 and 5.2 of inserting one node into `parent` before `child`, and step 18 of moving a node there.
 /// https://dom.spec.whatwg.org/#concept-node-insert
 /// https://dom.spec.whatwg.org/#move
+///
+/// `known_index` is the index of `child` if the caller knows it, and takes it if these steps work it out.
 pub(crate) fn adjust_live_ranges_for_insertion(
     main_thread: &MainThread<'_>,
     parent: NodeRef,
     child: NodeRef,
-    count: usize,
+    known_index: &mut Option<u32>,
 ) {
     let live_ranges = parent.document_core().live_ranges();
     if live_ranges.is_empty() {
         return;
     }
-    let count = offset(count);
     let parent_pointer = parent.read(main_thread).pointer();
-    let mut child_index = LazyIndex::new(child.read(main_thread));
+    let mut child_index = LazyIndex {
+        node: child.read(main_thread),
+        index: *known_index,
+    };
 
     // 1. For each live range whose start node is parent and start offset is greater than child’s index: increase its
     //    start offset by count.
@@ -676,43 +679,13 @@ pub(crate) fn adjust_live_ranges_for_insertion(
     // OPTIMIZATION: These steps are independent between ranges, so the live ranges are walked only once.
     for_each_live_range(main_thread, live_ranges, |range| {
         if range.start_container() == parent_pointer && range.start_offset.get() > child_index.get() {
-            range.start_offset.set(range.start_offset.get() + count);
+            range.start_offset.set(range.start_offset.get() + 1);
         }
         if range.end_container() == parent_pointer && range.end_offset.get() > child_index.get() {
-            range.end_offset.set(range.end_offset.get() + count);
+            range.end_offset.set(range.end_offset.get() + 1);
         }
     });
-}
-
-/// Takes back what adjust_live_ranges_for_insertion() did for `count` nodes that then weren't inserted into `parent` before
-/// `child`, and keeps the boundary points on `parent` within its children where script moved `child` away meanwhile.
-pub(super) fn adjust_live_ranges_for_skipped_insertion(
-    main_thread: &MainThread<'_>,
-    parent: NodeRef,
-    child: Option<NodeRef>,
-    count: usize,
-) {
-    let live_ranges = parent.document_core().live_ranges();
-    // NB: An insertion before null adjusts no range.
-    let Some(child) = child.filter(|_| !live_ranges.is_empty()) else {
-        return;
-    };
-    let count = offset(count);
-    let parent_pointer = parent.read(main_thread).pointer();
-    let length = offset(parent.children().count());
-    let child_index = (child.parent() == Some(parent)).then(|| offset(child.read(main_thread).index()));
-    let adjusted = |offset: u32| {
-        let was_moved = child_index.is_some_and(|index| offset > index);
-        offset.saturating_sub(if was_moved { count } else { 0 }).min(length)
-    };
-    for_each_live_range(main_thread, live_ranges, |range| {
-        if range.start_container() == parent_pointer {
-            range.start_offset.set(adjusted(range.start_offset.get()));
-        }
-        if range.end_container() == parent_pointer {
-            range.end_offset.set(adjusted(range.end_offset.get()));
-        }
-    });
+    *known_index = child_index.index;
 }
 
 /// https://dom.spec.whatwg.org/#live-range-pre-remove-steps
@@ -1871,16 +1844,16 @@ mod tests {
             unreachable!()
         };
 
-        adjust_live_ranges_for_insertion(&main_thread, NodeRef::from(html), NodeRef::from(body), 3);
+        adjust_live_ranges_for_insertion(&main_thread, NodeRef::from(html), NodeRef::from(body), &mut None);
         assert_eq!(start_of(&main_thread, before), (html, 1));
         assert_eq!(end_of(&main_thread, before), (html, 1));
         assert_eq!(start_of(&main_thread, after), (html, 0));
-        assert_eq!(end_of(&main_thread, after), (html, 5));
+        assert_eq!(end_of(&main_thread, after), (html, 3));
 
-        adjust_live_ranges_for_insertion(&main_thread, NodeRef::from(html), NodeRef::from(head), 1);
+        adjust_live_ranges_for_insertion(&main_thread, NodeRef::from(html), NodeRef::from(head), &mut None);
         assert_eq!(start_of(&main_thread, before), (html, 2));
         assert_eq!(start_of(&main_thread, after), (html, 0));
-        assert_eq!(end_of(&main_thread, after), (html, 6));
+        assert_eq!(end_of(&main_thread, after), (html, 4));
     }
 
     #[test]

@@ -297,7 +297,7 @@ pub(crate) fn set_document_body(
     //    element's parent and return.
     let validity = if let Some(existing_body) = body_element(document) {
         let parent = existing_body.parent().expect("the body element has a parent");
-        replace(main_thread, existing_body, new_body, parent, &[new_body])
+        replace(main_thread, existing_body, new_body, parent)
     }
     // 4. If there is no document element, then throw a "HierarchyRequestError" DOMException.
     else if let Some(document_element) = document_element(document) {

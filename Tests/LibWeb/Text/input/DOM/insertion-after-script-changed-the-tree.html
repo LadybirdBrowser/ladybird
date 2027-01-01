@@ -34,6 +34,7 @@
 
             const range = new Range();
             range.setStart(parent, parent.childNodes.length);
+            nodes.range = range;
             const observer = new MutationObserver(() => {});
             observer.observe(parent, { childList: true });
             move(nodes);
@@ -80,6 +81,17 @@
             "insertBefore the first of two, node inserted elsewhere",
             insertBeforeFirst,
             ({ node, elsewhere }) => elsewhere.append(node)
+        );
+        await runCase(
+            "insertBefore, range set and node inserted elsewhere",
+            insertBefore,
+            ({ node, parent, elsewhere, range }) => {
+                range.setStart(parent, 1);
+                elsewhere.append(node);
+            }
+        );
+        await runCase("replaceChild, child inserted elsewhere", replaceChild, ({ child, elsewhere }) =>
+            elsewhere.append(child)
         );
         await runCase("replaceChild, child removed", replaceChild, ({ child }) => child.remove());
         await runCase("replaceChild, parent moved into node", replaceChild, ({ node, parent }) => node.append(parent));

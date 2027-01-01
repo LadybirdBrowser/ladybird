@@ -20,6 +20,7 @@ use crate::dom::node_objects::create_document_fragment;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::replace::replace_all_collecting;
 use crate::dom::rooted_nodes::with_rooted_node_list;
+use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::html::option;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::select;
@@ -182,28 +183,36 @@ fn a_selects_enabled_selectedcontent(main_thread: &MainThread<'_>, select: NodeR
     Some(selectedcontent)
 }
 
+pub(crate) fn has_selectedcontent(select: NodeRef) -> bool {
+    first_selectedcontent_descendant(select).is_some()
+}
+
 /// https://html.spec.whatwg.org/multipage/form-elements.html#clear-a-select%27s-non-primary-selectedcontent-elements
 fn clear_a_selects_non_primary_selectedcontent_elements(main_thread: &mut MainThread<'_>, select: NodeRef) {
     // To clear a select's non-primary selectedcontent elements, given a select element select:
 
     // 1. Let passedFirstSelectedcontent be false.
-    let mut passed_first_selectedcontent = false;
-
     // 2. For each descendant of select's descendants in tree order that is a selectedcontent element:
-    let mut node = select.first_child();
-    while let Some(descendant) = node {
-        if descendant.class_id() == NodeClassId::HTMLSelectedContentElement {
-            // 1. If passedFirstSelectedcontent is false, then set passedFirstSelectedcontent to true.
-            if !passed_first_selectedcontent {
-                passed_first_selectedcontent = true;
+    //    1. If passedFirstSelectedcontent is false, then set passedFirstSelectedcontent to true.
+    let Some(first) = first_selectedcontent_descendant(select) else {
+        return;
+    };
+    //    2. Otherwise, run clear a selectedcontent given descendant.
+    // NB: Clearing one can run script, which can change the tree.
+    with_rooted_nodes(main_thread, |main_thread, others| {
+        let mut node = first.next_in_subtree(select);
+        while let Some(descendant) = node {
+            if descendant.class_id() == NodeClassId::HTMLSelectedContentElement {
+                others.push(descendant);
             }
-            // 2. Otherwise, run clear a selectedcontent given descendant.
-            else {
-                clear_a_selectedcontent(main_thread, descendant);
+            node = descendant.next_in_subtree(select);
+        }
+        for &selectedcontent in others.as_slice() {
+            if selectedcontent.ancestors().any(|ancestor| ancestor == select) {
+                clear_a_selectedcontent(main_thread, selectedcontent);
             }
         }
-        node = descendant.next_in_subtree(select);
-    }
+    });
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#update-a-select%27s-selectedcontent

@@ -46,6 +46,18 @@ insertBefore the first of two, node inserted elsewhere: script ran: true
   one document: true
   range is in: parent at 1
   records of added nodes: 1
+insertBefore, range set and node inserted elsewhere: script ran: true
+  node is in: elsewhere
+  children of parent: i
+  one document: true
+  range is in: parent at 1
+  records of added nodes: 0
+replaceChild, child inserted elsewhere: script ran: true
+  node is in: none
+  children of parent: 
+  one document: true
+  range is in: parent at 0
+  records of added nodes: 0
 replaceChild, child removed: script ran: true
   node is in: parent
   children of parent: div

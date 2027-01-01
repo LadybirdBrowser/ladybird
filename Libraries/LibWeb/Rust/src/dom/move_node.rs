@@ -11,7 +11,9 @@ use super::document;
 use super::editability::is_in_editable_subtree;
 use super::element::is_custom;
 use super::element::unregister_anchor_names_before_leaving_tree_scope;
-use super::element_steps::run_moving_steps;
+use super::element_steps::WaitingOptions;
+use super::element_steps::run_class_moving_steps;
+use super::element_steps::run_common_moving_steps;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
 use super::id_map;
@@ -266,7 +268,7 @@ pub(crate) fn move_node(
     //     2. For each live range whose end node is newParent and end offset is greater than child’s index: increase
     //        its end offset by 1.
     if let Some(child) = child {
-        adjust_live_ranges_for_insertion(main_thread, new_parent, child, 1);
+        adjust_live_ranges_for_insertion(main_thread, new_parent, child, &mut None);
     }
 
     // 19. Let newPreviousSibling be child’s previous sibling if child is non-null, and newParent’s last child
@@ -331,6 +333,7 @@ pub(crate) fn move_node(
     assign_slots_after_linking(main_thread, new_parent, node, links::SubtreeRoots::All);
 
     // 25. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree order:
+    let mut waiting_options = WaitingOptions::default();
     for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
         // 1. Let isSubtreeRoot be true if inclusiveDescendant is node; otherwise false.
         let is_subtree_root = match inclusive_descendant == node {
@@ -357,7 +360,17 @@ pub(crate) fn move_node(
         // 3. Run the moving steps with inclusiveDescendant, isSubtreeRoot, and oldParent.
         //    NOTE: Because the move algorithm is a separate primitive from insert and remove, it does not invoke the
         //          insertion steps or removing steps for inclusiveDescendant.
-        run_moving_steps(main_thread, inclusive_descendant, is_subtree_root, old_parent, node);
+        run_common_moving_steps(main_thread, inclusive_descendant, is_subtree_root, old_parent, node);
+        if !waiting_options.add(inclusive_descendant) {
+            run_class_moving_steps(main_thread, inclusive_descendant, is_subtree_root, old_parent);
+        }
+    });
+    waiting_options.run(main_thread, node, |main_thread, option| {
+        let is_subtree_root = match option == node {
+            true => IsSubtreeRoot::Yes,
+            false => IsSubtreeRoot::No,
+        };
+        run_class_moving_steps(main_thread, option, is_subtree_root, old_parent);
     });
 
     // 26. Queue a tree mutation record for oldParent with « », « node », oldPreviousSibling, and oldNextSibling.

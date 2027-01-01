@@ -20,7 +20,6 @@ use crate::dom::document::{UpdateLayoutReason, update_layout};
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_visibility::is_in_content_visibility_hidden_skipped_contents;
-use crate::dom::insert::with_nodes_to_insert;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::create_document_fragment;
@@ -196,9 +195,7 @@ pub(crate) fn set_outer_text(
     }
 
     // 6. Replace this with fragment within this's parent.
-    let validity = with_nodes_to_insert(main_thread, fragment, None, |main_thread, nodes| {
-        replace(main_thread, this, fragment, parent, nodes)
-    });
+    let validity = replace(main_thread, this, fragment, parent);
     if validity != PreInsertValidity::Valid {
         return Err(OuterTextException::Replace(validity));
     }
