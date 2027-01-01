@@ -18,7 +18,7 @@ use crate::css::computed_longhand_table::FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS
 use crate::css::computed_values::{
     GroupValueLayout, GroupValues, GroupValuesWriter, StyleGroupMasks, font_group_carries_longhand,
 };
-use crate::css::style::input_types::StyleEnvironment;
+use crate::css::style::input_types::{StateFact, StyleEnvironment};
 use crate::css::style::style_computer::DEFAULT_USER_FONT_SIZE;
 use crate::css::style_compute::{FfiFontMetrics, FfiLengthResolutionContext, RootFontReads};
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
@@ -535,6 +535,11 @@ impl RetainedState {
             && !(fonts.root.effective_zoom() > 0.0 && fonts.root.effective_zoom() != 1.0);
         let is_select = !is_pseudo_element
             && self.element_construction_facts(node) & bridge::element_construction_fact::IS_HTML_SELECT_ELEMENT != 0;
+        let is_drop_down_select = is_select
+            && self
+                .projection
+                .facts(node)
+                .is_some_and(|facts| !facts.states().contains(StateFact::LibwebListBox));
         let may_revert_native_appearance = !cascade.native_appearance_sources().is_empty()
             && (is_select && winners.iter().any(|winner| cascade.disables_native_appearance(winner))
                 || !winners.iter().any(|winner| {
@@ -635,6 +640,7 @@ impl RetainedState {
                 custom_properties,
                 &defaulting,
                 is_select,
+                is_drop_down_select,
                 quirks_color,
             );
         }
@@ -1052,7 +1058,7 @@ impl RetainedState {
         // https://html.spec.whatwg.org/multipage/rendering.html#the-select-element-2
         // A select's appearance in the devolved state, as well as its appearance when the computed value of its
         // 'appearance' property is 'menulist-button', is that of a drop-down box.
-        let is_menulist_button_select = is_select
+        let is_menulist_button_select = is_drop_down_select
             && matches!(
                 writer.get(prop::APPEARANCE).map(RetainedStyleValueData::data),
                 Some(StyleValueData::Keyword { keyword })
@@ -1497,6 +1503,7 @@ impl RetainedState {
         custom_properties: super::custom_properties::CustomPropertyStores<'_>,
         defaulting: &WinnerDefaulting<'_>,
         is_select: bool,
+        is_drop_down_select: bool,
         quirks_color: Option<&RetainedStyleValueData>,
     ) {
         use crate::css::property_metadata::property_id as prop;
@@ -1651,7 +1658,7 @@ impl RetainedState {
                     };
                     skip_native_layer = match appearance {
                         None | Some(keyword::NONE | keyword::INITIAL | keyword::UNSET) => true,
-                        Some(keyword::MENULIST_BUTTON) => is_select,
+                        Some(keyword::MENULIST_BUTTON) => is_drop_down_select,
                         _ => false,
                     };
                 }

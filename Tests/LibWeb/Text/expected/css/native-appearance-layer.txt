@@ -26,7 +26,7 @@ list var(--missing): 0px
 list background-color: white: 0px
 list border-block-start: 1px solid: 0px
 list background: revert: 1px 0px
-list appearance: menulist-button: 0px
+list appearance: menulist-button: 1px 0px
 list background: white; padding-left: 5px: 0px 0px 0px 5px
 list revert-layer: 0px
 list revert-layer without a lower layer: 1px 0px
