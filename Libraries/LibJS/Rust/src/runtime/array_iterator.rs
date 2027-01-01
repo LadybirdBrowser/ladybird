@@ -142,6 +142,36 @@ impl ArrayIterator {
         })
     }
 
+    /// The length when reading elements cannot call user code or throw.
+    #[inline]
+    fn simple_length(source: &Object) -> Option<usize> {
+        if source.is_typed_array() {
+            let view = typed_array_of_object(source);
+            // NB: Another agent can grow a length-tracking view between steps.
+            if view.array_length().is_auto() && view.viewed_array_buffer().is_shared_array_buffer() {
+                return None;
+            }
+            return view.length_if_in_bounds(Order::SeqCst);
+        }
+        (source.is_simple_dense_array() && !source.has_unallocated_holes())
+            .then(|| source.indexed_array_like_size() as usize)
+    }
+
+    /// The JIT can omit the native call frame if the step cannot call JavaScript.
+    #[cfg(feature = "jit")]
+    #[inline]
+    pub(crate) fn try_step(&self, vm: &Vm) -> Option<Value> {
+        use crate::runtime::completion::Must;
+
+        let source = self.array.get();
+        if source.is_undefined() {
+            return None;
+        }
+        let array = source.as_object();
+        let length = Self::simple_length(&array)?;
+        self.step_at(vm, &array, self.index.get(), length as u64).must()
+    }
+
     pub(super) fn try_collect_remaining(&self, vm: &Vm, array: &Object) -> bool {
         let source = self.array.get();
         if source.is_undefined() {
@@ -164,19 +194,7 @@ impl ArrayIterator {
             return true;
         }
 
-        let length = if source.is_typed_array() {
-            let view = typed_array_of_object(source);
-            // NB: Another agent can grow a length-tracking view between steps.
-            if view.array_length().is_auto() && view.viewed_array_buffer().is_shared_array_buffer() {
-                return false;
-            }
-            let Some(length) = view.length_if_in_bounds(Order::SeqCst) else {
-                return false;
-            };
-            length
-        } else if source.is_simple_dense_array() && !source.has_unallocated_holes() {
-            source.indexed_array_like_size() as usize
-        } else {
+        let Some(length) = Self::simple_length(source) else {
             return false;
         };
 
@@ -234,11 +252,17 @@ impl ArrayIterator {
         let index = self.index.get();
 
         // 7. Let kind be O.[[ArrayLikeIterationKind]].
-        let kind = self.iteration_kind;
-
         // 8. If array has a [[TypedArrayName]] internal slot, then
         // 9. Else,
         let length = iterated_array_like_length(vm, &array)?;
+        self.step_at(vm, &array, index, length)
+    }
+
+    // NB: Reading length can reenter this iterator, so use the index from before
+    //     the lookup. The iteration kind never changes.
+    #[inline]
+    fn step_at(&self, vm: &Vm, array: &Object, index: u64, length: u64) -> ThrowCompletionOr<Option<Value>> {
+        let kind = self.iteration_kind;
 
         // 10. If index ≥ len, then
         if index >= length {
@@ -264,7 +288,7 @@ impl ArrayIterator {
         else {
             // a. Let elementKey be ! ToString(indexNumber).
             // b. Let elementValue be ? Get(array, elementKey).
-            let element_value = iterated_array_like_element(vm, &array, index)?;
+            let element_value = iterated_array_like_element(vm, array, index)?;
 
             // c. If kind is VALUE, then
             if kind == PropertyKind::Value {
@@ -288,6 +312,7 @@ impl ArrayIterator {
 }
 
 /// Steps 8 and 9 of %ArrayIteratorPrototype%.next ( ): the length of the array-like that an array iterator iterates.
+#[inline]
 pub fn iterated_array_like_length(vm: &Vm, array: &Object) -> ThrowCompletionOr<u64> {
     // 8. If array has a [[TypedArrayName]] internal slot, then
     if array.is_typed_array() {
@@ -301,20 +326,21 @@ pub fn iterated_array_like_length(vm: &Vm, array: &Object) -> ThrowCompletionOr<
 
 /// Steps 14.a and 14.b of %ArrayIteratorPrototype%.next ( ): the element at `index` of the array-like that an array
 /// iterator iterates.
+#[inline]
 pub fn iterated_array_like_element(vm: &Vm, array: &Object, index: u64) -> ThrowCompletionOr<Value> {
     // a. Let elementKey be ! ToString(indexNumber).
     // b. Let elementValue be ? Get(array, elementKey).
+    // OPTIMIZATION: [[Get]] of a typed array goes right to TypedArrayGetElement for an integer index.
+    if array.is_typed_array() {
+        return Ok(typed_array_of_object(array).get_element(vm, index as usize));
+    }
+
     // OPTIMIZATION: Use the interpreter's indexed lookup for array indices. Keys from
     //               2^32 - 1 onwards are named properties on ordinary objects.
     if index < u64::from(u32::MAX)
         && let Some(value) = array.try_get_indexed_property(index as u32)
     {
         return Ok(value);
-    }
-
-    // OPTIMIZATION: [[Get]] of a typed array goes right to TypedArrayGetElement for an integer index.
-    if array.is_typed_array() {
-        return Ok(typed_array_of_object(array).get_element(vm, index as usize));
     }
 
     array.get(vm, &PropertyKey::from_number(index))

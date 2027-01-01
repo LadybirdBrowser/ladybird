@@ -84,6 +84,11 @@ impl GraphBuilder<'_, '_> {
         }
         debug_assert!(offset < cached.property_count);
         let value = self.read(src)?;
+        self.initialize_named(object, offset, value);
+        Ok(true)
+    }
+
+    pub(super) fn initialize_named(&mut self, object: NodeId, offset: u32, value: NodeId) {
         let initialize = Op::InitializeNamed { offset };
         // NB: The allocation stores constants itself, so nothing would use the address.
         if self.graph.constant_value(value).is_some() {
@@ -92,7 +97,6 @@ impl GraphBuilder<'_, '_> {
             let address = self.cell_address(object);
             self.emit(initialize, &[object, value, address], None);
         }
-        Ok(true)
     }
 }
 

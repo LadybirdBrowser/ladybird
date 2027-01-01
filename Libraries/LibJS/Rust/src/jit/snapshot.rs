@@ -1967,6 +1967,7 @@ impl SnapshotBuilder<'_> {
             supports_legacy_arguments: arguments_function
                 .is_some_and(|function| function.supports_legacy_caller_or_arguments()),
             null_prototype_shape: Some(self.cell(intrinsics.empty_object_shape())),
+            iterator_result_shape: Some(self.cell(intrinsics.iterator_result_object_shape())),
             new_object_shape: Some(self.shape(intrinsics.new_object_shape())),
             string_prototype: Some(self.cell(primitive_prototypes.string)),
             number_prototype: Some(self.cell(primitive_prototypes.number)),

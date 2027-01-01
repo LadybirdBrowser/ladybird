@@ -146,6 +146,8 @@ pub struct ExecutableSnapshot {
     pub supports_legacy_arguments: bool,
     /// The shape of an empty object with a null prototype in this realm.
     pub null_prototype_shape: Option<CellId>,
+    /// The shape of { value, done } objects made by builtin iterators of this realm.
+    pub iterator_result_shape: Option<CellId>,
     /// The shape `NewObject` gives an object without a cached shape: an
     /// empty shape with `%Object.prototype%` of the executable's realm.
     pub new_object_shape: Option<ShapeSnapshot>,
@@ -1790,15 +1792,6 @@ intrinsics! {
     DataViewPrototypeSetBigInt64: like(DataViewPrototypeSetFloat16);
     /// `DataView.prototype.setBigUint64`, like `DataViewPrototypeSetFloat16`.
     DataViewPrototypeSetBigUint64: like(DataViewPrototypeSetFloat16);
-    /// `%MapIteratorPrototype%.next`.
-    // NB: The helpers decline for receivers that are no iterator of
-    //     their kind. Map and Set iterators read the entries of
-    //     their collection.
-    MapIteratorPrototypeNext: helper(Value; [] => Value, reads(ITERATORS | COLLECTIONS), writes(ITERATORS));
-    /// `%SetIteratorPrototype%.next`.
-    SetIteratorPrototypeNext: like(MapIteratorPrototypeNext);
-    /// `%StringIteratorPrototype%.next`.
-    StringIteratorPrototypeNext: like(MapIteratorPrototypeNext);
     /// `%RegExpStringIteratorPrototype%.next`.
     // NB: The helper declines for receivers that are no RegExp String
     //     iterator, and where RegExpExec would run code (see
@@ -1807,11 +1800,15 @@ intrinsics! {
     RegExpStringIteratorPrototypeNext: helper(
         Value; [] => Value, reads(ITERATORS | NAMED), writes(ITERATORS | NAMED_SLOTS)
     );
-    /// The step of `IteratorStep` and `IteratorNextUnpack` of a Map iterator
-    /// (the `this` value) whose next method is the builtin one, which the
-    /// runtime takes without calling the method: the value of the step,
-    /// without an iterator result object. No call site names it, nor those
-    /// of Set and String iterators below.
+    /// The value of a simple Array iterator step. Decline if reading
+    /// the length or an element could run user code or throw.
+    ArrayIteratorStep: helper(
+        Value; [] => Value,
+        reads(ITERATORS | NAMED | ELEMENTS_AND_COUNTS | TYPED_ARRAY_STORAGE | BUFFER_BYTES),
+        writes(ITERATORS)
+    );
+    /// The value of a Map iterator step. Both iterator bytecodes and explicit
+    /// calls to next use it. Only explicit calls build an iterator result.
     // NB: The helpers decline for receivers that are no iterator of
     //     their kind, and at the end of the iteration, which the
     //     step makes done, for the slow path to finish it.

@@ -864,7 +864,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some(call) = intrinsic.helper_call() else {
             return Ok(false);
         };
-        if call.receiver != HelperOperand::Value
+        // NB: Iterator step helpers only return the yielded value. A getter must return the whole result object.
+        if intrinsic.is_iterator_step()
+            || call.receiver != HelperOperand::Value
             || !call.arguments.is_empty()
             || !matches!(call.result, HelperResult::Value | HelperResult::Lookup)
             || target.realm != realm
