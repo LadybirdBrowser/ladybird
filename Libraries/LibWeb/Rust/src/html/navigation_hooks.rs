@@ -7,10 +7,13 @@
 //! What the Rust bindings do for navigables and their containers.
 
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use liburl_rust::Url;
+use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 
-use super::navigable::LocalNavigableRef;
+use super::navigable::{LocalNavigableRef, UserNavigationInvolvement};
+use super::session_history_entry::SessionHistoryEntry;
 use crate::bindings_hooks::bindings_hooks;
 use crate::dom::node::NodeCell;
 use crate::stage::MainThread;
@@ -25,6 +28,11 @@ pub struct NavigationHooks {
     /// Performs the URL and history update steps for a document whose container was just inserted.
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#url-and-history-update-steps
     pub perform_url_and_history_update_steps_of_creation: fn(document: &NodeCell, &Url),
+    /// Fires a traverse navigate event at the navigation API of the window of a document, for the check with the ID.
+    /// Can run script.
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#fire-a-traverse-navigate-event
+    pub fire_a_traverse_navigate_event:
+        fn(document: &NodeCell, Rc<SessionHistoryEntry>, UserNavigationInvolvement, CrossProcessId) -> bool,
     /// Can run script.
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#reload
     pub reload: fn(LocalNavigableRef),

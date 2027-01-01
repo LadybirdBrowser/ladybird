@@ -22,6 +22,7 @@ use libcore_rust::core_event_loop::CoreEventLoop;
 use libcore_rust::event_loop_handle::Timer;
 use libgc_api::ForeignCellRoot;
 use libhttp_rust::cache::CacheMode;
+use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::document_followers;
@@ -187,7 +188,7 @@ unsafe extern "C" {
         unload_event_end_time: f64,
     );
     /// `check_id` is an HTML::CrossProcessId.
-    fn web_html_confirm_unload(document: RawNodeRef, check_id: *const c_void) -> bool;
+    fn web_html_confirm_unload(document: RawNodeRef, check_id: &CrossProcessId) -> bool;
     /// Leaves out the child navigables that another process hosts.
     fn web_html_local_navigable_for_each_child_navigable(
         navigable: RawLocalNavigableRef,
@@ -1018,10 +1019,9 @@ pub extern "C" fn rust_html_abort_a_document_and_its_descendants(document: Entry
     abort_a_document_and_its_descendants(&mut main_thread, document);
 }
 
-#[repr(C)]
-pub struct StepsToFireBeforeunloadResult {
-    pub unload_prompt_shown: bool,
-    pub unload_prompt_canceled: bool,
+pub(super) struct StepsToFireBeforeunloadResult {
+    pub(super) unload_prompt_shown: bool,
+    pub(super) unload_prompt_canceled: bool,
 }
 
 fn showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless(document: NodeRef) -> bool {
@@ -1043,7 +1043,7 @@ pub(super) fn steps_to_fire_beforeunload(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     mut unload_prompt_shown: bool,
-    check_id: *const c_void,
+    check_id: &CrossProcessId,
 ) -> StepsToFireBeforeunloadResult {
     let core = document.document_core();
 
@@ -1089,7 +1089,7 @@ pub(super) fn steps_to_fire_beforeunload(
         // FIXME: 4. If userPromptHandler is "none":
         // 1. Ask the user to confirm that they wish to unload the document, and pause while waiting for the user's
         //    response.
-        // SAFETY: The document is live, and the caller keeps the ID for the call.
+        // SAFETY: The document is live.
         let confirmed = unsafe { web_html_confirm_unload(document, check_id) };
 
         // 2. If the user did not confirm the page navigation, then set unloadPromptCanceled to true.
@@ -1110,17 +1110,4 @@ pub(super) fn steps_to_fire_beforeunload(
         unload_prompt_shown,
         unload_prompt_canceled,
     }
-}
-
-/// # Safety
-///
-/// `check_id` must point at an HTML::CrossProcessId that outlives the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_steps_to_fire_beforeunload(
-    document: EntryNode<'_>,
-    unload_prompt_shown: bool,
-    check_id: *const c_void,
-) -> StepsToFireBeforeunloadResult {
-    let (mut main_thread, document) = document.enter();
-    steps_to_fire_beforeunload(&mut main_thread, document, unload_prompt_shown, check_id)
 }

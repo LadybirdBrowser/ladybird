@@ -153,6 +153,7 @@ pub(crate) mod the_end;
 pub(crate) mod title;
 pub(crate) mod toggle_task_tracker;
 pub mod tokenized_features;
+pub(crate) mod unloading_check;
 pub mod web_view_hints;
 pub mod window;
 pub mod window_hooks;
