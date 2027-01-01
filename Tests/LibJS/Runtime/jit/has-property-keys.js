@@ -154,3 +154,27 @@ test("in checks the prototype again after a callback fills a hole on it", () => 
         delete Array.prototype[1];
     }
 });
+
+test("indexed probes distinguish sparse own properties from inherited properties", () => {
+    function query(object, key) {
+        return Object.hasOwn(object, key) + 2 * object.propertyIsEnumerable(key) + 4 * (key in object);
+    }
+    const index = 1000000;
+    const sparse = { [index]: true };
+    jit.prepare(query);
+    for (let i = 0; i < 10; ++i) query(sparse, index);
+    expect(jit.compile(query)).toBe(jit.enabled);
+    expect(query(sparse, index)).toBe(7);
+    Object.defineProperty(sparse, index, { enumerable: false });
+    expect(query(sparse, index)).toBe(5);
+    expect(query(Object.create(sparse), index)).toBe(4);
+    let calls = 0;
+    const proxy = new Proxy(sparse, {
+        has(target, key) {
+            ++calls;
+            return key === String(index);
+        },
+    });
+    expect(query(Object.create(proxy), index)).toBe(4);
+    expect(calls).toBe(1);
+});
