@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Containing block of the target anchored to --block
+Pass	Containing block of the target anchored to --flex
+Pass	Containing block of the target anchored to --grid
+Pass	Containing block of the target anchored to --root

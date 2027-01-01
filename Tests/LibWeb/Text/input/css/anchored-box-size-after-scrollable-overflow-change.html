@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<style>
+    #scroller { position: relative; overflow: auto; width: 200px; height: 200px; white-space: pre; }
+    #scroller > span { display: inline-block; width: 100px; height: 20px; }
+    #anchor { anchor-name: --a; }
+    #box { position: absolute; position-anchor: --a; inset: 0; }
+</style>
+<div id="scroller"><span id="anchor"></span><div id="box"></div></div>
+<script src="../include.js"></script>
+<script>
+    // A box with a default anchor fills the scrollable containing block, which the content beside it decides.
+    test(() => {
+        println(`before: ${box.offsetWidth}`);
+        for (let i = 0; i < 3; ++i)
+            scroller.insertBefore(document.createElement("span"), box);
+        println(`after: ${box.offsetWidth}`);
+    });
+</script>

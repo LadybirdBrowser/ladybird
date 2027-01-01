@@ -1349,7 +1349,7 @@ fn lay_out_in_flow_child_ahead(
             }
             // OPTIMIZATION: The child has its final sizes and box sides here, so the absolutely positioned boxes it contains
             //               are laid out with it, rather than one after the other in the walk that places it.
-            formatting_context::lay_out_abspos_contained_by_run_root(&run, outcome.cells, run.pass.frame);
+            formatting_context::lay_out_abspos_contained_by_run_root(&run, outcome.cells, run.pass.frame, None);
             if !fragments.hands_everything_to_the_placement_of_its_root(&run.pass) {
                 return None;
             }
