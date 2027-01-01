@@ -2021,20 +2021,6 @@ impl<'a> GraphBuilder<'a, '_> {
         self.build_object_conversion(dst, callee, arguments.first().copied(), shape)
     }
 
-    /// Both Object() and Object.create(null) can use the literal allocator.
-    fn allocate_empty_object(&mut self, shape: CellId) -> NodeId {
-        self.embed(shape);
-        self.emit(
-            Op::AllocateObject {
-                shape,
-                property_count: 0,
-                reserve: 0,
-            },
-            &[],
-            Some(Repr::Tagged),
-        )
-    }
-
     /// Object.prototype.valueOf and Object both return ToObject of a non-nullish value. Only Object
     /// makes an empty object for null or undefined, and only inline it for a known shape of its realm.
     fn build_object_conversion(
@@ -2048,7 +2034,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let make_empty = |builder: &mut Self| {
             let shape = shape.expect("checked that we know the new object shape");
             debug_assert_eq!(shape.property_count, 0);
-            builder.allocate_empty_object(shape.shape)
+            builder.allocate_object(shape.shape, 0)
         };
         let Some(argument) = argument else {
             let object = make_empty(self);
@@ -2610,7 +2596,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 _ => false,
             };
             if empty && self.graph.constant_value(prototype) == Some(value::NULL) {
-                let object = self.allocate_empty_object(shape);
+                let object = self.allocate_object(shape, 0);
                 self.write(*dst, object)?;
                 return Ok(Some(Flow::Continue));
             }
