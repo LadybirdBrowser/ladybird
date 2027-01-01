@@ -55,23 +55,15 @@ fn form_control_system_colors<O: Observer>(
     use crate::css::color_resolution::PREFERRED_COLOR_SCHEME_DARK;
     use crate::css::css_enums::keyword;
     use crate::painting::style_queries::system_color;
-    let style = recorder.source.node_style_if_live(paintable);
-    let (dark, accent_color) = style.map_or((false, None), |style| {
-        let ui = style.inherited_ui();
-        (
-            ui.color_scheme == PREFERRED_COLOR_SCHEME_DARK,
-            (!ui.accent_color.is_auto).then_some(Color(ui.accent_color.color.resolve(style.current_color()))),
-        )
-    });
-    let canvas = system_color(keyword::CANVAS, dark);
+    let style = recorder
+        .source
+        .node_style_if_live(paintable)
+        .expect("a visible form control has a computed style");
+    let dark = style.inherited_ui().color_scheme == PREFERRED_COLOR_SCHEME_DARK;
     FormControlSystemColors {
-        canvas,
+        canvas: system_color(keyword::CANVAS, dark),
         canvas_text: system_color(keyword::CANVASTEXT, dark),
-        // NB: A translucent accent color must not let what is behind the control show through.
-        accent: accent_color.map_or_else(
-            || system_color(keyword::ACCENTCOLOR, dark),
-            |accent_color| canvas.blend(accent_color),
-        ),
+        accent: style.used_accent_color(),
     }
 }
 
