@@ -46,10 +46,14 @@
         iframe.srcdoc = "<style>body { margin: 0 }</style>";
         document.body.appendChild(iframe);
         await loaded(iframe);
-        // NB: The iframe is given an element that has loaded the image already, so that both draw the same one.
-        const imageInIframe = image.cloneNode();
+        // NB: The iframe is given an element that has loaded the image already, so that both draw the same one. That is
+        //     an image button, as an img element would load the image again in the document of the iframe.
+        const imageInIframe = document.createElement("input");
+        imageInIframe.type = "image";
         imageInIframe.style.width = "512px";
+        imageInIframe.src = image.src;
         document.body.appendChild(imageInIframe);
+        await loaded(imageInIframe);
         await afterDrawsAreDecoded();
         iframe.contentDocument.body.appendChild(imageInIframe);
         await afterDrawsAreDecoded();

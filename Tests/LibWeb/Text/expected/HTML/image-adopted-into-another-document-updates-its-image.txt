@@ -1,0 +1,3 @@
+Inserted: Assets/120.png, events so far: load
+Moved to a document without a browsing context and back: Assets/120.png, events so far: load, load
+Moved into a frame with another base URL: Assets/Assets/120.png, events so far: load, load, error

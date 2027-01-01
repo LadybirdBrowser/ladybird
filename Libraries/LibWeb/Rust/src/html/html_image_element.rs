@@ -119,6 +119,14 @@ pub(crate) fn adopting_steps(tree: &mut TreeChange<'_, '_>, img: NodeRef, old_do
     image::forget_associated_map_element(img);
     document_followers::adopting_steps(tree, img, old_document);
     image::continue_loading_in_new_document(tree, img);
+
+    // https://html.spec.whatwg.org/multipage/images.html#relevant-mutations
+    // The relevant mutations for an img element are as follows: [...] The element's adopting steps are run.
+    tree.owe(update_the_image_data_after_adoption, img);
+}
+
+fn update_the_image_data_after_adoption(main_thread: &mut MayRunScript<'_>, img: NodeRef) {
+    update_the_image_data_for_relevant_mutation(main_thread, img, 0);
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:html-element-insertion-steps

@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	img (src only)
+Pass	img (src only), parent is picture
+Pass	img (src only), previous sibling is source
+Pass	img (srcset 1 cand)
+Pass	img (srcset 1 cand), parent is picture
+Pass	img (srcset 1 cand), previous sibling is source
+Pass	adopt a cloned img in template
+Pass	adoption is from appendChild
