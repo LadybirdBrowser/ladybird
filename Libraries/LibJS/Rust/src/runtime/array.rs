@@ -592,7 +592,7 @@ pub(crate) enum ArraySearch {
 
 impl ArraySearch {
     #[inline]
-    fn position<T>(self, values: &[T], predicate: impl FnMut(&T) -> bool) -> Option<usize> {
+    pub(super) fn position<T>(self, values: &[T], predicate: impl FnMut(&T) -> bool) -> Option<usize> {
         match self {
             Self::LastIndexOf => values.iter().rposition(predicate),
             _ => values.iter().position(predicate),
@@ -633,7 +633,7 @@ impl ArraySearch {
         Some(result)
     }
 
-    fn result(self, index: Option<usize>) -> Value {
+    pub(super) fn result(self, index: Option<usize>) -> Value {
         if self == Self::Includes {
             Value::from_bool(index.is_some())
         } else {
@@ -689,39 +689,48 @@ impl ArraySearch {
         } else {
             value
         };
-        let (chunks, rest) = elements.as_chunks::<8>();
-        let scalar = || {
-            self.position(rest, |element| *element == value || *element == alternative)
-                .map(|offset| chunks.len() * 8 + offset)
-        };
+        let matches = |element: &Value| *element == value || *element == alternative;
+        let bits = |chunk: &[Value; 8]| u64x8::from_array(chunk.map(Value::to_raw));
+        let first = u64x8::splat(value.to_raw());
+        if value == alternative {
+            self.find_in_chunks(elements, matches, |chunk| bits(chunk).simd_eq(first).to_bitmask())
+        } else {
+            let second = u64x8::splat(alternative.to_raw());
+            self.find_in_chunks(elements, matches, |chunk| {
+                let bits = bits(chunk);
+                (bits.simd_eq(first) | bits.simd_eq(second)).to_bitmask()
+            })
+        }
+    }
+
+    /// The low bit of each match mask corresponds to the first element in the chunk.
+    /// lastIndexOf visits the tail first and takes the highest matching lane.
+    #[inline]
+    pub(super) fn find_in_chunks<T, const N: usize, M: Into<u64>>(
+        self,
+        elements: &[T],
+        matches: impl Fn(&T) -> bool,
+        match_mask: impl Fn(&[T; N]) -> M,
+    ) -> Option<usize> {
+        let (chunks, rest) = elements.as_chunks::<N>();
+        let scalar = || self.position(rest, matches).map(|offset| chunks.len() * N + offset);
         let vectors = || {
-            let first = u64x8::splat(value.to_raw());
-            if value == alternative {
-                self.find_in_chunks(chunks, |bits| bits.simd_eq(first))
+            let mut mask = 0;
+            let index = self.position(chunks, |chunk| {
+                mask = match_mask(chunk).into();
+                mask != 0
+            })?;
+            let lane = if self == Self::LastIndexOf {
+                mask.ilog2()
             } else {
-                let second = u64x8::splat(alternative.to_raw());
-                self.find_in_chunks(chunks, |bits| bits.simd_eq(first) | bits.simd_eq(second))
-            }
+                mask.trailing_zeros()
+            };
+            Some(index * N + lane as usize)
         };
         match self {
             Self::LastIndexOf => scalar().or_else(vectors),
             _ => vectors().or_else(scalar),
         }
-    }
-
-    #[inline]
-    fn find_in_chunks(self, chunks: &[[Value; 8]], compare: impl Fn(u64x8) -> u64x8) -> Option<usize> {
-        let mut matches = 0;
-        let index = self.position(chunks, |chunk| {
-            matches = compare(u64x8::from_array(chunk.map(Value::to_raw))).to_bitmask();
-            matches != 0
-        })?;
-        let lane = if self == Self::LastIndexOf {
-            matches.ilog2()
-        } else {
-            matches.trailing_zeros()
-        };
-        Some(index * 8 + lane as usize)
     }
 }
 

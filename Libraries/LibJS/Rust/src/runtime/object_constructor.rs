@@ -621,7 +621,7 @@ impl OwnPropertyList {
                 }
                 0
             }
-            _ => object.typed_array_for_enumeration()?.enumeration_length(),
+            _ => object.typed_array_for_enumeration()?.length_or_zero(),
         };
         Some((indices, include_length))
     }
@@ -786,7 +786,7 @@ fn try_assign_typed_array(vm: &Vm, target: &Object, from: &Object) -> bool {
     let Some(view) = from.typed_array_for_value_enumeration() else {
         return false;
     };
-    target.try_assign_all_indices(vm, view.enumeration_length(), |defer_gc, indices| {
+    target.try_assign_all_indices(vm, view.length_or_zero(), |defer_gc, indices| {
         view.copy_elements_to_values(vm, defer_gc, indices);
     })
 }
@@ -1130,7 +1130,7 @@ fn descriptors_before_indices(vm: &Vm, realm: Gc<Realm>, object: &Object) -> Opt
 /// Copy the values with the same bulk reads as Object.values, then wrap
 /// them in place. The view is unshared, so its bounds cannot change.
 fn descriptors_of_view(vm: &Vm, realm: Gc<Realm>, view: &TypedArrayBase) -> Option<Gc<Object>> {
-    let count = view.enumeration_length();
+    let count = view.length_or_zero();
     if count > crate::runtime::value_storage::MAX_CAPACITY as usize {
         return None;
     }

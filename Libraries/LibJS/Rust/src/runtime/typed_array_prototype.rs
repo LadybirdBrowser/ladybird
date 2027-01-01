@@ -13,7 +13,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{checked_js_string_length_sum, clamp_relative_index, species_constructor};
-use crate::runtime::array::{Array, sort_items_with_comparator};
+use crate::runtime::array::{Array, ArraySearch, sort_items_with_comparator};
 use crate::runtime::array_buffer::{ArrayBuffer, ElementType, Order, clone_array_buffer, numeric_to_raw_bytes};
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::canonical_index::CanonicalIndexType;
@@ -36,7 +36,7 @@ use crate::runtime::typed_array::{
     typed_array_byte_length, typed_array_create, typed_array_create_same_type, typed_array_from, typed_array_length,
     typed_array_of_object, typed_array_set_element, validate_typed_array,
 };
-use crate::runtime::value::{is_strictly_equal, same_value, same_value_zero};
+use crate::runtime::value::same_value;
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
 
@@ -665,24 +665,6 @@ pub(crate) fn set_typed_array_without_running_code(
     true
 }
 
-/// Steps 4 to 7 of %TypedArray%.prototype.subarray: srcLength, the length of the typed array O, or 0 if it is out of
-/// bounds.
-fn subarray_source_length(typed_array: &TypedArrayBase) -> usize {
-    // 5. Let srcRecord be MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
-    let source_record = make_typed_array_with_buffer_witness_record(typed_array, Order::SeqCst);
-
-    // 6. If IsTypedArrayOutOfBounds(srcRecord) is true, then
-    if is_typed_array_out_of_bounds(&source_record) {
-        // a. Let srcLength be 0.
-        0
-    }
-    // 7. Else,
-    else {
-        // a. Let srcLength be TypedArrayLength(srcRecord).
-        typed_array_length(&source_record)
-    }
-}
-
 /// The argumentsList of the TypedArraySpeciesCreate of %TypedArray%.prototype.subarray.
 struct SubarrayArguments {
     buffer: Gc<ArrayBuffer>,
@@ -1228,164 +1210,70 @@ impl TypedArrayPrototype {
 
     // 23.2.3.16 %TypedArray%.prototype.includes ( searchElement [ , fromIndex ] ), https://tc39.es/ecma262/#sec-%typedarray%.prototype.includes
     fn includes(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let search_element = vm.argument(0);
-        let from_index = vm.argument(1);
-
-        // 1. Let O be the this value.
-        let typed_array = typed_array_from_this(vm)?;
-
-        // 2. Let taRecord be ? ValidateTypedArray(O, seq-cst).
-        let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-
-        // 3. Let len be TypedArrayLength(taRecord).
-        let length = typed_array_length(&typed_array_record);
-
-        // 4. If len = 0, return false.
-        if length == 0 {
-            return Ok(Value::FALSE);
-        }
-
-        // 5. Let n be ? ToIntegerOrInfinity(fromIndex).
-        let mut n = from_index.to_integer_or_infinity(vm)?;
-
-        // 6. Assert: If fromIndex is undefined, then n is 0.
-        if from_index.is_undefined() {
-            assert!(n == 0.0);
-        }
-
-        // 7. If n = +∞, return false.
-        if n == f64::INFINITY {
-            return Ok(Value::FALSE);
-        }
-        // 8. Else if n = -∞, set n to 0.
-        else if n == f64::NEG_INFINITY {
-            n = 0.0;
-        }
-
-        let mut k: usize;
-        // 9. If n ≥ 0, then
-        if n >= 0.0 {
-            // AD-HOC: A fromIndex at or beyond len matches nothing. Return before converting it to an unsigned type.
-            if n >= length as f64 {
-                return Ok(Value::FALSE);
-            }
-
-            // a. Let k be n.
-            k = n as usize;
-        }
-        // 10. Else,
-        else {
-            // a. Let k be len + n.
-            let mut relative_k = length as f64 + n; // Ensures we dont overflow `k`.
-
-            // b. If k < 0, set k to 0.
-            if relative_k < 0.0 {
-                relative_k = 0.0;
-            }
-
-            k = relative_k as usize;
-        }
-
-        // 11. Repeat, while k < len,
-        while k < length {
-            // a. Let elementK be ! Get(O, ! ToString(𝔽(k))).
-            let element_k = typed_array.get(vm, &PropertyKey::from_number(k as u64)).must();
-
-            // b. If SameValueZero(searchElement, elementK) is true, return true.
-            if same_value_zero(search_element, element_k) {
-                return Ok(Value::TRUE);
-            }
-
-            // c. Set k to k + 1.
-            k += 1;
-        }
-
-        // 12. Return false.
-        Ok(Value::FALSE)
+        Self::search(vm, ArraySearch::Includes)
     }
 
     // 23.2.3.17 %TypedArray%.prototype.indexOf ( searchElement [ , fromIndex ] ), https://tc39.es/ecma262/#sec-%typedarray%.prototype.indexof
     fn index_of(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let search_element = vm.argument(0);
+        Self::search(vm, ArraySearch::IndexOf)
+    }
+
+    // 23.2.3.20 %TypedArray%.prototype.lastIndexOf ( searchElement [ , fromIndex ] ), https://tc39.es/ecma262/#sec-%typedarray%.prototype.lastindexof
+    fn last_index_of(vm: &Vm) -> ThrowCompletionOr<Value> {
+        Self::search(vm, ArraySearch::LastIndexOf)
+    }
+
+    fn search(vm: &Vm, search: ArraySearch) -> ThrowCompletionOr<Value> {
+        let needle = vm.argument(0);
         let from_index = vm.argument(1);
 
-        // 1. Let O be the this value.
+        // 1. Let obj be the this value.
         let typed_array = typed_array_from_this(vm)?;
 
-        // 2. Let taRecord be ? ValidateTypedArray(O, seq-cst).
-        let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
+        // 2. Let taRecord be ? ValidateTypedArray(obj, seq-cst).
+        let record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
 
-        // 3. Let len be TypedArrayLength(taRecord).
-        let length = typed_array_length(&typed_array_record);
+        // 3. Let length be TypedArrayLength(taRecord).
+        let length = typed_array_length(&record);
 
-        // 4. If len = 0, return -1𝔽.
+        // NB: All three methods return before converting fromIndex on an empty view.
         if length == 0 {
-            return Ok(Value::from_i32(-1));
+            return Ok(search.result(None));
         }
 
-        // 5. Let n be ? ToIntegerOrInfinity(fromIndex).
-        let mut n = from_index.to_integer_or_infinity(vm)?;
-
-        // 6. Assert: If fromIndex is undefined, then n is 0.
-        if from_index.is_undefined() {
-            assert!(n == 0.0);
-        }
-
-        // 7. If n = +∞, return -1𝔽.
-        if n == f64::INFINITY {
-            return Ok(Value::from_i32(-1));
-        }
-        // 8. Else if n = -∞, set n to 0.
-        else if n == f64::NEG_INFINITY {
-            n = 0.0;
-        }
-
-        let mut k: usize;
-        // 9. If n ≥ 0, then
-        if n >= 0.0 {
-            // AD-HOC: A fromIndex at or beyond len matches nothing. Return before converting it to an unsigned type.
-            if n >= length as f64 {
-                return Ok(Value::from_i32(-1));
+        let (start, end) = if search == ArraySearch::LastIndexOf {
+            // 5. If fromIndex is not present, let k be length - 1; else let k be min(? ToAbsoluteIndex(fromIndex, length), length - 1).
+            let mut k = (length - 1) as f64;
+            if vm.argument_count() > 1 {
+                let n = from_index.to_integer_or_infinity(vm)?;
+                k = if n < 0.0 { length as f64 + n } else { n.min(k) };
             }
+            (0, (k + 1.0).max(0.0) as usize)
+        } else {
+            // 5. Let k be ? ToClampedIndex(fromIndex, length).
+            let k = clamp_relative_index(from_index.to_integer_or_infinity(vm)?, length as f64);
+            (k as usize, length)
+        };
 
-            // a. Let k be n.
-            k = n as usize;
+        // OPTIMIZATION: Converting fromIndex may shrink or detach the buffer. HasProperty skips
+        //               the missing suffix, but includes reads undefined there. No further step
+        //               can run script, so the remaining indices are all present.
+        let limit = end.min(typed_array.length_or_zero());
+        if search == ArraySearch::Includes && needle.is_undefined() {
+            return Ok(Value::from_bool(start < end && limit < end));
         }
-        // 10. Else,
-        else {
-            // a. Let k be len + n.
-            let mut relative_k = length as f64 + n;
-
-            // b. If k < 0, set k to 0.
-            if relative_k < 0.0 {
-                relative_k = 0.0;
-            }
-
-            k = relative_k as usize;
+        if start >= limit {
+            return Ok(search.result(None));
         }
-
-        // 11. Repeat, while k < len,
-        while k < length {
-            // a. Let kPresent be ! HasProperty(O, ! ToString(𝔽(k))).
-            let k_present = typed_array.has_property(vm, &PropertyKey::from_number(k as u64)).must();
-
-            // b. If kPresent is true, then
-            if k_present {
-                // i. Let elementK be ! Get(O, ! ToString(𝔽(k))).
-                let element_k = typed_array.get(vm, &PropertyKey::from_number(k as u64)).must();
-
-                // ii. If IsStrictlyEqual(searchElement, elementK) is true, return 𝔽(k).
-                if is_strictly_equal(search_element, element_k) {
-                    return Ok(index_value(k));
-                }
-            }
-
-            // c. Set k to k + 1.
-            k += 1;
-        }
-
-        // 12. Return -1𝔽.
-        Ok(Value::from_i32(-1))
+        let offset = typed_array.byte_offset() + start * typed_array.element_size();
+        let index = typed_array.viewed_array_buffer().find_element(
+            search,
+            offset,
+            typed_array.kind().element_type(),
+            limit - start,
+            needle,
+        );
+        Ok(search.result(index.map(|i| start + i)))
     }
 
     // 23.2.3.18 %TypedArray%.prototype.join ( separator ), https://tc39.es/ecma262/#sec-%typedarray%.prototype.join
@@ -1473,80 +1361,6 @@ impl TypedArrayPrototype {
         )))
     }
 
-    // 23.2.3.20 %TypedArray%.prototype.lastIndexOf ( searchElement [ , fromIndex ] ), https://tc39.es/ecma262/#sec-%typedarray%.prototype.lastindexof
-    fn last_index_of(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let search_element = vm.argument(0);
-        let from_index = vm.argument(1);
-
-        // 1. Let O be the this value.
-        let typed_array = typed_array_from_this(vm)?;
-
-        // 2. Let taRecord be ? ValidateTypedArray(O, seq-cst).
-        let typed_array_record = validate_typed_array(vm, &typed_array, Order::SeqCst)?;
-
-        // 3. Let len be TypedArrayLength(taRecord).
-        let length = typed_array_length(&typed_array_record);
-
-        // 4. If len = 0, return -1𝔽.
-        if length == 0 {
-            return Ok(Value::from_i32(-1));
-        }
-
-        // 5. If fromIndex is present, let n be ? ToIntegerOrInfinity(fromIndex); else let n be len - 1.
-        let n = if vm.argument_count() > 1 {
-            from_index.to_integer_or_infinity(vm)?
-        } else {
-            (length - 1) as f64
-        };
-
-        // 6. If n = -∞, return -1𝔽.
-        if n == f64::NEG_INFINITY {
-            return Ok(Value::from_i32(-1));
-        }
-
-        // 7. If n ≥ 0, then
-        let k = if n >= 0.0 {
-            // a. Let k be min(n, len - 1).
-            n.min((length - 1) as f64) as usize
-        }
-        // 8. Else,
-        else {
-            // a. Let k be len + n.
-            let relative_k = length as f64 + n;
-
-            // NB: Step 9 visits nothing for a negative k, so return step 10's result now.
-            if relative_k < 0.0 {
-                return Ok(Value::from_i32(-1));
-            }
-
-            relative_k as usize
-        };
-
-        // 9. Repeat, while k ≥ 0,
-        for k in (0..=k).rev() {
-            let property_key = PropertyKey::from_number(k as u64);
-
-            // a. Let kPresent be ! HasProperty(O, ! ToString(𝔽(k))).
-            let k_present = typed_array.has_property(vm, &property_key).must();
-
-            // b. If kPresent is true, then
-            if k_present {
-                // i. Let elementK be ! Get(O, ! ToString(𝔽(k))).
-                let element_k = typed_array.get(vm, &property_key).must();
-
-                // ii. If IsStrictlyEqual(searchElement, elementK) is true, return 𝔽(k).
-                if is_strictly_equal(search_element, element_k) {
-                    return Ok(index_value(k));
-                }
-            }
-
-            // c. Set k to k - 1.
-        }
-
-        // 10. Return -1𝔽.
-        Ok(Value::from_i32(-1))
-    }
-
     // 23.2.3.21 get %TypedArray%.prototype.length, https://tc39.es/ecma262/#sec-get-%typedarray%.prototype.length
     fn length_getter(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let O be the this value.
@@ -1555,18 +1369,10 @@ impl TypedArrayPrototype {
         let typed_array = typed_array_from_this(vm)?;
 
         // 4. Let taRecord be MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
-        let typed_array_record = make_typed_array_with_buffer_witness_record(&typed_array, Order::SeqCst);
-
         // 5. If IsTypedArrayOutOfBounds(taRecord) is true, return +0𝔽.
-        if is_typed_array_out_of_bounds(&typed_array_record) {
-            return Ok(Value::from_i32(0));
-        }
-
         // 6. Let length be TypedArrayLength(taRecord).
-        let length = typed_array_length(&typed_array_record);
-
         // 7. Return 𝔽(length).
-        Ok(index_value(length))
+        Ok(index_value(typed_array.length_or_zero()))
     }
 
     // 23.2.3.25 %TypedArray%.prototype.reverse ( ), https://tc39.es/ecma262/#sec-%typedarray%.prototype.reverse
@@ -1885,7 +1691,7 @@ impl TypedArrayPrototype {
         //     a. Let srcLength be 0.
         // 7. Else,
         //     a. Let srcLength be TypedArrayLength(srcRecord).
-        let source_length = subarray_source_length(&typed_array);
+        let source_length = typed_array.length_or_zero();
 
         // 8. Let relativeBegin be ? ToIntegerOrInfinity(begin).
         let relative_begin = begin.to_integer_or_infinity(vm)?;
