@@ -18,6 +18,7 @@
 #include <LibWeb/Layout/ForcedReadScope.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 
 namespace Web::HTML {
@@ -26,9 +27,11 @@ extern "C" {
 Gfx::DecodedImageFrame const* web_rust_decoded_image_data_animated_first_frame(DecodedImageData const*, bool premultiply_alpha);
 Gfx::DecodedImageFrame const* web_rust_decoded_image_data_vector_frame(DecodedImageData const*, i32 width, i32 height, u8 color_scheme);
 void web_rust_decoded_image_data_did_request_frame(DecodedImageData*);
+bool web_rust_decoded_image_data_has_clients_that_paint(DecodedImageData const*);
 
 void web_html_connect_compositor_to_image_decoder(DOM::Document&);
 void web_rust_css_image_resources_image_data_did_update(void* client);
+DOM::Document* web_rust_css_image_resources_document(void* client);
 }
 
 CSS::SizeWithAspectRatio natural_size_from(Layout::RustFFI::FfiNaturalSize const& natural_size)
@@ -160,6 +163,11 @@ void DecodedImageData::did_request_frame()
     web_rust_decoded_image_data_did_request_frame(this);
 }
 
+bool DecodedImageData::has_clients_that_paint() const
+{
+    return web_rust_decoded_image_data_has_clients_that_paint(this);
+}
+
 u64 DecodedImageData::still_image_id() const
 {
     return kind() == Kind::Bitmap ? DOM::RustFFI::rust_bitmap_image_still_image_id(static_cast<DOM::RustFFI::BitmapImage const*>(facts().content)) : 0;
@@ -212,22 +220,30 @@ void web_html_decoded_image_data_notify_clients(void* const* slots, size_t count
     }
 }
 
+static bool client_may_render(void* slot)
+{
+    // NB: A CSS image resource has clients that may paint its image.
+    if (is_css_image_resource_slot(slot))
+        return true;
+    // NB: An object or embed element whose box is not an image box shows its document or its fallback content
+    //     instead of its image.
+    auto const& element = *static_cast<DOM::Element const*>(slot);
+    return element.has_layout_box() && (!(is<HTML::HTMLObjectElement>(element) || is<HTML::HTMLEmbedElement>(element)) || CSS::StyleEngineFFI::style_engine_element_asks_for_image_box(&element));
+}
+
 bool web_html_decoded_image_data_have_clients_that_may_render(void* const* slots, size_t count)
 {
-    for (size_t i = 0; i < count; ++i) {
-        auto* slot = slots[i];
-        if (!slot)
-            continue;
-        // NB: A CSS image resource has clients that may paint its image.
-        if (is_css_image_resource_slot(slot))
-            return true;
-        // NB: An object or embed element whose box is not an image box shows its document or its fallback content
-        //     instead of its image.
-        auto const& element = *static_cast<DOM::Element const*>(slot);
-        if (element.has_layout_box() && (!(is<HTML::HTMLObjectElement>(element) || is<HTML::HTMLEmbedElement>(element)) || CSS::StyleEngineFFI::style_engine_element_asks_for_image_box(&element)))
-            return true;
-    }
-    return false;
+    return any_of(ReadonlySpan<void*> { slots, count }, [](auto* slot) { return slot && client_may_render(slot); });
+}
+
+bool web_html_decoded_image_data_have_clients_that_paint(void* const* slots, size_t count)
+{
+    return any_of(ReadonlySpan<void*> { slots, count }, [](auto* slot) {
+        if (!slot || !client_may_render(slot))
+            return false;
+        auto const& document = is_css_image_resource_slot(slot) ? *HTML::web_rust_css_image_resources_document(slot) : static_cast<DOM::Element const*>(slot)->document();
+        return !document.is_decoded_svg() || SVG::svg_image_may_be_painted(document);
+    });
 }
 
 void web_html_decoded_image_data_deferred_invoke(void* context, void (*steps)(void*))

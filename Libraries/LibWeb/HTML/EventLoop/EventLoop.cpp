@@ -1235,6 +1235,8 @@ void EventLoop::update_animations_of_decoded_svg_documents(double frame_timestam
         decoded_svg_documents.append(document);
     m_decoded_svg_documents_that_requested_frames.clear();
     for (auto& document : decoded_svg_documents) {
+        if (!SVG::svg_image_may_be_painted(document))
+            continue;
         SVG::ScopedSVGImageDocument scope { *document, SVG::ScopedSVGImageDocument::FrameRequests::RouteToCurrentImage };
         // INTEROP: See relative_frame_timestamp() in Rust/src/html/rendering_update.rs.
         auto now = max(0.0, HighResolutionTime::relative_high_resolution_time(frame_timestamp, relevant_settings_object(*document)));

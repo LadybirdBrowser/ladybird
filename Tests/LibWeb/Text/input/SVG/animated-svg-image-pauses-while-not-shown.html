@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+    <script>
+        const svg = content => `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20">${content}</svg>`;
+        const dataURL = markup => `data:image/svg+xml;base64,${btoa(markup)}`;
+        const animated = svg(
+            `<style>@keyframes move { to { transform: translateX(90px); } } rect { animation: move 1s linear infinite alternate; }</style>
+            <rect width="10" height="20" fill="green"/>`
+        );
+        const showingInImage = svg(`<image href="${dataURL(animated)}" width="100" height="20"/>`);
+        const showingInBackground = svg(
+            `<foreignObject width="100" height="20">
+            <div xmlns="http://www.w3.org/1999/xhtml" style="height: 20px; background: url('${dataURL(animated)}')"></div>
+            </foreignObject>`
+        );
+
+        const cases = [
+            ["img", '<img src="URL">', animated],
+            ["img, image in the image", '<img src="URL">', showingInImage],
+            ["img, background in the image", '<img src="URL">', showingInBackground],
+            ["svg image", '<svg width="100" height="20"><image href="URL" width="100" height="20"/></svg>', animated],
+            ["image button", '<input type="image" src="URL">', animated],
+            ["video poster", '<video poster="URL"></video>', animated],
+            ["background", '<div style="height: 20px; background: url(URL)"></div>', animated],
+            ["list marker", '<ul><li style="list-style-image: url(URL)">item</li></ul>', animated],
+        ];
+
+        // Loads the image of each case into `doc`, with an img element that's never inserted, to tell where the
+        // animation is. It shares the image with the element that shows it.
+        function load(doc) {
+            return Promise.all(
+                cases.map(async ([name, markup, image], index) => {
+                    const url = `${dataURL(image)}#${index}`;
+                    const probe = doc.createElement("img");
+                    probe.src = url;
+                    await probe.decode();
+                    return { name, probe, html: markup.replace("URL", url), element: doc.createElement("div") };
+                })
+            );
+        }
+
+        function position(image) {
+            const canvas = document.createElement("canvas");
+            canvas.width = 100;
+            canvas.height = 20;
+            const context = canvas.getContext("2d");
+            context.drawImage(image, 0, 0);
+            const { data } = context.getImageData(0, 10, 100, 1);
+            return Array.from({ length: 100 }, (_, x) => data[x * 4 + 3]).join();
+        }
+
+        async function report(title, images, expected) {
+            println(`== ${title}`);
+            for (let i = 0; i < 4; ++i) await animationFrame();
+            const lines = await Promise.all(
+                images.map(async ({ name, probe }) => {
+                    const before = position(probe);
+                    const attempts = expected === "runs" ? 100 : 5;
+                    for (let i = 0; i < attempts; ++i) {
+                        await timeout(16);
+                        await animationFrame();
+                        if (position(probe) !== before) return `${name}: runs`;
+                    }
+                    return `${name}: pauses`;
+                })
+            );
+            lines.forEach(line => println(line));
+        }
+
+        async function reportWhetherFramesStop() {
+            for (let i = 0; i < 40; ++i) {
+                internals.beginRenderingTrace();
+                await timeout(50);
+                if (!internals.takeRenderingTrace().split("\n").includes("update")) {
+                    println("no more frames");
+                    return;
+                }
+            }
+            println("one frame after another");
+        }
+
+        promiseTest(async () => {
+            const container = document.createElement("div");
+            document.body.append(container);
+
+            const images = await load(document);
+            await report("never inserted", images, "pauses");
+            for (const { element, html } of images) {
+                element.innerHTML = html;
+                container.append(element);
+            }
+            await report("inserted", images, "runs");
+            container.style.display = "none";
+            await report("display: none", images, "pauses");
+            await reportWhetherFramesStop();
+            container.style.display = "";
+            await report("displayed again", images, "runs");
+            container.replaceChildren();
+            await report("removed", images, "pauses");
+
+            const frame = document.createElement("iframe");
+            container.append(frame);
+            const imagesInFrame = await load(frame.contentDocument);
+            for (const { element, html } of imagesInFrame) {
+                element.innerHTML = html;
+                frame.contentDocument.body.append(element);
+            }
+            await report("in a frame", imagesInFrame, "runs");
+            frame.remove();
+            await report("in a removed frame", imagesInFrame, "pauses");
+            await reportWhetherFramesStop();
+            // An img that's moved into another document loads its image there, so it shares that with the first images.
+            const isImg = ({ name }) => name.startsWith("img");
+            const moved = [...images.filter(isImg), ...imagesInFrame.filter(({ name }) => name === "svg image")];
+            for (const { name, element } of imagesInFrame) {
+                if (moved.some(image => image.name === name)) container.append(element);
+            }
+            await report("moved out of the removed frame", moved, "runs");
+
+            const shared = await load(document);
+            const other = document.createElement("div");
+            container.replaceChildren(...shared.map(({ element }) => element), other);
+            for (const { element, html } of shared) element.innerHTML = html;
+            other.innerHTML = shared.map(({ html }) => html).join("");
+            await report("shown by two boxes", shared, "runs");
+            other.remove();
+            await report("one of them removed", shared, "runs");
+            container.remove();
+            await report("both removed", shared, "pauses");
+        });
+    </script>
+</body>

@@ -80,8 +80,6 @@ unsafe extern "C" {
     /// The connection to the compositor of the page that shows the outermost image around the SVG image, or null.
     #[expect(improper_ctypes, reason = "C++ holds the connection opaque, by pointer")]
     fn web_svg_image_compositor_connection(root: NonNull<c_void>) -> *const CompositorConnection;
-    /// Continues the animations of the document of the SVG image, which pause while it has no clients.
-    fn web_svg_image_continue_animations(root: NonNull<c_void>);
 }
 
 /// What the cell holds for an animated raster image.
@@ -361,20 +359,16 @@ impl DecodedImageData {
         self.facts.has_clients.set(self.clients.has_clients());
     }
 
-    fn on_client_registered(&self) {
-        match &self.content {
+    fn on_client_registered(this: DataRef) {
+        match &this.content {
             Content::Bitmap(_) => {}
             Content::AnimatedBitmap(animated) => {
                 // NB: Animations should start when the first client is registered while the document is active and visible.
                 if animated.should_start_animation_on_client_registration.replace(false) {
-                    animated.restart_animation(&self.clients);
+                    animated.restart_animation(&this.clients);
                 }
             }
-            Content::Vector(vector) => {
-                // NB: Animations pause while the image has no clients, so continue them.
-                // SAFETY: The root element is live.
-                unsafe { web_svg_image_continue_animations(vector.root()) };
-            }
+            Content::Vector(_) => ref_to(this).continue_vector_image_animations(),
         }
     }
 
@@ -634,7 +628,7 @@ pub(crate) fn register_client(cell: &EmbedderCell<DecodedImageData>, client: Non
     let (_, data) = lent(cell);
     data.clients.register(client);
     data.update_has_clients();
-    data.on_client_registered();
+    DecodedImageData::on_client_registered(data);
 }
 
 pub(crate) fn unregister_client(cell: &EmbedderCell<DecodedImageData>, client: NonNull<c_void>) {
@@ -726,6 +720,12 @@ pub(crate) fn decode_svg_image<OnDecoded: FnOnce(Option<DecodedImageDataRef>) + 
             destroy::<OnDecoded>,
         );
     }
+}
+
+/// See ImageClients::have_clients_that_paint().
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_decoded_image_data_has_clients_that_paint(cell: &EmbedderCell<DecodedImageData>) -> bool {
+    lent(cell).1.clients.have_clients_that_paint()
 }
 
 /// Tells an SVG image that its document asked for a frame, so that what it rendered is out of date.

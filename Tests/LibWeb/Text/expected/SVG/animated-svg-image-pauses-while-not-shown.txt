@@ -1,0 +1,97 @@
+== never inserted
+img: pauses
+img, image in the image: pauses
+img, background in the image: pauses
+svg image: pauses
+image button: pauses
+video poster: pauses
+background: pauses
+list marker: pauses
+== inserted
+img: runs
+img, image in the image: runs
+img, background in the image: runs
+svg image: runs
+image button: runs
+video poster: runs
+background: runs
+list marker: runs
+== display: none
+img: pauses
+img, image in the image: pauses
+img, background in the image: pauses
+svg image: pauses
+image button: pauses
+video poster: pauses
+background: pauses
+list marker: pauses
+no more frames
+== displayed again
+img: runs
+img, image in the image: runs
+img, background in the image: runs
+svg image: runs
+image button: runs
+video poster: runs
+background: runs
+list marker: runs
+== removed
+img: pauses
+img, image in the image: pauses
+img, background in the image: pauses
+svg image: pauses
+image button: pauses
+video poster: pauses
+background: pauses
+list marker: pauses
+== in a frame
+img: runs
+img, image in the image: runs
+img, background in the image: runs
+svg image: runs
+image button: runs
+video poster: runs
+background: runs
+list marker: runs
+== in a removed frame
+img: pauses
+img, image in the image: pauses
+img, background in the image: pauses
+svg image: pauses
+image button: pauses
+video poster: pauses
+background: pauses
+list marker: pauses
+no more frames
+== moved out of the removed frame
+img: runs
+img, image in the image: runs
+img, background in the image: runs
+svg image: runs
+== shown by two boxes
+img: runs
+img, image in the image: runs
+img, background in the image: runs
+svg image: runs
+image button: runs
+video poster: runs
+background: runs
+list marker: runs
+== one of them removed
+img: runs
+img, image in the image: runs
+img, background in the image: runs
+svg image: runs
+image button: runs
+video poster: runs
+background: runs
+list marker: runs
+== both removed
+img: pauses
+img, image in the image: pauses
+img, background in the image: pauses
+svg image: pauses
+image button: pauses
+video poster: pauses
+background: pauses
+list marker: pauses
