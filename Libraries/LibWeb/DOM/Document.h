@@ -244,7 +244,7 @@ public:
 
     Page& page();
     Page const& page() const;
-    GC::Ref<EventTarget> relevant_global_event_target() const { return m_relevant_global_event_target; }
+    GC::Ref<EventTarget> relevant_global_event_target() const { return *m_document_core.relevant_global; }
 
     Color canvas_background_color(Layout::BegunRead const& read) const;
     CSS::PreferredColorScheme canvas_color_scheme(Layout::BegunRead const& read) const;
@@ -651,7 +651,7 @@ public:
 protected:
     virtual void visit_edges(Cell::Visitor&) override;
 
-    Document(Page&, GC::Ref<EventTarget> relevant_global_event_target, TemporaryDocumentForFragmentParsing);
+    Document(Page&, TemporaryDocumentForFragmentParsing);
     void initialize_document();
 
     // A new document of the class `class_id`, which is Document or a class that derives from it, with the relevant
@@ -708,8 +708,6 @@ private:
     };
 
     GC::Ref<Page> m_page;
-
-    GC::Ref<DOM::EventTarget> m_relevant_global_event_target;
 
     mutable OwnPtr<RenderingStats> m_rendering_stats;
 

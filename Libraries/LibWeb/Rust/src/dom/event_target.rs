@@ -397,6 +397,12 @@ impl EventTargetRef {
         })
     }
 
+    /// Whether the target is a Window object.
+    #[inline(always)]
+    pub(crate) fn is_window(&self) -> bool {
+        self.core().flags() & EVENT_TARGET_IS_WINDOW != 0
+    }
+
     /// The start of the cell, as an opaque value the compiler has to keep the held address live for.
     #[inline(always)]
     fn pinned_cell(&self) -> *const EventTargetCell {

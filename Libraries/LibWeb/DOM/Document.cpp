@@ -114,7 +114,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
@@ -392,16 +391,15 @@ GC::Ref<Document> Document::allocate(NodeClassId class_id, Page& page, GC::Ref<E
     // NB: The GC plugin for Clang wants every cell to come from GC::Heap::allocate(), which a document, whose cell
     //     libweb_rust allocates, cannot. It does not look into templates.
     auto construct_payload = [&]<typename T>() -> T& {
-        return *new (static_cast<void*>(&node)) T(page, relevant_global_event_target, temporary_document_for_fragment_parsing);
+        return *new (static_cast<void*>(&node)) T(page, temporary_document_for_fragment_parsing);
     };
     return construct_payload.operator()<Document>();
 }
 
 // NB: libweb_rust made the prefix of the document, which is connected, and is its own node document.
-Document::Document(Page& page, GC::Ref<EventTarget> relevant_global_event_target, TemporaryDocumentForFragmentParsing temporary_document_for_fragment_parsing)
+Document::Document(Page& page, TemporaryDocumentForFragmentParsing temporary_document_for_fragment_parsing)
     : ParentNode(RustMadePrefix {})
     , m_page(page)
-    , m_relevant_global_event_target(relevant_global_event_target)
     , m_font_computer(*CSS::web_css_font_computer_create(*this, relevant_settings_object()))
     , m_temporary_document_for_fragment_parsing(temporary_document_for_fragment_parsing == TemporaryDocumentForFragmentParsing::Yes)
 {
@@ -470,7 +468,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(m_web_extension_contexts);
     visitor.visit(m_page);
-    visitor.visit(m_relevant_global_event_target);
     visitor.visit(m_inspected_node);
 
     visitor.visit(m_font_computer);
@@ -521,7 +518,7 @@ void Document::update_highlight_states_if_needed(Layout::BegunRead const& read)
 // NB: The document open steps run these steps of LibWeb, see Bindings/Rust/src/dom/document.rs.
 void Document::erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated()
 {
-    if (auto* window = as_if<HTML::Window>(*m_relevant_global_event_target); window && &window->associated_document() == this)
+    if (auto* window = as_if<HTML::Window>(*relevant_global_event_target()); window && &window->associated_document() == this)
         window->erase_all_event_listeners_and_handlers();
 }
 
@@ -823,9 +820,9 @@ HTML::EnvironmentSettingsObject& Document::relevant_settings_object() const
 {
     // OPTIMIZATION: A window keeps its environment settings object, which is the one of its principal realm, so it is
     //               read without a walk from the window to that realm and back.
-    if (auto const* window = as_if<HTML::Window>(*m_relevant_global_event_target))
+    if (auto const* window = as_if<HTML::Window>(*relevant_global_event_target()))
         return window->relevant_settings_object();
-    return HTML::relevant_settings_object_of_global_scope(*m_relevant_global_event_target);
+    return HTML::relevant_settings_object_of_global_scope(*relevant_global_event_target());
 }
 
 bool RustFFI::web_dom_document_is_temporary_for_fragment_parsing(Node* document)

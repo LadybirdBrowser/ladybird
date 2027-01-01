@@ -36,7 +36,8 @@ use super::attr::AttrCore;
 use super::attr::attr_value;
 use super::attributes;
 use super::element_objects::{self, ElementClasses};
-use super::event_target::EventTargetCell;
+use super::entry_node::EntryEventTarget;
+use super::event_target::{EventTargetMember, EventTargetRef};
 use super::node::NodeCell;
 use super::node::compress;
 use super::node_class::NodeClassId;
@@ -1031,14 +1032,10 @@ pub(super) fn create_shadow_root(
 /// The prefix of a new document of the class `class_id` with the URL `url`, which is connected and its own node
 /// document, allocated in the heap of `relevant_global_event_target`, over which C++ then constructs the payload, as
 /// DOM::Document::allocate() does.
-///
-/// # Safety
-///
-/// `relevant_global_event_target` must be a live cell, which the caller holds on the stack.
-unsafe fn create_document(
+fn create_document(
     _main_thread: &mut MainThread<'_>,
     class_id: NodeClassId,
-    relevant_global_event_target: NonNull<c_void>,
+    relevant_global_event_target: EventTargetRef,
     url: Url,
 ) -> NonNull<NodeCell> {
     let objects = node_objects();
@@ -1048,10 +1045,10 @@ unsafe fn create_document(
         vtable: 0,
         null_weak_impl: objects.null_weak_impl,
     };
-    // SAFETY: Guaranteed by the caller; the heap of the target is that of the main thread, whose token the caller holds.
-    let heap = unsafe { cell::heap_of(relevant_global_event_target) };
-    // SAFETY: The allocator is one of documents, whose objects start with a DocumentObject. The target, which the
-    //         caller holds on the stack, outlives a collection the allocation runs, and the closure neither allocates
+    // SAFETY: The target is live, and its heap is that of the main thread, whose token the caller holds.
+    let heap = unsafe { cell::heap_of(NonNull::from(relevant_global_event_target.cell()).cast::<c_void>()) };
+    // SAFETY: The allocator is one of documents, whose objects start with a DocumentObject. The target, which is
+    //         held on the stack, outlives a collection the allocation runs, and the closure neither allocates
     //         nor reads the cell.
     let object = unsafe {
         cell::allocate_with(heap, &objects.document, |cell: NonNull<DocumentObject>| {
@@ -1061,38 +1058,38 @@ unsafe fn create_document(
             let node_prefix = NodePrefix::new(words, class_id, NodeType::DOCUMENT_NODE, node, node);
             node_prefix.core.set_initial_flags(NODE_IS_CONNECTED);
             DocumentObject {
-                document: DocumentPrefix::new(ParentNodePrefix::new(node_prefix), heap, url),
+                document: DocumentPrefix::new(
+                    ParentNodePrefix::new(node_prefix),
+                    heap,
+                    EventTargetMember::new(Some(relevant_global_event_target)),
+                    url,
+                ),
             }
         })
     };
     object.cast()
 }
 
-/// The prefix of a new document of the class `class_id` with the URL `url`, allocated in the heap of
-/// `relevant_global_event_target`, for DOM::Document::allocate(), which then constructs the payload over it.
+/// The prefix of a new document of the class `class_id` with the URL `url`, allocated in the heap of its relevant
+/// global object `relevant_global_event_target`, for DOM::Document::allocate(), which then constructs the payload over
+/// it.
 ///
 /// # Safety
 ///
-/// `relevant_global_event_target` must be a live event target, which the caller holds on the stack, the caller must lend
-/// `url` for the call, and the call must be made on the main thread.
+/// The caller must lend `url` for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_create_document(
     class_id: NodeClassId,
-    relevant_global_event_target: NonNull<EventTargetCell>,
+    relevant_global_event_target: EntryEventTarget<'_>,
     url: &RustUrl,
 ) -> NonNull<NodeCell> {
+    let (mut main_thread, relevant_global_event_target) = relevant_global_event_target.enter();
     // SAFETY: Guaranteed by the caller.
-    unsafe {
-        let mut main_thread = main_thread();
-        let document = create_document(
-            &mut main_thread,
-            class_id,
-            relevant_global_event_target.cast(),
-            url.to_url(),
-        );
-        register_document(NodeRef::from_cell(document.as_ref(), &main_thread));
-        document
-    }
+    let url = unsafe { url.to_url() };
+    let document = create_document(&mut main_thread, class_id, relevant_global_event_target, url);
+    // SAFETY: The document is the live one just made.
+    register_document(NodeRef::from_cell(unsafe { document.as_ref() }, &main_thread));
+    document
 }
 
 // NB: The C++ classes assert that they have the sizes and alignments of these.

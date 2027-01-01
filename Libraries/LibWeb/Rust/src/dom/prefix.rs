@@ -51,10 +51,10 @@ use liburl_rust::Url;
 
 use super::element_core::ElementCore;
 use super::element_core::ElementRareCore;
-use super::event_target::EventTargetCore;
 use super::event_target::EventTargetDataField;
 use super::event_target::WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE;
 use super::event_target::WRAPPABLE_MAIN_WORLD_WRAPPER_IS_PRESERVED;
+use super::event_target::{EventTargetCore, EventTargetMember};
 use super::mutation_observers::RareDataField;
 use super::node_class::NodeClassId;
 use super::node_core::CharacterDataCore;
@@ -658,11 +658,16 @@ impl DocumentPrefix {
     /// The prefix of a new document with the URL `url` allocated in `heap` that starts with `parent_node`, as the
     /// constructor of DOM::Document makes it.
     #[inline(always)]
-    pub(super) fn new(parent_node: ParentNodePrefix, heap: *mut GCHeap, url: Url) -> Self {
+    pub(super) fn new(
+        parent_node: ParentNodePrefix,
+        heap: *mut GCHeap,
+        relevant_global: EventTargetMember,
+        url: Url,
+    ) -> Self {
         Self {
             parent_node,
             tree_versions: TreeVersions::new(),
-            core: DocumentCore::new(heap, url),
+            core: DocumentCore::new(heap, relevant_global, url),
         }
     }
 }

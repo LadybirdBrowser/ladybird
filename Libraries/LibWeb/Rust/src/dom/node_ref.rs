@@ -533,6 +533,14 @@ impl NodeRef {
         unsafe { EventTargetRef::from_member(self.document_core().window().as_event_target_member()) }
     }
 
+    /// The relevant global object of a document, if that is a Window.
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-relevant-global
+    #[inline]
+    pub(crate) fn relevant_window(self) -> Option<EventTargetRef> {
+        // SAFETY: A document keeps its relevant global object alive.
+        unsafe { EventTargetRef::from_member(self.document_core().relevant_global()) }.filter(EventTargetRef::is_window)
+    }
+
     /// The shadow root of an element, which DOM::Element keeps in its core, or none for any other node.
     /// https://dom.spec.whatwg.org/#concept-element-shadow-root
     #[inline(always)]

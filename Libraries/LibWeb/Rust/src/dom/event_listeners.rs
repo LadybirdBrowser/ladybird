@@ -19,7 +19,7 @@
 //! script, also where script removes them from the list.
 
 use crate::animations::ffi::prepare_to_observe_css_animation_events;
-use crate::dom::entry_node::EntryEventTarget;
+use crate::dom::entry_node::{EntryEventTarget, EntryNode};
 use core::cell::Cell;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
@@ -38,7 +38,6 @@ use super::blocking_wheel_handlers;
 use super::cssom_view::document_element;
 use super::dispatch;
 use super::document::request_rendering_update;
-use super::event_target::EVENT_TARGET_IS_WINDOW;
 use super::event_target::EventTargetRef;
 use super::event_target::RawEventTargetRef;
 use super::event_target::RustEventTargetCore;
@@ -54,6 +53,8 @@ use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
 use crate::css::style::reaction_application::{DisplayListInvalidation, set_needs_to_record_display_list};
 use crate::html::body::body_element;
+use crate::html::navigable::LocalNavigableRef;
+use crate::html::navigable_container::node_navigable;
 use crate::html::window::WindowCore;
 use crate::stage::MainThread;
 
@@ -395,7 +396,7 @@ pub(super) fn default_passive_value_of_type(event_type: usize, event_target: Eve
             | fly_string_raw!("wheel")
             | fly_string_raw!("mousewheel")
     ) {
-        if event_target.core().flags() & EVENT_TARGET_IS_WINDOW != 0 {
+        if event_target.is_window() {
             return true;
         }
         if let Some(node) = event_target.as_node() {
@@ -454,7 +455,7 @@ pub(super) fn event_listener_list_changed(
         return;
     }
     let node = target.as_node();
-    let is_window = target.core().flags() & EVENT_TARGET_IS_WINDOW != 0;
+    let is_window = target.is_window();
     let document = if is_window {
         WindowCore::of_event_target(&target).associated_document()
     } else {
@@ -757,6 +758,23 @@ pub(super) fn event_listener_list_has(target: &EventTargetRef, query: EventListe
             }
         }
     })
+}
+
+/// Whether the window of the active document of the navigable of `document`, `document`, its document element or its
+/// body element has a blocking wheel event listener, which covers the whole viewport with a blocking wheel event region.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_has_root_blocking_wheel_event_listener(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
+    let active_document = node_navigable(document).and_then(LocalNavigableRef::active_document);
+    [
+        active_document.and_then(NodeRef::window),
+        Some(document.into()),
+        document_element(document).map(Into::into),
+        body_element(document).map(Into::into),
+    ]
+    .iter()
+    .flatten()
+    .any(|target| event_listener_list_has(target, EventListenerQuery::BlockingWheel, 0))
 }
 
 /// The number of listeners in the event listener list of `target`.

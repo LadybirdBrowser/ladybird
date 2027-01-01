@@ -50,7 +50,6 @@ use crate::animations::compositor_timers::stop_compositor_animation_timers;
 use crate::bindings_hooks::bindings_hooks;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
 use crate::dom::dispatch::fire_an_event;
-use crate::dom::dispatch::relevant_window;
 use crate::dom::dispatch::{fire_an_event_at_the_window, fire_beforeunload_event};
 use crate::dom::document::descendant_navigables;
 use crate::dom::document::did_change_whether_it_delays_its_container;
@@ -262,7 +261,7 @@ pub(crate) fn run_the_printing_steps(main_thread: &mut MainThread<'_>, document:
 }
 
 fn fire_a_print_event(main_thread: &mut MainThread<'_>, document: NodeRef, event_type: usize) {
-    if let Some(window) = relevant_window(main_thread, document.into()) {
+    if let Some(window) = document.relevant_window() {
         fire_an_event(main_thread, window, event_type, 0);
     }
 
@@ -270,7 +269,7 @@ fn fire_a_print_event(main_thread: &mut MainThread<'_>, document: NodeRef, event
     for child_navigable in document_tree_child_navigables(document) {
         let child_navigable = rooted_navigable(&child_navigable).as_local();
         if let Some(child_document) = child_navigable.and_then(LocalNavigableRef::active_document)
-            && let Some(window) = relevant_window(main_thread, child_document.into())
+            && let Some(window) = child_document.relevant_window()
         {
             fire_an_event(main_thread, window, event_type, 0);
         }
@@ -433,7 +432,9 @@ fn unload(
 
     // 2. Fire a page transition event named pagehide at oldDocument's relevant global object with oldDocument's
     //    salvageable state.
-    let window = relevant_window(main_thread, old_document.into()).expect("a document that is unloaded has a Window");
+    let window = old_document
+        .relevant_window()
+        .expect("a document that is unloaded has a Window");
     fire_a_page_transition_event(
         main_thread,
         window,

@@ -1134,6 +1134,10 @@ pub struct DocumentCore {
     /// The Picture-in-Picture element of the document, which C++ sets.
     /// https://w3c.github.io/picture-in-picture/#picture-in-picture-element
     picture_in_picture_element: ElementMember,
+    /// The relevant global object of the document, which never changes: its own Window, that of the document whose
+    /// script made it, or the global object of a worker.
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-relevant-global
+    relevant_global: EventTargetMember,
     /// See document_load_event_delayer.rs.
     number_of_things_delaying_the_load_event: Cell<u32>,
     number_of_pending_style_sheet_requests: Cell<u32>,
@@ -1294,7 +1298,7 @@ impl DocumentCore {
     /// NodeIterators or elements with IDs, and whose tree versions rust_dom_start_tree_versions_of_document() starts, as
     /// the constructor of DOM::Document makes it.
     #[inline(always)]
-    pub(super) fn new(heap: *mut GCHeap, url: Url) -> Self {
+    pub(super) fn new(heap: *mut GCHeap, relevant_global: EventTargetMember, url: Url) -> Self {
         Self {
             flags: Cell::new(0),
             extra_flags: Cell::new(
@@ -1378,6 +1382,7 @@ impl DocumentCore {
             style_scope: StyleScopeField::new(),
             style: DocumentStyleField::null(),
             picture_in_picture_element: ElementMember::new(None),
+            relevant_global,
             number_of_things_delaying_the_load_event: Cell::new(0),
             number_of_pending_style_sheet_requests: Cell::new(0),
             render_blocking_elements: NodeListField::new(),
@@ -2411,6 +2416,11 @@ impl DocumentCore {
         self.window.0.set(Some(window));
     }
 
+    #[inline(always)]
+    pub(super) fn relevant_global(&self) -> &EventTargetMember {
+        &self.relevant_global
+    }
+
     /// The document's Window, or none.
     #[inline(always)]
     pub fn window(&self) -> &WindowMember {
@@ -3073,7 +3083,7 @@ impl DocumentFragmentCore {
 impl DocumentCore {
     pub(crate) fn for_test() -> Self {
         let url = basic_parse("about:blank", BasicParseOptions::new()).expect("about:blank parses");
-        Self::new(core::ptr::null_mut(), url)
+        Self::new(core::ptr::null_mut(), EventTargetMember::null(), url)
     }
 
     pub(crate) fn set_flags_for_test(&self, flags: u8) {

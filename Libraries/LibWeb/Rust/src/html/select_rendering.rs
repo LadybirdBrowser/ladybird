@@ -818,7 +818,7 @@ pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> 
 
     // 2. If this's relevant settings object's origin is not same origin with this's relevant settings object's
     //    top-level origin, and this is a select element, then throw a "SecurityError" DOMException.
-    if !window_hooks::is_same_origin_with_top_level_origin(main_thread, select) {
+    if !window_hooks::is_same_origin_with_top_level_origin(select) {
         return Err(ShowPickerException {
             name: "SecurityError",
             message: "Cross origin pickers are not allowed",

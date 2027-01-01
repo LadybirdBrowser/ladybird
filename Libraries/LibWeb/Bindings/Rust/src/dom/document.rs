@@ -155,7 +155,6 @@ unsafe extern "C" {
     fn web_bindings_document_page(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_set_print_when_loaded(document: *mut c_void);
     fn web_html_document_allow_focus(document: *mut c_void) -> bool;
-    fn web_bindings_document_window(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_is_allowed_to_use_feature(document: *mut c_void, feature: u8) -> bool;
     fn web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable_with_user_attention(
         document: *mut c_void,
@@ -276,10 +275,10 @@ impl CppDocument {
 
     /// The Window of the document, if it has one.
     pub(crate) fn window(&self) -> Option<CppWindow> {
-        // SAFETY: The document is live, and LibWeb returns its live Window, or null.
-        let window = unsafe { web_bindings_document_window(self.0.as_ptr()) };
+        // SAFETY: A Document is only used on the main thread.
+        let window = dom_bindings::document_window(unsafe { OnMainThreadByContract::new() }, self.cell());
         // SAFETY: The window is live.
-        NonNull::new(window).map(|window| unsafe { CppWindow::from_raw(window.as_ptr()) })
+        window.map(|window| unsafe { CppWindow::from_raw(window.as_ptr().cast()) })
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active

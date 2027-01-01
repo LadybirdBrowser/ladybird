@@ -320,7 +320,7 @@ pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, input: NodeRef) -> R
     //       also shows their pickers, and has never been guarded by an origin check.
     if type_state != INPUT_TYPE_STATE_FILE_UPLOAD
         && type_state != INPUT_TYPE_STATE_COLOR
-        && !window_hooks::is_same_origin_with_top_level_origin(main_thread, input)
+        && !window_hooks::is_same_origin_with_top_level_origin(input)
     {
         return Err(ShowPickerException {
             name: "SecurityError",
