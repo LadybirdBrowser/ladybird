@@ -3,5 +3,4 @@ classic: Error
 
 module: Error
     at blob:<origin>/[flaky-uuid-replaced]:3:36
-    at <unknown>
 
