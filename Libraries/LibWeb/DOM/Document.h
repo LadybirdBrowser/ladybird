@@ -584,8 +584,6 @@ public:
     bool has_resize_observers() const;
     bool has_intersection_observers() const;
 
-    void run_the_update_intersection_observations_steps(HighResolutionTime::DOMHighResTimeStamp time, u64 rendering_update_serial);
-
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#unload-counter
     u32 unload_counter() const { return m_document_core.unload_counter; }
 
@@ -674,7 +672,6 @@ public:
     RustFFI::StepsToFireBeforeunloadResult steps_to_fire_beforeunload(bool unload_prompt_shown, HTML::CrossProcessId check_id);
 
     bool has_active_view_transition() const;
-    void perform_pending_transition_operations();
     void update_view_transition_pseudo_element_styles();
     bool rendering_suppression_for_view_transitions() const { return m_rendering_suppression_for_view_transitions; }
     void set_rendering_suppression_for_view_transitions(bool);

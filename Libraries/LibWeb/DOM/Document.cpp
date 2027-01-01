@@ -166,11 +166,9 @@ bool web_rust_document_intersection_observers_has_observers(GC::ForeignCell*);
 bool web_rust_document_intersection_observers_has_observation_targets(GC::ForeignCell*);
 bool web_rust_document_intersection_observers_any_target(void* observers, void const* context, bool (*matches)(void const*, void*));
 bool web_rust_document_intersection_observers_any_root(void* observers, void const* context, bool (*matches)(void const*, void*));
-bool web_rust_document_intersection_observers_run_update_steps(void* document, GC::ForeignCell*, double time, u64 rendering_update_serial, i64 visual_animation_sample_time_ns);
 
 // Defined in Bindings/Rust/src/view_transition/document_view_transitions.rs.
 bool web_rust_document_has_active_view_transition(Document const&);
-void web_rust_document_perform_pending_transition_operations(Document const&);
 void web_rust_document_update_view_transition_pseudo_element_styles(Document const&);
 }
 
@@ -1695,7 +1693,7 @@ bool Document::has_intersection_observation_targets() const
 
 bool Document::observes_intersections_within(Node const& node) const
 {
-    if (!m_document_core.intersection_observers)
+    if (!has_intersection_observers())
         return false;
     // NB: Script may remove many nodes in a row, so this looks for targets and roots in what it removes, not through all
     //     of them.
@@ -1729,25 +1727,6 @@ bool Document::has_intersection_observers() const
 bool Document::has_resize_observers() const
 {
     return m_document_core.resize_observers && !web_rust_document_resize_observers_is_empty(m_document_core.resize_observers.ptr());
-}
-
-// https://www.w3.org/TR/intersection-observer/#run-the-update-intersection-observations-steps
-void Document::run_the_update_intersection_observations_steps(HighResolutionTime::DOMHighResTimeStamp time, u64 rendering_update_serial)
-{
-    // AD-HOC: With no observer there is nothing to observe, and nothing to prepare the paint state for: the rendering
-    //         update prepares it when it paints.
-    if (!m_document_core.intersection_observers)
-        return;
-
-    // Every document the observers read is mapped with the compositor's animations sampled at one time, as the screen
-    // shows them then.
-    auto const visual_animation_sample_time = MonotonicTime::now();
-
-    // NB: The steps run in Bindings/Rust/src/intersection_observer, which reads the geometry of the observers through
-    //     IntersectionObserver/IntersectionObserver.cpp. A document whose intersection observers are all gone lets go
-    //     of their cell, so that its rendering updates make no call into Rust until another observer is registered.
-    if (!web_rust_document_intersection_observers_run_update_steps(static_cast<GC::Cell*>(this), m_document_core.intersection_observers.ptr(), time, rendering_update_serial, visual_animation_sample_time.nanoseconds()))
-        m_document_core.intersection_observers = nullptr;
 }
 
 bool Document::has_boxes_with_auto_content_visibility() const
@@ -2122,12 +2101,6 @@ RustFFI::StepsToFireBeforeunloadResult Document::steps_to_fire_beforeunload(bool
 bool Document::has_active_view_transition() const
 {
     return m_document_core.view_transitions && web_rust_document_has_active_view_transition(*this);
-}
-
-void Document::perform_pending_transition_operations()
-{
-    if (m_document_core.view_transitions)
-        web_rust_document_perform_pending_transition_operations(*this);
 }
 
 void Document::update_view_transition_pseudo_element_styles()

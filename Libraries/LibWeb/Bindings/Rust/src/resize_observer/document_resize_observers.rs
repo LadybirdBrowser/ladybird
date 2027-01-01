@@ -13,8 +13,8 @@ use crate::bindings::world::on_main_thread;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use libweb_rust::dom::bindings::OnMainThread;
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_core::DocumentCell;
-use libweb_rust::html::rendering_update::ResizeObserverHooks;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcWeak, MarkedVec, Trace, Vm};
 
@@ -257,20 +257,23 @@ pub extern "C" fn web_rust_document_resize_observers_is_empty(observers: *mut c_
         .any(|observer| observer.get().is_some())
 }
 
-pub(crate) const HOOKS: ResizeObserverHooks = ResizeObserverHooks {
-    gather_active_observations_at_depth: |document, depth, rendering_update_serial| {
-        let vm = Vm::of_this_thread();
-        if let Some(observers) = resize_observers_of(&document_of(vm, document)) {
-            observers.gather_active_observations_at_depth(on_main_thread(vm), depth, rendering_update_serial);
-        }
-    },
-    broadcast_active_observations: |document| {
-        let vm = Vm::of_this_thread();
-        resize_observers_of(&document_of(vm, document))
-            .filter(|observers| observers.has_active_observations())
-            .map(|observers| observers.broadcast_active_resize_observations(vm))
-    },
-};
+/// Gather active resize observations at the depth for the document.
+/// https://drafts.csswg.org/resize-observer-1/#gather-active-observations-h
+pub(crate) fn gather_active_observations_at_depth(document: &NodeCell, depth: usize, rendering_update_serial: u64) {
+    let vm = Vm::of_this_thread();
+    if let Some(observers) = resize_observers_of(&document_of(vm, document)) {
+        observers.gather_active_observations_at_depth(on_main_thread(vm), depth, rendering_update_serial);
+    }
+}
+
+/// Broadcast active resize observations given the document, if it has any.
+/// https://drafts.csswg.org/resize-observer-1/#broadcast-active-resize-observations
+pub(crate) fn broadcast_active_observations(document: &NodeCell) -> Option<usize> {
+    let vm = Vm::of_this_thread();
+    resize_observers_of(&document_of(vm, document))
+        .filter(|observers| observers.has_active_observations())
+        .map(|observers| observers.broadcast_active_resize_observations(vm))
+}
 
 pub(crate) fn document_was_destroyed(vm: &Vm, document: &CppDocument) {
     let Some(resize_observers) = resize_observers_of(document) else {

@@ -3353,23 +3353,6 @@ pub unsafe extern "C" fn rust_html_focus_fixup_rule_may_apply(focused_area: Opti
     focus_fixup_rule_may_apply(focused_area)
 }
 
-/// Whether the focus fixup rule applies to `document`: whether its focused area is not a focusable area.
-/// https://html.spec.whatwg.org/multipage/interaction.html#focus-fixup-rule
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_focus_fixup_rule_applies(document: EntryNode<'_>) -> bool {
-    let (mut main_thread, document) = document.enter();
-    focus_fixup_rule_applies(&mut main_thread, document)
-}
-
-/// Runs the focusing steps for the viewport of `document`, which the focus fixup rule applies to, and sets the focus
-/// changed during ongoing navigation flag of its navigation API to false.
-/// https://html.spec.whatwg.org/multipage/interaction.html#focus-fixup-rule
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_run_focus_fixup_rule(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    run_focus_fixup_rule(&mut main_thread, document);
-}
-
 /// Publishes whether the rows built for `node`, a node of the user agent shadow tree of a text control, sit in the
 /// focused text control, which is what a caret is painted inside. The overflow pass reserves a pixel for the caret, so
 /// it reads the published answer rather than asking the document who has focus.

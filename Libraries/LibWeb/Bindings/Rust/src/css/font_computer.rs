@@ -359,7 +359,12 @@ impl FontComputer {
             .forget_font_feature_values_of(on_main_thread(vm), document, families);
     }
 
-    fn should_defer_initial_paint(&self) -> bool {
+    /// https://drafts.csswg.org/css-font-loading/#fontfaceset-pending-on-the-environment
+    pub(crate) fn set_fonts_are_pending_on_the_environment(&self, vm: &Vm, is_pending: bool) {
+        self.fonts.set_is_pending_on_the_environment(vm, is_pending);
+    }
+
+    pub(crate) fn should_defer_initial_paint(&self) -> bool {
         if self.has_completed_initial_paint.get() {
             return false;
         }
@@ -540,16 +545,6 @@ pub extern "C" fn web_css_font_computer_should_defer_initial_paint(font_computer
 #[unsafe(no_mangle)]
 pub extern "C" fn web_css_font_computer_font_face_count(font_computer: &EmbedderCell<FontComputer>) -> usize {
     font_computer.fonts.size()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_font_computer_set_fonts_are_pending_on_the_environment(
-    font_computer: &EmbedderCell<FontComputer>,
-    is_pending: bool,
-) {
-    // SAFETY: The cell is live.
-    let vm = unsafe { vm_of_cell(core::ptr::from_ref(font_computer).cast()) };
-    font_computer.fonts.set_is_pending_on_the_environment(vm, is_pending);
 }
 
 #[unsafe(no_mangle)]

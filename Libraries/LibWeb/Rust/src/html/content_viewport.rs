@@ -224,16 +224,14 @@ pub extern "C" fn rust_html_update_paint_facts_of_navigable_containers(document:
 /// Reports what the UI process has to know of the viewport of each content navigable in `document`: it routes input
 /// over a navigable that another process hosts by the rect of its viewport in that of the local root, and tells that
 /// navigable the part of it that the top-level viewport shows.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_report_content_navigable_viewports(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
+pub(crate) fn report_content_navigable_viewports(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // NB: A hit test records the display list of its own document only, so another document under the same local root
     //     may still be waiting for layout. Its containers report on the next rendering update, which lays out every
     //     document before it records.
     if !layout_is_up_to_date(document) {
         return;
     }
-    for_each_navigable_container_in(&mut main_thread, document, report_content_navigable_viewport);
+    for_each_navigable_container_in(main_thread, document, report_content_navigable_viewport);
 }
 
 /// Whether the used color scheme of `container` is dark, as its document last laid it out, or none where it has no box.

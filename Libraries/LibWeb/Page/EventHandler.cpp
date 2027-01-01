@@ -239,6 +239,12 @@ void EventHandler::update_hover_after_rendering_update()
         note_hover_may_be_stale();
 }
 
+void DOM::RustFFI::web_page_update_hover_after_rendering_update(DOM::Node* node)
+{
+    if (auto navigable = as<DOM::Document>(*node).navigable())
+        navigable->event_handler().update_hover_after_rendering_update();
+}
+
 void EventHandler::note_frame_landed(FramePlacement frame_placement)
 {
     if (frame_placement == FramePlacement::Changed)
