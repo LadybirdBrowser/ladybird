@@ -24,10 +24,10 @@ use crate::dom::cssom_view::forced_read;
 use crate::dom::document::{
     UpdateLayoutReason, current_high_resolution_time, relative_high_resolution_time, update_layout,
 };
-use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::main_thread_task_generation;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
+use crate::stage::MainThread;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
@@ -337,10 +337,8 @@ impl DocumentAnimations {
 /// Updates the timelines of `document` that the style and the layout that just ran left stale, and then style and
 /// layout again if that moved any.
 /// https://drafts.csswg.org/scroll-animations-1/#stale-timelines
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_update_stale_timelines(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    with_temporary_execution_context(&mut main_thread, document, |main_thread| {
+pub(crate) fn update_stale_timelines(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    with_temporary_execution_context(main_thread, document, |main_thread| {
         // NB: The animations stay alive through what can run script.
         let updated = AnimationRoots::scope(|roots| {
             // NB: The animations that name their timeline find the timelines that style update and layout declared. An

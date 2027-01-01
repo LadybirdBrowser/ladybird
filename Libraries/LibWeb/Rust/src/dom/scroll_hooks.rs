@@ -40,6 +40,9 @@ pub struct ScrollHooks {
     pub jump_to_scroll_offset: fn(document: &NodeCell, FfiAsyncScrollNodeStableId, CssPixelPoint),
     /// Re-snaps the scroll containers of the document, the active document of its navigable, that wait for it.
     pub re_snap_scroll_containers: fn(document: &NodeCell),
+    /// Has the user's scroll gestures that ended while the layout of the document was out of date snap, now that it is
+    /// up to date.
+    pub snap_user_scroll_gestures_that_awaited_layout: fn(document: &NodeCell),
     /// Whether the box of the scroll node can leave the offset this thread has for it without another scroll being asked
     /// for. Runs no layout and no script.
     pub box_may_leave_its_offset: fn(document: &NodeCell, FfiAsyncScrollNodeStableId) -> bool,

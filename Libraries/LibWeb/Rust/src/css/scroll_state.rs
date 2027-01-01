@@ -7,7 +7,6 @@
 //! The scroll state of a document: its pending scroll events, the snap areas its scroll containers are snapped to, and
 //! its scroll-state() query containers with the state their queries read.
 
-use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, OnceCell, UnsafeCell};
 use std::collections::HashMap;
 
@@ -393,19 +392,6 @@ pub(crate) fn did_scroll_relatively(
     }
 }
 
-/// # Safety
-///
-/// The document must be live, `read` a read of it, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_css_snapshot_post_layout_state(
-    document: EntryNode<'_>,
-    read: &BegunRead,
-    new_containers_only: bool,
-) -> bool {
-    let (mut main_thread, document) = document.enter();
-    snapshot_post_layout_state(&mut main_thread, document, read, new_containers_only)
-}
-
 // https://github.com/whatwg/html/pull/11613
 /// Snapshots the scroll state of the containers, or only of those not snapshotted yet, invalidating the styles that
 /// queried a state that changed. Returns whether any did.
@@ -421,7 +407,7 @@ pub(crate) fn snapshot_post_layout_state(
     };
     // NB: Each container is looked up by its key again after the steps that read the layout, and no borrow of the
     //     containers is held across a call out of this module.
-    // SAFETY: As above.
+    // SAFETY: Nothing borrows the containers across a call out of this module.
     let containers = || unsafe { &mut *state.containers.get() };
     if containers().is_empty()
         || (new_containers_only && containers().values().all(|container| container.has_been_snapshotted))

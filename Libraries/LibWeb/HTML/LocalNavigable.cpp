@@ -2887,22 +2887,6 @@ Gfx::IntSize LocalNavigable::viewport_size_in_device_pixels() const
     };
 }
 
-// A background document can be captured before its first rendering update. As in the rendering update, laying out
-// the contents of a newly visible box can give another box inside it its first chance to show its contents.
-static void determine_content_visibility_for_screenshot(DOM::Document& document)
-{
-    if (!document.has_boxes_with_auto_content_visibility())
-        return;
-
-    bool lays_out_shown_contents = true;
-    bool needs_another_pass;
-    do {
-        Layout::ForcedReadScope read { document };
-        needs_another_pass = DOM::RustFFI::rust_dom_determine_content_visibility(&document, read, &lays_out_shown_contents, MonotonicTime::now().nanoseconds());
-        document.update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
-    } while (needs_another_pass);
-}
-
 bool LocalNavigable::paint_next_frame_if_needed(DOM::UpdateLayoutReason layout_reason, LayOutFirst lay_out_first)
 {
     // The selection and find-in-page match states the document holds stale decide what this paint has to redo.
@@ -2922,7 +2906,7 @@ bool LocalNavigable::paint_next_frame_if_needed(DOM::UpdateLayoutReason layout_r
         if (lay_out_first == LayOutFirst::Yes)
             document->update_layout(layout_reason);
         if (layout_reason == DOM::UpdateLayoutReason::ProcessScreenshot)
-            determine_content_visibility_for_screenshot(*document);
+            DOM::RustFFI::rust_dom_determine_content_visibility_for_screenshot(document.ptr());
         if (CSS::web_css_font_computer_should_defer_initial_paint(document->font_computer()))
             return false;
     }
@@ -2988,7 +2972,7 @@ void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame)
     //     the screenshot was asked for with, so it's laid out again before it's painted.
     if (auto document = active_document()) {
         document->update_layout(DOM::UpdateLayoutReason::ProcessScreenshot);
-        determine_content_visibility_for_screenshot(*document);
+        DOM::RustFFI::rust_dom_determine_content_visibility_for_screenshot(document.ptr());
         // NB: A rendering update during the wait has what is outside the viewport skip its contents again, which a
         //     screenshot of more than the viewport shows.
         auto viewport_rect = frame.coordinate_space == ScreenshotCoordinateSpace::Document

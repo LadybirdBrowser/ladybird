@@ -619,10 +619,6 @@ public:
     u64 wheel_event_listener_state_generation() const { return m_wheel_event_listener_state_generation; }
     void set_wheel_event_listener_state_generation(u64 generation) { m_wheel_event_listener_state_generation = generation; }
 
-    void gather_active_resize_observations_at_depth(size_t depth, u64 rendering_update_serial);
-    [[nodiscard]] size_t broadcast_active_resize_observations();
-    [[nodiscard]] bool has_active_resize_observations();
-    [[nodiscard]] bool has_skipped_resize_observations();
 
     // Moves on whenever a style sheet may have come or gone for the document or one of its shadow roots, as with a
     // scope's rule cache or the document's shadow roots.
