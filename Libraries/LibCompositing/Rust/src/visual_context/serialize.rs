@@ -407,6 +407,7 @@ mod tests {
                 negate: true,
                 compensate_horizontal_scroll: false,
                 compensate_vertical_scroll: true,
+                remembered_offset: FloatPoint { x: 0.0, y: 12.5 },
             }),
             scroll_node,
         );

@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Initial scroll position (0, 0)
+Pass	Scroll down to (0, 100) shrinks top and grows bottom once stopped
+Pass	Scroll up to (0, 50) grows top back and shrinks bottom once stopped
+Pass	Scroll back to (0, 0) restores initial sizes once stopped

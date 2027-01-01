@@ -321,7 +321,13 @@ impl WorkPlan {
         loop {
             let mut added_any = false;
             for &(positioned, anchor) in &anchored_boxes {
-                if self.work.contains_key(&positioned) || !layout_arena.paintable_row_is_populated(positioned) {
+                let inputs_changed = VisualContextBoxDirtyKind::DefaultScrollShiftInputsChanged;
+                if self
+                    .work
+                    .get(&positioned)
+                    .is_some_and(|bits| bits.contains(inputs_changed))
+                    || !layout_arena.paintable_row_is_populated(positioned)
+                {
                     continue;
                 }
                 if !self.box_or_paint_ancestor_is_dirty(layout_arena, anchor)
@@ -329,10 +335,7 @@ impl WorkPlan {
                 {
                     continue;
                 }
-                self.work
-                    .entry(positioned)
-                    .or_default()
-                    .insert(VisualContextBoxDirtyKind::DefaultScrollShiftInputsChanged);
+                self.work.entry(positioned).or_default().insert(inputs_changed);
                 self.insert_ancestors_of_work(layout_arena, positioned);
                 added_any = true;
             }

@@ -83,9 +83,11 @@ pub struct DocumentHost {
     compositor_animations: RefCell<Vec<VisualAnimation>>,
     /// Whether the visual context tree currently holds any published compositor animations.
     has_published_compositor_animations: Cell<bool>,
-    /// Whether the host scrolled a box since the last layout update, in a document that may have boxes laid out with
-    /// position options.
+    /// Whether the host scrolled a box since the last layout update, in a document that may have boxes laid out by where
+    /// their anchors are scrolled to.
     scrolled_since_layout_update: Cell<bool>,
+    /// The device pixels per CSS pixel the render state was told last.
+    published_device_pixels_per_css_pixel: Cell<f64>,
     /// Where the document's boxes are scrolled to, as the host refreshed it last: what its queries map through, and its
     /// frames take to the compositor. It is handed out by reference count, as the rows are.
     scroll_state: RefCell<Rc<ScrollStateSnapshot>>,
@@ -250,6 +252,7 @@ impl DocumentHost {
             compositor_animations: RefCell::default(),
             has_published_compositor_animations: Cell::new(false),
             scrolled_since_layout_update: Cell::new(false),
+            published_device_pixels_per_css_pixel: Cell::new(1.0),
             scroll_state: RefCell::default(),
             viewport_mapping_trees: RefCell::default(),
             vector_image: RefCell::default(),
@@ -1860,11 +1863,15 @@ impl DocumentHost {
     pub(crate) fn note_scrolled_since_layout_update(&self) {
         if self
             .known_arena_facts()
-            .is_some_and(|facts| !facts.may_have_position_options)
+            .is_some_and(|facts| !facts.may_lay_out_boxes_by_scrolled_anchors)
         {
             return;
         }
         self.scrolled_since_layout_update.set(true);
+    }
+
+    pub(crate) fn replace_published_device_pixels_per_css_pixel(&self, scale: f64) -> f64 {
+        self.published_device_pixels_per_css_pixel.replace(scale)
     }
 
     pub(crate) fn take_scrolled_since_layout_update(&self) -> bool {

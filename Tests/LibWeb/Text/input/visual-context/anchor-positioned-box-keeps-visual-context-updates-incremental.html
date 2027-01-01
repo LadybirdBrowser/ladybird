@@ -55,7 +55,10 @@
                     equal(target.getBoundingClientRect().top, -10, "anchored box top");
                     equal(target.getBoundingClientRect().left, -50, "anchored box left");
                 },
-                expect: ``,
+                expect: `
+                    update DIRTY-PATH
+                      div#target anchor shift UPDATED
+                `,
             },
             {
                 name: "anchor resized",

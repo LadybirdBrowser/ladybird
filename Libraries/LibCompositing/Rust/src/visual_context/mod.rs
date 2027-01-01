@@ -258,12 +258,14 @@ impl StickyData {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, PartialEq, Encode, Decode)]
 pub struct AnchorScrollShift {
     pub scroll_node_index: SpatialNodeIndex,
     pub negate: bool,
     pub compensate_horizontal_scroll: bool,
     pub compensate_vertical_scroll: bool,
+    /// What the layout of the box took in of the scroll already, which the shift moves the box back by.
+    pub remembered_offset: FloatPoint,
 }
 
 impl AnchorScrollShift {
@@ -275,13 +277,10 @@ impl AnchorScrollShift {
         if !self.compensate_vertical_scroll {
             offset.y = 0.0;
         }
-        if self.negate {
-            FloatPoint {
-                x: -offset.x,
-                y: -offset.y,
-            }
-        } else {
-            offset
+        let sign = if self.negate { -1.0 } else { 1.0 };
+        FloatPoint {
+            x: sign * offset.x + self.remembered_offset.x,
+            y: sign * offset.y + self.remembered_offset.y,
         }
     }
 }
@@ -1726,6 +1725,7 @@ pub(crate) mod test_nodes {
             negate: false,
             compensate_horizontal_scroll: true,
             compensate_vertical_scroll: true,
+            remembered_offset: FloatPoint::default(),
         })
     }
 

@@ -277,6 +277,11 @@ impl VisualContextTreeDump for VisualContextTree {
                     },
                     if shift.compensate_vertical_scroll { "" } else { ", no-y" }
                 );
+                let remembered = shift.remembered_offset;
+                if remembered != FloatPoint::default() {
+                    text.pop();
+                    let _ = write!(text, ", remembered=[{},{}])", remembered.x, remembered.y);
+                }
             }
             SpatialData::Dead => text.push_str("tombstone"),
         }
@@ -692,6 +697,7 @@ mod node_dump_tests {
                 negate: true,
                 compensate_horizontal_scroll: false,
                 compensate_vertical_scroll: true,
+                remembered_offset: FloatPoint::default(),
             }),
             VISUAL_VIEWPORT_NODE_INDEX,
         );

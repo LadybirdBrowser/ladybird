@@ -43,8 +43,8 @@ pub(crate) enum LayoutChange {
     RelayoutUsersOfFontLists {
         font_lists: Box<[u64]>,
     },
-    /// See [`LayoutNodeArena::mark_boxes_with_position_options_for_layout`].
-    RelayoutBoxesWithPositionOptions,
+    /// See [`LayoutNodeArena::mark_boxes_laid_out_by_scrolled_anchors_for_layout`].
+    RelayoutBoxesLaidOutByScrolledAnchors,
     /// Whether the default anchor box of each positioned box is clipped by intervening boxes.
     SetDefaultAnchorsClipped(Box<[(NodeSlotId, bool)]>),
     /// The box takes `marks`.
@@ -221,7 +221,7 @@ impl LayoutChange {
             | Self::RelayoutElementAfterStyleChange { .. }
             | Self::SetNeedsFullLayoutTreeUpdate
             | Self::RelayoutUsersOfFontLists { .. }
-            | Self::RelayoutBoxesWithPositionOptions
+            | Self::RelayoutBoxesLaidOutByScrolledAnchors
             | Self::SetDefaultAnchorsClipped(_)
             | Self::MarkBox { .. }
             | Self::ApplyLayoutTreeUpdateMark { .. }
@@ -300,7 +300,7 @@ impl LayoutChange {
             Self::ForceParallelLayout => arena.force_parallel_layout(),
             Self::VerifyReusedLayouts => arena.verify_reused_layouts(),
             Self::RelayoutUsersOfFontLists { font_lists } => arena.relayout_users_of_font_lists(&font_lists),
-            Self::RelayoutBoxesWithPositionOptions => arena.mark_boxes_with_position_options_for_layout(),
+            Self::RelayoutBoxesLaidOutByScrolledAnchors => arena.mark_boxes_laid_out_by_scrolled_anchors_for_layout(),
             Self::SetDefaultAnchorsClipped(boxes) => {
                 for (positioned, is_clipped) in boxes {
                     arena.set_default_anchor_is_clipped(positioned, is_clipped);
@@ -588,18 +588,18 @@ pub(crate) fn render_state_record_partial_relayout_escape(host: &DocumentHost) {
     queue(host, LayoutChange::RecordPartialRelayoutEscape);
 }
 
-/// Marks the boxes laid out with position options for relayout where the host scrolled a box since the last layout
-/// update. A scroll leaves layout up to date until then, or until a geometry read, as hit testing and painting clamp
-/// scroll offsets after the layout they read.
-pub(crate) fn relayout_position_options_after_scroll(host: &DocumentHost) {
+/// Marks the boxes laid out by where their anchors are scrolled to for relayout where the host scrolled a box since the
+/// last layout update. A scroll leaves layout up to date until then, or until a geometry read, as hit testing and
+/// painting clamp scroll offsets after the layout they read.
+pub(crate) fn relayout_anchored_boxes_after_scroll(host: &DocumentHost) {
     if !host.take_scrolled_since_layout_update()
         || host
             .known_arena_facts()
-            .is_some_and(|facts| !facts.may_have_position_options)
+            .is_some_and(|facts| !facts.may_lay_out_boxes_by_scrolled_anchors)
     {
         return;
     }
-    queue(host, LayoutChange::RelayoutBoxesWithPositionOptions);
+    queue(host, LayoutChange::RelayoutBoxesLaidOutByScrolledAnchors);
 }
 
 #[unsafe(no_mangle)]

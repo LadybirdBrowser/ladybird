@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use super::compositor_scroll_table::css_point_to_device_point;
 use super::reconcile::BoxNodeWriter;
 use super::scroll_state::NO_SCROLL_STATE_SLOT;
 use super::*;
@@ -12,6 +13,7 @@ use crate::painting::paintable_data::*;
 use crate::painting::paintable_geometry;
 use crate::painting::paintable_rows::{PaintableRowsRead, PaintableRowsWrite};
 use crate::painting::space::{Space, SpaceOrigins, SpacesOfBox};
+use libgfx_rust::FloatPoint;
 
 pub(crate) struct BoxBuildEnvironment<'a, Arena> {
     pub layout_arena: &'a Arena,
@@ -149,6 +151,7 @@ fn nodes_moved_by_scrolling_up_to_viewport(
                     negate: false,
                     compensate_horizontal_scroll: true,
                     compensate_vertical_scroll: true,
+                    remembered_offset: FloatPoint::default(),
                 },
             ));
         }
@@ -193,11 +196,23 @@ fn append_anchor_scroll_shift_nodes<Arena: PaintableRowsRead, Sink: VisualContex
         .iter()
         .map(|&(node, _)| node)
         .find(|&node| moved_with_anchor.iter().any(|&(other, _)| other == node));
+    // NB: The box was laid out with its default anchor at the remembered scroll offset, which the first node undoes.
+    let masked = |offset: FloatPoint| FloatPoint {
+        x: if compensate_horizontal_scroll { offset.x } else { 0.0 },
+        y: if compensate_vertical_scroll { offset.y } else { 0.0 },
+    };
+    let mut remembered_offset = masked(css_point_to_device_point(
+        env.layout_arena.remembered_scroll_offset(layout_node),
+        env.pixel_ratio,
+    ));
     for (moved_with, negate) in [(moved_with_anchor, false), (moved_with_box, true)] {
         for (_, shift) in moved_with
             .into_iter()
             .take_while(|&(node, _)| Some(node) != shared_node)
         {
+            let remembered_offset_of_shift = masked(shift.remembered_offset);
+            let sign = if negate { -1.0 } else { 1.0 };
+            let remembered_offset = core::mem::take(&mut remembered_offset);
             own_state = sink.append_spatial_node_under(
                 own_state,
                 SpatialData::AnchorScrollShift(AnchorScrollShift {
@@ -205,6 +220,10 @@ fn append_anchor_scroll_shift_nodes<Arena: PaintableRowsRead, Sink: VisualContex
                     negate: shift.negate != negate,
                     compensate_horizontal_scroll: shift.compensate_horizontal_scroll && compensate_horizontal_scroll,
                     compensate_vertical_scroll: shift.compensate_vertical_scroll && compensate_vertical_scroll,
+                    remembered_offset: FloatPoint {
+                        x: remembered_offset.x + sign * remembered_offset_of_shift.x,
+                        y: remembered_offset.y + sign * remembered_offset_of_shift.y,
+                    },
                 }),
             );
         }

@@ -44,6 +44,7 @@ use crate::css::style::style_update::update_style;
 use crate::css::style::transaction;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::StyleValueData;
+use crate::dom::cssom_view::page_scales;
 use crate::dom::cssom_view::report_clamped_scroll_offset;
 use crate::dom::cssom_view::viewport_scroll_offset;
 use crate::dom::document_highlights::update_highlights_after_layout_commit;
@@ -57,9 +58,9 @@ use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::top_layer::{has_pending_top_layer_changes, process_pending_top_layer_changes};
 use crate::html::html_image_element::images_did_set_viewport_rect;
 use crate::html::navigable_container::{is_top_level_document, node_navigable};
-use crate::layout::layout_changes::relayout_position_options_after_scroll;
+use crate::layout::layout_changes::relayout_anchored_boxes_after_scroll;
 use crate::painting::host::FfiNodeIdentity;
-use crate::painting::paint_changes::set_viewport_scroll_offset;
+use crate::painting::paint_changes::{publish_device_pixels_per_css_pixel, set_viewport_scroll_offset};
 use crate::painting::recording_slot::FlightLicense;
 use crate::painting::style_queries::is_abstract_image;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
@@ -1267,7 +1268,8 @@ pub(crate) fn run_layout_update(
     let main_thread = &mut main_thread.with_host(host);
     let running = &host.host_tables().update_layout_running;
     assert!(!running.replace(true), "a layout update is already running");
-    relayout_position_options_after_scroll(host);
+    publish_device_pixels_per_css_pixel(host, page_scales(document_of(host)).device_pixels_per_css_pixel);
+    relayout_anchored_boxes_after_scroll(host);
     update_layout(main_thread, host, read, collects_inspection_data);
     attach_owed_image_resources(main_thread, host, read);
     assert!(running.replace(false), "no layout update is running");
@@ -1284,7 +1286,8 @@ pub(crate) fn let_first_layout_round_fly(
     license: &FlightLicense,
 ) -> FirstLayoutRoundFlight {
     let main_thread = &mut main_thread.with_host(host);
-    relayout_position_options_after_scroll(host);
+    publish_device_pixels_per_css_pixel(host, page_scales(document_of(host)).device_pixels_per_css_pixel);
+    relayout_anchored_boxes_after_scroll(host);
     // NB: A read that finds the round unbegun has it skipped, but where an element may remember its size, that is the
     //     one this round gives it.
     let keeps_unbegun_round = crate::css::style::engine_calls::may_have_elements_remembering_size(host, read);

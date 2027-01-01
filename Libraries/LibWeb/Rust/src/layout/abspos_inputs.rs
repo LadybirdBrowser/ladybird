@@ -201,6 +201,11 @@ pub(crate) struct DefaultScrollShift {
     pub(crate) anchor: super::formatting_context::Node,
     pub(crate) compensates_for_horizontal_scroll: bool,
     pub(crate) compensates_for_vertical_scroll: bool,
+    /// The physical scroll offset of the default anchor that the box was laid out at.
+    /// https://drafts.csswg.org/css-anchor-position-1/#remembered-scroll-offset
+    pub(crate) remembered_scroll_offset: libcompositing_rust::css_pixels::CssPixelPoint,
+    /// Whether the box was laid out with an anchor that a scroll container moves, so that scrolling has it laid out again.
+    pub(crate) follows_scrolled_anchors: bool,
 }
 
 /// The position option a box was laid out with: an entry of its position options list.

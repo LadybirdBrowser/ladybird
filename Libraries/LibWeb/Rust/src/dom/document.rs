@@ -2008,9 +2008,9 @@ enum LayoutForGeometryRead {
 }
 
 /// Has the layout of `document` find the position options that fit where a scroll put their anchors.
-fn relayout_position_options_after_scroll(document: NodeRef) {
+fn relayout_anchored_boxes_after_scroll(document: NodeRef) {
     if let Some(host) = host_if_made(document) {
-        layout_changes::relayout_position_options_after_scroll(host);
+        layout_changes::relayout_anchored_boxes_after_scroll(host);
     }
 }
 
@@ -2024,7 +2024,7 @@ fn layout_for_geometry_read(main_thread: &mut MayRunScript<'_>, element: NodeRef
     }
     layout_step(main_thread, document, Step::NoteStyleReadBetweenRenderingUpdates);
     flush_throttled_animation_style_update_for_node(main_thread, element);
-    relayout_position_options_after_scroll(document);
+    relayout_anchored_boxes_after_scroll(document);
     let concerns = geometry_read_concerns(main_thread, document);
     if !concerns.stop_read(GeometryReadPath::TakeUpToDateLayout)
         || settle_geometry_read_by_deferring_pending_style(main_thread, document, concerns)
@@ -2246,7 +2246,7 @@ fn bring_layout_up_to_date_for_node(main_thread: &mut MayRunScript<'_>, node: No
     // transition starts from, but with no style input pending there is nothing left to seal, so a
     // document that declares transitions does not have to give up its clean reads over it either.
     if reason.reads_layout_geometry() {
-        relayout_position_options_after_scroll(document);
+        relayout_anchored_boxes_after_scroll(document);
         let concerns = geometry_read_concerns(main_thread, document);
         if !concerns.stop_read(GeometryReadPath::TakeUpToDateLayout)
             || settle_geometry_read_by_deferring_pending_style(main_thread, document, concerns)

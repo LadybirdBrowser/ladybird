@@ -52,6 +52,8 @@ use std::sync::Arc;
 pub(crate) enum PaintChange {
     /// What the navigable has scrolled the viewport to.
     SetViewportScrollOffset(CssPixelPoint),
+    /// The device pixels per CSS pixel the document is painted with.
+    SetDevicePixelsPerCssPixel(f64),
     /// The selection covers `entries`, between the offsets in its start and end text.
     ApplySelection {
         viewport: NodeSlotId,
@@ -160,6 +162,7 @@ impl PaintChange {
     pub(crate) fn apply(self, arena: &mut LayoutNodeArena) {
         match self {
             Self::SetViewportScrollOffset(offset) => arena.set_viewport_scroll_offset(offset),
+            Self::SetDevicePixelsPerCssPixel(scale) => arena.set_device_pixels_per_css_pixel(scale),
             Self::ApplySelection {
                 viewport,
                 entries,
@@ -283,6 +286,13 @@ pub(crate) fn queue(host: &DocumentHost, change: PaintChange) {
 pub(crate) fn set_viewport_scroll_offset(host: &DocumentHost, offset: CssPixelPoint) {
     host.note_scrolled_since_layout_update();
     queue(host, PaintChange::SetViewportScrollOffset(offset));
+}
+
+/// Hands the render state the device pixels per CSS pixel the document is painted with, where they changed.
+pub(crate) fn publish_device_pixels_per_css_pixel(host: &DocumentHost, scale: f64) {
+    if host.replace_published_device_pixels_per_css_pixel(scale) != scale {
+        queue(host, PaintChange::SetDevicePixelsPerCssPixel(scale));
+    }
 }
 
 /// Hands the render state the boxes the selection highlights, ending in a range from `start_offset` to `end_offset`.

@@ -1119,7 +1119,7 @@ pub(crate) fn publish_layer_order(
         //     move without any rule moving.
         crate::layout::layout_changes::queue(
             host,
-            crate::layout::layout_changes::LayoutChange::RelayoutBoxesWithPositionOptions,
+            crate::layout::layout_changes::LayoutChange::RelayoutBoxesLaidOutByScrolledAnchors,
         );
     }
     has_layers
