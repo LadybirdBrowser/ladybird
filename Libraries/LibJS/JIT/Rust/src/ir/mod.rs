@@ -1664,6 +1664,8 @@ define_ops! {
         /// properties of objects of the cache's shape.
         ProbeHasProperty {
             test: PropertyTest,
+            /// The inline storage word of a constant short string key, or zero.
+            short_name: u64,
         },
     }
 }

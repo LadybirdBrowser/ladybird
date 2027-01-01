@@ -2524,7 +2524,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.emit_probe_field_definition(node_id, *executable, *cache)?;
             }
             Op::ProbeGlobalCache { cache } => self.emit_probe_global_cache(node_id, *cache)?,
-            Op::ProbeHasProperty { test } => self.emit_probe_has_property(node_id, *test),
+            Op::ProbeHasProperty { test, short_name } => self.emit_probe_has_property(node_id, *test, *short_name),
             Op::ProbeGlobalStore { cache } => self.emit_probe_global_store(node_id, *cache)?,
             Op::ProbePropertyStore {
                 executable,
