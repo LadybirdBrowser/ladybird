@@ -8,25 +8,19 @@
 
 use core::cell::Cell;
 
-use ak::time::MonotonicTime;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
 
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::promise::{TaskPriority, TaskSource, queue_a_global_task, queue_a_global_task_with_priority};
 use crate::bindings::realm_data::realm_data;
 use crate::html::callback_map::CallbackMap;
+use crate::html::timers::unsafe_shared_current_time;
 use crate::html::visibility_state::VisibilityState;
 use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
 use crate::request_idle_callback::idle_deadline::IdleDeadline;
-
-unsafe extern "C" {
-    fn web_html_event_loop_did_request_idle_callback();
-    fn web_html_event_loop_did_run_idle_callback();
-    fn web_html_event_loop_compute_deadline() -> f64;
-}
+use crate::request_idle_callback::idle_periods;
 
 /// A callback of requestIdleCallback(), and the timer of its timeout, if it has one that is still to complete.
 #[derive(Trace)]
@@ -97,8 +91,7 @@ pub(crate) fn request_idle_callback(
             timeout_timer_id: None,
         },
     );
-    // SAFETY: This runs on the main thread, whose event loop is live.
-    unsafe { web_html_event_loop_did_request_idle_callback() };
+    idle_periods::did_request_idle_callback();
 
     // 5. Return handle and then continue running this algorithm asynchronously.
 
@@ -161,7 +154,7 @@ pub(crate) fn cancel_idle_callback(vm: &Vm, window: &CppWindow, handle: u32) {
 }
 
 // https://w3c.github.io/requestidlecallback/#start-an-idle-period-algorithm
-fn start_an_idle_period(vm: &Vm, window: &CppWindow) {
+pub(super) fn start_an_idle_period(vm: &Vm, window: &CppWindow) {
     // 1. Optionally, if the user agent determines the idle period should be delayed, return from this algorithm.
     // NB: The requestIdleCallback spec allows user agents to delay idle periods, and explicitly calls out hidden
     //     documents as a case where throttling idle period generation is appropriate. We currently keep hidden-document
@@ -211,14 +204,11 @@ fn invoke_idle_callbacks(vm: &Vm, window: &CppWindow) {
     // 1. If the user-agent believes it should end the idle period early due to newly scheduled high-priority work,
     //    return from the algorithm.
     // 2. Let now be the current time.
-    let now = MonotonicTime::now().to_seconds_f64() * 1000.0;
+    let now = unsafe_shared_current_time();
 
     // 3. If now is less than the result of calling getDeadline and the window's list of runnable idle callbacks is not
     //    empty:
-    // SAFETY: This runs on the main thread, whose event loop is live.
-    if now < unsafe { web_html_event_loop_compute_deadline() }
-        && !idle_callbacks.runnable_idle_callbacks.borrow().is_empty()
-    {
+    if now < idle_periods::compute_deadline(vm) && !idle_callbacks.runnable_idle_callbacks.borrow().is_empty() {
         // 1. Pop the top callback from window's list of runnable idle callbacks.
         let callback = idle_callbacks
             .runnable_idle_callbacks
@@ -234,8 +224,7 @@ fn invoke_idle_callbacks(vm: &Vm, window: &CppWindow) {
 
         // 3. Call callback with deadlineArg as its argument. If an uncaught runtime script error occurs, then report
         //    the exception.
-        // SAFETY: This runs on the main thread, whose event loop is live.
-        unsafe { web_html_event_loop_did_run_idle_callback() };
+        idle_periods::will_run_idle_callback();
         callback.callback.invoke_and_report(vm, (), (deadline_arg,));
 
         // 4. If window's list of runnable idle callbacks is not empty, queue a task which performs the steps in the
@@ -261,8 +250,7 @@ fn invoke_idle_callback_timeout(vm: &Vm, window: &CppWindow, handle: u32) {
         return;
     };
 
-    // SAFETY: This runs on the main thread, whose event loop is live.
-    unsafe { web_html_event_loop_did_run_idle_callback() };
+    idle_periods::will_run_idle_callback();
 
     // 2.1. Remove callback from both window's list of idle request callbacks and the list of runnable idle callbacks.
     // NB: Taking the callback from whichever list contained it above implements this step, since it can only be in one.
@@ -278,18 +266,9 @@ fn invoke_idle_callback_timeout(vm: &Vm, window: &CppWindow, handle: u32) {
 }
 
 /// Whether the Window has idle callbacks that an idle period is still to run.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_window_has_idle_callbacks(window: &LentCppCell<cpp_class::Window>) -> bool {
-    let vm = window.vm();
-    idle_callbacks_if_any(vm, &CppWindow::from_lent(window)).is_some_and(|idle_callbacks| {
+pub(super) fn has_idle_callbacks(vm: &Vm, window: &CppWindow) -> bool {
+    idle_callbacks_if_any(vm, window).is_some_and(|idle_callbacks| {
         !idle_callbacks.idle_request_callbacks.borrow().is_empty()
             || !idle_callbacks.runnable_idle_callbacks.borrow().is_empty()
     })
-}
-
-/// Performs the start an idle period algorithm for the Window, as the event loop processing model does for each of the
-/// same-loop windows.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_window_start_an_idle_period(window: &LentCppCell<cpp_class::Window>) {
-    start_an_idle_period(window.vm(), &CppWindow::from_lent(window));
 }

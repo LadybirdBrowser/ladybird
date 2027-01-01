@@ -200,7 +200,6 @@ set(SOURCES
     Platform/FontPlugin.cpp
     Platform/ImageDecoder.cpp
     Platform/Timer.cpp
-    RequestIdleCallback/IdleDeadline.cpp
     ResizeObserver/ResizeObserver.cpp
     ResourceTiming/PerformanceResourceTiming.cpp
     ServiceWorker/Cache.cpp

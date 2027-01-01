@@ -8,18 +8,14 @@
 
 //! https://w3c.github.io/requestidlecallback/#the-idledeadline-interface
 
-use core::ffi::c_void;
-
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-
-unsafe extern "C" {
-    fn web_request_idle_callback_idle_deadline_deadline(settings_object: *mut c_void) -> f64;
-}
+use crate::high_resolution_time::relative_high_resolution_time;
+use crate::request_idle_callback::idle_periods::compute_deadline;
 
 #[derive(Trace)]
 pub(crate) struct IdleDeadline {
@@ -40,13 +36,17 @@ impl IdleDeadline {
         }
 
         // 1. Let now be a DOMHighResTimeStamp representing current high resolution time in milliseconds.
-        let global = cx.realm().global_object();
-        let now = relevant_settings_object(global).current_high_resolution_time();
+        let settings = relevant_settings_object(cx.realm().global_object());
+        let now = settings.current_high_resolution_time();
 
         // 2. Let deadline be the result of calling IdleDeadline's get deadline time algorithm.
-        // SAFETY: The global object is live.
-        let deadline =
-            unsafe { web_request_idle_callback_idle_deadline_deadline(relevant_settings_object(global).as_ptr()) };
+        // NB: The event loop deadline uses the shared monotonic clock, while now is relative to the global's time
+        //     origin.
+        let deadline = relative_high_resolution_time(
+            compute_deadline(cx.vm()),
+            settings.time_origin(),
+            settings.cross_origin_isolated_capability(),
+        );
 
         // 3. Let timeRemaining be deadline - now.
         let mut time_remaining = deadline - now;
