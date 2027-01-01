@@ -29,17 +29,4 @@ Optional<StringView> normalize_user_agent_name(StringView name)
     return {};
 }
 
-StringView navigator_compatibility_mode_to_string(Web::NavigatorCompatibilityMode mode)
-{
-    switch (mode) {
-    case Web::NavigatorCompatibilityMode::Chrome:
-        return "chrome"sv;
-    case Web::NavigatorCompatibilityMode::Gecko:
-        return "gecko"sv;
-    case Web::NavigatorCompatibilityMode::WebKit:
-        return "webkit"sv;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 }

@@ -7,6 +7,7 @@
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <LibMediaCodecs/Limits.h>
+#include <LibWebView/Application.h>
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/DisplayCaptureManager.h>
 #include <LibWebView/GamepadManager.h>
@@ -330,8 +331,14 @@ void WebContentTestClient::retire_picture_in_picture_window_for_testing(Web::Pag
 
 void WebContentTestClient::set_blocks_pop_ups_for_testing(Web::PageId page_id, bool blocks)
 {
-    if (auto* page = m_client.page(page_id))
-        page->view().debug_request_to_every_page("block-pop-ups"sv, blocks ? "on"sv : "off"sv);
+    auto* page = m_client.page(page_id);
+    if (!page)
+        return;
+    auto options = Application::the().page_options();
+    options.blocks_pop_ups = blocks;
+    page->traversable().for_each_hosting_page([&](WebContentPage& hosting_page) {
+        hosting_page.async_set_page_options(options);
+    });
 }
 
 Messages::WebContentTestClient::DidRequestTabAudibilityTransitionsForTestingResponse WebContentTestClient::did_request_tab_audibility_transitions_for_testing(Web::PageId page_id)

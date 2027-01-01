@@ -57,6 +57,7 @@
 #include <LibWebCommon/Page/ViewportIsFullscreen.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
+#include <LibWebCommon/Loader/NavigatorCompatibilityMode.h>
 #include <LibWebCommon/ServiceWorker/CacheStorageTypes.h>
 #include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
 #include <LibWebCommon/StorageAPI/StorageAreaId.h>
@@ -78,6 +79,15 @@
 #include <LibWebCommon/WebView/Geolocation.h>
 #include <LibWebCommon/WebView/PageInfo.h>
 #include <LibWebCommon/WebView/StorageSetResult.h>
+
+struct WebView::PageOptions {
+    String user_agent;
+    Web::NavigatorCompatibilityMode navigator_compatibility_mode;
+    bool scripting_enabled;
+    bool blocks_pop_ups;
+    bool shows_line_box_borders;
+    bool shows_caret_hit_test_debug_overlay;
+}
 
 endpoint WebContentServer routed by Web::PageId page_id
 {
@@ -184,6 +194,7 @@ endpoint WebContentServer routed by Web::PageId page_id
     gamepad_disconnected(Web::Gamepad::GamepadHandle handle) =|
     gamepad_states_changed() =|
 
+    set_page_options(Web::PageId page_id, WebView::PageOptions options) =|
     debug_request(Web::PageId page_id, ByteString request, ByteString argument) =|
     get_source(Web::PageId page_id) =|
     inspect_dom_tree(Web::PageId page_id) => async (String dom_tree)

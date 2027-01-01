@@ -11,6 +11,7 @@
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ShareableBitmap.h>
+#include <LibWebView/Application.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/NotificationManager.h>
 #include <LibWebView/Passkeys.h>
@@ -49,7 +50,7 @@ void TestWebView::reset_force_dark()
 // Same story as force-dark above: the flag lives on the navigable and would otherwise outlive the test that set it.
 void TestWebView::reset_line_box_borders()
 {
-    debug_request("set-line-box-borders"sv, "off"sv);
+    WebView::Application::the().send_page_options(page());
 }
 
 // The user style lives on the page too, so one that a test sets would otherwise style every test after it in this view.

@@ -114,6 +114,7 @@ struct NavigationFrame;
 struct NavigationParams;
 struct NavigationPopulationResult;
 struct NavigationToRetry;
+struct PageOptions;
 struct ChangingNavigable;
 struct CookieStorageKey;
 struct DisplayCaptureChoice;
