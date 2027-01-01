@@ -9,16 +9,8 @@ use std::ffi::c_void;
 use std::fs;
 use std::path::PathBuf;
 
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ladybird_utf16_fly_string_from_utf16(data: *const u16, length: usize) -> usize {
-    unsafe { libweb_css_syntax::standalone::ladybird_utf16_fly_string_from_utf16(data, length) }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_utf16_string_unref(_raw: usize) {}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_utf16_fly_string_unref(_raw: usize) {}
+#[path = "../../../../../AK/Rust/strings_without_ak.rs"]
+mod strings_without_ak;
 
 #[unsafe(no_mangle)]
 extern "C" fn url_rust_blob_url_entry_unref(_raw: *const c_void) {}

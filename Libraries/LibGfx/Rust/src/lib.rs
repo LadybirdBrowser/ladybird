@@ -42,6 +42,9 @@ pub mod path;
 pub mod png_encoder;
 pub mod sfnt;
 mod simd;
+#[cfg(test)]
+#[path = "../../../../AK/Rust/strings_without_ak.rs"]
+mod strings_without_ak;
 // NB: LibGfx's copy of the crate has this on every platform. Another copy has it where nothing in it depends on the
 //     features of the crate.
 #[cfg(any(

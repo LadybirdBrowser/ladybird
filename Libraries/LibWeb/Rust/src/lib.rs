@@ -33,6 +33,9 @@ mod css_test_stubs;
 #[cfg(not(test))]
 pub mod incremental_document_parser;
 pub(crate) mod main_thread_cell;
+#[cfg(test)]
+#[path = "../../../../AK/Rust/strings_without_ak.rs"]
+mod strings_without_ak;
 // The unit tests link the C++ libraries through it that the library's users do.
 #[cfg(test)]
 use ladybird_test_links as _;

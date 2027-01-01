@@ -37,7 +37,6 @@ ALLOWED = {
     "CSS/Parser/Rust/src/css/parser/syntax_parser/ownership_tests.rs": 2,
     "CSS/Parser/Rust/src/css/style/kept_past_release.rs": 3,
     "CSS/Parser/Rust/src/css/ua_stylesheet_codegen.rs": 5,
-    "CSS/Syntax/Rust/src/standalone.rs": 1,
     "Rust/src/css/computed_values.rs": 1,
     "Rust/src/css/custom_properties.rs": 2,
     "Rust/src/css/style/bridge.rs": 1,

@@ -41,7 +41,6 @@ ALLOWED = {
     "Libraries/LibGfx/Rust/src/system_fonts/matcher_direct_write.rs:DIRECT_WRITE": "the system fonts of DirectWrite, in a module that only LibGfx's copy of the crate has, under its `direct-write` feature",
     "Libraries/LibGfx/Rust/src/system_fonts/matcher.rs:MATCH_CACHES": "memo of which installed font files load, for the matcher of the font database and the font service, which both come from LibGfx's copy of the crate; a second copy costs memory, never an answer",
     "Libraries/LibGfx/Rust/src/system_fonts/test_support.rs:NEXT_ID": "test stub for LibGfx's C++ counters, in the cargo test binary that has no C++ side",
-    "Libraries/LibGfx/Rust/src/system_fonts/test_support.rs:FLY_STRINGS": "test stub for AK's table of fly strings, in the cargo test binary that has no C++ side",
     "Libraries/LibGfx/Rust/src/system_fonts/test_support.rs:FACES": "test stub for LibGfx's registry of pending faces, in the cargo test binary that has no C++ side",
     "Libraries/LibGfx/Rust/src/system_fonts/test_support.rs:DATABASE": "test stub for LibGfx's font database, in the cargo test binary that has no C++ side",
     "Libraries/LibGfx/Rust/src/font.rs:LAST_FONT_FILL": "numbers the fills of cascades, which only LibWeb's copy of the crate applies and compares: libweb_rust publishes and paints the frames, and the archive of libweb_bindings_rust, which has the style engine fill cascades, holds that copy",
@@ -117,9 +116,9 @@ IN_ONE_LIBRARY = {
         "a dependency of libweb_bindings_rust alone, whose archive LibWeb's library links",
     ),
     "libweb_css_syntax": (
-        {"libweb_bindings_rust", "libweb_css_parser", "libweb_rust", "ua_stylesheet_compiler"},
+        {"libweb_bindings_rust", "libweb_css_parser"},
         "a dependency of libweb_bindings_rust and of the CSS parser, which is one library with it, whose archive LibWeb's "
-        "library links, of the LibWeb unit tests, and of the standalone user agent style sheet compiler",
+        "library links",
     ),
     "libweb_css_parser": (
         {"libweb_rust", "ua_stylesheet_compiler"},
@@ -176,7 +175,6 @@ def render_state_entries(reason, entries, crate=RENDER_STATE_CRATE):
 
 RENDER_STATE_ALLOWED = {
     f"{RENDER_STATE_CRATE}/src/css/cascaded_properties.rs:STORE_POOL": SCRATCH,
-    f"{CSS_SYNTAX_CRATE}/src/standalone.rs:FLY_STRINGS": "the standalone compiler and test binaries intern their own fly strings",
     **render_state_entries(
         SCRATCH,
         [

@@ -42,7 +42,8 @@ pub(crate) mod ak_format;
 #[cfg(not(test))]
 pub(crate) mod animations;
 #[cfg(test)]
-mod ffi_test_stubs;
+#[path = "../../../../../AK/Rust/strings_without_ak.rs"]
+mod strings_without_ak;
 
 #[cfg(not(test))]
 #[allow(

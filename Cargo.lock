@@ -2531,7 +2531,6 @@ dependencies = [
  "libtextcodec_rust",
  "liburl_rust",
  "libweb_css_parser",
- "libweb_css_syntax",
  "libweb_html_tokenizer",
  "libweb_test_allocations",
  "libwebcommon_rust",
@@ -4278,8 +4277,8 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 name = "ua_stylesheet_compiler"
 version = "0.1.0"
 dependencies = [
+ "ak",
  "libweb_css_parser",
- "libweb_css_syntax",
 ]
 
 [[package]]

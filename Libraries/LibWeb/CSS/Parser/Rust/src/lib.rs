@@ -10,6 +10,9 @@ use ladybird_test_links as _;
 #[cfg(test)]
 #[path = "../../../../../../Tests/LibWeb/css_test_stubs.rs"]
 mod css_test_stubs;
+#[cfg(test)]
+#[path = "../../../../../../AK/Rust/strings_without_ak.rs"]
+mod strings_without_ak;
 
 pub mod css;
 pub mod heap_size;
