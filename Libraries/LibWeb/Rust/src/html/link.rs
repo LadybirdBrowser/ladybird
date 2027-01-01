@@ -888,6 +888,12 @@ fn should_block_rendering_on_expect_link(main_thread: &mut MainThread<'_>, link:
         return false;
     };
 
+    // INTEROP: A URL without a fragment, or with an empty one, indicates no element, so that the link would block
+    //          rendering until the document is parsed. It does not block rendering in other engines.
+    if url.fragment().is_none_or(|fragment| fragment.is_empty()) {
+        return false;
+    }
+
     // 4. Let indicatedElement be the result of selecting the indicated part given doc and url.
     let indicated_element = select_the_indicated_element(main_thread, document, &url);
 
