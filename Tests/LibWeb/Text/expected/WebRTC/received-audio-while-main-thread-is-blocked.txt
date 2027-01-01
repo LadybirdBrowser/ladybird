@@ -1,4 +1,5 @@
 packets are forwarded while the main thread is blocked: true
+a clone forwards packets while the main thread is blocked: true
 packets that a transform writes are forwarded while the main thread is blocked: true
 packets go through the transform: true
 packets bypass a transform that writes nothing: false

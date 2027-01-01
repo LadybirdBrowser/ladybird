@@ -32,6 +32,18 @@ static constexpr size_t MAXIMUM_KEPT_VIDEO_BYTES = 8 * MiB;
 //        negotiate it; until then the track source applies unity gain.
 static constexpr float TRACK_SOURCE_GAIN = 1.0f;
 
+void AudioFrameFanout::add_clone(NonnullRefPtr<AudioFrameFanout> clone)
+{
+    MutexLocker locker(m_mutex);
+    m_clones.append(move(clone));
+}
+
+void AudioFrameFanout::remove_clone(AudioFrameFanout const& clone)
+{
+    MutexLocker locker(m_mutex);
+    m_clones.remove_first_matching([&](auto const& entry) { return entry.ptr() == &clone; });
+}
+
 void AudioFrameFanout::add_sink(NonnullRefPtr<AudioFrameSink> sink)
 {
     MutexLocker locker(m_mutex);
@@ -51,11 +63,15 @@ void AudioFrameFanout::deliver(float const* samples, size_t frame_count, u8 chan
         return;
 
     // Snapshot the sinks so a slow consumer never holds up add/remove on other threads.
+    Vector<NonnullRefPtr<AudioFrameFanout>> clones;
     Vector<NonnullRefPtr<AudioFrameSink>> sinks;
     {
         MutexLocker locker(m_mutex);
+        clones = m_clones;
         sinks = m_sinks;
     }
+    for (auto& clone : clones)
+        clone->deliver(samples, frame_count, channel_count, sample_rate, captured_at);
     if (sinks.is_empty())
         return;
 
@@ -99,6 +115,7 @@ void TrackMedia::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_track);
+    visitor.visit(m_audio_original);
 }
 
 void TrackMedia::notify_video_sinks_of_output_change()
@@ -121,6 +138,9 @@ bool TrackMedia::source_muted() const
 {
     if (m_encoded_video_source)
         return m_encoded_video_source->muted();
+    auto const& original = m_audio_original ? *m_audio_original : *this;
+    if (original.m_audio_source_muted.has_value())
+        return original.m_audio_source_muted.value();
     return m_track->muted();
 }
 
@@ -128,6 +148,10 @@ void TrackMedia::leave_source()
 {
     // NB: Every track of a device holds a stream of it, and the process keeps the device's capture open while any does.
     stop_audio_capture();
+    if (auto original = exchange(m_audio_original, nullptr)) {
+        original->m_audio_fanout->remove_clone(*m_audio_fanout);
+        original->m_audio_clones.remove_all_matching([&](auto const& clone) { return !clone || clone.ptr().ptr() == this; });
+    }
     m_video_encoders.clear();
     forget_kept_video_frames();
     if (auto source = move(m_video_picture_source)) {
@@ -172,6 +196,12 @@ void TrackMedia::share_source_with_clone(TrackMedia& clone)
     }
     if (clone_is_live && m_capture_device_kind == CaptureDeviceKind::Microphone)
         clone.start_audio_capture();
+    else if (clone_is_live && m_track->is_audio()) {
+        auto& original = m_audio_original ? *m_audio_original : *this;
+        clone.m_audio_original = original;
+        original.m_audio_clones.append(clone);
+        original.m_audio_fanout->add_clone(clone.m_audio_fanout);
+    }
     // NB: The clone shows the source's latest picture without waiting for a new one.
     if (clone_is_live && m_video_picture_source)
         clone.set_video_picture_source(*m_video_picture_source);
@@ -186,6 +216,18 @@ void TrackMedia::set_media_devices(MediaDevices& media_devices, CaptureDeviceKin
     m_capture_device_kind = capture_device_kind;
     m_platform_device_id = move(platform_device_id);
     m_media_devices = media_devices;
+}
+
+void TrackMedia::set_audio_source_muted(bool muted)
+{
+    m_audio_source_muted = muted;
+    if (m_track->track_ready_state() == MediaStreamTrackState::Live)
+        m_track->set_muted(muted);
+    auto clones = m_audio_clones;
+    for (auto const& clone : clones) {
+        if (clone && clone->m_audio_original)
+            clone->m_track->set_muted(muted);
+    }
 }
 
 NonnullRefPtr<AudioTrackSource> TrackMedia::audio_source()

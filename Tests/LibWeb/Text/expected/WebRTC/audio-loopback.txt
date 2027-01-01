@@ -2,3 +2,12 @@ remote track kind: audio
 audio packets received: true
 audio source has a timestamp and RTP identifiers: true
 unmixed audio has no contributing sources: true
+clones muted before first packet: true
+unused clone collected: true
+the Web Audio clone plays the tone: true
+the received track and its clone play the tone: true
+the clone made during unmute is unmuted and plays the tone: true
+disabling a clone only silences that track: true
+the clone made during mute is muted: true
+clone events: mute: true, unmute: false
+the nested clone still plays after both tracks stop: true

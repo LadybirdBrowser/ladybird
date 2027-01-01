@@ -9,19 +9,30 @@ asyncTest(async done => {
     a.onicecandidate = event => event.candidate && b.addIceCandidate(event.candidate).catch(() => {});
     b.onicecandidate = event => event.candidate && a.addIceCandidate(event.candidate).catch(() => {});
     internals.grantTransientActivation();
-    const context = new AudioContext();
+    const context = new AudioContext({ sampleRate: 48000, latencyHint: 0.02 });
     const oscillator = context.createOscillator();
     const destination = context.createMediaStreamDestination();
     oscillator.connect(destination);
     oscillator.start();
-    const track = new Promise(resolve => b.ontrack = event => resolve(event.track));
-    try {
-        a.addTrack(destination.stream.getAudioTracks()[0], destination.stream);
+    const track = new Promise(resolve => b.addEventListener("track", ({ track }) => {
+        const first = track.clone();
+        const second = track.clone();
+        const initiallyMuted = first.muted && second.muted;
+        const firstUnmute = new Promise(resolve => first.addEventListener("unmute", () => resolve(second.clone()), { once: true }));
+        resolve({ remote: track, first, second, initiallyMuted, firstUnmute });
+    }, { once: true }));
+    const negotiate = async () => {
         await a.setLocalDescription(await a.createOffer());
         await b.setRemoteDescription(a.localDescription);
         await b.setLocalDescription(await b.createAnswer());
         await a.setRemoteDescription(b.localDescription);
-        println(`remote track kind: ${(await track).kind}`);
+    };
+    try {
+        const [local] = destination.stream.getAudioTracks();
+        a.addTrack(local, destination.stream);
+        await negotiate();
+        const { remote, first: clone, second, initiallyMuted, firstUnmute } = await track;
+        println(`remote track kind: ${remote.kind}`);
         // The sender encodes 20ms Opus frames; wait until some of them have made it across.
         let received = 0;
         for (let attempt = 0; attempt < 100 && received === 0; ++attempt) {
@@ -38,6 +49,67 @@ asyncTest(async done => {
         const [source] = receiver.getSynchronizationSources();
         println(`audio source has a timestamp and RTP identifiers: ${source.timestamp >= performance.timeOrigin && source.timestamp <= performance.timeOrigin + performance.now() && Number.isInteger(source.source) && Number.isInteger(source.rtpTimestamp)}`);
         println(`unmixed audio has no contributing sources: ${receiver.getContributingSources().length === 0}`);
+
+        const monitor = track => {
+            const source = context.createMediaStreamSource(new MediaStream([track]));
+            const analyser = new AnalyserNode(context, { smoothingTimeConstant: 0 });
+            source.connect(analyser).connect(new GainNode(context, { gain: 0 })).connect(context.destination);
+            return analyser;
+        };
+        const generated = monitor(local.clone());
+        const original = monitor(remote);
+        const copy = monitor(clone);
+        const nested = await firstUnmute;
+        println(`clones muted before first packet: ${initiallyMuted}`);
+        const secondCopy = monitor(nested);
+        const unused = (() => {
+            const track = remote.clone();
+            track.gcSentinel = true;
+            return new WeakRef(track);
+        })();
+        await collectGarbageUntilCleared([unused]);
+        println(`unused clone collected: ${unused.deref() === undefined}`);
+        const bins = new Float32Array(original.frequencyBinCount);
+        const hears = (analyser, frequency) => {
+            analyser.getFloatFrequencyData(bins);
+            const bin = Math.round(frequency * analyser.fftSize / context.sampleRate);
+            return bins[bin] > -35;
+        };
+        println(`the Web Audio clone plays the tone: ${await waitForCondition(() => hears(generated, 440), 200)}`);
+        println(`the received track and its clone play the tone: ${await waitForCondition(() => hears(original, 440) && hears(copy, 440), 200)}`);
+
+        println(`the clone made during unmute is unmuted and plays the tone: ${!nested.muted && await waitForCondition(() => hears(secondCopy, 440), 200)}`);
+
+        const samples = new Float32Array(copy.fftSize);
+        const isSilent = analyser => {
+            analyser.getFloatTimeDomainData(samples);
+            return samples.every(sample => Math.abs(sample) < 0.0001);
+        };
+        clone.enabled = false;
+        oscillator.frequency.value = 880;
+        println(`disabling a clone only silences that track: ${await waitForCondition(() => hears(original, 880) && hears(secondCopy, 880) && isSilent(copy), 200)}`);
+
+        const events = [];
+        let madeDuringMute;
+        second.onmute = () => madeDuringMute = nested.clone();
+        clone.onmute = () => events.push("stopped clone muted");
+        nested.onmute = () => events.push(`mute: ${nested.muted}`);
+        nested.onunmute = () => events.push(`unmute: ${nested.muted}`);
+        clone.stop();
+        const [transceiver] = a.getTransceivers();
+        transceiver.direction = "recvonly";
+        await negotiate();
+        await waitForCondition(() => remote.muted, 200);
+        println(`the clone made during mute is muted: ${madeDuringMute?.muted}`);
+        second.stop();
+        transceiver.direction = "sendrecv";
+        await negotiate();
+        await waitForCondition(() => !remote.muted, 200);
+        println(`clone events: ${events.join(", ")}`);
+
+        remote.stop();
+        oscillator.frequency.value = 660;
+        println(`the nested clone still plays after both tracks stop: ${await waitForCondition(() => hears(secondCopy, 660), 200)}`);
     } catch (error) {
         println(`FAIL: ${error.name}: ${error.message}`);
     } finally {

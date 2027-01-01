@@ -57,6 +57,8 @@ struct AudioFrameSink final : public AtomicRefCounted<AudioFrameSink> {
 // Atomically ref-counted because backend callbacks may outlive the GC-managed track.
 class AudioFrameFanout final : public AtomicRefCounted<AudioFrameFanout> {
 public:
+    void add_clone(NonnullRefPtr<AudioFrameFanout>);
+    void remove_clone(AudioFrameFanout const&);
     void add_sink(NonnullRefPtr<AudioFrameSink>);
     void remove_sink(AudioFrameSink const&);
 
@@ -70,6 +72,7 @@ public:
 
 private:
     Mutex m_mutex;
+    Vector<NonnullRefPtr<AudioFrameFanout>> m_clones;
     Vector<NonnullRefPtr<AudioFrameSink>> m_sinks;
     Atomic<bool> m_silenced { false };
 
@@ -169,6 +172,7 @@ public:
     void leave_source();
     // Has the media of a clone use this track's source.
     void share_source_with_clone(TrackMedia& clone);
+    void set_audio_source_muted(bool);
 
 private:
     TrackMedia();
@@ -213,6 +217,9 @@ private:
     // One for each codec that the track's sinks take its pictures in.
     HashMap<Media::CodecID, NonnullRefPtr<VideoTrackEncoder>> m_video_encoders;
 
+    Optional<bool> m_audio_source_muted;
+    GC::Ptr<TrackMedia> m_audio_original;
+    Vector<GC::Weak<TrackMedia>> m_audio_clones;
     NonnullRefPtr<AudioFrameFanout> m_audio_fanout;
     WeakPtr<AudioTrackSource> m_audio_source;
     RefPtr<Audio::RecordStream> m_audio_capture_stream;

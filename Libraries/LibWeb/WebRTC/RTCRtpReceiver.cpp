@@ -96,8 +96,8 @@ void web_rtc_rtp_receiver_set_muted(RTCRtpReceiver* receiver, bool muted)
 {
     if (auto source = receiver->encoded_video_source())
         source->set_muted(muted);
-    else if (receiver->track()->track_ready_state() == MediaCapture::MediaStreamTrackState::Live)
-        receiver->track()->set_muted(muted);
+    else
+        receiver->track()->media().set_audio_source_muted(muted);
 }
 
 void web_rtc_rtp_receiver_transform_changed(RTCRtpReceiver* receiver)
