@@ -11,7 +11,7 @@ use core::ffi::c_void;
 use libcompositing_rust::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use libjs_rust::api::Vm;
 use libweb_rust::html::cursor::StandardCursor;
-use libweb_rust::html::cursor::{CursorTarget, cursor_over};
+use libweb_rust::html::cursor::{CursorTarget, cursor_over, forget_shown_image_cursor};
 use libweb_rust::html::pointer_input;
 
 use super::contact::{ContentPointers, HitTarget, coordinates_at};
@@ -91,6 +91,11 @@ impl Pointers {
     pub(super) fn enter_content(&self, vm: &Vm, context: &MouseContext<'_>, container: Option<DomNode>) {
         let previous = self.container_under_mouse.get();
         self.container_under_mouse.set(vm, container);
+        if container.is_some()
+            && let Some(document) = self.active_document.get()
+        {
+            forget_shown_image_cursor(on_main_thread(vm), document.cell());
+        }
         let Some(previous) = previous.filter(|&previous| Some(previous) != container) else {
             return;
         };

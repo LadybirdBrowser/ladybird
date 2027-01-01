@@ -88,6 +88,9 @@ public:
     // Call once per rendering update, after its layout and before it paints.
     void update_hover_after_rendering_update();
     void note_hover_may_be_stale();
+    // The color or the color scheme that an image cursor is painted with may change, and its image may finish loading,
+    // without a change to where the hover belongs.
+    void note_image_cursor_may_be_stale();
     // Call where the hover may be stale (see EventLoop::note_hover_may_be_stale). Answers whether it still is: a
     // frame to come shows what it waits for.
     bool update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint);
@@ -136,6 +139,7 @@ private:
     GC::Ref<HTML::LocalNavigable> m_navigable;
 
     bool m_handling_outdated_input { false };
+    bool m_hover_may_be_stale { false };
     // The UI process's id of the input event being handled, or 0.
     u64 m_handling_input_event_id { 0 };
     GC::Ptr<GC::ForeignCell> m_pointers;

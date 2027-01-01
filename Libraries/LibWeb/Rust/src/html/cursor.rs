@@ -9,7 +9,7 @@
 use core::ffi::c_void;
 
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libgfx_rust::{FloatRect, IntSize};
+use libgfx_rust::{FloatRect, IntPoint, IntSize};
 
 use crate::css::computed_color::for_style;
 use crate::css::computed_value_types::ComputedCursor;
@@ -60,7 +60,18 @@ pub struct CursorTarget<'a> {
 unsafe extern "C" {
     // None of these runs script, or updates style or layout.
     /// Asks the client of the page of `document` to show the Gfx::DecodedImageFrame as the cursor, unless it shows that.
-    fn web_page_show_image_cursor(document: &NodeCell, frame: *const c_void, hotspot_x: i32, hotspot_y: i32);
+    /// Answers the number of the request, or 0 where it was to replace an earlier one, and there was a later one since.
+    fn web_page_show_image_cursor(
+        document: &NodeCell,
+        frame: *const c_void,
+        hotspot_x: i32,
+        hotspot_y: i32,
+        replaces: Option<&u64>,
+    ) -> u64;
+    /// As above, for a predefined cursor.
+    fn web_page_show_standard_cursor(document: &NodeCell, cursor: StandardCursor, replaces: Option<&u64>) -> u64;
+    /// The number of the last request for a cursor of the page of `document`, whoever made it.
+    fn web_page_last_cursor_request(document: &NodeCell) -> u64;
 }
 
 /// How many painted cursor images a document keeps, for a pointer that moves between boxes with different ones.
@@ -106,10 +117,23 @@ pub(crate) struct PaintedCursor {
     frame: ImageFrameHandle,
 }
 
-/// Has the client show the image of `cursor`, the item `index` of the cursor list of the style of the box in `owner`, or
+/// A cursor shown from a list with images, which a change to the color or the color scheme it is painted with, or the end
+/// of an image's load, can change while the mouse rests.
+pub(crate) struct ShownImageCursor {
+    cursors: Vec<ComputedCursor>,
+    owner: NodeSlotId,
+    painted_for: NodeSlotId,
+    /// None where the predefined cursor that ends the list is shown.
+    frame: Option<ImageFrameHandle>,
+    /// The number of the request that showed it. Once there is a later one, something else decides the cursor.
+    request: u64,
+}
+
+/// Paints the image of `cursor`, the item `index` of the cursor list of the style of the box in `owner`, or
 /// of an element without one where it is the invalid slot. The image is painted for the box in `painted_for`, or for the
-/// parent of the owner where that is the invalid slot. Answers whether there is an image to show.
-fn show_image_cursor(
+/// parent of the owner where that is the invalid slot. Answers the image and its hotspot, if there is one to
+/// show.
+fn paint_image_cursor(
     main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
     host: &DocumentHost,
@@ -117,14 +141,12 @@ fn show_image_cursor(
     index: u32,
     owner: NodeSlotId,
     painted_for: NodeSlotId,
-) -> bool {
+) -> Option<(ImageFrameHandle, IntPoint)> {
     let value = cursor.cursor.optional_data().expect("a cursor value is there");
-    let Some(image) = style_cursor_image(host, owner, index, value) else {
-        return false;
-    };
+    let image = style_cursor_image(host, owner, index, value)?;
     let size = image.size;
     if size.width <= 0 || size.height <= 0 {
-        return false;
+        return None;
     }
     let painted_for = if painted_for == NodeSlotId::INVALID {
         host.row_identities(forced_read()).parent(owner)
@@ -136,7 +158,7 @@ fn show_image_cursor(
     let device_pixels_per_css_pixel = page_scales(document).device_pixels_per_css_pixel;
 
     let painted_cursors = &host.host_tables().painted_cursors;
-    let Some((current_color, kept_frame, gradient)) = host.read_rows(forced_read(), false, |rows| {
+    let (current_color, kept_frame, gradient) = host.read_rows(forced_read(), false, |rows| {
         let style = rows.node_style_if_live(painted_for?)?;
         let text = style.inherited_text();
         let current_color = (text.color, text.color_style_value.clone());
@@ -167,9 +189,7 @@ fn show_image_cursor(
             _ => None,
         };
         Some((current_color, kept_frame, gradient))
-    }) else {
-        return false;
-    };
+    })?;
 
     let frame = kept_frame.or_else(|| {
         let raster_image = match (image.content, gradient) {
@@ -198,13 +218,8 @@ fn show_image_cursor(
             frame: frame.clone(),
         });
         Some(frame)
-    });
-    let Some(frame) = frame else {
-        return false;
-    };
-    // SAFETY: The document and the frame are live.
-    unsafe { web_page_show_image_cursor(document.cell(), frame.as_raw(), image.hotspot.x, image.hotspot.y) };
-    true
+    })?;
+    Some((frame, image.hotspot))
 }
 
 /// How to rasterize the image data at `size`.
@@ -264,7 +279,7 @@ fn cursor_list(style: ComputedValuesView<'_>, shows_text: bool) -> CursorList {
     }
 }
 
-/// The predefined cursor of the list, or none where the client shows the image of one of its values.
+/// The predefined cursor of the list, or none where the client was asked to show one of a list with images.
 fn show_cursor(
     main_thread: &mut MayRunScript<'_>,
     document: NodeRef,
@@ -277,16 +292,102 @@ fn show_cursor(
         CursorList::Standard(cursor) => return Some(cursor),
         CursorList::WithImages(cursors) => cursors,
     };
+    show_cursor_of_list_with_images(main_thread, document, host, cursors, owner, painted_for, None);
+    None
+}
+
+/// Shows the first of `cursors` that can be shown, unless that is what `shown` says is shown already.
+fn show_cursor_of_list_with_images(
+    main_thread: &mut MayRunScript<'_>,
+    document: NodeRef,
+    host: &DocumentHost,
+    cursors: Vec<ComputedCursor>,
+    owner: NodeSlotId,
+    painted_for: NodeSlotId,
+    shown: Option<ShownImageCursor>,
+) {
+    // We should never get to the end of the list without a cursor to show
+    let mut predefined = StandardCursor::None;
+    let mut image = None;
     for (cursor, index) in cursors.iter().zip(0..) {
         if !cursor.is_cursor_value {
-            return Some(standard_cursor_for_css_cursor(cursor.predefined));
+            predefined = standard_cursor_for_css_cursor(cursor.predefined);
+            break;
         }
-        if show_image_cursor(main_thread, document, host, cursor, index, owner, painted_for) {
-            return None;
+        image = paint_image_cursor(main_thread, document, host, cursor, index, owner, painted_for);
+        if image.is_some() {
+            break;
         }
     }
-    // We should never get here
-    Some(StandardCursor::None)
+    let frame_pointer = |frame: Option<&ImageFrameHandle>| frame.map(ImageFrameHandle::as_raw);
+    let replaces = shown.as_ref().map(|shown| &shown.request);
+    let request = match (&shown, &image) {
+        (Some(shown), image)
+            if frame_pointer(shown.frame.as_ref()) == frame_pointer(image.as_ref().map(|(frame, _)| frame)) =>
+        {
+            shown.request
+        }
+        // SAFETY: The document and the frame are live.
+        (_, Some((frame, hotspot))) => unsafe {
+            web_page_show_image_cursor(document.cell(), frame.as_raw(), hotspot.x, hotspot.y, replaces)
+        },
+        // SAFETY: The document is live.
+        (_, None) => unsafe { web_page_show_standard_cursor(document.cell(), predefined, replaces) },
+    };
+    if request == 0 {
+        return;
+    }
+    *host.host_tables().shown_image_cursor.borrow_mut() = Some(ShownImageCursor {
+        cursors,
+        owner,
+        painted_for,
+        frame: image.map(|(frame, _)| frame),
+        request,
+    });
+}
+
+/// Whether the cursor that the page shows comes from a list with images of the style of a box in `document`.
+pub(super) fn shows_image_cursor(document: NodeRef) -> bool {
+    host_if_made(document).is_some_and(|host| {
+        host.host_tables()
+            .shown_image_cursor
+            .borrow()
+            .as_ref()
+            // SAFETY: The document is live.
+            .is_some_and(|shown| shown.request == unsafe { web_page_last_cursor_request(document.cell()) })
+    })
+}
+
+/// Shows the cursor of `document` that comes from a list with images again, where what it is painted with changed.
+pub(super) fn refresh_image_cursor(main_thread: &mut MayRunScript<'_>, document: NodeRef) {
+    let Some(host) = host_if_made(document) else {
+        return;
+    };
+    let Some(mut shown) = host.host_tables().shown_image_cursor.take() else {
+        return;
+    };
+    // SAFETY: The document is live.
+    if shown.request != unsafe { web_page_last_cursor_request(document.cell()) } {
+        return;
+    }
+    let boxes_are_live = host.read_rows(forced_read(), false, |rows| {
+        [shown.owner, shown.painted_for]
+            .into_iter()
+            .all(|slot| slot == NodeSlotId::INVALID || rows.node_style_if_live(slot).is_some())
+    });
+    if boxes_are_live {
+        let cursors = core::mem::take(&mut shown.cursors);
+        let (owner, painted_for) = (shown.owner, shown.painted_for);
+        show_cursor_of_list_with_images(main_thread, document, host, cursors, owner, painted_for, Some(shown));
+    }
+}
+
+/// Leaves the cursor to the content that the mouse went into, which another process may host.
+pub fn forget_shown_image_cursor(cx: impl OnMainThread, document: &NodeCell) {
+    let (_, document) = main_thread_and_node(cx, document);
+    if let Some(host) = host_if_made(document) {
+        host.host_tables().shown_image_cursor.take();
+    }
 }
 
 // https://drafts.csswg.org/css-ui/#valdef-cursor-auto
@@ -307,8 +408,8 @@ fn is_over_text_control(node: NodeRef) -> bool {
     }
 }
 
-/// The predefined cursor to show over `target` in the layout of `document`, or none where the client was asked to show an
-/// image instead.
+/// The predefined cursor to show over `target` in the layout of `document`, or none where the client was asked to show one
+/// of a list with images instead.
 pub fn cursor_over(cx: impl OnMainThread, document: &NodeCell, target: &CursorTarget<'_>) -> Option<StandardCursor> {
     let (mut main_thread, document) = may_run_script_and_node(cx, document);
     let Some(host) = host_if_made(document) else {

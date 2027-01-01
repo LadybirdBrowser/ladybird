@@ -10,6 +10,7 @@
 #include <AK/Function.h>
 #include <AK/Mutex.h>
 #include <AK/NonnullRefPtr.h>
+#include <AK/Optional.h>
 #include <LibGfx/Cursor.h>
 #include <LibWeb/Export.h>
 
@@ -27,8 +28,10 @@ public:
 
     Gfx::Cursor current() const;
 
-    // Asks the client to show `cursor`, where the cursor asked for last is another.
-    void request(Gfx::Cursor const&);
+    // Asks the client to show `cursor`, where the cursor asked for last is another. Answers the number of the request.
+    // With `replaces`, the number of an earlier request, this asks for nothing once there was a later one, and answers 0.
+    u64 request(Gfx::Cursor const&, Optional<u64> replaces = {});
+    u64 last_request() const;
 
     // What asks the client from now on. None asks nothing.
     void set_send(Send);
@@ -38,6 +41,7 @@ private:
 
     mutable Mutex m_mutex;
     Gfx::Cursor m_current { Gfx::StandardCursor::Arrow };
+    u64 m_last_request { 0 };
     Send m_send;
 };
 

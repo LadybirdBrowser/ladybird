@@ -1,0 +1,76 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    div {
+        width: 100px;
+        height: 100px;
+    }
+    .gradient {
+        cursor: linear-gradient(currentcolor, currentcolor), help;
+    }
+    #generated::before {
+        content: "";
+        display: block;
+        width: 100px;
+        height: 100px;
+        cursor: linear-gradient(currentcolor, currentcolor), help;
+    }
+</style>
+<div id="container"><div id="target" class="gradient"></div></div>
+<div id="generated"></div>
+<div id="text" class="gradient">text</div>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const url = await server.createEcho("GET", `/cursor-image-changes-under-a-still-pointer/${token}`, {
+            status: 200,
+            headers: { "Content-Type": "image/svg+xml" },
+            body: "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='rgb(1,2,3)'/></svg>",
+            wait_for_unblock: token,
+        });
+        const lines = [];
+        const check = async (label, condition) => lines.push(`${label}: ${await waitForCondition(condition, 200)}`);
+        const shows = pixel => () => internals.currentCursorPixel(5, 5) === pixel;
+
+        internals.mouseMove(50, 50);
+        await check("gradient", shows("rgb(0, 0, 0)"));
+        target.style.color = "rgb(0 128 0)";
+        await check("its own color changed", shows("rgb(0, 128, 0)"));
+        target.style.color = "";
+        await check("its own color went away", shows("rgb(0, 0, 0)"));
+        container.style.color = "rgb(0 0 200)";
+        await check("its parent's color changed", shows("rgb(0, 0, 200)"));
+
+        internals.mouseMove(50, 150);
+        await check("generated box", shows("rgb(0, 0, 0)"));
+        generated.style.color = "rgb(0 128 0)";
+        await check("the color of its element changed", shows("rgb(0, 128, 0)"));
+
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const rect = range.getBoundingClientRect();
+        internals.mouseMove(rect.left + 5, rect.top + 5);
+        await check("text", shows("rgb(0, 0, 0)"));
+        text.style.color = "rgb(0 128 0)";
+        await check("the color of the text changed", shows("rgb(0, 128, 0)"));
+
+        internals.mouseMove(50, 50);
+        target.style.transform = "translateX(200px)";
+        container.style.color = "rgb(0 128 0)";
+        await animationFrame();
+        await animationFrame();
+        await animationFrame();
+        lines.push(`hovered after a transform and a color: ${target.matches(":hover")}`);
+        target.style.transform = "";
+
+        target.style.cursor = `url(${url}), help`;
+        await check("image loading", () => internals.currentCursor() === "Help");
+        await fetch(`${server.baseURL}/unblock/${token}`);
+        await check("image loaded", shows("rgb(1, 2, 3)"));
+        println(lines.join("\n"));
+    });
+</script>

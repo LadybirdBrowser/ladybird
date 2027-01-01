@@ -21,6 +21,7 @@ use crate::dom::bindings::main_thread_and_node;
 use crate::dom::bindings::{OnMainThread, may_run_script_and_node};
 use crate::dom::cssom_view::{ContentNavigablePointer, MouseEventGeometry, forced_read, layout_node, unscaled};
 use crate::dom::document::{self, UpdateLayoutReason};
+use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::visual_viewport;
@@ -33,7 +34,7 @@ use crate::html::navigable_container::{natural_size_of_shown_content_document, z
 use crate::html::offset_parent::flat_tree_parent_element;
 pub use crate::html::popover::LightDismissEventType;
 pub use crate::html::select_rendering::{choose_pressed_list_box_option, report_list_box_choice};
-use crate::html::{dialog, focus, mouse_selection, press_targets};
+use crate::html::{cursor, dialog, focus, mouse_selection, press_targets};
 use crate::layout::node_data::{
     GENERATED_FOR_AFTER, GENERATED_FOR_BACKDROP, GENERATED_FOR_BEFORE, NodeKind, NodeSlotId,
 };
@@ -456,4 +457,16 @@ pub fn run_light_dismiss_activities(
 /// Maps `position` from the visual viewport of `document` to its layout viewport.
 pub fn map_to_layout_viewport(cx: impl OnMainThread, document: &NodeCell, position: CssPixelPoint) -> CssPixelPoint {
     visual_viewport::map_to_layout_viewport(cx, document, position)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_shows_image_cursor(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
+    cursor::shows_image_cursor(document)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_refresh_image_cursor(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter_to_run_script();
+    cursor::refresh_image_cursor(&mut main_thread, document);
 }
