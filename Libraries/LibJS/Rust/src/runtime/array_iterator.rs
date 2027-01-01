@@ -20,10 +20,8 @@ use crate::runtime::array_buffer::Order;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Throw, ThrowCompletionOr};
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::iterator::{BuiltinIteratorNext, BuiltinIteratorStep, IteratorRecordImpl, iterator_close};
-use crate::runtime::object::{
-    MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyKind, define_object_class,
-};
+use crate::runtime::iterator::{IteratorRecordImpl, iterator_close};
+use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, PropertyKind};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
@@ -99,10 +97,7 @@ pub struct ArrayIterator {
     pub(crate) index: Cell<u64>, // [[ArrayLikeNextIndex]]
 }
 
-define_object_class!(ArrayIterator, extends: [Object], methods: {
-    as_builtin_iterator_if_next_is_not_redefined: ArrayIterator::as_builtin_iterator_if_next_is_not_redefined,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_cell!(ArrayIterator, Object, extends: [Object]);
 
 impl ArrayIterator {
     /// The array iterator that GetIterator gets for `value` without running any code, whose next method is the builtin
@@ -143,25 +138,6 @@ impl ArrayIterator {
             iteration_kind,
             index: Cell::new(0),
         })
-    }
-
-    fn as_builtin_iterator_if_next_is_not_redefined(_: &Object, next_method: Value) -> Option<BuiltinIteratorNext> {
-        // NB: Only functions are native functions, so this checks is_function() rather than is_object().
-        if next_method.is_function() {
-            let next_function = next_method.as_function();
-            if next_function.as_native_function().is_some() && next_function.is_array_prototype_next_builtin() {
-                return Some(ArrayIterator::builtin_next);
-            }
-        }
-        None
-    }
-
-    fn builtin_next(object: &Object, vm: &Vm) -> ThrowCompletionOr<BuiltinIteratorStep> {
-        let iterator = object
-            .as_gc()
-            .downcast::<ArrayIterator>()
-            .expect("the builtin step of an ArrayIterator steps an ArrayIterator");
-        Ok(iterator.step(vm)?.into())
     }
 
     /// The value of the next step of %ArrayIteratorPrototype%.next ( ), or None where the iterator is done.

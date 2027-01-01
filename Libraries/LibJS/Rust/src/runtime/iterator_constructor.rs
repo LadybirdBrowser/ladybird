@@ -27,7 +27,7 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::generator_object::IterationResult as HelperIterationResult;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::{
-    IterationResult, Iterator, IteratorHint, IteratorRecord, PrimitiveHandling, get_iterator, get_iterator_direct,
+    Iterator, IteratorHint, IteratorRecord, PrimitiveHandling, get_iterator, get_iterator_direct,
     get_iterator_flattenable, iterator_close, iterator_close_all, iterator_step, iterator_step_value,
     try_or_close_iterators,
 };
@@ -683,7 +683,7 @@ impl ZipIterator {
                                         // iv. Set open to ! open.
 
                                         // v. If open is DONE, then
-                                        if matches!(open, IterationResult::Done) {
+                                        if !open {
                                             // i. Remove iters[k] from openIters.
                                             self.finish_iterator(vm, k);
                                         }

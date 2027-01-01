@@ -24,7 +24,6 @@ use crate::runtime::completion::{Completion, CompletionType, Must, Throw, ThrowC
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::iterator::BuiltinIteratorStep;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 
 /// GeneratorObject::IterationResult: what resuming a generator produced.
@@ -127,36 +126,6 @@ impl GeneratorObject {
             generator_brand,
             execute,
         }
-    }
-
-    /// The generator that `iterator` is, if `next_method` is %GeneratorPrototype%.next of the current realm.
-    /// IteratorStep can then step it without calling next.
-    pub fn with_builtin_next_of_current_realm(
-        vm: &Vm,
-        iterator: Gc<Object>,
-        next_method: Value,
-    ) -> Option<Gc<GeneratorObject>> {
-        let realm = vm.current_realm()?;
-        if next_method != Value::from_object(realm.generator_prototype_next_function()) {
-            return None;
-        }
-        iterator.downcast::<GeneratorObject>()
-    }
-
-    /// The step of IteratorStep for a generator whose next method is %GeneratorPrototype%.next.
-    pub fn builtin_step(&self, vm: &Vm) -> ThrowCompletionOr<BuiltinIteratorStep> {
-        // 27.5.1.2 Generator.prototype.next ( value ), https://tc39.es/ecma262/#sec-generator.prototype.next
-        // 1. Return ? GeneratorResume(this value, value, empty).
-        // NB: IteratorStep calls next without arguments, so value is undefined.
-        let iteration_result = self.resume(vm, Value::UNDEFINED, None)?;
-
-        if iteration_result.done {
-            return Ok(BuiltinIteratorStep::Done);
-        }
-        if iteration_result.value_is_iterator_result {
-            return Ok(BuiltinIteratorStep::IteratorResult(iteration_result.value.as_object()));
-        }
-        Ok(BuiltinIteratorStep::Value(iteration_result.value))
     }
 
     /// [[GeneratorContext]]. It lives out of line until the generator completes or is finalized, so the pointer stays

@@ -179,6 +179,8 @@ define_builtins! {
     RegExpPrototypeSplit,
     OrdinaryHasInstance,
     ArrayIteratorPrototypeNext,
+    GeneratorPrototypeNext,
+    IteratorHelperPrototypeNext,
     MapIteratorPrototypeNext,
     SetIteratorPrototypeNext,
     StringIteratorPrototypeNext,

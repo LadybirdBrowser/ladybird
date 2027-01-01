@@ -89,10 +89,6 @@ impl FunctionObject {
         self.builtin() == Some(Builtin::SetIteratorPrototypeNext)
     }
 
-    pub fn is_string_prototype_next_builtin(&self) -> bool {
-        self.builtin() == Some(Builtin::StringIteratorPrototypeNext)
-    }
-
     // [[Realm]]
     pub fn realm(&self) -> Option<Gc<Realm>> {
         self.function_realm()
