@@ -22,8 +22,8 @@ use crate::runtime::abstract_operations::{
 };
 use crate::runtime::array::Array;
 use crate::runtime::array_buffer::{
-    ArrayBuffer, ElementType, MAX_ARRAY_BUFFER_BYTE_LENGTH, Order, ReadWriteModifyOperation, allocate_array_buffer,
-    array_buffer_byte_length, clone_array_buffer, raw_bytes_to_numeric,
+    ArrayBuffer, ElementType, MAX_ARRAY_BUFFER_BYTE_LENGTH, Order, ReadWriteModifyOperation, Shared,
+    array_buffer_byte_length, raw_bytes_to_numeric,
 };
 use crate::runtime::array_iterator::packed_array_iteration_is_unobservable;
 use crate::runtime::byte_length::ByteLength;
@@ -1134,16 +1134,11 @@ fn initialize_typed_array_from_typed_array(
     typed_array: &TypedArrayBase,
     source_array: &TypedArrayBase,
 ) -> ThrowCompletionOr<()> {
-    let realm = vm.current_realm().expect("a typed array is initialized in a realm");
-
     // 1. Let srcData be srcArray.[[ViewedArrayBuffer]].
     let source_data = source_array.viewed_array_buffer();
 
     // 2. Let elementType be TypedArrayElementType(O).
     let element_type = typed_array.kind().element_type();
-
-    // 3. Let elementSize be TypedArrayElementSize(O).
-    let element_size = typed_array.element_size();
 
     // 4. Let srcType be TypedArrayElementType(srcArray).
     let source_type = source_array.kind().element_type();
@@ -1152,54 +1147,31 @@ fn initialize_typed_array_from_typed_array(
     let source_byte_offset = source_array.byte_offset();
 
     // 7. Let srcRecord be MakeTypedArrayWithBufferWitnessRecord(srcArray, seq-cst).
-    let source_record = make_typed_array_with_buffer_witness_record(source_array, Order::SeqCst);
-
     // 8. If IsTypedArrayOutOfBounds(srcRecord) is true, throw a TypeError exception.
-    if is_typed_array_out_of_bounds(&source_record) {
-        return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
-    }
-
     // 9. Let elementLength be TypedArrayLength(srcRecord).
-    let element_length = typed_array_length(&source_record);
+    let element_length = source_array.validated_length(vm)?;
 
-    // 10. Let byteLength be elementSize × elementLength.
-    validate_typed_array_length(vm, element_length, element_size)?;
-    let byte_length = element_size * element_length;
+    // OPTIMIZATION: Allocate and initialize the view once for both the byte
+    //               copy and the element conversion. Neither can run script.
+    allocate_typed_array_buffer(vm, typed_array, element_length)?;
 
-    // 11. If elementType is srcType, then
-    let data = if element_type == source_type {
-        // a. Let data be ? CloneArrayBuffer(srcData, srcByteOffset, byteLength).
-        clone_array_buffer(vm, source_data, source_byte_offset, byte_length)?
+    // b. If srcArray.[[ContentType]] is not O.[[ContentType]], throw a TypeError exception.
+    if source_array.content_type() != typed_array.content_type() {
+        return vm.throw_completion(
+            ErrorKind::TypeError,
+            ErrorType::TypedArrayContentTypeMismatch,
+            &[&typed_array.class_name(), &source_array.class_name()],
+        );
     }
-    // 12. Else,
-    else {
-        // a. Let data be ? AllocateArrayBuffer(%ArrayBuffer%, byteLength).
-        let data = allocate_array_buffer(vm, realm.intrinsics().array_buffer_constructor(vm), byte_length, None)?;
 
-        // b. If srcArray.[[ContentType]] is not O.[[ContentType]], throw a TypeError exception.
-        if source_array.content_type() != typed_array.content_type() {
-            return vm.throw_completion(
-                ErrorKind::TypeError,
-                ErrorType::TypedArrayContentTypeMismatch,
-                &[&typed_array.class_name(), &source_array.class_name()],
-            );
-        }
-
-        source_data.copy_elements_to(&data, source_byte_offset, source_type, 0, element_type, element_length);
-        data
-    };
-
-    // 13. Set O.[[ViewedArrayBuffer]] to data.
-    typed_array.set_viewed_array_buffer(vm, data);
-
-    // 14. Set O.[[ByteLength]] to byteLength.
-    typed_array.set_byte_length(ByteLength::Length(byte_length));
-
-    // 15. Set O.[[ByteOffset]] to 0.
-    typed_array.set_byte_offset(vm, 0);
-
-    // 16. Set O.[[ArrayLength]] to elementLength.
-    typed_array.set_array_length(ByteLength::Length(element_length));
+    source_data.copy_elements_to(
+        &typed_array.viewed_array_buffer(),
+        source_byte_offset,
+        source_type,
+        0,
+        element_type,
+        element_length,
+    );
 
     // 17. Return unused.
     Ok(())
@@ -1220,7 +1192,7 @@ fn allocate_typed_array_buffer(vm: &Vm, typed_array: &TypedArrayBase, length: us
     let byte_length = element_size * length;
 
     // 4. Let data be ? AllocateArrayBuffer(%ArrayBuffer%, byteLength).
-    let data = allocate_array_buffer(vm, realm.intrinsics().array_buffer_constructor(vm), byte_length, None)?;
+    let data = ArrayBuffer::create(vm, realm, byte_length, Shared::No)?;
 
     // 5. Set O.[[ViewedArrayBuffer]] to data.
     typed_array.set_viewed_array_buffer(vm, data);
@@ -1229,7 +1201,8 @@ fn allocate_typed_array_buffer(vm: &Vm, typed_array: &TypedArrayBase, length: us
     typed_array.set_byte_length(ByteLength::Length(byte_length));
 
     // 7. Set O.[[ByteOffset]] to 0.
-    typed_array.set_byte_offset(vm, 0);
+    // NB: A new view already has a zero byte offset.
+    debug_assert_eq!(typed_array.byte_offset(), 0);
 
     // 8. Set O.[[ArrayLength]] to length.
     typed_array.set_array_length(ByteLength::Length(length));
@@ -1320,18 +1293,11 @@ pub fn typed_array_create(
     let new_typed_array = construct(vm, constructor, arguments, None)?;
 
     // 2. Let taRecord be ? ValidateTypedArray(newTypedArray, seq-cst).
-    let typed_array_record = validate_typed_array(vm, &new_typed_array, Order::SeqCst)?;
+    let array = typed_array_from(vm, Value::from_object(new_typed_array))?;
+    let length = array.validated_length(vm)?;
 
     // 3. If the number of elements in argumentList is 1 and argumentList[0] is a Number, then
     if let Some(first_argument) = first_argument {
-        // a. If IsTypedArrayOutOfBounds(taRecord) is true, throw a TypeError exception.
-        if is_typed_array_out_of_bounds(&typed_array_record) {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
-        }
-
-        // b. Let length be TypedArrayLength(taRecord).
-        let length = typed_array_length(&typed_array_record);
-
         // c. If length < ℝ(argumentList[0]), throw a TypeError exception.
         if (length as f64) < first_argument {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::InvalidLength, &[&"typed array"]);
@@ -1339,7 +1305,7 @@ pub fn typed_array_create(
     }
 
     // 4. Return newTypedArray.
-    Ok(typed_array_record.object)
+    Ok(array)
 }
 
 // 23.2.4.3 TypedArrayCreateSameType ( exemplar, length ), https://tc39.es/ecma262/#sec-typedarray-create-same-type
@@ -1445,7 +1411,7 @@ macro_rules! define_typed_arrays {
                     let element_size = Kind::$class.element_type().size();
                     let array_buffer = length
                         .map(|length| {
-                            ArrayBuffer::create(vm, realm, length * element_size, crate::runtime::array_buffer::Shared::No)
+                            ArrayBuffer::create(vm, realm, length * element_size, Shared::No)
                         })
                         .transpose()?;
                     let typed_array = realm.create_object(
@@ -1462,7 +1428,7 @@ macro_rules! define_typed_arrays {
                 pub fn create(vm: &Vm, realm: Gc<Realm>, length: usize) -> ThrowCompletionOr<Gc<$class>> {
                     let element_size = Kind::$class.element_type().size();
                     let array_buffer =
-                        ArrayBuffer::create(vm, realm, length * element_size, crate::runtime::array_buffer::Shared::No)?;
+                        ArrayBuffer::create(vm, realm, length * element_size, Shared::No)?;
                     Ok(Self::create_on_buffer(vm, realm, length, array_buffer))
                 }
 
