@@ -10,6 +10,7 @@ use crate::layout::node_data::NodeSlotId;
 use crate::painting::node_painting;
 use crate::painting::paint_order;
 use crate::painting::paint_read::GeometryRead;
+use crate::painting::paintable_geometry::committed_hidden_from_display;
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -46,13 +47,14 @@ struct Verifier<'a> {
     expected_entries_by_root: HashMap<NodeSlotId, ExpectedEntries>,
     expected_roots: Vec<NodeSlotId>,
     report: Report,
-    /// How many boxes that skip their contents the visited box is in.
-    skipping_boxes_around: usize,
+    /// How many boxes that skip their contents, or are removed from the display with them, the visited box is in.
+    boxes_not_painting_contents_around: usize,
 }
 
 impl Verifier<'_> {
     fn visit(&mut self, slot: NodeSlotId, enclosing: NodeSlotId) {
         let fresh = StackingContextFacts::gather(self.arena, slot, enclosing);
+        let enclosing = fresh.enclosing_stacking_context;
         match self.arena.paintable_visual_context_record(slot) {
             Some(record) => {
                 let stored = record.stacking_context;
@@ -110,15 +112,16 @@ impl Verifier<'_> {
         };
         let mut children = Vec::new();
         paint_order::for_each_laid_out_child(&self.arena.paintable_rows(), slot, |child| children.push(child));
-        let skips_contents = self.arena.data(slot).skips_contents();
-        self.skipping_boxes_around += usize::from(skips_contents);
+        let does_not_paint_contents =
+            self.arena.data(slot).skips_contents() || committed_hidden_from_display(&self.arena.paintable_rows(), slot);
+        self.boxes_not_painting_contents_around += usize::from(does_not_paint_contents);
         for child in children {
             self.visit(child, enclosing_for_children);
         }
-        self.skipping_boxes_around -= usize::from(skips_contents);
+        self.boxes_not_painting_contents_around -= usize::from(does_not_paint_contents);
 
-        // NB: Skipped contents that a script had laid out do not paint, so nothing assigns their fragments an owner.
-        if skips_contents || self.skipping_boxes_around > 0 {
+        // NB: These contents do not paint, so nothing assigns their fragments an owner.
+        if does_not_paint_contents || self.boxes_not_painting_contents_around > 0 {
             return;
         }
 
@@ -238,7 +241,7 @@ pub(crate) fn verification_report(arena: &LayoutNodeArena, viewport: NodeSlotId)
             text: String::new(),
             line_count: 0,
         },
-        skipping_boxes_around: 0,
+        boxes_not_painting_contents_around: 0,
     };
     verifier.compare_pre_order_labels(viewport);
     verifier.visit(viewport, NodeSlotId::INVALID);

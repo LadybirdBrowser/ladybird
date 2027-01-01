@@ -10,6 +10,7 @@ pub mod verify;
 
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::paint_read::PaintRead;
+use crate::painting::paintable_geometry::committed_hidden_from_display;
 use crate::painting::style_queries::{self, effective_z_index};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,6 +21,7 @@ pub(crate) struct StackingContextFacts {
     pub is_positioned: bool,
     pub is_non_positioned_float: bool,
     pub is_inline_or_replaced_without_own_context: bool,
+    /// The stacking context that paints the box, which is none for a box removed from the display and its contents.
     pub enclosing_stacking_context: NodeSlotId,
     pub contribution_is_registered: bool,
 }
@@ -37,7 +39,11 @@ impl StackingContextFacts {
             is_positioned,
             is_non_positioned_float: !is_positioned && style_queries::is_floating(arena, slot),
             is_inline_or_replaced_without_own_context: !establishes_stacking_context && is_inline_or_replaced,
-            enclosing_stacking_context: enclosing,
+            enclosing_stacking_context: if committed_hidden_from_display(arena, slot) {
+                NodeSlotId::INVALID
+            } else {
+                enclosing
+            },
             contribution_is_registered: false,
         }
     }
