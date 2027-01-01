@@ -180,6 +180,10 @@ impl Drop for DocumentState {
 }
 
 impl DocumentState {
+    pub fn cross_process_id(&self) -> CrossProcessId {
+        self.cross_process_id
+    }
+
     pub fn create(cross_process_id: CrossProcessId) -> Rc<Self> {
         Rc::new(Self {
             document_id: OptionalUniqueNodeIdField::none(),

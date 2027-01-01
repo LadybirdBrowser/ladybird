@@ -8,9 +8,7 @@
 #include <LibURL/RustIntegration.h>
 #include <LibURL/URL.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/DocumentState.h>
-#include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HistoryExecutor.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Navigation.h>
@@ -29,7 +27,6 @@ extern "C" {
 void web_rust_navigation_for_each_entry(void* navigation, void* context, void (*callback)(void*, SessionHistoryEntry*));
 bool web_rust_navigation_has_entries_and_events_disabled(void* navigation);
 void web_rust_navigation_clear_ongoing_navigation(void* navigation);
-bool web_rust_navigation_suppress_normal_scroll_restoration_during_ongoing_navigation(void* navigation);
 bool web_rust_navigation_fire_a_traverse_navigate_event(void* navigation, SessionHistoryEntry* destination_she, u8 user_involvement);
 void web_rust_navigation_initialize_the_navigation_api_entries_for_reconstructed_session_history(void* navigation, ReadonlySpan<SessionHistoryEntry*> new_shes, SessionHistoryEntry* initial_she);
 void web_rust_navigation_traversal_rejected(void* navigation, NavigationAPIMethodTracker* api_method_tracker);
@@ -42,10 +39,7 @@ bool web_html_navigation_navigate(DOM::RustFFI::HookException*, DOM::Document*, 
 void web_html_navigation_request_traversal(void* navigation, DOM::Document*, FlatPtr key, NavigationAPIMethodTracker*);
 void web_html_navigation_revoke_history_operation(Window*, u64 namespace_id, u64 local_id);
 void web_html_navigation_resume_traverse(Window*, u64 check_namespace_id, u64 check_local_id, u64* namespace_id, u64* local_id);
-bool web_html_navigation_navigable_is_top_level_traversable(Window*);
 void web_html_navigation_report_navigation_api_state_update(DOM::Document*, SessionHistoryEntry*, ReadonlyBytes navigation_api_state);
-void web_html_navigation_restore_scroll_position_data(Window*);
-void web_html_navigation_reset_the_focus(Window*);
 }
 
 static void* to_abi(Navigation const* navigation)
@@ -73,11 +67,6 @@ bool Navigation::has_entries_and_events_disabled() const
 void Navigation::clear_ongoing_navigate_event_and_api_method_tracker()
 {
     web_rust_navigation_clear_ongoing_navigation(to_abi(this));
-}
-
-bool Navigation::suppress_normal_scroll_restoration_during_ongoing_navigation() const
-{
-    return web_rust_navigation_suppress_normal_scroll_restoration_during_ongoing_navigation(to_abi(this));
 }
 
 bool Navigation::fire_a_traverse_navigate_event(SessionHistoryEntry& destination_she, UserNavigationInvolvement user_involvement)
@@ -170,11 +159,6 @@ void web_html_navigation_resume_traverse(Window* window, u64 check_namespace_id,
     *local_id = operation_id.local_id;
 }
 
-bool web_html_navigation_navigable_is_top_level_traversable(Window* window)
-{
-    return window->navigable()->is_top_level_traversable();
-}
-
 void web_html_navigation_report_navigation_api_state_update(DOM::Document* document, SessionHistoryEntry* entry, ReadonlyBytes navigation_api_state)
 {
     auto navigable = document->navigable();
@@ -182,40 +166,6 @@ void web_html_navigation_report_navigation_api_state_update(DOM::Document* docum
         return;
 
     navigable->page().client().page_did_update_session_history_entry_navigation_api_state(navigable->id(), session_history_entry_identity(*entry), storage_serialization_record_from(navigation_api_state));
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#process-scroll-behavior
-void web_html_navigation_restore_scroll_position_data(Window* window)
-{
-    // 3. If event's navigationType was initialized to "traverse", then restore scroll position data given event's
-    //    relevant global object's navigable's active session history entry.
-    if (auto navigable = window->navigable()) {
-        if (auto entry = navigable->active_session_history_entry())
-            navigable->restore_scroll_position_data(*entry);
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#potentially-reset-the-focus
-void web_html_navigation_reset_the_focus(Window* window)
-{
-    // 7. Let document be event's relevant global object's associated Document.
-    auto& document = window->associated_document();
-
-    // 8. FIXME: Let focusTarget be the autofocus delegate for document.
-    GC::Ptr<DOM::Node> focus_target = nullptr;
-
-    // 9. If focusTarget is null, then set focusTarget to document's body element.
-    if (focus_target == nullptr)
-        focus_target = document.body();
-
-    // 10. If focusTarget is null, then set focusTarget to document's document element.
-    if (focus_target == nullptr)
-        focus_target = document.document_element();
-
-    // 11. Run the focusing steps for focusTarget, with document's viewport as the fallback target.
-    DOM::RustFFI::rust_html_run_focusing_steps(focus_target.ptr(), &document, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
-
-    // FIXME: 12. Move the sequential focus navigation starting point to focusTarget.
 }
 
 }

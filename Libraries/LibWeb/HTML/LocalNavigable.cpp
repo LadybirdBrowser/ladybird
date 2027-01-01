@@ -744,76 +744,10 @@ void LocalNavigable::save_persisted_state_to_active_session_history_entry()
     // FIXME: 2. Optionally, update entry's persisted user state.
 }
 
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#restore-persisted-user-state
-// https://wicg.github.io/scroll-to-text-fragment/#restricting-scroll-on-load
-void LocalNavigable::restore_persisted_state_from_session_history_entry(SessionHistoryEntry const& entry, bool suppress_scrolling)
+void LocalNavigable::restore_pending_persisted_state_for_completed_document(DOM::Document& document)
 {
-    m_pending_persisted_state_restoration.clear();
-
-    // 1. If entry's scroll restoration mode is "auto", suppressScrolling is false, and entry's
-    //    document's relevant global object's navigation API's suppress normal scroll restoration
-    //    during ongoing navigation is false, then restore scroll position data given entry.
-    if (entry.scroll_restoration_mode() == ScrollRestorationMode::Auto && !suppress_scrolling) {
-        if (auto window = active_window()) {
-            if (!window->navigation()->suppress_normal_scroll_restoration_during_ongoing_navigation()) {
-                restore_scroll_position_data(entry);
-            }
-        }
-    }
-
-    // FIXME: 2. Optionally, update other aspects of entry's document and its rendering, for instance values of form
-    //        fields, that the user agent had previously recorded in entry's persisted user state.
-}
-
-void LocalNavigable::schedule_persisted_state_restoration_retry(SessionHistoryEntry const& entry)
-{
-    auto document = active_document();
-    auto document_state = entry.document_state();
-    if (!document || !document_state || document->readiness() == DocumentReadyState::Complete)
-        return;
-    if (entry.scroll_restoration_mode() != ScrollRestorationMode::Auto
-        || !entry.scroll_position_data().viewport_scroll_position.has_value()) {
-        return;
-    }
-    m_pending_persisted_state_restoration = PendingPersistedStateRestoration {
-        .document = document,
-        .document_state_id = document_state->cross_process_id(),
-        .navigation_api_key = entry.navigation_api_key(),
-    };
-}
-
-void LocalNavigable::restore_pending_persisted_state_for_completed_document(GC::Ref<DOM::Document> document)
-{
-    if (!m_pending_persisted_state_restoration.has_value()
-        || m_pending_persisted_state_restoration->document != document) {
-        return;
-    }
-
-    auto restoration = m_pending_persisted_state_restoration.release_value();
-    auto entry = active_session_history_entry();
-    if (!entry || entry->navigation_api_key() != restoration.navigation_api_key)
-        return;
-    auto document_state = entry->document_state();
-    if (!document_state || document_state->cross_process_id() != restoration.document_state_id)
-        return;
-    restore_persisted_state_from_session_history_entry(*entry, false);
-}
-
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#restore-scroll-position-data
-void LocalNavigable::restore_scroll_position_data(SessionHistoryEntry const& entry)
-{
-    auto const& scroll_position_data = entry.scroll_position_data();
-    if (!scroll_position_data.viewport_scroll_position.has_value())
-        return;
-    auto document = active_document();
-    if (!document)
-        return;
-
-    // FIXME: If the document has been scrolled by the user, return.
-    auto scroll_offset = *scroll_position_data.viewport_scroll_position;
-    DOM::RustFFI::rust_dom_document_clamp_viewport_scroll_offset(document.ptr(), &scroll_offset);
-    Web::AsyncScrollNodeStableID viewport_stable_node_id { .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::Viewport };
-    store_scroll_offset(viewport_stable_node_id, scroll_offset, CompositorScrollRequest::ProgrammaticJumpEvenIfUnmoved);
+    if (m_scrolling)
+        web_navigable_scrolling_restore_pending_persisted_state(*m_scrolling, document);
 }
 
 void LocalNavigable::clamp_viewport_scroll_offset()

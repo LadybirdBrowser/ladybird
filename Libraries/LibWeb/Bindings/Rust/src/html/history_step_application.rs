@@ -34,6 +34,9 @@ use crate::bindings::world::{on_main_thread, with_call_context};
 use crate::dom::document::CppDocument;
 use crate::dom::event::EventInit;
 use crate::html::hash_change_event::{HashChangeEvent, HashChangeEventInit};
+use crate::html::navigable_scrolling::persisted_state::{
+    restore_persisted_state, restore_persisted_state_again_after_load,
+};
 use crate::html::navigation::{navigation_of_window, navigation_type_from_u8};
 use crate::html::navigation_activation::NavigationActivation;
 use crate::html::navigation_history_entry::NavigationHistoryEntry;
@@ -42,25 +45,9 @@ use crate::html::pop_state_event::{PopStateEvent, PopStateEventInit};
 use crate::html::structured_serialize::exports::structured_deserialize_storage_bytes;
 
 unsafe extern "C" {
-    #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
-    fn web_dom_document_restore_persisted_state(
-        document: *mut c_void,
-        entry: *const SessionHistoryEntry,
-        suppress_scrolling: bool,
-    );
-    #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
-    fn web_dom_document_schedule_persisted_state_restoration_retry(
-        document: *mut c_void,
-        entry: *const SessionHistoryEntry,
-    );
     fn web_dom_document_invoke_webdriver_bidi_navigation_committed(document: *mut c_void);
     fn web_dom_document_is_ready_for_webdriver_bidi_scripts(document: *mut c_void);
     fn web_dom_run_content_scripts_whose_time_came(document: *mut c_void);
-}
-
-fn restore_persisted_state(document: &CppDocument, entry: &Rc<SessionHistoryEntry>, suppress_scrolling: bool) {
-    // SAFETY: The Document and the entry are live.
-    unsafe { web_dom_document_restore_persisted_state(document.as_ptr(), Rc::as_ptr(entry), suppress_scrolling) };
 }
 
 fn serialized(url: &Url) -> UsvString {
@@ -218,7 +205,7 @@ pub(crate) fn update_document_for_history_step_application(
             window.as_event_target().dispatch_event(pop_state_event);
 
             // 4. Restore persisted state given entry.
-            restore_persisted_state(document, &entry, false);
+            restore_persisted_state(document.cell(), &entry, false);
 
             // 5. If oldURL's fragment is not equal to entry's URL's fragment, then queue a global task on the DOM
             //    manipulation task source given document's relevant global object to fire an event named hashchange at
@@ -251,12 +238,9 @@ pub(crate) fn update_document_for_history_step_application(
             let entries_for_navigation_api = entries_for_navigation_api.expect("entriesForNavigationAPI is given");
 
             // 2. Restore persisted state given entry.
-            restore_persisted_state(document, &entry, scrolling_blocked_in_new_document);
+            restore_persisted_state(document.cell(), &entry, scrolling_blocked_in_new_document);
             if !scrolling_blocked_in_new_document {
-                // SAFETY: The Document and the entry are live.
-                unsafe {
-                    web_dom_document_schedule_persisted_state_restoration_retry(document.as_ptr(), Rc::as_ptr(&entry));
-                }
+                restore_persisted_state_again_after_load(document.cell(), &entry);
             }
 
             // 3. Initialize the navigation API entries for a new document given navigation, entriesForNavigationAPI,

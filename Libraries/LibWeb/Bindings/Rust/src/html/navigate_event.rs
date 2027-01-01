@@ -8,11 +8,10 @@
 //! NavigateEvent, https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigateevent
 
 use core::cell::Cell;
-use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{ConsoleLogLevel, Gc, GcRefCell, Realm, RecordedCell, Trace, Utf16View, Vm};
-use libweb_rust::dom::bindings::OnMainThreadByContract;
+use libweb_rust::dom::bindings::{self as dom_bindings, OnMainThreadByContract};
 use libweb_rust::html::fragment_scrolling::process_scroll_behavior_for_the_fragment;
 
 use crate::bindings::callback::PromiseCallbackFunction;
@@ -27,15 +26,11 @@ use crate::dom::abort_controller::AbortController;
 use crate::dom::abort_signal::AbortSignal;
 use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
+use crate::html::navigable_scrolling::persisted_state::restore_scroll_position_data;
 use crate::html::navigation::navigation_of_window;
 use crate::html::navigation_destination::NavigationDestination;
 use crate::html::navigation_type::NavigationType;
 use crate::xhr::form_data::FormData;
-
-unsafe extern "C" {
-    fn web_html_navigation_restore_scroll_position_data(window: *mut c_void);
-    fn web_html_navigation_reset_the_focus(window: *mut c_void);
-}
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigationfocusreset
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -590,8 +585,10 @@ impl NavigateEvent {
         // 3. If event's navigationType was initialized to "traverse", then restore scroll position data given event's
         //    relevant global object's navigable's active session history entry.
         if self.navigation_type.get() == NavigationType::Traverse {
-            // SAFETY: The Window is live.
-            unsafe { web_html_navigation_restore_scroll_position_data(self.window.as_ptr()) };
+            let document = self.window.associated_document();
+            if let Some(entry) = (document.navigable()).and_then(|navigable| navigable.active_session_history_entry()) {
+                restore_scroll_position_data(document.cell(), &entry);
+            }
         }
         // 4. Otherwise:
         else {
@@ -652,8 +649,24 @@ impl NavigateEvent {
             return;
         }
 
-        // SAFETY: The Window is live.
-        unsafe { web_html_navigation_reset_the_focus(self.window.as_ptr()) };
+        // 7. Let document be event's relevant global object's associated Document.
+        let document = self.window.associated_document();
+
+        // 8. FIXME: Let focusTarget be the autofocus delegate for document.
+        // 9. If focusTarget is null, then set focusTarget to document's body element.
+        // 10. If focusTarget is null, then set focusTarget to document's document element.
+        let cx = world::on_main_thread(vm);
+        let focus_target = dom_bindings::document_body(cx, document.cell())
+            .or_else(|| dom_bindings::document_element(cx, document.cell()));
+
+        // 11. Run the focusing steps for focusTarget, with document's viewport as the fallback target.
+        dom_bindings::run_focusing_steps(
+            cx,
+            focus_target.as_ref().map(|target| target.cell()),
+            Some(document.cell()),
+        );
+
+        // FIXME: 12. Move the sequential focus navigation starting point to focusTarget.
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigateevent-finish

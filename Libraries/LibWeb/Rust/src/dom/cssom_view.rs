@@ -2021,7 +2021,20 @@ pub(crate) fn report_clamped_scroll_offset(
     }
 }
 
-/// Clamps `offset` to the scroll range of the viewport of `document`, where its layout is up to date.
+/// `offset` clamped to the scroll range of the viewport of `document`, where its layout is up to date.
+pub fn clamp_viewport_scroll_offset(
+    cx: OnMainThreadByContract,
+    document: &NodeCell,
+    offset: CssPixelPoint,
+) -> CssPixelPoint {
+    let document = crate::dom::bindings::node(cx, document);
+    if !layout_is_up_to_date(document) {
+        return offset;
+    }
+    ScrollBox::of_node(cx, document.cell(), document.cell())
+        .map_or(offset, |viewport| viewport.clamp_scroll_offset(offset))
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_clamp_viewport_scroll_offset(
     document: EntryNode<'_>,
@@ -2029,11 +2042,7 @@ pub extern "C" fn rust_dom_document_clamp_viewport_scroll_offset(
 ) {
     let (main_thread, document) = document.enter();
     let cx = OnMainThreadByContract::of(&main_thread);
-    if layout_is_up_to_date(document)
-        && let Some(viewport) = ScrollBox::of_node(cx, document.cell(), document.cell())
-    {
-        *offset = viewport.clamp_scroll_offset((*offset).into()).into();
-    }
+    *offset = clamp_viewport_scroll_offset(cx, document.cell(), (*offset).into()).into();
 }
 
 /// Writes what names the scroll node of the box of `element` to `out`. Answers whether it has one.

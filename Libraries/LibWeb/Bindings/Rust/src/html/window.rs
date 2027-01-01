@@ -342,7 +342,11 @@ impl Window {
         // FIXME: We should pass in the browsing context itself instead of the active document, however the focusing steps don't currently accept browsing contexts.
         //        Passing in a browsing context always makes it resolve to its active document for focus, so this is fine for now.
         // SAFETY: A Window is used on the main thread.
-        dom_bindings::run_focusing_steps(unsafe { OnMainThreadByContract::new() }, active_document.cell());
+        dom_bindings::run_focusing_steps(
+            unsafe { OnMainThreadByContract::new() },
+            Some(active_document.cell()),
+            None,
+        );
 
         // FIXME: 5. If current is a top-level traversable, user agents are encouraged to trigger some sort of notification to
         //           indicate to the user that the page is attempting to gain focus.
