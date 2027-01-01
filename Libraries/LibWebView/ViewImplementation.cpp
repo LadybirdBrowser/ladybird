@@ -2965,8 +2965,26 @@ static void send_force_dark(WebContentPage const& page)
     page.async_set_force_dark_settings(settings.content_settings().enable_force_dark, settings.force_dark_per_host(page.client().is_private()));
 }
 
-void ViewImplementation::send_preferences_to_page(WebContentPage& page)
+void ViewImplementation::send_tab_state(WebContentPage& page)
 {
+    page.async_set_window_position(m_window_position.value_or(Gfx::IntPoint {}).to_type<Web::DevicePixels>());
+    page.async_set_window_size(m_window_size.value_or(Gfx::IntSize {}).to_type<Web::DevicePixels>());
+    page.async_set_maximum_frames_per_second(m_maximum_frames_per_second);
+    page.async_set_screen_shows_high_dynamic_range(m_high_dynamic_range_headroom.has_value());
+    page.async_set_frame_rate_capped(m_frame_rate_capped);
+    page.async_set_has_focus(traversable().has_system_focus());
+    if (auto focused_navigable_id = traversable().focused_navigable_id(); focused_navigable_id.has_value())
+        page.async_set_focused_navigable(*focused_navigable_id);
+    page.async_set_viewport_is_fullscreen(is_fullscreen());
+    // NB: Nothing ever renders a background page, in any process that hosts its documents.
+    page.async_set_page_is_never_rendered(m_is_extension_background_page);
+    if (Application::browser_options().webdriver_browser_endpoint.has_value())
+        Application::the().push_webdriver_session_config(page);
+    Application::the().apply_view_options({}, page);
+    send_force_dark(page);
+    send_force_dark_to_embedded_page(page);
+    if (auto screens = screen_rects(); screens.has_value())
+        send_screen_rects_to_page(page, *screens);
     send_system_theme_to_page(page);
     page.async_set_preferred_color_scheme(preferred_color_scheme_for_page(page));
     page.async_set_preferred_contrast(contrast_for_pages());
@@ -5508,43 +5526,15 @@ bool ViewImplementation::is_running_webdriver_window_command_in(WebContentPage c
     return false;
 }
 
-void ViewImplementation::initialize_page(WebContentPage& page)
-{
-    send_preferences_to_page(page);
-    send_force_dark_to_embedded_page(page);
-    if (Application::browser_options().webdriver_browser_endpoint.has_value())
-        Application::the().push_webdriver_session_config(page);
-    page.async_set_has_focus(traversable().has_system_focus());
-    page.async_set_viewport_is_fullscreen(m_is_fullscreen);
-    if (auto focused_navigable_id = traversable().focused_navigable_id(); focused_navigable_id.has_value())
-        page.async_set_focused_navigable(*focused_navigable_id);
-}
-
 void ViewImplementation::prepare_page_for_navigable(WebContentPage& page)
 {
-    initialize_page(page);
-    if (m_window_position.has_value())
-        page.async_set_window_position(m_window_position->to_type<Web::DevicePixels>());
-    if (m_window_size.has_value())
-        page.async_set_window_size(m_window_size->to_type<Web::DevicePixels>());
-    page.async_set_maximum_frames_per_second(m_maximum_frames_per_second);
-    if (m_high_dynamic_range_headroom.has_value())
-        page.async_set_screen_shows_high_dynamic_range(true);
-    if (m_frame_rate_capped)
-        page.async_set_frame_rate_capped(true);
+    send_tab_state(page);
     page.async_set_document_cookie_version_buffer(m_document_cookie_version_buffer);
-    // NB: Nothing ever renders a background page, in any process that hosts its documents.
-    if (m_is_extension_background_page)
-        page.async_set_page_is_never_rendered(true);
     if (m_debugger_is_attached)
         page.async_attach_debugger();
     // The page's sound plays while it hosts the tab's documents, unless the tab is muted.
     page.client().set_audio_playback_mute_state(page.id(), m_mute_state);
     page.client().authorize_audio_playback(page.id());
-    Application::the().apply_view_options({}, page);
-    send_force_dark(page);
-    if (auto screens = screen_rects(); screens.has_value())
-        send_screen_rects_to_page(page, *screens);
 }
 
 void ViewImplementation::prepare_page_for_tab(WebContentPage& page)
