@@ -6,9 +6,7 @@
 
 //! The encoding sniffing algorithm, https://html.spec.whatwg.org/multipage/parsing.html#determining-the-character-encoding
 
-#[cfg(not(test))]
 use crate::dom::hooks;
-#[cfg(not(test))]
 use crate::dom::node_ref::NodeRef;
 use crate::encoding_declaration_prescan::EncodingDeclarationPrescan;
 use crate::encoding_declaration_prescan::EncodingDeclarationScanResult;
@@ -17,11 +15,8 @@ use crate::encoding_detection::get_an_xml_encoding;
 use crate::encoding_detection::prescan_for_utf16_xml_declaration;
 use crate::encoding_detection::run_bom_sniff;
 use crate::encoding_detection::standardized_encoding;
-#[cfg(not(test))]
 use crate::html::key_input::container_document;
-#[cfg(not(test))]
 use crate::stage::MainThread;
-#[cfg(not(test))]
 use liburl_rust::url::HostKind;
 
 // https://html.spec.whatwg.org/multipage/parsing.html#concept-encoding-confidence
@@ -179,7 +174,6 @@ pub fn run_encoding_sniffing_algorithm(
 /// NB: A document that is being loaded by a navigation has no node navigable until it is activated, which can happen
 ///     after its parser starts. `loading_container_document` is the container document of the navigable that the
 ///     document is being loaded into in that case.
-#[cfg(not(test))]
 pub(crate) fn with_document_facts<R>(
     document: NodeRef,
     loading_container_document: Option<NodeRef>,
@@ -209,7 +203,6 @@ pub(crate) fn with_document_facts<R>(
 }
 
 /// The encoding sniffing algorithm, for the resource `input` that `document` is loaded from, see with_document_facts().
-#[cfg(not(test))]
 pub(crate) fn sniff_encoding_of_document(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,

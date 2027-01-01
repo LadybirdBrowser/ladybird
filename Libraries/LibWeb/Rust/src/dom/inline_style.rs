@@ -238,7 +238,6 @@ fn set_declarations_from_text(element: NodeRef, style: InterfaceObjectRef, text:
 
 /// Gives `element`, which has no inline style, the declarations that `text` parses as. It gets no style attribute, so
 /// no Content Security Policy blocks them.
-#[cfg(not(test))]
 pub(super) fn set_inline_style_without_an_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, text: &str) {
     set_declarations_from_text(element, super::element::style(element), &Utf16String::from_utf8(text));
     record_inline_style_changed(main_thread, element, false, true);

@@ -35,7 +35,6 @@ use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 use ak::Utf16View;
-#[cfg(not(test))]
 use encoding_rs::Encoding;
 use libgc_api::CellPointer;
 use libgc_api::Trace;
@@ -112,9 +111,7 @@ use crate::dom::trace::WrappableMember;
 use crate::dom::tree_version::bump_dom_tree_version;
 use crate::encoding_detection::extract_character_encoding_from_meta_element;
 use crate::encoding_detection::standardized_encoding;
-#[cfg(not(test))]
 use crate::encoding_sniffing::EncodingConfidence as SniffedEncodingConfidence;
-#[cfg(not(test))]
 use crate::encoding_sniffing::sniff_encoding_of_document;
 use crate::html::custom_element_reactions::pop_element_queue_and_invoke_reactions;
 use crate::html::custom_element_reactions::push_element_queue;
@@ -152,7 +149,6 @@ use crate::html::style_element;
 use crate::html::template::set_template_contents;
 use crate::html::template::template_contents;
 use crate::html::the_end;
-#[cfg(not(test))]
 use crate::incremental_document_parser::IncrementalDocumentParser;
 use crate::main_thread_cell::CellHeader;
 use crate::main_thread_cell::MainThreadAllocator;
@@ -1174,7 +1170,6 @@ pub enum HtmlParserKind {
     /// A parser of the document whose input stream holds the input.
     WithInput,
     /// A parser of the document whose input stream is open, and empty.
-    #[cfg_attr(test, expect(dead_code, reason = "the tests leave out what creates it"))]
     WithOpenInputStream,
     /// As WithOpenInputStream, for a script-created parser.
     ScriptCreated,
@@ -1234,10 +1229,8 @@ pub struct HtmlParser {
     /// Whether "the end" runs for the parser once it stops parsing.
     run_the_end_when_parsing_stops: Cell<bool>,
     /// The incremental document parser that feeds the parser the response body of its document, if one does.
-    #[cfg(not(test))]
     owner: Cell<Option<NonNull<IncrementalDocumentParser>>>,
     /// Whether the owner has heard that the parser has finished with its input.
-    #[cfg(not(test))]
     notified_owner_of_parsing_complete: Cell<bool>,
 }
 
@@ -1276,7 +1269,6 @@ unsafe impl Trace for HtmlParser {
             tree_construction.visit_nodes(|node| visitor.visit(node_of(node)));
         });
 
-        #[cfg(not(test))]
         if let Some(owner) = self.owner.get() {
             // SAFETY: The owner is a live cell, which this keeps alive.
             unsafe { visitor.visit_foreign_cell(owner.cast()) };
@@ -1362,9 +1354,7 @@ impl HtmlParser {
             encoding_confidence: Cell::new(encoding_confidence),
             has_inserted_input: Cell::new(false),
             run_the_end_when_parsing_stops: Cell::new(false),
-            #[cfg(not(test))]
             owner: Cell::new(None),
-            #[cfg(not(test))]
             notified_owner_of_parsing_complete: Cell::new(false),
         };
         let parser = PARSER_ALLOCATOR.allocate(main_thread, document, parser);
@@ -1514,7 +1504,6 @@ impl HtmlParser {
     /// script still blocks this parser.
     /// NB: In the spec, the speculative HTML parser runs in parallel for as long as the parser is blocked, so it sees such
     ///     input as it arrives.
-    #[cfg(not(test))]
     pub(crate) fn continue_the_speculative_html_parser(&self) {
         // NB: While a script runs, whatever ran it starts the speculative HTML parser if the parser stays blocked.
         if !self.parser_pause_flag.get()
@@ -1564,18 +1553,15 @@ impl HtmlParser {
         self.encoding_confidence.get() == EncodingConfidence::Tentative && !self.has_inserted_input.get()
     }
 
-    #[cfg(not(test))]
     pub(crate) fn encoding_confidence(&self) -> EncodingConfidence {
         self.encoding_confidence.get()
     }
 
-    #[cfg(not(test))]
     pub(crate) fn set_encoding_confidence(&self, confidence: EncodingConfidence) {
         self.encoding_confidence.set(confidence);
     }
 
     /// Records that the owner of the parser has appended all of the response body to its input stream.
-    #[cfg(not(test))]
     pub(crate) fn did_exhaust_streaming_body(&self) {
         self.streaming_body_is_exhausted.set(true);
     }
@@ -1584,7 +1570,6 @@ impl HtmlParser {
         self.with_tokenizer(|tokenizer| tokenizer.is_input_stream_closed())
     }
 
-    #[cfg(not(test))]
     pub(crate) fn append_to_input_stream(&self, input: Utf16View<'_>) {
         if input.is_empty() {
             return;
@@ -1592,18 +1577,15 @@ impl HtmlParser {
         self.with_tokenizer(|tokenizer| tokenizer.append_input(input));
     }
 
-    #[cfg(not(test))]
     pub(crate) fn close_input_stream(&self) {
         self.with_tokenizer(|tokenizer| tokenizer.set_input_stream_closed(true));
     }
 
     /// Has `owner` feed the parser, which keeps `owner` alive from now on.
-    #[cfg(not(test))]
     pub(crate) fn set_owner(&self, owner: &IncrementalDocumentParser) {
         self.owner.set(Some(NonNull::from(owner)));
     }
 
-    #[cfg(not(test))]
     fn owner(&self) -> Option<&IncrementalDocumentParser> {
         // SAFETY: The parser keeps its owner alive.
         self.owner.get().map(|owner| unsafe { owner.as_ref() })
@@ -1611,15 +1593,9 @@ impl HtmlParser {
 
     /// Changes the encoding of the input on the fly to `new_encoding`, if the parser's owner can, and returns whether
     /// it did.
-    #[cfg(not(test))]
     fn change_the_encoding_on_the_fly(&self, new_encoding: &str) -> bool {
         self.owner()
             .is_some_and(|owner| owner.change_the_encoding_on_the_fly(new_encoding))
-    }
-
-    #[cfg(test)]
-    fn change_the_encoding_on_the_fly(&self, _new_encoding: &str) -> bool {
-        false
     }
 
     /// # Safety
@@ -1737,7 +1713,6 @@ impl HtmlParser {
         // AD-HOC: A resume from a parser-blocking script also lands here, with the input byte stream still open when
         //         more bytes are on the way. The input retained for a late encoding declaration is only safe to drop
         //         once it closes.
-        #[cfg(not(test))]
         if self.is_input_stream_closed()
             && !self.notified_owner_of_parsing_complete.replace(true)
             && let Some(owner) = self.owner()
@@ -2023,7 +1998,6 @@ impl HtmlParser {
         //         anything unconsumed. IncrementalDocumentParser pushes decoded characters instead and withholds bytes
         //         whose encoding is still in question while the tokenizer is stopped; this hands them over, and can
         //         pause us again.
-        #[cfg(not(test))]
         if !self.parser_pause_flag.get()
             && let Some(owner) = self.owner()
         {
@@ -2240,7 +2214,6 @@ fn scripting_mode_for(main_thread: &mut MainThread<'_>, document: NodeRef) -> Pa
 }
 
 /// Creates a parser of `document` whose input stream is open, and empty, and associates it with the document.
-#[cfg(not(test))]
 pub(crate) fn create_parser_with_open_input_stream(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
@@ -2259,7 +2232,6 @@ pub(crate) fn create_parser_with_open_input_stream(
 }
 
 /// Creates a parser of `document` whose input is `input`, the bytes of a resource, and associates it with the document.
-#[cfg(not(test))]
 pub(crate) fn create_parser_with_uncertain_encoding(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
@@ -2302,7 +2274,6 @@ pub(crate) fn create_parser_with_uncertain_encoding(
 
 /// Creates a parser as create_parser_with_uncertain_encoding() does, for a resource whose transport layer specifies no
 /// character encoding.
-#[cfg(not(test))]
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_create_with_uncertain_encoding(
     document: EntryNode<'_>,

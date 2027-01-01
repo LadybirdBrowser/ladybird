@@ -12,7 +12,6 @@
 use crate::bindings_hooks::microtask_hooks;
 use core::ptr::NonNull;
 
-#[cfg(not(test))]
 use encoding_rs::UTF_8;
 use libweb_html_tokenizer::entities::named_character_reference_code_points;
 use libxml_rust::tape::kind;
@@ -50,7 +49,6 @@ use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
 use crate::html::link;
 use crate::html::media_data;
 use crate::html::navigable_container::about_blank;
-#[cfg(not(test))]
 use crate::html::parser::set_document_source;
 use crate::html::script;
 use crate::html::script::with_parser_changing_children;
@@ -735,7 +733,6 @@ fn parse_xml_document(
 
 /// Parses `source`, which is UTF-8, into `document` with an XML parser, and records it as the source of the document.
 /// On failure, returns a description of the error.
-#[cfg(not(test))]
 pub(crate) fn parse_document(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,

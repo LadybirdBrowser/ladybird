@@ -2467,7 +2467,6 @@ pub unsafe fn document_create_script_created_parser(cx: impl OnMainThread, this:
 }
 
 /// Creates a parser of `this`, a document, whose input stream is open, and empty.
-#[cfg(not(test))]
 pub fn document_create_parser_with_open_input_stream(cx: impl OnMainThread, this: &NodeCell) -> DocumentParser {
     let (mut main_thread, document) = main_thread_and_node(cx, this);
     DocumentParser(parser::create_parser_with_open_input_stream(
@@ -2478,7 +2477,6 @@ pub fn document_create_parser_with_open_input_stream(cx: impl OnMainThread, this
 }
 
 /// Creates a parser of `this`, a document, whose input is `input`, the bytes of a resource.
-#[cfg(not(test))]
 pub fn document_create_parser_with_uncertain_encoding(
     cx: impl OnMainThread,
     this: &NodeCell,
