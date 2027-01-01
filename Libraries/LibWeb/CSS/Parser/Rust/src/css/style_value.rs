@@ -6,10 +6,8 @@
 
 //! Rust-owned CSS style value data.
 //!
-//! A value is a reference-counted [`StyleValueData`] allocation. Its layout is exposed to C++
-//! through cbindgen so that hot accessors compile to inline field reads with no FFI call.
+//! A value is a reference-counted [`StyleValueData`] allocation.
 
-use crate::css::style_value_arc::OwnedStyleValue;
 use crate::css::style_value_arc::StyleValueArc;
 use std::ffi::c_void;
 use std::hash::{Hash, Hasher};
@@ -563,7 +561,7 @@ impl RetainedStyleValueData {
     /// Assumes ownership of one strong reference to Rust-owned style value data.
     ///
     /// # Safety
-    /// `pointer` must be a strong reference returned by `rust_style_value_retain`.
+    /// `pointer` must be a strong reference returned by [`retain_style_value`].
     pub unsafe fn from_retained_pointer(pointer: *const StyleValueData) -> Self {
         debug_assert!(!pointer.is_null());
         Self {
@@ -574,7 +572,7 @@ impl RetainedStyleValueData {
     /// Assumes ownership of one strong reference when `pointer` is non-null.
     ///
     /// # Safety
-    /// `pointer` must be null or a strong reference returned by `rust_style_value_retain`.
+    /// `pointer` must be null or a strong reference returned by [`retain_style_value`].
     pub unsafe fn from_retained_optional_pointer(pointer: *const StyleValueData) -> Self {
         Self {
             pointer: pointer.cast(),
@@ -1795,7 +1793,6 @@ pub(crate) const COUNTER_FUNCTION_COUNTERS: u8 = 1;
 ///
 /// The byte discriminant shares each variant's padding instead of preceding a separate union.
 #[repr(u8)]
-// NB: Some payload fields are only read by C++, through the exposed layout.
 #[derive(Clone, PartialEq)]
 pub enum StyleValueData {
     /// A CSS keyword, as its code in the generated `keyword` module.
@@ -3592,11 +3589,6 @@ pub unsafe fn release_style_value(value: *const StyleValueData) {
     unsafe { StyleValueArc::decrement_strong_count(value) };
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_release(value: OwnedStyleValue) {
-    drop(value);
-}
-
 /// Whether two shared style values hold the same value.
 ///
 /// The addresses are compared first because a shared allocation is the common case, and the values
@@ -3721,11 +3713,6 @@ pub fn image_set_select_option(image_set: &ImageSetPayload, device_pixels_per_cs
         }
     }
     best_above.or(best_below)
-}
-
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn rust_style_value_retain(value: *const StyleValueData) -> *const StyleValueData {
-    unsafe { retain_style_value(value) }
 }
 
 #[cfg(test)]

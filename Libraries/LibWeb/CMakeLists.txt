@@ -19,7 +19,6 @@ set(SOURCES
     CSS/Screen.cpp
     CSS/StyleEngineInput.cpp
     CSS/StyleSheetIdentifier.cpp
-    CSS/StyleValues/RustStyleValueHandle.cpp
     DOM/AbortController.cpp
     DOM/AccessibilityTree.cpp
     DOM/Document.cpp
@@ -341,7 +340,6 @@ generate_rust_ffi_headers(
         MediaCapture/ScreenCaptureRustFFI.h
         RustFFI.h
         WebAudio/RustFFI.h
-        StyleValueRustFFI.h
         ValueParserRustFFI.h
         StyleEngineRustFFI.h
         Layout/TreeBuilderRustFFI.h

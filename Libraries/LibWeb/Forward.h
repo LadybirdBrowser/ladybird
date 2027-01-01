@@ -139,10 +139,6 @@ namespace Web::CSS {
 
 enum class PropertyID : u16;
 
-enum class SerializationMode : u8;
-
-class RustStyleValueHandle;
-
 }
 
 namespace Web::CSS::Parser::ValueParserFFI {

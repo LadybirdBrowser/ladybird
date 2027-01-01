@@ -5,8 +5,7 @@
  */
 
 //! The one counted reference style values are shared through: the count in the word before the
-//! value, and no weak count, which nothing takes of a value. C++ holds the same pointer at the
-//! value and retains and releases it through the functions here.
+//! value, and no weak count, which nothing takes of a value.
 
 use crate::css::style_value::StyleValueData;
 use std::ptr::NonNull;
@@ -239,32 +238,6 @@ impl PartialEq for StyleValueArc {
 impl std::fmt::Debug for StyleValueArc {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("StyleValueArc")
-    }
-}
-
-/// A reference C++ hands back through a pointer `StyleValueArc::into_raw()` gave it, or null.
-#[repr(transparent)]
-pub struct OwnedStyleValue {
-    pointer: *const StyleValueData,
-}
-
-impl OwnedStyleValue {
-    fn take(&mut self) -> Option<StyleValueArc> {
-        let pointer = std::mem::replace(&mut self.pointer, std::ptr::null());
-        // SAFETY: A non-null pointer carries a reference that is this handle's own.
-        (!pointer.is_null()).then(|| unsafe { StyleValueArc::from_raw(pointer) })
-    }
-
-    /// The reference, which must not be null.
-    pub fn into_arc(mut self) -> StyleValueArc {
-        self.take().expect("C++ hands over a live value")
-    }
-}
-
-impl Drop for OwnedStyleValue {
-    #[inline]
-    fn drop(&mut self) {
-        drop(self.take());
     }
 }
 

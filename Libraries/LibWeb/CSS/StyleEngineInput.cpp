@@ -16,7 +16,6 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/StyleValueRustFFI.h>
 #include <LibWebCommon/CSS/SizeWithAspectRatio.h>
 
 namespace Web::CSS {

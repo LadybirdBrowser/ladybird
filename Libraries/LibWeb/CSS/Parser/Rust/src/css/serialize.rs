@@ -39,7 +39,7 @@ use crate::css::style_value::{
 
 pub use crate::css::transform_functions::*;
 
-/// Mirrors `Web::CSS::SerializationMode`.
+/// What a value is serialized for.
 #[derive(Clone, Copy, PartialEq)]
 pub enum SerializationMode {
     Normal,
@@ -3490,13 +3490,6 @@ pub(crate) fn serialize_shorthand(
         return serialize_a_positional_value_list(sink, &entries, mode);
     }
     default_serialize(sink);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_serialize(value: &StyleValueData, mode: u8) -> usize {
-    let mut sink = TextSink::new();
-    serialize_style_value(&mut sink, value, SerializationMode::from_ffi(mode));
-    sink_into_raw(sink)
 }
 
 // https://drafts.csswg.org/css-shapes-1/#shape-function

@@ -275,22 +275,6 @@ pub struct CssStringList {
 
 retained_list!(CssStringList, CssString);
 
-#[repr(C)]
-pub struct CssStringView {
-    pub data: *const u16,
-    pub length: usize,
-}
-
-/// The returned view borrows the storage of `string`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_string_view(string: &CssString) -> CssStringView {
-    let units = string.units();
-    CssStringView {
-        data: units.as_ptr(),
-        length: units.len(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::CssString;

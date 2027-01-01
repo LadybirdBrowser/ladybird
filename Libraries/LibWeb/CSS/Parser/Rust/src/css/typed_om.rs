@@ -612,7 +612,7 @@ pub fn reification_of(value: &RetainedStyleValue) -> Reification {
             if !track_size.is_null() {
                 // SAFETY: The value holds the track size alive, and this takes its own strong reference.
                 return Reification::Value(unsafe {
-                    RetainedStyleValue::from_raw(crate::css::style_value::rust_style_value_retain(track_size).cast())
+                    RetainedStyleValue::from_raw(crate::css::style_value::retain_style_value(track_size).cast())
                 });
             }
         }

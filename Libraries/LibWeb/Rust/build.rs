@@ -970,108 +970,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         Path::new("DOM/RustFFI.h"),
     );
 
-    // Style value header - namespace Web::CSS::StyleValueFFI. The StyleValueData layout is
-    // exposed so C++ can read variant payloads inline without an FFI call.
-    let mut style_value_config = base_config.clone();
-    style_value_config.namespaces = Some(vec!["Web".to_string(), "CSS".to_string(), "StyleValueFFI".to_string()]);
-    // A transition step's inputs and decisions cross through the style engine's header, which names them here.
-    style_value_config.export.include = [
-        "StyleValueData",
-        "RetainedGridTrackEntry",
-        "FfiTransitionInput",
-        "FfiExistingTransition",
-        "FfiTransitionAction",
-        "FfiLaneTransition",
-        "FfiCompositeOperation",
-    ]
-    .map(String::from)
-    .to_vec();
-    expose_compositing_types_as_cpp_types(&mut style_value_config);
-    style_value_config.export.exclude.extend(
-        [
-            "COUNTER_FUNCTION_COUNTER",
-            "FILTER_KIND_BLUR",
-            "FILTER_KIND_DROP_SHADOW",
-            "FILTER_KIND_HUE_ROTATE",
-            "FILTER_KIND_COLOR",
-            "BASE_TYPE_LENGTH",
-            "BASE_TYPE_ANGLE",
-            "BASE_TYPE_PERCENT",
-            "PREFERRED_COLOR_SCHEME_DARK",
-            "PREFERRED_COLOR_SCHEME_LIGHT",
-            "RECTANGULAR_COLOR_SPACE_OKLAB",
-            "ColorResolutionInput",
-            "Rgba",
-        ]
-        .map(String::from),
-    );
-    // A calculation's Typed OM reification is opaque to C++, which holds it by pointer.
-    style_value_config
-        .export
-        .rename
-        .insert("CalcReificationStorage".to_string(), "void".to_string());
-    style_value_config
-        .export
-        .exclude
-        .push("CalcReificationStorage".to_string());
-    // A style value list keeps its element count in the word before its first element.
-    style_value_config.export.body.insert(
-        "RetainedStyleValueDataList".to_string(),
-        "    size_t length() const { return pointer ? reinterpret_cast<size_t const*>(pointer)[-1] : 0; }".to_string(),
-    );
-    // C++ reads a boxed variant payload through the box as through a pointer.
-    style_value_config.export.body.insert(
-        "StyleValueBox".to_string(),
-        "    T const* operator->() const { return pointer; }\n    T const& operator*() const { return *pointer; }"
-            .to_string(),
-    );
-    // A compositor keyframe value is substituted by the document's style engine, which the document host reaches.
-    declare_document_host_of_layout_header(&mut style_value_config);
-
-    style_value_config.export.exclude.push("StringHeader".to_string());
-    style_value_config.export.exclude.push("StaticCssString".to_string());
-    // An entry holds a list of entries, which the generated header cannot put in order.
-    style_value_config
-        .export
-        .exclude
-        .push("RetainedGridTrackEntry".to_string());
-    style_value_config
-        .export
-        .exclude
-        .push("StaticRetainedStyleValueDataList".to_string());
-    style_value_config
-        .export
-        .exclude
-        .push("StaticUnresolvedLatin1".to_string());
-    style_value_config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::StyleValueFFI { struct RetainedGridTrackEntry; struct StringHeader; }");
-
-    // The effects whose descriptions and samples cross here are named by their identities.
-    declare_animation_effect_id_of_animations_header(&mut style_value_config);
-    generate_ffi_header(
-        style_value_config,
-        &[
-            parser_dir.join("src/css/style_value.rs"),
-            parser_dir.join("src/css/ffi_support.rs"),
-            parser_dir.join("src/css/css_string.rs"),
-            parser_dir.join("src/css/css_path.rs"),
-            parser_dir.join("src/css/retained_fly_string.rs"),
-            parser_dir.join("src/css/color_interpolation.rs"),
-            manifest_dir.join("src/css/animation.rs"),
-            manifest_dir.join("src/css/transition.rs"),
-            parser_dir.join("src/css/calc.rs"),
-            parser_dir.join("src/css/serialize.rs"),
-            parser_dir.join("src/css/color_resolution.rs"),
-            manifest_dir.join("src/css/computed_color.rs"),
-            manifest_dir.join("src/css/resolved_value.rs"),
-            manifest_dir.join("src/css/absolutize.rs"),
-        ],
-        out_dir,
-        Path::new("StyleValueRustFFI.h"),
-    );
-
     // CSS value parser header - namespace Web::CSS::Parser::ValueParserFFI.
     let mut value_parser_config = base_config.clone();
     value_parser_config.namespaces = Some(vec![
@@ -1089,15 +987,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     ];
     // A tree scope's counter styles are queued on the document host, which the layout header declares.
     declare_document_host_of_layout_header(&mut value_parser_config);
-    // A counter style's system is read as the style value header declares it.
-    value_parser_config.export.rename.insert(
-        "StyleValueData".to_string(),
-        "Web::CSS::StyleValueFFI::StyleValueData".to_string(),
-    );
-    value_parser_config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::StyleValueFFI { union StyleValueData; }");
     // C++ reads only the engine state that starts a native sheet, through the DOM header.
     value_parser_config.export.exclude.push("NativeStyleSheet".to_string());
     value_parser_config
@@ -1163,22 +1052,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "FfiCustomFunctionEntry".to_string(),
     ];
     expose_css_pixel_types_as_web_types(&mut style_engine_config);
-    // A published effect's composite operation is the one the animation sampler composes with.
-    style_engine_config.export.rename.insert(
-        "FfiCompositeOperation".to_string(),
-        "Web::CSS::StyleValueFFI::FfiCompositeOperation".to_string(),
-    );
-    // A transition step's decision is asked of the engine in the style value header's terms.
-    for name in ["FfiTransitionInput", "FfiTransitionAction", "FfiLaneTransition"] {
-        style_engine_config
-            .export
-            .rename
-            .insert(name.to_string(), format!("Web::CSS::StyleValueFFI::{name}"));
-    }
-    style_engine_config.after_includes = Some(
-        "namespace Web::CSS::StyleValueFFI { enum class FfiCompositeOperation : uint8_t; enum class FfiTransitionActionKind : uint8_t; struct FfiTransitionInput; struct FfiTransitionAction; struct FfiLaneTransition; }"
-            .to_string(),
-    );
     // The host queues the engine's changes on the document host, which the layout header declares.
     declare_document_host_of_layout_header(&mut style_engine_config);
 
@@ -1231,16 +1104,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             "\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; struct NativeRule; struct NativeRuleList; struct NativeStyleSheet; struct MediaFeatureEnvironment; struct FfiUtf16View; }",
         );
     style_engine_config.export.exclude.push("FfiUtf16View".to_string());
-
-    // A list style type is read as the style value header declares it.
-    style_engine_config.export.rename.insert(
-        "StyleValueData".to_string(),
-        "Web::CSS::StyleValueFFI::StyleValueData".to_string(),
-    );
-    style_engine_config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::StyleValueFFI { union StyleValueData; }");
 
     // The effects whose descriptions and samples cross here are named by their identities.
     declare_animation_effect_id_of_animations_header(&mut style_engine_config);
@@ -1371,32 +1234,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .export
         .rename
         .insert("NodeSlotId".to_string(), "Compositing::RustFFI::NodeSlotId".to_string());
-    // An effect's composite operation is the style value header's.
-    animations_config
-        .export
-        .exclude
-        .push("FfiCompositeOperation".to_string());
-    animations_config.export.rename.insert(
-        "FfiCompositeOperation".to_string(),
-        "Web::CSS::StyleValueFFI::FfiCompositeOperation".to_string(),
-    );
-    animations_config
-        .after_includes
-        .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::StyleValueFFI { enum class FfiCompositeOperation : uint8_t; }");
-    // A transition the hover of a clock lane leaves running, and one a style change event reads, are the style value
-    // header's.
-    for name in ["FfiLaneTransition", "FfiExistingTransition"] {
-        animations_config.export.exclude.push(name.to_string());
-        animations_config
-            .export
-            .rename
-            .insert(name.to_string(), format!("Web::CSS::StyleValueFFI::{name}"));
-        animations_config
-            .after_includes
-            .get_or_insert_with(String::new)
-            .push_str(&format!("\nnamespace Web::CSS::StyleValueFFI {{ struct {name}; }}"));
-    }
     // What an effect built for the compositor is opaque to C++, which hands it to the layout header's functions.
     animations_config
         .export
