@@ -2271,7 +2271,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         return &view.value();
     };
     auto prepare_for_navigation = [&](ViewImplementation& view) {
-        if (view.ensure_page_for_discarded_tab())
+        if (view.ensure_page_to_load_in())
             return true;
         reject("Could not restore the discarded tab"_string);
         return false;
