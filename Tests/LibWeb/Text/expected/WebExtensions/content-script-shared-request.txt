@@ -1,0 +1,9 @@
+content script's request: 200 { "ok": true }
+sent by the page: 0
+opened by the page: 0
+opened by the page, then by the content script: 200 { "ok": true }
+created by the page: 0
+synchronous: 200 { "ok": true }
+synchronous, sent by the page: threw NetworkError
+created in a frame: 200 { "ok": true }
+page's request, created in a frame: frame/target from frame/inner

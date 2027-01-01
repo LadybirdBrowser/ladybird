@@ -1,0 +1,13 @@
+{
+    "manifest_version": 2,
+    "name": "content-script-shared-request",
+    "version": "1.0",
+    "content_scripts": [
+        {
+            "matches": ["http://content-script-shared-request.localhost/*"],
+            "all_frames": true,
+            "run_at": "document_end",
+            "js": ["content.js"]
+        }
+    ]
+}
