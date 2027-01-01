@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -56,11 +57,14 @@ use crate::runtime::temporal::zoned_date_time::ZonedDateTime;
 use crate::utf16::Utf16View;
 
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Temporal.PlainDateTime")]
 pub struct PlainDateTime {
     base: Object,
     #[gc(untraced)]
+    #[snapshot("[[ISODateTime]]")]
     iso_date_time: ISODateTime, // [[ISODateTime]]
+    #[snapshot("[[Calendar]]")]
     calendar: Utf16String, // [[Calendar]]
 }
 

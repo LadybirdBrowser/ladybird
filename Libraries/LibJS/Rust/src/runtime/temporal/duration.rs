@@ -9,6 +9,7 @@
 use std::sync::LazyLock;
 
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 use num_bigint::Sign as BigIntSign;
 use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
 
@@ -50,19 +51,30 @@ use crate::utf16::Utf16View;
 
 // 7 Temporal.Duration Objects, https://tc39.es/proposal-temporal/#sec-temporal-duration-objects
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Temporal.Duration")]
 pub struct Duration {
     base: Object,
-    years: f64,        // [[Years]]
-    months: f64,       // [[Months]]
-    weeks: f64,        // [[Weeks]]
-    days: f64,         // [[Days]]
-    hours: f64,        // [[Hours]]
-    minutes: f64,      // [[Minutes]]
-    seconds: f64,      // [[Seconds]]
+    #[snapshot("[[Years]]")]
+    years: f64, // [[Years]]
+    #[snapshot("[[Months]]")]
+    months: f64, // [[Months]]
+    #[snapshot("[[Weeks]]")]
+    weeks: f64, // [[Weeks]]
+    #[snapshot("[[Days]]")]
+    days: f64, // [[Days]]
+    #[snapshot("[[Hours]]")]
+    hours: f64, // [[Hours]]
+    #[snapshot("[[Minutes]]")]
+    minutes: f64, // [[Minutes]]
+    #[snapshot("[[Seconds]]")]
+    seconds: f64, // [[Seconds]]
+    #[snapshot("[[Milliseconds]]")]
     milliseconds: f64, // [[Milliseconds]]
+    #[snapshot("[[Microseconds]]")]
     microseconds: f64, // [[Microseconds]]
-    nanoseconds: f64,  // [[Nanoseconds]]
+    #[snapshot("[[Nanoseconds]]")]
+    nanoseconds: f64, // [[Nanoseconds]]
 }
 
 define_cell!(Duration, Object, extends: [Object]);

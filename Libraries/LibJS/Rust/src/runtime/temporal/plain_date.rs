@@ -8,6 +8,7 @@
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libsnapshot_rust::Snapshot;
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -55,11 +56,14 @@ use crate::utf16::Utf16View;
 
 // 3 Temporal.PlainDate Objects, https://tc39.es/proposal-temporal/#sec-temporal-plaindate-objects
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Temporal.PlainDate")]
 pub struct PlainDate {
     base: Object,
     #[gc(untraced)]
+    #[snapshot("[[ISODate]]")]
     iso_date: ISODate, // [[ISODate]]
+    #[snapshot("[[Calendar]]")]
     calendar: Utf16String, // [[Calendar]]
 }
 

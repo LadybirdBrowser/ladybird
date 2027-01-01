@@ -8,6 +8,7 @@ use core::cell::{Cell, RefCell};
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Snapshot};
 
 use crate::gc::class::{Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -29,18 +30,23 @@ use crate::utf16::Utf16View;
 
 /// 14 ListFormat Objects, https://tc39.es/ecma402/#listformat-objects
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Intl.ListFormat", after = ListFormat::make_loaded_formatter)]
 pub struct ListFormat {
     base: Object,
     #[gc(untraced)]
+    #[snapshot("[[Locale]]")]
     locale: RefCell<Utf16String>, // [[Locale]]
     #[gc(untraced)]
+    #[snapshot("[[Type]]")]
     type_: Cell<ListFormatType>, // [[Type]]
     #[gc(untraced)]
+    #[snapshot("[[Style]]")]
     style: Cell<Style>, // [[Style]]
 
     // Non-standard. Stores the ICU list formatter for the Intl object's formatting options.
     #[gc(untraced)]
+    #[snapshot(made_again = "the slots say what it is")]
     formatter: RefCell<Option<unicode::ListFormat>>,
 }
 
@@ -53,6 +59,12 @@ impl Finalize for ListFormat {
 }
 
 impl ListFormat {
+    fn make_loaded_formatter(&self, _: &mut Loader<'_>) {
+        let locale = self.locale.borrow();
+        let formatter = unicode::ListFormat::create(Utf16View::of_string(&locale), self.type_.get(), self.style.get());
+        self.set_formatter(formatter);
+    }
+
     pub fn new(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> ListFormat {
         ListFormat {
             base: Object::new_with_prototype(

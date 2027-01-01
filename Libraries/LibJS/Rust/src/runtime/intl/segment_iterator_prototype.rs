@@ -76,7 +76,7 @@ impl SegmentIteratorPrototype {
         );
 
         // 9. Set iterator.[[IteratedStringNextSegmentCodeUnitIndex]] to endIndex.
-        // NOTE: This is already handled by LibUnicode.
+        iterator.set_iterated_string_next_segment_code_unit_index(end_index);
 
         // 10. Let segmentData be CreateSegmentDataObject(segmenter, string, startIndex, endIndex).
         let segment_data = create_segment_data_object(vm, segmenter, string, start_index, end_index)?;

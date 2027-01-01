@@ -8,6 +8,7 @@ use core::cell::{Cell, RefCell};
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot};
 
 use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -15,7 +16,9 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
-use crate::runtime::intl::abstract_operations::{create_array_from_string_list, lookup_matching_locale_by_prefix};
+use crate::runtime::intl::abstract_operations::{
+    create_array_from_string_list, expect_valid_locale, lookup_matching_locale_by_prefix,
+};
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::realm::Realm;
 use crate::unicode::intl::{self as unicode, Extension, LocaleID, Weekday};
@@ -23,32 +26,46 @@ use crate::utf16::Utf16View;
 
 /// 15 Locale Objects, https://tc39.es/ecma402/#locale-objects
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Intl.Locale", after = Locale::check_loaded)]
 pub struct Locale {
     base: Object,
     #[gc(untraced)]
+    #[snapshot("[[Locale]]")]
     locale: RefCell<Utf16String>, // [[Locale]]
     #[gc(untraced)]
+    #[snapshot("[[Calendar]]")]
     calendar: RefCell<Option<Utf16String>>, // [[Calendar]]
     #[gc(untraced)]
+    #[snapshot("[[CaseFirst]]")]
     case_first: RefCell<Option<Utf16String>>, // [[CaseFirst]]
     #[gc(untraced)]
+    #[snapshot("[[Collation]]")]
     collation: RefCell<Option<Utf16String>>, // [[Collation]]
     #[gc(untraced)]
+    #[snapshot("[[FirstDayOfWeek]]")]
     first_day_of_week: RefCell<Option<Utf16String>>, // [[FirstDayOfWeek]]
     #[gc(untraced)]
+    #[snapshot("[[HourCycle]]")]
     hour_cycle: RefCell<Option<Utf16String>>, // [[HourCycle]]
     #[gc(untraced)]
+    #[snapshot("[[NumberingSystem]]")]
     numbering_system: RefCell<Option<Utf16String>>, // [[NumberingSystem]]
     #[gc(untraced)]
+    #[snapshot("[[Numeric]]")]
     numeric: Cell<bool>, // [[Numeric]]
     #[gc(untraced)]
+    #[snapshot(made_again = "it is [[Locale]], parsed")]
     cached_locale_id: RefCell<Option<LocaleID>>,
 }
 
 define_cell!(Locale, Object, extends: [Object]);
 
 impl Locale {
+    fn check_loaded(&self, _: &mut Loader<'_>) -> Result<(), Refusal> {
+        expect_valid_locale(Utf16View::of_string(&self.locale.borrow())).map(drop)
+    }
+
     pub fn new(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> Locale {
         Locale {
             base: Object::new_with_prototype(

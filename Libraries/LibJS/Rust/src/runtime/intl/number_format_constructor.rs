@@ -22,7 +22,9 @@ use crate::runtime::intl::abstract_operations::{
     is_well_formed_unit_identifier, resolve_options, throw_option_is_not_valid_value,
 };
 use crate::runtime::intl::intl::Intl;
-use crate::runtime::intl::number_format::{ComputedRoundingPriority, NumberFormat, NumberFormatBase, currency_digits};
+use crate::runtime::intl::number_format::{
+    ComputedRoundingPriority, NumberFormat, NumberFormatBase, SANCTIONED_ROUNDING_INCREMENTS, currency_digits,
+};
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::property_descriptor::PropertyDescriptor;
@@ -337,9 +339,6 @@ pub fn set_number_format_digit_options(
         .expect("GetNumberOption with a fallback returns a number");
 
     // 8. If roundingIncrement is not in « 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000 », throw a RangeError exception.
-    const SANCTIONED_ROUNDING_INCREMENTS: [i32; 15] =
-        [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000];
-
     if !SANCTIONED_ROUNDING_INCREMENTS.contains(&rounding_increment) {
         return vm.throw_completion(
             ErrorKind::RangeError,

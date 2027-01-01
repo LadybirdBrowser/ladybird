@@ -8,6 +8,7 @@ use core::cell::{Cell, RefCell};
 
 use ak::Utf16String;
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Refusal, Snapshot, SnapshotField, Wire, Writer};
 
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -26,16 +27,20 @@ use crate::utf16::Utf16View;
 
 /// 19 Segmenter Objects, https://tc39.es/ecma402/#segmenter-objects
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Intl.Segmenter")]
 pub struct Segmenter {
     base: Object,
     #[gc(untraced)]
+    #[snapshot("[[Locale]]")]
     locale: RefCell<Utf16String>, // [[Locale]]
     #[gc(untraced)]
+    #[snapshot("[[SegmenterGranularity]]")]
     segmenter_granularity: Cell<SegmenterGranularity>, // [[SegmenterGranularity]]
 
     // Non-standard. Stores the ICU segmenter for the Intl object's segmentation options.
     #[gc(untraced)]
+    #[snapshot("ICU segmenter")]
     segmenter: RefCell<Option<unicode::Segmenter>>,
 }
 
@@ -59,6 +64,31 @@ impl ExternalMemorySize for Segmenter {
             .borrow()
             .as_ref()
             .map_or(0, unicode::Segmenter::memory_size)
+    }
+}
+
+/// What is enough to make an ICU segmenter again. Who has it gives it its text.
+#[derive(Snapshot)]
+struct LocaleAndGranularity {
+    #[snapshot("locale")]
+    locale: Utf16String,
+    #[snapshot("granularity")]
+    granularity: SegmenterGranularity,
+}
+
+impl SnapshotField for unicode::Segmenter {
+    fn wire() -> Wire {
+        LocaleAndGranularity::wire()
+    }
+
+    fn write(&self, writer: &mut Writer<'_>) {
+        let (locale, granularity) = (self.locale().clone(), self.segmenter_granularity());
+        LocaleAndGranularity { locale, granularity }.write(writer);
+    }
+
+    fn read(loader: &mut Loader<'_>) -> Result<Self, Refusal> {
+        let LocaleAndGranularity { locale, granularity } = LocaleAndGranularity::read(loader)?;
+        Ok(Self::create(locale, granularity))
     }
 }
 

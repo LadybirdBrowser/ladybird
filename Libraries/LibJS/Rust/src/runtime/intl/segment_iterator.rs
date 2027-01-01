@@ -4,9 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 
 use libgc_api::Trace;
+use libsnapshot_rust::{Loader, Snapshot};
 
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
@@ -20,12 +21,18 @@ use crate::unicode::intl as unicode;
 
 /// 19.6 Segment Iterator Objects, https://tc39.es/ecma402/#sec-segment-iterator-objects
 #[repr(C)]
-#[derive(Trace)]
+#[derive(Trace, Snapshot)]
+#[snapshot(kind = "Intl.SegmentIterator", after = SegmentIterator::set_loaded_text)]
 pub struct SegmentIterator {
     base: Object,
     #[gc(untraced)]
+    #[snapshot("[[IteratingSegmenter]]")]
     iterating_segmenter: RefCell<Option<unicode::Segmenter>>, // [[IteratingSegmenter]]
+    #[snapshot("[[IteratedString]]")]
     iterated_string: RecordedCell<Gc<PrimitiveString>>, // [[IteratedString]]
+    #[gc(untraced)]
+    #[snapshot("[[IteratedStringNextSegmentCodeUnitIndex]]")]
+    iterated_string_next_segment_code_unit_index: Cell<usize>, // [[IteratedStringNextSegmentCodeUnitIndex]]
 }
 
 define_cell!(
@@ -52,6 +59,12 @@ impl ExternalMemorySize for SegmentIterator {
 }
 
 impl SegmentIterator {
+    fn set_loaded_text(&self, _: &mut Loader<'_>) {
+        if let Some(segmenter) = self.iterating_segmenter.borrow_mut().as_mut() {
+            segmenter.set_segmented_text(self.iterated_string.get().resolved_utf16_string_view());
+        }
+    }
+
     // 19.6.1 CreateSegmentIterator ( segmenter, string ), https://tc39.es/ecma402/#sec-createsegmentiterator
     /// `segmenter` is a copy of the ICU segmenter of the Segments object, which the Segment Iterator owns.
     pub fn create(
@@ -78,6 +91,7 @@ impl SegmentIterator {
             ),
             iterating_segmenter: RefCell::new(Some(segmenter)),
             iterated_string: RecordedCell::new(string),
+            iterated_string_next_segment_code_unit_index: Cell::new(0),
         })
     }
 
@@ -90,10 +104,10 @@ impl SegmentIterator {
     }
 
     pub fn iterated_string_next_segment_code_unit_index(&self) -> usize {
-        self.iterating_segmenter
-            .borrow_mut()
-            .as_mut()
-            .expect("a Segment Iterator has an ICU segmenter")
-            .current_boundary()
+        self.iterated_string_next_segment_code_unit_index.get()
+    }
+
+    pub fn set_iterated_string_next_segment_code_unit_index(&self, index: usize) {
+        self.iterated_string_next_segment_code_unit_index.set(index);
     }
 }

@@ -20,6 +20,7 @@ use crate::runtime::big_int::BigInt;
 use crate::runtime::completion::Must;
 use crate::runtime::environment::InitializeBindingHint;
 use crate::runtime::global_environment::GlobalEnvironment;
+use crate::runtime::intl::intl::Intl;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::symbol::{self, Symbol, WellKnownSymbol};
 use crate::utf16::Utf16View;
@@ -92,17 +93,22 @@ mod origin_of_symbol {
     pub const SCRIPT: u8 = 2;
     /// A private name of a class.
     pub const PRIVATE: u8 = 3;
+    /// %Intl%.[[FallbackSymbol]], which each realm has one of.
+    pub const INTL_FALLBACK: u8 = 4;
 }
 
 pub static SYMBOL: Kind = kind_without_records("Symbol", |loader| next_cell(loader, &SYMBOL));
 
 pub const SYMBOL_WITH_HEAD: KindWithHead = KindWithHead {
     kind: &SYMBOL,
-    write_head: |cell, _, output| {
+    write_head: |cell, writer, output| {
         let symbol: Gc<Symbol> = cell.downcast().expect("it is a symbol");
         if let Some(well_known) = symbol.well_known_symbol() {
             output.byte(origin_of_symbol::WELL_KNOWN);
             return output.byte(well_known as u8);
+        }
+        if Intl::fallback_symbol_if_made(writer.realm) == Some(symbol) {
+            return output.byte(origin_of_symbol::INTL_FALLBACK);
         }
         output.byte(if symbol.is_global() {
             origin_of_symbol::REGISTRY
@@ -122,6 +128,9 @@ pub const SYMBOL_WITH_HEAD: KindWithHead = KindWithHead {
             let well_known = WellKnownSymbol::ALL.get(usize::from(input.byte()?));
             let well_known = well_known.ok_or_else(|| Refusal::damaged("there is no such well-known symbol"))?;
             return Ok(vm.well_known_symbols().get(*well_known).upcast());
+        }
+        if origin == origin_of_symbol::INTL_FALLBACK {
+            return Ok(Intl::fallback_symbol(vm, loader.realm).as_symbol().upcast());
         }
         let description: Option<Utf16String> = input.boolean()?.then(|| input.text()).transpose()?;
         let symbol = match (origin, description) {

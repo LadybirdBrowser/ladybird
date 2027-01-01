@@ -421,12 +421,6 @@ extern "C" void unicode_segmenter_set_segmented_text(void* segmenter, UnicodeInt
     static_cast<Unicode::Segmenter*>(segmenter)->set_segmented_text(text_view(text));
 }
 
-extern "C" size_t unicode_segmenter_current_boundary(void* segmenter)
-{
-    VERIFY(segmenter);
-    return static_cast<Unicode::Segmenter*>(segmenter)->current_boundary();
-}
-
 static bool write_boundary_to(size_t* boundary, Optional<size_t> found_boundary)
 {
     if (!found_boundary.has_value())
