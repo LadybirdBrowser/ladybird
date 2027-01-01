@@ -34,6 +34,7 @@ libjs_parser = { path = "../Parser/Rust" }
 libjs_runtime_macros = { path = "macros" }
 libregex_compiler = { path = "../../LibRegex/Compiler/Rust" }
 libregex_rust = { path = "../../LibRegex/Rust", default-features = false }
+libsnapshot_rust = { path = "../../LibSnapshot/Rust", default-features = false }
 libunicode_rust = { path = "../../LibUnicode/Rust", default-features = false }
 num-bigint = "0.5"
 num-integer = "0.1"

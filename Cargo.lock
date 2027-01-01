@@ -2237,6 +2237,7 @@ dependencies = [
  "libjs_runtime_macros",
  "libregex_compiler",
  "libregex_rust",
+ "libsnapshot_rust",
  "libunicode_rust",
  "num-bigint 0.5.1",
  "num-integer",

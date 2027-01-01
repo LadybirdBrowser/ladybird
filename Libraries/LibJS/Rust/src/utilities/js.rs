@@ -79,6 +79,8 @@ struct Options {
     evaluate_script: String,
     use_test262_global: bool,
     expose_jit_testing: bool,
+    save_state: Option<String>,
+    load_state: Option<String>,
     script_paths: Vec<String>,
 }
 
@@ -100,6 +102,8 @@ enum OptionTarget {
     EvaluateScript,
     UseTest262Global,
     ExposeJitTesting,
+    SaveState,
+    LoadState,
 }
 
 const ARGS_PARSER: ArgsParser<'static, OptionTarget> = ArgsParser {
@@ -183,6 +187,20 @@ const ARGS_PARSER: ArgsParser<'static, OptionTarget> = ArgsParser {
             None,
             OptionTarget::ExposeJitTesting,
         ),
+        option_with_value(
+            "After the script, write the variables and objects that it left behind to a file",
+            "save-state",
+            None,
+            Some("file"),
+            OptionTarget::SaveState,
+        ),
+        option_with_value(
+            "Before the script, load the variables and objects that --save-state of the same js wrote to a file",
+            "load-state",
+            None,
+            Some("file"),
+            OptionTarget::LoadState,
+        ),
     ],
     positional_arguments: &[PositionalArgument {
         name: "scripts",
@@ -211,6 +229,8 @@ impl Options {
             OptionTarget::EvaluateScript => self.evaluate_script = value.to_string(),
             OptionTarget::UseTest262Global => self.use_test262_global = true,
             OptionTarget::ExposeJitTesting => self.expose_jit_testing = true,
+            OptionTarget::SaveState => self.save_state = Some(value.to_string()),
+            OptionTarget::LoadState => self.load_state = Some(value.to_string()),
         }
         true
     }
@@ -1988,7 +2008,8 @@ fn ladybird_main(arguments: &[String], line_editor: Option<JSLineEditor>) -> c_i
         }));
     }
 
-    if options.evaluate_script.is_empty() && options.script_paths.is_empty() {
+    let has_state = options.save_state.is_some() || options.load_state.is_some();
+    if options.evaluate_script.is_empty() && options.script_paths.is_empty() && !has_state {
         let Some(line_editor) = &line_editor else {
             eprintln!("REPL functionality is not supported on this platform");
             unreachable!("the REPL is only supported with a line editor");
@@ -2002,23 +2023,33 @@ fn ladybird_main(arguments: &[String], line_editor: Option<JSLineEditor>) -> c_i
         };
     }
 
-    let root_execution_context = if options.use_test262_global {
-        initialize_realm_with_global_object(vm, &|realm| Test262GlobalObject::allocate(vm, realm).upcast())
-    } else {
-        initialize_realm_with_global_object(vm, &|realm| ScriptObject::allocate(vm, realm).upcast())
+    let initialize_realm = || {
+        let root_execution_context = if options.use_test262_global {
+            initialize_realm_with_global_object(vm, &|realm| Test262GlobalObject::allocate(vm, realm).upcast())
+        } else {
+            initialize_realm_with_global_object(vm, &|realm| ScriptObject::allocate(vm, realm).upcast())
+        };
+        if options.expose_jit_testing {
+            let realm = root_execution_context.realm();
+            crate::jit::testing::define_jit_testing_object(vm, realm, &realm.global_object());
+        }
+        root_execution_context
     };
-
+    let root_execution_context = initialize_realm();
     let realm = root_execution_context.realm();
-    if options.expose_jit_testing {
-        crate::jit::testing::define_jit_testing_object(vm, realm, &realm.global_object());
-    }
     let console_object = realm.intrinsics().console_object(vm);
     let console_client = ReplConsoleClient::create(vm, console_object.console());
     console_object.console().set_client(console_client.upcast());
     vm.heap()
         .set_should_collect_on_every_allocation(options.gc_on_every_allocation);
 
-    let (source_name, source) = if options.evaluate_script.is_empty() {
+    if let Some(path) = &options.load_state
+        && let Err(exit_code) = load_state(vm, realm, path)
+    {
+        return exit_code;
+    }
+
+    let (source_name, source) = if options.evaluate_script.is_empty() && !options.script_paths.is_empty() {
         let Ok(source) = read_scripts(&options.script_paths) else {
             return 1;
         };
@@ -2031,6 +2062,12 @@ fn ladybird_main(arguments: &[String], line_editor: Option<JSLineEditor>) -> c_i
     // NB: The VM lives until the process exits.
     vm.jit.flush_coverage();
     vm.jit.print_hint_stats();
+    if result.is_ok()
+        && let Some(path) = &options.save_state
+        && let Err(exit_code) = save_state(vm, realm, &|_| initialize_realm().realm(), path)
+    {
+        return exit_code;
+    }
     match result {
         Ok(true) => EXIT_CODE.load(Ordering::Relaxed),
         Ok(false) => 1,
@@ -2039,6 +2076,32 @@ fn ladybird_main(arguments: &[String], line_editor: Option<JSLineEditor>) -> c_i
             1
         }
     }
+}
+
+/// The exit code for a state that a file cannot have, and for a file that cannot be loaded.
+const STATE_REFUSED: c_int = 3;
+
+fn save_state(vm: &Vm, realm: Gc<Realm>, make_realm: &dyn Fn(&Vm) -> Gc<Realm>, path: &str) -> Result<(), c_int> {
+    let file = crate::snapshot::write_realm(vm, realm, make_realm).map_err(|refusals| {
+        refusals.iter().for_each(|refusal| eprintln!("Not saved: {refusal}"));
+        STATE_REFUSED
+    })?;
+    std::fs::write(path, file).map_err(|error| {
+        report_runtime_error(&write_error_string(&error));
+        1
+    })
+}
+
+fn load_state(vm: &Vm, realm: Gc<Realm>, path: &str) -> Result<(), c_int> {
+    let file = std::fs::read(path).map_err(|error| {
+        report_runtime_error(&system_error_string("read", &error));
+        1
+    })?;
+    // SAFETY: The process ends if this refuses.
+    unsafe { crate::snapshot::load_realm(vm, realm, &file) }.map_err(|refusal| {
+        eprintln!("Not loaded: {refusal}");
+        STATE_REFUSED
+    })
 }
 
 /// The entry point of js, called from its C++ main on the main thread. The REPL and the debugger prompt read

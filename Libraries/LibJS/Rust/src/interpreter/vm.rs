@@ -2317,6 +2317,28 @@ impl Vm {
         self.on_promise_rejection_handled.set(callback);
     }
 
+    /// Names what scripts are in the middle of. A page is not saved until that is over, as no object that scripts left
+    /// behind leads to it.
+    pub(crate) fn what_is_under_way(&self) -> Option<&'static str> {
+        let queues = self.job_queues();
+        // NB: Tools keep the context of their realm on the stack, which runs no code.
+        let runs_code =
+            |context: &ExecutionContext| context.function.get().is_some() || context.executable.get().is_some();
+        if self.running_execution_context_if_any().is_some_and(runs_code) || self.run_executable_depth.get() != 0 {
+            Some("a script is running")
+        } else if !queues.promise_jobs.borrow().is_empty() {
+            Some("a promise job is waiting to run")
+        } else if !queues.finalization_registry_cleanup_jobs.borrow().is_empty() {
+            Some("a finalization registry is waiting to be cleaned up")
+        } else if !queues.async_waits.borrow().is_empty() {
+            Some("an Atomics.waitAsync() is waiting")
+        } else if !queues.timeout_jobs.borrow().is_empty() {
+            Some("a timer is waiting")
+        } else {
+            None
+        }
+    }
+
     fn job_queues(&self) -> Gc<JobQueues> {
         *self.job_queues.get().expect("the VM allocates its job queues")
     }

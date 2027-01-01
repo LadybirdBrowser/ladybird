@@ -16,6 +16,7 @@ use ak::Utf16FlyString;
 use libgc_api::Trace;
 
 use crate::gc::class::{Class, GcCell, define_cell};
+use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
@@ -43,6 +44,13 @@ use crate::runtime::value_storage;
 pub(crate) enum Binding<'a> {
     Direct(usize),
     Indirect(&'a ModuleEnvironment),
+}
+
+/// What the specification says about a binding. The value is None until the binding is initialized.
+pub(crate) struct BindingDescription {
+    pub name: Utf16FlyString,
+    pub is_mutable: bool,
+    pub value: Option<Value>,
 }
 
 /// Extra state for dynamic bindings, disposal and JIT dependencies.
@@ -506,6 +514,17 @@ impl DeclarativeEnvironment {
 
     fn shape_binding_count(&self) -> usize {
         self.shape.get().map_or(0, |shape| shape.size())
+    }
+
+    pub(crate) fn describe_bindings<'a>(&self, defer_gc: &'a DeferGc<'a>) -> Deferred<'a, Vec<BindingDescription>> {
+        let descriptions = (0..self.binding_count()).map(|index| BindingDescription {
+            name: self.binding_name(index),
+            is_mutable: self.binding_is_mutable(index),
+            value: self
+                .binding_is_initialized(index)
+                .then(|| self.binding_values().get(index)),
+        });
+        defer_gc.cover(descriptions.collect())
     }
 
     fn binding_count(&self) -> usize {

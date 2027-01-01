@@ -11,7 +11,7 @@ use std::rc::Rc;
 use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
+use crate::gc::class::{Extends, GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::runtime_functions::unimplemented_runtime_function;
@@ -201,6 +201,23 @@ pub(crate) enum PrimitiveWrapper {
     BigInt,
 }
 
+/// What a slot of Intrinsics holds.
+trait IntrinsicSlot {
+    fn object_if_made(&self) -> Option<Gc<Object>> {
+        None
+    }
+}
+
+impl<T: GcCell + Extends<CellHeader>> IntrinsicSlot for NullableMember<T> {
+    fn object_if_made(&self) -> Option<Gc<Object>> {
+        self.get()?.upcast::<CellHeader>().downcast()
+    }
+}
+
+impl IntrinsicSlot for [NullableMember<Shape>; 5] {}
+impl IntrinsicSlot for GcRefCell<Vec<HostClassRootShape>> {}
+impl IntrinsicSlot for Cell<u32> {}
+
 /// Declares the intrinsics' slots, which all start out empty.
 macro_rules! define_intrinsics {
     ($($slot:ident: $type:ty,)*) => {
@@ -223,6 +240,11 @@ macro_rules! define_intrinsics {
                     realm,
                     $($slot: Default::default(),)*
                 }
+            }
+
+            /// Calls `visit` with the name of each slot, and the object in it if it holds one and that was made already.
+            pub(crate) fn for_each_slot(&self, mut visit: impl FnMut(&'static str, Option<Gc<Object>>)) {
+                $(visit(stringify!($slot), self.$slot.object_if_made());)*
             }
         }
     };

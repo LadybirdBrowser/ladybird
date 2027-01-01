@@ -323,7 +323,7 @@ impl Array {
         })
     }
 
-    pub(super) fn make_length_read_only(&self) {
+    pub(crate) fn make_length_read_only(&self) {
         self.class_bits
             .set(self.class_bits.get() | array_flags::LENGTH_NOT_WRITABLE);
     }

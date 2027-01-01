@@ -258,6 +258,38 @@ impl Heap {
         }
     }
 
+    /// A cell that starts out as zeros, which `initialize` writes the beginning of. The caller has to give all of its
+    /// fields values while `defer_gc` lives, or to end that with end_without_collecting() and never use the heap again.
+    ///
+    /// # Safety
+    ///
+    /// `initialize` has to write a header for the class of T.
+    pub(crate) unsafe fn allocate_zeroed<T: GcCell>(
+        &self,
+        defer_gc: &DeferGc<'_>,
+        initialize: impl FnOnce(*mut T),
+    ) -> Gc<T> {
+        const { assert!(size_of::<T>() >= MIN_CELL_SIZE) };
+        let (class, allocator) = (T::CLASS, self.allocator_for(T::CLASS));
+        let class_in_tail = class.shares_allocator();
+        let cell_size = size_of::<T>() + if class_in_tail { size_of::<&'static Class>() } else { 0 };
+        // SAFETY: The heap and the allocator are live, and the allocator hands out storage for a T, with a word after it
+        //         for the class if classes share it.
+        unsafe {
+            let storage = self
+                .take_from_local_free_list(allocator, cell_size, AllocationKind::Cell(defer_gc))
+                .or_else(|| NonNull::new(capi::gc_heap_allocate_cell(self.raw.as_ptr(), allocator.raw.as_ptr())))
+                .expect("LibGC allocates the cell")
+                .cast::<T>();
+            storage.write_bytes(0, 1);
+            initialize(storage.as_ptr());
+            if class_in_tail {
+                storage.add(1).cast::<&'static Class>().write(class);
+            }
+            Gc::from_non_null(storage)
+        }
+    }
+
     /// Moves the cell of `class` that `build` returns into the storage of `allocator`, followed by the class if
     /// `class_in_tail`.
     ///
