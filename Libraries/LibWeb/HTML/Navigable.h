@@ -51,8 +51,6 @@ public:
 
     bool is_ancestor_of(Navigable const&) const;
 
-    GC::Ptr<Navigable> find(CrossProcessId);
-
     template<typename T>
     bool fast_is() const = delete;
 

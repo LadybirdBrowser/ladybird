@@ -50,6 +50,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
+use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::layout::used_values::FfiCssPixelSize;
 use crate::painting::host::FfiNaturalSize;
 use crate::stage::{MainThread, OnMainThread};
@@ -84,6 +85,8 @@ unsafe extern "C" {
     fn web_html_unload_the_child_navigable(navigable: RawNavigableRef);
     /// Runs steps 6 to 9 of destroy a child navigable.
     fn web_html_finish_destroying_the_child_navigable(navigable: RawNavigableRef);
+    /// Destroys `navigable`, whose container's document is being destroyed. Runs no script.
+    fn web_html_destroy_navigable_with_its_container_document(navigable: RawNavigableRef);
     fn web_html_invoke_webdriver_bidi_navigable_destroyed(container: RawNodeRef, navigable: RawNavigableRef);
 }
 
@@ -214,18 +217,22 @@ pub(crate) fn for_each_navigable_container(on_container: impl FnMut(NodeRef)) {
     NAVIGABLE_CONTAINERS.with_borrow(|containers| containers.iter().copied().for_each(on_container));
 }
 
-/// Calls `on_container` with `context` and each navigable container, which must neither make nor collect one.
-///
-/// # Safety
-///
-/// The call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_for_each_navigable_container(
-    context: *mut c_void,
-    on_container: unsafe extern "C" fn(context: *mut c_void, container: RawNodeRef),
+/// Calls `steps` with each navigable container in `document`.
+pub(super) fn for_each_navigable_container_in(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    mut steps: impl FnMut(&mut MainThread<'_>, NodeRef),
 ) {
-    // SAFETY: The container is live, and the caller passes the context that the callback takes.
-    for_each_navigable_container(|container| unsafe { on_container(context, container) });
+    with_rooted_nodes(main_thread, |main_thread, containers| {
+        for_each_navigable_container(|container| {
+            if container.document() == document {
+                containers.push(container);
+            }
+        });
+        for &container in containers.as_slice() {
+            steps(main_thread, container);
+        }
+    });
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#content-navigable
@@ -434,6 +441,18 @@ pub(super) fn destroy_the_child_navigable(main_thread: &mut MainThread<'_>, cont
     //     destroyed. It reports navigable's destruction as the tree is now.
     // SAFETY: The container and the navigable are live.
     unsafe { web_html_invoke_webdriver_bidi_navigable_destroyed(container, navigable) };
+}
+
+pub(super) fn destroy_child_navigables_with_their_container_document(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+) {
+    for_each_navigable_container_in(main_thread, document, |_, container| {
+        if let Some(navigable) = content_navigable(container) {
+            // SAFETY: The navigable is live.
+            unsafe { web_html_destroy_navigable_with_its_container_document(navigable) };
+        }
+    });
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#shared-attribute-processing-steps-for-iframe-and-frame-elements
