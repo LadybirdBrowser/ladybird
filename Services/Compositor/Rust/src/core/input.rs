@@ -92,6 +92,7 @@ impl CompositorCore {
         let root_context_id = self.root_context_id_of(context_id);
         for (&id, context) in &self.contexts {
             if self.root_context_id_of(id) == root_context_id {
+                let _work = WorkForClient::begin(context.borrow().web_content_client_id());
                 context.borrow_mut().sample_visual_animations_that_need_no_frame(now);
             }
         }

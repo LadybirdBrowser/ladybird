@@ -411,6 +411,7 @@ unsafe extern "C" {
     fn web_internals_queue_mouse_move(window: *mut c_void, x: f64, y: f64, buttons: u32) -> u64;
     fn web_internals_frame_scheduler_state() -> usize;
     fn web_internals_synchronize_compositor(window: *mut c_void);
+    fn web_internals_crash_compositor(window: *mut c_void, while_painting: bool);
     safe fn web_internals_hold_next_frame(layout: bool);
     fn web_internals_wheel_event_listener_state_generation(window: *mut c_void) -> u64;
     fn web_internals_last_frame_presented_by(document: *mut c_void) -> usize;
@@ -3654,6 +3655,12 @@ impl Internals {
     pub(crate) fn synchronize_compositor(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // SAFETY: The window is live.
         unsafe { web_internals_synchronize_compositor(self.window.as_ptr()) };
+        Ok(())
+    }
+
+    pub(crate) fn crash_compositor(&self, _: &BrandedCallContext<'_>, while_painting: bool) -> WebIdlResult<()> {
+        // SAFETY: The window is live.
+        unsafe { web_internals_crash_compositor(self.window.as_ptr(), while_painting) };
         Ok(())
     }
 

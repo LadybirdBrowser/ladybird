@@ -120,6 +120,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     for source in [
         "src/ffi.rs",
         "src/client_work_queues.rs",
+        "src/crash_note.rs",
         "src/host.rs",
         "src/frame_inputs.rs",
         "src/raster_host.rs",

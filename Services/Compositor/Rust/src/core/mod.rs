@@ -34,6 +34,7 @@ use crate::context_scene::PreparedVisualContextTree;
 use crate::context_state::{
     ContextState, ContextUpdateResult, FirstWheelStepRoute, ParentLinkMaker, PreparedDisplayListInstallation,
 };
+use crate::crash_note::WorkForClient;
 use crate::display_list_chunk_stores::DisplayListChunkStores;
 use crate::host::{
     ContextTimer, DisplayTickInputs, DisplayTickResult, Host, PendingFrame, PresentRequest, PresentScheduling,
@@ -106,6 +107,7 @@ pub struct CompositorCore {
     pub(crate) canvas_captures: RefCell<crate::canvas_capture::CanvasCaptures>,
     canvases_coming_to_rest_timer_is_set: Cell<bool>,
     check_of_webgl_contexts_is_scheduled: Cell<bool>,
+    context_whose_frame_crashes_for_testing: Cell<Option<CompositorContextId>>,
     snapshots: RefCell<HashMap<WebContentClientId, HashMap<u64, Rc<PaintingSurface>>>>,
     screenshots: RefCell<HashMap<ScreenshotRequestId, screenshots::Screenshot>>,
 }
@@ -258,6 +260,7 @@ impl CompositorCore {
             canvas_captures: RefCell::default(),
             canvases_coming_to_rest_timer_is_set: Cell::new(false),
             check_of_webgl_contexts_is_scheduled: Cell::new(false),
+            context_whose_frame_crashes_for_testing: Cell::new(None),
             snapshots: RefCell::default(),
             screenshots: RefCell::default(),
         }));
@@ -931,6 +934,7 @@ impl CompositorCore {
         let Some(context) = self.context_if_present(context_id) else {
             return;
         };
+        let _work = WorkForClient::begin(context.borrow().web_content_client_id());
         match timer {
             ContextTimer::BackingStoreShrink => {
                 if let Some(presenting) = self.presenting_of(context_id) {

@@ -7,6 +7,7 @@
 //! What the presentations ask of the remote layers that show their root contexts.
 
 use super::CompositorCore;
+use crate::crash_note::WorkForClient;
 use crate::host::{PresentationId, Timer};
 use crate::remote_layers::{LayerOfContextChange, ShownContextChange};
 use ak::time::{Duration, MonotonicTime};
@@ -204,6 +205,7 @@ impl CompositorCore {
     /// Lets the remote layers go of what the window server can no longer be reading, and asks again once more of it
     /// can be let go of.
     pub(super) fn release_content_window_server_let_go_of(&self) {
+        let _work = WorkForClient::begin_for_nobody();
         let ask_again_in = self.remote_layers.borrow().release_content_window_server_let_go_of();
         match ask_again_in {
             Some(delay) => self.host.schedule(

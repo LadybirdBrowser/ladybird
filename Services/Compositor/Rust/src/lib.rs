@@ -31,6 +31,7 @@ pub mod context_scene;
 pub mod context_state;
 pub mod core;
 pub mod cpp_object;
+pub mod crash_note;
 pub mod display_list_chunk_stores;
 pub mod display_list_coverage_watch;
 pub mod elastic_overscroll_controller;

@@ -157,6 +157,17 @@ pub unsafe extern "C" fn compositor_connection_scroll_state_for_testing(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn compositor_connection_crash_for_testing(
+    connection: &CompositorConnection,
+    context_id: u64,
+    while_painting: bool,
+) {
+    connection.post(CrashForTesting {
+        while_painting_context: while_painting.then_some(CompositorContextId(context_id)),
+    });
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn compositor_connection_synchronize_for_testing(connection: &CompositorConnection) {
     connection.request(SynchronizeForTesting);
 }

@@ -119,6 +119,12 @@ void CompositorContextHandle::synchronize_for_testing()
         RustFFI::compositor_connection_synchronize_for_testing(connection);
 }
 
+void CompositorContextHandle::crash_for_testing(bool while_painting)
+{
+    if (auto* connection = m_host.compositor_connection())
+        RustFFI::compositor_connection_crash_for_testing(connection, m_context_id.value(), while_painting);
+}
+
 Optional<Compositing::FirstWheelStepRouteForTesting> CompositorContextHandle::route_first_wheel_step_for_testing(Gfx::FloatPoint position, Gfx::FloatPoint delta_in_css_pixels)
 {
     Optional<Compositing::FirstWheelStepRouteForTesting> route;

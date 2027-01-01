@@ -15,6 +15,7 @@ use crate::canvas_2d_contexts::ContextCreation;
 use crate::canvas_capture::CapturedContent;
 use crate::client_work_queues::Completed;
 use crate::context_state::{ContextState, ParentLinkMaker};
+use crate::crash_note;
 use crate::host::{PresentationId, WebContentClientId};
 use crate::prepared_web_content::{
     DisplayListReceptionFailure, ListConsistency, PreparedDisplayListUpdate, PreparedRasterization, PreparedSnapshot,
@@ -39,7 +40,7 @@ use libcompositing_rust::ipc_types::compositor_control_server::messages::{
     CreatePresentationConnection, CreatePresentationConnectionResponse, CreateRemoteLayer, CreateRemoteLayerResponse,
     DestroyRemoteLayer, DidRefreshDisplay, DisconnectWebContent, NestContext, ParentContextForTesting,
     ParentContextForTestingResponse, SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit,
-    SetContextVisibility, SetDisplayMetadata, SetFontService, SetRemoteLayerFit, SetRemoteLayerOfContext,
+    SetContextVisibility, SetCrashNote, SetDisplayMetadata, SetFontService, SetRemoteLayerFit, SetRemoteLayerOfContext,
     SetUiOverlays, SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer, TakeScreenshot,
     TakeScreenshotResponse, WaitForEarlierMessages, WaitForEarlierMessagesResponse,
 };
@@ -55,12 +56,13 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     AnimatedImageStateForTestingResponse, ApplyScrollRequests, AttachCanvasCaptureReader, BeginInputTraceForTesting,
     BeginInputTraceForTestingResponse, BringVideoSinkUpToDate, BringVideoSinkUpToDateResponse, CaptureCanvas,
     CaptureImageFrame, ClearPerTestInputStateForTesting, ClearPerTestInputStateForTestingResponse,
-    CommitPlaceholderCanvas, ConnectToImageDecoder, CreateCanvas2dContext, CreateSnapshot, CreateWebglContext,
-    CreateWebglContextResponse, DecodeStillImage, DecodeStillImageResponse, DestroyCanvas2dContext, DestroyContext,
-    DestroyWebglContext, DiscardPixelsOfStillImagesForTesting, DiscardPixelsOfStillImagesForTestingResponse,
-    DragImageForTesting, DragImageForTestingResponse, GetPlaceholderCanvasPixels, GetPlaceholderCanvasPixelsResponse,
-    HurryRenderingOpportunity, ImageDecoderIsInUse, ImageDecoderIsInUseResponse, InvalidateKeyboardScrollState,
-    InvalidateKeyboardScrollStateResponse, InvalidateWheelEventListenerState, PrepareRemoteDescendantsForScreenshot,
+    CommitPlaceholderCanvas, ConnectToImageDecoder, CrashForTesting, CreateCanvas2dContext, CreateSnapshot,
+    CreateWebglContext, CreateWebglContextResponse, DecodeStillImage, DecodeStillImageResponse, DestroyCanvas2dContext,
+    DestroyContext, DestroyWebglContext, DiscardPixelsOfStillImagesForTesting,
+    DiscardPixelsOfStillImagesForTestingResponse, DragImageForTesting, DragImageForTestingResponse,
+    GetPlaceholderCanvasPixels, GetPlaceholderCanvasPixelsResponse, HurryRenderingOpportunity, ImageDecoderIsInUse,
+    ImageDecoderIsInUseResponse, InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse,
+    InvalidateWheelEventListenerState, PrepareRemoteDescendantsForScreenshot,
     PrepareRemoteDescendantsForScreenshotResponse, PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse,
     RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReadBackVideoPlanes,
     ReadBackVideoPlanesResponse, RegisterEncodedImages, RegisterImageFrames, RegisterTypeface, RegisterVideoFrame,
@@ -1213,6 +1215,18 @@ impl compositor_web_content_server::Handler for MessagesFromWebContent<'_> {
         })
     }
 
+    fn crash_for_testing(&mut self, message: CrashForTesting) -> Result<(), Misbehavior> {
+        self.answer_testing_message()?;
+        if let Some(context_id) = message.while_painting_context {
+            if !self.context_is_owned_by_sender(context_id)? {
+                return Ok(());
+            }
+            self.core.context_whose_frame_crashes_for_testing.set(Some(context_id));
+            return Ok(());
+        }
+        panic!("WebContent asked for a crash of the Compositor");
+    }
+
     fn synchronize_for_testing(
         &mut self,
         _: SynchronizeForTesting,
@@ -1776,6 +1790,11 @@ impl compositor_control_server::Handler for MessagesFromControl<'_> {
         _: WaitForEarlierMessages,
     ) -> Result<WaitForEarlierMessagesResponse, Misbehavior> {
         Ok(WaitForEarlierMessagesResponse)
+    }
+
+    fn set_crash_note(&mut self, message: SetCrashNote) -> Result<(), Misbehavior> {
+        crash_note::set_note(&message.note);
+        Ok(())
     }
 
     fn crash(&mut self, _: Crash) -> Result<(), Misbehavior> {

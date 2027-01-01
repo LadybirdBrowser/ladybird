@@ -6,6 +6,7 @@
 
 //! One serial preparation queue per WebContent connection, serviced by a fixed pool.
 
+use crate::crash_note::WorkForClient;
 use crate::host::WebContentClientId;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -229,6 +230,7 @@ impl<T> Pool<T> {
                     state.idle_workers.retain(|idle| idle.id() != worker.id());
                 }
             };
+            let work_for_client = WorkForClient::begin(client);
             let completion = match job {
                 Job::Ordered { submitted_at, run } => {
                     let started_at = Instant::now();
@@ -244,6 +246,7 @@ impl<T> Pool<T> {
                     None
                 }
             };
+            drop(work_for_client);
             release_when_idle = true;
 
             let wake = {

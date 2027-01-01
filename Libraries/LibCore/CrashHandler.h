@@ -33,6 +33,10 @@ CORE_API void record_webgl_device(StringView render_node, StringView renderer);
 // The report gives it after the error. Only the last detail is kept, and only for an error returned from main.
 CORE_API void set_main_error_detail(StringView);
 
+// The callback runs on the thread that crashes, so it may only do what a signal handler may. On Windows, it also runs at
+// a Rust panic, which may still turn out to be caught.
+CORE_API void set_callback_on_crash(void (*)());
+
 // Call after loading libraries late, such as drivers and dlopen'd codecs, so that their frames are attributed to them.
 CORE_API void refresh_loaded_images();
 

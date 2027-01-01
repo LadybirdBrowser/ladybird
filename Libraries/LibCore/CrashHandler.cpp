@@ -26,6 +26,7 @@ static ReportHeader s_crash_header;
 static Array<char, 512> s_main_error_detail;
 static size_t s_main_error_detail_length;
 static bool s_main_error_detail_truncated;
+static void (*s_callback_on_crash)();
 static constexpr int provisional_header_state = 3;
 
 void set_executable(BinaryID const& executable)
@@ -101,6 +102,9 @@ static void write_provisional_rust_panic_header(char const* message, u32 frame_c
 static void capture_rust_panic(char const* message)
 {
     write_provisional_rust_panic_header(message, 0);
+    // An abort that ends the panic doesn't get to record_crash().
+    if (s_callback_on_crash)
+        s_callback_on_crash();
 }
 #endif
 
@@ -150,6 +154,11 @@ static void capture_assertion_backtrace(ReadonlySpan<AK::AssertionBacktraceFrame
     s_writing_backtrace = false;
 }
 
+void set_callback_on_crash(void (*callback)())
+{
+    s_callback_on_crash = callback;
+}
+
 void set_main_error_detail(StringView detail)
 {
     s_main_error_detail_length = min(detail.length(), s_main_error_detail.size());
@@ -196,6 +205,8 @@ void record_crash(i32 signal, i32 code, NativeContext* context, char const* sand
         header.assertion = sanitize_assertion(AK::AssertionFailureKind::RustPanic, message);
     // Persist the reason first, even if unwinding is impossible or interrupted.
     write_record(&header, sizeof(header), 0);
+    if (s_callback_on_crash)
+        s_callback_on_crash();
 
 #if !defined(AK_OS_WINDOWS)
     record_signal_context(*context);

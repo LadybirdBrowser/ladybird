@@ -81,6 +81,7 @@ public:
     void invalidate_keyboard_scroll_state(u64 generation);
     String scroll_state_for_testing(Web::AsyncScrollNodeStableID stretched_scroller);
     void synchronize_for_testing();
+    void crash_for_testing(bool while_painting);
     Optional<Compositing::FirstWheelStepRouteForTesting> route_first_wheel_step_for_testing(Gfx::FloatPoint position, Gfx::FloatPoint delta_in_css_pixels);
     void begin_input_trace_for_testing();
     void clear_per_test_input_state_for_testing();

@@ -9,6 +9,7 @@
 use super::CompositorCore;
 use super::messages::{MessagesFromControl, MessagesFromPresentation, MessagesFromWebContent};
 use super::presenting::PresentationCapabilities;
+use crate::crash_note::WorkForClient;
 use crate::host::{PresentationId, WebContentClientId};
 use ak::time::MonotonicTime;
 use libcompositing_rust::ipc_types::compositor_control_client::messages::GpuDeviceReported;
@@ -91,6 +92,7 @@ impl CompositorCore {
         };
         let core: *const Self = self;
         let effect_receiver = Box::new(move |effect| {
+            let _work = WorkForClient::begin(client_id);
             // SAFETY: The core owns the channel, which hands over its effects on turns of the event loop of its own, and
             // none once the core is gone.
             unsafe { &*core }.apply_video_presentation_effect(client_id, effect, MonotonicTime::now());
@@ -106,6 +108,7 @@ impl CompositorCore {
     ) {
         let core: *const Self = self;
         let event_receiver = Rc::new(move |event| {
+            let _work = WorkForClient::begin(client_id);
             // SAFETY: The core owns the client of the decoder, which tells of its events on turns of the event loop of
             // their own, and of none once the core is gone.
             unsafe { &*core }.apply_image_decoder_event(client_id, event, MonotonicTime::now());
@@ -128,6 +131,7 @@ impl CompositorCore {
             // turns of the event loop of their own.
             unsafe {
                 Self::take_messages(core, |core, now| {
+                    let _work = WorkForClient::begin(client_id);
                     messages.dispatch_next(&mut MessagesFromWebContent { core, client_id, now })
                 });
             }

@@ -34,6 +34,7 @@ use self::gl_constants::GL_MAP_READ_BIT;
 use self::host::{ContextLoss, ContextOptions, DefaultBuffers, MappedMemory, PresentOutcome, WebGLHost};
 use self::object_map::ObjectMap;
 use self::replay::{PayloadInSharedMemory, ReplayError, Replayer, has_only_pixel_data};
+use crate::crash_note::WorkForClient;
 use crate::host::WebContentClientId;
 
 const MAX_DRAWING_BUFFER_DIMENSION: i32 = 16384;
@@ -513,6 +514,7 @@ impl WebGLContexts {
 
     fn check_idle_contexts<H: WebGLHost>(&mut self, host: &H, is_due: impl Fn(&mut WebGLContext) -> bool) {
         for (&client, contexts) in &mut self.clients {
+            let _work = WorkForClient::begin(client);
             for (&canvas_id, context) in contexts {
                 if !context.is_lost() && is_due(context) {
                     context.note(host.idle_webgl_context_loss(client, canvas_id));
@@ -540,6 +542,7 @@ impl WebGLContexts {
         }
         let gpu_was_reset = self.untold_losses().any(|loss| loss.is_gpu_reset);
         for (&client, contexts) in &mut self.clients {
+            let _work = WorkForClient::begin(client);
             for (&canvas_id, context) in contexts {
                 let is_lost = match context.loss {
                     Loss::None => gpu_was_reset,

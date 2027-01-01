@@ -1020,6 +1020,12 @@ void web_internals_synchronize_compositor(HTML::Window& window)
     let_compositor_take_in_every_rendered_frame(window);
 }
 
+void web_internals_crash_compositor(HTML::Window& window, bool while_painting)
+{
+    if (auto* compositor_context = compositor_context_routing_input_for(window))
+        compositor_context->crash_for_testing(while_painting);
+}
+
 void web_internals_did_receive_reference_test_metadata(HTML::Window& window, void* context, WebDriver::JSONCloneSteps steps)
 {
     window.page().client().page_did_receive_reference_test_metadata(WebDriver::json_clone(context, steps).release_value());
