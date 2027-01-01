@@ -90,6 +90,7 @@ fn generate_ipc_definitions(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("Libraries/LibCompositing/RustOnlyTypes.ipc", "RustOnlyTypes.rs"),
         ("Libraries/LibCompositing/Types.ipc", "Types.rs"),
         ("Libraries/LibCompositing/UIOverlays.ipc", "UIOverlays.rs"),
+        ("Libraries/LibWebCommon/HTML/CrossProcessId.ipc", "CrossProcessId.rs"),
         ("Libraries/LibWebCommon/UIEvents/KeyCode.ipc", "KeyCode.rs"),
         ("Libraries/LibWebCommon/UIEvents/MouseButton.ipc", "MouseButton.rs"),
         (

@@ -649,6 +649,7 @@ impl Handler for Rc<Service> {
         view_open_url_in_new_window => ViewOpenUrlInNewWindow,
         view_set_next_history_visit_transition => ViewSetNextHistoryVisitTransition,
         view_reload => ViewReload,
+        view_run_command_for_document => ViewRunCommandForDocument,
         view_stop_loading => ViewStopLoading,
         view_zoom_in => ViewZoomIn,
         view_zoom_out => ViewZoomOut,

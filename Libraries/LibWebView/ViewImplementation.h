@@ -112,6 +112,23 @@ struct GeolocationRequestKey {
     bool operator==(GeolocationRequestKey const&) const = default;
 };
 
+// What the user can ask a document for with a key that its page leaves to the browser.
+enum class DocumentCommand : u8 {
+    Reload,
+    ReloadBypassingCache,
+    Undo,
+    Redo,
+    CopySelection,
+    CutSelection,
+    Paste,
+    PasteAndMatchStyle,
+    SelectAll,
+    ZoomIn,
+    ZoomOut,
+    ResetZoom,
+    ViewSource,
+};
+
 enum class PermissionPromptKind : u8 {
     Question,
     // Tells the user the system keeps the feature from the browser, so no site can have it. Its answer decides nothing.
@@ -379,7 +396,9 @@ public:
     void set_next_history_visit_transition(HistoryVisitTransition transition) { m_history_visit_transition_for_next_load = transition; }
     void load_html(StringView);
 
-    void reload(BypassCache = BypassCache::No);
+    void reload(BypassCache = BypassCache::No, Optional<Web::HTML::CrossProcessId> only_document = {});
+    // Does nothing once the tab shows another document.
+    void run_command_for_document(Web::HTML::CrossProcessId document_id, DocumentCommand);
     void reload_for_webdriver_bidi(BypassCache, Utf16String navigation_id);
     void stop_loading();
     bool is_loading() const { return m_is_loading; }
@@ -535,9 +554,10 @@ public:
 
     NonnullRefPtr<Core::Promise<ByteString>> selected_text();
     bool look_up_selected_text_at(Gfx::IntPoint widget_position);
-    void select_all();
-    void undo();
-    void redo();
+    // The editing commands do nothing once the focused navigable shows another document than only_document.
+    void select_all(Optional<Web::HTML::CrossProcessId> only_document = {});
+    void undo(Optional<Web::HTML::CrossProcessId> only_document = {});
+    void redo(Optional<Web::HTML::CrossProcessId> only_document = {});
     void set_editing_history_state(bool can_undo, bool can_redo);
     bool can_undo() const { return m_can_undo; }
     bool can_redo() const { return m_can_redo; }
@@ -665,9 +685,9 @@ public:
     void file_picker_closed(Vector<Web::HTML::SelectedFile> selected_files);
     void select_dropdown_closed(Optional<u32> const& selected_item_id);
 
-    void copy_selection();
-    void cut_selection();
-    void paste_from_clipboard(Web::Clipboard::PasteMode);
+    void copy_selection(Optional<Web::HTML::CrossProcessId> only_document = {});
+    void cut_selection(Optional<Web::HTML::CrossProcessId> only_document = {});
+    void paste_from_clipboard(Web::Clipboard::PasteMode, Optional<Web::HTML::CrossProcessId> only_document = {});
 
     // Used by platform input methods to drive marked/preedit-text composition, and to query the on-screen caret
     // position for placing IME overlays.
@@ -1304,6 +1324,10 @@ protected:
         // When the view delivered a paste shortcut, until the page reads the clipboard for it.
         Optional<MonotonicTime> paste_shortcut_time {};
         WeakPtr<CanonicalDocument> shortcut_document {};
+
+        // The document the tab showed when the view delivered the event.
+        Optional<Web::HTML::CrossProcessId> document_id {};
+        MonotonicTime delivered_at { MonotonicTime::now() };
     };
     Vector<PendingInputEvent> m_pending_input_events;
 
@@ -1320,7 +1344,9 @@ protected:
         Web::Clipboard::SystemClipboardItem item;
     };
     Optional<ClipboardWrite> m_last_clipboard_write_by_a_page;
-    void finish_input_event(PendingInputEvent const&, Web::EventResult);
+    bool shows_document(Optional<Web::HTML::CrossProcessId> const&) const;
+    Optional<Web::HTML::CrossProcessId> id_of_focused_document() const;
+    void finish_input_event(PendingInputEvent&, Web::EventResult);
     void send_queued_input_events();
     enum class FinishDroppedInput : bool {
         No,

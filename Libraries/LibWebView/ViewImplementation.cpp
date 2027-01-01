@@ -1613,7 +1613,60 @@ void ViewImplementation::answer_certificate_warning(Badge<CertificateUI>, URL::U
     load(move(navigation), WebContentPage::UserAgent {});
 }
 
-void ViewImplementation::reload(BypassCache bypass_cache)
+void ViewImplementation::run_command_for_document(Web::HTML::CrossProcessId document_id, DocumentCommand command)
+{
+    if (!shows_document(document_id))
+        return;
+
+    auto edit = [&](auto run) {
+        if (accepts_input())
+            run(id_of_focused_document());
+    };
+    switch (command) {
+    case DocumentCommand::Reload:
+        reload(BypassCache::No, document_id);
+        return;
+    case DocumentCommand::ReloadBypassingCache:
+        reload(BypassCache::Yes, document_id);
+        return;
+    case DocumentCommand::ZoomIn:
+        zoom_in();
+        return;
+    case DocumentCommand::ZoomOut:
+        zoom_out();
+        return;
+    case DocumentCommand::ResetZoom:
+        reset_zoom();
+        return;
+    case DocumentCommand::ViewSource:
+        get_source();
+        return;
+    case DocumentCommand::Undo:
+        edit([&](auto document) { undo(document); });
+        return;
+    case DocumentCommand::Redo:
+        edit([&](auto document) { redo(document); });
+        return;
+    case DocumentCommand::CopySelection:
+        edit([&](auto document) { copy_selection(document); });
+        return;
+    case DocumentCommand::CutSelection:
+        edit([&](auto document) { cut_selection(document); });
+        return;
+    case DocumentCommand::Paste:
+        edit([&](auto document) { paste_from_clipboard(Web::Clipboard::PasteMode::AllMimeTypes, document); });
+        return;
+    case DocumentCommand::PasteAndMatchStyle:
+        edit([&](auto document) { paste_from_clipboard(Web::Clipboard::PasteMode::PlainTextOnly, document); });
+        return;
+    case DocumentCommand::SelectAll:
+        edit([&](auto document) { select_all(document); });
+        return;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void ViewImplementation::reload(BypassCache bypass_cache, Optional<Web::HTML::CrossProcessId> only_document)
 {
     if (m_deferred_first_load.has_value()) {
         load_if_deferred();
@@ -1661,7 +1714,7 @@ void ViewImplementation::reload(BypassCache bypass_cache)
         return;
     }
 
-    traversable().reload(bypass_cache);
+    traversable().reload(bypass_cache, {}, only_document);
     update_navigation_action_state();
     dump_session_history("reload-mark-current-entry-reload-pending"sv);
 }
@@ -2124,7 +2177,7 @@ void ViewImplementation::enqueue_input_event(Web::InputEvent event)
     // prevented the default event behavior, at which point we either discard or handle that event, and then try to
     // process the next one.
     Web::set_input_event_id(event, m_next_input_event_id++);
-    m_pending_input_events.append({ .event = move(event), .endpoint = page(), .tab_page = page() });
+    m_pending_input_events.append({ .event = move(event), .endpoint = page(), .tab_page = page(), .document_id = has_traversable() ? traversable().active_document().id() : Optional<Web::HTML::CrossProcessId> {} });
 
     auto& pending = m_pending_input_events.last();
     if (gives_user_activation) {
@@ -2235,7 +2288,8 @@ void ViewImplementation::send_input_event(size_t index)
     auto& pending = m_pending_input_events[index];
     pending.sent = true;
     pending.event.visit(
-        [&](Web::KeyEvent const& event) {
+        [&](Web::KeyEvent& event) {
+            event.document_id = pending.endpoint == pending.tab_page ? pending.document_id : OptionalNone {};
             pending.keyboard_dispatch_id = pending.endpoint->client().allocate_keyboard_dispatch_id({});
             pending.routed_through_compositor = pending.endpoint == page() && page().handle_and_dispatch_key_event_in_compositor(pending.keyboard_dispatch_id, event, may_scroll_for_key_event_in_compositor(index));
             pending.endpoint->async_key_event(event.clone_without_browser_data(), pending.keyboard_dispatch_id, pending.routed_through_compositor);
@@ -2487,8 +2541,9 @@ void ViewImplementation::did_finish_handling_input_event(Badge<WebContentPage>, 
     }
 
     // The focus can move to a navigable in another process while a key event is on its way to the page that had it,
-    // which then drops the event. The page the focus moved to takes the event instead.
-    if (pending_input.event.has<Web::KeyEvent>() && event_result == Web::EventResult::Dropped && !pending_input.redirected_after_focus_moved) {
+    // which then drops the event. The page the focus moved to takes the event instead, as long as the tab shows the same
+    // document.
+    if (pending_input.event.has<Web::KeyEvent>() && event_result == Web::EventResult::Dropped && !pending_input.redirected_after_focus_moved && shows_document(pending_input.document_id)) {
         if (auto& host = focused_navigable_host(); &host != pending_input.endpoint.ptr()) {
             pending_input.redirected_after_focus_moved = true;
             pending_input.endpoint = host;
@@ -2517,15 +2572,38 @@ void ViewImplementation::did_finish_handling_input_event(Badge<WebContentPage>, 
     if (event_result == Web::EventResult::Dropped) {
         m_inputs_to_open_links_in_new_tabs.remove_all_matching([&](auto const& input) { return input.event_id == event_id; });
     } else if (pending.user_activation_time.has_value()) {
-        page().give_user_activation();
-        pending.endpoint->give_user_activation();
+        // The page displaying the tab may show another document by now, which the user hasn't activated.
+        auto shows_same_document = shows_document(pending.document_id);
+        if (shows_same_document)
+            page().give_user_activation();
+        if (shows_same_document || pending.endpoint != page())
+            pending.endpoint->give_user_activation();
     }
 
     finish_input_event(pending, event_result);
 }
 
-void ViewImplementation::finish_input_event(PendingInputEvent const& pending, Web::EventResult event_result)
+bool ViewImplementation::shows_document(Optional<Web::HTML::CrossProcessId> const& document_id) const
 {
+    return has_traversable() && traversable().active_document().id() == document_id;
+}
+
+Optional<Web::HTML::CrossProcessId> ViewImplementation::id_of_focused_document() const
+{
+    if (!has_traversable())
+        return {};
+    if (auto const& focused_navigable_id = traversable().focused_navigable_id(); focused_navigable_id.has_value()) {
+        if (auto navigable = traversable().find(*focused_navigable_id); navigable.has_value())
+            return navigable->active_document().id();
+    }
+    return traversable().active_document().id();
+}
+
+void ViewImplementation::finish_input_event(PendingInputEvent& pending, Web::EventResult event_result)
+{
+    if (auto* key_event = pending.event.get_pointer<Web::KeyEvent>())
+        key_event->document_id = pending.document_id;
+
     auto traverse = [&] {
         // A frame can cancel a press and be removed before it answers, so its press is dropped.
         auto lost_answer = !pending.endpoint->is_open() && pending.endpoint != pending.tab_page;
@@ -2570,6 +2648,10 @@ void ViewImplementation::finish_input_event(PendingInputEvent const& pending, We
         traverse();
         return;
     }
+
+    // The clipboard may hold something else by the time a slow page leaves a paste shortcut to the browser.
+    if (is_paste_shortcut(event) && MonotonicTime::now() - pending.delivered_at >= longest_user_activation_delivery)
+        return;
 
     if (auto const* key = event.get_pointer<Web::KeyEvent>(); key && dispatch_extension_command(*this, *key, pending.shortcut_document.ptr()))
         return;
@@ -2695,8 +2777,8 @@ void ViewImplementation::drop_input_events_if(Function<bool(PendingInputEvent co
         return;
 
     // A shortcut can close the view, so let the page finish closing before running any of the callbacks.
-    Core::deferred_invoke([weak_this = make_weak_ptr(), dropped = move(dropped)] {
-        for (auto const& event : dropped) {
+    Core::deferred_invoke([weak_this = make_weak_ptr(), dropped = move(dropped)] mutable {
+        for (auto& event : dropped) {
             if (!weak_this)
                 return;
             weak_this->finish_input_event(event, Web::EventResult::Dropped);
@@ -3063,16 +3145,16 @@ bool ViewImplementation::look_up_selected_text_at(Gfx::IntPoint widget_position)
     return true;
 }
 
-void ViewImplementation::select_all()
+void ViewImplementation::select_all(Optional<Web::HTML::CrossProcessId> only_document)
 {
     auto& host = focused_navigable_host();
-    host.async_select_all();
+    host.async_select_all(only_document);
 }
 
-void ViewImplementation::undo()
+void ViewImplementation::undo(Optional<Web::HTML::CrossProcessId> only_document)
 {
     auto& host = focused_navigable_host();
-    host.async_undo();
+    host.async_undo(only_document);
 }
 
 void ViewImplementation::set_editing_history_state(bool can_undo, bool can_redo)
@@ -3082,10 +3164,10 @@ void ViewImplementation::set_editing_history_state(bool can_undo, bool can_redo)
     did_change_state();
 }
 
-void ViewImplementation::redo()
+void ViewImplementation::redo(Optional<Web::HTML::CrossProcessId> only_document)
 {
     auto& host = focused_navigable_host();
-    host.async_redo();
+    host.async_redo(only_document);
 }
 
 void ViewImplementation::find_in_page(Utf16String const& query, CaseSensitivity case_sensitivity)
@@ -4484,18 +4566,18 @@ WebContentPage& ViewImplementation::focused_navigable_host() const
     return host ? *host : page();
 }
 
-void ViewImplementation::copy_selection()
+void ViewImplementation::copy_selection(Optional<Web::HTML::CrossProcessId> only_document)
 {
     auto& host = focused_navigable_host();
     begin_clipboard_command(host);
-    host.async_copy_selection();
+    host.async_copy_selection(only_document);
 }
 
-void ViewImplementation::cut_selection()
+void ViewImplementation::cut_selection(Optional<Web::HTML::CrossProcessId> only_document)
 {
     auto& host = focused_navigable_host();
     begin_clipboard_command(host);
-    host.async_cut_selection();
+    host.async_cut_selection(only_document);
 }
 
 // NB: A page runs its commands in the order they were sent, and reports each one it ran, so the earliest command of a
@@ -4523,11 +4605,13 @@ void ViewImplementation::did_run_clipboard_command(Badge<WebContentPage>, WebCon
         m_clipboard_commands_in_flight.remove(*index);
 }
 
-void ViewImplementation::paste_from_clipboard(Web::Clipboard::PasteMode paste_mode)
+void ViewImplementation::paste_from_clipboard(Web::Clipboard::PasteMode paste_mode, Optional<Web::HTML::CrossProcessId> only_document)
 {
     // The user asked the browser to paste, which hands the page the system clipboard data.
-    read_clipboard_item([host = NonnullRefPtr { focused_navigable_host() }, paste_mode](Web::Clipboard::SystemClipboardItem item) {
+    read_clipboard_item([weak_this = make_weak_ptr(), host = NonnullRefPtr { focused_navigable_host() }, paste_mode, only_document](Web::Clipboard::SystemClipboardItem item) {
         if (!host->is_open())
+            return;
+        if (only_document.has_value() && (!weak_this || weak_this->id_of_focused_document() != only_document))
             return;
         Web::Clipboard::apply_paste_mode(item, paste_mode);
         Vector<Web::Clipboard::SystemClipboardItem> system_clipboard_data;
@@ -4535,7 +4619,7 @@ void ViewImplementation::paste_from_clipboard(Web::Clipboard::PasteMode paste_mo
             system_clipboard_data.append(move(item));
 
         host->give_user_activation();
-        host->async_paste_from_clipboard(move(system_clipboard_data));
+        host->async_paste_from_clipboard(move(system_clipboard_data), only_document);
     });
 }
 

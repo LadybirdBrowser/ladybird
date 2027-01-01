@@ -42,6 +42,7 @@
 #include <LibWebView/WebCompatReport.h>
 #include <LibWebView/WebContentClient.h>
 #include <UI/Qt/Application.h>
+#include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/ContextMenus.h>
 #include <UI/Qt/CrashReportReviewWidget.h>
@@ -3706,10 +3707,12 @@ void WebContentView::finish_handling_drag_event(Web::DragEvent const& event)
 struct KeyData : Web::BrowserInputData {
     explicit KeyData(QKeyEvent const& event)
         : event(adopt_own(*event.clone()))
+        , active_view(Application::the().active_view())
     {
     }
 
     NonnullOwnPtr<QKeyEvent> event;
+    QPointer<WebContentView> active_view;
     Optional<u64> find_bar_session_id;
 };
 
@@ -3823,8 +3826,17 @@ void WebContentView::finish_handling_key_event(Web::KeyEvent const& key_event)
         break;
     }
 
-    if (!event.isAccepted())
-        QApplication::sendEvent(parent(), &event);
+    if (event.isAccepted())
+        return;
+    if (key_event.type == Web::KeyEvent::Type::KeyDown) {
+        // A shortcut runs only while the active view stays the same.
+        if (!isActiveWindow() || browser_data.active_view != Application::the().active_view())
+            return;
+        // NB: A new window is the application's active one before the system activates it.
+        if (auto* browser_window = qobject_cast<BrowserWindow*>(window()); browser_window && browser_window->current_tab() != Application::the().active_tab())
+            return;
+    }
+    Application::the().run_shortcut_after_page(*this, event, key_event.document_id);
 }
 
 #if !defined(Q_OS_MACOS)

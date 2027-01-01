@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/TemporaryChange.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/Environment.h>
 #include <LibURL/InternalURLs.h>
@@ -27,11 +28,13 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
 #include <QPlainTextEdit>
 #include <QShortcut>
+#include <QThread>
 #include <QTimer>
 
 namespace Ladybird {
@@ -39,6 +42,23 @@ namespace Ladybird {
 static ExtensionWindow* active_extension_window()
 {
     return as_if<ExtensionWindow>(QApplication::activeWindow());
+}
+
+void Application::run_shortcut_after_page(WebContentView& view, QKeyEvent& event, Optional<Web::HTML::CrossProcessId> document_id)
+{
+    Optional<ShortcutAfterPage> shortcut;
+    if (document_id.has_value())
+        shortcut = ShortcutAfterPage { QThread::currentThread()->loopLevel(), &view, *document_id };
+    TemporaryChange change { m_shortcut_after_page, move(shortcut) };
+    QApplication::sendEvent(view.parentWidget(), &event);
+}
+
+Optional<Application::ShortcutAfterPage const&> Application::shortcut_after_page() const
+{
+    // NB: The shortcut can open a dialog that runs an event loop of its own, whose shortcuts are the dialog's.
+    if (!m_shortcut_after_page.has_value() || m_shortcut_after_page->event_loop_level != QThread::currentThread()->loopLevel())
+        return {};
+    return *m_shortcut_after_page;
 }
 
 WebContentView* Application::active_view() const
@@ -59,12 +79,44 @@ static Function<void()> on_active_view(Callback callback)
     };
 }
 
+// A shortcut that the page left to the browser runs only while the page shows the document that got the key. Keys pressed
+// in a side panel or a popup of an extension work on the tab here, as the menus do.
+template<typename Callback>
+static Function<void()> on_active_view_for_document(WebView::DocumentCommand command, Callback callback)
+{
+    return on_active_view([command, callback = move(callback)](auto& view) {
+        if (auto shortcut = Application::the().shortcut_after_page(); shortcut.has_value() && shortcut->view == &view) {
+            view.run_command_for_document(shortcut->document_id, command);
+            return;
+        }
+        callback(view);
+    });
+}
+
+static Function<void()> reload_active_view(WebView::BypassCache bypass_cache)
+{
+    auto command = bypass_cache == WebView::BypassCache::Yes ? WebView::DocumentCommand::ReloadBypassingCache : WebView::DocumentCommand::Reload;
+    return on_active_view_for_document(command, [bypass_cache](auto& view) {
+        view.reload(bypass_cache);
+        view.setFocus();
+    });
+}
+
 // Menu bar actions don't reach a focused text field in the browser chrome on their own. Run them on that field instead
 // of on the page behind it.
 template<typename TextFieldCallback, typename ViewCallback>
-static Function<void()> on_focused_text_field_or_active_view(TextFieldCallback text_field_callback, ViewCallback view_callback)
+static Function<void()> on_focused_text_field_or_active_view(WebView::DocumentCommand command, TextFieldCallback text_field_callback, ViewCallback view_callback)
 {
-    return [text_field_callback = move(text_field_callback), view_callback = move(view_callback)]() {
+    return [command, text_field_callback = move(text_field_callback), view_callback = move(view_callback)]() {
+        auto* view = Application::the().active_view();
+        if (view && view->page_cover_color().has_value())
+            view = nullptr;
+        // NB: A side panel or a popup of an extension gets the editing commands of its own keys.
+        if (auto shortcut = Application::the().shortcut_after_page(); shortcut.has_value()) {
+            if (!shortcut->view->page_cover_color().has_value())
+                shortcut->view->run_command_for_document(shortcut->document_id, command);
+            return;
+        }
         auto* focus_widget = QApplication::focusWidget();
         if (auto* line_edit = qobject_cast<QLineEdit*>(focus_widget)) {
             text_field_callback(*line_edit);
@@ -74,7 +126,7 @@ static Function<void()> on_focused_text_field_or_active_view(TextFieldCallback t
             text_field_callback(*text_edit);
             return;
         }
-        if (auto* view = Application::the().active_view(); view && !view->page_cover_color().has_value())
+        if (view)
             view_callback(*view);
     };
 }
@@ -460,15 +512,13 @@ void Application::create_application_actions(PageOptions const& options)
         view.setFocus();
     }));
 
-    m_reload_action = make_action("Reload"sv, on_active_view([](auto& view) {
-        view.reload(WebView::BypassCache::No);
-        view.setFocus();
-    }));
+    m_reload_action = make_action("Reload"sv, reload_active_view(WebView::BypassCache::No));
 
-    m_reload_bypassing_cache_action = make_action("Reload Without Cache"sv, on_active_view([](auto& view) {
-        view.reload(WebView::BypassCache::Yes);
-        view.setFocus();
-    }));
+    m_reload_bypassing_cache_action = make_action("Reload Without Cache"sv, reload_active_view(WebView::BypassCache::Yes));
+
+    // A held key reloads once, rather than also each document that the reload brings.
+    m_reload_action->setAutoRepeat(false);
+    m_reload_bypassing_cache_action->setAutoRepeat(false);
 
     // Esc only labels the item. The page view stops a load on Esc itself, after the node picker has had its chance at
     // the key, so it isn't a window-wide shortcut that would take Esc from every widget.
@@ -520,24 +570,27 @@ void Application::create_application_actions(PageOptions const& options)
             tab->find_previous();
     });
 
-    m_zoom_in_action = make_action("Zoom In"sv, on_active_view([](auto& view) { view.zoom_in(); }));
+    m_zoom_in_action = make_action("Zoom In"sv, on_active_view_for_document(WebView::DocumentCommand::ZoomIn, [](auto& view) { view.zoom_in(); }));
 
-    m_zoom_out_action = make_action("Zoom Out"sv, on_active_view([](auto& view) { view.zoom_out(); }));
+    m_zoom_out_action = make_action("Zoom Out"sv, on_active_view_for_document(WebView::DocumentCommand::ZoomOut, [](auto& view) { view.zoom_out(); }));
 
-    m_reset_zoom_action = make_action("Reset Zoom"sv, on_active_view([](auto& view) { view.reset_zoom(); }));
+    m_reset_zoom_action = make_action("Reset Zoom"sv, on_active_view_for_document(WebView::DocumentCommand::ResetZoom, [](auto& view) { view.reset_zoom(); }));
 
     m_undo_action = make_action("Undo"sv,
         on_focused_text_field_or_active_view(
+            WebView::DocumentCommand::Undo,
             [](auto& text_field) { text_field.undo(); },
             [](auto& view) { HubConnection::the().async_view_undo(view.view_id()); }));
 
     m_redo_action = make_action("Redo"sv,
         on_focused_text_field_or_active_view(
+            WebView::DocumentCommand::Redo,
             [](auto& text_field) { text_field.redo(); },
             [](auto& view) { HubConnection::the().async_view_redo(view.view_id()); }));
 
     m_copy_selection_action = make_action("Copy"sv,
         on_focused_text_field_or_active_view(
+            WebView::DocumentCommand::CopySelection,
             [](auto& text_field) {
                 if (auto* location_edit = qobject_cast<LocationEdit*>(&text_field)) {
                     location_edit->copy_selected_text();
@@ -549,6 +602,7 @@ void Application::create_application_actions(PageOptions const& options)
 
     m_cut_selection_action = make_action("Cut"sv,
         on_focused_text_field_or_active_view(
+            WebView::DocumentCommand::CutSelection,
             [](auto& text_field) {
                 if (auto* location_edit = qobject_cast<LocationEdit*>(&text_field)) {
                     location_edit->cut_selected_text();
@@ -566,11 +620,13 @@ void Application::create_application_actions(PageOptions const& options)
 
     m_paste_action = make_action("Paste"sv,
         on_focused_text_field_or_active_view(
+            WebView::DocumentCommand::Paste,
             paste_text_field,
             [](auto& view) { view.paste(Web::Clipboard::PasteMode::AllMimeTypes); }));
 
     m_paste_and_match_style_action = make_action("Paste and Match Style"sv,
         on_focused_text_field_or_active_view(
+            WebView::DocumentCommand::PasteAndMatchStyle,
             [paste_text_field](auto& text_field) {
                 // QPlainTextEdit::paste() formats Markdown from the clipboard, so insert its plain text directly instead.
                 if constexpr (IsSame<decltype(text_field), QPlainTextEdit&>) {
@@ -584,6 +640,7 @@ void Application::create_application_actions(PageOptions const& options)
 
     m_select_all_action = make_action("Select All"sv,
         on_focused_text_field_or_active_view(
+            WebView::DocumentCommand::SelectAll,
             [](auto& text_field) { text_field.selectAll(); },
             [](auto& view) { view.select_all(); }));
 
@@ -591,7 +648,7 @@ void Application::create_application_actions(PageOptions const& options)
     for (auto* action : { m_cut_selection_action, m_copy_selection_action, m_paste_action, m_select_all_action })
         action->setMenuRole(QAction::TextHeuristicRole);
 
-    m_view_source_action = add_menu_action(*m_inspect_menu, "View Page Source"sv, on_active_view([](auto& view) { view.view_source(); }));
+    m_view_source_action = add_menu_action(*m_inspect_menu, "View Page Source"sv, on_active_view_for_document(WebView::DocumentCommand::ViewSource, [](auto& view) { view.view_source(); }));
 
     m_toggle_devtools_action = add_menu_action(*m_inspect_menu, "Enable DevTools"sv, []() {
         HubConnection::the().async_toggle_devtools_enabled();

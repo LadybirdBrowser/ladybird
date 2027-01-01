@@ -346,11 +346,11 @@ private:
     virtual void get_selected_text(Web::PageId page_id, IPC::Reply<ByteString> reply) override;
     virtual void generate_text_fragment_url(Web::PageId page_id, u64 generation_id, IPC::Reply<Optional<URL::URL>> reply) override;
     virtual void get_dictionary_lookup(Web::PageId page_id, Optional<Web::DevicePixelPoint> position, IPC::Reply<Optional<WebView::DictionaryLookup>> reply) override;
-    virtual void copy_selection(Web::PageId page_id) override;
-    virtual void cut_selection(Web::PageId page_id) override;
-    virtual void select_all(Web::PageId page_id) override;
-    virtual void undo(Web::PageId page_id) override;
-    virtual void redo(Web::PageId page_id) override;
+    virtual void copy_selection(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document) override;
+    virtual void cut_selection(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document) override;
+    virtual void select_all(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document) override;
+    virtual void undo(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document) override;
+    virtual void redo(Web::PageId page_id, Optional<Web::HTML::CrossProcessId> only_document) override;
 
     virtual void find_in_page(Web::PageId page_id, Utf16String query, CaseSensitivity) override;
     virtual void find_in_page_next_match(Web::PageId page_id) override;
@@ -358,7 +358,7 @@ private:
     virtual void find_in_page_end(Web::PageId page_id) override;
 
     virtual void paste(Web::PageId page_id, Utf16String text) override;
-    virtual void paste_from_clipboard(Web::PageId page_id, Vector<Web::Clipboard::SystemClipboardItem> system_clipboard_data) override;
+    virtual void paste_from_clipboard(Web::PageId page_id, Vector<Web::Clipboard::SystemClipboardItem> system_clipboard_data, Optional<Web::HTML::CrossProcessId> only_document) override;
     virtual void set_marked_text_from_input_method(Web::PageId page_id, Utf16String text) override;
     virtual void commit_text_from_input_method(Web::PageId page_id, Utf16String text, i32 replacement_start, i32 replacement_length) override;
     virtual void unmark_text_from_input_method(Web::PageId page_id) override;
