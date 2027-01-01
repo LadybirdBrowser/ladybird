@@ -364,7 +364,7 @@ pub(crate) fn name_layout_trace_owners(main_thread: &MainThread, read: &crate::r
     let Some(document) = traced_document.as_ref().and_then(WeakNode::get) else {
         return;
     };
-    let owners = super::shell_reads::read_arena(host, read, (), |arena, ()| arena.layout_trace.unnamed_owners(arena));
+    let owners = super::host_reads::read_arena(host, read, (), |arena, ()| arena.layout_trace.unnamed_owners(arena));
     if owners.is_empty() {
         return;
     }
@@ -402,7 +402,7 @@ pub(crate) fn begin_layout_trace(host: &DocumentHost, document: &NodeCell, tree_
 
 /// What the layout passes of `host`'s document traced since the trace began, which the trace forgets.
 pub(crate) fn take_layout_trace(host: &DocumentHost, wait: impl crate::render_state::RenderWait) -> String {
-    super::shell_reads::read_arena(host, wait, (), |arena, ()| arena.layout_trace.take())
+    super::host_reads::read_arena(host, wait, (), |arena, ()| arena.layout_trace.take())
 }
 
 #[cfg(test)]
@@ -497,8 +497,6 @@ mod tests {
             .collect();
         arena.name_layout_trace_owners(names);
         assert_eq!(arena.layout_trace.take(), "Box<div>#owner/block RUN\n");
-        arena
-            .free_subtree(owner.slot)
-            .destroy_shells_and_invoke_callbacks(&MainThread::for_test());
+        arena.free_subtree(owner.slot).tell_host(&MainThread::for_test());
     }
 }

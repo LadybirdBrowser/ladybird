@@ -343,7 +343,7 @@ pub(crate) fn inline_paintable_first_piece_position(
     host: &DocumentHost,
     inline_paintable: NodeSlotId,
 ) -> Option<PagePoint> {
-    if !crate::layout::shell_reads::row_is_fragmented_inline(host, inline_paintable) {
+    if !crate::layout::host_reads::row_is_fragmented_inline(host, inline_paintable) {
         return None;
     }
     read_arena(host, node_read(), inline_paintable, |arena, inline_paintable| {

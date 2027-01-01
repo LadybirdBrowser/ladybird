@@ -169,10 +169,10 @@ impl LayoutNodeArena {
             );
         }
         crate::layout::tree_update_marks::repaint(self, slot, true);
-        // NB: The layout node keeps the style it was built for where the element's display asks for another kind of box
+        // NB: The box keeps showing the style it was built for where the element's display asks for another kind of box
         //     (see `box_can_show_style`), and turns down each later style until it hears that the box changed.
         let attach_resources = self.owe_style_image_resources_once(slot);
-        self.notify_shell_of_style_change(host_calls, slot, attach_resources);
+        host_calls.row_style_changed(slot, attach_resources);
         true
     }
 
@@ -203,7 +203,7 @@ impl LayoutNodeArena {
             }
             let keeps_layout_inputs = self.style_move_keeps_layout_inputs(row, self.data(row).style.get(), payloads);
             self.stamp_published_style(row, record);
-            self.notify_shell_of_style_change(host_calls, row, false);
+            host_calls.row_style_changed(row, false);
             if !keeps_layout_inputs {
                 self.invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(row);
                 self.set_needs_layout_update(row, true);

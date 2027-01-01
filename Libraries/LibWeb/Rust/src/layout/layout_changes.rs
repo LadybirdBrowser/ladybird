@@ -786,7 +786,7 @@ mod tests {
         let freed = node.slot;
         arena
             .free_subtree(freed)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         LayoutChange::SetNeedsLayoutUpdate { node: freed }
             .apply_owing(&mut arena)
             .pay(&mut crate::stage::MainThread::for_test());
@@ -806,7 +806,7 @@ mod tests {
         assert!(arena.node_needs_layout_update(node));
         arena
             .free_subtree(node)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]

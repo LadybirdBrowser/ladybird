@@ -655,7 +655,7 @@ pub(crate) fn take_visual_context_trace(
     host: &DocumentHost,
     wait: impl crate::render_state::RenderWait,
 ) -> Vec<crate::painting::visual_context::trace::TraceLine> {
-    crate::layout::shell_reads::read_arena(host, wait, (), |arena, ()| {
+    crate::layout::host_reads::read_arena(host, wait, (), |arena, ()| {
         arena
             .paint_state_mut()
             .visual_context

@@ -36,9 +36,9 @@ use crate::css::style_value_arc::StyleValueArc;
 use crate::css::transform_functions::multiply_transform_functions;
 use crate::css::value_codes::{COLOR_SYNTAX_LEGACY, COLOR_SYNTAX_MODERN, COLOR_TYPE_RGB};
 use crate::dom::cssom_view::{forced_read, principal_box};
+use crate::layout::host_reads::{layout_row_containing_block_if_live, layout_row_flags};
 use crate::layout::node_data::{NodeFlag, NodeSlotId};
 use crate::layout::script_entries::{FfiAnchorSizedProperty, box_model, content_size};
-use crate::layout::shell_reads::{layout_row_containing_block_if_live, layout_row_flags};
 use crate::painting::ffi::FfiBoxModelMetrics;
 use crate::painting::style_queries::is_scroll_container;
 use crate::render_state::DocumentHost;
@@ -529,7 +529,7 @@ struct ResolvedValueBox<'a> {
 }
 
 pub(crate) fn node_style(host: &DocumentHost, node: NodeSlotId) -> ComputedValuesView<'_> {
-    let style = crate::layout::shell_reads::layout_row_style(host, node).expect("a layout node has a style");
+    let style = crate::layout::host_reads::layout_row_style(host, node).expect("a layout node has a style");
     // SAFETY: The style of a layout node stays live while the host reads the node.
     unsafe { style.view() }
 }
@@ -679,7 +679,7 @@ impl ResolvedValueBox<'_> {
     ) -> StyleValueArc {
         if !self.svg_sizing_properties_apply
             || !self.has_used_box(self.node, self.style)
-            || crate::layout::shell_reads::row_is_fragmented_inline(self.host, self.node)
+            || crate::layout::host_reads::row_is_fragmented_inline(self.host, self.node)
         {
             return self.computed(property);
         }

@@ -11,7 +11,7 @@
 
 use super::LayoutNodeArena;
 use super::RowsVersion;
-use super::host_tables::ShellFacts;
+use super::host_tables::RowFacts;
 use super::layout_node_arena::PublishedBoundRows;
 use super::node_data::{CompositorAnimationFrameKind, LayoutStyleRef, NodeFlag, NodeKind, NodeSlotId, PaintNode};
 use super::node_facts;
@@ -221,9 +221,9 @@ impl RowSnapshot {
     }
 
     /// The row in slot `id` and the kind of its box, or none for a row that is gone.
-    pub(crate) fn shell_facts(&self, id: NodeSlotId) -> Option<ShellFacts> {
+    pub(crate) fn row_facts(&self, id: NodeSlotId) -> Option<RowFacts> {
         let kind = self.node(id)?.kind;
-        (kind != NodeKind::Unset).then_some(ShellFacts { id, kind })
+        (kind != NodeKind::Unset).then_some(RowFacts { id, kind })
     }
 }
 
@@ -273,8 +273,8 @@ impl RowIdentities {
         self.0.generated_for(id)
     }
 
-    pub(crate) fn shell_facts(&self, id: NodeSlotId) -> Option<ShellFacts> {
-        self.0.shell_facts(id)
+    pub(crate) fn row_facts(&self, id: NodeSlotId) -> Option<RowFacts> {
+        self.0.row_facts(id)
     }
 
     pub(crate) fn bound_row(&self, style_node: StyleNodeID) -> Option<NodeSlotId> {
@@ -354,9 +354,7 @@ mod tests {
         let after = arena.publish_row_snapshot(MeasuredOverflow::None);
         assert_eq!(before.node(row).map(|node| node.kind), Some(NodeKind::BlockContainer));
         assert_eq!(after.node(row).map(|node| node.kind), Some(NodeKind::InlineNode));
-        arena
-            .free_subtree(row)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+        arena.free_subtree(row).tell_host(&crate::stage::MainThread::for_test());
         assert!(arena.publish_row_snapshot(MeasuredOverflow::None).node(row).is_none());
         assert!(after.node(row).is_some());
     }

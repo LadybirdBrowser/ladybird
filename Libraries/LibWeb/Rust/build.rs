@@ -1375,8 +1375,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         Path::new("StyleEngineRustFFI.h"),
     );
 
-    // Layout tree-builder header - namespace Web::Layout::RustFFI. The C++ layout tree
-    // wrappers drive the node arena through slot ids.
+    // Layout tree-builder header - namespace Web::Layout::RustFFI. C++ reaches the layout of a
+    // document through its host.
     let mut tree_builder_config = base_config.clone();
     tree_builder_config.namespaces = Some(vec!["Web".to_string(), "Layout".to_string(), "RustFFI".to_string()]);
     tree_builder_config.export.include = vec![
@@ -1398,7 +1398,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         &[
             manifest_dir.join("src/layout/layout_node_arena.rs"),
             manifest_dir.join("src/layout/layout_node_arena/main_thread_entries.rs"),
-            manifest_dir.join("src/layout/shell_reads.rs"),
+            manifest_dir.join("src/layout/host_reads.rs"),
             manifest_dir.join("src/layout/trace.rs"),
             manifest_dir.join("src/layout/memory_report.rs"),
             manifest_dir.join("src/layout/rendered_text.rs"),

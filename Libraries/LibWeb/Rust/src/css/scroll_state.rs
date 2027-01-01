@@ -28,9 +28,9 @@ use crate::dom::node_core::NodeMember;
 use crate::dom::node_directory::unique_id;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
+use crate::layout::host_reads::{layout_row_containing_block_if_live, row_scroll_offset};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::node_facts::{kind_and_style_make_scroll_container, kind_is_text};
-use crate::layout::shell_reads::{layout_row_containing_block_if_live, row_scroll_offset};
 use crate::painting::ffi::{
     is_scroll_snap_container, layout_row_paintable_wheel_scrollable_axes, render_state_has_paintable_row,
     render_state_sticky_device_offset, scroll_range, scrollable_overflow,

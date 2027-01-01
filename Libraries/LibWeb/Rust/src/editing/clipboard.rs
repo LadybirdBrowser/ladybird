@@ -258,8 +258,7 @@ impl RangeTextSerializer<'_, '_> {
         })
     }
 
-    /// The used value of 'user-select' of the layout node in `row`, the row of the layout node of `node`, as
-    /// Layout::Node::user_select_used_value() decides it.
+    /// The used value of 'user-select' of the box in `row`, the row `node` is bound to.
     // NB: The row of the layout node of a node is never one generated for a pseudo-element, and it stands for the node,
     //     so the used value is that of the node.
     fn layout_user_select(&self, row: NodeSlotId, node: NodeRef) -> u8 {

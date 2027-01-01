@@ -58,11 +58,11 @@ pub use crate::html::key_input::KeyScroll;
 use crate::html::navigable_container::{container_of_node_navigable, node_navigable};
 use crate::html::scroll_into_view::ScrollIntoViewAlignment;
 use crate::layout::FfiCssPixelRect;
+use crate::layout::host_reads::row_scroll_offset;
 use crate::layout::layout_changes::set_element_scroll_offset;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts::{NodeShape as _, kind_is_box};
 use crate::layout::script_entries::{TextRange, text_range_rects, unrendered_text_rect};
-use crate::layout::shell_reads::row_scroll_offset;
 use crate::layout::used_values::FfiCssPixelSize;
 use crate::painting::ffi::{ScrollDirection, render_state_has_paintable_row};
 use crate::painting::hit_test::to_css_point;
@@ -1167,7 +1167,7 @@ fn has_inline_or_table_wrapper_box(
         return true;
     };
     let identities = host.row_identities(forced_read());
-    if !identities.shell_facts(row).is_some_and(|facts| kind_is_box(facts.kind)) {
+    if !identities.row_facts(row).is_some_and(|facts| kind_is_box(facts.kind)) {
         return true;
     }
     // NB: An inline list item has a box of its own kind, but is laid out as an inline box.
@@ -2760,7 +2760,7 @@ impl<'a> ScrollBox<'a> {
     }
 
     pub fn containing_block(self) -> Option<Self> {
-        self.with_slot(crate::layout::shell_reads::layout_row_containing_block_if_live(
+        self.with_slot(crate::layout::host_reads::layout_row_containing_block_if_live(
             self.host(),
             self.slot,
         ))
@@ -2988,7 +2988,7 @@ impl<'a> MouseEventGeometry<'a> {
         pointer: ContentNavigablePointer,
     ) -> Option<CssPixelPoint> {
         let host = self.host?;
-        let shows_content_navigable = host.row_identities(forced_read()).shell_facts(slot)?.kind
+        let shows_content_navigable = host.row_identities(forced_read()).row_facts(slot)?.kind
             == NodeKind::NavigableContainerViewport
             && render_state_has_paintable_row(host, slot);
         if !shows_content_navigable {

@@ -318,7 +318,7 @@ impl LayoutNodeArena {
             self.note_paint_order_changed(slot);
         }
         if damage & level != 0 {
-            host_calls.shell_style_damaged(slot, damage);
+            host_calls.row_style_damaged(slot, damage);
         }
     }
 

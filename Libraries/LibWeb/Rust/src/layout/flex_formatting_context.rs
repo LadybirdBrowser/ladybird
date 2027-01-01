@@ -5904,6 +5904,6 @@ mod stretch_cross_limit_tests {
         });
         arena
             .free_subtree(container)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 }

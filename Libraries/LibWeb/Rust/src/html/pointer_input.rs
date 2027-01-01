@@ -89,7 +89,7 @@ impl NodeOfRow {
             return None;
         }
         // The document has no StyleNodeID; its row is the viewport.
-        if rows.shell_facts(slot)?.kind == NodeKind::Viewport {
+        if rows.row_facts(slot)?.kind == NodeKind::Viewport {
             return Some(Self::Document);
         }
         rows.style_node(slot).map(Self::StyleNode)
@@ -294,7 +294,7 @@ pub fn box_of_wheel_target(
         }
     };
     // A hit on text is a hit on the text's parent, which has the paintable row that events are dispatched from.
-    if rows.shell_facts(slot)?.kind == NodeKind::TextNode {
+    if rows.row_facts(slot)?.kind == NodeKind::TextNode {
         return rows.parent(slot);
     }
     Some(slot)

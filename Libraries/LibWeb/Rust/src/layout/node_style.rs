@@ -7,7 +7,7 @@
 //! Giving a box the style of the element or pseudo-element it is generated for, and what follows from that.
 
 use super::document_of;
-use super::host_tables::ShellFacts;
+use super::host_tables::RowFacts;
 use super::layout_changes::{LayoutChange, queue, render_state_set_node_flag};
 use super::layout_node_arena::main_thread_entries::{
     render_state_propagate_root_styles_to_viewport, render_state_reinherit_anonymous_descendants,
@@ -87,7 +87,7 @@ pub(super) struct NodesOfBox {
 }
 
 impl NodesOfBox {
-    pub(super) fn of(host: &DocumentHost, identities: &RowIdentities, facts: ShellFacts) -> Self {
+    pub(super) fn of(host: &DocumentHost, identities: &RowIdentities, facts: RowFacts) -> Self {
         let styled_node = identities
             .style_node(facts.id)
             .and_then(|style_node| host.engine_memo().style_nodes.node(style_node));
@@ -114,7 +114,7 @@ fn layout_host(document: &NodeRef) -> Option<&DocumentHost> {
 }
 
 /// The box of `target`, if it has one.
-pub(crate) fn box_of(host: &DocumentHost, read: &BegunRead, target: AbstractElement) -> Option<ShellFacts> {
+pub(crate) fn box_of(host: &DocumentHost, read: &BegunRead, target: AbstractElement) -> Option<RowFacts> {
     let (element, synthetic_pseudo_element) = match target.pseudo_element {
         Some(pseudo_element) if target.is_synthetic_pseudo_element() => (target.element, Some(pseudo_element)),
         // An element of the shadow tree stands for any other pseudo-element.
@@ -130,7 +130,7 @@ pub(crate) fn box_of(host: &DocumentHost, read: &BegunRead, target: AbstractElem
         Some(pseudo_element) => identities.bound_pseudo_element_row(style_node, pseudo_element + 1),
         None => identities.bound_row(style_node),
     }?;
-    identities.shell_facts(row)
+    identities.row_facts(row)
 }
 
 /// Whether applying a style attaches the images it asks for, which the box has already where only other values moved.
@@ -150,7 +150,7 @@ struct StyledBox<'a> {
 }
 
 impl<'a> StyledBox<'a> {
-    fn of_row(host: &'a DocumentHost, facts: ShellFacts) -> Self {
+    fn of_row(host: &'a DocumentHost, facts: RowFacts) -> Self {
         let read = host.begun_read_of_held_node(node_read());
         let NodesOfBox { node, generator, .. } = NodesOfBox::of(host, &host.row_identities(read), facts);
         Self {
@@ -511,7 +511,7 @@ pub(crate) fn apply_animated_style_to_box(
 /// thread knew of the style the box showed, or the box is owed the images its style asks for.
 pub(super) fn tell_of_style_change(
     main_thread: &mut MainThread<'_>,
-    facts: ShellFacts,
+    facts: RowFacts,
     record: u64,
     groups: Option<LayoutStyleRef>,
     is_derived: bool,

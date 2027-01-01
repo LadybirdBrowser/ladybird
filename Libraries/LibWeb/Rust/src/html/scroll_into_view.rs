@@ -22,8 +22,8 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::{flat_tree_parent, is_shadow_including_inclusive_descendant_of};
 use crate::dom::range::{RangeCell, start_node_and_common_ancestor};
 use crate::dom::scroll_hooks;
+use crate::layout::host_reads::layout_row_flags;
 use crate::layout::node_data::NodeFlag;
-use crate::layout::shell_reads::layout_row_flags;
 use crate::painting::ffi::{
     layout_row_scroll_snapport_rect, render_state_translations_snap_to_device_pixels, scrollable_overflow,
 };

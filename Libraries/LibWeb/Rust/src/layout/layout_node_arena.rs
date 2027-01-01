@@ -5,9 +5,9 @@
  */
 
 use super::abspos_inputs::AbsposLayoutInputs;
+use super::host_reads::read_arena;
 use super::layout_changes::{LayoutChange, queue};
 use super::rendered_text::{FfiTextSourceRange, PublishedTextSlot, RenderedTextBoundary, TextContent, TextFragments};
-use super::shell_reads::read_arena;
 use super::tree_shape::{Chunk, PUBLISHED_ROWS_PER_CHUNK, ShapeWriter, ShapeWrites, TreeShape};
 use crate::cow_column::{ColumnSnapshot, CowColumn, CowVec};
 use crate::cow_map::{CowMap, CowSet};
@@ -975,7 +975,7 @@ impl FreedSubtree {
     }
 
     /// Delivers all detachment callbacks in tree order, then drops what the host holds for the rows by slot.
-    pub(crate) fn destroy_shells_and_invoke_callbacks(self, main_thread: &crate::stage::MainThread) {
+    pub(crate) fn tell_host(self, main_thread: &crate::stage::MainThread) {
         if let Some(host_tables) = main_thread.host_tables() {
             for row in &self.rows {
                 if let Some(kind) = row.detached_kind {
@@ -1504,7 +1504,7 @@ pub(crate) struct LayoutNodeArena {
     style_nodes: ForkVec<Option<StyleNodeID>>,
     next_rows_with_same_style_node: ForkVec<NodeSlotId>,
     first_rows_by_style_node: RowsByStyleNode,
-    /// The row each element or text node is bound to: the row its layout node is. Carrying the
+    /// The row each element or text node is bound to. Carrying the
     /// identity does not make a row bound, since first-letter slices and rows awaiting a rebuild
     /// carry it too. The principal box each pseudo-element is bound to is keyed by its generator's
     /// identity and its kind; the generated content inside the box carries the same pair but is
@@ -1996,16 +1996,17 @@ impl LayoutNodeArena {
     #[cfg(test)]
     pub(crate) fn allocate(&mut self, construction_facts: super::node_data::NodeConstructionFacts) -> NodeSlotId {
         let slot = self.allocate_unbound();
-        self.bind_shell(slot, construction_facts);
+        self.construct_row(slot, construction_facts);
         slot
     }
 
     #[cfg(test)]
-    pub(crate) fn bind_shell(&mut self, slot: NodeSlotId, construction_facts: super::node_data::NodeConstructionFacts) {
-        assert!(
-            self.slot_is_live(slot),
-            "layout node arena bound a shell to a dead slot"
-        );
+    pub(crate) fn construct_row(
+        &mut self,
+        slot: NodeSlotId,
+        construction_facts: super::node_data::NodeConstructionFacts,
+    ) {
+        assert!(self.slot_is_live(slot), "layout node arena constructed a dead row");
         self.may_have_svg_resource_boxes |= super::node_facts::kind_is_svg_resource_box(construction_facts.kind);
         let mut data = self.write_shape(slot);
         data.set_kind(construction_facts.kind);
@@ -3422,8 +3423,8 @@ impl LayoutNodeArena {
     /// Whether the box `slot` is one the host has work for as its style moves. The host styles the boxes the render side
     /// does not (see [`Self::box_takes_style_moves`]), and publishes the paint facts that images and media take from
     /// their element. A box that holds a style of the arena's or one the host pins is styled in a way of its own. So is
-    /// a table box, whose wrapper may take properties of it and so give it a style of the arena's, which its layout node
-    /// hears of only as the host installs its record.
+    /// a table box, whose wrapper may take properties of it and so give it a style of the arena's, which the host
+    /// hears of only as it installs the record of the box.
     fn box_is_styled_by_host(&self, slot: NodeSlotId) -> bool {
         let parent = self.data(slot).parent.get();
         !self.box_takes_style_moves(slot)
@@ -3596,7 +3597,7 @@ impl LayoutNodeArena {
 
     /// Whether the box `row` shows `sample`, a sample of `kind` of the effects of its element, where
     /// [`Self::install_sample`] would. A box the host styles in a way of its own shows no sample, and neither does one
-    /// whose sample moves the style of an anonymous box: its layout node would have to hear of a style no host reads.
+    /// whose sample moves the style of an anonymous box: the host would have to hear of a style it does not read.
     pub(crate) fn takes_sample(&self, row: NodeSlotId, sample: &DerivedStyleRecord, kind: SampleKind) -> bool {
         self.takes_sample_beside_anonymous_boxes(row, kind)
             && !self.sample_moves_anonymous_box_style(row, Some(sample.payloads))
@@ -4837,7 +4838,7 @@ impl LayoutNodeArena {
     }
 
     // The engine outlives the arena's live nodes. No host callback runs while this
-    // native style-store borrow is active; shell notifications follow publication.
+    // native style-store borrow is active; the host hears of style changes after publication.
     pub(crate) fn with_style_engine<T>(&mut self, callback: impl FnOnce(&mut StyleEngine) -> T) -> T {
         unsafe { callback(self.style_engine().get_mut()) }
     }
@@ -4982,10 +4983,10 @@ impl LayoutNodeArena {
             self.set_needs_layout_update(slot, true);
         }
         if self.owe_style_image_resources_once(slot) {
-            self.notify_shell_of_style_change(host_calls, slot, true);
+            host_calls.row_style_changed(slot, true);
         }
         if damage & crate::css::style::bridge::FfiStyleInvalidationField::LevelMask as u32 != 0 {
-            host_calls.shell_style_damaged(slot, damage);
+            host_calls.row_style_damaged(slot, damage);
         }
     }
 
@@ -5136,7 +5137,7 @@ impl LayoutNodeArena {
                     self.apply_reinherited_style_record(host_calls, child, derived);
                     self.set_node_flag(child, NodeFlag::FollowsPrincipalStyle, true);
                     self.reinherit_anonymous_descendants(host_calls, child);
-                    self.notify_shell_of_style_change(host_calls, child, true);
+                    host_calls.row_style_changed(child, true);
                 } else {
                     // A writing suggestion's box is derived from its parent again, so its text stays faded.
                     let derived = if self.is_writing_suggestion_box(child) {
@@ -5199,17 +5200,8 @@ impl LayoutNodeArena {
             self.invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(slot);
         }
         let attach_resources = cursor_images_changed && self.owe_style_image_resources_once(slot);
-        self.notify_shell_of_style_change(host_calls, slot, attach_resources);
+        host_calls.row_style_changed(slot, attach_resources);
         changes_layout_affecting_style
-    }
-
-    pub(crate) fn notify_shell_of_style_change(
-        &self,
-        host_calls: HostCalls<'_>,
-        slot: NodeSlotId,
-        attach_resources: bool,
-    ) {
-        host_calls.shell_style_changed(slot, attach_resources);
     }
 
     pub(crate) fn continue_containing_block_search(
@@ -5476,8 +5468,7 @@ impl LayoutNodeArena {
 
     /// Stamps a row the build allocated for a DOM node, with the facts the style mirror publishes
     /// under the node's identity. The document names no identity of its own, and its row is
-    /// recognized by its kind. The layout node made for the row answers for the paint facts the row
-    /// is built with, which are not published.
+    /// recognized by its kind. The paint facts the row is built with are not published.
     pub(crate) fn stamp_dom_row(&mut self, slot: NodeSlotId, kind: NodeKind, style_node: Option<StyleNodeID>) {
         assert_eq!(
             self.data(slot).kind.get(),
@@ -5523,16 +5514,14 @@ impl LayoutNodeArena {
     }
 
     /// Gives a row stamped for an element the style record the element published, the one
-    /// [`Self::element_box_style_record`] names, as a layout node built from the element's record
-    /// gave it.
+    /// [`Self::element_box_style_record`] names.
     pub(crate) fn stamp_published_style(&mut self, slot: NodeSlotId, record: u64) {
         let published = self.with_style_engine(|engine| DerivedStyleRecord::pin(engine, record));
         self.stamp_published_style_record(slot, published);
     }
 
     /// Gives a row being built the record its node published, pinned by the arena until the row
-    /// takes another. The node hands the row its next record through the row's layout node, which
-    /// is made when first asked for and reads the row's style as it is made, so the record must
+    /// takes another. The host reads the style of the row only once it needs it, so the record must
     /// outlive a publication that replaces it before then.
     fn stamp_published_style_record(&mut self, slot: NodeSlotId, published: DerivedStyleRecord) {
         if self.set_node_style(slot, published.record, Some(published.payloads)) {
@@ -7160,7 +7149,7 @@ impl LayoutNodeArena {
             }
             self.reinherit_anonymous_children(host_calls, wrapper, derived.record);
             if damage & crate::css::style::bridge::FfiStyleInvalidationField::LevelMask as u32 != 0 {
-                host_calls.shell_style_damaged(wrapper, damage);
+                host_calls.row_style_damaged(wrapper, damage);
             }
         }
     }
@@ -8639,16 +8628,14 @@ mod tests {
 
         arena
             .free_subtree(rows[1])
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         arena.forget_style_node(style_node);
         assert_eq!(arena.node_style_node(rows[0]), None);
         assert_eq!(arena.node_style_node(rows[2]), None);
         assert_eq!(arena.node_style_node(generated), None);
 
         for row in [rows[0], rows[2], generated] {
-            arena
-                .free_subtree(row)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            arena.free_subtree(row).tell_host(&crate::stage::MainThread::for_test());
         }
     }
 
@@ -8721,12 +8708,10 @@ mod tests {
 
         arena
             .free_subtree(principal)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         assert_eq!(arena.commit_message_style_node(principal), None);
         for row in [viewport, anonymous, pseudo_element] {
-            arena
-                .free_subtree(row)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            arena.free_subtree(row).tell_host(&crate::stage::MainThread::for_test());
         }
         arena.forget_style_node(element);
     }
@@ -8750,9 +8735,7 @@ mod tests {
         in_a_change(&|arena| arena.populate_paintable_row(row));
         in_a_change(&|arena| arena.clear_committed_box(row));
         in_a_change(&|arena| {
-            arena
-                .free_subtree(row)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            arena.free_subtree(row).tell_host(&crate::stage::MainThread::for_test());
         });
 
         let boxes = |has_layout_box, has_committed_box| super::BoxPresence {
@@ -8791,9 +8774,7 @@ mod tests {
         };
         assert_eq!(owed.box_presence(), [no_boxes]);
 
-        arena
-            .free_subtree(row)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+        arena.free_subtree(row).tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -8822,7 +8803,7 @@ mod tests {
         // Freeing the bound row binds the node to a row that still shares it.
         arena
             .free_subtree(new_row)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         assert_eq!(arena.bound_row(element), old_row);
         arena.unbind_row(old_row);
         assert!(arena.bound_row(element).is_invalid());
@@ -8835,13 +8816,11 @@ mod tests {
         assert_eq!(arena.bound_viewport_row(), viewport);
         arena
             .free_subtree(viewport)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         assert!(arena.bound_viewport_row().is_invalid());
 
         for row in [old_row, slice_row] {
-            arena
-                .free_subtree(row)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            arena.free_subtree(row).tell_host(&crate::stage::MainThread::for_test());
         }
     }
 
@@ -8899,11 +8878,11 @@ mod tests {
         arena.bind_row(principal_box);
         arena
             .free_subtree(principal_box)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         assert!(arena.bound_pseudo_element_row(generator, 1).is_invalid());
         arena
             .free_subtree(content)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -8958,30 +8937,28 @@ mod tests {
         arena.set_node_style_node(text_row, Some(StyleNodeID::text(5)));
         assert_eq!(arena.node_style_node(text_row), Some(StyleNodeID::text(5)));
         for row in [element_row, text_row] {
-            arena
-                .free_subtree(row)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            arena.free_subtree(row).tell_host(&crate::stage::MainThread::for_test());
         }
     }
 
     #[test]
-    fn an_unbound_slot_has_no_shell_until_a_shell_is_bound() {
+    fn a_slot_has_no_kind_until_its_row_is_constructed() {
         let mut arena = LayoutNodeArena::new();
         let slot = arena.allocate_unbound();
         assert!(arena.slot_is_live(slot));
         assert_eq!(arena.data(slot).kind.get(), NodeKind::Unset);
 
-        let unbound_freed = arena.free_subtree(slot);
-        unbound_freed.destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+        let freed = arena.free_subtree(slot);
+        freed.tell_host(&crate::stage::MainThread::for_test());
         assert!(!arena.slot_is_live(slot));
 
         let slot = arena.allocate_unbound();
-        arena.bind_shell(slot, test_construction_facts());
+        arena.construct_row(slot, test_construction_facts());
         assert_eq!(arena.data(slot).kind.get(), NodeKind::Box);
         assert!(arena.data(slot).flags.get() & NodeFlag::HasStyle as u32 != 0);
         arena
             .free_subtree(slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -8995,14 +8972,14 @@ mod tests {
 
         arena
             .free_subtree(rebuilt)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         assert_eq!(arena.layout_root(), viewport);
         assert_eq!(arena.take_pending_rebuilt_subtree_roots(), vec![rebuilt]);
 
         arena.set_pending_rebuilt_subtree_roots(vec![viewport]);
         arena
             .free_subtree(viewport)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         assert!(arena.layout_root().is_invalid());
         assert_eq!(arena.take_pending_rebuilt_subtree_roots(), Vec::new());
     }
@@ -9033,10 +9010,10 @@ mod tests {
 
         let freed = arena.free_subtree(slot);
         assert_eq!(freed.arena_pinned_style_record_count(), 1);
-        freed.destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+        freed.tell_host(&crate::stage::MainThread::for_test());
         let freed = arena.free_subtree(element);
         assert_eq!(freed.arena_pinned_style_record_count(), 0);
-        freed.destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+        freed.tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -9051,7 +9028,7 @@ mod tests {
         assert!(arena.may_have_svg_resource_boxes());
         arena
             .free_subtree(mask)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         assert!(arena.may_have_svg_resource_boxes());
     }
 
@@ -9073,17 +9050,13 @@ mod tests {
         let row = arena.allocate_unbound();
         arena.stamp_dom_row(row, NodeKind::TextNode, Some(text));
         assert_eq!(arena.data(row).dom_paint_facts.get(), DomPaintFact::Inert as u8);
-        arena
-            .free_subtree(row)
-            .destroy_shells_and_invoke_callbacks(&main_thread);
+        arena.free_subtree(row).tell_host(&main_thread);
 
         engine.set_node_dom_paint_facts(text, 0);
         let row = arena.allocate_unbound();
         arena.stamp_dom_row(row, NodeKind::TextNode, Some(text));
         assert_eq!(arena.data(row).dom_paint_facts.get(), 0);
-        arena
-            .free_subtree(row)
-            .destroy_shells_and_invoke_callbacks(&main_thread);
+        arena.free_subtree(row).tell_host(&main_thread);
         arena.set_style_engine(crate::css::style::StyleEngineHandle::null());
     }
 
@@ -9118,9 +9091,7 @@ mod tests {
         assert_eq!(arena.data(cell).table_column_span, 1);
         assert_eq!(arena.data(cell).table_row_span, 1);
         assert!(arena.node_needs_layout_update(cell));
-        arena
-            .free_subtree(cell)
-            .destroy_shells_and_invoke_callbacks(&main_thread);
+        arena.free_subtree(cell).tell_host(&main_thread);
         arena.set_style_engine(crate::css::style::StyleEngineHandle::null());
     }
 
@@ -9171,7 +9142,7 @@ mod tests {
         assert!(!arena.rows_positioned_against_implicit_anchor.is_empty());
         arena
             .free_subtree(principal)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         assert!(arena.rows_positioned_against_implicit_anchor.is_empty());
         arena.set_style_engine(crate::css::style::StyleEngineHandle::null());
     }
@@ -9197,16 +9168,12 @@ mod tests {
         assert_eq!(arena.unique_node_ids().id(principal), 42);
         assert_eq!(arena.unique_node_ids().id(pseudo_element), 42);
 
-        arena
-            .free_subtree(pseudo_element)
-            .destroy_shells_and_invoke_callbacks(&main_thread);
+        arena.free_subtree(pseudo_element).tell_host(&main_thread);
         let recycled = arena.allocate_unbound();
         assert_eq!(recycled.slot_index(), pseudo_element.slot_index());
         assert_eq!(arena.unique_node_ids().id(recycled), 0);
         for row in [principal, recycled] {
-            arena
-                .free_subtree(row)
-                .destroy_shells_and_invoke_callbacks(&main_thread);
+            arena.free_subtree(row).tell_host(&main_thread);
         }
         arena.set_style_engine(crate::css::style::StyleEngineHandle::null());
     }
@@ -9262,11 +9229,11 @@ mod tests {
             assert!(!has_scroll_offset(&arena, content));
             arena
                 .free_subtree(content)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+                .tell_host(&crate::stage::MainThread::for_test());
         }
         arena
             .free_subtree(fieldset)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -9318,9 +9285,7 @@ mod tests {
                 .contains_key(&element)
         );
         for row in [principal, first, second] {
-            arena
-                .free_subtree(row)
-                .destroy_shells_and_invoke_callbacks(&main_thread);
+            arena.free_subtree(row).tell_host(&main_thread);
         }
         arena.set_style_engine(crate::css::style::StyleEngineHandle::null());
     }
@@ -9342,14 +9307,14 @@ mod tests {
 
         let freed = arena.free_subtree(element);
         assert_eq!(freed.arena_pinned_style_record_count(), 1);
-        freed.destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+        freed.tell_host(&crate::stage::MainThread::for_test());
 
         let reused = arena.allocate(test_construction_facts_with_kind(NodeKind::InlineNode));
         assert_eq!(reused.slot_index(), element.slot_index());
         assert_eq!(arena.node_style_record_pinned_by_host(reused), 0);
         arena
             .free_subtree(reused)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -9363,7 +9328,7 @@ mod tests {
 
         arena
             .free_subtree(element)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         assert!(!arena.node_is_dom_backed(element));
         let reoccupant = arena.allocate_for_test();
         assert_eq!(reoccupant.slot.slot_index(), element.slot_index());
@@ -9372,10 +9337,10 @@ mod tests {
 
         arena
             .free_subtree(anonymous)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         arena
             .free_subtree(reoccupant.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         assert_eq!(arena.live_slot_count(), 0);
     }
 
@@ -9506,11 +9471,11 @@ mod tests {
         assert_eq!(arena.data(first.slot).table_column_span, 42);
         arena
             .free_subtree(first.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         for allocation in allocations {
             arena
                 .free_subtree(allocation.slot)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+                .tell_host(&crate::stage::MainThread::for_test());
         }
     }
 
@@ -9522,7 +9487,7 @@ mod tests {
         assert_eq!(std::ptr::from_ref(arena.data(allocation.slot)) as usize % 64, 0);
         arena
             .free_subtree(allocation.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -9531,7 +9496,7 @@ mod tests {
         let first = arena.allocate_for_test();
         arena
             .free_subtree(first.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
 
         let second = arena.allocate_for_test();
         assert_eq!(second.slot.slot_index(), first.slot.slot_index());
@@ -9539,7 +9504,7 @@ mod tests {
         assert_ne!(second.slot.generation(), first.slot.generation());
         arena
             .free_subtree(second.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -9557,7 +9522,7 @@ mod tests {
 
         arena
             .free_subtree(anchor.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         assert!(arena.default_scroll_shift_anchor(positioned.slot).is_invalid());
 
         let anchor_slot_reoccupant = arena.allocate_for_test();
@@ -9577,7 +9542,7 @@ mod tests {
 
         arena
             .free_subtree(positioned.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         let positioned_slot_reoccupant = arena.allocate_for_test();
         assert_eq!(
             positioned_slot_reoccupant.slot.slot_index(),
@@ -9586,16 +9551,16 @@ mod tests {
         arena.set_default_scroll_shift(positioned_slot_reoccupant.slot, anchor_slot_reoccupant.slot, true, true);
         arena
             .free_subtree(positioned_slot_reoccupant.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         let next_reoccupant = arena.allocate_for_test();
         assert!(arena.default_scroll_shift_anchor(next_reoccupant.slot).is_invalid());
 
         arena
             .free_subtree(next_reoccupant.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         arena
             .free_subtree(anchor_slot_reoccupant.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -9642,17 +9607,17 @@ mod tests {
         assert_eq!(anchored_pairs, vec![(positioned.slot, anchor.slot)]);
         arena
             .free_subtree(anchor.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         anchored_pairs.clear();
         arena.for_each_default_scroll_shift_anchor(|positioned, anchor| anchored_pairs.push((positioned, anchor)));
         assert!(anchored_pairs.is_empty());
 
         arena
             .free_subtree(positioned.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         arena
             .free_subtree(other_anchor.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -9703,13 +9668,13 @@ mod tests {
         arena.remove_child(root.slot, child.slot);
         arena
             .free_subtree(root.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         arena
             .free_subtree(child.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         arena
             .free_subtree(detached.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -9745,7 +9710,7 @@ mod tests {
         arena.set_node_flag(boundaries[0].0.slot, NodeFlag::NeedsLayoutUpdate, true);
         arena
             .free_subtree(viewport.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         // Freed nodes in the list are not looked at.
         let viewport = arena.allocate_for_test();
         arena.write_shape(viewport.slot).set_kind(NodeKind::Viewport);
@@ -9753,7 +9718,7 @@ mod tests {
         assert!(arena.nodes_with_layout_update_flags.is_empty());
         arena
             .free_subtree(viewport.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -9785,10 +9750,10 @@ mod tests {
         assert_eq!(arena.nodes_with_layout_update_flags.len(), 64);
         arena
             .free_subtree(viewport.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         arena
             .free_subtree(detached.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -9805,14 +9770,14 @@ mod tests {
         );
         arena
             .free_subtree(first.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         assert!(arena.node_data_if_live(first.slot).is_none());
         let second = arena.allocate_for_test();
         assert!(arena.node_data_if_live(first.slot).is_none());
         assert!(arena.node_data_if_live(second.slot).is_some());
         arena
             .free_subtree(second.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -9822,7 +9787,7 @@ mod tests {
         let first = arena.allocate_for_test();
         arena
             .free_subtree(first.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         let _second = arena.allocate_for_test();
         arena.data(first.slot);
     }
@@ -9870,9 +9835,7 @@ mod tests {
 
         arena.populate_paintable_row(row);
         let epoch = arena.page_rect_memo_epoch();
-        arena
-            .free_subtree(row)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+        arena.free_subtree(row).tell_host(&crate::stage::MainThread::for_test());
         assert_ne!(arena.page_rect_memo_epoch(), epoch);
     }
 
@@ -9890,9 +9853,7 @@ mod tests {
             }]),
         );
         assert!(arena.image_map_areas().has_areas(row));
-        arena
-            .free_subtree(row)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+        arena.free_subtree(row).tell_host(&crate::stage::MainThread::for_test());
         assert!(!arena.image_map_areas().has_areas(row));
     }
 
@@ -9914,7 +9875,7 @@ mod tests {
         assert_eq!(arena.saved_abspos_layout_inputs(allocation.slot), None);
         arena
             .free_subtree(allocation.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -9946,10 +9907,10 @@ mod tests {
         assert_eq!(arena.saved_abspos_layout_inputs(new.slot), None);
         arena
             .free_subtree(old.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         arena
             .free_subtree(new.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -10021,7 +9982,7 @@ mod tests {
             .intrinsic_inline_size_measurement_cache_put(first.slot, key, inline_measurement);
         arena
             .free_subtree(first.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         let second = arena.allocate_for_test();
         assert_eq!(second.slot.slot_index(), first.slot.slot_index());
         assert_ne!(second.slot, first.slot);
@@ -10041,7 +10002,7 @@ mod tests {
         );
         arena
             .free_subtree(second.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     #[test]
@@ -10140,10 +10101,10 @@ mod tests {
         );
         arena
             .free_subtree(allocation.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
         arena
             .free_subtree(dependent_allocation.slot)
-            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            .tell_host(&crate::stage::MainThread::for_test());
     }
 
     fn inline_size_cache_key(
@@ -10212,7 +10173,7 @@ mod tests {
             }
             arena
                 .free_subtree(allocation.slot)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+                .tell_host(&crate::stage::MainThread::for_test());
         }
     }
 
@@ -10285,7 +10246,7 @@ mod tests {
         for allocation in [independent, dependent] {
             arena
                 .free_subtree(allocation.slot)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+                .tell_host(&crate::stage::MainThread::for_test());
         }
     }
 }

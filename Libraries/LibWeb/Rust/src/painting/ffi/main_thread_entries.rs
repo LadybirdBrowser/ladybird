@@ -282,7 +282,7 @@ pub(crate) fn scroll_snap_containers(
     // A registered box whose row a style or layout update freed is no longer a box of this document.
     let mut registered = host.host_tables().scroll_snap_containers.take();
     let rows = host.row_identities(super::node_read());
-    registered.retain(|&slot| rows.shell_facts(slot).is_some());
+    registered.retain(|&slot| rows.row_facts(slot).is_some());
     let mut containers = registered.clone();
     host.host_tables().scroll_snap_containers.replace(registered);
     let root_element_snaps = root_element_snaps(main_thread, document);
@@ -1527,7 +1527,7 @@ fn ffi_point_hit(
     let resolved = crate::painting::hit_test::resolve::resolve_hit(source, &hit.item, hit.page_point);
     let mut hit_node = hit.item.hit_node;
     let mut node = FfiNodeIdentity::default();
-    let paintable_kind = rows.shell_facts(hit.item.paintable).map(|facts| facts.kind);
+    let paintable_kind = rows.row_facts(hit.item.paintable).map(|facts| facts.kind);
 
     if query.targets_only_root_element && root_element != 0 {
         let root = FfiNodeIdentity {

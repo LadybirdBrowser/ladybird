@@ -720,7 +720,7 @@ pub(crate) unsafe fn anchor_function_fallback_node(
             calc_node_create_px_dimension(percentage_basis.to_double() * (value / 100.0))
         }
         Some(StyleValueData::Calculated { .. }) => {
-            // SAFETY: The anchor function shell retains the fallback calculation for
+            // SAFETY: The anchor function retains the fallback calculation for
             // this synchronous resolution.
             let resolved = unsafe {
                 resolve_calc_with_external_resolutions(
@@ -732,7 +732,7 @@ pub(crate) unsafe fn anchor_function_fallback_node(
             };
             resolved.map_or(std::ptr::null(), calc_node_create_px_dimension)
         }
-        // SAFETY: The outer anchor function shell retains the nested one for this synchronous resolution.
+        // SAFETY: The outer anchor function retains the nested one for this synchronous resolution.
         Some(StyleValueData::Anchor { .. } | StyleValueData::AnchorSize { .. }) => unsafe {
             resolve_non_math_function(callback_context, fallback_value.pointer().cast())
         },
@@ -744,12 +744,12 @@ pub(crate) unsafe fn anchor_function_fallback_node(
 
 /// Resolves an anchor() or anchor-size() function outside the abspos engine, where it is unresolvable and resolves
 /// to its fallback value. The callback context is the percentage basis.
-unsafe extern "C" fn resolve_unresolvable_anchor_function(context: *mut c_void, shell: *const c_void) -> *const c_void {
+unsafe extern "C" fn resolve_unresolvable_anchor_function(context: *mut c_void, value: *const c_void) -> *const c_void {
     use crate::css::style_value::StyleValueData;
     // SAFETY: The context is the percentage basis resolve_calc_with_unresolvable_anchor_functions passes.
     let percentage_basis = unsafe { *context.cast::<CssPixels>() };
-    // SAFETY: `shell` is the live style value the calc core's non-math-function node retains.
-    match unsafe { &*shell.cast::<StyleValueData>() }.anchor_name_and_fallback() {
+    // SAFETY: `value` is the live style value the calc core's non-math-function node retains.
+    match unsafe { &*value.cast::<StyleValueData>() }.anchor_name_and_fallback() {
         Some((_, _, fallback_value)) => unsafe {
             anchor_function_fallback_node(
                 fallback_value,

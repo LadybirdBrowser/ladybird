@@ -1119,15 +1119,11 @@ mod tests {
         );
 
         let main_thread = crate::stage::MainThread::for_test();
-        arena
-            .free_subtree(freed)
-            .destroy_shells_and_invoke_callbacks(&main_thread);
+        arena.free_subtree(freed).tell_host(&main_thread);
         assert!(arena.links_held_apart_from_their_containing_blocks.is_empty());
 
         for row in [cleared, container] {
-            arena
-                .free_subtree(row)
-                .destroy_shells_and_invoke_callbacks(&main_thread);
+            arena.free_subtree(row).tell_host(&main_thread);
         }
     }
 
@@ -1194,7 +1190,7 @@ mod tests {
             );
             arena
                 .free_subtree(root)
-                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+                .tell_host(&crate::stage::MainThread::for_test());
         }
     }
 }

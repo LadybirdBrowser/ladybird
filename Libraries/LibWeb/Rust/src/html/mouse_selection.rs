@@ -554,7 +554,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         let row = self.boundary_row(caret)?;
         let identities = self.host()?.row_identities(forced_read());
         identities
-            .shell_facts(row)
+            .row_facts(row)
             .is_some_and(|facts| kind_is_text(facts.kind))
             .then_some(row)
     }

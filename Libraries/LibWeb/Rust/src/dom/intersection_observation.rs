@@ -457,7 +457,7 @@ impl ObserverGeometry {
             root_contains_target = host.read_rows(forced_read(), false, |rows| {
                 let containing_block_of = |slot| {
                     rows.node_containing_block_if_live(slot)
-                        .filter(|&containing_block| identities.shell_facts(containing_block).is_some())
+                        .filter(|&containing_block| identities.row_facts(containing_block).is_some())
                 };
                 let mut containing_block = containing_block_of(slot);
                 while let Some(block) = containing_block {

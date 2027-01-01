@@ -2367,7 +2367,7 @@ pub extern "C" fn rust_dom_document_size_of_content(
     else {
         return false;
     };
-    let Some(width) = super::shell_reads::read_arena(host, forced_read(), (), |arena, ()| arena.content_inline_size())
+    let Some(width) = super::host_reads::read_arena(host, forced_read(), (), |arena, ()| arena.content_inline_size())
     else {
         return false;
     };
@@ -2423,7 +2423,7 @@ pub extern "C" fn render_state_take_changed_document_svg_root_natural_size(
     read: &crate::render_state::BegunRead,
     natural_size: &mut crate::painting::host::FfiNaturalSize,
 ) -> bool {
-    let changed = super::shell_reads::read_arena(host, read, (), |arena, ()| {
+    let changed = super::host_reads::read_arena(host, read, (), |arena, ()| {
         arena.take_changed_document_svg_root_natural_size()
     });
     let Some(changed) = changed else {

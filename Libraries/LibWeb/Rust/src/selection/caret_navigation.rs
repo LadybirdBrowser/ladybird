@@ -37,13 +37,13 @@ use crate::editing::algorithms::{
     BoundaryPoint, child_at_index, editing_ignores_content, is_block_display, is_br, is_prohibited_paragraph_child,
     is_text, next_in_pre_order, previous_in_pre_order, resolved_keyword,
 };
+use crate::layout::host_reads::layout_row_containing_block_if_live;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts::kind_is_replaced_box;
 use crate::layout::query::inline_cursor::{LineEdge, OppositeRun, RunExtent};
 use crate::layout::script_entries::{
     CaretPositionInLayout, layout_script_forced_break_ends_empty_line, page_padding_box_rect,
 };
-use crate::layout::shell_reads::layout_row_containing_block_if_live;
 use crate::painting::ffi::{
     FfiInlineCaretPosition, FfiInlineCaretPositionKind, FfiInlineLine, FfiOptionalCssPixels,
     render_state_adjacent_caret_line, render_state_caret_inline_coordinate, render_state_caret_line,
@@ -312,7 +312,7 @@ impl<'m> Navigator<'_, 'm> {
     fn row_kind(&self, row: NodeSlotId) -> NodeKind {
         self.host
             .row_identities(self.read)
-            .shell_facts(row)
+            .row_facts(row)
             .map_or(NodeKind::Unset, |facts| facts.kind)
     }
 
@@ -356,7 +356,7 @@ impl<'m> Navigator<'_, 'm> {
     /// The DOM node the row stands for, which is `hint` where it stands for `hint`.
     fn dom_node_of_row(&mut self, row: NodeSlotId, hint: Option<NodeRef>) -> Option<NodeRef> {
         let identities = self.host.row_identities(self.read);
-        let facts = identities.shell_facts(row)?;
+        let facts = identities.row_facts(row)?;
         if identities.identity_flags(row) & NodeFlag::Anonymous as u32 != 0 {
             return None;
         }
