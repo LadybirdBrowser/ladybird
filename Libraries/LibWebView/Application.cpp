@@ -3872,12 +3872,13 @@ void Application::reconnect_after_compositor_connection_loss(WebContentClient& c
     }
 
     dbgln("WebContent process {} lost its connection to the Compositor, connecting it again", client.pid());
-    discard_input_events_routed_through_lost_compositor(client);
     // NB: The Compositor may have yet to hear of the loss, and lets go of the contexts that are made anew here first.
     m_compositor_client->async_disconnect_web_content(*client.compositor_connection_id({}));
     Vector<NonnullRefPtr<WebContentClient>> clients;
     clients.append(NonnullRefPtr { client });
-    (void)reconnect_to_compositor(move(clients));
+    (void)reconnect_to_compositor(clients);
+    // NB: The Compositor has created the new contexts by now, so the input that was held back can't reach the old ones.
+    discard_input_events_routed_through_lost_compositor(client);
 }
 
 void Application::end_process_that_cannot_show_anything(WebContentClient& client)
