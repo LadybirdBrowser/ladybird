@@ -31,16 +31,6 @@ RWLock::RWLock()
 
 RWLock::~RWLock() = default;
 
-bool RWLock::try_lock_read()
-{
-    return TryAcquireSRWLockShared(to_impl(m_storage));
-}
-
-bool RWLock::try_lock_write()
-{
-    return TryAcquireSRWLockExclusive(to_impl(m_storage));
-}
-
 void RWLock::lock_read()
 {
     AcquireSRWLockShared(to_impl(m_storage));

@@ -30,9 +30,6 @@ public:
     RWLock();
     ~RWLock();
 
-    bool try_lock_read();
-    bool try_lock_write();
-
     // Recursively acquiring a RWLock is not supported
     void lock_read();
     void lock_write();
