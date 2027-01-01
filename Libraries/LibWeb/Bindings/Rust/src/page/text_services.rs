@@ -27,7 +27,6 @@ use libweb_rust::html::key_input::{self, EventResult};
 
 use super::state::{PageState, PageStateRef, run_all};
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
-use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{OnceSteps, TaskSource, queue_an_element_task};
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::{CppDocument, WeakCppDocument, document_of};
@@ -144,8 +143,7 @@ pub(crate) fn editing_services(document: &CppDocument) -> u8 {
 }
 
 /// Notes whether the UI process offers the service of the page, an EDITING_SERVICE_* flag.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_set_editing_service_available(page: PageStateRef, service: u8, is_available: bool) {
+pub(super) fn set_editing_service_available(page: PageStateRef, service: u8, is_available: bool) {
     let available = &page.text_services.available;
     available.set(match is_available {
         true => available.get() | service,
@@ -467,8 +465,7 @@ fn did_find_text_replacement(pending: &PendingRequest, replacement: Option<TextR
 }
 
 /// Replaces the misspelling that the context menu was opened on with what the user picked.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_replace_context_menu_misspelling(page: PageStateRef, replacement: LentUtf16String<'_>) {
+pub(super) fn replace_context_menu_misspelling(page: PageStateRef, replacement: &Utf16String) {
     // A menu takes one action, so the misspelling it was opened on is used up here.
     let Some(misspelling) = page.text_services.context_menu_misspelling.borrow_mut().take() else {
         return;
@@ -480,24 +477,21 @@ pub extern "C" fn web_page_replace_context_menu_misspelling(page: PageStateRef, 
     let vm = Vm::of_this_thread();
     let Misspelling { start, end, word, .. } = misspelling;
     if text_replacement::select_word(on_main_thread(vm), node_of(&text), start, end, &word) {
-        insert_replacement_text(vm, node_of(&text), &replacement.to_utf16_string());
+        insert_replacement_text(vm, node_of(&text), replacement);
     }
 }
 
 /// The user told the spellchecker to ignore or learn a word. Its markers come off, and no answer marks it again, including
 /// the answers to checks that ran before the spellchecker knew.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_accept_spelling_word(page: PageStateRef, word: LentUtf16String<'_>) {
+pub(super) fn accept_spelling_word(page: PageStateRef, word: Utf16String) {
     let vm = Vm::of_this_thread();
-    let word = word.to_utf16_string();
     for document in page.hosted_documents(vm).values().iter() {
         spelling::remove_spelling_markers_for_word(on_main_thread(vm), document.cell(), &word);
     }
     page.text_services.accepted_spelling_words.borrow_mut().insert(word);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_forget_accepted_spelling_words(page: PageStateRef) {
+pub(super) fn forget_accepted_spelling_words(page: PageStateRef) {
     page.text_services.accepted_spelling_words.borrow_mut().clear();
 }
 
@@ -506,14 +500,10 @@ pub(super) fn is_accepted_spelling_word(document: &NodeCell, word: &Utf16String)
     page.text_services.accepted_spelling_words.borrow().contains(word)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_did_complete_spelling_menu_action_for_testing(
-    page: PageStateRef,
-    menu: LentUtf16String<'_>,
-) {
+pub(super) fn did_complete_spelling_menu_action_for_testing(page: PageStateRef, menu: Utf16String) {
     let vm = Vm::of_this_thread();
     let answer = page.text_services.on_spelling_menu_action.borrow_mut(vm).take();
     if let Some(answer) = answer {
-        answer.resolve(vm, menu.to_utf16_string());
+        answer.resolve(vm, menu);
     }
 }

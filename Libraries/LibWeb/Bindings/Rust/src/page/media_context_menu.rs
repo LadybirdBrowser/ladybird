@@ -8,6 +8,7 @@
 
 use ak::Utf16String;
 use core::cell::Cell;
+use libipc_rust::wire::{Decode, Encode};
 
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, MediaFlag, MediaNumber, MediaSteps};
@@ -46,8 +47,7 @@ pub struct MediaContextMenuState {
 
 /// Web::MediaContextMenuAction.
 #[repr(u8)]
-#[derive(Clone, Copy)]
-#[cfg_attr(web_idl_bindings, expect(dead_code, reason = "only C++ passes most of them"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 #[expect(clippy::enum_variant_names, reason = "the variants are named as in C++")]
 pub enum MediaContextMenuAction {
     TogglePlay,
@@ -163,14 +163,4 @@ pub(crate) fn set_media_context_menu_playback_rate(page: PageStateRef, vm: &Vm, 
             playback_rate,
         );
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_run_media_context_menu_action(page: PageStateRef, action: MediaContextMenuAction) {
-    run_media_context_menu_action(page, Vm::of_this_thread(), action);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_set_media_context_menu_playback_rate(page: PageStateRef, playback_rate: f64) {
-    set_media_context_menu_playback_rate(page, Vm::of_this_thread(), playback_rate);
 }

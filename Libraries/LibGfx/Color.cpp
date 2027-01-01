@@ -12,7 +12,6 @@
 #include <AK/Math.h>
 #include <AK/Optional.h>
 #include <AK/StringConversions.h>
-#include <AK/Utf16String.h>
 #include <AK/Vector.h>
 #include <LibGfx/Color.h>
 #include <LibIPC/Decoder.h>
@@ -143,11 +142,6 @@ String Color::serialize_a_srgb_value() const
 String Color::to_string() const
 {
     return serialize_a_srgb_value();
-}
-
-Utf16String Color::to_utf16_string_without_alpha() const
-{
-    return Utf16String::formatted("#{:02x}{:02x}{:02x}", red(), green(), blue());
 }
 
 ByteString Color::to_byte_string() const

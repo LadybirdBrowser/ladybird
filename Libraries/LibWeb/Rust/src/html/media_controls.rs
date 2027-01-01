@@ -27,7 +27,6 @@ use crate::dom::cssom_view::bounding_client_rect_of;
 use crate::dom::dispatch::{ListenerSteps, hooks as event_hooks, listen_for_events};
 use crate::dom::element::{set_class, set_inline_style_property};
 use crate::dom::element_factory::{CreatedElementName, create_html_element};
-use crate::dom::entry_node::EntryNode;
 use crate::dom::event::EventRef;
 use crate::dom::fullscreen::{fullscreen_flag, toggle_fullscreen};
 use crate::dom::hooks::{self, MediaStep};
@@ -1110,9 +1109,8 @@ pub(crate) fn set_showing_statistics(main_thread: &mut MayRunScript<'_>, host: N
 }
 
 /// Notes whether the user uses the browser's controls over the Picture-in-Picture window that shows `document`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_set_picture_in_picture_window_controls_in_use(document: EntryNode<'_>, in_use: bool) {
-    let (mut main_thread, document) = document.enter_to_run_script();
+pub fn set_picture_in_picture_window_controls_in_use(cx: impl OnMainThread, document: &NodeCell, in_use: bool) {
+    let (mut main_thread, document) = may_run_script_and_node(cx, document);
     // NB: The document of the window holds one player.
     let player_controls = document
         .descendants()

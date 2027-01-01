@@ -354,12 +354,6 @@ void ConnectionFromClient::set_viewport_is_fullscreen(Web::PageId page_id, Web::
         page->page().set_viewport_is_fullscreen(is_fullscreen);
 }
 
-void ConnectionFromClient::deny_fullscreen_window(Web::PageId page_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().did_deny_fullscreen_window();
-}
-
 void ConnectionFromClient::end_middle_button_scroll_for_press(Web::PageId page_id, u64 input_event_id)
 {
     if (auto page = this->page(page_id); page.has_value())
@@ -527,6 +521,19 @@ Optional<PageClient const&> ConnectionFromClient::page(Web::PageId index, Source
 
     dbgln("ConnectionFromClient::{}: Did not find a page with ID {}", location.function_name(), index);
     return {};
+}
+
+ErrorOr<OwnPtr<IPC::MessageBuffer>> ConnectionFromClient::handle_raw(Web::PageId page_id, IPC::RawMessage& message)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value()) {
+        message.abandon();
+        return nullptr;
+    }
+    auto outcome = message.hand_to_rust([&](auto raw_message) { page->page().handle_message_from_browser(raw_message); });
+    if (outcome.misbehavior.has_value())
+        did_misbehave(message.message_name(), *outcome.misbehavior);
+    return move(outcome.response);
 }
 
 void ConnectionFromClient::close_server()
@@ -986,12 +993,6 @@ void ConnectionFromClient::fullscreen_navigable_container(Web::PageId page_id, W
     async_navigable_container_fullscreen_complete(page_id, requesting_navigable_id);
 }
 
-void ConnectionFromClient::container_fullscreen_complete(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().container_fullscreen_complete(navigable_id);
-}
-
 // https://fullscreen.spec.whatwg.org/#exit-fullscreen
 void ConnectionFromClient::unfullscreen_navigable_container(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id)
 {
@@ -1015,12 +1016,6 @@ void ConnectionFromClient::unfullscreen_navigable_container(Web::PageId page_id,
     // for that exit to complete.
     Web::HTML::TemporaryExecutionContext context { container->document().relevant_settings_object(), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     container->document().exit_fullscreen(navigable_id);
-}
-
-void ConnectionFromClient::container_unfullscreen_complete(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().container_unfullscreen_complete(navigable_id);
 }
 
 void ConnectionFromClient::run_traversable_close_unload_task(Web::PageId page_id)
@@ -2918,18 +2913,6 @@ void ConnectionFromClient::geolocation_position_response(Web::PageId page_id, u6
         page->geolocation_position_response(request_id, position, error_code);
 }
 
-void ConnectionFromClient::notification_clicked(Web::PageId page_id, u64 notification_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().receive_notification_report(notification_id, Web::Page::NotificationReport::Clicked);
-}
-
-void ConnectionFromClient::notification_closed(Web::PageId page_id, u64 notification_id, bool)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().receive_notification_report(notification_id, Web::Page::NotificationReport::Closed);
-}
-
 void ConnectionFromClient::set_has_focus(Web::PageId page_id, bool has_focus)
 {
     if (auto page = this->page(page_id); page.has_value())
@@ -3140,82 +3123,10 @@ void ConnectionFromClient::did_open_dialog_in_another_process(Web::PageId page_i
         page->page().did_open_dialog_in_another_process(dialog, message);
 }
 
-void ConnectionFromClient::color_picker_update(Web::PageId page_id, u64 request_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().color_picker_update(request_id, picked_color, state);
-}
-
-void ConnectionFromClient::set_spell_checking_available(Web::PageId page_id, bool available)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().set_spell_checking_available(available);
-}
-
-void ConnectionFromClient::set_writing_suggestions_available(Web::PageId page_id, bool available)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().set_writing_suggestions_available(available);
-}
-
-void ConnectionFromClient::request_translation_language_sample(Web::PageId page_id, IPC::Reply<Web::TranslationLanguageSample> reply)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        reply(page->page().translation_language_sample());
-}
-
-void ConnectionFromClient::start_translation(Web::PageId page_id, String source_language, String target_language)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().start_translation(move(source_language), move(target_language));
-}
-
-void ConnectionFromClient::stop_translation(Web::PageId page_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().stop_translation();
-}
-
-void ConnectionFromClient::replace_context_menu_misspelling(Web::PageId page_id, Utf16String replacement)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().replace_context_menu_misspelling(replacement);
-}
-
-void ConnectionFromClient::accept_spelling_word(Web::PageId page_id, Utf16String word)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().accept_spelling_word(word);
-}
-
-void ConnectionFromClient::forget_accepted_spelling_words(Web::PageId page_id)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().forget_accepted_spelling_words();
-}
-
-void ConnectionFromClient::did_complete_spelling_menu_action_for_testing(Web::PageId page_id, String menu)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().did_complete_spelling_menu_action_for_testing(move(menu));
-}
-
 void ConnectionFromClient::copy_context_menu_image(Web::PageId page_id)
 {
     if (auto page = this->page(page_id); page.has_value())
         page->page().copy_context_menu_image();
-}
-
-void ConnectionFromClient::run_media_context_menu_action(Web::PageId page_id, Web::MediaContextMenuAction action)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().run_media_context_menu_action(action);
-}
-
-void ConnectionFromClient::set_media_context_menu_playback_rate(Web::PageId page_id, double playback_rate)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().set_media_context_menu_playback_rate(playback_rate);
 }
 
 void ConnectionFromClient::set_system_time_zone(Utf16String time_zone)
@@ -3423,42 +3334,12 @@ void ConnectionFromClient::exit_fullscreen(Web::PageId page_id)
     }
 }
 
-void ConnectionFromClient::set_has_picture_in_picture_support(Web::PageId page_id, bool has_support)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().set_has_picture_in_picture_support(has_support);
-}
-
 void ConnectionFromClient::set_offers_to_trust_certificates(Web::PageId page_id, bool self_signed, bool invalid)
 {
     if (auto page = this->page(page_id); page.has_value()) {
         page->page().set_offers_to_trust_self_signed_certificates(self_signed);
         page->page().set_offers_to_trust_invalid_certificates(invalid);
     }
-}
-
-void ConnectionFromClient::did_open_picture_in_picture_window(Web::PageId page_id, Gfx::IntSize window_size)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().did_open_picture_in_picture_window(window_size);
-}
-
-void ConnectionFromClient::picture_in_picture_window_did_resize(Web::PageId page_id, Gfx::IntSize window_size)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().picture_in_picture_window_did_resize(window_size);
-}
-
-void ConnectionFromClient::picture_in_picture_window_did_close(Web::PageId page_id, bool pause_video)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().picture_in_picture_window_did_close(pause_video);
-}
-
-void ConnectionFromClient::set_picture_in_picture_window_controls_in_use(Web::PageId page_id, bool in_use)
-{
-    if (auto page = this->page(page_id); page.has_value())
-        page->page().set_picture_in_picture_window_controls_in_use(in_use);
 }
 
 }

@@ -216,13 +216,19 @@ pub(crate) mod web_audio;
 mod ipc_types {
     include!(concat!(env!("OUT_DIR"), "/AuthenticatorMessages.rs"));
     include!(concat!(env!("OUT_DIR"), "/WebContentClient.rs"));
+    include!(concat!(env!("OUT_DIR"), "/WebContentServer.rs"));
 
     use core::primitive::{u32 as Web_Gamepad_GamepadHandle, u64 as Web_PageId};
 
+    use crate::bindings::interface::NavigatorCompatibilityMode as Web_NavigatorCompatibilityMode;
     use crate::html::window::UserActivationConsumption as Web_HTML_UserActivationConsumption;
     use crate::internals::internals::SpellingMenuItem as Web_SpellingMenuActionForTesting;
+    use crate::page::media_context_menu::MediaContextMenuAction as Web_MediaContextMenuAction;
+    use crate::page::pickers::ColorPickerUpdateState as Web_HTML_ColorPickerUpdateState;
     use crate::page::text_services::TextReplacement as Web_TextReplacement;
-    use crate::page::translation::TranslationUnit as Web_TranslationUnit;
+    use crate::page::translation::{
+        LanguageSample as Web_TranslationLanguageSample, TranslationUnit as Web_TranslationUnit,
+    };
     use crate::permissions_api::permission_status::PermissionState as Web_Permissions_EffectiveState;
     use crate::pointer_lock::PointerLockResponse as Web_PointerLockResponse;
     use crate::web_authentication::ceremony::{
@@ -232,7 +238,7 @@ mod ipc_types {
         MakeCredentialRequest as Web_WebAuthentication_MakeCredentialRequest,
         MakeCredentialResult as Web_WebAuthentication_MakeCredentialResult,
     };
-    use libgfx_rust::IntSize as Gfx_IntSize;
+    use libgfx_rust::{Color as Gfx_Color, IntSize as Gfx_IntSize};
     use libscreencapture_rust::ipc_types::{ScreenCapture_DisplayCaptureOutcome, ScreenCapture_SelectionOptions};
     use libweb_rust::dom::fullscreen::FullscreenRequestType as Web_Fullscreen_RequestType;
     use libweb_rust::editing::spelling::SpellingError as Web_SpellingError;

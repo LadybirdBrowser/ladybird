@@ -13,6 +13,7 @@
 #include <AK/StringView.h>
 #include <AK/Vector.h>
 #include <LibIPC/Attachment.h>
+#include <LibIPC/Decoder.h>
 #include <LibIPC/Message.h>
 #include <LibIPC/RawAttachment.h>
 #include <LibIPC/ReceivedMessageBytes.h>
@@ -42,6 +43,14 @@ public:
     virtual StringView message_name() const override { return m_message_name; }
     virtual ErrorOr<MessageBuffer> encode() const override;
 
+    template<typename T>
+    ErrorOr<T> decode_first_argument() const
+    {
+        FixedMemoryStream stream { m_bytes.bytes().slice(MessageHeader::SIZE) };
+        Queue<Attachment> no_attachments;
+        return Decoder { stream, no_attachments }.decode<T>();
+    }
+
     struct OutcomeInRust {
         // What the sender did that it must not do, for which its connection is closed.
         Optional<ByteString> misbehavior;
@@ -50,6 +59,9 @@ public:
     };
     // Rust decodes the message and hands it to a stub of its endpoint, which `hand_over` reaches with what it is given.
     OutcomeInRust hand_to_rust(Function<void(FfiRawMessage)> const& hand_over);
+
+    // Tells the sender of a request that nobody answers it.
+    void abandon();
 
 private:
     MessageHeader m_header;

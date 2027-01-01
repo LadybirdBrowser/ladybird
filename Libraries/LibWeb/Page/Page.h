@@ -103,7 +103,6 @@
 #include <LibWebCommon/Page/QueuedInputEvent.h>
 #include <LibWebCommon/Page/ScreenWakeLockState.h>
 #include <LibWebCommon/Page/TextEditingCommand.h>
-#include <LibWebCommon/Page/Translation.h>
 #include <LibWebCommon/Page/ViewportIsFullscreen.h>
 #include <LibWebCommon/Permissions/Permissions.h>
 #include <LibWebCommon/PixelUnits.h>
@@ -243,11 +242,6 @@ public:
     bool has_been_discarded() const { return m_has_been_discarded; }
 
     HTML::HistoryExecutor& history_executor();
-
-    void set_has_picture_in_picture_support(bool);
-    void did_open_picture_in_picture_window(Gfx::IntSize);
-    void picture_in_picture_window_did_resize(Gfx::IntSize);
-    void picture_in_picture_window_did_close(bool pause_video);
 
     GC::Ptr<HTML::Navigable> focused_navigable() const;
     GC::Ptr<HTML::LocalNavigable> hosted_focused_navigable() const;
@@ -416,17 +410,9 @@ public:
     void dismiss_dialog(GC::Ref<GC::Function<void()>> on_dialog_closed);
     void accept_dialog(GC::Ref<GC::Function<void()>> on_dialog_closed);
 
-    void color_picker_update(u64 request_id, Optional<Color> picked_color, HTML::ColorPickerUpdateState state);
-
     // Has the client show the items below the element, in the drop-down box that already shows if the ID is 0.
     CSSPixelRect request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::SelectItem> items, CSSPixelRect target_rect, CSSPixels item_font_size, u64 request_id);
 
-    void set_spell_checking_available(bool available);
-    // NB: The bindings translate the documents of the page, see Bindings/Rust/src/page/translation.rs.
-    TranslationLanguageSample translation_language_sample();
-    void start_translation(String const& source_language, String const& target_language);
-    void stop_translation();
-    void set_writing_suggestions_available(bool available);
     void receive_geolocation_position(u64 request_id, Geolocation::GeolocationPositionResult const&);
 
     // What the UI process reports back about a notification that it was asked to show.
@@ -443,6 +429,9 @@ public:
     void set_emulated_position_data(Geolocation::GeolocationPositionResult const*);
 
     void handle_media_session_action(Bindings::MediaSessionAction, Optional<double> seek_offset = {}, Optional<double> seek_time = {}, Optional<bool> fast_seek = {});
+
+    // Has Rust handle a message of WebContentServer about this page.
+    void handle_message_from_browser(IPC::FfiRawMessage);
 
     void restore_all_media_element_video_sinks();
     void detach_all_media_element_video_sinks_after_compositor_lost();
@@ -486,11 +475,7 @@ public:
     };
     void record_context_menu_request(Badge<EventHandler>, ContextMenuRequest);
     void clear_context_menu_request() { m_context_menu_request.clear(); }
-    void replace_context_menu_misspelling(Utf16String const& replacement);
-    void accept_spelling_word(Utf16String const& word);
-    void forget_accepted_spelling_words();
 
-    void did_complete_spelling_menu_action_for_testing(String const& menu);
     Optional<ContextMenuRequest> take_context_menu_request();
 
     // The routing decisions this process makes for input events, which a test can trace.
@@ -501,9 +486,6 @@ public:
     void copy_context_menu_image();
 
     using MediaContextMenu = Web::MediaContextMenu;
-    void run_media_context_menu_action(MediaContextMenuAction);
-    void set_media_context_menu_playback_rate(double);
-    void set_picture_in_picture_window_controls_in_use(bool);
 
     static void set_autoplay_settings(HTML::AutoplayPolicy, OrderedHashMap<String, HTML::AutoplayPolicy> const& site_policies);
 
@@ -568,11 +550,7 @@ public:
     // DOCUMENT_HAS_MUTATION_LISTENER.
     void update_documents_with_mutation_listeners();
 
-    void container_fullscreen_complete(HTML::CrossProcessId hosted_root_id);
-    void container_unfullscreen_complete(HTML::CrossProcessId hosted_root_id);
-
     void set_viewport_is_fullscreen(ViewportIsFullscreen);
-    void did_deny_fullscreen_window();
 
 private:
     DOM::Node* node_for_accessibility(UniqueNodeID) const;

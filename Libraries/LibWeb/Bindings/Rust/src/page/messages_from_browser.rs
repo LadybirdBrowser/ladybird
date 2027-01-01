@@ -1,0 +1,189 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! What the Browser tells a page or asks of it, in the messages of WebContentServer that name Rust as their receiver.
+
+use ak::Utf16String;
+use libipc_rust::Reply;
+use libipc_rust::cpp_connection::RawMessage;
+use libipc_rust::wire::{Misbehavior, Utf8String};
+use libjs_rust::api::Vm;
+use libweb_rust::editing::document_editing::{EDITING_SERVICE_SPELL_CHECKING, EDITING_SERVICE_WRITING_SUGGESTIONS};
+use libweb_rust::html::media_controls;
+
+use super::notifications::{NotificationReport, web_page_receive_notification_report};
+use super::pickers::{self, ColorPickerUpdateState};
+use super::state::{PageState, PageStateRef};
+use super::{fullscreen, media_context_menu, text_services, translation};
+use crate::bindings::world::on_main_thread;
+use crate::ipc_types::web_content_server;
+use crate::ipc_types::web_content_server::messages::*;
+use crate::picture_in_picture::picture_in_picture_controller;
+
+type Handled = Result<(), Misbehavior>;
+
+fn utf8(string: Utf8String) -> Result<String, Misbehavior> {
+    string
+        .into_string()
+        .map_err(|_| Misbehavior("The Browser sent a string with a lone surrogate"))
+}
+
+impl web_content_server::Stub for PageStateRef {
+    fn deny_fullscreen_window(&mut self, _: DenyFullscreenWindow) -> Handled {
+        fullscreen::did_deny_fullscreen_window(*self);
+        Ok(())
+    }
+
+    fn container_fullscreen_complete(&mut self, message: ContainerFullscreenComplete) -> Handled {
+        PageState::did_complete_containers(*self, message.navigable_id, true);
+        Ok(())
+    }
+
+    fn container_unfullscreen_complete(&mut self, message: ContainerUnfullscreenComplete) -> Handled {
+        PageState::did_complete_containers(*self, message.navigable_id, false);
+        Ok(())
+    }
+
+    fn set_spell_checking_available(&mut self, message: SetSpellCheckingAvailable) -> Handled {
+        text_services::set_editing_service_available(*self, EDITING_SERVICE_SPELL_CHECKING, message.available);
+        Ok(())
+    }
+
+    fn set_writing_suggestions_available(&mut self, message: SetWritingSuggestionsAvailable) -> Handled {
+        text_services::set_editing_service_available(*self, EDITING_SERVICE_WRITING_SUGGESTIONS, message.available);
+        Ok(())
+    }
+
+    fn notification_clicked(&mut self, message: NotificationClicked) -> Handled {
+        web_page_receive_notification_report(*self, message.notification_id, NotificationReport::Clicked);
+        Ok(())
+    }
+
+    fn notification_closed(&mut self, message: NotificationClosed) -> Handled {
+        web_page_receive_notification_report(*self, message.notification_id, NotificationReport::Closed);
+        Ok(())
+    }
+
+    fn color_picker_update(&mut self, message: ColorPickerUpdate) -> Handled {
+        let color = message.picked_color.map(|color| {
+            Utf16String::from_utf8(&format!(
+                "#{:02x}{:02x}{:02x}",
+                color.red(),
+                color.green(),
+                color.blue()
+            ))
+        });
+        let closed = message.state == ColorPickerUpdateState::Closed;
+        pickers::color_picker_update(*self, message.request_id, color, closed);
+        Ok(())
+    }
+
+    fn request_translation_language_sample(
+        &mut self,
+        _: RequestTranslationLanguageSample,
+        reply: Reply<RequestTranslationLanguageSampleResponse>,
+    ) -> Handled {
+        let sample = translation::language_sample(*self);
+        reply.send(RequestTranslationLanguageSampleResponse { sample });
+        Ok(())
+    }
+
+    fn start_translation(&mut self, message: StartTranslation) -> Handled {
+        translation::start_translation(*self, utf8(message.source_language)?, utf8(message.target_language)?);
+        Ok(())
+    }
+
+    fn stop_translation(&mut self, _: StopTranslation) -> Handled {
+        translation::stop_translation(*self);
+        Ok(())
+    }
+
+    fn replace_context_menu_misspelling(&mut self, message: ReplaceContextMenuMisspelling) -> Handled {
+        text_services::replace_context_menu_misspelling(*self, &message.replacement.into());
+        Ok(())
+    }
+
+    fn accept_spelling_word(&mut self, message: AcceptSpellingWord) -> Handled {
+        text_services::accept_spelling_word(*self, message.word.into());
+        Ok(())
+    }
+
+    fn forget_accepted_spelling_words(&mut self, _: ForgetAcceptedSpellingWords) -> Handled {
+        text_services::forget_accepted_spelling_words(*self);
+        Ok(())
+    }
+
+    fn did_complete_spelling_menu_action_for_testing(
+        &mut self,
+        message: DidCompleteSpellingMenuActionForTesting,
+    ) -> Handled {
+        let menu = Utf16String::from_utf8(&utf8(message.menu)?);
+        text_services::did_complete_spelling_menu_action_for_testing(*self, menu);
+        Ok(())
+    }
+
+    fn run_media_context_menu_action(&mut self, message: RunMediaContextMenuAction) -> Handled {
+        media_context_menu::run_media_context_menu_action(*self, Vm::of_this_thread(), message.action);
+        Ok(())
+    }
+
+    fn set_media_context_menu_playback_rate(&mut self, message: SetMediaContextMenuPlaybackRate) -> Handled {
+        media_context_menu::set_media_context_menu_playback_rate(*self, Vm::of_this_thread(), message.playback_rate);
+        Ok(())
+    }
+
+    fn set_has_picture_in_picture_support(&mut self, message: SetHasPictureInPictureSupport) -> Handled {
+        self.picture_in_picture.is_supported.set(message.has_support);
+        Ok(())
+    }
+
+    fn did_open_picture_in_picture_window(&mut self, message: DidOpenPictureInPictureWindow) -> Handled {
+        picture_in_picture_controller::did_open_window(Vm::of_this_thread(), *self, message.window_size);
+        Ok(())
+    }
+
+    fn picture_in_picture_window_did_resize(&mut self, message: PictureInPictureWindowDidResize) -> Handled {
+        picture_in_picture_controller::window_did_resize(Vm::of_this_thread(), *self, message.window_size);
+        Ok(())
+    }
+
+    fn picture_in_picture_window_did_close(&mut self, message: PictureInPictureWindowDidClose) -> Handled {
+        picture_in_picture_controller::window_did_close(Vm::of_this_thread(), *self, message.pause_video);
+        Ok(())
+    }
+
+    /// The browser's controls over a Picture-in-Picture window keep the controls of the player that its page shows up
+    /// while they are hovered or pressed, as the player's own controls do.
+    fn set_picture_in_picture_window_controls_in_use(
+        &mut self,
+        message: SetPictureInPictureWindowControlsInUse,
+    ) -> Handled {
+        let vm = Vm::of_this_thread();
+        if let Some(document) = self.top_level_document(vm) {
+            media_controls::set_picture_in_picture_window_controls_in_use(
+                on_main_thread(vm),
+                document.cell(),
+                message.in_use,
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Has the page handle a message about it that names Rust as its receiver.
+///
+/// # Safety
+///
+/// The message must be one of WebContentServer that `IPC::RawMessage::hand_to_rust()` made for this call. Runs script.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_page_handle_message_from_browser(mut page: PageStateRef, message: RawMessage<'_>) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        message.hand_to(|bytes, attachments, reply_to| {
+            web_content_server::dispatch(&mut page, bytes, attachments, reply_to)
+        });
+    }
+}

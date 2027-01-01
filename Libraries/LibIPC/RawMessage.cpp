@@ -5,6 +5,7 @@
  */
 
 #include <LibIPC/RawMessage.h>
+#include <LibIPC/Reply.h>
 
 namespace IPC {
 
@@ -39,6 +40,11 @@ RawMessage::OutcomeInRust RawMessage::hand_to_rust(Function<void(FfiRawMessage)>
         .make_reply_poster = !reply_poster() ? nullptr : [](void* outcome) { return static_cast<Outcome*>(outcome)->message.reply_poster()->to_ffi_with_one_reference(); },
     });
     return { move(outcome.misbehavior), move(outcome.response) };
+}
+
+void RawMessage::abandon()
+{
+    (void)Reply<> { *this, nullptr };
 }
 
 }
