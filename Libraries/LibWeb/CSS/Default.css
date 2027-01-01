@@ -865,7 +865,7 @@ table[rules=all i] > tfoot > tr > td, table[rules=all i] > tfoot > tr > th {
  * https://html.spec.whatwg.org/multipage/rendering.html#form-controls
  */
 
-input, button, textarea {
+input, select, button, textarea {
     letter-spacing: initial;
     word-spacing: initial;
     line-height: initial;
