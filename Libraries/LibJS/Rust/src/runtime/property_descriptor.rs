@@ -270,6 +270,7 @@ impl FieldSlots {
 
 /// Most descriptor objects have just a few different shapes. Remember the six
 /// field locations for each. The VM clears all entries on collection.
+#[derive(Default)]
 pub(crate) struct DescriptorFieldCache {
     entries: [Cell<Option<DescriptorFields>>; 8],
 }
@@ -277,12 +278,6 @@ pub(crate) struct DescriptorFieldCache {
 impl DescriptorFieldCache {
     // FieldSlot can represent a property on either of the first two prototypes.
     const MAX_DEPTH: u8 = 2;
-
-    pub(crate) fn new() -> Self {
-        Self {
-            entries: core::array::from_fn(|_| Cell::new(None)),
-        }
-    }
 
     pub(crate) fn clear(&self) {
         for entry in &self.entries {
@@ -294,6 +289,27 @@ impl DescriptorFieldCache {
     /// or missing. None if the steps might run code or throw.
     pub(crate) fn read_descriptor(&self, object: &Object) -> Option<PropertyDescriptor> {
         self.lookup(object, Self::MAX_DEPTH)?.descriptor(object)
+    }
+
+    /// ToPropertyDescriptor for a property we know will be new. For a
+    /// data property missing fields have their final default values.
+    pub(super) fn read_new_property(&self, vm: &Vm, object: &Object) -> Option<(Value, PropertyAttributes)> {
+        let fields = self.lookup(object, Self::MAX_DEPTH)?;
+        if matches!(fields.0[Field::Get as usize], FieldSlot::Absent)
+            && matches!(fields.0[Field::Set as usize], FieldSlot::Absent)
+        {
+            let mut attributes = PropertyAttributes::default();
+            attributes.set_enumerable(fields.read(object, Field::Enumerable)?.is_some_and(Value::to_boolean));
+            attributes.set_configurable(fields.read(object, Field::Configurable)?.is_some_and(Value::to_boolean));
+            let value = fields.read(object, Field::Value)?.unwrap_or(Value::UNDEFINED);
+            attributes.set_writable(fields.read(object, Field::Writable)?.is_some_and(Value::to_boolean));
+            return Some((value, attributes));
+        }
+        let descriptor = fields.descriptor(object)?;
+        Some((
+            crate::runtime::abstract_operations::value_of_new_property(vm, &descriptor),
+            descriptor.attributes(),
+        ))
     }
 
     #[inline(always)]

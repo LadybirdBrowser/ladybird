@@ -58,7 +58,6 @@ use crate::runtime::object_environment::{IsWithEnvironment, ObjectEnvironment};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::private_environment::PrivateEnvironment;
 use crate::runtime::promise_capability::{new_promise_capability, try_or_reject};
-use crate::runtime::property_attributes::PropertyAttributes;
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::proxy_object::ProxyObject;
@@ -677,8 +676,19 @@ pub(crate) fn add_property_from_descriptor(
     property_key: &PropertyKey,
     descriptor: &mut PropertyDescriptor,
 ) {
+    descriptor.property_offset = object.storage_add(vm, property_key, new_property_from_descriptor(vm, descriptor));
+}
+
+/// Steps 2.c and 2.d of ValidateAndApplyPropertyDescriptor, also used after merging the fields in step 6.
+#[inline]
+fn new_property_from_descriptor(vm: &Vm, descriptor: &PropertyDescriptor) -> ValueAndAttributes {
+    ValueAndAttributes::new(value_of_new_property(vm, descriptor), descriptor.attributes())
+}
+
+/// The value stored by ValidateAndApplyPropertyDescriptor for a new property.
+pub(super) fn value_of_new_property(vm: &Vm, descriptor: &PropertyDescriptor) -> Value {
     // c. If IsAccessorDescriptor(Desc) is true, then
-    let value = if descriptor.is_accessor_descriptor() {
+    if descriptor.is_accessor_descriptor() {
         // i. Create an own accessor property with the fields of Desc or their defaults.
         Value::from_accessor(Accessor::create(
             vm,
@@ -691,12 +701,7 @@ pub(crate) fn add_property_from_descriptor(
     else {
         // i. Create an own data property with the fields of Desc or their defaults.
         descriptor.value.unwrap_or(Value::UNDEFINED)
-    };
-    descriptor.property_offset = object.storage_add(
-        vm,
-        property_key,
-        ValueAndAttributes::new(value, descriptor.attributes()),
-    );
+    }
 }
 
 // 10.1.6.3 ValidateAndApplyPropertyDescriptor ( O, P, extensible, Desc, current ), https://tc39.es/ecma262/#sec-validateandapplypropertydescriptor
@@ -796,62 +801,20 @@ pub fn validate_and_apply_property_descriptor(
 
     // 6. If O is not undefined, then
     if let Some(object) = object {
-        // a. If IsDataDescriptor(current) is true and IsAccessorDescriptor(Desc) is true, then
-        if current.is_data_descriptor() && descriptor.is_accessor_descriptor() {
-            // i. If Desc has a [[Configurable]] field, let configurable be Desc.[[Configurable]], else let configurable be current.[[Configurable]].
-            let configurable = descriptor.configurable.unwrap_or(current_configurable);
-
-            // ii. If Desc has a [[Enumerable]] field, let enumerable be Desc.[[Enumerable]], else let enumerable be current.[[Enumerable]].
-            let enumerable = descriptor.enumerable.unwrap_or(fully_populated(current.enumerable));
-
-            // iii. Replace the property named P of object O with an accessor property having [[Configurable]] and [[Enumerable]] attributes set to configurable and enumerable, respectively, and each other attribute set to its corresponding value in Desc if present, otherwise to its default value.
-            let accessor = Accessor::create(vm, descriptor.get.unwrap_or(None), descriptor.set.unwrap_or(None), None);
-            let mut attributes = PropertyAttributes::default();
-            attributes.set_enumerable(enumerable);
-            attributes.set_configurable(configurable);
-            let offset = object.storage_set(
-                vm,
-                property_key,
-                ValueAndAttributes::new(Value::from_accessor(accessor), attributes),
-            );
-            descriptor.property_offset = offset;
+        // a-c. Fill absent fields from the current property. A change of kind
+        // keeps only [[Enumerable]] and [[Configurable]], so the other fields
+        // get the defaults of a new property of that kind.
+        let mut next = *descriptor;
+        next.enumerable = next.enumerable.or(current.enumerable);
+        next.configurable = next.configurable.or(current.configurable);
+        if current.is_accessor_descriptor() && !descriptor.is_data_descriptor() {
+            next.get = next.get.or(current.get);
+            next.set = next.set.or(current.set);
+        } else if current.is_data_descriptor() && !descriptor.is_accessor_descriptor() {
+            next.value = next.value.or(current.value);
+            next.writable = next.writable.or(current.writable);
         }
-        // b. Else if IsAccessorDescriptor(current) is true and IsDataDescriptor(Desc) is true, then
-        else if current.is_accessor_descriptor() && descriptor.is_data_descriptor() {
-            // i. If Desc has a [[Configurable]] field, let configurable be Desc.[[Configurable]], else let configurable be current.[[Configurable]].
-            let configurable = descriptor.configurable.unwrap_or(current_configurable);
-
-            // ii. If Desc has a [[Enumerable]] field, let enumerable be Desc.[[Enumerable]], else let enumerable be current.[[Enumerable]].
-            let enumerable = descriptor.enumerable.unwrap_or(fully_populated(current.enumerable));
-
-            // iii. Replace the property named P of object O with a data property having [[Configurable]] and [[Enumerable]] attributes set to configurable and enumerable, respectively, and each other attribute set to its corresponding value in Desc if present, otherwise to its default value.
-            let value = descriptor.value.unwrap_or(Value::UNDEFINED);
-            let mut attributes = PropertyAttributes::default();
-            attributes.set_writable(descriptor.writable.unwrap_or(false));
-            attributes.set_enumerable(enumerable);
-            attributes.set_configurable(configurable);
-            let offset = object.storage_set(vm, property_key, ValueAndAttributes::new(value, attributes));
-            descriptor.property_offset = offset;
-        }
-        // c. Else,
-        else {
-            // i. For each field of Desc, set the corresponding attribute of the property named P of object O to the value of the field.
-            let value = if descriptor.is_accessor_descriptor()
-                || (current.is_accessor_descriptor() && !descriptor.is_data_descriptor())
-            {
-                let getter = descriptor.get.unwrap_or(current.get.unwrap_or(None));
-                let setter = descriptor.set.unwrap_or(current.set.unwrap_or(None));
-                Value::from_accessor(Accessor::create(vm, getter, setter, None))
-            } else {
-                descriptor.value.unwrap_or(current.value.unwrap_or(Value::UNDEFINED))
-            };
-            let mut attributes = PropertyAttributes::default();
-            attributes.set_writable(descriptor.writable.unwrap_or(current.writable.unwrap_or(false)));
-            attributes.set_enumerable(descriptor.enumerable.unwrap_or(current.enumerable.unwrap_or(false)));
-            attributes.set_configurable(descriptor.configurable.unwrap_or(current.configurable.unwrap_or(false)));
-            let offset = object.storage_set(vm, property_key, ValueAndAttributes::new(value, attributes));
-            descriptor.property_offset = offset;
-        }
+        descriptor.property_offset = object.storage_set(vm, property_key, new_property_from_descriptor(vm, &next));
     }
 
     // 7. Return true.

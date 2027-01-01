@@ -125,6 +125,8 @@ struct RareData {
     enumerable_string_offsets: Option<Rc<EnumerableStringOffsets>>,
     /// The ordinary object shape for the descriptors of the public keys.
     descriptor_map_shape: Option<GcWeak<Shape>>,
+    /// An empty target shape and the shape ObjectDefineProperties gave it.
+    definition_shapes: Option<(GcWeak<Shape>, GcWeak<Shape>)>,
     /// How objects of the new object shape and of up to two other shapes take a copy of the properties of an object of
     /// this shape (see `Object::copy_properties_in_one_go()`). Boxed, as most shapes with rare data are never copied
     /// from.
@@ -871,19 +873,70 @@ impl Shape {
     }
 
     /// A copy can keep all slots and attributes if no keys are private and all attributes are the defaults.
+    #[inline]
     pub(crate) fn has_only_default_properties(&self) -> bool {
-        if self.has_default_string_properties_in_order() {
-            return true;
-        }
-        let mut all_default = true;
-        self.for_each_property_in_insertion_order(|key, metadata| {
-            if key.is_private() || metadata.attributes != DEFAULT_ATTRIBUTES {
-                all_default = false;
-                return ControlFlow::Break(());
+        self.has_default_string_properties_in_order() || self.check_for_default_properties()
+    }
+
+    #[inline(never)]
+    fn check_for_default_properties(&self) -> bool {
+        self.all_properties(|key, metadata| !key.is_private() && metadata.attributes == DEFAULT_ATTRIBUTES)
+    }
+
+    /// Shape of an initially empty object after defining all the properties
+    /// of a descriptor map with default properties, in slot order.
+    pub(super) fn shape_after_definitions(
+        &self,
+        vm: &Vm,
+        target: Gc<Shape>,
+        attributes: &[PropertyAttributes],
+    ) -> Gc<Shape> {
+        debug_assert!(self.has_only_default_properties());
+        debug_assert!(!target.is_prototype_shape() && !target.is_dictionary());
+        debug_assert_eq!(target.property_count(), 0);
+        assert_eq!(self.property_count() as usize, attributes.len());
+
+        // Dictionary shapes are unique. Share the descriptors only if all
+        // definitions preserve the map's default attributes.
+        if self.is_dictionary() || self.property_count() > MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY {
+            if attributes.iter().all(|&a| a == DEFAULT_ATTRIBUTES) {
+                return target.create_dictionary_transition_with_properties_of(vm, self);
             }
-            ControlFlow::Continue(())
+            let descriptors = self
+                .descriptors
+                .get()
+                .expect("a nonempty descriptor map")
+                .copy_with_attributes(vm, attributes);
+            return target.dictionary_transition(vm, descriptors, shape_flag::NEEDS_PROPERTY_FILTER);
+        }
+
+        // NB: The shape of the map fixes the keys but its values can
+        // request different attributes each time.
+        let cached = self.rare_data().and_then(|data| {
+            let (initial, result) = data.definition_shapes.as_ref()?;
+            Some((initial.get()?, result.get()?))
         });
-        all_default
+        if let Some((initial, result)) = cached
+            && initial == target
+            && result
+                .descriptors
+                .get()
+                .is_some_and(|table| table.starts_with_attributes(attributes))
+        {
+            return result;
+        }
+        let mut result = target;
+        for (index, &attributes) in attributes.iter().enumerate() {
+            let (key, _) = self.property_at_enum_index(index as u32);
+            result = result.create_put_transition(vm, &key, attributes);
+        }
+        // Avoid allocating weak pointers on every call when attributes
+        // or target prototypes alternate.
+        if cached.is_none() {
+            let shapes = (GcWeak::new(vm.heap(), target), GcWeak::new(vm.heap(), result));
+            self.with_rare_data(vm, |data| data.definition_shapes = Some(shapes));
+        }
+        result
     }
 
     /// The static property table that an object of this shape got its first properties from, if any.
@@ -934,8 +987,6 @@ impl Shape {
     /// Keep this shape's realm and prototype. When copying a dictionary, the two distinct
     /// shapes can share their descriptors until one of them changes a property.
     pub(crate) fn create_dictionary_transition_with_properties_of(&self, vm: &Vm, source: &Shape) -> Gc<Shape> {
-        self.mark_unstable(vm);
-        let new_shape = Self::create(vm, self.realm());
         let descriptors = if source.is_dictionary() {
             let descriptors = source.descriptors.get().expect("a dictionary has descriptors");
             descriptors.share_between_dictionaries();
@@ -943,12 +994,16 @@ impl Shape {
         } else {
             source.copy_descriptors(vm)
         };
+        self.dictionary_transition(vm, descriptors, source.flags.get() & shape_flag::NEEDS_PROPERTY_FILTER)
+    }
+
+    fn dictionary_transition(&self, vm: &Vm, descriptors: Gc<DescriptorArray>, filter: u8) -> Gc<Shape> {
+        self.mark_unstable(vm);
+        let new_shape = Self::create(vm, self.realm());
         new_shape.set_dictionary_properties(descriptors);
-        new_shape.flags.set(
-            new_shape.flags.get()
-                | (self.flags.get() & shape_flag::INHERITED)
-                | (source.flags.get() & shape_flag::NEEDS_PROPERTY_FILTER),
-        );
+        new_shape
+            .flags
+            .set(new_shape.flags.get() | (self.flags.get() & shape_flag::INHERITED) | filter);
         new_shape.prototype.set(self.prototype());
         self.invalidate_prototype_if_needed_for_new_prototype(vm, new_shape);
         new_shape
