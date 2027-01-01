@@ -50,6 +50,10 @@ struct RustMadePrefix { };
 
 struct RustNodeObjectHooks;
 
+// Registers the hooks of the nodes, for Node.cpp to call at startup. A static object in NodeObjects.cpp can't do it:
+// Nothing else refers to that file, so the linker would leave it out of a program that links LibWeb statically.
+void register_rust_node_object_hooks();
+
 // The DOMException that libweb_rust's answer `validity` says to throw, if any.
 WebIDL::ExceptionOr<void> throw_if_not_valid(RustFFI::PreInsertValidity validity);
 

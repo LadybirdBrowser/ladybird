@@ -71,10 +71,10 @@ struct RustNodeObjectHooks {
     }
 };
 
-static RustFFI::NodeObjectHooks const s_rust_node_object_hooks = RustNodeObjectHooks::make();
-
-static struct RustObjectHooksRegistration {
-    RustObjectHooksRegistration() { RustFFI::rust_dom_register_node_objects(&s_rust_node_object_hooks); }
-} s_rust_object_hooks_registration;
+void register_rust_node_object_hooks()
+{
+    static RustFFI::NodeObjectHooks const hooks = RustNodeObjectHooks::make();
+    RustFFI::rust_dom_register_node_objects(&hooks);
+}
 
 }
