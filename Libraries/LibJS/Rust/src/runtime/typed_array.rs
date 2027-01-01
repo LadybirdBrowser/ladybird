@@ -649,6 +649,20 @@ impl TypedArrayBase {
         object.ordinary_delete(vm, property_key)
     }
 
+    /// The integer indices contributed by [[OwnPropertyKeys]] are exactly 0..length.
+    pub(crate) fn enumeration_length(&self) -> usize {
+        // As in IsValidIntegerIndex, a cached offset implies a fixed, attached and in-bounds view.
+        if self.cached_data_offset() != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID {
+            return self.array_length().length();
+        }
+        let record = make_typed_array_with_buffer_witness_record(self, Order::SeqCst);
+        if is_typed_array_out_of_bounds(&record) {
+            0
+        } else {
+            typed_array_length(&record)
+        }
+    }
+
     // 10.4.5.8 [[OwnPropertyKeys]] ( ), https://tc39.es/ecma262/#sec-integer-indexed-exotic-objects-ownpropertykeys
     #[allow(
         clippy::unnecessary_wraps,
@@ -658,23 +672,19 @@ impl TypedArrayBase {
         let typed_array = as_typed_array(object);
 
         // 1. Let taRecord be MakeTypedArrayWithBufferWitnessRecord(O, seq-cst).
-        let typed_array_record = make_typed_array_with_buffer_witness_record(typed_array, Order::SeqCst);
+        let length = typed_array.enumeration_length();
 
         // 2. Let keys be a new empty List.
-        let keys = MarkedVec::new(vm);
+        let keys = MarkedVec::with_capacity(vm, length);
 
         // 3. If IsTypedArrayOutOfBounds(taRecord) is false, then
-        if !is_typed_array_out_of_bounds(&typed_array_record) {
-            // a. Let length be TypedArrayLength(taRecord).
-            let length = typed_array_length(&typed_array_record);
-
-            // b. For each integer i such that 0 ≤ i < length, in ascending order, do
-            for i in 0..length {
-                // i. Append ! ToString(𝔽(i)) to keys.
-                keys.push(Value::from_string(PrimitiveString::create_from_unsigned_integer(
-                    vm, i as u64,
-                )));
-            }
+        // a. Let length be TypedArrayLength(taRecord).
+        // b. For each integer i such that 0 ≤ i < length, in ascending order, do
+        for i in 0..length {
+            // i. Append ! ToString(𝔽(i)) to keys.
+            keys.push(Value::from_string(PrimitiveString::create_from_unsigned_integer(
+                vm, i as u64,
+            )));
         }
 
         // 4. For each own property key P of O such that P is a String and P is not an integer index, in ascending chronological order of property creation, do

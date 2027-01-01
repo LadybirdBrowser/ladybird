@@ -52,6 +52,13 @@ checkCount(
 );
 checkCount("a😀", 3);
 checkCount(42, 0);
+const buffer = new ArrayBuffer(4, { maxByteLength: 8 });
+const view = new Uint8Array(buffer);
+checkCount(view, 4);
+buffer.resize(7);
+checkCount(view, 7);
+buffer.transfer();
+checkCount(view, 0);
 if (jit.exitSites(keyCount).length !== 0) throw new Error("exited on a key count");
 
 const log = [];

@@ -1122,9 +1122,9 @@ intrinsics! {
     /// `Object.is`.
     ObjectIs: helper(Value; [Value, Value] => Bool);
     /// `Object.keys`.
-    ObjectKeys: helper(Value; [Value] => Value, reads(SHAPES | ELEMENTS_AND_COUNTS));
+    ObjectKeys: helper(Value; [Value] => Value, reads(SHAPES | ELEMENTS_AND_COUNTS | TYPED_ARRAY_STORAGE));
     /// `Object.keys` when only the length of the result is needed.
-    ObjectKeysLength: helper(Value; [Value] => Int32, reads(SHAPES | ELEMENTS_AND_COUNTS));
+    ObjectKeysLength: helper(Value; [Value] => Int32, reads(SHAPES | ELEMENTS_AND_COUNTS | TYPED_ARRAY_STORAGE));
     ObjectGetOwnPropertyNamesLength: like(ObjectKeysLength);
     ObjectGetOwnPropertySymbolsLength: like(ObjectKeysLength);
     ReflectOwnKeysLength: like(ObjectKeysLength);
@@ -1168,9 +1168,7 @@ intrinsics! {
         facts(declines_for_whole_kinds),
     );
     /// `Object.getOwnPropertyNames`.
-    // NB: Like `ObjectKeys`, whose shape the helper reads the keys
-    //     from too. The index keys come from the elements.
-    ObjectGetOwnPropertyNames: helper(Value; [Value] => Value, reads(SHAPES | ELEMENTS_AND_COUNTS));
+    ObjectGetOwnPropertyNames: like(ObjectKeys);
     /// `Object.getOwnPropertySymbols`.
     ObjectGetOwnPropertySymbols: like(ObjectGetOwnPropertyNames);
     /// `Object.getOwnPropertyDescriptor`.
