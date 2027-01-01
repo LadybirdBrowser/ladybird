@@ -1160,7 +1160,7 @@ intrinsics! {
     //     with the shapes it makes, on the shape of the source.
     ObjectAssign: helper(
         Value; [Value, Values] => Value,
-        reads(NAMED | ELEMENTS_AND_COUNTS),
+        reads(NAMED | ELEMENTS_AND_COUNTS | TYPED_ARRAY_STORAGE | BUFFER_BYTES),
         writes(NAMED | ELEMENTS_AND_COUNTS),
         facts(declines_for_whole_kinds),
     );

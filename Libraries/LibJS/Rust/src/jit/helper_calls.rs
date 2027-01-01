@@ -60,11 +60,10 @@ use crate::runtime::map_constructor::MapConstructor;
 use crate::runtime::map_iterator::MapIterator;
 use crate::runtime::number_constructor::NumberConstructor;
 use crate::runtime::number_prototype::{self, NumberPrototype};
-use crate::runtime::object::CopyPropertiesWith;
 use crate::runtime::object::IntegrityLevel;
 use crate::runtime::object::PropertyKind;
 use crate::runtime::object_constructor::ObjectConstructor;
-use crate::runtime::object_constructor::OwnPropertyList;
+use crate::runtime::object_constructor::{OwnPropertyList, try_assign_source};
 use crate::runtime::object_prototype::ObjectPrototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::promise::{FastPathCaller, as_promise, try_promise_resolve};
@@ -676,9 +675,8 @@ extern "C" fn object_create(vm: &Vm, _receiver: u64, prototype: u64, properties:
     ValueResult(Value::from_object(Object::create(vm, realm, prototype)).0)
 }
 
-/// `Object.assign(target, ...sources)` of an object, where each source is undefined or null, or an object whose
-/// properties the target takes in one go (see `Object::copy_properties_in_one_go()`), or the empty value. Copying makes
-/// no object of a realm.
+/// `Object.assign(target, ...sources)` of an object where every source can be copied without
+/// running user code, or the empty value. Copying makes no object of a realm.
 ///
 /// # Safety
 ///
@@ -692,21 +690,14 @@ unsafe extern "C" fn object_assign(
     source_count: u32,
 ) -> ValueResult {
     let target = Value::from_bits(target);
-    // NB: The builtin converts primitive targets and sources to objects, and throws for an undefined or null target.
+    // NB: The builtin converts primitive targets to objects and throws for an undefined or null target.
     if !target.is_object() {
         return ValueResult::DECLINED;
     }
     // SAFETY: The caller passes `source_count` values at `sources`.
     for source in unsafe { ak::slice_from_raw_parts(sources, source_count as usize) } {
-        if source.is_nullish() {
-            continue;
-        }
         // NB: The builtin starts over with the first source. Copying it again changes nothing, since no code ran.
-        if !source.is_object()
-            || !target
-                .as_object()
-                .copy_properties_in_one_go(vm, &source.as_object(), CopyPropertiesWith::Set)
-        {
+        if !try_assign_source(vm, &target.as_object(), *source) {
             return ValueResult::DECLINED;
         }
     }

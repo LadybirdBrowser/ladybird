@@ -2148,20 +2148,52 @@ impl Object {
         self.copy_properties_in_one_go_with_plan(vm, from, copy_with, target_shape, from_shape)
     }
 
+    fn can_assign_indices(&self) -> bool {
+        self.indexed_storage_kind() != IndexedStorageKind::Dictionary
+            && self.extensible()
+            && !self.shape().is_prototype_shape()
+            && !self.has_global_object_flag()
+            && !self.has_unimplemented_properties()
+            && !self.requires_slow_add_own_property()
+            && self.has_no_inherited_indices()
+            && (!self.has_magical_length_property() || self.has_writable_array_length())
+    }
+
+    /// Assign a string's or typed array's indices if they cover the target's entire indexed
+    /// storage. Build all values before installing the new buffer.
+    pub(crate) fn try_assign_all_indices(
+        &self,
+        vm: &Vm,
+        count: usize,
+        fill: impl FnOnce(&DeferGc<'_>, &mut [Value]),
+    ) -> bool {
+        if count == 0 {
+            return true;
+        }
+        if count > value_storage::MAX_CAPACITY as usize
+            || count < self.indexed_array_like_size() as usize
+            || !self.can_assign_indices()
+        {
+            return false;
+        }
+        DeferGc::scope(vm, |defer_gc| {
+            let mut elements = NewElements::packed_with_prefix(vm, defer_gc, count, &[]);
+            fill(defer_gc, elements.values_mut(defer_gc));
+            self.free_indexed_elements();
+            self.adopt_indexed_elements(elements.values);
+            self.indexed_storage_kind.set(IndexedStorageKind::Packed);
+            self.set_indexed_array_like_size_field(elements.count);
+        });
+        true
+    }
+
     /// Handle an indexed source in one go only when all Sets are ordinary data property writes.
     /// In particular, assigning an array neither copies its length nor visits its holes.
     fn try_assign_indexed_properties(&self, from: &Object) -> bool {
         if from.shape().property_count() != 0
             || from.indexed_storage_kind() == IndexedStorageKind::Dictionary
             || !from.can_read_enumerable_own_properties_directly()
-            || self.indexed_storage_kind() == IndexedStorageKind::Dictionary
-            || !self.extensible()
-            || self.shape().is_prototype_shape()
-            || self.has_global_object_flag()
-            || self.has_unimplemented_properties()
-            || self.requires_slow_add_own_property()
-            || !self.has_no_inherited_indices()
-            || (self.has_magical_length_property() && !self.has_writable_array_length())
+            || !self.can_assign_indices()
         {
             return false;
         }
