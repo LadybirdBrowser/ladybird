@@ -52,7 +52,7 @@ use crate::editing::algorithms::is_text;
 use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
 use crate::html::custom_element_registry::LifecycleCallback;
 use crate::html::focus::focused_area;
-use crate::html::named_properties;
+use crate::html::{keyboard_scroll, named_properties};
 use crate::layout::layout_changes::queue_detach_for_removal;
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
@@ -378,7 +378,7 @@ fn prepare_removal_of_connected_node_or_list_content(
 ) -> RemovalFacts {
     let was_tracked_by_style_engine = node.is_tracked_by_style_engine();
     if node.is_connected() {
-        hooks::keyboard_scroll_dom_tree_changed(tree, node);
+        keyboard_scroll::dom_tree_changed(node);
     }
 
     let Some(children_removal) = children_removal else {

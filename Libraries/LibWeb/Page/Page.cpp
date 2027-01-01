@@ -336,7 +336,8 @@ void Page::focused_navigable_changed_in_another_page(HTML::CrossProcessId id)
 
 void Page::update_focused_navigable(GC::Ptr<HTML::Navigable> navigable)
 {
-    invalidate_compositor_keyboard_scroll_state();
+    if (has_local_traversable())
+        DOM::RustFFI::rust_html_invalidate_keyboard_scroll_state(local_traversable().ptr());
     GC::Ptr<HTML::Navigable> previously_focused_navigable = m_focused_navigable.ptr();
     m_focused_navigable = navigable;
     for (auto const& root : local_roots())
@@ -773,15 +774,7 @@ UniqueNodeID Page::node_id_at_position(DevicePixelPoint position)
     if (!has_local_traversable())
         return 0;
 
-    // DevTools selects only elements, and its DOM tree leaves out whitespace-only text, so a hit on text resolves to
-    // the element around it here.
-    GC::Ptr<DOM::Node> node = local_traversable()->event_handler().target_node_for_mouse_position(device_to_css_point(position));
-    while (node && !is<DOM::Element>(*node))
-        node = node->parent_or_shadow_host();
-    if (!node)
-        return 0;
-
-    return node->unique_id();
+    return local_traversable()->event_handler().element_id_at_mouse_position(device_to_css_point(position));
 }
 
 EventResult Page::handle_mousewheel(HTML::LocalNavigable& root, Web::MouseEvent const& event, AsyncScrollOperation* async_scroll_operation, Optional<RemoteInputEventTarget>* remote_target)
@@ -885,79 +878,6 @@ void Page::handle_gamepad_disconnected(Gamepad::GamepadHandle handle)
 {
     for (auto const& root : local_roots())
         root->event_handler().handle_gamepad_disconnected(handle);
-}
-
-void Page::invalidate_compositor_keyboard_scroll_state()
-{
-    if (!m_keyboard_scroll_state_is_current)
-        return;
-    m_keyboard_scroll_state_is_current = false;
-    ++m_keyboard_scroll_state_generation;
-    if (has_local_traversable() && local_traversable()->has_compositor_context()) {
-        // No synchronous barrier is needed if the last publication already disabled keyboard scrolling.
-        if (m_keyboard_scroll_state_is_scrollable)
-            local_traversable()->compositor_context().invalidate_keyboard_scroll_state(m_keyboard_scroll_state_generation);
-        local_traversable()->set_needs_repaint();
-    }
-}
-
-void Page::invalidate_compositor_keyboard_scroll_state_for_document(DOM::Document const& document)
-{
-    if (has_local_traversable() && local_traversable()->active_document().ptr() == &document)
-        invalidate_compositor_keyboard_scroll_state();
-}
-
-void Page::keyboard_scroll_event_path_changed(DOM::EventTarget const& target)
-{
-    if (m_keyboard_scroll_state_is_current && m_keyboard_scroll_event_path.contains([&](auto const& dependency) { return dependency.ptr().ptr() == &target; }))
-        invalidate_compositor_keyboard_scroll_state();
-}
-
-void Page::keyboard_scroll_dom_tree_changed(DOM::Node const& subtree)
-{
-    if (!m_keyboard_scroll_state_is_current || !has_local_traversable())
-        return;
-    auto document = local_traversable()->active_document();
-    if (!document || &subtree.document() != document.ptr())
-        return;
-
-    keyboard_scroll_event_path_changed(subtree);
-    if (auto target = m_keyboard_scroll_dom_target.ptr(); target && subtree.is_shadow_including_inclusive_ancestor_of(*target))
-        invalidate_compositor_keyboard_scroll_state();
-
-    // With no focused area, inserting/replacing the body can change the event target even though the new body
-    // was not in the previous snapshot's path.
-    if (!document->focused_area() && !m_keyboard_scroll_event_path.is_empty()) {
-        DOM::Node const* event_target = document->body() ?: &document->root();
-        if (m_keyboard_scroll_event_path.first().ptr().ptr() != event_target)
-            invalidate_compositor_keyboard_scroll_state();
-    }
-}
-
-void Page::keyboard_scroll_editability_changed(DOM::Document& document)
-{
-    if (m_keyboard_scroll_state_is_current && has_local_traversable()
-        && local_traversable()->active_document().ptr() == &document
-        && m_keyboard_scroll_focus_is_editable != (DOM::RustFFI::rust_html_active_input_events_target(&document, nullptr) != nullptr))
-        invalidate_compositor_keyboard_scroll_state();
-}
-
-Compositing::KeyboardScrollState Page::take_keyboard_scroll_state_for_compositor()
-{
-    if (!has_local_traversable() || !local_traversable()->has_compositor_context())
-        return {};
-    auto snapshot = local_traversable()->event_handler().keyboard_scroll_snapshot();
-    m_keyboard_scroll_event_path = move(snapshot.event_path);
-    m_keyboard_scroll_dom_target = snapshot.scroll_target;
-    auto document = local_traversable()->active_document();
-    if (document)
-        DOM::RustFFI::rust_html_note_keyboard_scroll_state_taken(document.ptr());
-    m_keyboard_scroll_focus_is_editable = document && DOM::RustFFI::rust_html_active_input_events_target(document.ptr(), nullptr);
-    auto state = snapshot.state;
-    state.generation = m_keyboard_scroll_state_generation;
-    m_keyboard_scroll_state_is_scrollable = state.target.has_value();
-    m_keyboard_scroll_state_is_current = true;
-    return state;
 }
 
 // A document's listeners only see the wheel events over that document, so they only hold back the wheel steps of its own
@@ -2563,11 +2483,6 @@ void Page::update_documents_with_mutation_listeners()
     });
     for (auto& document : documents)
         document->update_has_mutation_listener();
-}
-
-void DOM::RustFFI::web_page_keyboard_scroll_event_path_changed(DOM::Node* document, DOM::EventTarget* target)
-{
-    as<DOM::Document>(*document).page().keyboard_scroll_event_path_changed(*target);
 }
 
 void DOM::RustFFI::web_page_invalidate_compositor_wheel_event_listener_state(DOM::Node* document)

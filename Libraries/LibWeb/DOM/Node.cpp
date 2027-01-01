@@ -258,15 +258,6 @@ void Node::set_needs_layout_update(RustFFI::LayoutUpdateReason reason)
     RustFFI::rust_dom_set_needs_layout_update(this, reason);
 }
 
-ParentNode* Node::parent_or_shadow_host()
-{
-    if (is<ShadowRoot>(*this))
-        return host_of(static_cast<ShadowRoot&>(*this));
-    // OPTIMIZATION: A node's parent is always a ParentNode, an element, a document or a DocumentFragment, so it is cast
-    //               without reading its class.
-    return static_cast<ParentNode*>(parent());
-}
-
 // https://drafts.csswg.org/css-shadow-1/#flat-tree
 ParentNode* Node::flat_tree_parent()
 {
@@ -336,13 +327,6 @@ bool Node::is_shadow_including_inclusive_descendant_of(Node const& other) const
 {
     // A shadow-including inclusive descendant is an object or one of its shadow-including descendants.
     return RustFFI::rust_dom_is_shadow_including_descendant_of(this, &other, true);
-}
-
-// https://dom.spec.whatwg.org/#concept-shadow-including-inclusive-ancestor
-bool Node::is_shadow_including_inclusive_ancestor_of(Node const& other) const
-{
-    // A shadow-including inclusive ancestor is an object or one of its shadow-including ancestors.
-    return other.is_shadow_including_inclusive_descendant_of(*this);
 }
 
 // https://dom.spec.whatwg.org/#locate-a-namespace
@@ -593,11 +577,6 @@ public:
         return found.has_value() ? static_cast<i64>(*found) : -1;
     }
 
-    static void keyboard_scroll_dom_tree_changed(Node* node)
-    {
-        node->document().page().keyboard_scroll_dom_tree_changed(*node);
-    }
-
     static void document_element_leaves(Node* document)
     {
         if (as<Document>(*document).has_active_view_transition())
@@ -663,7 +642,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .drop_hook_exception = [](RustFFI::HookException* exception) { WebIDL::discard_exception(take_hook_exception(*exception)); },
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,
-        .keyboard_scroll_dom_tree_changed = RustDOMHooks::keyboard_scroll_dom_tree_changed,
         .theme_color_changed = RustDOMHooks::theme_color_changed,
         .set_referrer_policy = RustDOMHooks::set_referrer_policy,
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
@@ -673,7 +651,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .show_validation_message = RustDOMHooks::show_validation_message,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
         .focus_action = RustDOMHooks::focus_action,
-        .keyboard_scroll_editability_changed = HTML::keyboard_scroll_editability_changed,
         .remove_task = RustDOMHooks::remove_task,
         .main_thread_task_generation = [] { return HTML::main_thread_event_loop().task_generation(); },
         .select_step = RustDOMHooks::select_step,

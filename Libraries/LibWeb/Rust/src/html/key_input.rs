@@ -41,7 +41,7 @@ use crate::dom::fullscreen::fullscreen_element;
 use crate::dom::hooks::{self, DIRECTIONALITY_LTR, SelectStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_core::{DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE, DOCUMENT_STYLE_EDITING_FOLLOWS_CARET};
+use crate::dom::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET;
 use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNullableNodeRef};
 use crate::dom::prefix::{CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY, CONTENT_EDITABLE_STATE_TRUE};
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
@@ -1213,15 +1213,6 @@ pub extern "C" fn rust_html_active_input_events_target(
         .into()
 }
 
-/// Notes that the page gives the compositor a keyboard scroll state made from `document`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_note_keyboard_scroll_state_taken(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
-    document
-        .document_core()
-        .set_open_flag(DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE, true);
-}
-
 /// Places the cursor in `element`, where it is a contenteditable element that received the focus, as `change` says.
 pub(crate) fn editing_host_focus_changed(main_thread: &mut MayRunScript<'_>, element: NodeRef, change: FocusChange) {
     if change != FocusChange::Received {
@@ -1294,7 +1285,7 @@ pub enum KeyScroll {
     ToTheEnd,
 }
 
-fn focused_area_activates_on_space(focused_area: Option<NodeRef>) -> bool {
+pub(super) fn focused_area_activates_on_space(focused_area: Option<NodeRef>) -> bool {
     focused_area.is_some_and(|focused_area| {
         let class_id = focused_area.class_id();
         class_id.is_a(NodeClassId::HTMLButtonElement)

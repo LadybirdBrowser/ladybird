@@ -1756,7 +1756,7 @@ bool web_internals_last_frame_keyboard_scroll_state_is_current(HTML::Window& win
     auto& page = window.page();
     if (!page.has_local_traversable())
         return false;
-    return page.local_traversable()->presenter().last_keyboard_scroll_state_generation() == page.keyboard_scroll_state_generation();
+    return page.local_traversable()->presenter().last_keyboard_scroll_state_generation() == DOM::RustFFI::rust_html_keyboard_scroll_state_generation(page.local_traversable().ptr());
 }
 
 void web_internals_release_held_frame()

@@ -21,7 +21,7 @@ use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
 use super::mutation_observers::MutationRecordFacts;
 use super::node_class::NodeClassId;
-use super::node_core::{DOCUMENT_HAS_EDITING_HISTORY, DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE};
+use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
@@ -176,7 +176,6 @@ pub struct EditingHooks {
 #[repr(C)]
 pub struct ElementStepHooks {
     pub document_title_changed: extern "C" fn(document: RawNodeRef),
-    pub keyboard_scroll_dom_tree_changed: extern "C" fn(node: RawNodeRef),
     pub theme_color_changed: extern "C" fn(document: RawNodeRef, color: u32),
     /// `policy` is a ReferrerPolicy.
     pub set_referrer_policy: extern "C" fn(document: RawNodeRef, policy: u8),
@@ -194,7 +193,6 @@ pub struct ElementStepHooks {
     pub plan_form_navigation:
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
     pub focus_action: ScriptHook<extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8)>,
-    pub keyboard_scroll_editability_changed: extern "C" fn(document: RawNodeRef),
     pub remove_task: extern "C" fn(task_id: u64),
     pub main_thread_task_generation: extern "C" fn() -> u64,
     pub select_step: extern "C" fn(select: RawNodeRef, step: SelectStep) -> bool,
@@ -520,14 +518,6 @@ pub(crate) fn media_step(main_thread: &mut MainThread<'_>, element: NodeRef, ste
     (hooks(main_thread).element_steps.media_step)(element, step, argument);
 }
 
-/// Tells the page that the editability of `document` may have changed for keyboard scrolling.
-///
-/// Can allocate. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn keyboard_scroll_editability_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    (hooks(main_thread).element_steps.keyboard_scroll_editability_changed)(document);
-}
-
 /// A step that C++ takes for a select element, whose rendering Rust keeps, see [`select_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -577,21 +567,6 @@ pub(crate) unsafe fn select_type_ahead(
         (hooks(main_thread).element_steps.select_type_ahead)(select, code_point, count, current, label_at, context)
     };
     usize::try_from(found).ok()
-}
-
-/// Tells the page that the subtree of `node` changes, which can change what the compositor scrolls for a typed key.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn keyboard_scroll_dom_tree_changed(main_thread: &mut MainThread<'_>, node: NodeRef) {
-    // OPTIMIZATION: Most documents that no top-level traversable shows never had such a state, like those of iframes.
-    if node
-        .document()
-        .document_core()
-        .has_open_flag(DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE)
-    {
-        (hooks(main_thread).element_steps.keyboard_scroll_dom_tree_changed)(node);
-    }
 }
 
 // The states of an image request.

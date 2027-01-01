@@ -113,6 +113,11 @@ impl NavigableRef {
 }
 
 impl LocalNavigableRef {
+    /// Whether the typed keys go to this navigable.
+    pub(super) fn is_focused_navigable_of_page_with_system_focus(self) -> bool {
+        self.focused_navigable_of_page() == Some(*self) && self.page_has_system_focus()
+    }
+
     /// The rest of the currently focused area's steps, which don't depend on system focus.
     fn focused_area_regardless_of_system_focus(self) -> Option<NodeRef> {
         // NB: Below a top-level traversable, focus is here only while this is the tab's focused navigable.

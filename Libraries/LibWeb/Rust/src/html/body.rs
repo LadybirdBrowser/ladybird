@@ -26,7 +26,6 @@ use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::cssom_view::document_element;
 use crate::dom::event_handlers;
-use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -38,6 +37,7 @@ use crate::dom::replace::replace;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::html::html_element::the_html_element;
+use crate::html::keyboard_scroll;
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
 use crate::stage::TreeChange;
@@ -194,7 +194,7 @@ pub(crate) fn moving_steps(
     old_ancestor: NodeRef,
 ) {
     // NB: Moving a body element within its parent can change the default target of keyboard events.
-    hooks::keyboard_scroll_dom_tree_changed(tree, element);
+    keyboard_scroll::dom_tree_changed(element);
 
     if is_subtree_root == IsSubtreeRoot::No {
         return;

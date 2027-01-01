@@ -12,6 +12,7 @@ use core::ptr::NonNull;
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels, FfiCssPixelPoint, FfiCssPixelRect};
 use libcompositing_rust::node_slot_id::NodeSlotId;
 use libjs_rust::api::Vm;
+use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::cursor::StandardCursor;
 use libweb_rust::html::key_input::EventResult;
@@ -426,7 +427,7 @@ impl Pointers {
             press.position.set(Some(input.position));
         }
         if press.last_target.get() != Some(node) && pointer_input::focused_area_of(cx, document.cell()).is_none() {
-            notify(document, PressEvent::ChangesKeyboardScrollTarget);
+            dom_bindings::invalidate_keyboard_scroll_state(document.on_main_thread(), document.cell());
         }
         press.last_target.set(vm, Some(node));
 

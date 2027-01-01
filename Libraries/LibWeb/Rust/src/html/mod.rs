@@ -99,6 +99,7 @@ pub(crate) mod input_shadow_tree;
 pub(crate) mod input_state;
 pub mod key_input;
 pub mod key_input_hooks;
+pub mod keyboard_scroll;
 pub(crate) mod label;
 pub mod lazy_loading_element;
 pub(crate) mod legend;

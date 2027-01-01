@@ -21,7 +21,6 @@ use core::ptr::NonNull;
 
 use super::blocking_wheel_handlers;
 use super::editability::recompute_editable_subtree_flag;
-use super::hooks;
 use super::layout_invalidation::publish_dom_paint_facts;
 use super::node_class::NodeClassId;
 use super::node_core::CPP_NODE_STYLE_ARRIVAL_PENDING;
@@ -54,6 +53,7 @@ use crate::css::style::tree::TreeScopeID;
 use crate::html::focus::publish_is_in_focused_text_control;
 use crate::html::focus::set_focus_changed_during_ongoing_navigation;
 use crate::html::focus::unset_focused_area_as_it_is_removed;
+use crate::html::keyboard_scroll;
 use crate::html::text_control::is_text_control;
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
@@ -373,7 +373,7 @@ pub(super) fn insertion_steps(
     //               - Its event target follows from the focused area and the body, and the page hears of any change
     //                 to either from the steps that make it.
     if inserted_node.is_connected() && subtree_insertion_root.is_none() {
-        hooks::keyboard_scroll_dom_tree_changed(main_thread, inserted_node);
+        keyboard_scroll::dom_tree_changed(inserted_node);
     }
     let parent = inserted_node.parent();
     let parent_element = parent.filter(|parent| parent.is_element());

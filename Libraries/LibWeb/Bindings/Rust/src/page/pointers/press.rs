@@ -102,8 +102,6 @@ pub(super) enum PressEvent {
     IsTracked,
     /// The navigable of the document gets the focus.
     TakesFocus,
-    /// The keys of the user scroll something else in the document.
-    ChangesKeyboardScrollTarget,
 }
 
 unsafe extern "C" {

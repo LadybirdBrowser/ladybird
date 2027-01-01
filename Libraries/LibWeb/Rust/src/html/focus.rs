@@ -80,6 +80,7 @@ use crate::html::image::area_has_rendered_associated_image;
 use crate::html::inertness::{content_blocker_may_change_visibility, modal_dialogs};
 use crate::html::input_state::{INPUT_FACT_HAS_DATE_PICKER, INPUT_FACT_HAS_SELECTABLE_TEXT, facts, type_state};
 use crate::html::key_input::editing_host_focus_changed;
+use crate::html::keyboard_scroll::invalidate_keyboard_scroll_state;
 use crate::html::label;
 use crate::html::microsyntaxes::parse_integer_units;
 use crate::html::navigable::has_cross_origin_ancestor;
@@ -1694,6 +1695,7 @@ fn change_focused_area(
     focused_area: Option<NodeRef>,
     invalidate_focus_pseudo_classes: bool,
 ) {
+    invalidate_keyboard_scroll_state(document);
     if invalidate_focus_pseudo_classes {
         for fact in [StateFact::Focus, StateFact::FocusWithin, StateFact::FocusVisible] {
             invalidate_after_pseudo_class_state_change(main_thread, fact, old_focused_area, focused_area);

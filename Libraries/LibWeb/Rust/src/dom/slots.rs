@@ -77,8 +77,8 @@ use super::strings::units_equal;
 use super::trace::WrappableMember;
 use crate::css::style::slot_assignment;
 use crate::html::custom_element_registry::CustomElementRegistryMember;
-use crate::html::document_accessibility;
 use crate::html::inertness;
+use crate::html::{document_accessibility, keyboard_scroll};
 use crate::render_state::BegunRead;
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
@@ -567,7 +567,7 @@ fn assigned_slot_changed(
     old_slot: Option<NodeRef>,
     new_slot: Option<NodeRef>,
 ) {
-    hooks::keyboard_scroll_dom_tree_changed(main_thread, slottable);
+    keyboard_scroll::dom_tree_changed(slottable);
     slottable.set_assigned_slot(main_thread, new_slot);
     if slottable.document_core().may_have_blocking_wheel_event_listener() {
         blocking_wheel_handlers::update_state_for_subtree(main_thread, slottable);

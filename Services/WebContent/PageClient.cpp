@@ -219,7 +219,6 @@ void PageClient::set_has_focus(bool has_focus)
     if (m_has_focus == has_focus)
         return;
 
-    page().invalidate_compositor_keyboard_scroll_state();
     m_has_focus = has_focus;
 
     page().system_focus_changed();

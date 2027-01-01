@@ -235,7 +235,7 @@ impl NodeRef {
 
     /// The node's core, read for as long as the reference is borrowed, during which nothing may call into C++.
     #[inline(always)]
-    pub(super) fn core(&self) -> &NodeCore {
+    pub(crate) fn core(&self) -> &NodeCore {
         // SAFETY: Every node starts with a NodePrefix, which Node.h asserts, and the node is alive for as long as the
         //         reference is held.
         &unsafe { prefix_of::<NodePrefix, _>(self.pinned_cell()) }.core

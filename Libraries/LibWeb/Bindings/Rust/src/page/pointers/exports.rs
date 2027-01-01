@@ -12,6 +12,7 @@ use core::ptr::NonNull;
 use libcompositing_rust::css_pixels::{CssPixels, FfiCssPixelPoint};
 use libjs_rust::api::{EmbedderCell, Vm};
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_directory::unique_id_of_closest_element;
 use libweb_rust::html::drag_and_drop::draggable_inclusive_ancestor;
 use libweb_rust::html::key_input::EventResult;
 use libweb_rust::html::mouse_selection::SelectionDragForLanes;
@@ -185,10 +186,15 @@ pub(super) fn as_ptr(node: Option<DomNode>) -> *mut c_void {
     node.map_or(core::ptr::null_mut(), |node| node.as_ptr())
 }
 
-/// See [`Pointers::node_at`].
+/// The unique ID of the element at the position, see [`Pointers::node_at`], or 0. Text has the element around it, as the
+/// DOM tree of DevTools, which selects only elements, leaves out text that is only whitespace.
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_page_pointers_node_at(pointers: &LentPointers, position: FfiCssPixelPoint) -> *mut c_void {
-    as_ptr(pointers.node_at(Vm::of_this_thread(), position.into()))
+pub(crate) extern "C" fn web_page_pointers_element_id_at(pointers: &LentPointers, position: FfiCssPixelPoint) -> i64 {
+    let vm = Vm::of_this_thread();
+    pointers
+        .node_at(vm, position.into())
+        .and_then(|node| unique_id_of_closest_element(on_main_thread(vm), node.cell()))
+        .unwrap_or_default()
 }
 
 /// See [`Pointers::dictionary_lookup_range_at`].

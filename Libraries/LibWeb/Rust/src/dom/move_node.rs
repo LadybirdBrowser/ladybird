@@ -50,8 +50,8 @@ use crate::css::style::sheet_input::{flush_deferred_style_change_event, take_in_
 use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
 use crate::html::custom_element_registry::LifecycleCallback;
 use crate::html::focus::focused_area;
-use crate::html::media;
 use crate::html::named_properties;
+use crate::html::{keyboard_scroll, media};
 use crate::stage::MainThread;
 use crate::stage::MayRunScript;
 use crate::stage::TreeChange;
@@ -151,7 +151,7 @@ fn begin_move(
 ) -> bool {
     let document = node.document();
     if node.is_connected() && old_parent != new_parent {
-        hooks::keyboard_scroll_dom_tree_changed(tree, node);
+        keyboard_scroll::dom_tree_changed(node);
     }
 
     // A move keeps the identities in the style engine's tree, so every node on either side of it is named before the

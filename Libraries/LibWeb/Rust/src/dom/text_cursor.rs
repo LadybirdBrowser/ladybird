@@ -24,6 +24,7 @@ use crate::editing::exec_command::is_mutable;
 use crate::editing::writing_suggestions::dismiss_suggestion;
 use crate::html::focus::focused_area;
 use crate::html::key_input::is_text_entry_control;
+use crate::html::keyboard_scroll::invalidate_keyboard_scroll_state;
 use crate::html::text_control::{self, TEXT_AFFINITY_DOWNSTREAM};
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::script_entries::{Caret, CaretPositionInLayout, caret_in_layout};
@@ -214,6 +215,7 @@ pub extern "C" fn rust_dom_document_window_focus_changed(
     is_active_document_of_local_root: bool,
 ) {
     let (mut main_thread, document) = document.enter_to_run_script();
+    invalidate_keyboard_scroll_state(document);
     if has_focus && is_active_document_of_local_root {
         document.document_core().reset_cursor_blink_cycle();
     }

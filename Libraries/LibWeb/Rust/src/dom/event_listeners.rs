@@ -39,7 +39,6 @@ use super::cssom_view::document_element;
 use super::dispatch;
 use super::document::request_rendering_update;
 use super::event_target::EventTargetRef;
-use super::event_target::RawEventTargetRef;
 use super::event_target::RustEventTargetCore;
 use super::layout_invalidation::set_needs_repaint_and_hit_test;
 use super::node::NodeCell;
@@ -53,6 +52,7 @@ use super::node_ref::RawNodeRef;
 use crate::css::style::reaction_application::{DisplayListInvalidation, set_needs_to_record_display_list};
 use crate::dom::document::request_frame_for_pending_repaint;
 use crate::html::body::body_element;
+use crate::html::keyboard_scroll;
 use crate::html::navigable::LocalNavigableRef;
 use crate::html::navigable_container::node_navigable;
 use crate::html::window::WindowCore;
@@ -412,7 +412,6 @@ pub(super) fn default_passive_value_of_type(event_type: usize, event_target: Eve
 
 unsafe extern "C" {
     // None of these runs script, or updates style or layout.
-    fn web_page_keyboard_scroll_event_path_changed(document: RawNodeRef, target: RawEventTargetRef);
     fn web_page_invalidate_compositor_wheel_event_listener_state(document: RawNodeRef);
     fn web_page_update_needs_beforeunload_check(document: RawNodeRef);
 }
@@ -476,8 +475,7 @@ pub(super) fn event_listener_list_changed(
             }
         }
         fly_string_raw!("keydown") | fly_string_raw!("keypress") => {
-            // SAFETY: The document and the target are live.
-            unsafe { web_page_keyboard_scroll_event_path_changed(document, target) };
+            keyboard_scroll::keyboard_listeners_changed(document, target);
         }
         fly_string_raw!("wheel") | fly_string_raw!("mousewheel") if fields.passive() != Some(true) => {
             invalidate_compositor_wheel_event_listener_state(main_thread, target, document);
@@ -738,6 +736,11 @@ pub enum EventListenerQuery {
     BlockingKeyboard,
     /// Whether the list has a wheel or mousewheel listener whose passive is not true, which blocks wheel scrolling.
     BlockingWheel,
+}
+
+/// Whether `target` has a keydown or keypress listener whose passive is not true, which blocks keyboard scrolling.
+pub(crate) fn has_blocking_keyboard_listener(target: &EventTargetRef) -> bool {
+    event_listener_list_has(target, EventListenerQuery::BlockingKeyboard, 0)
 }
 
 #[unsafe(no_mangle)]

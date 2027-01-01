@@ -820,7 +820,6 @@ void RustFFI::web_dom_document_request_rendering_update(Node* node)
 void RustFFI::web_dom_document_will_change_focused_area(Node* node)
 {
     auto& document = as<Document>(*node);
-    document.page().invalidate_compositor_keyboard_scroll_state_for_document(document);
     auto navigable = document.navigable();
     if (auto pointers = navigable ? navigable->event_handler().pointers_if_created() : nullptr)
         web_page_pointers_forget_keyboard_activation_target(*pointers);

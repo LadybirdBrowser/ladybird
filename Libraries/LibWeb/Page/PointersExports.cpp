@@ -90,9 +90,6 @@ void web_page_note_press_event(DOM::Document* document, PressEvent event)
     case PressEvent::TakesFocus:
         page.set_focused_navigable(*navigable);
         break;
-    case PressEvent::ChangesKeyboardScrollTarget:
-        page.invalidate_compositor_keyboard_scroll_state_for_document(*document);
-        break;
     }
 }
 

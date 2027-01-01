@@ -27,11 +27,6 @@ Utf16String get_the_text_steps(HTMLElement const& element)
     return Utf16String::adopt_raw(DOM::RustFFI::rust_html_get_the_text_steps(&element));
 }
 
-void keyboard_scroll_editability_changed(DOM::Node* document)
-{
-    document->document().page().keyboard_scroll_editability_changed(as<DOM::Document>(*document));
-}
-
 // NB: Reports the problems with the constraints of the element to the user, as the report validity steps and the
 //     interactive validation of the constraints of a form do.
 bool show_validation_message(HTMLElement& element)

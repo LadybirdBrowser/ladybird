@@ -13,7 +13,6 @@ use crate::css::style::scope_sheets::has_content_blocker_sheet;
 use crate::dom::document_highlights;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_IS_INERT;
-use crate::dom::hooks;
 use crate::dom::layout_invalidation::publish_dom_paint_facts;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
@@ -22,8 +21,8 @@ use crate::dom::queries::{flat_tree_parent, is_shadow_including_inclusive_descen
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::top_layer;
 use crate::dom::tree::for_each_shadow_including_inclusive_descendant;
-use crate::html::dialog;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::{dialog, keyboard_scroll};
 use crate::stage::MainThread;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,7 +225,7 @@ fn update_inertness(main_thread: &mut MainThread<'_>, root: NodeRef, blocking_mo
         }
     });
     let document = root.document();
-    hooks::keyboard_scroll_editability_changed(main_thread, document);
+    keyboard_scroll::editability_changed(main_thread, document);
 }
 
 pub(crate) fn inertness_may_have_changed(main_thread: &mut MainThread<'_>, element: NodeRef, update: InertnessUpdate) {
